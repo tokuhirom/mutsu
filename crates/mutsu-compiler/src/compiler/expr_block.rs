@@ -179,7 +179,7 @@ impl Compiler {
                     }
                     None => {
                         let name_idx = self.code.add_constant(Value::str(key));
-                        self.code.emit(OpCode::GetGlobal(name_idx));
+                        self.emit_read_by_name(name_idx);
                     }
                 }
             }
@@ -243,7 +243,10 @@ impl Compiler {
                         positional: is_positional,
                     });
                     self.fatalize_element_topic(topic);
-                } else if let Some(source) = self.symbolic_container_source(topic) {
+                } else if let Some(source) = self
+                    .symbolic_container_source(topic)
+                    .or_else(|| self.assigned_element_source(topic))
+                {
                     self.compile_choice_operand(&source, false);
                     tagged_source = true;
                     choice_topic = true;
@@ -395,7 +398,14 @@ impl Compiler {
                 {
                     self.with_tmp_sources.insert(name.clone(), source);
                 }
-                self.compile_expr(expr);
+                match self.assigned_element_source(expr) {
+                    // `with (@a[$i++] = 3) { $_ = 4 }`: the element.
+                    Some(element @ (Expr::Index { .. } | Expr::MultiDimIndex { .. })) => {
+                        self.compile_element_reference(&element);
+                    }
+                    Some(result) => self.compile_expr(&result),
+                    None => self.compile_expr(expr),
+                }
                 // A method call condition (`with $obj.attr`) asks an `is rw`
                 // accessor for the attribute's container, which the raw store
                 // keeps for the topic to alias (#20067), as `given` does.
@@ -567,6 +577,7 @@ impl Compiler {
                     // such check, so an unslotted `(constant $ = EXPR)` got
                     // itemized like a plain `my $x = EXPR` — see the
                     // `is_constant_decl` comment above.
+                    self.keep_my_and_our_slots_apart(name, false);
                     Some(self.declare_local(name))
                 } else {
                     None
@@ -890,7 +901,7 @@ impl Compiler {
                     if let Some(slot) = decl_slot {
                         self.code.emit(OpCode::SetLocal(slot));
                     } else {
-                        self.code.emit(OpCode::SetGlobal(name_idx));
+                        self.emit_slotless_declaration_store(name_idx);
                     }
                     // Apply an `is default(...)` trait BEFORE reading the value back,
                     // so the container's embedded default travels with the value
@@ -1115,10 +1126,7 @@ impl Compiler {
                         // itemized like an ordinary `my $x = EXPR`.
                         if is_constant_decl {
                             let bare_idx = self.code.add_constant(Value::str(name.clone()));
-                            self.code.emit(OpCode::SetGlobalRaw {
-                                name_idx: bare_idx,
-                                constant: true,
-                            });
+                            self.emit_publish_by_name(bare_idx, true);
                         } else {
                             self.emit_set_named_var(name);
                         }
@@ -1131,12 +1139,9 @@ impl Compiler {
                         }
                         let idx = self.code.add_constant(Value::str(qualified));
                         if is_constant_decl {
-                            self.code.emit(OpCode::SetGlobalRaw {
-                                name_idx: idx,
-                                constant: true,
-                            });
+                            self.emit_publish_by_name(idx, true);
                         } else {
-                            self.code.emit(OpCode::SetGlobal(idx));
+                            self.emit_our_store(idx);
                         }
                     } else {
                         // For native int types, the value may be wrapped during
@@ -1851,10 +1856,10 @@ impl Compiler {
         // the same block is writable when called with an lvalue.
         // The sources the VM binds `is rw` parameters from describe what is
         // passed, i.e. the element of an assignment argument (see
-        // `assign_arg_element`), not the assignment.
+        // `assign_arg_source`), not the assignment.
         let source_args: Vec<Expr> = args
             .iter()
-            .map(|a| Self::assign_arg_element(a).unwrap_or_else(|| a.clone()))
+            .map(|a| Self::assign_arg_source(a).unwrap_or_else(|| a.clone()))
             .collect();
         // A read-only scalar parameter (`sub f($x) { $b($x) }`) has no
         // container behind it either: the block's implicit `$_` is bound to
@@ -1883,6 +1888,7 @@ impl Compiler {
             let positional_indices = Self::arg_positional_indices(args);
             // A slip flattens once the arguments after it ran (#19135).
             let deferred_slips = Self::deferred_slips(args);
+            self.expect_late_writes_in(args);
             for (i, arg) in args.iter().enumerate() {
                 if self.compile_deferred_slip(&deferred_slips, i, arg) {
                     continue;
@@ -1923,7 +1929,7 @@ impl Compiler {
                 {
                     continue;
                 }
-                if let Some(element) = Self::assign_arg_element(arg) {
+                if Self::is_assigned_arg(arg, true) {
                     let callee = crate::opcode::RwArgCallee::CodeVar {
                         name_idx: code_var_idx,
                     };
@@ -1933,10 +1939,10 @@ impl Compiler {
                         positional_indices[i],
                         i as u32,
                         |s| s.compile_expr(arg),
-                        |s| {
-                            s.compile_expr(&element);
-                            s.maybe_promote_attr_arg_read(&element);
-                            s.mark_call_on_arg(callee, positional_indices[i], i as u32, &element);
+                        |s, element| {
+                            s.compile_expr(element);
+                            s.maybe_promote_attr_arg_read(element);
+                            s.mark_call_on_arg(callee, positional_indices[i], i as u32, element);
                         },
                     );
                 } else {
@@ -1958,6 +1964,7 @@ impl Compiler {
                     self.code.emit(OpCode::ContainerizePair);
                 }
             }
+            self.reread_late_written_args(None, args, &deferred_slips);
             self.emit_deferred_slip_args(&deferred_slips, args, |_| {
                 crate::opcode::RwArgCallee::CodeVar {
                     name_idx: code_var_idx,
@@ -1986,6 +1993,7 @@ impl Compiler {
             let arg_sources_idx = self.add_arg_sources_constant(&source_args);
             let positional_indices = Self::arg_positional_indices(args);
             let deferred_slips = Self::deferred_slips(args);
+            self.expect_late_writes_in(args);
             for (i, arg) in args.iter().enumerate() {
                 if self.compile_deferred_slip(&deferred_slips, i, arg) {
                     continue;
@@ -2014,7 +2022,7 @@ impl Compiler {
                 {
                     continue;
                 }
-                if let Some(element) = Self::assign_arg_element(arg) {
+                if Self::is_assigned_arg(arg, true) {
                     let callee = crate::opcode::RwArgCallee::Code;
                     self.compile_gated_assigned_arg(
                         arg,
@@ -2022,10 +2030,10 @@ impl Compiler {
                         positional_indices[i],
                         i as u32,
                         |s| s.compile_expr(arg),
-                        |s| {
-                            s.compile_expr(&element);
-                            s.maybe_promote_attr_arg_read(&element);
-                            s.mark_call_on_arg(callee, positional_indices[i], i as u32, &element);
+                        |s, element| {
+                            s.compile_expr(element);
+                            s.maybe_promote_attr_arg_read(element);
+                            s.mark_call_on_arg(callee, positional_indices[i], i as u32, element);
                         },
                     );
                 } else {
@@ -2043,6 +2051,7 @@ impl Compiler {
                     self.code.emit(OpCode::ContainerizePair);
                 }
             }
+            self.reread_late_written_args(None, args, &deferred_slips);
             self.emit_deferred_slip_args(&deferred_slips, args, |_| {
                 crate::opcode::RwArgCallee::Code
             });

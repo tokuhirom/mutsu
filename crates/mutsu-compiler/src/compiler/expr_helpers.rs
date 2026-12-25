@@ -940,25 +940,19 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
         } else if (name == "?CLASS" || name == "?ROLE") && !self.local_map.contains_key(name) {
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
-            self.code.emit(OpCode::GetGlobal(name_idx));
+            self.emit_read_by_name(name_idx);
         } else if name.starts_with('*') {
             // Dynamic variables (`$*x`) are dynamic-scope: even when `my $*x`
             // allocated a local slot, read straight from `env` by name so a
             // callee's `$*x = …` (which always writes env — dynamic scope) is
             // visible here WITHOUT the reverse `sync_locals_from_env` pull
             // (Slice F). Writes already reach env; the slot is now read-vestigial.
-            let name_idx = self
-                .code
-                .add_constant(Value::str(self.qualify_variable_name(name)));
-            self.code.emit(OpCode::GetGlobal(name_idx));
+            self.emit_variable_read_by_name(name);
         } else if let Some(&slot) = self.local_map.get(name) {
             self.code.emit(OpCode::GetLocal(slot));
         } else {
             self.note_shadowed_outer_capture(name, false);
-            let name_idx = self
-                .code
-                .add_constant(Value::str(self.qualify_variable_name(name)));
-            self.code.emit(OpCode::GetGlobal(name_idx));
+            self.emit_variable_read_by_name(name);
         }
     }
 
@@ -1100,10 +1094,7 @@ impl Compiler {
     /// `Interpreter::implicit_topic_is_undefined`).
     pub(super) fn compile_match_regex_topic(&mut self, v: &Value, bare: bool) {
         // Load $_ as the LHS
-        let name_idx = self
-            .code
-            .add_constant(Value::str(self.qualify_variable_name("_")));
-        self.code.emit(OpCode::GetGlobal(name_idx));
+        self.emit_variable_read_by_name("_");
         // SmartMatchExpr will set $_ to LHS, run RHS, then smartmatch
         // Plain Regex literal: compile-time half of the Slice 6.3 step 2
         // gate (the runtime half — pending_local_updates / `$/`-as-local — is in
@@ -1154,10 +1145,7 @@ impl Compiler {
         v: &crate::ast::regex_lit::RegexLit,
         adverbs: DynamicMatchAdverbs<'_>,
     ) {
-        let name_idx = self
-            .code
-            .add_constant(Value::str(self.qualify_variable_name("_")));
-        self.code.emit(OpCode::GetGlobal(name_idx));
+        self.emit_variable_read_by_name("_");
         let sm_idx = self.code.emit(OpCode::SmartMatchExpr {
             rhs_end: 0,
             negate: false,

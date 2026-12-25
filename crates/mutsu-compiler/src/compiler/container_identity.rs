@@ -64,6 +64,11 @@ impl Compiler {
         let (left_routine, right_routine) = (setting_routine(left), setting_routine(right));
         let left = left_routine.as_ref().unwrap_or(left);
         let right = right_routine.as_ref().unwrap_or(right);
+        // `(@a[$i++] = 5) =:= $x` compares the element.
+        let left_element = self.assigned_element_source(left);
+        let right_element = self.assigned_element_source(right);
+        let left = left_element.as_ref().unwrap_or(left);
+        let right = right_element.as_ref().unwrap_or(right);
         // A literal `Nil` operand (`$x =:= Nil`, `@list[$i] =:= Nil`):
         // Nil is a singleton, never a container, so this is a pure value
         // identity check — a read that yields literal Nil (e.g. a `.List`

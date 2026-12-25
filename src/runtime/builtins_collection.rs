@@ -498,13 +498,33 @@ impl Interpreter {
         Ok(crate::builtins::build_junction(name, args))
     }
 
+    /// `pair($key, $value)`, whose signature is `(Mu \key, Mu \value)`: the
+    /// key is a value, the value keeps the container it was given.
+    // Cost: O(a), a = arguments.
     pub(super) fn builtin_pair(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        // The key keeps its type: `pair(1, 2)` is `1 => 2`.
-        let key = args.first().cloned().unwrap_or(Value::NIL);
-        let val = args.get(1).cloned().unwrap_or(Value::NIL);
+        let named = |arg: &&Value| matches!(arg.view(), ValueView::Pair(..));
+        let positional = args.iter().filter(|arg| !named(arg)).count();
+        if positional != 2 {
+            use super::types::arity_message::{too_few_positionals, too_many_positionals};
+            let message = if positional < 2 {
+                too_few_positionals(2, Some(2), positional)
+            } else {
+                too_many_positionals(2, 2, positional)
+            };
+            return Err(RuntimeError::new(message));
+        }
+        let [key, value] = args else {
+            return Err(super::undefined_numeric::routine_no_match("pair", args));
+        };
         // ADR-0021 I2: `pair(...)` is a data constructor, not argument-list
         // syntax — the result is a plain (positional-flavour) Pair.
-        Ok(Value::value_pair(key, val))
+        let key = super::types::unwrap_varref_value(key.clone())
+            .deref_container()
+            .deitemize_element();
+        Ok(Value::value_pair(
+            key,
+            super::types::unwrap_varref_value(value.clone()),
+        ))
     }
 
     pub(super) fn builtin_keys(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

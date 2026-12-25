@@ -11,7 +11,7 @@
 //! (`OpCode::DoBlockExpr`) are regions the same way.
 
 use super::*;
-use crate::value::ForLoopResumeState;
+use crate::value::{ForLoopResumeState, KeptBindings};
 
 /// What a suspended bare block or branch needs to go on where it stopped.
 pub(super) struct BlockSuspension {
@@ -75,39 +75,64 @@ impl Interpreter {
             resume_ip,
             body_stack,
             declared: Vec::new(),
+            kept: KeptBindings::default(),
             inner,
         });
         e
     }
 
-    /// Where the body of the region op at `scope_ip` (a `DoBlockExpr`) starts
-    /// running: right after the op on a fresh entry, or where a suspended
-    /// lazy-gather pull stopped (#18259). The registry snapshot taken on entry
-    /// rolled back the routines the body had declared when it suspended, so a
-    /// resume first
-    /// replays the body's leading `RegisterDecl` prologue -- the hoisted
-    /// declarations, which a call after the resume point still needs.
-    // Cost: O(1) on a fresh entry; O(d) plus the registrations on a resume,
-    // d = leading declarations.
-    pub(super) fn region_gather_resume(
+    /// Re-enter the suspended `do` block at `scope_ip`, whose scope is open
+    /// again, at `resume_ip`: give it back the bindings its exit reverted and
+    /// the operands its body had left. The registry snapshot taken on entry
+    /// rolled back the routines the body had declared when it suspended, so
+    /// the body's leading `RegisterDecl` prologue -- the hoisted declarations,
+    /// which a call after the resume point still needs -- is replayed (#18259).
+    // Cost: O(b + d + s) plus the registrations, b = the bindings, d = the
+    // leading declarations, s = the operands.
+    pub(super) fn reenter_do_block(
         &mut self,
         code: &CompiledCode,
         scope_ip: usize,
+        resume_ip: usize,
         compiled_fns: &CompiledFns,
-    ) -> Result<usize, RuntimeError> {
-        let Some(resume_ip) = self
-            .async_state
-            .take_try_catch_gather_resume(code, scope_ip)
-        else {
-            return Ok(scope_ip + 1);
-        };
+    ) -> Result<(), RuntimeError> {
+        let KeptBindings { slots, env } = std::mem::take(&mut self.async_state.gather_resume_kept);
+        for (slot, value) in slots {
+            self.locals[slot] = value;
+        }
+        for (name, value) in env {
+            self.env_mut().insert_sym(name, value);
+        }
         for op_ip in scope_ip + 1..resume_ip {
             let OpCode::RegisterDecl(idx) = code.ops[op_ip] else {
                 break;
             };
             self.exec_register_decl_op(code, idx, compiled_fns)?;
         }
-        Ok(resume_ip)
+        self.resume_body_stack();
+        Ok(())
+    }
+
+    /// Hand the bindings that the exit of the `do` block at `scope_ip` took
+    /// back to the continuation parked for it.
+    // Cost: O(1).
+    pub(super) fn keep_do_block_bindings(
+        &mut self,
+        code: &CompiledCode,
+        scope_ip: usize,
+        bindings: KeptBindings,
+    ) {
+        if let Some(ForLoopResumeState::TryCatch {
+            code_id,
+            loop_ip,
+            kept,
+            ..
+        }) = &mut self.async_state.gather_for_loop_resume
+            && *code_id == code.ops.as_ptr() as usize
+            && *loop_ip == scope_ip
+        {
+            *kept = bindings;
+        }
     }
 }
 
@@ -238,6 +263,7 @@ impl crate::runtime::async_state::AsyncState {
             resume_ip,
             body_stack,
             declared,
+            kept,
             inner,
             ..
         }) = self.gather_for_loop_resume.take()
@@ -247,6 +273,7 @@ impl crate::runtime::async_state::AsyncState {
         self.gather_for_loop_resume = inner.map(|b| *b);
         self.gather_resume_body_stack = body_stack;
         self.gather_resume_declared = declared;
+        self.gather_resume_kept = kept;
         Some(resume_ip)
     }
 }

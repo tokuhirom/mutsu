@@ -4,7 +4,7 @@
 
 use super::replace::{replace_whatever_numbered, replace_whatever_single};
 use crate::ast::scope_scan::is_code_object;
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{BinaryForm, Expr, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::parser::{contains_whatever, is_whatever, should_wrap_whatevercode};
 use crate::regex_tree::RegexNode;
@@ -286,8 +286,9 @@ pub fn count_whatever(expr: &Expr) -> usize {
             };
             init_sum + last_contrib
         }
-        // For range operators: count Whatever in endpoints only when
-        // the endpoint contains compound Whatever (not bare *).
+        // A bare `*` endpoint of a range is its open end; any other endpoint
+        // primes as an operand does (`*-3 .. *-1` is arity 2), and so do the
+        // operands of the prefix `^*` and of the metaoperator `S..`.
         Expr::Binary {
             op:
                 TokenKind::DotDot
@@ -296,12 +297,16 @@ pub fn count_whatever(expr: &Expr) -> usize {
                 | TokenKind::CaretDotDotCaret,
             left,
             right,
-            ..
+            form,
         } => {
-            // A bare `*` endpoint is the open end of the range the closure
-            // answers, not a parameter: `(*-1..*)(5)` is `4..Inf`.
-            let endpoint = |e: &Expr| if is_whatever(e) { 0 } else { count_whatever(e) };
-            endpoint(left) + endpoint(right)
+            let placeholders = |endpoint: &Expr| {
+                if is_whatever(endpoint) && *form == BinaryForm::Infix {
+                    0
+                } else {
+                    count_whatever(endpoint)
+                }
+            };
+            placeholders(left) + placeholders(right)
         }
         Expr::Binary {
             op: TokenKind::DotDotDot | TokenKind::DotDotDotCaret,

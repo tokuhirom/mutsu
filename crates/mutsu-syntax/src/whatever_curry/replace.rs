@@ -16,8 +16,7 @@
 //! other node is not a priming-scope operator, so a `*` below it is not this
 //! closure's placeholder.
 
-use super::build::count_whatever;
-use crate::ast::Expr;
+use crate::ast::{BinaryForm, Expr};
 use crate::ast_visit::{VisitMut, walk_expr_mut};
 use crate::parser::is_whatever;
 use crate::rakuast::compound::expand_compound_assign_expr;
@@ -169,9 +168,9 @@ impl VisitMut for Replacer<'_> {
                     self.visit_expr_mut(right);
                 }
             }
-            // A bare `*` endpoint beside a compound one is the open end of the
-            // range, not a placeholder (see `count_whatever`). `^*` and
-            // `1 S.. *`, wrapped on purpose, have only the bare one.
+            // A bare `*` endpoint of a range is its open end, not a
+            // placeholder: `(*-2 .. *)(5)` is `3..Inf`. `count_whatever`
+            // skips it too. An operand of the prefix `^*` or of `S..` primes.
             Expr::Binary {
                 left,
                 op:
@@ -180,12 +179,10 @@ impl VisitMut for Replacer<'_> {
                     | TokenKind::CaretDotDot
                     | TokenKind::CaretDotDotCaret,
                 right,
-                ..
-            } => {
-                let compound = |e: &Expr| !is_whatever(e) && count_whatever(e) > 0;
-                let bare_is_open = compound(left) || compound(right);
+                form,
+            } if *form == BinaryForm::Infix => {
                 for endpoint in [left, right] {
-                    if !bare_is_open || !is_whatever(endpoint) {
+                    if !is_whatever(endpoint) {
                         self.visit_expr_mut(endpoint);
                     }
                 }

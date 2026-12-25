@@ -843,12 +843,14 @@ impl Compiler {
     /// answer the name.
     fn take_lone_bareword(&mut self, before: usize) -> Option<crate::symbol::Symbol> {
         let sym = match self.code.ops.get(before..) {
-            Some([OpCode::GetBareWord(idx)]) => match self.code.constants[*idx as usize].view() {
-                crate::value::ValueView::Str(s) if !s.starts_with("nqp::") => {
-                    crate::symbol::Symbol::intern(&s)
+            Some([OpCode::GetBareWord(idx, _)]) => {
+                match self.code.constants[*idx as usize].view() {
+                    crate::value::ValueView::Str(s) if !s.starts_with("nqp::") => {
+                        crate::symbol::Symbol::intern(&s)
+                    }
+                    _ => return None,
                 }
-                _ => return None,
-            },
+            }
             _ => return None,
         };
         // `op_lines` runs parallel to `ops`. Nothing jumps to the popped op:

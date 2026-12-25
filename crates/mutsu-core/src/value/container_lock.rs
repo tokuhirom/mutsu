@@ -100,15 +100,15 @@ const STRIPES: usize = 64;
 /// three workers' combined CPU time was ~2x a single worker's for the same
 /// instruction count (#17337).
 #[repr(align(128))]
-struct Stripe(RwLock<()>);
+pub(super) struct Stripe(pub(super) RwLock<()>);
 
-static STRIPE_LOCKS: [Stripe; STRIPES] = [const { Stripe(RwLock::new(())) }; STRIPES];
+pub(super) static STRIPE_LOCKS: [Stripe; STRIPES] = [const { Stripe(RwLock::new(())) }; STRIPES];
 
 fn stripe_for(addr: usize) -> &'static RwLock<()> {
     &STRIPE_LOCKS[stripe_index(addr)].0
 }
 
-fn stripe_index(addr: usize) -> usize {
+pub(super) fn stripe_index(addr: usize) -> usize {
     // Container nodes are heap allocations, so the low bits are alignment
     // padding; shift them out before masking or every node lands in a handful
     // of stripes.
@@ -119,11 +119,11 @@ thread_local! {
     /// Whether this thread already holds a container-structure lock. See the
     /// module docs: at most one per thread is what makes the scheme
     /// deadlock-free without a re-entrant mutex.
-    static HOLDS_STRUCT_LOCK: Cell<bool> = const { Cell::new(false) };
+    pub(super) static HOLDS_STRUCT_LOCK: Cell<bool> = const { Cell::new(false) };
     /// The stripe indices this thread's guard holds (`NO_STRIPE` for none),
     /// so a caller nested inside a guard can ask whether it already covers a
     /// key ([`ContainerStructGuard::held_covers`]).
-    static HELD_STRIPES: Cell<(usize, usize)> = const { Cell::new((NO_STRIPE, NO_STRIPE)) };
+    pub(super) static HELD_STRIPES: Cell<(usize, usize)> = const { Cell::new((NO_STRIPE, NO_STRIPE)) };
     /// Whether this thread's guard holds its stripes on the shared side
     /// (ADR-18752 D1: an in-range element store).
     static HOLDS_SHARED_SIDE: Cell<bool> = const { Cell::new(false) };
@@ -139,7 +139,7 @@ pub struct ContainerStructGuard {
     _guard: StripeGuard,
     /// The node's stripe, for a celled container whose node hashes to a
     /// different stripe than its cell. See [`Self::acquire_for`].
-    _node_guard: Option<StripeGuard>,
+    pub(super) node_guard: Option<StripeGuard>,
 }
 
 impl ContainerStructGuard {
@@ -229,7 +229,7 @@ impl ContainerStructGuard {
     /// the one order every pair acquisition uses, so two threads cannot wait
     /// on each other; a single-key acquisition holds one stripe and waits for
     /// none, which keeps the scheme deadlock-free.
-    fn acquire_pair(a: usize, b: usize) -> Option<Self> {
+    pub(super) fn acquire_pair(a: usize, b: usize) -> Option<Self> {
         let (ia, ib) = (stripe_index(a), stripe_index(b));
         if ia == ib {
             return Self::acquire(a);
@@ -249,7 +249,7 @@ impl ContainerStructGuard {
         HELD_STRIPES.with(|held| held.set((ia, ib)));
         Some(Self {
             _guard: first,
-            _node_guard: Some(second),
+            node_guard: Some(second),
         })
     }
 
@@ -289,7 +289,7 @@ impl ContainerStructGuard {
         HELD_STRIPES.with(|held| held.set((stripe_index(addr), NO_STRIPE)));
         Some(Self {
             _guard: guard,
-            _node_guard: None,
+            node_guard: None,
         })
     }
 }
@@ -319,7 +319,7 @@ impl ContainerStructGuard {
 /// side is an in-range element store, which excludes no other such store; the
 /// *exclusive* side is everything else that holds a stripe (every structural
 /// write and every live-node read), as under ADR-0068.
-enum StripeGuard {
+pub(super) enum StripeGuard {
     Exclusive {
         _held: RwLockWriteGuard<'static, ()>,
     },
@@ -358,7 +358,7 @@ impl ContainerStructGuard {
         HELD_STRIPES.with(|held| held.set((ia, if ia == ib { NO_STRIPE } else { ib })));
         Some(Self {
             _guard: first,
-            _node_guard: second,
+            node_guard: second,
         })
     }
 }

@@ -301,7 +301,7 @@ impl MethodKernel {
                 }
                 // The receiver of a construction: resolved by the `New` that
                 // consumes it, which the check after this match pins.
-                OpCode::GetBareWord(name_idx) => {
+                OpCode::GetBareWord(name_idx, _) => {
                     bare.push((depth, *name_idx));
                     i += 1;
                     continue;
