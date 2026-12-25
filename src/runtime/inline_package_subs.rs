@@ -58,6 +58,19 @@ impl Interpreter {
             .map(|decl| (decl.package.clone().unwrap_or_else(|| unit_package.clone()), decl))
             .collect();
 
+        // A loaded module may have deferred routines of these base names; they
+        // register first, as in source order (ADR-21203: a write materializes
+        // first).
+        if self.types.routines().functions.has_pending() {
+            for (_, InlinePackageDecl { stmt, .. }) in &declarations {
+                if let Stmt::ProtoDecl { name, .. } | Stmt::SubDecl { name, .. } = stmt {
+                    self.materialize_pending_base(
+                        crate::runtime::function_table_pending::pending_base_of(*name),
+                    );
+                }
+            }
+        }
+
         // Protos first: a candidate's `our`-scope check reads `proto_subs`.
         // A second proto for the same package/name is a compile-time
         // redeclaration, even when it occurs in a later package body. Detect it
