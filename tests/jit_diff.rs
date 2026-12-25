@@ -167,14 +167,40 @@ fn jit_is_on_by_default() {
     }
 }
 
+/// A loop inside a function does not keep the function out of the JIT: one shim
+/// runs the whole statement (`vm_jit_compound_step`).
+#[test]
+fn function_with_a_loop_compiles() {
+    let src = "sub count($n) { my $i = 0; while $i < $n { $i = $i + 1 }; return $i }\nmy $s = 0;\nfor ^50 { $s = count(3) }\nsay $s;";
+    let (off_out, _, off_ok) = run(src, &[("MUTSU_JIT", "off")]);
+    let (on_out, on_err, on_ok) = run(
+        src,
+        &[
+            ("MUTSU_JIT", "on"),
+            ("MUTSU_JIT_THRESHOLD", "1"),
+            ("MUTSU_VM_STATS", "1"),
+        ],
+    );
+    assert!(off_ok && on_ok, "runs failed: {on_err}");
+    assert_eq!(off_out, on_out);
+    if cfg!(feature = "jit") {
+        let jit_line = on_err
+            .lines()
+            .find(|l| l.contains("jit: compiles="))
+            .expect("no jit stats line");
+        assert!(
+            jit_line.contains("bailouts=0"),
+            "a chunk with a loop was refused: {jit_line}"
+        );
+    }
+}
+
 /// A function whose chunk contains an unsupported opcode must be counted as a
 /// bailout and keep producing interpreter-identical output.
 #[test]
 fn unsupported_opcode_bails_out_cleanly() {
-    // A `while` loop compiles to the compound `WhileLoop` opcode, which is
-    // outside the Tier A set (loop bodies run through the interpreter until
-    // J4 hot-loop entry).
-    let src = "sub count($n) { my $i = 0; while $i < $n { $i = $i + 1 }; return $i }\nmy $s = 0;\nfor ^50 { $s = count(3) }\nsay $s;";
+    // A flip-flop compiles to `FlipFlopExpr`, which is outside the Tier A set.
+    let src = "sub flip($n) { my $r = $n == 2 ff $n == 4; return $r ?? 1 !! 0 }\nmy $s = 0;\nfor ^50 { $s = $s + flip($_) }\nsay $s;";
     let (off_out, _, off_ok) = run(src, &[("MUTSU_JIT", "off")]);
     let (on_out, on_err, on_ok) = run(
         src,
@@ -194,6 +220,50 @@ fn unsupported_opcode_bails_out_cleanly() {
         assert!(
             jit_line.contains("bailouts=1"),
             "expected exactly one bailout chunk: {jit_line}"
+        );
+    }
+}
+
+/// Every statement shape of the t/ file about hot routines with loops, with
+/// each chunk compiled at its first call.
+#[test]
+fn statements_in_hot_routines_run_natively() {
+    let src = include_str!("../t/routines/jit-loops-in-hot-routines.t");
+    let (out, err, ok) = run(src, &[("MUTSU_JIT", "on"), ("MUTSU_JIT_THRESHOLD", "1")]);
+    assert!(ok, "a test failed natively:\n{out}\n{err}");
+}
+
+/// A routine around a loop compiles later than a straight-line one: at
+/// threshold `t` it waits for `20t - 19` calls (`vm_jit_heat`).
+#[test]
+fn function_around_a_loop_compiles_later() {
+    let compiles = |calls: u32| {
+        let src = format!(
+            "sub sum($n) {{ my $s = 0; my $i = 0; while $i < $n {{ $s = $s + $i; $i = $i + 1 }}; $s }}\n\
+             my $r; $r = sum(0) for ^{calls};\nsay $r;"
+        );
+        let (out, err, ok) = run(
+            &src,
+            &[
+                ("MUTSU_JIT", "on"),
+                ("MUTSU_JIT_THRESHOLD", "20"),
+                // It would take the routine over after 200 calls.
+                ("MUTSU_SPEC_TIER", "off"),
+                ("MUTSU_VM_STATS", "1"),
+            ],
+        );
+        assert!(ok, "run failed: {err}");
+        assert_eq!(out, "0\n");
+        err.lines()
+            .find_map(|l| l.split("jit: compiles=").nth(1))
+            .and_then(|l| l.split(' ').next())
+            .and_then(|n| n.parse::<u32>().ok())
+            .expect("no jit stats line")
+    };
+    if cfg!(feature = "jit") {
+        assert!(
+            compiles(450) > compiles(300),
+            "the routine did not compile once it was hot"
         );
     }
 }

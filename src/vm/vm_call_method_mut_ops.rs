@@ -500,7 +500,10 @@ impl Interpreter {
             && !instance_front_missed
             && modifier_idx.is_none()
             && !self.accessor_ref().get()
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self
+                .stack
+                .last()
+                .is_some_and(|target| self.types.find_method_for(target))
             && let Some(val) = self.try_accessor_lane(name.sym)
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "accessor");
@@ -546,7 +549,6 @@ impl Interpreter {
             && !self.accessor_ref().get()
             && !self.types.registry().method_name_ever_wrapped(name.raw)
             && !scalar_early_lane_skips(name.raw)
-            && !crate::runtime::find_method_intercept::any_user_find_method()
             && let Some(target) = self.stack.last()
             && crate::vm::vm_call_method_mut_prenative::is_pure_scalar_receiver(target)
         {

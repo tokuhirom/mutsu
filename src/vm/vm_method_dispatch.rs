@@ -758,7 +758,12 @@ impl Interpreter {
         self.record_bound_sigilless_verdicts(cc, &method_def.param_defs);
         // The names were interned when the chunk was built (`locals_sym`), so the
         // per-call seed is an array read, not an interner round trip per local.
+        // A `my` of this body (a fresh slot) or a `state` slot is not looked
+        // up, as on the routine paths (`vm_call_fast`).
         for i in 0..cc.locals.len() {
+            if cc.is_fresh_local(i) || crate::vm::vm_call_state_seed::is_state_slot(cc, i) {
+                continue;
+            }
             if let Some(sym) = cc.local_sym(i)
                 && let Some(val) = self.env().get_sym(sym)
             {

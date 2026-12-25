@@ -3,7 +3,7 @@ use crate::ast::Stmt;
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{PError, PResult, opt_char, parse_char};
 use crate::parser::stmt::sub::parse_sub_name;
-use crate::parser::stmt::{block, keyword, parse_param_list_with_return_pub, parse_sub_traits};
+use crate::parser::stmt::{block, keyword, parse_sub_traits};
 use crate::symbol::Symbol;
 
 pub fn proto_decl(input: &str) -> PResult<'_, Stmt> {
@@ -105,7 +105,7 @@ fn proto_decl_named(
         let (r, _) = parse_char(rest, '(')?;
         let (r, _) = ws(r)?;
         let params_start = r;
-        let (r, (pd, return_type)) = parse_param_list_with_return_pub(r)?;
+        let (r, (pd, return_type)) = crate::parser::stmt::sub::parse_routine_params(r)?;
         let (r, _) = ws(r)?;
         signature_text = Some((params_start, r));
         let (r, _) = parse_char(r, ')')?;

@@ -327,6 +327,7 @@ pub(crate) mod vm_phase_step_kernel;
 pub(crate) mod vm_phase_step_lean;
 mod vm_protocol_verdicts;
 mod vm_push_s_lexfree;
+mod vm_range_subscript;
 mod vm_receiver_classify;
 mod vm_redeclare_our_container;
 mod vm_region_registry;
@@ -357,6 +358,7 @@ mod vm_container_lane;
 mod vm_control_ops;
 mod vm_core_helpers;
 mod vm_data_io_ops;
+mod vm_lexsub_free_store;
 mod vm_set_upvalue;
 pub(crate) use vm_data_io_ops::{OutputKind, refuse_joined_junction};
 mod vm_array_share_mark;
@@ -463,6 +465,8 @@ mod vm_jit_call_count;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
+mod vm_jit_compound_step;
+#[cfg(feature = "jit")]
 mod vm_jit_concat_step;
 #[cfg(feature = "jit")]
 mod vm_jit_dump;
@@ -470,6 +474,8 @@ mod vm_jit_dump;
 mod vm_jit_element_step;
 #[cfg(feature = "jit")]
 mod vm_jit_engine;
+#[cfg(feature = "jit")]
+mod vm_jit_heat;
 #[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
@@ -727,6 +733,7 @@ mod vm_range_real_endpoint;
 mod vm_rebound_container_capture;
 mod vm_role_binding_observers;
 mod vm_role_capture_propagate;
+mod vm_settle_item_list;
 mod vm_shaped_array_assign;
 pub(crate) mod vm_shaped_bounds;
 mod vm_shaped_receiver;

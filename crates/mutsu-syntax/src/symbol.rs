@@ -529,6 +529,13 @@ pub mod flags {
     /// exists anywhere in the process, so a lookup of one can skip its env
     /// walk. See [`crate::symbol::may_have_lexical_storage`].
     pub const LEXICAL_STORAGE_HEAD: u32 = 1 << 22;
+    /// Some metadata key a declaration of this NAME clears -- its `:=` alias,
+    /// its sigilless-readonly marker or its `is default(...)`
+    /// ([`super::DECL_CLEARED_META_PREFIXES`]) -- has been an env key
+    /// somewhere in this process. A monotonic runtime latch like
+    /// [`EVER_ENV_KEY`], set by [`crate::symbol::mark_env_key`]; read through
+    /// [`crate::symbol::maybe_decl_cleared_meta`].
+    pub const EVER_DECL_CLEARED_META: u32 = 1 << 23;
 }
 
 /// The `__mutsu_type::` prefix `flags::SHADOW_META` marks. Kept next to the flag
@@ -595,6 +602,21 @@ pub const CALLABLE_ID_META_PREFIX: &str = "__mutsu_callable_id::";
 /// The `__mutsu_sigilless_alias::` prefix `flags::SIGILLESS_ALIAS_KEY` marks.
 /// Must equal `MetaNs::SigillessAlias`'s prefix (pinned by a unit test there).
 pub const SIGILLESS_ALIAS_KEY_PREFIX: &str = "__mutsu_sigilless_alias::";
+
+/// The `__mutsu_sigilless_readonly::` prefix (`MetaNs::SigillessReadonly`).
+pub const SIGILLESS_READONLY_KEY_PREFIX: &str = "__mutsu_sigilless_readonly::";
+
+/// The `__mutsu_var_default::` prefix (`MetaNs::VarDefault`).
+pub const VAR_DEFAULT_KEY_PREFIX: &str = "__mutsu_var_default::";
+
+/// The per-name metadata keys a `my` declaration drops when an earlier
+/// same-named declaration left one in scope
+/// ([`flags::EVER_DECL_CLEARED_META`]).
+const DECL_CLEARED_META_PREFIXES: [&str; 3] = [
+    SIGILLESS_ALIAS_KEY_PREFIX,
+    SIGILLESS_READONLY_KEY_PREFIX,
+    VAR_DEFAULT_KEY_PREFIX,
+];
 
 /// The prefix [`flags::PREDICTIVE_SEQ_ITER_KEY`] marks.
 pub const PREDICTIVE_SEQ_ITER_KEY_PREFIX: &str = "__mutsu_predictive_seq_iter::";
@@ -954,6 +976,9 @@ pub fn mark_env_key(sym: Symbol) {
     if f & flags::EVER_ENV_KEY != 0 {
         return;
     }
+    // Before the key's own bit, so that a key seen as possible is never one
+    // whose name still answers "no metadata".
+    note_decl_cleared_meta(sym);
     // A slot beyond the table's reach has nothing to record, and needs none:
     // `maybe_env_key` answers `true` for such an id anyway.
     match flag_slot(sym.0 as usize) {
@@ -966,6 +991,39 @@ pub fn mark_env_key(sym: Symbol) {
         }
         None if f & flags::SIGILLESS_ALIAS_KEY != 0 => crate::alias_key_log::note(sym, false),
         None => {}
+    }
+}
+
+/// Record on the NAME a metadata key describes that such a key exists, when
+/// `key` is one of [`DECL_CLEARED_META_PREFIXES`].
+// Cost: O(|key|), once per key (the caller returns early for a marked one).
+fn note_decl_cleared_meta(key: Symbol) {
+    let text = key.as_str();
+    let Some(name) = DECL_CLEARED_META_PREFIXES
+        .iter()
+        .find_map(|prefix| text.strip_prefix(prefix))
+    else {
+        return;
+    };
+    let name = Symbol::intern(name);
+    // `flags()` first, for the reason `mark_env_key` gives. A name out of the
+    // table's reach needs no record: its reader answers `true`.
+    name.flags();
+    if let Some(slot) = flag_slot(name.0 as usize) {
+        slot.fetch_or(flags::EVER_DECL_CLEARED_META, Ordering::Relaxed);
+    }
+}
+
+/// Whether an alias, sigilless-readonly or `is default(...)` key of the
+/// variable `name` *may* be in some env. `false` is a proof of absence, as
+/// for [`maybe_env_key`], and one load answers it for all three keys: a
+/// declaration of a name nobody bound that way has nothing to clear.
+// Cost: O(1).
+#[inline]
+pub fn maybe_decl_cleared_meta(name: Symbol) -> bool {
+    match flag_slot(name.0 as usize) {
+        Some(slot) => slot.load(Ordering::Relaxed) & flags::EVER_DECL_CLEARED_META != 0,
+        None => true,
     }
 }
 
@@ -2480,8 +2538,7 @@ mod tests {
             // rather than expected from `compute_flags`.
             // A name this test uses may well have been stored in an env by an
             // earlier test in the same process.
-            let derived =
-                |f: u32| f & !(flags::EVER_ENV_KEY | flags::EVER_TIER_KEY | flags::FOREIGN_BINDING);
+            let derived = |f: u32| f & !RUNTIME_LATCHES;
             assert_eq!(
                 derived(sym.flags()),
                 compute_flags(name),
@@ -2496,6 +2553,27 @@ mod tests {
         }
     }
 
+    /// The bits of the word that record what the process did, not the string.
+    const RUNTIME_LATCHES: u32 = flags::EVER_ENV_KEY
+        | flags::EVER_TIER_KEY
+        | flags::FOREIGN_BINDING
+        | flags::EVER_DECL_CLEARED_META;
+
+    #[test]
+    fn a_metadata_key_marks_the_name_it_describes_and_no_other() {
+        for prefix in DECL_CLEARED_META_PREFIXES {
+            let name = format!("$decl_cleared_meta_{}", prefix.len());
+            let sym = Symbol::intern(&name);
+            mark_env_key(sym);
+            assert!(!maybe_decl_cleared_meta(sym), "{name}: only an env key");
+            mark_env_key(Symbol::intern(&format!("{prefix}{name}")));
+            assert!(maybe_decl_cleared_meta(sym), "{prefix}{name}");
+        }
+        let typed = Symbol::intern("$decl_cleared_meta_typed");
+        mark_env_key(Symbol::intern("__mutsu_type::$decl_cleared_meta_typed"));
+        assert!(!maybe_decl_cleared_meta(typed));
+    }
+
     /// The latch must survive a `flags()` call, including the cold path that
     /// recomputes and plain-`store`s the word -- the one write that could
     /// clobber it. `mark_env_key` forecloses that by asking for `flags()`
@@ -2508,7 +2586,7 @@ mod tests {
         assert!(maybe_env_key(sym));
         // Every string-derived bit still answers what a fresh scan would.
         assert_eq!(
-            sym.flags() & !(flags::EVER_ENV_KEY | flags::EVER_TIER_KEY | flags::FOREIGN_BINDING),
+            sym.flags() & !RUNTIME_LATCHES,
             compute_flags("$env_key_latch_survives_flags")
         );
         assert!(maybe_env_key(sym), "asking for flags must not clear it");

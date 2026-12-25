@@ -57,7 +57,7 @@ impl Interpreter {
             || !plain_call
             || self.accessor_ref().get()
             || self.types.registry().method_sym_ever_wrapped(method_sym)
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_on(crate::sym!("Attribute"))
         {
             return None;
         }

@@ -356,6 +356,8 @@ pub(crate) struct TypeState {
     pub(crate) role_mixin_resolutions: Option<RoleMixinResolutions>,
     /// Which methods a `.wrap` reaches, by receiver class and name.
     pub(crate) method_wrap_memo: std::cell::RefCell<super::method_wrap_reach::MethodWrapMemo>,
+    /// Which receiver classes a user `^find_method` answers for.
+    pub(crate) find_method_memo: std::cell::RefCell<super::find_method_intercept::FindMethodMemo>,
 }
 
 impl TypeState {
@@ -367,6 +369,7 @@ impl TypeState {
             trait_capture: Default::default(),
             role_mixin_resolutions: None,
             method_wrap_memo: Default::default(),
+            find_method_memo: Default::default(),
             method_class_stack: Vec::new(),
             constructing_class: None,
             last_registered_class_key: None,
@@ -447,6 +450,7 @@ impl TypeState {
             trait_capture: Default::default(),
             role_mixin_resolutions: None,
             method_wrap_memo: Default::default(),
+            find_method_memo: Default::default(),
             open_role_group: None,
             method_class_stack: Vec::new(),
             constructing_class: None,

@@ -85,7 +85,7 @@ impl Interpreter {
                         .as_str()
                         .to_string()
                 };
-            let forwarding = self.routine_dispatch_sub(package, name, &dispatch_name);
+            let forwarding = self.routine_dispatch_sub(package, name, &dispatch_name, Vec::new());
             let data = match forwarding.view() {
                 ValueView::Sub(data) => data.clone(),
                 _ => unreachable!("routine forwarding value must be a Sub"),
