@@ -3619,6 +3619,7 @@ impl Compiler {
                 let tagged_source;
                 if let Some((container, root, path)) = element_source {
                     let container_idx = self.code.add_constant(Value::str(container));
+                    let observed = !topic_container::attribute_topic_unobservable(body);
                     if path.len() == 1 {
                         let (index, is_positional) = path[0];
                         self.compile_element_topic_root(root);
@@ -3626,6 +3627,7 @@ impl Compiler {
                         self.code.emit(OpCode::TagElementSource {
                             container_idx,
                             positional: is_positional,
+                            observed,
                         });
                     } else {
                         let positionals = path.iter().map(|(_, positional)| *positional).collect();
@@ -3636,6 +3638,7 @@ impl Compiler {
                         self.code.emit(OpCode::TagElementSourcePath {
                             container_idx,
                             positionals,
+                            observed,
                         });
                     }
                     self.fatalize_element_topic(topic);
