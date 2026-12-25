@@ -1103,6 +1103,23 @@ impl Interpreter {
                         pc += 1;
                         reg!(ctr) <= reg!(max)
                     }
+                    // Cost: see `rx_temporize`.
+                    RxOp::Temporize(i) => {
+                        pc += 1;
+                        self.regex_state.code_atom_rule = running_rule!();
+                        publish_rule_self!();
+                        match self.rx_temporize(
+                            &mut scopes,
+                            &program.atoms[i as usize],
+                            (chars, pos),
+                            levels,
+                            (pkg, code_package!()),
+                            frame,
+                        ) {
+                            Some(()) => true,
+                            None => false,
+                        }
+                    }
                     // Cost: see `rx_capture_op`.
                     op @ (RxOp::OpenCapture
                     | RxOp::OpenInline
@@ -1160,7 +1177,11 @@ impl Interpreter {
                     // caller's level has filed, the callee's own captures moved,
                     // not copied.
                     RxOp::Match => match if FRAMES { frame } else { None } {
-                        None => match &mut goal {
+                        None => {
+                            if scopes.any_temporized {
+                                self.rx_temporized_settle(&mut scopes, None);
+                            }
+                            match &mut goal {
                             Goal::First => {
                                 root_file_cursor!();
                                 break 'run Some(pos);
@@ -1182,7 +1203,8 @@ impl Interpreter {
                                 }
                                 false
                             }
-                        },
+                            }
+                        }
                         Some(fid) => {
                             let fi = fid as usize;
                             // Every path to an end returns, a second path to an
@@ -1302,6 +1324,11 @@ impl Interpreter {
                                     regs.truncate(window);
                                     ends.truncate(ends_base);
                                     frames.truncate(fi);
+                                }
+                                // So do the rule's `:temp` statements, which ran
+                                // inside its binding window.
+                                if scopes.any_temporized {
+                                    self.rx_temporized_settle(&mut scopes, Some(fid));
                                 }
                                 // The callee's binding window ends with it;
                                 // backtracking into the callee installs it again.
@@ -1431,6 +1458,12 @@ impl Interpreter {
                     levels.rewind(mark.cap);
                     if let Some(delta) = cand_delta {
                         levels.edit(|s| s.merge_delta(delta));
+                    }
+                    // A rule given up takes back its `:temp` / `:let`, inside
+                    // the binding window the trail uninstalls below.
+                    if FRAMES && scopes.any_temporized {
+                        let alive = fm.as_ref().map_or(0, |m| m.frames_len);
+                        self.rx_temporized_abandon(&mut scopes, alive);
                     }
                     while let Some((i, old)) = (reg_trail.len() > mark.reg)
                         .then(|| reg_trail.pop())
