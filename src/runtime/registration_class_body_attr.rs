@@ -713,6 +713,9 @@ impl Interpreter {
                 return Err(err);
             }
         };
+        if !decl.unknown_traits.is_empty() {
+            self.adopt_attributes_added_by_traits(cx);
+        }
         self.check_definite_attribute_initialized(cx, decl, attr_name)?;
         // A custom trait that re-dispatched to CORE's `:rw` / `:built` /
         // `:default` candidates changes the attribute as if the trait were

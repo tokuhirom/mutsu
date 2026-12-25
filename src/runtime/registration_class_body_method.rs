@@ -355,6 +355,9 @@ impl Interpreter {
             &method_cell,
             candidate_idx,
         )?;
+        if decl.custom_traits.iter().any(|(name, _)| !name.starts_with("__")) {
+            self.adopt_attributes_added_by_traits(cx);
+        }
         self.types.finish_method_value_prototype(
             prototype.as_deref(),
             cx.name,
