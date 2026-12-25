@@ -294,7 +294,7 @@ impl Interpreter {
         use crate::value::signature;
         let value = signature::cached_native_signature(gist).or_else(|| {
             let (params, returns) = super::builtin_method_sigs::signature_params(gist)?;
-            let info = signature::param_defs_to_sig_info(&params, returns);
+            let info = signature::param_defs_to_sig_info(&params, returns, signature::SigHome::Routine);
             let value = signature::make_signature_value(info, Some(self));
             signature::cache_native_signature(gist, value.clone());
             Some(value)
