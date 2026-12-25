@@ -4,7 +4,7 @@ use Test;
 # declared beside it, after that scope has ended (#23952).
 # Every expected value was checked against rakudo.
 
-plan 28;
+plan 31;
 
 is (EVAL 'sub ff($a) { $a * 100 }; -> { ff 2 }')(), 200, 'listop call of a sub of the EVAL';
 is (EVAL 'sub infix:<§>($a, $b) { $a * 100 + $b }; -> { 1 § 2 }')(), 102, 'infix of the EVAL';
@@ -82,3 +82,15 @@ lives-ok { (EVAL 'use Test; -> { is-deeply 1, 1, "called through the closure" }'
     &k = EVAL 'sub h($n) { $n ?? h($n - 1) !! 42 }; &h';
     is k(3), 42, 'a recursive sub of the EVAL';
 }
+
+# An END runs when every scope has ended.
+sub ends(Str $code) {
+    my $p = run $*EXECUTABLE, '-e', $code, :out, :merge;
+    $p.out.slurp(:close).lines.join('|')
+}
+is ends(q[EVAL 'use Test; END { is 1, 1, "seen" }']), 'ok 1 - seen',
+    'an END of an EVAL calls what the EVAL imports';
+is ends(q[EVAL 'use Test; EVAL q<END { is 1, 1, "seen" }>']), 'ok 1 - seen',
+    'an END of an EVAL in it does so too';
+is ends(q[{ use Test; EVAL 'END { is 1, 1, "seen" }' }]), 'ok 1 - seen',
+    'and an END of an EVAL in a block that imports';

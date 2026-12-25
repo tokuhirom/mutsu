@@ -68,7 +68,7 @@ impl Interpreter {
                     .is_none()
             {
                 let nominal = self.attr_type_object_name(&type_constraint);
-                let err = crate::runtime::utils::definite_type_check_assignment_error(
+                let err = self.type_check_assignment_failure(
                     &scalar_attr_display(attr_sigil, attr),
                     &type_constraint,
                     &Value::package(Symbol::intern(&nominal)),

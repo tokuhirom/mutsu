@@ -221,6 +221,33 @@ pub fn is_anon_class_name(name: &str) -> bool {
     })
 }
 
+/// What rakudo calls the anonymous package whose registry marker is `name`
+/// (`__ANON_CLASS_0__` is `<anon|1>`); `None` for any other name.
+// Cost: O(|name|).
+pub fn anon_marker_display(name: &str) -> Option<String> {
+    let inner = name.strip_suffix("__")?;
+    // rakudo names every anonymous `package { }` plain `<anon>`.
+    if inner
+        .strip_prefix("__ANON_PACKAGE_")
+        .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Some("<anon>".to_string());
+    }
+    let n = [
+        "__ANON_CLASS_",
+        "__ANON_MODULE_",
+        "__ANON_GRAMMAR_",
+        "__ANON_ROLE_",
+    ]
+    .iter()
+    .find_map(|prefix| inner.strip_prefix(prefix))?;
+    let n: u64 = n.parse().ok()?;
+    // A name minted by a content-addressed module parse packs its session into
+    // the high bits (ADR-11756 §2.3); only the ordinal is meant for display.
+    let n = if is_content_id(n) { n & 0xff_ffff } else { n };
+    Some(format!("<anon|{}>", n + 1))
+}
+
 /// The name prefix of the value slots the BEGIN prologue declares
 /// ([`AnonKind::BeginSlot`]): a lifted `BEGIN <expr>`'s value is stored in the
 /// unit-level `my $__begin_value_<n>`, and the expression reads it there.

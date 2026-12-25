@@ -413,12 +413,11 @@ impl Interpreter {
                 Some(&invocant_class),
             );
             if !caller_allowed {
-                return Err(RuntimeError::new(format!(
-                    "X::Method::Private::Permission: Cannot call private method '{}' on {} because it does not trust {}",
-                    attr_name,
-                    owner_class,
-                    caller_class.as_deref().unwrap_or("GLOBAL")
-                )));
+                return Err(super::methods_signature_errors::make_private_permission_error(
+                    &attr_name,
+                    &owner_class,
+                    caller_class.as_deref().unwrap_or("GLOBAL"),
+                ));
             }
             let mut updated = attributes.to_map();
             updated.insert(attr_name, value.clone());

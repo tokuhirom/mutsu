@@ -335,6 +335,7 @@ impl Compiler {
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
             frame_needs_memo: Default::default(),
+            positional_prologue_memo: Default::default(),
             source_file: None,
             params: method_params.into(),
             param_defs: effective_param_defs.into(),

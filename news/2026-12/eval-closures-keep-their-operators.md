@@ -12,3 +12,5 @@ sub h { 1 }
 my &j = EVAL 'sub h { 42 }; -> { h() }';
 say j(), h();     # 421
 ```
+
+An `END` in an `EVAL` also finds the routines that the `EVAL` imported.

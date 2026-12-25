@@ -766,10 +766,13 @@ impl Interpreter {
     /// Whether the code running now is a module's own top level (or a role
     /// body composed from it) while a routine of its importer is still on the
     /// stack: the module sees its own `use`s, not the importer's scopes (#14481).
+    /// An `END` that an `EVAL`'d unit installed also runs as its unit's own top
+    /// level, but sees the chain it was installed with (`eval_import_chain`).
     // Cost: O(1).
     fn running_module_mainline(&self) -> bool {
         !self.module.module_loading_unit_stack.is_empty()
             && self.executing_unit_sym_for_module_load() != self.executing_unit_sym()
+            && self.module.eval_import_unit != Some(self.executing_unit_sym_for_module_load())
     }
 
     /// The import sets around code running in a module's own top level: the

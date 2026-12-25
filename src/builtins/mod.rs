@@ -17,7 +17,6 @@ pub(crate) mod lazy_slip;
 pub(crate) mod map_hash_coerce;
 pub(crate) mod math_prim;
 pub(crate) mod method_introspection;
-mod method_snapshot_index_gen;
 pub(crate) mod method_table;
 pub(crate) mod methods_0arg;
 mod methods_narg;
@@ -43,26 +42,13 @@ pub(crate) mod stream_decoder;
 pub(crate) mod string_pos;
 pub(crate) mod substr;
 pub(crate) mod transliterate;
-pub(crate) mod unicode;
-pub(crate) mod unicode_blocks;
-// The general-category table and NFC live in `crate::ucd`, below the parser
-// (issue #10779); these keep the old paths.
-pub(crate) use crate::ucd::gc as unicode_gc;
-pub(crate) use crate::ucd::normalize::nfc;
-// Test-only: the generators and verifiers for the tables below. Declared with
-// the `#[path]` form so `check-panic-surface` excludes them -- their
-// `expect`/`panic!` calls are test scaffolding, where failing loudly is the
-// correct behaviour, and should not consume the production panic budget.
-pub(crate) use crate::ucd::unicode_name;
-pub(crate) mod unicode_prop_class;
-pub(crate) mod unicode_script;
-mod unicode_script_data;
-#[cfg(test)]
-#[path = "unicode_script_gen.rs"]
-mod unicode_script_gen;
-pub(crate) mod uniprop;
-mod uniprop_tables;
+// The Unicode properties need no interpreter and live in `mutsu-core`; these
+// keep the old paths.
 use crate::value::{RuntimeError, Value, ValueView};
+pub(crate) use mutsu_core::builtins::{
+    method_snapshot_index_gen, nfc, unicode, unicode_blocks, unicode_gc, unicode_name,
+    unicode_prop_class, uniprop,
+};
 use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero};
 
@@ -257,6 +243,34 @@ pub(crate) fn mvm_array_read_buf_oob_message(offset: i64, elems: usize, count: u
     format!("MVMArray: read_buf out of bounds offset {offset} start 0 elems {elems} count {count}")
 }
 
+/// The ` near bytes 63 64 ff` of a malformed UTF-8 error: the byte the decoder
+/// stopped at and the ones before it, as MoarVM words it. `valid` is the
+/// length of the well-formed prefix, `bad_len` that of the sequence after it.
+// Cost: O(1).
+fn malformed_utf8_near(bytes: &[u8], valid: usize, bad_len: usize) -> String {
+    // After a lead byte the decoder stops at the byte that does not continue
+    // the sequence; a byte that cannot start one stops it at once.
+    let starts_sequence = matches!(bytes[valid], 0xc2..=0xf4);
+    let stop = if starts_sequence {
+        valid + bad_len
+    } else {
+        valid
+    };
+    // MoarVM leaves the first byte of the text out.
+    let first = stop.saturating_sub(2).max(1);
+    let near: Vec<String> = bytes
+        .get(first..=stop)
+        .unwrap_or_default()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    match near.len() {
+        0 => String::new(),
+        1 => format!(" near byte {}", near[0]),
+        _ => format!(" near bytes {}", near.join(" ")),
+    }
+}
+
 fn utf8_line_col(prefix: &[u8]) -> (usize, usize) {
     let s = std::str::from_utf8(prefix).unwrap_or("");
     let (mut line, mut col) = (1usize, 1usize);
@@ -353,15 +367,9 @@ fn decode_bytes_unnormalized(bytes: &[u8], encoding_name: &str) -> Result<String
                     ))
                 } else {
                     let (line, col) = utf8_line_col(&bytes[..vup]);
-                    let s = if vup > 0 { vup - 1 } else { 0 };
-                    let end = (vup + 2).min(bytes.len());
-                    let near: Vec<String> =
-                        bytes[s..end].iter().map(|b| format!("{:02x}", b)).collect();
+                    let near = malformed_utf8_near(bytes, vup, e.error_len().unwrap_or(1));
                     Err(RuntimeError::new(format!(
-                        "Malformed UTF-8 near bytes {} at line {} col {}",
-                        near.join(" "),
-                        line,
-                        col
+                        "Malformed UTF-8{near} at line {line} col {col}"
                     )))
                 }
             }

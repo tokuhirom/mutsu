@@ -407,7 +407,7 @@ impl Interpreter {
     /// `CallSite::skip_constraint_recheck`'s doc comment for why that verdict may be
     /// trusted instead of re-running the constraint.
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::runtime) fn check_positional_param_where_constraint(
+    pub(crate) fn check_positional_param_where_constraint(
         &mut self,
         pd: &ParamDef,
         binding_name: &str,
@@ -5235,14 +5235,8 @@ fn parameter_where_binding_error(
 }
 
 fn signature_constraint_for_error(param_defs: &[ParamDef]) -> String {
-    let mut defs = param_defs.to_vec();
-    for pd in &mut defs {
-        if pd.is_type_only() {
-            pd.name = crate::ast::ANON_SCALAR_PARAM.to_string();
-            pd.target = crate::ast::ParamTarget::Anonymous('$');
-        }
-    }
-    format!(":{}", crate::runtime::Interpreter::build_signature_string(&defs))
+    use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_raku};
+    signature_raku(&param_defs_to_sig_info(param_defs, None, SigHome::Block), None)
 }
 
 fn normalize_coercion_binding_error(

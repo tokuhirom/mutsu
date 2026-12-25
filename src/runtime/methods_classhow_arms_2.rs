@@ -417,7 +417,7 @@ impl Interpreter {
     /// value derives its owner from the value and is not memoized, and
     /// neither is a call while a multi of that name is still being declared.
     // Cost: O(1) amortized on a hit; `collect_can_methods`' cost on a miss.
-    fn collect_can_methods_memo(&mut self, invocant: &Value, method_name: &str) -> Vec<Value> {
+    pub(super) fn collect_can_methods_memo(&mut self, invocant: &Value, method_name: &str) -> Vec<Value> {
         let class_sym = match invocant.view() {
             ValueView::Package(name) => name,
             // An `Attribute` answers `DEPRECATED` from its own trait state.
