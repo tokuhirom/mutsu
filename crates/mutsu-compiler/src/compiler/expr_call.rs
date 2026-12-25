@@ -60,6 +60,45 @@ impl Compiler {
         }
     }
 
+    /// The variable or the single element whose container `$x.item`,
+    /// `item($x)` or `$($x)` answers (#23831), for the sites that bind to the
+    /// container, step it or assign to it. `None` for any other expression,
+    /// and for a list or a slice, which `item` puts into a container of its own.
+    // Cost: O(n), n = wrappers around the variable or element.
+    pub(super) fn container_behind_item(expr: &Expr) -> Option<&Expr> {
+        let mut inner = expr.peel_parens();
+        let mut itemized = false;
+        loop {
+            let next = match inner {
+                Expr::MethodCall {
+                    target,
+                    name,
+                    args,
+                    modifier: None,
+                    ..
+                } if *name == crate::sym!("item") && args.is_empty() => target.as_ref(),
+                Expr::Call { name, args, .. } if *name == crate::sym!("item") => {
+                    match args.as_slice() {
+                        [arg] => arg,
+                        _ => return None,
+                    }
+                }
+                Expr::Itemize(item)
+                | Expr::Contextualizer {
+                    kind: crate::ast::ContextKind::Item,
+                    inner: item,
+                } => item,
+                Expr::Var(_) => return itemized.then_some(inner),
+                Expr::Index { index, .. } => {
+                    return (itemized && !Self::index_expr_is_slice(index)).then_some(inner);
+                }
+                _ => return None,
+            };
+            inner = next.peel_parens();
+            itemized = true;
+        }
+    }
+
     /// The scalar variable a plain assignment `($var = v)` (or the anonymous
     /// `($ = v)`) writes, whose container the assignment evaluates to. Not a
     /// bind, an `@`/`%`/`&` target or a package-qualified name.
