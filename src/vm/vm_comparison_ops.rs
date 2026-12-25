@@ -87,8 +87,7 @@ fn complex_parts(v: &Value) -> (f64, f64) {
 /// The left operand is checked first; `None` for every other operand pair.
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
 fn str_numeric_pair_failure(l: &Value, r: &Value) -> Option<Value> {
-    crate::runtime::utils::str_numeric_operand_failure(l)
-        .or_else(|| crate::runtime::utils::str_numeric_operand_failure(r))
+    crate::runtime::utils::operand_pair_failure(l, r)
 }
 
 /// The operand whose own `.Numeric` came back a `Failure` (`"a".IO`, a `Cool`

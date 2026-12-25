@@ -2497,7 +2497,7 @@ impl Interpreter {
             }
             assigned
         } else {
-            let v = crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_popped);
+            let v = raw_popped;
             // Only a plain `=` assignment installs a Scalar container; binds
             // (`:=`), rebinds, and `constant` install the value itself.
             if is_bind
@@ -3706,8 +3706,7 @@ impl Interpreter {
             } else {
                 let arc = arc.clone();
                 if scalar {
-                    let normalized =
-                        crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val);
+                    let normalized = val;
                     // The topic aliasing a `Scalar` (an element, a `$` variable)
                     // itemizes like any scalar store; aliasing a whole bare
                     // `@`/`%` container (`given @a { .=reverse }`) writes back raw.

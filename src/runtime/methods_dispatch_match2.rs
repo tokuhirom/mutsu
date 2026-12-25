@@ -130,6 +130,10 @@ impl Interpreter {
             Some(c) => c,
             None => return Some(Err(RuntimeError::new("produce expects a callable"))),
         };
+        // As for `reduce`: `Any.produce` of an undefined invocant is `Nil`.
+        if !crate::runtime::types::value_is_defined(&target) {
+            return Some(Ok(Value::NIL));
+        }
         if !matches!(
             target.view(),
             ValueView::Array(_, _)

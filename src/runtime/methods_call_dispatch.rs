@@ -1891,7 +1891,23 @@ impl Interpreter {
                 if public.is_empty() {
                     return None;
                 }
+                // A `Date` or `DateTime` subclass has its parent's too.
                 let mut named = ValueMap::default();
+                if let ValueView::Instance { attributes, .. } = target.view()
+                    && (crate::value::temporal_core::is_date(&attributes.as_map())
+                        || crate::value::temporal_core::is_datetime(&attributes.as_map()))
+                    && let Ok(parent) =
+                        crate::builtins::methods_0arg::coercion::value_to_capture(target)
+                    && let ValueView::Capture { named: inherited, .. } = parent.view()
+                {
+                    let declared = |name: &str| attrs.iter().any(|a| a.name == name);
+                    named.extend(
+                        inherited
+                            .iter()
+                            .filter(|(name, _)| !declared(name))
+                            .map(|(name, value)| (name.clone(), value.clone())),
+                    );
+                }
                 for name in public {
                     match self.call_method_with_values(target.clone(), &name, vec![]) {
                         Ok(v) => {

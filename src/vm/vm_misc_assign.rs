@@ -679,10 +679,7 @@ impl Interpreter {
             }
             assigned
         } else {
-            Self::itemize_scalar_store(
-                &name,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_val),
-            )
+            Self::itemize_scalar_store(&name, raw_val)
         };
         val = self.apply_attr_container_element_type(&name, val, false)?;
         if val.is_nil()

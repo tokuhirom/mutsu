@@ -1409,34 +1409,6 @@ impl Interpreter {
     }
 }
 
-pub(super) fn normalize_scalar_assignment_value(val: Value) -> Value {
-    let is_nilish = |v: &Value| match v.view() {
-        ValueView::Nil => true,
-        ValueView::Package(sym) => sym.as_str() == "Any",
-        _ => false,
-    };
-    // Only a 1-element Seq/Slip of a nilish value collapses to Nil (a
-    // cross-metaop intermediate shape, #872). A real Array must survive:
-    // `my \r = [Any]` / `my $x = [Any]` keep the array, matching Rakudo
-    // (DBIish reads a NULL row as `[Any]` and binds it with `\r = ...`).
-    let single_nilish = match val.view() {
-        // A `Str.comb` / `.lines` / `.words` cursor (or a lazy `.keys` /
-        // `.combinations` / ... iterator) yields only defined elements, so
-        // it is never nilish; asking its length would pull all of it.
-        ValueView::Seq(items) if items.has_unread_defined_source() => false,
-        // Nor is one nothing has read yet: a cursor over a live list
-        // (`my $s := @a.values`) must stay unread until it is consumed,
-        // so a later `@a.push` shows through (#17938). The one-nilish
-        // collapse is for an intermediate that is already there, and
-        // rakudo keeps `[Any].values` as the Seq it is.
-        ValueView::Seq(items) if items.has_unread_pure_source() => false,
-        ValueView::Seq(items) => items.len() == 1 && items.first().is_some_and(is_nilish),
-        ValueView::Slip(items) => items.len() == 1 && items.first().is_some_and(is_nilish),
-        _ => false,
-    };
-    if single_nilish { Value::NIL } else { val }
-}
-
 pub(crate) fn extract_varref_binding(raw_val: Value) -> (Value, Option<String>) {
     match raw_val.as_varref() {
         Some((name, inner, _)) => (inner.clone(), Some(name.resolve())),

@@ -3696,10 +3696,7 @@ impl Interpreter {
         } else if env_key.starts_with('%') {
             self.coerce_hash_var_value(None, &env_key, val, None)?
         } else {
-            let stored = Self::itemize_scalar_store(
-                &env_key,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val),
-            );
+            let stored = Self::itemize_scalar_store(&env_key, val);
             // `PROCESS::<$x> = Nil` decays to the `Any` type object, matching
             // an ordinary untyped scalar assignment (`reset_nil_untyped_scalar`,
             // the same helper `SetLocal` uses) — see
@@ -3901,10 +3898,7 @@ impl Interpreter {
             } else if resolved_name.starts_with('%') {
                 self.coerce_hash_var_value(None, &resolved_name, val, None)?
             } else {
-                Self::itemize_scalar_store(
-                    &resolved_name,
-                    crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val),
-                )
+                Self::itemize_scalar_store(&resolved_name, val)
             };
 
             self.check_readonly_for_modify(&resolved_name)?;
