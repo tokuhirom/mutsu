@@ -692,6 +692,18 @@ impl SpecBody {
                     SOp::AccessorElemStore(u16::try_from(i).ok()?)
                 }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
+                OpCode::HyperMethodCall { .. }
+                    if let Some(s) = super::vm_spec_hyper::hyper_shape(body, &body.ops[i]) =>
+                {
+                    s
+                }
+                OpCode::SlipPositionals | OpCode::MakeListSlip(0)
+                    if let Some((s, w)) = super::vm_spec_reduce::reduce_shape(body, i)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t < i + w) =>
+                {
+                    width = w;
+                    s
+                }
                 // `@x = |e` on the run's own copy of an `@` parameter.
                 OpCode::MakeListSlip(0)
                     if let Some(k) = super::vm_spec_body_hash::slip_refill_slot(body, i)
@@ -1000,7 +1012,9 @@ impl SpecBody {
             return None;
         }
         for region in &mut tries {
-            region.end_pc = start_of[region.end]?;
+            // A region the frame finishes may take its end with it: no op of
+            // it then runs up to the end.
+            region.end_pc = start_of[region.end..].iter().find_map(|pc| *pc)?;
         }
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
