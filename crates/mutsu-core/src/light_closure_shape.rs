@@ -2,6 +2,7 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
+use crate::ast::RoutineDeclarator;
 use crate::light_closure_loops::slot_only_loop_variable;
 use crate::light_closure_methods::{
     LightMethodSite, captured_aggregate, captured_arg_sources, frame_free_builtin,
@@ -378,12 +379,20 @@ impl LightClosureShape {
                 // A closure made by the body captures the frame's tier, which
                 // then answers lexicals as the full call's does. One with a
                 // `state` keys it by a scope this frame does not open.
-                OpCode::MakeLambda(_, Some(idx), _) | OpCode::MakeBlockClosure(_, Some(idx))
-                    if !topic_param
-                        && cc
-                            .closure_compiled_codes
-                            .get(*idx as usize)
-                            .is_some_and(|inner| inner.state_locals.is_empty()) =>
+                OpCode::MakeLambda(_, Some(idx), _)
+                | OpCode::MakeBlockClosure(_, Some(idx))
+                | OpCode::MakeAnonSub(_, Some(idx), true)
+                | OpCode::MakeAnonSubParams(
+                    _,
+                    Some(idx),
+                    _,
+                    _,
+                    RoutineDeclarator::Block | RoutineDeclarator::PointyBlock,
+                ) if !topic_param
+                    && cc
+                        .closure_compiled_codes
+                        .get(*idx as usize)
+                        .is_some_and(|inner| inner.state_locals.is_empty()) =>
                 {
                     makes_closures = true;
                     needs_names = true;

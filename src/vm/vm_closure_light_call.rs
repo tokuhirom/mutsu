@@ -806,6 +806,9 @@ impl Interpreter {
         let _pkg_guard = self.enter_closure_package(data);
         let _readonly_guard =
             declares.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
+        let making_frame = shape
+            .makes_closures
+            .then(|| self.enter_closure_making_frame(data, cc));
         if shape.makes_closures {
             self.install_closure_capture(data, cc);
             self.env_mut().insert_sym(
@@ -829,7 +832,8 @@ impl Interpreter {
 
         let saved_line = self.cur_source_line;
         let saved_stack_depth = self.stack.len();
-        let saved_upvalues = (!shape.upvalues.is_empty())
+        // A closure the body makes captures through its frame's upvalues too.
+        let saved_upvalues = (!shape.upvalues.is_empty() || shape.makes_closures)
             .then(|| std::mem::replace(&mut self.upvalues, upvalues.to_vec()));
         let routine_base = self.routine_stack_len();
         // The frame the full entry pushes: a pointy block's carries the
@@ -903,6 +907,9 @@ impl Interpreter {
             Ok(Err(e)) => Err(e),
             Err(payload) => {
                 self.unwind_call_frames_to(entry_call_depth);
+                if let Some(caller) = making_frame {
+                    self.leave_closure_making_frame(caller);
+                }
                 self.finish_closure_light_env(cc, caller_env);
                 self.pop_light_call_caller_frame(pushed_caller_frame);
                 self.finish_closure_light(
@@ -916,6 +923,9 @@ impl Interpreter {
                 std::panic::resume_unwind(payload);
             }
         };
+        if let Some(caller) = making_frame {
+            self.leave_closure_making_frame(caller);
+        }
         self.finish_closure_light_env(cc, caller_env);
         self.pop_light_call_caller_frame(pushed_caller_frame);
         self.finish_closure_light(

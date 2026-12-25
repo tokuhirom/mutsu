@@ -2,8 +2,70 @@
 //! a tier of the call's frame, and the names that must beat the caller's.
 
 use super::*;
+use crate::runtime::scope_stack::ScopeFrame;
+
+/// The creating-frame state of a caller, put aside while a closure's body that
+/// makes closures runs on the light call: what `VmCallFrame` keeps of it for
+/// the full call. Creating a closure asks it which captures are fresh for each
+/// iteration of a loop and which names the frame vouches for.
+pub(super) struct ClosureMakingFrame {
+    loop_local_vars: ScopeFrame,
+    loop_local_saved_env: ScopeFrame,
+    block_declared_vars: ScopeFrame,
+    active_loop_param_names: ScopeFrame,
+    active_loop_rw_param_names: ScopeFrame,
+    authoritative: Vec<Symbol>,
+    owned: Vec<Symbol>,
+}
 
 impl Interpreter {
+    /// Give the frame of `data`'s body its own [`ClosureMakingFrame`] state,
+    /// and answer the caller's.
+    // Cost: O(a), a = the names the closure vouches for.
+    pub(super) fn enter_closure_making_frame(
+        &mut self,
+        data: &crate::value::SubData,
+        cc: &CompiledCode,
+    ) -> Box<ClosureMakingFrame> {
+        let authoritative = crate::runtime::resolution_map_grep::frame_authoritative_set(
+            cc,
+            &data.authoritative_captures,
+            &data.own_cell_captures,
+        );
+        Box::new(ClosureMakingFrame {
+            loop_local_vars: self.topic_state.loop_local_vars.push_frame(),
+            loop_local_saved_env: self.topic_state.loop_local_saved_env.push_frame(),
+            block_declared_vars: self.lexicals.block_declared_vars.push_frame(),
+            active_loop_param_names: self.topic_state.active_loop_param_names.push_frame(),
+            active_loop_rw_param_names: self.topic_state.active_loop_rw_param_names.push_frame(),
+            authoritative: std::mem::replace(&mut self.frame_authoritative, authoritative),
+            owned: std::mem::replace(&mut self.frame_owned, data.owned_captures.clone()),
+        })
+    }
+
+    /// Give the caller back what [`Self::enter_closure_making_frame`] put aside.
+    // Cost: O(1) plus the scopes an abandoned body left open.
+    pub(super) fn leave_closure_making_frame(&mut self, caller: Box<ClosureMakingFrame>) {
+        let caller = *caller;
+        self.topic_state
+            .loop_local_vars
+            .pop_frame(caller.loop_local_vars);
+        self.topic_state
+            .loop_local_saved_env
+            .pop_frame(caller.loop_local_saved_env);
+        self.lexicals
+            .block_declared_vars
+            .pop_frame(caller.block_declared_vars);
+        self.topic_state
+            .active_loop_param_names
+            .pop_frame(caller.active_loop_param_names);
+        self.topic_state
+            .active_loop_rw_param_names
+            .pop_frame(caller.active_loop_rw_param_names);
+        self.frame_authoritative = caller.authoritative;
+        self.frame_owned = caller.owned;
+    }
+
     /// Make the current env, a frame's fresh overlay over the caller's, answer
     /// lexicals as `data`'s creation scope did.
     // Cost: O(c), c = the plain lexicals and shared cells of the capture, plus
