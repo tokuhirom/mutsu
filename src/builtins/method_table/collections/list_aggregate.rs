@@ -212,7 +212,7 @@ pub(crate) fn is_dispatched_addend(value: &Value) -> bool {
         v.is_package_value()
             || v.is_nil()
             || matches!(v.view(), ValueView::Instance { .. })
-            || crate::runtime::utils::has_no_number(v)
+            || crate::runtime::require_numeric_candidate(v).is_err()
             || matches!(v.view(), ValueView::Str(s)
                 if crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none())
     };
@@ -282,9 +282,14 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
             let sum = crate::builtins::range_bounds_int::range_sum(target);
             Some(sum.map_or_else(
                 || {
-                    runtime::value_to_list(target)
-                        .into_iter()
-                        .try_fold(Value::int(0), crate::builtins::arith_add)
+                    // A string that is no number ends the sum.
+                    runtime::value_to_list(target).into_iter().try_fold(
+                        Value::int(0),
+                        |sum, item| {
+                            crate::runtime::utils::check_str_numeric(&item)?;
+                            crate::builtins::arith_add(sum, item)
+                        },
+                    )
                 },
                 Ok,
             ))
@@ -337,32 +342,7 @@ pub(crate) fn permutations(target: &Value, args: &[Value]) -> Option<Result<Valu
             .unwrap_or_else(|| runtime::value_to_list(target))
     };
     if items.len() > 20 {
-        let factorial = crate::builtins::functions::factorial_bigint(items.len() as u64);
-        let ll = crate::value::LazyList {
-            fixtures: None,
-            origin: None,
-            body: crate::value::LazyList::no_body(),
-            env: crate::env::Env::new(),
-            cache: std::sync::Mutex::new(None),
-            generation_state: std::sync::Mutex::new(None),
-            compiled_code: None,
-            compiled_fns: None,
-            elems_count: Some(Value::bigint_arc(factorial)),
-            scan_spec: None,
-            sequence_spec: None,
-            coroutine: None,
-            lazy_pipe: None,
-            closure_seq: None,
-            walk_pending: None,
-            cat_pull: None,
-            list_context: false,
-            hyper_kind: Default::default(),
-            hyper_config: None,
-            cached_no_sink: false,
-            generator_origin: None,
-            exhausted: Default::default(),
-            itemized: false,
-        };
+        let ll = crate::value::LazyList::new_refused_permutations(items.len());
         return Some(Ok(Value::lazy_list(crate::gc::Gc::new(ll))));
     }
     Some(Ok(

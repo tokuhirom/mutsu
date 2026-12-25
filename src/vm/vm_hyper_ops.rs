@@ -64,10 +64,17 @@ impl Interpreter {
         self.refuse_untranslatable(&target)?;
         let text = self.subst_subject(&target)?;
 
-        let translated = crate::builtins::transliterate::transliterate(
-            &text, from, to, delete, squash, complement,
-        );
-        let translated_value = Value::str(translated.clone());
+        // `tr/a..c/xy/` is `.trans("a..c" => "xy")` with the same adverbs.
+        let mut args = vec![Value::value_pair(
+            Value::str(from.to_string()),
+            Value::str(to.to_string()),
+        )];
+        for (name, on) in [("d", delete), ("s", squash), ("c", complement)] {
+            if on {
+                args.push(Value::pair(name.to_string(), Value::TRUE));
+            }
+        }
+        let translated_value = self.dispatch_trans(Value::str(text.clone()), &args)?;
 
         // tr/// (lowercase) always modifies $_. TR/// (uppercase) returns the
         // translated copy even when it appears as the RHS of smartmatch.
@@ -105,11 +112,11 @@ impl Interpreter {
         // original and the transliterated string; it stringifies to `after`.
         // TR/// (non-destructive) returns a plain Str with the translated text.
         let result = if non_destructive {
-            Value::str(translated)
+            translated_value
         } else {
             let mut sd_attrs = std::collections::HashMap::new();
             sd_attrs.insert("before".to_string(), Value::str(text));
-            sd_attrs.insert("after".to_string(), Value::str(translated));
+            sd_attrs.insert("after".to_string(), translated_value);
             Value::make_instance(crate::sym!("StrDistance"), sd_attrs)
         };
         self.stack.push(result);
@@ -647,6 +654,10 @@ impl Interpreter {
                 return Ok(v);
             }
         }
+        if let Some(name @ ("min" | "max")) = op.as_plain() {
+            let (left, right) = (left.deref_container(), right.deref_container());
+            return self.min_max_values(name == "min", false, left, right);
+        }
         self.eval_infix_shape(op, left, right)
     }
 
@@ -839,6 +850,9 @@ pub(super) fn deitemize_hyper_operand(v: &Value) -> Value {
     match v.view() {
         ValueView::Array(items, kind) if kind.is_itemized() => {
             Value::array_with_kind(items.clone(), kind.decontainerize())
+        }
+        ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {
+            crate::vm::vm_gather_seq::hyper_seq_elements(v)
         }
         ValueView::Scalar(inner) => (*inner).clone(),
         // An Array element's own container (`@a.head`, `.tail`) hypers as

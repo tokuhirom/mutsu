@@ -228,6 +228,18 @@ impl Interpreter {
             list.reverse();
             base_op = inner;
         }
+        // `[max] a, b` is `a max b`; more operands are one list, where the
+        // first of two equal values is the answer.
+        if matches!(base_op, "min" | "max") && !scan && !negate && op_callable.is_none() {
+            match <[Value; 2]>::try_from(list) {
+                Ok([left, right]) => {
+                    let value = self.min_max_values(base_op == "min", false, left, right)?;
+                    self.stack.push(value);
+                    return Ok(());
+                }
+                Err(operands) => list = operands,
+            }
+        }
         if base_op == "," {
             if scan {
                 let mut out = Vec::with_capacity(list.len());
@@ -430,6 +442,8 @@ impl Interpreter {
                     Value::TRUE
                 } else if is_set_op && callable.is_none() {
                     self.set_reduction_one_arg(base_op, list[0].clone())?
+                } else if base_op == "minmax" && callable.is_none() {
+                    crate::runtime::minmax_bounds::minmax_of(std::iter::once(&list[0]))?
                 } else {
                     list[0].clone()
                 };

@@ -129,6 +129,23 @@ impl Interpreter {
         };
         Ok(self.enum_composition_role(&key)?.unwrap_or(name))
     }
+
+    /// The role that `NAME(value)` on the right of `does`/`but` initializes:
+    /// the role `name`, or the one the enum `name` composes as.
+    // Cost: as `mixin_role_sym`, for an enum plus building its role once.
+    pub(crate) fn mixin_role_or_enum(
+        &mut self,
+        name: Symbol,
+    ) -> Result<Option<Symbol>, RuntimeError> {
+        if let Some(role) = self.mixin_role_sym(name) {
+            return Ok(Some(role));
+        }
+        let Some(key) = self.resolve_enum_type_key(name.as_str()) else {
+            return Ok(None);
+        };
+        let role = self.enum_composition_role(&key)?;
+        Ok(role.map(|role| Symbol::intern(&role)))
+    }
 }
 
 /// The methods every enum has of its own, as rakudo's `EnumHOW` composes them

@@ -61,7 +61,8 @@ impl Interpreter {
         }
         // A grammar's built-in ancestors (`Grammar is Match is Capture`) are
         // not registered classes and declare nothing the default constructor
-        // builds: a grammar instance is a plain instance of its class, which
+        // builds: a grammar instance is an instance of its class made an empty
+        // `Match`, which
         // `dispatch_new` assembles the same way. (A `class M is Match` is not
         // a grammar and keeps its Match-shaped construction.)
         let grammar_bases = self.class_is_grammar(cn_resolved);
@@ -705,6 +706,13 @@ impl Interpreter {
             &class_attrs,
             has_build_overrides,
         );
+        let is_match_class = self.class_is_grammar(cn_resolved)
+            || cn_resolved != "Match"
+                && self
+                    .types
+                    .class_mro(cn_resolved)
+                    .iter()
+                    .any(|name| *name == crate::sym!("Match"));
         let plan = std::sync::Arc::new(super::NativeCtorPlan {
             seed_defaults,
             deferred_seeds,
@@ -713,6 +721,7 @@ impl Interpreter {
             eligible,
             eligible_when_user_new_declines,
             noarg_user_new_declines: std::sync::OnceLock::new(),
+            is_match_class,
             new_candidates: std::sync::OnceLock::new(),
             named_user_new_declines: Default::default(),
             smiley_rules: std::sync::OnceLock::new(),
