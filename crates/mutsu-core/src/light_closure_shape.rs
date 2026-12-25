@@ -2,6 +2,7 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
+use crate::light_closure_methods::{LightMethodSite, captured_arg_sources, light_method_site};
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
     CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK, FrameLexicalRef, OpCode,
@@ -54,11 +55,16 @@ pub struct LightClosureShape {
     /// The 0-argument method calls on a parameter (`$^a.tail`), as
     /// `(slot, ip)` of the `CallMethodMut` right after the parameter's
     /// `GetLocal`. The general call path reads and writes the receiver's
-    /// variable by name, which the light frame does not hold, so the light
-    /// call admits each only when the site's memoized pure row answers it
-    /// for that argument (`Interpreter::list_row_front_row`), which the
-    /// call then runs through (`try_list_row_front`).
+    /// variable by name, so the light call gives the body an env tier unless
+    /// the site's memoized pure row answers each for that argument
+    /// (`Interpreter::light_method_rows_answer`).
     pub param_method_sites: Box<[(u32, u32)]>,
+    /// The body makes other method calls, which always need that tier.
+    pub framed_methods: bool,
+    /// The captured variables that are the receivers of such calls. Each must
+    /// be captured as a shared cell: a method may rebind its receiver's
+    /// variable, and a rebound value would have to be copied back.
+    pub captured_receivers: Box<[Symbol]>,
     /// The leading local slots, one per parameter. The slots after them are
     /// the `my` scalars the body declares.
     pub params: u32,
@@ -162,6 +168,8 @@ impl LightClosureShape {
         let mut bare_words = Vec::new();
         let mut code_var_upvalues = Vec::new();
         let mut param_method_sites = Vec::new();
+        let mut framed_methods = false;
+        let mut captured_receivers: Vec<Symbol> = Vec::new();
         let mut named_calls = false;
         let mut sourced_captures = Vec::new();
         let mut named_captures = Vec::new();
@@ -363,29 +371,31 @@ impl LightClosureShape {
                     }
                     _ => return None,
                 },
-                OpCode::CallMethodMut {
-                    name_idx,
-                    arity: 0,
-                    target_slot: Some(slot),
-                    modifier_idx: None,
-                    quoted: false,
-                    arg_sources_idx: None,
-                    named_spec_idx: None,
-                    ..
-                } if (*slot as usize) < cc.locals.len()
-                    && ip > 0
-                    && declared & (1u64 << slot) == 0
-                    && matches!(cc.ops[ip - 1], OpCode::GetLocal(s) if s == *slot)
-                    && !cc.const_sym(*name_idx).with_str(|n| n == "VAR") =>
-                {
-                    param_method_sites.push((*slot, ip as u32));
+                OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. } => {
+                    match light_method_site(cc, ip, topic_param)? {
+                        LightMethodSite::Param { slot } if !slot_in(declared, slot) => {
+                            param_method_sites.push((slot, ip as u32));
+                        }
+                        LightMethodSite::Param { .. } => framed_methods = true,
+                        LightMethodSite::Framed { captured } => {
+                            framed_methods = true;
+                            captured_receivers.extend(captured);
+                            sourced_captures.extend(captured_arg_sources(cc, ip));
+                        }
+                    }
                 }
+                // The container of an element, or its value, for a subscript
+                // the body ends with; as `Index`, it reads the stack alone.
+                OpCode::IndexTailElem { .. } => {}
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
         }
-        // Only a by-name call and a read by name look for the container.
-        if !named_calls && sourced_captures.iter().any(|s| !named_captures.contains(s)) {
+        // Only a call that has the frame's env, and a read by name, look for
+        // the container.
+        if !(named_calls || framed_methods)
+            && sourced_captures.iter().any(|s| !named_captures.contains(s))
+        {
             return None;
         }
         // Every store to an enclosing variable is one of those above.
@@ -431,6 +441,8 @@ impl LightClosureShape {
             bare_words: bare_words.into_boxed_slice(),
             code_var_upvalues: code_var_upvalues.into_boxed_slice(),
             param_method_sites: param_method_sites.into_boxed_slice(),
+            framed_methods,
+            captured_receivers: captured_receivers.into_boxed_slice(),
             params,
             topic_param,
             named_calls,
@@ -443,7 +455,8 @@ impl LightClosureShape {
 
     /// The ops that take their operands from the stack and push a result,
     /// touching no variable, frame or control flow outside the body.
-    fn op_is_pure(op: &OpCode) -> bool {
+    // Cost: O(1).
+    pub(crate) fn op_is_pure(op: &OpCode) -> bool {
         matches!(
             op,
             OpCode::LoadConst(_)
@@ -466,6 +479,7 @@ impl LightClosureShape {
                 | OpCode::NumCoerce
                 | OpCode::StrCoerce
                 | OpCode::Concat
+                | OpCode::StringConcat(_)
                 | OpCode::NumEq
                 | OpCode::NumNe
                 | OpCode::NumLt

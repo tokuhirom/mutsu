@@ -144,15 +144,15 @@ impl Interpreter {
     /// running state scope (the one its `state` variables live in, which a
     /// `.map` loop sets to the callback's clone too); the flag lives in the
     /// shared `once` store, as a `once` block's result does.
-    // Cost: one keyed store probe, O(k), k = key length.
+    // Cost: O(1), one keyed store probe.
     pub(crate) fn take_running_clone_first_flag(&self) -> bool {
         let scope = self.lexicals.state_scope_id.get();
-        let key = format!("FIRST#{scope:?}");
+        let key = crate::runtime::once_store::OnceKey::First(scope);
         let store = self.control.once_store();
-        match store.claim(&key) {
+        match store.claim(key) {
             crate::runtime::once_store::OnceClaim::Cached(_) => false,
             crate::runtime::once_store::OnceClaim::Claimed => {
-                store.fulfill(&key, Value::NIL);
+                store.fulfill(key, Value::NIL);
                 true
             }
         }

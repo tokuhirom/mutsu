@@ -3194,9 +3194,9 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(e), e = elements slipped (copied into the Slip; a deferred Seq or gather
-            // is pulled first).
+            // or a lazy list that ends is pulled first).
             OpCode::MakeSlip => {
-                self.exec_make_slip_op()?;
+                self.exec_make_argument_slip_op()?;
                 *ip += 1;
             }
             // Cost: O(1), plus O(p) for the p positionals of a capture or match.
@@ -3228,7 +3228,7 @@ impl Interpreter {
             // Cost: the callee lookup of `MarkRwArgRefContextCallee`, plus O(e) as
             // `ArrayElementCells` when the callee binds containers.
             OpCode::SlipArgCells(slip) => {
-                self.exec_slip_arg_cells_op(code, slip);
+                self.exec_slip_arg_cells_op(code, slip)?;
                 *ip += 1;
             }
             // Cost: O(e), e = elements of a multi-item returned Slip (copied into an Array).
