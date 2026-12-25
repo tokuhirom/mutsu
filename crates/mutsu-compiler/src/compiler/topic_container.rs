@@ -80,26 +80,27 @@ impl Compiler {
         let Some((param, needs_container)) = writable_scalar_param(body) else {
             return (false, None);
         };
-        let must_hold = needs_container && match topic.peel_parens() {
-            Expr::Var(name) if crate::with_desugar::is_tmp_name(name) => {
-                self.with_value_temps.contains(name)
-            }
-            // An attribute that holds an aggregate, and a dynamic variable, are
-            // written back by name.
-            Expr::Var(name) => {
-                crate::value::attr_twigil_base(name).is_none() && !name.starts_with('*')
-            }
-            Expr::Itemize(inner) => {
-                matches!(&**inner, Expr::Var(name) if self.with_value_temps.contains(name))
-            }
-            Expr::Literal(_)
-            | Expr::ArrayVar(_)
-            | Expr::HashVar(_)
-            | Expr::Index { .. }
-            | Expr::PostfixOp { .. }
-            | Expr::Unary { .. } => true,
-            other => Self::is_choice_topic(other),
-        };
+        let must_hold = needs_container
+            && match topic.peel_parens() {
+                Expr::Var(name) if crate::with_desugar::is_tmp_name(name) => {
+                    self.with_value_temps.contains(name)
+                }
+                // An attribute that holds an aggregate, and a dynamic variable, are
+                // written back by name.
+                Expr::Var(name) => {
+                    crate::value::attr_twigil_base(name).is_none() && !name.starts_with('*')
+                }
+                Expr::Itemize(inner) => {
+                    matches!(&**inner, Expr::Var(name) if self.with_value_temps.contains(name))
+                }
+                Expr::Literal(_)
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+                | Expr::Index { .. }
+                | Expr::PostfixOp { .. }
+                | Expr::Unary { .. } => true,
+                other => Self::is_choice_topic(other),
+            };
         let name = must_hold.then(|| self.code.add_constant(Value::str(param.to_string())));
         (true, name)
     }

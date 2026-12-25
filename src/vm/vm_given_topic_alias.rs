@@ -125,10 +125,7 @@ impl Interpreter {
     /// to (`given $x -> $v is rw`): a write through either name is then seen
     /// through the other at once. `None` when the parameter holds the value.
     // Cost: O(1).
-    pub(super) fn pointy_topic_container(
-        pointy_rw: bool,
-        topic: &Value,
-    ) -> Option<Value> {
+    pub(super) fn pointy_topic_container(pointy_rw: bool, topic: &Value) -> Option<Value> {
         (pointy_rw && Self::holds_container(topic)).then(|| topic.clone())
     }
 

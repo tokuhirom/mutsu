@@ -3557,9 +3557,7 @@ impl Compiler {
                 let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
                 let topic = Self::with_temp_topic(topic, pointy_rw);
                 let element_source = match topic {
-                    Expr::Index { .. } if pointy_rw && self.is_element_loop_source(topic) => {
-                        None
-                    }
+                    Expr::Index { .. } if pointy_rw && self.is_element_loop_source(topic) => None,
                     Expr::Index { .. } if !alias_unobservable => {
                         let mut path = Vec::new();
                         let root = topic.index_path(&mut path);

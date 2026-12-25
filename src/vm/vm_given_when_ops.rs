@@ -279,10 +279,9 @@ impl Interpreter {
         // detached copy: it records no param name above, and `$_` is back at the
         // enclosing topic by now, so a writeback would store that unrelated
         // value into the source element.
-        let detached_pointy_copy =
-            (restore_outer_topic && pointy_param.is_none())
-                || bound_through_failover
-                || bound_to_container;
+        let detached_pointy_copy = (restore_outer_topic && pointy_param.is_none())
+            || bound_through_failover
+            || bound_to_container;
         let restore = move |this: &mut Self, write_back: bool| {
             let write_back =
                 write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
@@ -555,9 +554,7 @@ impl Interpreter {
         }
         // `do given $x { ... }` binds `$_` to `$x`'s container, as the
         // statement form does (#19585).
-        let topic = if element_source.is_none()
-            && (!restore_outer_topic || pointy_rw)
-        {
+        let topic = if element_source.is_none() && (!restore_outer_topic || pointy_rw) {
             let source = saved_container_ref.as_ref().map(|(n, s)| (n.as_str(), *s));
             self.given_topic_alias_cell(
                 code,

@@ -365,8 +365,7 @@ impl Compiler {
         let bound_to_param = then_branch.iter().any(
             |stmt| matches!(stmt, Stmt::Given { body, .. } if Self::has_writable_pointy_param(body)),
         );
-        let saved_reference =
-            std::mem::replace(&mut self.with_temp_holds_element, bound_to_param);
+        let saved_reference = std::mem::replace(&mut self.with_temp_holds_element, bound_to_param);
         let capture = then_branch
             .iter()
             .any(|stmt| matches!(stmt, Stmt::Given { .. }) && !bound_to_param)

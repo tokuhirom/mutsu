@@ -3053,7 +3053,9 @@ impl Interpreter {
                     && !Self::holds_container(&topic)
                 {
                     let param = format!("${}", crate::vm::vm_value_helpers::const_str(code, *name));
-                    return Err(crate::runtime::utils::parameter_rw_not_container(&param, &topic));
+                    return Err(crate::runtime::utils::parameter_rw_not_container(
+                        &param, &topic,
+                    ));
                 }
                 self.stack.push(topic);
                 *ip += 1;
