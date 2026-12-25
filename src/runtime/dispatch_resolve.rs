@@ -299,6 +299,18 @@ impl Interpreter {
         {
             return Ok(Some(def));
         }
+        self.resolve_operator_alias(name, arg_values, site)
+    }
+
+    /// The prefix or postfix operator a plain `name` spells, as
+    /// [`Self::resolve_function_with_alias`] tries it after `name` itself.
+    // Cost: two registry resolutions.
+    pub(super) fn resolve_operator_alias(
+        &mut self,
+        name: &str,
+        arg_values: &[Value],
+        site: &CallSite,
+    ) -> Resolved {
         // No `:` at all, so in particular no `::` qualifier.
         if name.contains(':') {
             return Ok(None);

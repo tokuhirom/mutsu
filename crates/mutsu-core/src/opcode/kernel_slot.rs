@@ -287,6 +287,11 @@ pub struct LoopKernelInfo {
     /// `CheckReadOnly` / `CheckReadOnlyModify` name operands of the region,
     /// checked once at entry (`true` = the modify form).
     pub readonly_checks: Box<[(bool, u32)]>,
+    /// The type constants of the region's declarations and typed carried
+    /// slots, and the types of its loops' parameters: the entry checks that
+    /// each still names the built-in type (ADR-18034 D1).
+    pub type_consts: Box<[u32]>,
+    pub param_types: Box<[&'static str]>,
     /// `.Num` call sites `(ip, receiver kind)`, checked at entry to reach
     /// the built-in method.
     pub num_sites: Box<[(u32, SlotKind)]>,

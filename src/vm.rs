@@ -213,6 +213,7 @@ pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
 pub(crate) use vm_var_delete_ops::delete_unnamed_array_slots;
 mod vm_call_light_named_prologue;
 mod vm_call_light_nominal;
+mod vm_call_light_prologue;
 mod vm_call_light_typed;
 mod vm_call_light_uint;
 mod vm_call_method_compiled;
@@ -225,6 +226,7 @@ mod vm_call_token_args;
 mod vm_caret_meta_dispatch;
 mod vm_light_closure_frame;
 mod vm_native_user_override;
+mod vm_protect_region;
 pub(crate) use vm_call_method_compiled_io::note_io_handle_user_method_declared;
 mod vm_attr_aggregate_slot;
 mod vm_attr_global_site;
@@ -549,6 +551,8 @@ mod vm_loop_kernel_call_emit;
 mod vm_loop_kernel_code_var;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_decl;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_elems;
 #[cfg(feature = "jit")]

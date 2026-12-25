@@ -228,6 +228,85 @@ impl Interpreter {
             .then_some(keys)
     }
 
+    /// Push the whole key [`Self::multi_arg_type_keys_impl`] gives `arg` when
+    /// it is a plain value: an instance, a type object, a built-in scalar
+    /// (unless `scalar_may_be_native`: a native one keys its native type as
+    /// well), an Array/List that is no native `array`, or a Hash of no more
+    /// than an element and a key type. `false`, with nothing pushed, for
+    /// anything else, a lazy `Match` included.
+    // Cost: O(1), read from the tag and the node's header; one intern per
+    // element or key type of a typed container.
+    #[inline]
+    fn push_plain_arg_key(arg: &Value, scalar_may_be_native: bool, keys: &mut Vec<Symbol>) -> bool {
+        if let Some(class) = arg.plain_instance_class() {
+            keys.push(class);
+            return true;
+        }
+        // The type-key statistics below count these kinds.
+        if crate::vm::vm_stats::enabled() {
+            return false;
+        }
+        if let Some(scalar) = arg.builtin_scalar_type() {
+            if !scalar_may_be_native {
+                keys.push(scalar);
+            }
+            return !scalar_may_be_native;
+        }
+        if let Some(name) = arg.package_symbol() {
+            keys.push(name);
+            keys.push(key_syms::undefined_arg());
+            return true;
+        }
+        if let Some((data, kind)) = arg.as_array() {
+            if data.composition.is_composed()
+                || data
+                    .declared_type
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with("array"))
+                || arg.is_iteration_buffer_view()
+            {
+                return false;
+            }
+            if let Some(of) = data.value_type.as_deref() {
+                keys.push(key_syms::typed_array());
+                keys.push(Symbol::intern(of));
+            }
+            keys.push(if kind.is_real_array() {
+                crate::sym!("Array")
+            } else {
+                crate::sym!("List")
+            });
+            return true;
+        }
+        let Some(data) = arg.as_hash() else {
+            return false;
+        };
+        // A `Map` or a pad's `PseudoStash` is a Hash node declared as such.
+        if data.composition.is_composed() || data.declared_type.is_some() {
+            return false;
+        }
+        for of in [data.value_type.as_deref(), data.key_type.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            keys.push(key_syms::typed_array());
+            keys.push(Symbol::intern(of));
+        }
+        keys.push(crate::sym!("Hash"));
+        true
+    }
+
+    /// Whether the call recorded a variable as the source of its argument
+    /// `pos_idx`.
+    // Cost: O(1).
+    #[inline]
+    fn call_arg_from_variable(&self, pos_idx: usize) -> bool {
+        self.dispatch
+            .call_arg_sources
+            .as_ref()
+            .is_some_and(|sources| sources.get(pos_idx).is_some_and(Option::is_some))
+    }
+
     fn multi_arg_type_keys_impl(
         &mut self,
         args: &[Value],
@@ -236,6 +315,46 @@ impl Interpreter {
         literal_native_args: u32,
     ) -> bool {
         for (pos_idx, raw) in args.iter().enumerate() {
+            let literal_native = pos_idx < 32
+                && named != NamedArgs::KeyedValue
+                && literal_native_args & (1 << pos_idx) != 0;
+            // The common arguments, answered from their tag. A scalar whose
+            // call recorded which variable it came from may be a captured
+            // native one, which keys its declared type below.
+            let from_variable = self.call_arg_from_variable(pos_idx);
+            if Self::push_plain_arg_key(raw, literal_native || from_variable, keys) {
+                continue;
+            }
+            // A named argument (`:$merge-clones`, `key => $c` in call
+            // position) selects candidates by its NAME (which named
+            // parameter or slurpy takes it) and by its value's type and
+            // definedness against that parameter's constraint. Both are in
+            // the key: the marker, the name, then the value's own key. Any
+            // other thing a named parameter could look at (`where`, a
+            // literal, a subset, a coercion, `is rw`, a sub-signature) makes
+            // the candidate set value-dependent, which
+            // `method_candidate_shape` already refuses wholesale. A value
+            // that is itself a pair is not keyed.
+            if matches!(named, NamedArgs::Key | NamedArgs::LaneKey)
+                && let Some((name, value)) = raw.as_string_pair()
+                && !Self::is_callsite_line_key(name)
+            {
+                keys.push(key_syms::named_arg());
+                keys.push(Symbol::intern(name.as_str()));
+                // The recursion's own first step, without the call.
+                if Self::push_plain_arg_key(value, self.call_arg_from_variable(0), keys) {
+                    continue;
+                }
+                if !self.multi_arg_type_keys_impl(
+                    std::slice::from_ref(value),
+                    keys,
+                    NamedArgs::KeyedValue,
+                    0,
+                ) {
+                    return false;
+                }
+                continue;
+            }
             // A lazy Match keys by its class, as its materialized `Instance`
             // would, read on its tag: each `view()` below would materialize
             // it (#12917).
@@ -260,11 +379,10 @@ impl Interpreter {
             // (`is $got, $expected, "..."`, `is-deeply @a, @b, "..."`, i.e. most
             // of roast) re-ran the whole candidate walk on every call.
             //
-            // The unwrapped views are only built when the argument is a
-            // `VarRef` / `ContainerRef`: cloning every argument just to look at
-            // it made a named-argument `Pair` take a refcount round trip that
-            // lands in the GC candidate buffer on drop.
-            let unwrapped: Option<Value> = match raw.is_varref().then(|| raw.view()) {
+            // The value inside is borrowed: cloning every argument just to
+            // look at it made a named-argument `Pair` take a refcount round
+            // trip that lands in the GC candidate buffer on drop.
+            let from_varref = match raw.is_varref().then(|| raw.view()) {
                 Some(ValueView::VarRef { name, value, .. }) => {
                     // The symbol is at hand and the env's own `Str` is borrowed,
                     // so a typed variable argument costs no re-intern of its
@@ -275,11 +393,15 @@ impl Interpreter {
                         keys.push(key_syms::declared_type());
                         keys.push(crate::symbol::Symbol::intern(tc.as_str()));
                     }
-                    Some(value.clone())
+                    Some(value)
                 }
                 _ => None,
             };
-            let a: &Value = unwrapped.as_ref().unwrap_or(raw);
+            let a: &Value = from_varref.unwrap_or(raw);
+            // Most arguments behind a variable are plain values too.
+            if from_varref.is_some() && Self::push_plain_arg_key(a, literal_native, keys) {
+                continue;
+            }
             // A `ContainerRef` argument (a variable boxed into a shared cell,
             // e.g. one a closure captured) type-checks by its CONTENTS
             // (`args_match_param_types_inner`), exactly like the plain value,
@@ -299,14 +421,15 @@ impl Interpreter {
             }
             let contents: Option<Value> = a.is_container_ref().then(|| a.deref_container());
             let a: &Value = contents.as_ref().unwrap_or(a);
+            if contents.is_some() && Self::push_plain_arg_key(a, literal_native, keys) {
+                continue;
+            }
             // The call-site mask also describes declared-native variables.
             // A light frame may omit their env type record, leaving a VarRef
             // with no declared constraint; its native bit must still differ
             // from an untyped VarRef's key, or either can reuse the other's
             // winner (#13776). Key the mask after unwrapping every argument.
-            if pos_idx < 32
-                && named != NamedArgs::KeyedValue
-                && literal_native_args & (1 << pos_idx) != 0
+            if literal_native
                 && let Some(native) = match a.view() {
                     ValueView::Int(_) => Some(key_syms::native_int()),
                     ValueView::Num(_) => Some(key_syms::native_num()),
@@ -320,17 +443,13 @@ impl Interpreter {
             // A captured native variable arrives as its bare value, and only
             // its name tells the matcher it is a `uint` or an `int`
             // (`native_source_type`), which pick different candidates.
-            if unwrapped.is_none()
+            if from_varref.is_none()
                 && contents.is_none()
                 && matches!(
                     a.view(),
                     ValueView::Int(_) | ValueView::Num(_) | ValueView::Str(_)
                 )
-                && self
-                    .dispatch
-                    .call_arg_sources
-                    .as_ref()
-                    .is_some_and(|sources| sources.get(pos_idx).is_some_and(Option::is_some))
+                && from_variable
                 && let Some(source) = self.native_source_type(args, Some(pos_idx))
             {
                 keys.push(key_syms::declared_type());
@@ -453,34 +572,6 @@ impl Interpreter {
                 // `func_multi_dispatch_type_cacheable` before this key is used.
                 _ if Self::is_callsite_line_marker(a) => {
                     key_syms::callsite_line_marker()
-                }
-                // A named argument (`:$merge-clones`, `key => $c` in call
-                // position) selects candidates by its NAME (which named
-                // parameter or slurpy takes it) and by its value's type and
-                // definedness against that parameter's constraint. Both are in
-                // the key: the marker, the name, then the value's own key. Any
-                // other thing a named parameter could look at (`where`, a
-                // literal, a subset, a coercion, `is rw`, a sub-signature) makes
-                // the candidate set value-dependent, which
-                // `method_candidate_shape` already refuses wholesale. A value
-                // that is itself a pair is not keyed.
-                ValueView::Pair(name, value)
-                    if matches!(named, NamedArgs::Key | NamedArgs::LaneKey) =>
-                {
-                    if matches!(value.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
-                        return false;
-                    }
-                    keys.push(key_syms::named_arg());
-                    keys.push(crate::symbol::Symbol::intern(name.as_str()));
-                    if !self.multi_arg_type_keys_impl(
-                        std::slice::from_ref(value),
-                        keys,
-                        NamedArgs::KeyedValue,
-                        0,
-                    ) {
-                        return false;
-                    }
-                    continue;
                 }
                 // A role mixed into a class instance or type object (a typed
                 // `CArray`) dispatches on its class and the roles composed in:
@@ -949,7 +1040,15 @@ impl Interpreter {
         if self.multi_dispatch_where_plan_cacheable(class_sym, method_sym, cn, method)
             && let Some(mkey) = self.where_plan_key(class_sym, method_sym, args, target)
         {
-            return self.resolve_via_where_plan(cn, method_sym, mkey, args, target);
+            let resolved = self.resolve_via_where_plan(cn, method_sym, mkey, args, target)?;
+            // Settled here, where the clauses ran: a caller that goes on to
+            // the by-name dispatch would run them again (#23833).
+            if resolved.is_none()
+                && let Some(refusal) = self.refused_by_every_candidate(cn, method, args, target)
+            {
+                return Err(refusal);
+            }
+            return Ok(resolved);
         }
         // 4. Resolve fresh; cache the result when it is non-multi.
         // ADR-0019 E3: resolve via the cached candidate sequence instead of a
