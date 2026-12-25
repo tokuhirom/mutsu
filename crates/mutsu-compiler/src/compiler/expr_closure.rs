@@ -978,6 +978,7 @@ impl Compiler {
             && let Expr::Literal(lit) = index
             && let Some(key) = lit.as_str()
             && key.starts_with(['$', '@', '%', '&'])
+            && !crate::qualified::is_literal_stash_key(key)
         {
             let (is_bind, rhs) = match value {
                 Expr::IndexBindValue(rhs) => (true, rhs.as_ref().clone()),

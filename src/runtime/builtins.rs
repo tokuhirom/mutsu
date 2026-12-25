@@ -543,7 +543,6 @@ impl Interpreter {
                     _ => Ok(Value::NIL),
                 }
             }
-            "local" => Ok(Value::NIL),
             "VAR" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
             // A one-argument call compiles to the method call
             // (`compiler/mop_macro_call.rs`); any other reaches here.

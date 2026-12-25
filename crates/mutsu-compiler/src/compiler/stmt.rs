@@ -3021,7 +3021,7 @@ impl Compiler {
                 is_bare_term: _,
             } => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 for s in &pre_stmts {
                     self.compile_stmt(s);
                 }
@@ -3223,7 +3223,7 @@ impl Compiler {
                 ..
             } if !*repeat => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 // Compile init statement (if any) before the loop opcode
                 if let Some(init_stmt) = init {
                     self.compile_stmt(init_stmt);

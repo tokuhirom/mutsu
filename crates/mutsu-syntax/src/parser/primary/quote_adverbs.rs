@@ -168,7 +168,9 @@ impl QuoteFlags {
                 .interp_closure()
                 .then(|| crate::parser::primary::string::parse_braced_interpolation(rest))
                 .flatten()?;
-            return super::string::parse_closure_part(inner.trim()).map(|_| after);
+            return super::string::parse_closure_part(inner.trim())
+                .ok()
+                .map(|_| after);
         }
         // A refused term reads as no interpolation here: the parse of the
         // content reports it.
@@ -430,8 +432,8 @@ pub(in crate::parser) fn process_content_with_flags(
             && rest.starts_with('{')
             && let Some((after, inner)) =
                 crate::parser::primary::string::parse_braced_interpolation(rest)
-            && let Some(expr) = super::string::parse_closure_part(inner.trim())
         {
+            let expr = super::string::parse_closure_part(inner.trim())?;
             if !current.is_empty() {
                 parts.push(Expr::Literal(crate::ast::Literal::str(std::mem::take(
                     &mut current,

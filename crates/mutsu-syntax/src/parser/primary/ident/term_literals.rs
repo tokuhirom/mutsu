@@ -532,8 +532,8 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     // fast path.
     if let Some(rest) = crate::parser::stmt::simple::l10n_match_keyword("rand", input).flatten() {
         let after = rest.trim_start();
-        if after.starts_with('(') {
-            return Err(PError::obsolete("rand()", "rand"));
+        if let Some(error) = rand_with_argument(rest, after) {
+            return Err(error);
         }
         return Ok((
             rest,
@@ -552,10 +552,8 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         if after.starts_with("=>") && !after.starts_with("==>") {
             // Fall through to identifier_or_call which handles pair creation
         } else {
-            // rand() and rand(N) are Perl 5 syntax — throw X::Obsolete
-            let after_ws = after;
-            if after_ws.starts_with('(') {
-                return Err(PError::obsolete("rand()", "rand"));
+            if let Some(error) = rand_with_argument(&input[4..], after) {
+                return Err(error);
             }
             return Ok((
                 &input[4..],
@@ -857,4 +855,27 @@ pub(in crate::parser) fn begin_value<'a>(
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
         UnitBeginValue::Kept => Ok((rest, phaser(body))),
     }
+}
+
+/// The refusal of Perl 5's `rand()`, `rand(N)` and `rand N`; `after` is `rest`,
+/// the text after the name, without its leading whitespace.
+// Cost: O(w), w = whitespace inside the parentheses.
+fn rand_with_argument(rest: &str, after: &str) -> Option<PError> {
+    let empty = after
+        .strip_prefix('(')
+        .is_some_and(|inner| inner.trim_start().starts_with(')'));
+    if empty {
+        return Some(PError::obsolete_at("rand()", "rand", rest));
+    }
+    let number = after.starts_with(|c: char| c.is_ascii_digit());
+    let variable = after
+        .strip_prefix('$')
+        .is_some_and(|name| name.starts_with(crate::parser::helpers::is_raku_identifier_start));
+    (after.starts_with('(') || (rest.len() > after.len() && (number || variable))).then(|| {
+        PError::obsolete_at(
+            "rand(N)",
+            "N.rand for Num or (^N).pick for Int result",
+            rest,
+        )
+    })
 }

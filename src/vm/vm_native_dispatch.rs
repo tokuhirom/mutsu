@@ -83,6 +83,14 @@ impl Interpreter {
             method_sym.as_str(),
             args.len(),
         ) {
+            // The rows read no list that is still to be received: the by-name
+            // entry pulls it.
+            Some(crate::builtins::method_table::receiver_step::Step::Redirect(receiver, _))
+                if matches!(target.view(), ValueView::Channel(_))
+                    && receiver.is_lazy_list_value() =>
+            {
+                return None;
+            }
             Some(crate::builtins::method_table::receiver_step::Step::Redirect(receiver, _)) => {
                 return self.try_native_method(&receiver, method_sym, args);
             }
