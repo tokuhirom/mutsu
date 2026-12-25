@@ -99,9 +99,10 @@ impl Interpreter {
                     Some(pipe) => pipe,
                     None => {
                         let [left, right] = columns;
-                        let left_list = self.cross_operand_list(&left)?;
-                        let right_list = self.cross_operand_list(&right)?;
-                        if op.is_empty() || op == "," {
+                        let lists_items = op.is_empty() || op == ",";
+                        let left_list = self.cross_items(&left, lists_items)?;
+                        let right_list = self.cross_items(&right, lists_items)?;
+                        if lists_items {
                             Value::seq(crate::builtins::cross_product::cross_product_rows(
                                 &[left_list, right_list],
                                 false,
@@ -343,7 +344,10 @@ impl Interpreter {
                     None => {
                         let lists: Vec<Vec<Value>> = operands
                             .iter()
-                            .map(|v| self.cross_operand_list(v))
+                            .map(|v| {
+                                let cells = matches!(combine, crate::value::RowCombine::List);
+                                self.cross_items(v, cells)
+                            })
                             .collect::<Result<_, _>>()?;
                         if matches!(combine, crate::value::RowCombine::List) {
                             Value::seq(crate::builtins::cross_product::cross_product_rows(
