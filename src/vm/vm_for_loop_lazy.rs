@@ -163,7 +163,12 @@ impl Interpreter {
             // Item binding for a plain `$` loop param — see the matching
             // itemization in `vm_for_loop_body.rs` (the eager loop).
             let item = match param_name {
-                Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
+                Some(name)
+                    if !name.starts_with(['@', '%', '&', '\\'])
+                        && !spec.do_writeback
+                        && !spec.param_sigilless
+                        && !spec.param_raw =>
+                {
                     Self::itemize_loop_param(name, item)
                 }
                 _ => item,
@@ -500,7 +505,12 @@ impl Interpreter {
             // Item binding for a plain `$` loop param — see the matching
             // itemization in `vm_for_loop_body.rs` (the eager loop).
             let item = match param_name.as_deref() {
-                Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
+                Some(name)
+                    if !name.starts_with(['@', '%', '&', '\\'])
+                        && !spec.do_writeback
+                        && !spec.param_sigilless
+                        && !spec.param_raw =>
+                {
                     Self::itemize_loop_param(name, item)
                 }
                 _ => item,

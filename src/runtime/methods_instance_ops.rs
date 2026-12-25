@@ -1653,7 +1653,7 @@ impl Interpreter {
                 && args.is_empty()
                 && self.types.has_class_level_attr(&cn, method)
                 && !self.types.has_public_accessor(&cn, method)
-                && let Some(val) = self.types.get_class_level_attr(&cn, method)
+                && let Some(val) = self.types.class_level_attr_container(&cn, method)
             {
                 return Ok(val);
             }

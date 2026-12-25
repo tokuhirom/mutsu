@@ -800,7 +800,18 @@ impl Interpreter {
             // What the call resolved to is run itself: `call_function` would
             // match a built-in's arm first for a user routine named like one
             // (`sub get($x is rw) is rw`, `sub item($a) is rw`).
+            // `callsame` in a `multi`'s candidate goes on to the next one.
+            let dispatcher = self.push_multi_dispatch_frame_with_winner_sym(
+                name,
+                Symbol::intern(name),
+                &call_args,
+                Some(&def),
+                &CallSite::none(),
+            );
             let result = self.call_routine_def(&def, call_args);
+            if dispatcher {
+                self.dispatch.multi_dispatch_stack.pop();
+            }
             self.in_lvalue_assignment = was_lvalue;
             let result = result?;
             if rw_capable {

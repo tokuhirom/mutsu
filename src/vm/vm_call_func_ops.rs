@@ -2090,6 +2090,9 @@ impl Interpreter {
             bare: bare_args,
             bare_slurpy,
             source: Self::topic_alias_source(&args, arg_sources.as_ref()),
+            value_decides: Self::topic_value_decides(&args, arg_sources.as_ref(), |name| {
+                self.sigilless_denotes_scalar_container(code, name)
+            }),
             written_call: true,
         };
         let (mut args, mut arg_sources) = (args, arg_sources);
@@ -2381,6 +2384,9 @@ impl Interpreter {
                 bare: call.bare_args,
                 bare_slurpy,
                 source: Self::topic_alias_source(&args, arg_sources.as_deref()),
+                value_decides: Self::topic_value_decides(&args, arg_sources.as_deref(), |name| {
+                    self.sigilless_denotes_scalar_container(code, name)
+                }),
                 written_call: true,
             };
             self.dispatch

@@ -1099,11 +1099,10 @@ impl Interpreter {
                 } else {
                     None
                 };
-                if let Some(default) = class_level_default {
-                    return match default {
-                        Some(arg) => self.eval_decl_trait_arg(&arg),
-                        None => Ok(Value::NIL),
-                    };
+                if let Some(decl) = class_level_default {
+                    return self
+                        .role_class_level_value(method, &decl)
+                        .map(Value::into_deref);
                 }
                 // An INDIVIDUAL parametric role (`my $r = role R { ... }`, or a
                 // role used as a type-parameter default) puns through the group

@@ -844,6 +844,18 @@ impl crate::runtime::type_state::TypeState {
     // Cost: O(1) when no class has declared a class-level attribute named
     // `attr_name`; otherwise O(m), m = the class's MRO length.
     pub(crate) fn get_class_level_attr(&self, class_name: &str, attr_name: &str) -> Option<Value> {
+        self.class_level_attr_container(class_name, attr_name)
+            .map(Value::into_deref)
+    }
+
+    /// [`Self::get_class_level_attr`] with the container of a `$` attribute
+    /// kept.
+    // Cost: as `get_class_level_attr`.
+    pub(crate) fn class_level_attr_container(
+        &self,
+        class_name: &str,
+        attr_name: &str,
+    ) -> Option<Value> {
         // No class declares a class-level attribute of this name: nothing to
         // find, and no MRO to walk (`Registry::class_level_attr_names`).
         if !self.registry().class_level_attr_names.contains(attr_name) {
@@ -883,6 +895,12 @@ impl crate::runtime::type_state::TypeState {
         attr_name: &str,
         value: Value,
     ) -> bool {
+        if let Some(held) = self.class_level_attr_container(class_name, attr_name)
+            && let ValueView::ContainerRef(cell) = held.view()
+        {
+            cell.store(value);
+            return true;
+        }
         // Check own class first
         if let Some(class_def) = self.registry_mut().classes.get_mut(class_name)
             && class_def.class_level_attrs.contains_key(attr_name)

@@ -543,7 +543,9 @@ impl Interpreter {
                                 if let Some(&p) = plan.param_syms.get(assumed_count)
                                     && !topic_env_free
                                 {
-                                    vm.env_mut().insert_sym_noting(p, first.clone());
+                                    let bound =
+                                        vm.loop_param_value(&data, assumed_count, first.clone());
+                                    vm.env_mut().insert_sym_noting(p, bound);
                                 }
                                 if topic_unobservable {
                                     // Nothing can write the topic back: the
@@ -583,17 +585,11 @@ impl Interpreter {
                                     plan.param_syms.iter().skip(assumed_count).enumerate()
                                 {
                                     if idx < chunk.len() {
-                                        let copies = data
-                                            .param_defs
-                                            .get(assumed_count + idx)
-                                            .is_some_and(|pd| {
-                                                pd.traits.iter().any(|t| t == "copy")
-                                            });
-                                        let val = if copies {
-                                            chunk[idx].deref_container()
-                                        } else {
-                                            chunk[idx].clone()
-                                        };
+                                        let val = vm.loop_param_value(
+                                            &data,
+                                            assumed_count + idx,
+                                            chunk[idx].clone(),
+                                        );
                                         vm.env_mut().insert_sym_noting(p, val);
                                     }
                                 }

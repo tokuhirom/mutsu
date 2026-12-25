@@ -130,6 +130,7 @@ impl Interpreter {
         call_args.extend(args);
         let site = super::vm_closure_dispatch::TopicArgSite {
             written_call: true,
+            value_decides: true,
             ..Default::default()
         };
         let result = self.vm_call_on_value_at(callable, call_args, None, site)?;

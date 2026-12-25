@@ -22,7 +22,7 @@ impl Interpreter {
         // A `Map`'s `.values` Seq holds the values, not containers, so a
         // matcher that assigns its topic dies as on an immutable List (#19839).
         let source = crate::runtime::resolution_map_grep::FirstSource {
-            bare_values: matches!(target.view(), ValueView::Seq(body) if body.has_bare_values()),
+            bare_values: holds_bare_items(target),
             owner: crate::vm::vm_map_grep_pull::array_topic_owner(target),
         };
         self.find_first_match_chunked_with(target, from_end, |interp, items, from_end| {
@@ -95,6 +95,17 @@ impl Interpreter {
             }
         }
         Ok(None)
+    }
+}
+
+/// Whether an item of `target` that is no container was not in one either: a
+/// List's, and a `Map`'s values. An Array hands out its element containers.
+// Cost: O(1).
+pub(crate) fn holds_bare_items(target: &Value) -> bool {
+    match target.descalarize().view() {
+        ValueView::Seq(body) => body.has_bare_values(),
+        ValueView::Array(_, kind) => !kind.is_real_array(),
+        _ => false,
     }
 }
 
