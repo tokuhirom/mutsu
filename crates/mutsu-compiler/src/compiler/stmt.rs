@@ -1239,7 +1239,7 @@ impl Compiler {
                             // The generated name is already unique per site.
                             decl_id: 0,
                         };
-                        self.emit_register_subset(subset_stmt, false);
+                        self.emit_register_subset(subset_stmt, false, false);
                         Some(anon)
                     }
                     _ => type_constraint.clone(),
@@ -4305,7 +4305,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: true,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     // Keep the runtime package in step with the compiler's, so
                     // routines declared after this point register under
                     // `Foo::name` instead of leaking into `GLOBAL::` (PLAN 8.22).
@@ -4319,7 +4319,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: true,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     self.code.emit(OpCode::RegisterPackageStub { name_idx });
                 } else {
                     // A `my package` is stored under its declaration's own name
@@ -4350,7 +4350,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: !*is_my,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     // Clear any previous stub status for this package
                     self.code.emit(OpCode::ClearPackageStub { name_idx });
                     let pkg_idx = self.code.emit(OpCode::PackageScope {
@@ -5431,6 +5431,7 @@ impl Compiler {
                 }
                 let idx = self.code.add_stmt(stmt.clone());
                 self.code.emit(OpCode::RegisterEnum(idx));
+                self.emit_enum_traits(stmt, None);
             }
             Stmt::ClassDecl { body, .. } if self.emit_block_placeholder_die(body) => {}
             Stmt::ClassDecl {

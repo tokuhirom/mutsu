@@ -5180,6 +5180,12 @@ pub enum OpCode {
         trait_idx: u32,
         explicit_argument: bool,
     },
+    /// Whether the traits of the type declaration whose `decl_id` the constant
+    /// `site_idx` holds are still to run: they run once, however often the
+    /// declaration is reached. In the `shell`, which registers a type before
+    /// the code around it runs, they are left to the declaration itself while
+    /// no handler is known. Stack: `[] → [Bool]`.
+    ClaimTypeTraits { site_idx: u32, shell: bool },
     /// Record the declarator keyword (`package`/`module`/`grammar`) of a bare
     /// `Stmt::Package` so `.HOW` reports the matching metaclass.
     SetPackageKind {

@@ -988,6 +988,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_my,
             base_type,
             roles,
+            custom_traits,
             complaint,
             spans,
             ..
@@ -1020,7 +1021,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 export_tags,
             );
             let mut traits =
-                super::trait_order::enum_traits(names, roles, export, spans.as_deref())?;
+                super::trait_order::enum_traits(names, roles, custom_traits, export, spans)?;
             if let Some(block) = complaint {
                 traits.push(super::will_trait::complain_node(names, block)?);
             }

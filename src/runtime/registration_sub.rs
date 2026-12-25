@@ -2949,7 +2949,13 @@ impl Interpreter {
         if self.types.registry().package_kinds.contains_key(name) {
             self.types.registry_mut().package_kinds.remove(name);
         }
-        if self.types.registry().class_how_values.contains_key(name) {
+        // What the enum's own traits mixed into it stays: they ran once.
+        let (EnumSite::My(id) | EnumSite::Package(id) | EnumSite::Shell(id)) = site;
+        let traits_ran = {
+            let registry = self.types.registry();
+            registry.nested_shell_traits_applied.contains(&id)
+        };
+        if !traits_ran && self.types.registry().class_how_values.contains_key(name) {
             self.types.registry_mut().class_how_values.remove(name);
         }
         // Handle dynamic enum body: `enum Stuff (@variable)`

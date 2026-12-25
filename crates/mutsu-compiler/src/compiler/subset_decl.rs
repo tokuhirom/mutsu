@@ -45,7 +45,7 @@ impl Compiler {
             self.shadow_constant_with_enum_or_subset(&name.resolve());
             self.record_block_lexical_type_decl(*name);
         }
-        self.emit_register_subset(stmt.clone(), keep);
+        self.emit_register_subset(stmt.clone(), keep, false);
     }
 
     /// Emit the registration of `stmt` (a `Stmt::SubsetDecl`).
@@ -59,8 +59,9 @@ impl Compiler {
     /// argument and keeps the inline check that binds the topic and runs the
     /// body without a call.
     ///
-    /// `keep` leaves the subset's type object on the stack.
-    pub(super) fn emit_register_subset(&mut self, stmt: Stmt, keep: bool) {
+    /// `keep` leaves the subset's type object on the stack. In a `shell` the
+    /// subset is registered ahead of the code around it.
+    pub(super) fn emit_register_subset(&mut self, stmt: Stmt, keep: bool, shell: bool) {
         let (with_closure, with_refinement) = match &stmt {
             Stmt::SubsetDecl {
                 predicate: Some(pred),
@@ -105,8 +106,16 @@ impl Compiler {
             _ => (false, false),
         };
         let traits = match &stmt {
-            Stmt::SubsetDecl { custom_traits, .. } if !custom_traits.is_empty() => {
-                Some(custom_traits.clone())
+            Stmt::SubsetDecl {
+                custom_traits,
+                decl_id,
+                ..
+            } if !custom_traits.is_empty() => {
+                let site = super::package_traits::TraitSite {
+                    decl_id: *decl_id,
+                    shell,
+                };
+                Some((custom_traits.clone(), Some(site)))
             }
             _ => None,
         };
@@ -120,8 +129,8 @@ impl Compiler {
         // `subset S is foo of T`: hand the registered subset's type object to
         // a user `trait_mod:<is>` (a `$subset.HOW does Role` it performs
         // persists on the subset's metaobject).
-        if let Some(traits) = traits {
-            self.emit_package_traits(None, &traits);
+        if let Some((traits, site)) = traits {
+            self.emit_package_traits(None, &traits, site);
             if !keep {
                 self.code.emit(OpCode::Pop);
             }

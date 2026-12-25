@@ -494,6 +494,7 @@ impl OpCode {
             | OpCode::PackageScope { .. }
             | OpCode::RegisterPackage { .. }
             | OpCode::ApplyPackageTrait { .. }
+            | OpCode::ClaimTypeTraits { .. }
             | OpCode::SetPackageKind { .. }
             | OpCode::RegisterPackageMy { .. }
             | OpCode::RegisterPackageStub { .. }

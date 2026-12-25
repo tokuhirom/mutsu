@@ -33,17 +33,20 @@ fn type_trait(names: &NameScope, class: RakuAstClass, name: &str) -> Result<Item
 pub(super) fn enum_traits(
     names: &NameScope,
     roles: &[String],
+    custom_traits: &[(String, Option<Expr>)],
     export: Option<Item>,
-    spans: Option<&TypeDeclSpans>,
+    spans: &Option<Box<TypeDeclSpans>>,
 ) -> Result<Vec<Item>, ParseFailure> {
-    let does = roles
+    let mut others = roles
         .iter()
         .map(|role| type_trait(names, RakuAstClass::TraitDoes, role))
         .collect::<Result<Vec<_>, _>>()?;
-    // Without the spans, `is export` follows the roles.
-    let at = spans.map_or(u8::MAX, |s| s.order.export);
+    // Not kept: a role written after an `is` trait is rendered ahead of it.
+    others.extend(super::decl_traits::view_node(names, custom_traits)?);
+    // Without the spans, `is export` follows the others.
+    let at = spans.as_ref().map_or(u8::MAX, |s| s.order.export);
     Ok(interleave(
-        does,
+        others,
         export.into_iter().map(|e| (at, e)).collect(),
     ))
 }
