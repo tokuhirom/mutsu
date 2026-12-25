@@ -172,6 +172,8 @@ impl Compiler {
         chunk_compiler.static_class_hidden = static_class.is_some_and(|(_, hidden)| hidden);
         chunk_compiler.class_body_static_code_vars = class_body_static_code_vars.clone();
         chunk_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
+        chunk_compiler.body_statement_unit = true;
+        self.inherit_my_over_our(&mut chunk_compiler);
         chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
         chunk_compiler
@@ -414,14 +416,16 @@ impl Compiler {
         let method_outer_lexical_slots = self.local_slots_by_name();
         let saved_method_writes = self.type_body_method_writes.replace(Default::default());
         // `is_hidden` gates the implicit `*%_` as `class_body_method_decl` does.
-        let method_compiled_keys = self.compile_method_body_keys(
-            body,
-            package_name.as_deref(),
-            lexical_type_name.as_deref(),
-            lexical_type_short_name.as_deref(),
-            *is_hidden,
-            is_hoisted_shell,
-        );
+        let method_compiled_keys = self.within_class_body_names(body, |c| {
+            c.compile_method_body_keys(
+                body,
+                package_name.as_deref(),
+                lexical_type_name.as_deref(),
+                lexical_type_short_name.as_deref(),
+                *is_hidden,
+                is_hoisted_shell,
+            )
+        });
         let method_writes =
             std::mem::replace(&mut self.type_body_method_writes, saved_method_writes)
                 .unwrap_or_default();
@@ -430,8 +434,9 @@ impl Compiler {
         let saved_our_code_vars = self.class_body_our_code_vars.clone();
         self.class_body_our_code_vars
             .extend(Self::body_our_code_var_names(body));
-        let body_plan =
-            self.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes);
+        let body_plan = self.within_class_body_names(body, |c| {
+            c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
+        });
         self.class_body_our_code_vars = saved_our_code_vars;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
         let plan_idx = self.code.add_class_decl_plan(

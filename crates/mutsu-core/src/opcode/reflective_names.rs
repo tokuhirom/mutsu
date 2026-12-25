@@ -91,7 +91,7 @@ impl CompiledCode {
                 OpCode::DerefContainer => continue,
                 OpCode::LoadConst(idx) => first = Some(*idx),
                 OpCode::GetLocal(_)
-                | OpCode::GetGlobal(_)
+                | OpCode::GetGlobal(..)
                 | OpCode::GetLexFree { .. }
                 | OpCode::GetUpvalue { .. } => first = None,
                 _ => return None,

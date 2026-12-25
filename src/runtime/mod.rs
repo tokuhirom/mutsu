@@ -85,6 +85,7 @@ pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
+mod shadowed_body_lexicals;
 pub(crate) mod slot_coherence;
 pub(crate) mod smartmatch_type_probe;
 mod supply_derived_prewire;
@@ -3103,9 +3104,8 @@ mod tests {
             crate::binding_desc::BindingDesc::default(),
         ];
         compiled.ops = vec![
-            OpCode::GetGlobal(0),
+            OpCode::CheckReadOnly(0),
             OpCode::GetArrayVar(1),
-            OpCode::SetGlobal(0),
             OpCode::SetLocal(2),
         ];
 

@@ -347,7 +347,9 @@ impl Interpreter {
         for inner in self.lexicals.unit_lexicals.read().values() {
             visit_map_values(visitor, inner);
         }
-        visit_map_values(visitor, &self.lexicals.escaped_our_lexical_cells);
+        for cells in self.lexicals.escaped_our_lexical_cells.values() {
+            visit_map_values(visitor, cells);
+        }
         visit_map_values(visitor, &self.lexicals.state_vars);
         self.control
             .once_values

@@ -76,7 +76,9 @@ A cell where mutsu differs is in one of two lists:
 
 - **Accepted**, for good: the entry names its section of `docs/rakudo-divergences.md`. A bug of
   rakudo that mutsu does not copy is recorded there first, by that page's own rules.
-- **Open**, for now: the entry names an issue. An open cell that starts to pass must be taken off.
+- **Open**, for now: the entry names an issue. The test reports an open cell that
+  starts to pass and does not fail for it, so that a fix elsewhere need not know the list; the pull
+  requests of this ADR take such cells off.
 
 A pull request that adds a routine or a shape may add open cells for the new row or column. No other
 pull request may add one, so the list can only shrink for what is already covered.

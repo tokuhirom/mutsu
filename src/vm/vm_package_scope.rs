@@ -46,10 +46,21 @@ impl Interpreter {
             lexicals.and_then(|lexicals| self.bind_package_body_lexicals(&name, lexicals));
         // The names the body's own scope declares are its bindings, never a
         // write to a same-named enclosing lexical (#13428).
-        let declared: Vec<Symbol> = (decls_idx != u32::MAX)
+        let decls = (decls_idx != u32::MAX)
             .then(|| code.constants.get(decls_idx as usize))
             .flatten()
-            .and_then(Value::as_list_items)
+            .and_then(Value::as_list_items);
+        // Those it declares with `my` although the package has a variable of
+        // the name too, which a nested scope declares (#23622).
+        let my_beside_our: Vec<Symbol> = decls
+            .iter()
+            .flat_map(|items| items.iter())
+            .filter_map(|item| match item.view() {
+                ValueView::Pair(name, _) => Some(Symbol::intern(name)),
+                _ => None,
+            })
+            .collect();
+        let declared: Vec<Symbol> = decls
             .map(|items| {
                 items
                     .iter()
@@ -245,7 +256,9 @@ impl Interpreter {
             // declaration-time snapshot shadow the real `our` value on read
             // (`package_scope_lexical` is consulted before the `our` fallback).
             let qualified = crate::qualified::qualified(name_sym, k);
-            if self.has_our_var(qualified.as_str()) || in_body_env(&env, qualified) {
+            if !my_beside_our.contains(&k)
+                && (self.has_our_var(qualified.as_str()) || in_body_env(&env, qualified))
+            {
                 continue;
             }
             package_lexicals.push((bare, v.clone()));
