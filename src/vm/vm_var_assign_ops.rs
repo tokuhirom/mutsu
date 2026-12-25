@@ -143,6 +143,7 @@ impl Interpreter {
             }));
         }
         let current = current.deref_container();
+        self.reify_unread_lists(assigned)?;
         let mut items = crate::runtime::value_to_list(assigned);
         if let Some(info) = self.types.container_type_metadata(&current) {
             for item in &items {

@@ -999,7 +999,9 @@ pub(super) fn primary_memo_stats() -> (usize, usize, usize) {
 
 // Re-exports used by other modules
 pub(in crate::parser) use misc::arrow_lambda as arrow_lambda_pub;
-pub(in crate::parser) use misc::{colonpair_expr, parse_block_body, wrap_colonpair_sink_source};
+pub(in crate::parser) use misc::{
+    colonpair_expr, parse_block_body, refuse_you_are_here, wrap_colonpair_sink_source,
+};
 pub(in crate::parser) use number::wrap_divergent_literal;
 pub(in crate::parser) use regex::{
     parse_bounded_call_arg_list, parse_call_arg_list, parse_capture_arg_list,

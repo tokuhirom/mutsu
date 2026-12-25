@@ -41,6 +41,20 @@ pub(super) fn static_scalar(name: &str) -> Stmt {
     }
 }
 
+/// The unit-level scalar that keeps a lifted phaser's value: any value, so a
+/// `Nil` stays one.
+// Cost: O(n), n = length of `slot`.
+pub(super) fn value_slot(slot: &str) -> Stmt {
+    let mut decl = static_scalar(slot);
+    if let Stmt::VarDecl { custom_traits, .. } = &mut decl {
+        custom_traits.push((
+            "default".to_string(),
+            Some(Expr::Literal(crate::ast::Literal::NIL)),
+        ));
+    }
+    decl
+}
+
 /// A fresh declaration of `name` as an unbound parameter looks at BEGIN time.
 /// One declared with `type_constraint` repeats its nominal type, so it holds
 /// what the parse-time path gives it (`Interpreter::param_begin_time_value`):
