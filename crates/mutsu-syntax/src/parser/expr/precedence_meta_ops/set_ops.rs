@@ -188,6 +188,23 @@ fn is_iffy_set_op(tok: &TokenKind) -> bool {
     }
 }
 
+/// One application of an operator of `ops` that a declaration in scope
+/// redefines, at the place of the core operator.
+// Cost: O(n), n = the operand's length.
+fn redeclared_infix<'a>(
+    r: &'a str,
+    left: &mut Expr,
+    ops: &[&str],
+    operand: &dyn Fn(&str) -> PResult<'_, Expr>,
+) -> Result<Option<&'a str>, PError> {
+    use crate::parser::expr::precedence::{redeclared_core_infix, try_custom_infix_word};
+    if !redeclared_core_infix(r, ops) {
+        return Ok(None);
+    }
+    let level = crate::parser::stmt::simple::PREC_STRUCTURAL;
+    try_custom_infix_word(r, left, level - 1, level, operand)
+}
+
 /// The junctive-and set operators (`(&)`, `∩`), which bind tighter than the
 /// other set operators (`∪`, `(|)`, `(-)`, ...), as in rakudo (`q=` vs `p=`).
 // Cost: O(n), n = the operands' length.
@@ -215,6 +232,10 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
             ReverseLevel::SetAnd,
             &concat_expr,
         )? {
+            rest = new_rest;
+            continue;
+        }
+        if let Some(new_rest) = redeclared_infix(r, &mut left, &["(&)"], &concat_expr)? {
             rest = new_rest;
             continue;
         }
@@ -263,6 +284,15 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
         }
         if block_newline_terminates(input, rest, r, &left) {
             break;
+        }
+        if let Some(new_rest) = redeclared_infix(
+            r,
+            &mut left,
+            &["but", "does", "(|)", "(-)", "(^)", "(+)", "(.)"],
+            &junctive_and_set_expr,
+        )? {
+            rest = new_rest;
+            continue;
         }
         let localized = crate::parser::stmt::simple::l10n_match_infix(r);
         let (but_len, does_len) = match localized.as_ref().map(|(name, len)| (name.as_str(), *len))

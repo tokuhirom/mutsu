@@ -928,6 +928,10 @@ impl Interpreter {
             || name.is_empty()
             || name.contains(['[', '(', '{', ':'])
             || self.has_type_direct(name)
+                && !self
+                    .types
+                    .lexical_package_members
+                    .contains(&crate::symbol::Symbol::intern(name))
         {
             return None;
         }
