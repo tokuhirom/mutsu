@@ -140,7 +140,9 @@ impl Interpreter {
         let message = "Cannot use bind operator with this left-hand side";
         let mut attrs = ValueMap::default();
         attrs.insert("message".to_string(), Value::str(message.to_string()));
-        Err(RuntimeError::typed("X::Bind", attrs))
+        let mut err = RuntimeError::typed("X::Bind", attrs);
+        err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+        Err(err)
     }
 
     /// Reject, at CHECK time, a variable the unit uses before its top level

@@ -84,7 +84,7 @@ pub(super) fn repeat_pointy_body(
         // one: the loop's condition and whatever follows the loop see an
         // enclosing variable of that name (#23436).
         Some(def) if def.sigilless => {
-            let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+            let tmp = format!("mutsu-repeat-raw-{}", next_call_arg());
             let mut body = body;
             body.insert(0, sigilless_bind(&def.name, &tmp));
             (Some(tmp), body)
