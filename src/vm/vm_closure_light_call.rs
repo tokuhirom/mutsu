@@ -115,15 +115,24 @@ fn link_closure_capture(
     }
 }
 
-/// `data` and its body, when the light call can run that body.
+/// `data` and its body, when the light call can run that body for the
+/// arguments `args` as they lie on the stack.
 // Cost: O(1) after the body's first call.
 fn light_closure_of(
     data: &crate::gc::Gc<crate::value::SubData>,
+    args: &[Value],
 ) -> Option<(
     crate::gc::Gc<crate::value::SubData>,
     std::sync::Arc<CompiledCode>,
 )> {
     let cc = data.compiled_code.as_ref()?;
+    if let [arg] = args
+        && super::vm_closure_topic_twin::takes_topic(data, cc)
+        && !Interpreter::is_callsite_line_marker(arg)
+    {
+        let twin = super::vm_closure_topic_twin::topic_call_code(data, cc)?;
+        return Some((data.clone(), twin));
+    }
     cc.light_closure_shape
         .get_or_init(|| LightClosureShape::of(cc))
         .as_ref()?;
@@ -180,7 +189,7 @@ impl Interpreter {
         let ValueView::Sub(data) = self.stack.get(callee_at)?.view() else {
             return None;
         };
-        let (data, cc) = light_closure_of(&data)?;
+        let (data, cc) = light_closure_of(&data, self.stack.get(start..)?)?;
         let site = (start, callee_at);
         self.call_closure_light_at(code, data, cc, site, arg_sources_idx, compiled_fns)
     }
@@ -200,7 +209,7 @@ impl Interpreter {
         let ValueView::Sub(data) = callee.view() else {
             return None;
         };
-        let (data, cc) = light_closure_of(&data)?;
+        let (data, cc) = light_closure_of(&data, self.stack.get(start..)?)?;
         let site = (start, start);
         self.call_closure_light_at(code, data, cc, site, arg_sources_idx, compiled_fns)
     }
