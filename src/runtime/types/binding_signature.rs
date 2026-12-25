@@ -766,6 +766,12 @@ impl Interpreter {
                 }
             }
         }
+        if !predicate_verified
+            && !nominal_verified
+            && let Some(err) = self.enum_param_mismatch(pd, &value)
+        {
+            return Err(err);
+        }
         if let Some(constraint) = &pd.type_constraint
             && (!pd.is_type_only()
                 || (self.is_resolvable_type(constraint)

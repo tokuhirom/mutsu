@@ -88,6 +88,10 @@ pub trait SubsetBases {
     /// registered subset.
     fn subset_base(&self, name: &str) -> Option<String>;
 
+    /// The enum value a nameless parameter written as `name` stands for
+    /// (`sub f(a)`), or `None` when `name` is a type.
+    fn enum_param(&self, name: &str) -> Option<Value>;
+
     /// The type object `constraint` (`C[T]` for a `C` with its own
     /// `^parameterize`) already evaluated to, or `None` when it has not been
     /// evaluated or is not such a spelling.
