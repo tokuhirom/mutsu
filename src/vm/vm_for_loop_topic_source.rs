@@ -74,4 +74,65 @@ impl Interpreter {
             v.same_binding(&item) || crate::value::identity::values_identical(&v, &item)
         })
     }
+
+    /// `for $_ { ... }`: make the enclosing `$_`, which holds the loop's one
+    /// item, a shared cell and answer it, so that the loop's topic is that
+    /// very container. `None` when the source is something else, the body
+    /// cannot tell, or the enclosing topic is no container or already one.
+    // Cost: O(1), one allocation; O(l) to find the topic's slot, l = frame
+    // locals.
+    pub(super) fn outer_topic_cell(
+        &mut self,
+        code: &CompiledCode,
+        spec: &crate::opcode::ForLoopSpec,
+        source: Option<&str>,
+        items: &[Value],
+        outer: &mut Option<Value>,
+        outer_local: &mut Option<(usize, Value)>,
+    ) -> Option<Value> {
+        let ([item], Some("_"), Some(held)) = (items, source, outer.as_ref()) else {
+            return None;
+        };
+        if !spec.owns_topic
+            || spec.topic_alias_unobservable
+            || held.is_container_ref()
+            || held.is_varref()
+            || held.is_proxy_value()
+            || matches!(held.view(), ValueView::HashEntryRef { .. })
+            || self.outer_topic_readonly(source, items, outer.as_ref())
+            || !(held.same_binding(item) || crate::value::identity::values_identical(held, item))
+        {
+            return None;
+        }
+        let cell = Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+            held.clone(),
+        )));
+        self.type_fresh_topic_cell(&cell, "_", None);
+        if let Some(slot) = self.find_topic_local_slot(code) {
+            self.locals[slot] = cell.clone();
+        }
+        self.env_mut()
+            .insert_sym(crate::symbol::wk::topic(), cell.clone());
+        *outer = Some(cell.clone());
+        if let Some((_, value)) = outer_local {
+            *value = cell.clone();
+        }
+        Some(cell)
+    }
+
+    /// Whether the loop's one item is the enclosing `$_`, and that refuses an
+    /// assignment.
+    // Cost: O(1).
+    pub(super) fn outer_topic_readonly(
+        &self,
+        source: Option<&str>,
+        items: &[Value],
+        outer: Option<&Value>,
+    ) -> bool {
+        source == Some("_")
+            && self.name_is_readonly_binding_for("_", Some(crate::symbol::wk::topic()))
+            && matches!((items, outer), ([item], Some(held))
+                if held.same_binding(item)
+                    || crate::value::identity::values_identical(held, item))
+    }
 }
