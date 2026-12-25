@@ -46,6 +46,22 @@ fn topic_references_force_a_block() {
 }
 
 #[test]
+fn a_declaration_forces_a_block() {
+    assert!(!is_hash("{ $++ => $-- }"));
+    assert!(!is_hash("{ a => 1, b => ++$ }"));
+    assert!(!is_hash("{ a => ($ = 1) }"));
+    assert!(!is_hash("{ a => (my $x = 1) }"));
+    assert!(!is_hash("{ a => (state Int $x = 1) }"));
+    assert!(!is_hash("{ a => (enum <A B>) }"));
+    // A nested block's declarations are its own, and a word is not one.
+    assert!(is_hash("{ a => do { my $x = 1 } }"));
+    assert!(is_hash(r#"{ a => "{$++}" }"#));
+    assert!(is_hash("{ my => 1, state => 2 }"));
+    assert!(is_hash("{ a => <my x>, b => 'my $x' }"));
+    assert!(is_hash("{ a => -> $ { 1 }, b => / a $ / }"));
+}
+
+#[test]
 fn the_key_of_a_subscript_belongs_to_the_body() {
     assert!(!is_hash("{ k => %h{$_} }"));
     assert!(!is_hash("{ k => %h<a>{$_}.succ }"));
