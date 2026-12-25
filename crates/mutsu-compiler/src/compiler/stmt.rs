@@ -4345,7 +4345,11 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: !*is_my,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits, None);
+                    let site = super::package_traits::TraitSite {
+                        decl_id: *decl_id,
+                        shell: false,
+                    };
+                    self.emit_package_traits(Some(name_idx), custom_traits, Some(site));
                     // Clear any previous stub status for this package
                     self.code.emit(OpCode::ClearPackageStub { name_idx });
                     let pkg_idx = self.code.emit(OpCode::PackageScope {

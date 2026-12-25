@@ -33,13 +33,14 @@
 //! visible to the scan, so a body that uses one names every type. An `EVAL` may
 //! also change a type through its metaobject, so a body that uses one is not
 //! lifted from a scope that declares a type. Nor is a body that calls a routine
-//! that is neither the unit's own nor known (which may evaluate a string where it is called from), as
-//! for a scope that declares a routine ([`super::routines`]).
+//! that is neither the unit's own nor known (which may evaluate a string where
+//! it is called from), as for a scope that declares a routine
+//! ([`super::routines`]).
 
 use super::pragmas::{Guard, Repeat};
 use super::routines::{Access, Dependencies, FrameBlock};
 pub(super) use super::mentions::Mentions;
-use super::{BindingKind, Walker};
+use super::{BindingKind, TraitedType, Walker};
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{VisitMut, walk_stmt_mut};
 use std::collections::{BTreeMap, BTreeSet};
@@ -77,15 +78,15 @@ fn has_full_shell(decl: &Stmt) -> bool {
     }
 }
 
-/// Whether `decl` declares, in full, a named type of its scope and not of a
-/// package.
+/// Whether `decl` declares a named type in full, and nothing else runs a copy
+/// of it ahead of its scope: a type of its scope, or a class or role of a
+/// package, whose shell the copy replaces.
 // Cost: O(1).
-fn is_lexical_type(decl: &Stmt) -> bool {
+fn can_be_early(decl: &Stmt) -> bool {
     match decl {
         Stmt::ClassDecl {
             name_expr: None,
             is_unit: false,
-            is_lexical,
             marks,
             body,
             // An exported one has a copy ahead of its scope already
@@ -93,15 +94,8 @@ fn is_lexical_type(decl: &Stmt) -> bool {
             export_tags: None,
             ..
         }
-        | Stmt::RoleDecl {
-            is_lexical,
-            marks,
-            body,
-            ..
-        } => {
-            *is_lexical
-                && !marks.anon
-                && !crate::compiler::Compiler::is_stub_class_body(body)
+        | Stmt::RoleDecl { marks, body, .. } => {
+            !marks.anon && !crate::compiler::Compiler::is_stub_class_body(body)
         }
         Stmt::SubsetDecl { name, is_my, .. }
         | Stmt::EnumDecl {
@@ -326,7 +320,11 @@ impl Walker<'_> {
         {
             self.lifted
                 .traited_types
-                .push((self.lifted.effects.len(), decl_id));
+                .push(TraitedType {
+                    effects_ahead: self.lifted.effects.len(),
+                    decl_id,
+                    declared_early: false,
+                });
         }
         if is_copyable_import(decl) {
             frame.imports.push(decl.clone());
@@ -364,6 +362,12 @@ impl Walker<'_> {
                 .any(|b| mentions.names(b.name.trim_start_matches(['$', '@', '%', '&'])))
                 || f.routines.iter().any(|r| mentions.names(&r.name))
         });
+        if !reads_inner_scope
+            && !mentions.has_begin
+            && let Some(early) = self.package_traits_early(decl)
+        {
+            self.lifted.effects.push(early);
+        }
         let traited = super::super::may_have_type_traits(decl);
         let installed = traited
             && !mentions.has_begin
@@ -388,13 +392,16 @@ impl Walker<'_> {
             .then(|| declaration_copy(decl))
             .flatten();
         if traited
-            && !installed
             && !mentions.has_begin
             && !reads_inner_scope
             && let Some(early) = self.declared_early(decl, mentions)
         {
+            // It is the type itself, so its shell has nothing to add.
+            if let Some(noted) = self.lifted.traited_types.last_mut() {
+                noted.declared_early = true;
+            }
             self.lifted.effects.extend(early);
-            copy = Some(decl.clone());
+            copy = (!installed).then(|| decl.clone());
         }
         let frame = self.frames.last_mut().expect("checked above");
         frame.types.push(TypeDecl {
@@ -402,6 +409,58 @@ impl Walker<'_> {
             copy,
             installed,
         });
+    }
+
+    /// The traits of the `module` or `package` `decl`, on its name alone, to run
+    /// among the lifted BEGINs. Its body runs in place, and finds them done.
+    // Cost: O(n + f), n = size of the traits, f = the scopes around it.
+    fn package_traits_early(&self, decl: &Stmt) -> Option<Stmt> {
+        let Stmt::Package {
+            name,
+            body,
+            kind,
+            custom_traits,
+            is_unit: false,
+            is_my,
+            decl_id,
+            ..
+        } = decl
+        else {
+            return None;
+        };
+        let early = *decl_id != 0
+            && has_user_trait(custom_traits)
+            && !crate::compiler::Compiler::is_stub_class_body(body)
+            && self.scopes_are_known()
+            && self.frames.iter().all(|f| f.imports.is_empty());
+        early.then(|| {
+            Stmt::Block(vec![Stmt::Package {
+                name: *name,
+                body: Vec::new(),
+                kind: *kind,
+                custom_traits: custom_traits.clone(),
+                is_unit: false,
+                is_my: *is_my,
+                decl_id: *decl_id,
+                spans: None,
+            }])
+        })
+    }
+
+    /// Whether what a declaration of the current scope sees is all known: the
+    /// scopes around it are code, none declares a trait handler, which exists
+    /// once the scope runs.
+    // Cost: O(f * d), f = the scopes, d = the names each declares.
+    fn scopes_are_known(&self) -> bool {
+        self.frames.iter().all(|f| {
+            !f.blocked
+                && f.package.is_none()
+                && f.role.is_none()
+                && !f
+                    .declared
+                    .iter()
+                    .any(|name| name.as_str() == "trait_mod:<is>")
+        })
     }
 
     /// The declaration `decl` of a lexical type with a user trait, to run among
@@ -412,19 +471,12 @@ impl Walker<'_> {
     // Cost: O(n + f * t), n = size of `decl`, f = the scopes around it, t =
     // their types.
     fn declared_early(&self, decl: &Stmt, mentions: Mentions) -> Option<Vec<Stmt>> {
-        let known_scopes = self.frames.iter().all(|f| {
-            !f.blocked
-                && f.package.is_none()
-                && f.role.is_none()
-                // A handler of an inner scope exists once the scope runs.
-                && !f.declared.iter().any(|name| name.as_str() == "trait_mod:<is>")
-        });
         // A stub and its definition are one type, which the definition fills in.
         let names = declared_names(decl)?;
         let known_name = self.frames.last().is_some_and(|f| {
             f.types.iter().any(|t| t.names.iter().any(|n| names.contains(n)))
         });
-        if !known_scopes || known_name || !is_lexical_type(decl) || !is_pure_declaration(&without_traits(decl)) {
+        if !self.scopes_are_known() || known_name || !can_be_early(decl) || !is_pure_declaration(&without_traits(decl)) {
             return None;
         }
         let mut blocks = BTreeMap::new();
