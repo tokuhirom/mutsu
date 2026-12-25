@@ -4,10 +4,29 @@
 
 use super::*;
 
+/// What a running `gather` (or a loop used as an expression) has collected.
+pub(crate) struct GatherCollector {
+    pub(crate) items: Vec<Value>,
+    /// How many items the pull that runs the body wants; `None` for all.
+    pub(crate) limit: Option<usize>,
+    /// The sequence of a loop used as an expression: only
+    /// `OpCode::TakeLoopValue` adds to it, a `take` passes it by.
+    pub(crate) loop_values: bool,
+    /// How many CONTROL handlers were active when the pull began: those are
+    /// further out than the gather, and see none of its takes.
+    pub(crate) handlers: usize,
+}
+
+impl GatherCollector {
+    // Cost: O(1).
+    pub(crate) fn limit_reached(&self) -> bool {
+        self.limit.is_some_and(|limit| self.items.len() >= limit)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct AsyncState {
-    pub(crate) gather_items: Vec<Vec<Value>>,
-    pub(crate) gather_take_limits: Vec<Option<usize>>,
+    pub(crate) gathers: Vec<GatherCollector>,
     pub(crate) supply_emit_buffer: Vec<EmitFrame>,
     /// `whenever` subscription markers registered while a react drive loop is
     /// already running (a `whenever` nested inside another `whenever`'s body).

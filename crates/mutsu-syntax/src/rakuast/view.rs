@@ -380,9 +380,9 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             },
         ))),
         // `take EXPR` / `take-rw EXPR` are bare calls too.
-        Stmt::Take(expr, is_rw) => Ok(Some(statement_expression(control_call(
+        Stmt::Take(expr, kind) => Ok(Some(statement_expression(control_call(
             names,
-            if *is_rw { "take-rw" } else { "take" },
+            kind.name(),
             std::slice::from_ref(expr),
         )?))),
         // `proceed` / `succeed` without arguments are bare calls as well.

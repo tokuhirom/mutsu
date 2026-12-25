@@ -30,6 +30,9 @@ pub fn unicode_titlecase_first(ch: char) -> String {
         '\u{FB15}' => "\u{0544}\u{056B}".to_string(),
         '\u{FB16}' => "\u{054E}\u{0576}".to_string(),
         '\u{FB17}' => "\u{0544}\u{056D}".to_string(),
+        // Georgian Mkhedruli has capitals (Mtavruli), but only for all-caps text:
+        // a letter is its own titlecase.
+        '\u{10D0}'..='\u{10FA}' | '\u{10FD}'..='\u{10FF}' => ch.to_string(),
         // Default: use uppercase
         _ => ch.to_uppercase().to_string(),
     }

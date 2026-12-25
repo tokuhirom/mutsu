@@ -26,6 +26,15 @@ pub(in crate::parser) fn span_text(span: SrcSpan) -> Option<String> {
 /// precedes it on the line, `<EOL>` when nothing follows).
 // Cost: O(l), l = the length of the line.
 pub(in crate::parser) fn here_pointer(at: u32) -> Option<String> {
+    let (prefix, rest) = around(at)?;
+    let prefix = if prefix.is_empty() { "<BOL>" } else { &prefix };
+    let rest = if rest.is_empty() { "<EOL>" } else { &rest };
+    Some(format!("{prefix}<HERE>{rest}"))
+}
+
+/// The text of the line unit offset `at` is on, before and after it.
+// Cost: O(l), l = the length of the line.
+pub(in crate::parser) fn around(at: u32) -> Option<(String, String)> {
     if at == u32::MAX {
         return None;
     }
@@ -38,8 +47,6 @@ pub(in crate::parser) fn here_pointer(at: u32) -> Option<String> {
         let line_start = before.rfind('\n').map_or(0, |i| i + 1);
         let prefix = &before[line_start..];
         let rest = after.split('\n').next().unwrap_or("");
-        let prefix = if prefix.is_empty() { "<BOL>" } else { prefix };
-        let rest = if rest.is_empty() { "<EOL>" } else { rest };
-        Some(format!("{prefix}<HERE>{rest}"))
+        Some((prefix.to_string(), rest.to_string()))
     })
 }

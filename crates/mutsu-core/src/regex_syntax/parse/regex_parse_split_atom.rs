@@ -451,38 +451,8 @@ impl RegexParser<'_> {
         if !is_decl {
             return None;
         }
-        let mut paren = 0i32;
-        let mut bracket = 0i32;
-        let mut brace = 0i32;
-        let mut quote: Option<char> = None;
-        let mut escaped = false;
-        for (idx, c) in trimmed.char_indices() {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            match quote {
-                Some(q) => match c {
-                    '\\' => escaped = true,
-                    _ if c == q => quote = None,
-                    _ => {}
-                },
-                None => match c {
-                    '\\' => escaped = true,
-                    '\'' | '"' => quote = Some(c),
-                    '(' => paren += 1,
-                    ')' => paren -= 1,
-                    '[' => bracket += 1,
-                    ']' => bracket -= 1,
-                    '{' => brace += 1,
-                    '}' => brace -= 1,
-                    ';' if paren == 0 && bracket == 0 && brace == 0 => {
-                        return Some(idx + c.len_utf8());
-                    }
-                    _ => {}
-                },
-            }
-        }
-        None
+        let rest: Vec<char> = trimmed.chars().skip(1).collect();
+        let len = crate::regex_code_nested::decl_clause_len(&rest)?;
+        Some(1 + rest[..len].iter().map(|c| c.len_utf8()).sum::<usize>())
     }
 }

@@ -35,7 +35,10 @@ impl Compiler {
         op: &crate::token_kind::TokenKind,
     ) -> Option<String> {
         for text in &self.lexical_infix_ops {
-            if crate::parser::infix_spelling_to_token(text).as_ref() != Some(op) {
+            // A word operator without a token of its own (`o`, `x`) is spelled
+            // by an identifier.
+            let spelled = matches!(op, crate::token_kind::TokenKind::Ident(word) if word == text);
+            if !spelled && crate::parser::infix_spelling_to_token(text).as_ref() != Some(op) {
                 continue;
             }
             let name = format!("infix:<{text}>");

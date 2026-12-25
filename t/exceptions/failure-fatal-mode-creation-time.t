@@ -17,7 +17,7 @@ sub created_outside_sunk_inside_fatal() {
     my $f = "a".Int;
     {
         use fatal;
-        $f;
+        ($f);
     }
     return "reached";
 }
@@ -28,7 +28,7 @@ is created_outside_sunk_inside_fatal(), "reached",
 #    variable mention never forces sink regardless of fatal state.
 sub created_and_sunk_without_fatal() {
     my $f = "a".Int;
-    $f;
+    ($f);
     return "reached";
 }
 is created_and_sunk_without_fatal(), "reached",
@@ -50,7 +50,7 @@ dies-ok { created_inside_fatal() },
 sub created_and_sunk_same_fatal_scope() {
     use fatal;
     my $f = "a".Int;
-    $f;
+    ($f);
     return "unreached";
 }
 dies-ok { created_and_sunk_same_fatal_scope() },
