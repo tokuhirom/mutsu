@@ -1398,14 +1398,20 @@ pub enum CodeVarStore {
 pub enum ListAssignStep {
     /// `[target, index] → [index, width]`: the subscript with its `*` and
     /// Ranges settled for `target`, as a list, and how many elements it
-    /// selects.
-    Width { is_positional: bool },
+    /// selects. `after_rest`: an array before the target takes what is left of
+    /// the list, so a subscript that names one element gets no value; a slice
+    /// still does.
+    Width {
+        is_positional: bool,
+        after_rest: bool,
+    },
     /// `[list] → [list]`: the values, read before any target is written. A
     /// lazy list stays as it is.
     Snapshot,
     /// `[list, width] → [rest, values]`: the values of a target of `width`
-    /// past the first `offset`, and what follows them.
-    Take { offset: u32 },
+    /// past the first `offset`, and what follows them. `at_most_one`: the
+    /// width is another target's, and this one takes a value if that did.
+    Take { offset: u32, at_most_one: bool },
 }
 
 /// What [`OpCode::HeldCells`] makes of an Array.
