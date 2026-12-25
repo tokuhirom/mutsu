@@ -282,12 +282,11 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
             let sum = crate::builtins::range_bounds_int::range_sum(target);
             Some(sum.map_or_else(
                 || {
-                    // A string that is no number makes the sum a Failure,
-                    // which the next addend throws.
+                    // A string that is no number ends the sum.
                     runtime::value_to_list(target).into_iter().try_fold(
                         Value::int(0),
                         |sum, item| {
-                            crate::runtime::Interpreter::unhandled_failure_error(&sum)?;
+                            crate::runtime::utils::check_str_numeric(&item)?;
                             crate::builtins::arith_add(sum, item)
                         },
                     )
