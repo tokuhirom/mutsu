@@ -721,14 +721,9 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
     if input.starts_with('&') {
         return code_var(input);
     }
-    // `&( ... )` is the callable contextualizer, whose operand is a *circumfix*
-    // — a whole parenthesized group, so it holds a comma list or a semilist
-    // (`&(1, 2)`, `&(;)`), not a single expression. Parsing only an expression
-    // stopped at the first comma and failed at the `)`.
+    // `&( ... )` is an item contextualizer, as `$( ... )` is: `&(1; 2)` is 2.
     if input.starts_with('(') {
-        let (rest, group) = crate::parser::primary::container::paren_expr(input)?;
-        let spelled = Expr::spelled(group, || crate::ast::spelled::Spelling::CodeContext);
-        return Ok((rest, spelled));
+        return crate::parser::primary::container::item_parens(input);
     }
     // Callable block literal dereference: &{ ... }
     if input.starts_with('{') {

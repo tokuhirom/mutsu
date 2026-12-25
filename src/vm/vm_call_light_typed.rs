@@ -725,12 +725,15 @@ impl Interpreter {
                                 && !Self::is_callsite_line_marker(a)
                         })
                         .count();
-                    let err = RuntimeError::new(format!(
-                        "Too many positionals passed; expected {} argument{} but got {}",
-                        plan.positional_count,
-                        if plan.positional_count == 1 { "" } else { "s" },
-                        got
-                    ));
+                    let err = RuntimeError::new(
+                        crate::runtime::types::arity_message::too_many_positionals(
+                            crate::runtime::types::arity_message::required_positionals(
+                                &cf.param_defs,
+                            ),
+                            plan.positional_count,
+                            got,
+                        ),
+                    );
                     bind_err = Some(self.enhance_binding_error_at_site(
                         err,
                         site,

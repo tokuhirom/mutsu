@@ -61,14 +61,17 @@ impl Interpreter {
         expected: usize,
         actual: usize,
     ) -> RuntimeError {
-        let too_many = actual > expected;
+        use crate::runtime::types::arity_message::{
+            required_positionals, too_few_positionals, too_many_positionals,
+        };
         // Several call sites pattern-match on these exact messages (the general
         // binder in `binding_signature.rs` produces the same two).
-        let err = RuntimeError::new(format!(
-            "Too {} positionals passed; expected {expected} argument{} but got {actual}",
-            if too_many { "many" } else { "few" },
-            if expected == 1 { "" } else { "s" },
-        ));
+        let required = required_positionals(&cf.param_defs);
+        let err = RuntimeError::new(if actual > expected {
+            too_many_positionals(required, expected, actual)
+        } else {
+            too_few_positionals(required, Some(expected), actual)
+        });
         let args = self.stack[args_base..].to_vec();
         self.enhance_binding_error_at_site(
             err,

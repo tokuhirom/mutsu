@@ -201,9 +201,6 @@ pub enum Spelling {
     /// node is the same decontainerizing zen slice whatever the brackets, but
     /// RakuAST keeps a different subscript class for each.
     ZenBrackets(char),
-    /// `&(...)`: the code contextualizer, which is its parentheses to the
-    /// parser and a `Contextualizer::Item` to rakudo.
-    CodeContext,
     /// `x²`: a superscript power, which is the `**` the parser builds but a
     /// `Postfix::Power` in RakuAST.
     SuperscriptPower,
