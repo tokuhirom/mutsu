@@ -1537,6 +1537,9 @@ pub(crate) struct IoHandleState {
     mode: IoHandleMode,
     path: Option<String>,
     line_separators: Vec<Vec<u8>>,
+    /// The value `nl-in` was given, which `.nl-in` answers; `None` when only
+    /// `line_separators` tell it.
+    given_nl_in: Option<Value>,
     line_chomp: bool,
     encoding: String,
     file: Option<fs::File>,

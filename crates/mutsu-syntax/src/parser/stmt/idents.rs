@@ -174,6 +174,11 @@ pub fn qualified_ident(input: &str) -> PResult<'_, String> {
 /// sigil), and `ParamDef::storage_name` maps such a `$self` parameter onto the
 /// reserved lexical key.
 pub fn lexical_var_name(input: &str) -> PResult<'_, String> {
+    if let Some(sigil @ ('$' | '@' | '%' | '&')) = input.chars().next()
+        && let Some(error) = crate::parser::primary::var::doc_var_error(sigil, &input[1..])
+    {
+        return Err(error);
+    }
     let (rest, name) = var_name(input)?;
     if input.starts_with('$') && name == "self" {
         return Ok((rest, crate::env_key_names::LEX_SELF.to_string()));

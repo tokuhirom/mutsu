@@ -192,7 +192,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // A named regex passed as a value (`.split(&Named)`) is a `Routine`;
         // split with its regex source, as `.subst` and `.match` do.
-        let mut args = args;
+        let mut args = self.args_after_regex_wrappers(&target, &args)?.unwrap_or(args);
         if let Some(first) = args.first_mut() {
             *first = match first.view() {
                 // A list of splitters may hold regexes among its strings.
