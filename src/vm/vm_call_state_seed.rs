@@ -35,6 +35,24 @@ impl Interpreter {
         cf: &CompiledFunction,
         func_name_sym: Symbol,
     ) -> LightSteps {
+        if cf.code.uses_samewith || cf.code.has_once || !cf.code.state_locals.is_empty() {
+            return self.enter_light_steps_needed(cf, func_name_sym);
+        }
+        LightSteps {
+            state_scope: None,
+            samewith: false,
+        }
+    }
+
+    /// [`Self::enter_light_steps`] for a body with a step to take, out of line
+    /// so its locals are no part of every call's native frame.
+    // Cost: as `enter_light_steps`.
+    #[inline(never)]
+    fn enter_light_steps_needed(
+        &mut self,
+        cf: &CompiledFunction,
+        func_name_sym: Symbol,
+    ) -> LightSteps {
         // A candidate its family's dispatcher value runs keeps the dispatcher's
         // context: the name may mean nothing here.
         let samewith = cf.code.uses_samewith && !self.samewith_context_is_family_of(func_name_sym);
@@ -68,13 +86,15 @@ impl Interpreter {
         if !cf.code.state_locals.is_empty() {
             self.sync_routine_state_locals(&cf.code);
         }
-        self.unwind_light_steps(steps);
+        if steps.samewith || steps.state_scope.is_some() {
+            self.unwind_light_steps(steps);
+        }
     }
 
     /// Take the steps' contexts away without storing anything: a Rust panic
     /// left the body, whose slots are gone.
     // Cost: O(1).
-    #[inline]
+    #[inline(never)]
     pub(super) fn unwind_light_steps(&mut self, steps: LightSteps) {
         self.lexicals.leave_routine_state_scope(steps.state_scope);
         if steps.samewith {
