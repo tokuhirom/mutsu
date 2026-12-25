@@ -189,7 +189,7 @@ impl Interpreter {
                 ValueView::Seq(items) => {
                     let body = std::sync::Arc::clone(&items);
                     if body.needs_touch() {
-                        self.reify_seq_body(&body)?;
+                        self.pull_seq_body(&body)?;
                     }
                     Value::real_array(body.to_vec())
                 }
@@ -674,13 +674,8 @@ impl Interpreter {
         // Every piece a plain `Str` or `Int` (`"key-$i"`): join them where they
         // sit on the stack. The general loop below takes the same fast path
         // per piece; this only skips draining them into a vector first.
-        // Whether any type declares a `^find_method` is the one hook a plain
-        // piece could still reach.
-        let plain_pieces_take_fast_path =
-            !crate::runtime::find_method_intercept::any_user_find_method();
-        if plain_pieces_take_fast_path
-            && let Some(joined) =
-                crate::builtins::str_prim::Joiner::join_plain_pieces(&mut self.stack[start..])
+        if let Some(joined) =
+            crate::builtins::str_prim::Joiner::join_plain_pieces(&mut self.stack[start..])
         {
             self.stack.truncate(start);
             self.stack.push(joined);
@@ -721,15 +716,13 @@ impl Interpreter {
             // Failure, Rational, Nil, Regex, Buf, mixin, Instance, type object
             // or list -- so it goes straight to the joiner. A role-mixed or
             // subclassed value has its own representation and does not match.
-            if plain_pieces_take_fast_path {
-                if v.is_str_value() {
-                    result.push_value(&v);
-                    continue;
-                }
-                if let Some(i) = v.as_int() {
-                    result.push_int(i);
-                    continue;
-                }
+            if v.is_str_value() {
+                result.push_value(&v);
+                continue;
+            }
+            if let Some(i) = v.as_int() {
+                result.push_int(i);
+                continue;
             }
             // Interpolation is a READ, so a `Proxy` FETCHes here exactly as it
             // does for `~` (`coerce_stringy_operand`) and `say`. Top-level

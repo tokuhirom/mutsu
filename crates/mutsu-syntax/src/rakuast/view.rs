@@ -147,13 +147,9 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_our,
             is_export,
             export_tags,
-            ..
+            custom_traits,
         } => {
-            if params.len() != param_defs.len() {
-                return Err(unsupported(
-                    "regex declaration with an unnamed parameter list",
-                ));
-            }
+            super::regex_declaration::check_params(params, param_defs)?;
             let scope = super::regex_declaration::scope(*is_my, *is_our)?;
             let Some(tree) = source_regex else {
                 return Err(unsupported("regex declaration without a source tree"));
@@ -172,10 +168,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 tree,
                 (scope, multi.then_some("multi")),
                 param_defs,
-                super::package_header::export_trait_value(
-                    *is_export || !export_tags.is_empty(),
-                    export_tags,
-                ),
+                super::regex_declaration::is_traits(names, custom_traits, *is_export, export_tags)?,
             )?;
             super::regex_declaration::retain_source(&mut declaration, body);
             Ok(Some(statement_expression(declaration)))
@@ -225,12 +218,9 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             export_tags,
             is_my,
             is_our,
+            custom_traits,
         } => {
-            if params.len() != param_defs.len() {
-                return Err(unsupported(
-                    "rule declaration with an unnamed parameter list",
-                ));
-            }
+            super::regex_declaration::check_params(params, param_defs)?;
             let scope = super::regex_declaration::scope(*is_my, *is_our)?;
             let Some(tree) = source_regex else {
                 return Err(unsupported("rule declaration without a source tree"));
@@ -242,10 +232,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 tree,
                 (scope, multi.then_some("multi")),
                 param_defs,
-                super::package_header::export_trait_value(
-                    *is_export || !export_tags.is_empty(),
-                    export_tags,
-                ),
+                super::regex_declaration::is_traits(names, custom_traits, *is_export, export_tags)?,
             )?;
             super::regex_declaration::retain_source(&mut declaration, body);
             Ok(Some(statement_expression(declaration)))
@@ -380,9 +367,9 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             },
         ))),
         // `take EXPR` / `take-rw EXPR` are bare calls too.
-        Stmt::Take(expr, is_rw) => Ok(Some(statement_expression(control_call(
+        Stmt::Take(expr, kind) => Ok(Some(statement_expression(control_call(
             names,
-            if *is_rw { "take-rw" } else { "take" },
+            kind.name(),
             std::slice::from_ref(expr),
         )?))),
         // `proceed` / `succeed` without arguments are bare calls as well.

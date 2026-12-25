@@ -67,6 +67,8 @@ impl Interpreter {
         } else {
             container
         };
+        // An object of a list class is the list it holds.
+        let container = container.list_subclass_storage().unwrap_or(container);
         let container = quant_hash_held_by(&container).unwrap_or(container);
         // Set/Bag/Mix stores are `.WHICH`-keyed: membership is element
         // identity (`===`), so `<1> ∈ (1,).Set` is False (IntStr vs Int)
@@ -154,7 +156,7 @@ impl Interpreter {
                 && body.needs_touch()
             {
                 let body = std::sync::Arc::clone(&body);
-                self.reify_seq_body(&body)?;
+                self.pull_seq_body(&body)?;
             }
         }
         Ok((left, right))

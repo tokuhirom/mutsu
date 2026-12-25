@@ -19,6 +19,9 @@ impl Interpreter {
         result: &mut Vec<Value>,
         max_gen: usize,
     ) -> Result<SeqGenOutcome, RuntimeError> {
+        if let SeqMode::Objects(side) = g.mode {
+            return self.run_object_steps(g, side, result, max_gen);
+        }
         let mut outcome = SeqGenOutcome::default();
         // Set at the start of each step and cleared at its end: a step that
         // leaves the loop early ended the sequence.
@@ -56,7 +59,7 @@ impl Interpreter {
                             // instead of stealing it.
                             if let ValueView::Seq(body) = v.view() {
                                 let body = std::sync::Arc::clone(&body);
-                                self.reify_seq_body(&body)?;
+                                self.pull_seq_body(&body)?;
                             }
                             // A generator that returns a container it keeps mutating
                             // (`state @row`) hands back the SAME array every step. The
@@ -164,11 +167,12 @@ impl Interpreter {
                             if let ValueView::Str(s) = last.view() {
                                 if let Some(radix) = g.digit_string_radix {
                                     Value::str(Self::digit_string_pred_radix(&s, radix)?)
-                                } else if g.string_steps {
+                                } else {
                                     // Past the endpoint there is no next term to
                                     // ask for, so `"a".pred` is only reached by a
                                     // sequence that goes on below it.
-                                    if let Some(EndpointKind::Value(ep)) = &g.endpoint_kind
+                                    if g.string_steps
+                                        && let Some(EndpointKind::Value(ep)) = &g.endpoint_kind
                                         && let ValueView::Str(ep) = ep.view()
                                         && *s < *ep
                                     {
@@ -180,8 +184,6 @@ impl Interpreter {
                                             return Err(RuntimeError::new("Decrement out of range"));
                                         }
                                     }
-                                } else {
-                                    Value::str(Self::string_pred(&s)?)
                                 }
                             } else {
                                 break;
@@ -220,7 +222,6 @@ impl Interpreter {
                             if matches!(last.view(), ValueView::Instance { .. }) {
                                 let method = if *step >= 0.0 { "succ" } else { "pred" };
                                 let saved = self.env.clone();
-                                let saved_vb = self.lexicals.var_bindings.clone();
                                 let v = match self.call_method_with_values(
                                     last.clone(),
                                     method,
@@ -230,7 +231,6 @@ impl Interpreter {
                                     Err(_) => Self::seq_add(last, *step),
                                 };
                                 self.env = saved;
-                                self.lexicals.var_bindings = saved_vb;
                                 v
                             } else if let Some((sn, sd)) = g.rat_step {
                                 Self::seq_add_rat(last, sn, sd)
@@ -240,9 +240,20 @@ impl Interpreter {
                         }
                     }
                 }
+                SeqMode::ExactStep(_) | SeqMode::ExactRatio(_) => {
+                    let Some(next) = result
+                        .last()
+                        .and_then(|last| super::sequence_exact::exact_next(&g.mode, last))
+                    else {
+                        break;
+                    };
+                    next
+                }
                 SeqMode::Undeducible(seeds) => {
                     return Err(super::sequence::sequence_deduction_error(seeds));
                 }
+                // `run_object_steps` runs these.
+                SeqMode::Objects(_) => break,
                 SeqMode::Geometric(ratio) => {
                     let last = result.last().unwrap();
                     Self::seq_mul(last, *ratio)
@@ -323,6 +334,14 @@ impl Interpreter {
                                 should_break = true;
                                 continue;
                             }
+                            if let Some(last) = result.last()
+                                && super::sequence_exact::exact_term_is_past(
+                                    &g.mode, last, &item, ep,
+                                )
+                            {
+                                should_break = true;
+                                continue;
+                            }
                             // A product's character ranges may cross the endpoint
                             // in lexicographic order before reaching its final term.
                             if !g.string_product
@@ -330,17 +349,13 @@ impl Interpreter {
                                 (item.view(), ep.view())
                                 && let SeqMode::Arithmetic(step) = &g.mode
                             {
-                                // With two or more seeds an ascending sequence
-                                // ends where its strings outgrow the endpoint, and
-                                // a descending one after its first term below it.
-                                if g.string_steps
-                                    && *step > 0.0
+                                // An ascending sequence ends where its strings
+                                // pass or outgrow the endpoint; a descending one
+                                // of two or more seeds after its first term below
+                                // it.
+                                if *step > 0.0
                                     && (*ns > *es || ns.chars().count() > es.chars().count())
                                 {
-                                    should_break = true;
-                                    continue;
-                                }
-                                if !g.string_steps && *step > 0.0 && *ns > *es {
                                     should_break = true;
                                     continue;
                                 }
@@ -438,7 +453,11 @@ impl Interpreter {
                                             }
                                         }
                                     }
-                                    SeqMode::Closure | SeqMode::Undeducible(_) => {}
+                                    SeqMode::Closure
+                                    | SeqMode::Objects(_)
+                                    | SeqMode::ExactStep(_)
+                                    | SeqMode::ExactRatio(_)
+                                    | SeqMode::Undeducible(_) => {}
                                 }
                             }
                         }

@@ -160,7 +160,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        if let Some(cell) = self.types.method_object_cell(&left) {
+        if let Some(cell) = self.declaration_cell_of(&left) {
             return self.does_on_method_object(&cell, left, |this, view| {
                 this.eval_does_values(view, right)
             });
@@ -191,7 +191,7 @@ impl Interpreter {
         left: Value,
         roles: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if let Some(cell) = self.types.method_object_cell(&left) {
+        if let Some(cell) = self.declaration_cell_of(&left) {
             return self.does_on_method_object(&cell, left, |this, view| {
                 this.eval_does_values_list(view, roles)
             });

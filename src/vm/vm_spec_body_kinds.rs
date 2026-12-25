@@ -3,6 +3,19 @@
 
 use super::vm_spec_body::SOp;
 
+/// Every op is a leaf's or a method call: until such a call is really made
+/// nothing looks at the body's routine frame (`vm_spec_leaf_call`). An op
+/// that can raise an error of its own is left out: the error's backtrace
+/// names the routine.
+// Cost: O(n), n = ops.
+pub(super) fn frame_can_wait(ops: &[SOp]) -> bool {
+    ops.iter().all(|op| match op {
+        SOp::Call { .. } => true,
+        SOp::ValuesChain { .. } => false,
+        op => ops_are_leaf(std::slice::from_ref(op)),
+    })
+}
+
 /// No op runs user code or makes a call: a pure leaf, which a call site may
 /// run off its operand stack without preparing a call
 /// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
@@ -28,11 +41,14 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Arith(_)
         | SOp::Divide(_)
         | SOp::NumCmp(_)
-        | SOp::StrEq(_)
+        | SOp::StrCmp(_)
+        | SOp::StrCmpRead { .. }
         | SOp::Not
         | SOp::Truthy
         | SOp::Dup
         | SOp::Pop
+        | SOp::Nip
+        | SOp::ReplaceBelow(_)
         | SOp::JumpIfFalse(_)
         | SOp::JumpIfTrue(_)
         | SOp::Jump(_)
@@ -58,7 +74,10 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::AttrElems(_)
         | SOp::NumMethod(_)
         | SOp::LocalMeta(..)
-        | SOp::ArrayDecl(_)
+        | SOp::ArrayDecl { .. }
+        | SOp::MapDecl { .. }
+        | SOp::KeyUpvalue { .. }
+        | SOp::IndexUpvalue { .. }
         | SOp::Unscalar
         | SOp::MatchNums { .. }
         | SOp::NamedPair
@@ -87,6 +106,9 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::WhileStart(_)
         | SOp::WhileTest(_)
         | SOp::CallAttrCode { .. }
+        // Their errors name the routine.
+        | SOp::Try(_)
+        | SOp::Fatalize { .. }
         | SOp::New { .. }
         | SOp::Make { .. }
         | SOp::AttrPush(_)
@@ -118,7 +140,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Arith(_)
             | SOp::Divide(_)
             | SOp::NumCmp(_)
-            | SOp::StrEq(_)
+            | SOp::StrCmp(_)
+            | SOp::StrCmpRead { .. }
             | SOp::Not
             | SOp::Truthy
             | SOp::JumpIfFalse(_)
@@ -131,6 +154,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::WhileStart(_)
             | SOp::WhileTest(_)
             | SOp::CallAttrCode { .. }
+            | SOp::Try(_)
+            | SOp::Fatalize { .. }
             | SOp::New { .. }
             | SOp::PosArg
             | SOp::Sink
@@ -160,7 +185,10 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::AttrPushValue(_)
             | SOp::AttrClear(_)
             | SOp::AttrHashAssign(_)
-            | SOp::ArrayDecl(_)
+            | SOp::ArrayDecl { .. }
+            | SOp::MapDecl { .. }
+            | SOp::KeyUpvalue { .. }
+            | SOp::IndexUpvalue { .. }
             | SOp::MatchNums { .. }
             | SOp::NamedPair
             | SOp::MakeHash(_)

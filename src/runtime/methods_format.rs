@@ -213,13 +213,15 @@ impl Interpreter {
 
         let format_pair = |me: &mut Self, k: Value, v: Value| -> Result<String, RuntimeError> {
             let mut vals = [k, v];
+            super::sprintf::validate_sprintf_arg_types(&fmt, &vals)?;
             me.coerce_sprintf_args(&fmt, &mut vals)?;
             let [k, v] = vals;
             Ok(super::sprintf::format_sprintf_args(&fmt, &[k, v]))
         };
         let format_one = |me: &mut Self, v: Value| -> Result<String, RuntimeError> {
             let mut vals = [v];
-            me.coerce_sprintf_args(&fmt, &mut vals)?;
+            me.coerce_sprintf_args(&fmt, &mut vals)
+                .map_err(crate::builtins::bare_directive)?;
             let [v] = vals;
             Ok(super::sprintf::format_sprintf_args(&fmt, &[v]))
         };
@@ -273,7 +275,7 @@ impl Interpreter {
                     }
                     return Ok(Value::str(parts.join(" ")));
                 }
-                crate::builtins::validate_one_fmt_argument(&fmt)?;
+                crate::builtins::validate_one_fmt_argument(&fmt, target)?;
                 Ok(Value::str(format_one(self, target.clone())?))
             }
         })())

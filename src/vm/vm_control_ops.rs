@@ -253,7 +253,7 @@ impl Interpreter {
         // so a closure escaping the branch still reaches the routine (#21848).
         let routine_snapshot = facts
             .declares_routines
-            .then(|| self.snapshot_routine_registry());
+            .then(|| self.open_routine_region(code, *ip, resume_ip.is_some()));
         if routine_snapshot.is_some() {
             self.push_block_scope_depth();
         }
@@ -288,10 +288,13 @@ impl Interpreter {
             .block_declared_vars
             .push(crate::runtime::NameSet::default());
         let res = match resume_ip {
-            Some(at) => self
-                .reenter_suspended_block(code, body_start, at, owned_slots, compiled_fns)
-                .and_then(|()| self.run_range(code, at, body_end, compiled_fns)),
-            None => self.run_range(code, body_start, body_end, compiled_fns),
+            Some(at) => {
+                self.reenter_suspended_block(code, owned_slots);
+                self.as_resumable_construct(|vm| vm.run_range(code, at, body_end, compiled_fns))
+            }
+            None => self.as_resumable_construct(|vm| {
+                vm.run_range(code, body_start, body_end, compiled_fns)
+            }),
         };
         let suspension = match &res {
             Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
@@ -403,7 +406,7 @@ impl Interpreter {
         self.pop_loop_local_scope(code);
         if let Some(snapshot) = routine_snapshot {
             self.pop_block_scope_depth();
-            self.restore_routine_registry(snapshot);
+            self.close_routine_region(code, *ip, snapshot, suspension.is_some());
         }
         // A branch is its own lexical scope: a `my $x` declared inside it that
         // does NOT shadow an outer binding must not leak out (Raku semantics).
@@ -479,6 +482,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         body_end: u32,
+        has_value: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -487,9 +491,14 @@ impl Interpreter {
         let stack_base = self.stack.len();
         let saved_when_matched = self.topic_state.when_matched();
         match self.run_range(code, body_start, body_end, compiled_fns) {
-            Err(e) if e.is_succeed() => {
-                // Statement position: drop whatever the aborted body had pushed.
+            Err(mut e) if e.is_succeed() => {
+                // Drop whatever the aborted body had pushed; the clause's value
+                // takes its place where the block's value is wanted.
                 self.stack.truncate(stack_base);
+                if has_value {
+                    let value = self.take_succeed_value(&mut e, code);
+                    self.stack.push(value.unwrap_or(Value::NIL));
+                }
                 // Reset the match flag too — an enclosing `given` breaks its body
                 // on it after every op, which would skip the rest of the given
                 // (the same reset `exec_do_block_expr_op` does).
@@ -618,7 +627,7 @@ impl Interpreter {
         // ADR-19288 D5: a loop of closed Int/Num arithmetic runs natively from
         // this iteration boundary on; a bail reruns its iteration from here.
         #[cfg(feature = "jit")]
-        let mut kernel_tried = release.is_some();
+        let mut kernel_at: Option<u32> = release.is_none().then_some(0);
         #[cfg(feature = "jit")]
         let mut iterations: u32 = 0;
         // ADR-8819 D1: the condition and the body run natively together,
@@ -627,20 +636,21 @@ impl Interpreter {
         #[cfg(feature = "jit")]
         let mut driver = super::vm_jit_while_driver::WhileDriver::new(
             release.is_none()
+                && !self.in_task_root_frame(code)
                 && !spec.collect
                 && !spec.isolate_topic
                 && code.state_locals.is_empty(),
         );
         'while_loop: loop {
             #[cfg(feature = "jit")]
-            if !kernel_tried
+            if kernel_at == Some(iterations)
                 && !resume_in_body
                 && body_entry.is_none()
                 && !spec.collect
                 && !spec.isolate_topic
-                && (iterations == 0 || iterations == 256)
             {
-                kernel_tried = iterations == 256;
+                let hot = iterations > 0;
+                kernel_at = (!hot).then_some(256);
                 let shape = super::vm_loop_kernel_types::LoopShape::While {
                     cond: (cond_start, body_start),
                     body_end: loop_end,
@@ -650,12 +660,14 @@ impl Interpreter {
                     cond_start - 1,
                     shape,
                     None,
-                    iterations == 256,
+                    (hot, !hot),
                     compiled_fns,
                 ) {
                     Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {}
-                    Ok(super::vm_loop_kernel::LoopOutcome::Done) => break 'while_loop,
-                    Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_)) => kernel_tried = true,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Done(_)) => break 'while_loop,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_, wait)) => {
+                        kernel_at = iterations.checked_add(1 + wait);
+                    }
                     Err(e) => {
                         self.pop_loop_local_scope(code);
                         return Err(e);
@@ -693,7 +705,7 @@ impl Interpreter {
             if !resume_in_body && body_entry.is_none() {
                 use super::vm_jit_while_driver::Driven;
                 let ranges = (cond_start, body_start, loop_end);
-                let tally = (&mut iterations, kernel_tried);
+                let tally = (&mut iterations, kernel_at);
                 let frame = (stack_base, body_defer);
                 match self.drive_while(&mut driver, code, ranges, frame, tally, compiled_fns) {
                     Driven::Interpreted => {}
@@ -736,10 +748,11 @@ impl Interpreter {
                     Some(r) => r,
                     None => {
                         self.async_state.lazy_take_boundary_defer = body_defer;
-                        let r = self.run_range(
+                        let start = body_entry.take().unwrap_or(body_start);
+                        let r = self.run_cond_loop_body(
                             code,
-                            body_entry.take().unwrap_or(body_start),
-                            loop_end,
+                            start..loop_end,
+                            spec.collect,
                             compiled_fns,
                         );
                         self.async_state.lazy_take_boundary_defer = true;
@@ -849,10 +862,7 @@ impl Interpreter {
                         }
                         break 'body_redo;
                     }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
-                    {
+                    Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                         // Gather coroutine suspend inside a `while`/`until` loop.
                         // Park a marker so the outer forcer keeps `*ip` on this
                         // loop opcode (it stays unchanged on this Err path),

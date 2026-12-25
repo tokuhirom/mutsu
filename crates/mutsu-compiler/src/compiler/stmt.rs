@@ -731,7 +731,9 @@ impl Compiler {
         // routine's own block (#20539).
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         let shadowed = self.publish_slots_stmt_shadows(stmt);
+        let value_only = self.note_value_only(Self::value_only_operand(stmt));
         self.compile_stmt_body(stmt);
+        self.value_only_expr = value_only;
         if let Some(slots_idx) = shadowed {
             self.code.emit(OpCode::ShadowedBodySlots {
                 slots_idx,
@@ -753,6 +755,10 @@ impl Compiler {
         if Self::is_feed_modifier(stmt)
             && let Some(rewritten) = self.hoist_feed_sinks(stmt)
         {
+            self.compile_stmt(&rewritten);
+            return;
+        }
+        if let Some(rewritten) = self.hoist_elsif_condition_decls(stmt) {
             self.compile_stmt(&rewritten);
             return;
         }
@@ -1681,6 +1687,11 @@ impl Compiler {
                     && !name.starts_with('@')
                     && !name.starts_with('%')
                     && !name.starts_with('&');
+                // `my $x := $y.item` binds to `$y`'s container (#23831).
+                let item_source = is_scalar_colon_bind
+                    .then(|| Self::container_behind_item(expr))
+                    .flatten();
+                let expr = item_source.unwrap_or(expr);
                 // `my $x := <value>` / `my $x := <readonly alias>` binds no
                 // container: a call argument `$x` is a value (ADR-19693 D2).
                 // Asked before the declaration is in scope.
@@ -1823,7 +1834,8 @@ impl Compiler {
                     self.bind_terminal = false;
                     self.raw_list_elem_terminal = false;
                 } else if scalar_bind_decont
-                    && (matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+                    && (item_source.is_some()
+                        || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
                         || matches!(expr, Expr::DoStmt(s) if matches!(s.as_ref(), Stmt::VarDecl { .. }))
                         // A parenthesized or block-valued source (`(%h<k>)`,
                         // `do { ...; %h<k> }`) denotes the container of its
@@ -1905,7 +1917,14 @@ impl Compiler {
                         && !name.starts_with('%')
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                     {
-                        default_trait_expr.unwrap_or(expr)
+                        // A computed default is evaluated once, by the trait,
+                        // which replaces the `Nil` stored here (#23939). A `&`
+                        // variable does not hold a `Nil` the trait could find.
+                        default_trait_expr
+                            .filter(|default| {
+                                matches!(default, Expr::Literal(_)) || name.starts_with('&')
+                            })
+                            .unwrap_or(expr)
                     } else if name.starts_with('&')
                         && !has_explicit_initializer
                         && !scalar_bind_decont
@@ -2119,6 +2138,7 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
+                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
                         self.code.ops[guard_idx] =
@@ -2131,6 +2151,7 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
+                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,
@@ -2325,10 +2346,10 @@ impl Compiler {
                         // an `our` var declared inside a closure leaks the shadowing
                         // value back to the caller.
                         if *is_our
-                            && scalar_bind_decont
+                            && (scalar_bind_decont || is_bound_container_vardecl)
                             && self.qualify_our_storage_name(spelled, name) == *name
                         {
-                            // A file-scope `our $x := EXPR` rebinds the short
+                            // A file-scope `our $x := EXPR`, or `our @x`, rebinds the short
                             // name; the package's own container stays unbound,
                             // as in rakudo. The two spell the same store key
                             // here, so a second store would assign through the
@@ -2722,7 +2743,7 @@ impl Compiler {
                     let expr = if effective_name.starts_with(['@', '%', '&']) {
                         expr
                     } else {
-                        expr.peel_parens()
+                        Self::container_behind_item(expr).unwrap_or_else(|| expr.peel_parens())
                     };
                     // `$a := my $z = 2` binds `$a` to `$z`'s container.
                     // Evaluated as an expression the declaration yields only
@@ -2998,6 +3019,7 @@ impl Compiler {
                 // compiled as usual.
                 if binding_var.is_none()
                     && !needs_cond_value
+                    && (*is_statement_modifier || !self.block_takes_own_args(else_branch))
                     && let Some(taken) = self.const_condition(cond)
                 {
                     let (live, dead) = if taken {
@@ -3041,6 +3063,11 @@ impl Compiler {
                 // topic restoration which relies on `body_mutates_topic` for isolation.
                 // So does a body with a `my $x` while the condition names an
                 // enclosing `$x` (#23440).
+                // The block takes the condition value as its `@_`.
+                let binds_args = !*is_statement_modifier
+                    && !Self::inlined_body_binds_supplied_value(&loop_body)
+                    && self.branch_takes_own_args(cond, &loop_body);
+                let outer_args = binds_args.then(|| self.begin_own_args());
                 let own_block = Self::body_rebinds_topic(&loop_body)
                     || !*is_statement_modifier
                         && super::body_scans::header_names_body_decl(&[Some(cond)], &loop_body);
@@ -3069,6 +3096,13 @@ impl Compiler {
                     self.compile_condition_expr(Self::loop_supplied_condition(cond, *is_until));
                     self.code.emit(OpCode::Dup);
                     self.emit_inlined_body_placeholder_bind_value(&loop_body, ArgSupply::Condition);
+                    if *is_until {
+                        self.code.emit(OpCode::Not);
+                    }
+                } else if binds_args {
+                    self.compile_condition_expr(Self::loop_supplied_condition(cond, *is_until));
+                    self.code.emit(OpCode::Dup);
+                    self.emit_block_args_bind(Self::loop_supplied_condition(cond, *is_until));
                     if *is_until {
                         self.code.emit(OpCode::Not);
                     }
@@ -3109,6 +3143,9 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, *is_statement_modifier);
                 }
                 self.code.patch_loop_end(loop_idx);
+                if let Some(outer) = outer_args {
+                    self.end_own_args(outer);
+                }
                 for s in &post_stmts {
                     self.compile_stmt(s);
                 }
@@ -3401,8 +3438,12 @@ impl Compiler {
                 self.code.emit(OpCode::Redo(label.clone()));
             }
             Stmt::Return(expr) => {
+                // `return` hands back a copy, never the variable itself.
+                let copied = self.return_is_routine().then_some(expr);
+                let value_only = self.note_value_only(copied);
                 // A returned closure escapes the routine frame (escape analysis).
                 self.with_escape(true, |c| c.compile_expr(expr));
+                self.value_only_expr = value_only;
                 // `return |EXPR` flattens the return value before it reaches
                 // the caller. Keep this distinct from returning a first-class
                 // `.Slip`/`slip(...)` value, which must remain a Slip.
@@ -3515,6 +3556,12 @@ impl Compiler {
                 // `Given`; it changes nothing about how one executes.
                 with_kind,
             } => {
+                if self.given_with_own_args(topic, body, *is_statement_modifier, |c, given| {
+                    c.compile_stmt(given)
+                }) {
+                    return;
+                }
+                let topic = Self::topic_variable(topic);
                 // A `with`/`without` whose body cannot observe that `$_`
                 // aliases the topic's container (`with_topic_alias.rs`) needs
                 // no source tag: the topic is read as a plain value.
@@ -3530,7 +3577,7 @@ impl Compiler {
                 // none: the block runs as an `if` branch's does.
                 if !rw_branch
                     && *with_kind == Some(crate::ast::GivenWithKind::BlockTopic)
-                    && matches!(topic, Expr::Var(name) if crate::with_desugar::is_tmp_name(name))
+                    && matches!(topic, Expr::Var(_))
                     && self.compile_topicless_with_block(body, element_tagged)
                 {
                     return;
@@ -3553,7 +3600,10 @@ impl Compiler {
                 // container mutations (`.push`) propagate to the element. Push
                 // the element value and tag the (container, index) source so the
                 // body's final `$_` is written back. `topic_readonly` is false.
+                let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
+                let topic = Self::with_temp_topic(topic, pointy_rw);
                 let element_source = match topic {
+                    Expr::Index { .. } if pointy_rw && self.is_element_loop_source(topic) => None,
                     Expr::Index { .. } if !alias_unobservable => {
                         let mut path = Vec::new();
                         let root = topic.index_path(&mut path);
@@ -3672,10 +3722,7 @@ impl Compiler {
                             .or_else(|| topic_decl_scalar.clone())
                     };
                     if let Some(source_name) = source_name {
-                        let source_slot = self.local_map.get(source_name.as_str()).copied();
-                        let name_idx = self.code.add_constant(Value::str(source_name));
-                        self.code
-                            .emit(OpCode::TagContainerRef(name_idx, source_slot));
+                        self.tag_topic_source(&source_name, body, pointy_rw);
                     }
                     // The topic names its source only if it ends in a tag (the
                     // one just emitted, or an assignment topic's own).
@@ -3782,7 +3829,9 @@ impl Compiler {
                         self.code.emit(OpCode::Dup);
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
+                    self.emit_given_args(topic);
                 }
+                self.pointy_param_must_hold = pointy_must_hold;
                 let restore_outer_topic = body
                     .first()
                     .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
@@ -3839,6 +3888,7 @@ impl Compiler {
                         pointy_param_idx,
                         restore_outer_topic,
                         has_pointy_topic_binding,
+                        pointy_rw,
                         tagged_source,
                         topic_slot,
                     })
@@ -4188,104 +4238,13 @@ impl Compiler {
             Stmt::DoesDecl { .. } | Stmt::TrustsDecl { .. } => {}
 
             // --- Take (gather/take) ---
-            Stmt::Take(expr, is_rw) => {
-                // `take |EXPR` is a call with a flattened argument list, not
-                // `take` of a runtime Slip. Route this spelling through the
-                // ordinary call path so multiple positional arguments are
-                // bundled by the `take` builtin into one List item. The direct
-                // Take opcode must remain for `take EXPR`, where a Slip is
-                // intentionally flattened into the gather.
-                if !*is_rw
-                    && matches!(
-                        expr,
-                        Expr::Unary {
-                            op: crate::token_kind::TokenKind::Pipe,
-                            ..
-                        }
-                    )
-                {
-                    let call = Expr::Call {
-                        name: Symbol::intern("take"),
-                        args: vec![expr.clone()],
-                        listop: false,
-                    };
-                    self.compile_expr(&call);
-                    self.code.emit(OpCode::Pop);
-                    return;
-                }
-                if *is_rw {
-                    // `take-rw <lvalue>`: capture the source container (a shared
-                    // `ContainerRef` cell), not a snapshot, so the gathered value
-                    // keeps container identity with the original (`=:=`). Compile
-                    // the operand exactly like a `:=` bind RHS: `scalar_bind_autovivify`
-                    // makes an element subscript (`@a[i][j]`) yield the promoted
-                    // cell; `bind_terminal` marks the leaf so a scalar element is
-                    // boxed. A leading `// next` guard preserves the cell because
-                    // `//` returns its (peeked) left operand unchanged when defined.
-                    // A variable or sigilless `\v` binding has no Index to promote:
-                    // the VM retains (or installs) its scalar cell instead.
-                    if let Some(ref name) = match expr {
-                        Expr::Var(name) => Some(name.to_string()),
-                        _ => self.sigilless_local_container_name(expr),
-                    } {
-                        let local_idx = self.local_map.get(name).copied();
-                        let resolved_name = if local_idx.is_some() {
-                            name.to_string()
-                        } else {
-                            self.qualify_variable_name(name)
-                        };
-                        let name_idx = self.code.add_constant(Value::str(resolved_name));
-                        self.code.emit(OpCode::GetScalarContainer {
-                            name_idx,
-                            local_idx,
-                        });
-                    } else if let Expr::DoStmt(decl_stmt) = expr
-                        && let Stmt::VarDecl {
-                            name: decl_name, ..
-                        } = decl_stmt.as_ref()
-                    {
-                        // An inline scalar declaration (`take-rw my $ = 1`) has
-                        // no pre-existing container for the `scalar_bind_autovivify`/
-                        // `bind_terminal` promotion above to act on -- those flags
-                        // are consulted only by subscript/index compilation
-                        // (`expr_data.rs`), never by an inline `my` declaration's
-                        // own compilation, so they were a no-op here and the
-                        // gathered element decontainerized to a bare `Scalar`,
-                        // indistinguishable from a plain (non-rw) `take`'s
-                        // explicit itemization. Declare the variable first, then
-                        // retain ITS freshly-created scalar cell exactly like the
-                        // bare-`Expr::Var` arm above (#8521).
-                        let decl_name = decl_name.clone();
-                        self.compile_stmt(decl_stmt);
-                        let name = &decl_name;
-                        let local_idx = self.local_map.get(name).copied();
-                        let resolved_name = if local_idx.is_some() {
-                            name.to_string()
-                        } else {
-                            self.qualify_variable_name(name)
-                        };
-                        let name_idx = self.code.add_constant(Value::str(resolved_name));
-                        self.code.emit(OpCode::GetScalarContainer {
-                            name_idx,
-                            local_idx,
-                        });
-                    } else {
-                        let saved_av = self.scalar_bind_autovivify;
-                        let saved_term = self.bind_terminal;
-                        self.scalar_bind_autovivify = true;
-                        self.bind_terminal = true;
-                        self.compile_expr(expr);
-                        self.scalar_bind_autovivify = saved_av;
-                        self.bind_terminal = saved_term;
-                    }
-                } else {
-                    self.compile_expr(expr);
-                }
-                self.code.emit(OpCode::Take);
-            }
+            Stmt::Take(expr, kind) => self.compile_take(expr, *kind, false),
 
             // ADR-0048 Phase 2: `react {}` does not take a signature in raku.
             Stmt::React { body, .. } if self.emit_block_placeholder_die(body) => {}
+            Stmt::React { body, .. } if crate::ast::react_close::has_close(body) => {
+                self.compile_stmt(&crate::ast::react_close::expand(body));
+            }
             // --- React: event loop scope ---
             Stmt::React { body, .. } => {
                 let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });
@@ -4493,9 +4452,12 @@ impl Compiler {
                 body,
                 lexicals,
                 our_names,
+                constants,
                 decl,
             } => {
-                self.compile_package_runtime_body(*name, body, lexicals, our_names, *decl);
+                self.compile_package_runtime_body(
+                    *name, body, lexicals, our_names, constants, *decl,
+                );
             }
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
@@ -5013,6 +4975,10 @@ impl Compiler {
                 if param_defs.len() > params.len() {
                     params.extend(param_defs.last().map(|def| def.name.clone()));
                 }
+                let with_self = is_lexical
+                    .then(|| crate::compile_shared::body_with_self(param_defs, body))
+                    .flatten();
+                let body = with_self.as_ref().unwrap_or(body);
                 let (sub_params, mut sub_param_defs) = if is_lexical {
                     crate::compile_shared::method_sub_form_params(&params, param_defs)
                 } else {

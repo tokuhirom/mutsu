@@ -362,7 +362,9 @@ impl Interpreter {
                     &text,
                 ));
             }
-            if is_one_arg_numify_op && matches!(args[0].view(), ValueView::Array(..)) {
+            if is_one_arg_numify_op
+                && (matches!(args[0].view(), ValueView::Array(..)) || args[0].is_quanthash())
+            {
                 return Ok(crate::value::radix_numeric::coerce_to_numeric(
                     args[0].clone(),
                 ));

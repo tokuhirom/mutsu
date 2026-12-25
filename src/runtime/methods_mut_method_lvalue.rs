@@ -3,27 +3,32 @@ use super::*;
 use crate::meta_ns::MetaNs;
 impl Interpreter {
 
-    /// An `is rw` lvalue call (`$obj.method = value`) found no matching
-    /// method overload, no attribute accessor, and no native method for
-    /// `method` on `class_name`. When no overload of that name exists
-    /// anywhere in the class's MRO, `method` is simply undeclared, and the
-    /// error must match what a plain non-assignment call to it raises
-    /// (X::Method::NotFound) rather than X::Multi::NoMatch, which belongs to
-    /// a real multi whose signatures just didn't match this call's args.
-    fn rw_method_lvalue_missing_error(
+    /// `$obj.method = value` found no matching method overload, no attribute
+    /// accessor and no lvalue row for `method` on `class_name`. An overload of
+    /// that name whose signature did not match is X::Multi::NoMatch. Any other
+    /// name is called as it is without the assignment: an undeclared one
+    /// raises X::Method::NotFound, and what a built-in one answers takes the
+    /// value or refuses it (`$buf.elems = 3` is "Cannot modify an immutable
+    /// Int (2)").
+    // Cost: that of the method called.
+    fn assign_to_method_result(
         &mut self,
         target: &Value,
         class_name: &str,
         method: &str,
-        args: &[Value],
-    ) -> RuntimeError {
+        args: Vec<Value>,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
         if self.types.class_has_user_method(class_name, method) {
-            self.user_method_no_match(target, class_name, method, args)
-        } else {
-            super::methods_signature_errors::make_method_not_found_error(method, class_name, false)
+            return Err(self.user_method_no_match(target, class_name, method, &args));
         }
+        // Some built-in methods (`Buf.bytes`) are rows of the native table only.
+        let result = match self.try_native_method(target, Symbol::intern(method), &args) {
+            Some(answer) => answer?,
+            None => self.call_method_with_values(target.clone(), method, args)?,
+        };
+        self.assign_through_rw_result(result, value)
     }
-
 
     /// Write `value` into element `idx` of the array `target` for an
     /// rw-method lvalue (`@a.head = v`, `@a.tail ~= 'x'`, `@a.first(…) = v`).
@@ -324,14 +329,6 @@ impl Interpreter {
         {
             return Ok(stored);
         }
-        if let ValueView::Instance { class_name, .. } = target.view()
-            && (class_name == crate::sym!("Date") || class_name == crate::sym!("DateTime"))
-        {
-            return Err(RuntimeError::new(format!(
-                "X::Assignment::RO: {} is immutable",
-                class_name.resolve()
-            )));
-        }
         // A built-in `rw` method's lvalue row (ADR-11276 §9.239, §9.240):
         // `Failure.handled`, `IO::Handle`'s `nl-in`/`nl-out`/`chomp`/
         // `encoding`/`out-buffer`, `Pair.value`, `Any`'s `first`/`head`/
@@ -413,12 +410,11 @@ impl Interpreter {
                 Some(&invocant_class),
             );
             if !caller_allowed {
-                return Err(RuntimeError::new(format!(
-                    "X::Method::Private::Permission: Cannot call private method '{}' on {} because it does not trust {}",
-                    attr_name,
-                    owner_class,
-                    caller_class.as_deref().unwrap_or("GLOBAL")
-                )));
+                return Err(super::methods_signature_errors::make_private_permission_error(
+                    &attr_name,
+                    &owner_class,
+                    caller_class.as_deref().unwrap_or("GLOBAL"),
+                ));
             }
             let mut updated = attributes.to_map();
             updated.insert(attr_name, value.clone());
@@ -1415,19 +1411,21 @@ impl Interpreter {
                     }
                 }
             }
-            return Err(self.rw_method_lvalue_missing_error(
+            return self.assign_to_method_result(
                 &target,
                 class_name.as_str(),
                 method,
-                &method_args,
-            ));
+                method_args,
+                value,
+            );
         } else {
-            return Err(self.rw_method_lvalue_missing_error(
+            return self.assign_to_method_result(
                 &target,
                 class_name.as_str(),
                 method,
-                &method_args,
-            ));
+                method_args,
+                value,
+            );
         };
         // `is raw` container-accessor return (`method AT-KEY($k) is raw {
         // %!hash.AT-KEY($k) }`): assigning through it (`$obj.AT-KEY($k) = $v`,

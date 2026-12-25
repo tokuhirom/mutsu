@@ -24,6 +24,7 @@ use super::vm_decimal_key::DecimalKey;
 use super::vm_kernel_elem::{
     KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK, array_node_served, with_plain_array_node,
 };
+use super::vm_loop_kernel_undo::{CountKey, UndoLog};
 use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
 use crate::opcode::kernel_slot::SlotKind;
@@ -287,10 +288,8 @@ pub(super) fn store_value_keyed(interp: &Interpreter, slot: u32, key: &str, valu
 /// constant `prefix` of `code` followed by `key` in decimal, built straight
 /// into the `String` a new entry is filed under (no `Str` value is made).
 /// The text is what the interpolation would produce: the constant is NFC and
-/// a decimal digit or `-` composes with nothing, so the join is NFC too; the
-/// kernel entry checked that no user `^find_method` could reach the `Int`'s
-/// stringification (`Typed::str_keys`), and no user `infix:<~>` is declared
-/// (`USER_INFIX_DECLS`).
+/// a decimal digit or `-` composes with nothing, so the join is NFC too; no
+/// user `infix:<~>` is declared (`USER_INFIX_DECLS`).
 // Cost: O(1) expected, plus O(p + d) to build the key, p = prefix bytes,
 // d <= 20 digits.
 #[inline(always)]
@@ -383,7 +382,17 @@ pub(super) unsafe extern "C" fn kernel_hash_store_prefixed_num(
 /// returned: the region only sinks them.
 // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
 #[inline(always)]
-pub(super) fn incdec_value(interp: &Interpreter, slot: u32, key: &str, increment: bool) -> u32 {
+pub(super) fn incdec_value(
+    interp: &Interpreter,
+    slot: u32,
+    key: &str,
+    increment: bool,
+    undo: &mut UndoLog,
+    logged: CountKey,
+) -> u32 {
+    if !undo.has_room() {
+        return KERNEL_ELEM_DECLINE;
+    }
     let Some(hash) = plain_hash_node(interp, slot, true) else {
         return KERNEL_ELEM_DECLINE;
     };
@@ -399,40 +408,77 @@ pub(super) fn incdec_value(interp: &Interpreter, slot: u32, key: &str, increment
     // other thread excluded by the lane guard. `key` borrows a list item or a stack
     // buffer, never the node.
     let data: &mut HashData = unsafe { crate::value::gc_contents_mut(&hash) };
-    match data.map.get_mut(key) {
+    let inserted = match data.map.get_mut(key) {
         Some(entry) => {
             let Some(new) = entry.as_int().and_then(step) else {
                 return KERNEL_ELEM_DECLINE;
             };
             *entry = Value::int(new);
+            false
         }
         None => {
             let Some(new) = step(0) else {
                 return KERNEL_ELEM_DECLINE;
             };
             data.map.insert(key.to_owned(), Value::int(new));
+            true
         }
-    }
+    };
+    undo.counted(slot, logged, increment, inserted);
     KERNEL_ELEM_OK
+}
+
+/// Take back one step of `%h{key}` ([`incdec_value`]), `up` and `inserted` as
+/// it was logged. An element that is no longer an `Int` was stored over since,
+/// which the rerun does again.
+// Cost: O(1) expected.
+pub(super) fn uncount_value(
+    interp: &Interpreter,
+    slot: u32,
+    key: &str,
+    (up, inserted): (bool, bool),
+) {
+    let Some(hash) = plain_hash_node(interp, slot, true) else {
+        return;
+    };
+    let by = if up { 1 } else { -1 };
+    // SAFETY: as in `incdec_value`.
+    let data: &mut HashData = unsafe { crate::value::gc_contents_mut(&hash) };
+    let Some(entry) = data.map.get_mut(key) else {
+        return;
+    };
+    match entry.as_int() {
+        Some(now) if inserted && now == by => {
+            data.map.remove(key);
+        }
+        Some(now) => {
+            if let Some(old) = now.checked_sub(by) {
+                *entry = Value::int(old);
+            }
+        }
+        None => {}
+    }
 }
 
 /// `%h{$int}++` / `--` (pre or post, sunk), the key filed under its decimal
 /// text (`flags` bit 0: increment).
 ///
 /// # Safety
-/// As [`kernel_hash_store_int`].
+/// As [`kernel_hash_store_int`]; `undo` points to the run's log, to which no
+/// other reference is live.
 // Cost: O(1) expected, plus a new key's copy.
 pub(super) unsafe extern "C" fn kernel_hash_incdec_int(
     interp: *mut Interpreter,
-    _code: *const CompiledCode,
+    undo: *mut UndoLog,
     slot: u32,
     key: i64,
     flags: u32,
 ) -> u32 {
     // SAFETY: see the function's safety contract.
-    let vm = unsafe { &*interp };
-    let key = DecimalKey::of(key);
-    incdec_value(vm, slot, key.as_str(), flags & 1 != 0)
+    let (vm, undo) = unsafe { (&*interp, &mut *undo) };
+    let text = DecimalKey::of(key);
+    let logged = CountKey::Int(key);
+    incdec_value(vm, slot, text.as_str(), flags & 1 != 0, undo, logged)
 }
 
 /// `%h{$int} = $v` for an `Int` value.
@@ -809,7 +855,7 @@ mod tests {
         let interp = interp_with(&code, slot, plain_hash());
         // The process latches are shared by every test in this binary, so the
         // positive answer is only required while they are all clear.
-        let latches_clear = crate::vm::vm_jit::local_read_unspoiled();
+        let latches_clear = !crate::local_read_names::any();
         if latches_clear {
             assert!(kernel_hash_entry_ok(&interp, &code, slot, name_idx, false));
             assert!(kernel_hash_entry_ok(&interp, &code, slot, name_idx, true));

@@ -122,7 +122,7 @@ impl CompiledFunction {
     /// produce one shareable value: an immutable scalar literal, `*` (the
     /// `Whatever` singleton) or an empty capture literal `\()`. These are the
     /// exact values the compiler loads (`LoadConst`) or builds from nothing
-    /// (`MakeCapture(0)`), so binding them directly equals evaluating them.
+    /// (`MakeCapture` of no items), so binding them directly equals evaluating them.
     /// `()` is not here: a user may overload list-associative `infix:<,>`, which
     /// the evaluation consults even for the empty list. `[]` and `{}` are not
     /// here: each call must get a fresh container.
@@ -180,12 +180,23 @@ impl CompiledFunction {
     ) -> Option<usize> {
         let mut required = 0usize;
         let mut seen_optional = false;
+        // An expression default is evaluated in the prologue.
+        let deferrable = std::cell::OnceCell::new();
         for (i, pd) in param_defs.iter().enumerate() {
             let optional = pd.default.is_some() || pd.optional_marker;
             if optional {
-                // An optional parameter the fill table cannot represent keeps
-                // the whole routine on the general binder.
-                param_const_fills.get(i)?.as_ref()?;
+                // An optional parameter neither the fill table nor the
+                // prologue can serve keeps a call that omits an argument on
+                // the general binder.
+                if param_const_fills.get(i)?.is_none()
+                    && !deferrable.get_or_init(|| {
+                        crate::opcode::positional_prologue::positional_default_deferrable(
+                            param_defs,
+                        )
+                    })[i]
+                {
+                    return None;
+                }
                 seen_optional = true;
             } else {
                 // Raku puts every required positional ahead of every optional

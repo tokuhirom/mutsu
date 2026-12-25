@@ -748,12 +748,48 @@ impl Interpreter {
         if self.exec_set_local_cell_scalar_fast(code, idx)? {
             return Ok(());
         }
+        // Either store of what a call returned as a container (`$r = f($i)`,
+        // where a closure of `f` captured the parameter it returns).
+        if self.exec_set_local_from_cell_fast(code, idx)? {
+            return Ok(());
+        }
         if let Some(captured) = self.mainline_capture_at(code, idx as usize) {
             self.exec_set_local_op_hoisted(code, idx)?;
             self.follow_mainline_redeclaration(code, idx as usize, captured);
             return Ok(());
         }
         self.exec_set_local_op_hoisted(code, idx)
+    }
+
+    /// `$x = <cell>` of a cell holding an inert value: the value is read out
+    /// first, as the general store does, and the two scalar lanes store it.
+    /// Declines (`false`, the operand as it was) when neither takes it.
+    // Cost: O(1).
+    fn exec_set_local_from_cell_fast(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+    ) -> Result<bool, RuntimeError> {
+        let Some(top) = self.stack.last_mut().filter(|v| v.is_container_ref()) else {
+            return Ok(false);
+        };
+        if !self.mark_ctx.store_flags_clear() {
+            return Ok(false);
+        }
+        let held = top.deref_container();
+        if !(held.is_inert_scalar_store_payload() || held.is_inert_instance_store_payload()) {
+            return Ok(false);
+        }
+        let cell = std::mem::replace(top, held);
+        if self.exec_set_local_scalar_fast(code, idx)
+            || self.exec_set_local_cell_scalar_fast(code, idx)?
+        {
+            return Ok(true);
+        }
+        if let Some(top) = self.stack.last_mut() {
+            *top = cell;
+        }
+        Ok(false)
     }
 
     fn exec_set_local_op_hoisted(
@@ -766,7 +802,7 @@ impl Interpreter {
         // then the value moves into that cell.
         if !self.lexicals.hoist_pending_cells.is_empty()
             && self.vardecl_context().get()
-            && let Some(pending) = self.take_hoist_pending_cell(idx as usize)
+            && let Some(mut pending) = self.take_hoist_pending_cell(idx as usize)
         {
             // A `:=` declaration binds the slot to another container (a
             // Proxy, a capture's value): there is no value to move into the
@@ -777,8 +813,19 @@ impl Interpreter {
                     self.stack.last().map(Value::view),
                     Some(ValueView::VarRef { .. })
                 );
+            // `f(); my $x; sub f { $x = 4 }`: a declaration without an
+            // initializer keeps what the sub stored (#23696).
+            let early = (!is_bind && !self.explicit_initializer_context().get())
+                .then(|| pending.take_early())
+                .flatten();
             self.exec_set_local_op_body(code, idx)?;
             self.adopt_hoist_pending_cell(code, idx as usize, pending, is_bind);
+            if let Some(early) = early
+                && let Some(ValueView::ContainerRef(cell)) =
+                    self.locals.get(idx as usize).map(Value::view)
+            {
+                Value::store_through_cell(&cell, &early);
+            }
             return Ok(());
         }
         self.exec_set_local_op_body(code, idx)
@@ -814,6 +861,14 @@ impl Interpreter {
         // A plain `my @x = <list>` declaration whose slot is its variable's
         // only home (see `vm_decl_array_lane`).
         if self.exec_set_local_decl_array_fast(code, idx)? {
+            return Ok(());
+        }
+        // `my $x = <scalar>` shared with a closure, `my $*x = <scalar>` and
+        // `my &f = <Sub>` in a routine (see `vm_decl_mirrored_lane`).
+        if self.exec_set_local_decl_captured_fast(code, idx)
+            || self.exec_set_local_decl_dynamic_fast(code, idx)
+            || self.exec_set_local_decl_code_fast(code, idx)
+        {
             return Ok(());
         }
         // And `my %h = <pairs>` (see `vm_decl_hash_lane`).
@@ -1229,6 +1284,9 @@ impl Interpreter {
                 // copies its values out, so a not-yet-run array `.grep` need
                 // not alias its matches to the source's slots.
                 crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+                if name.starts_with('%') {
+                    crate::value::SeqBody::copy_pair_values_if_unshared(&body);
+                }
                 // A Seq over a lazy user iterator stays a lazy array.
                 let lazy_array = if name.starts_with('@') && body.needs_touch() {
                     self.lazy_array_from_seq(&body)?
@@ -1239,7 +1297,7 @@ impl Interpreter {
                     raw_popped = lazy_array;
                 } else if body.needs_touch() {
                     let body = std::sync::Arc::clone(&body);
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                     // `body` is shared by `raw_popped` (both alias the same
                     // `Arc<SeqBody>`), so the in-place reify above already
                     // updated it — no rebuild needed.
@@ -1275,6 +1333,8 @@ impl Interpreter {
             && let Some(src) = array_share_source
             && raw_popped
                 .with_deref(|v| matches!(v.view(), ValueView::Array(..) | ValueView::Hash(_)))
+            // A declaration's initializer was checked by its `TypeCheck`.
+            && (is_vardecl || self.scalar_type_takes_share(code, idx, &raw_popped)?)
         {
             let name = &code.locals[idx];
             if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
@@ -1726,10 +1786,16 @@ impl Interpreter {
         // variable's bound slice (a `for` body's `@x := @y.sort.List`, whose
         // List carries `@y`'s element cells, shares the slot with a later
         // `my @x` in another block), as the `SetGlobal` twin already decides.
+        //
+        // Nor is the initializer of a declaration that made its container
+        // first (`my @a is blob8 = 1, 2`): the Blob below is built from it.
+        let fills_declared_container = has_explicit_initializer && !is_vardecl;
         if !is_bind
             && !is_rebind
             && !is_vardecl
             && name.starts_with('@')
+            && !(fills_declared_container
+                && self.locals[idx].with_deref(|v| matches!(v.view(), ValueView::Instance { .. })))
             && crate::vm::vm_bound_list_store::is_bound_positional_store_target(&self.locals[idx])
         {
             let holder = self.locals[idx].clone();
@@ -1777,7 +1843,6 @@ impl Interpreter {
         // The one exception is the initializer of a declaration that already
         // made its container (`my % is default(42) = o => 768`): an explicit
         // initializer without the declaration mark is stored INTO it.
-        let fills_declared_container = has_explicit_initializer && !is_vardecl;
         let is_anon_container =
             crate::runtime::utils::has_anon_marker(name) && !fills_declared_container;
         // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
@@ -2387,11 +2452,12 @@ impl Interpreter {
                 };
                 assigned = Value::array_with_kind(items, crate::value::ArrayKind::Array);
             }
-            let class_name = match self.locals[idx].view() {
+            // A captured variable's slot holds the cell around the Blob.
+            let class_name = self.locals[idx].with_deref(|held| match held.view() {
                 ValueView::Instance { class_name, .. } => Some(class_name),
                 ValueView::Package(class_name) => Some(class_name),
                 _ => None,
-            };
+            });
             // When the old local slot holds a Buf/Blob (e.g. from a
             // previous loop iteration or redeclaration), VarDecl (`my @a`)
             // must be allowed to overwrite it. Plain assignments (`@a = ...`)
@@ -2401,10 +2467,11 @@ impl Interpreter {
                 && !is_vardecl
             {
                 let class = class_name.resolve();
-                if crate::runtime::utils::is_blob_like_class(&class) && !class.starts_with("utf") {
+                let is_blob = crate::runtime::utils::is_blob_like_class(&class);
+                if is_blob && !fills_declared_container && !class.starts_with("utf") {
                     return Err(RuntimeError::assignment_ro(None));
                 }
-                if crate::runtime::utils::is_buf_like_class(&class) {
+                if is_blob || crate::runtime::utils::is_buf_like_class(&class) {
                     let items = runtime::value_to_list(&assigned)
                         .into_iter()
                         .map(|v| Value::int(runtime::to_int(&v)))
@@ -2476,6 +2543,7 @@ impl Interpreter {
         } else if !is_bind
             && !is_rebind
             && !is_vardecl
+            && !cell_answers_nil_reset(&self.locals[idx])
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
         {
             // A sigilless alias of another variable: the Nil decays against
@@ -2647,12 +2715,7 @@ impl Interpreter {
                     let nominal =
                         loan_env!(self, nominal_type_object_name_for_constraint(constraint));
                     let reset_value = Value::package(Symbol::intern(&nominal));
-                    let err = runtime::utils::definite_type_check_assignment_error(
-                        name,
-                        constraint,
-                        &reset_value,
-                    );
-                    return Err(self.with_complaint(err));
+                    return Err(self.type_check_assignment_failure(name, constraint, &reset_value));
                 }
                 // A subset (named or anon-from-`where`) whose base is `:D` does not
                 // require an initializer — only an explicit `:D` smiley on the
@@ -3652,8 +3715,16 @@ impl Interpreter {
                     let name = name.clone();
                     let old = arc.load();
                     let decl = self.local_store_decl(code, idx);
+                    // The Buf built above for a variable that holds one is no Array.
+                    let is_blob = |v: &Value| {
+                        matches!(v.view(), ValueView::Instance { class_name, .. }
+                            if crate::runtime::utils::is_blob_like_class(class_name.as_str())
+                                || crate::runtime::utils::is_buf_like_class(class_name.as_str()))
+                    };
                     val = if name.starts_with('%') {
                         self.hash_container_writethrough_value(decl, &name, val, &old)?
+                    } else if is_blob(&old.descalarize().deref_container()) && is_blob(&val) {
+                        val
                     } else {
                         self.array_container_writethrough_value(decl, &name, val, &old)?
                     };
@@ -4331,7 +4402,7 @@ impl Interpreter {
                 || name.starts_with("&*"))
         {
             self.env_mut()
-                .insert(MetaNs::LexicalDynamic.owned_key_for_str(name), Value::TRUE);
+                .insert_sym(MetaNs::LexicalDynamic.key(name_sym), Value::TRUE);
         }
         // A fresh declaration without an explicit type must not inherit stale
         // constraints from an earlier lexical with the same name. The slot's
@@ -4757,4 +4828,14 @@ fn sigilless_or_code_sym(sym: Symbol) -> Symbol {
     BARE.get(sym, |text| {
         Symbol::intern(text.trim_start_matches(['$', '@', '%', '&']))
     })
+}
+
+/// Whether the slot holds a shared cell that itself carries what a `Nil`
+/// resets it to (an `is default` value or an `of` type). The variable's name
+/// may mean something else in the frame the alias is written from.
+// Cost: O(1).
+fn cell_answers_nil_reset(slot: &Value) -> bool {
+    matches!(slot.view(), ValueView::ContainerRef(cell)
+        if cell.default_value().is_some()
+            || crate::value::lookup_container_constraint(&cell).is_some())
 }

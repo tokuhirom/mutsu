@@ -351,9 +351,39 @@ impl Interpreter {
         }
         if body.needs_touch() {
             let body = std::sync::Arc::clone(&body);
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         Ok(value)
+    }
+
+    /// What `state T @a` first holds: a shaped source gives its elements to an
+    /// array declared without a shape, and the elements are checked, converted
+    /// and wrapped as those of `my T @a = ...` are (#23510). `has_own_shape`
+    /// says that the shape of `init_val` is the declared one.
+    // Cost: O(e) type checks, e = elements of a typed or shaped initializer.
+    fn checked_state_array_initializer(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        name: &str,
+        init_val: Value,
+        has_own_shape: bool,
+    ) -> Result<Value, RuntimeError> {
+        if !name.starts_with('@') {
+            return Ok(init_val);
+        }
+        let init_val = match has_own_shape {
+            true => init_val,
+            false => self
+                .assign_from_shaped(None, &init_val)?
+                .unwrap_or(init_val),
+        };
+        let decl = self.local_store_decl(code, slot);
+        if init_val.is_nil() || self.decl_type_constraint(decl, name).is_none() {
+            return Ok(init_val);
+        }
+        let array = runtime::coerce_to_array(init_val);
+        self.coerce_typed_container_assignment(decl, name, array, true)
     }
 
     /// The initializer of `state T %h`, its `Nil`s decayed and its keys and
@@ -396,6 +426,7 @@ impl Interpreter {
         let init_val = self.stack.pop().unwrap_or(Value::NIL);
         let scoped_key = self.lexicals.scoped_state_key(base_key);
         let slot_idx = slot as usize;
+        let has_own_shape = self.shaped_decl_context().take();
         let name = &code.locals[slot_idx];
         // The slot's interned name, so the steady state below probes the env by
         // symbol instead of re-hashing the text for each probe.
@@ -405,6 +436,13 @@ impl Interpreter {
         // coercion below would copy out nothing.
         let init_val = if self.lexicals.get_state_var(scoped_key).is_none() {
             let init_val = self.reify_container_initializer_seq(name, init_val)?;
+            let init_val = self.checked_state_array_initializer(
+                code,
+                slot_idx,
+                name,
+                init_val,
+                has_own_shape,
+            )?;
             self.checked_state_hash_initializer(code, slot_idx, name, init_val)?
         } else {
             init_val
@@ -736,11 +774,23 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let end = body_end as usize;
-        let snapshot = self.snapshot_routine_registry();
-        let result = self.run_range(code, *ip + 1, end, compiled_fns);
+        let stack_base = self.stack.len();
+        let resume_ip = self.clause_gather_resume(code, *ip);
+        let snapshot = self.open_routine_region(code, *ip, resume_ip.is_some());
+        let start = resume_ip.unwrap_or(*ip + 1);
+        let mut result =
+            self.as_resumable_construct(|vm| vm.run_range(code, start, end, compiled_fns));
+        // A suspended body goes on from where it stopped, with its subs.
+        let suspended = matches!(&result, Err(e) if super::vm_try_catch_gather::is_suspension(e));
+        if suspended {
+            result = result.map_err(|e| {
+                let body_stack = self.suspended_body_stack(&e, code, stack_base);
+                self.park_try_catch_gather_suspend(code, *ip, end, e, body_stack)
+            });
+        }
         // Restore on the error path too: a `return`/`die` escaping the body must
         // still unwind the declarations it made.
-        self.restore_routine_registry(snapshot);
+        self.close_routine_region(code, *ip, snapshot, suspended);
         result?;
         *ip = end;
         Ok(())
@@ -916,7 +966,7 @@ impl Interpreter {
         let owned_slots = &facts.owned_slots;
         let state_slots = &facts.state_slots;
         let binds_own_topic = facts.binds_own_topic;
-        let routine_snapshot = self.snapshot_routine_registry();
+        let routine_snapshot = self.open_routine_region(code, *ip, resume_ip.is_some());
         // The block's by-name writes go to a tier of their own, chained over the
         // enclosing env, so the exit below merges back just those writes instead
         // of diffing the whole visible env against a saved copy (#9170).
@@ -1007,10 +1057,14 @@ impl Interpreter {
         let mut body_result = if let Err(e) = enter_result {
             Err(e)
         } else if let Some(resume_ip) = resume_ip {
-            self.reenter_suspended_block(code, body_start, resume_ip, owned_slots, compiled_fns)
-                .and_then(|()| self.run_range(code, resume_ip, queue_start, compiled_fns))
+            self.reenter_suspended_block(code, owned_slots);
+            self.as_resumable_construct(|vm| {
+                vm.run_range(code, resume_ip, queue_start, compiled_fns)
+            })
         } else {
-            self.run_range(code, body_start, queue_start, compiled_fns)
+            self.as_resumable_construct(|vm| {
+                vm.run_range(code, body_start, queue_start, compiled_fns)
+            })
         };
         // A bounded pull of a lazy `gather` stops at a `take` in the block. The
         // block has not ended: no phaser runs, and its variables keep their
@@ -1146,7 +1200,7 @@ impl Interpreter {
             self.run_range(code, post_start, end, compiled_fns)
         };
 
-        self.restore_routine_registry(routine_snapshot);
+        self.close_routine_region(code, *ip, routine_snapshot, suspended);
 
         // Pop the block-declared variables set.
         let block_declared = self.lexicals.block_declared_vars.pop().unwrap_or_default();

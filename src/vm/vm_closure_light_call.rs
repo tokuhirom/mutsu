@@ -44,6 +44,7 @@
 //! takes the untyped entry.
 
 use super::vm_closure_light_def_bind::{light_def_arg_is_object, light_def_arg_is_plain_value};
+use super::vm_closure_light_spread::SpreadArgs;
 use super::vm_spec_closure::ClosureSpec;
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
@@ -72,6 +73,40 @@ struct LightAdmission<'a> {
     upvalues: Cow<'a, [Option<Value>]>,
     /// The closure has a return spec, to check on the way out.
     returns: bool,
+}
+
+/// Make `frame`, the env of a call of `data`, resolve a lexical through the
+/// closure's capture ahead of the callers, as `call_compiled_closure_in_unit`
+/// does. An argument's container is looked up with static links suppressed, so
+/// the captured variables the body passes on are the frame's own entries.
+// Cost: O(s), s = captured variables passed as containers.
+fn link_closure_capture(
+    frame: &mut crate::env::Env,
+    data: &crate::value::SubData,
+    shape: &LightClosureShape,
+) {
+    frame.set_capture_fallback(data.env.capture_view());
+    frame.mark_outer_is_capture();
+    for sym in shape.sourced_captures.iter() {
+        if let Some(value) = data.env.get_sym(*sym) {
+            frame.insert_sym(*sym, value.clone());
+        }
+    }
+}
+
+/// `data` and its body, when the light call can run that body.
+// Cost: O(1) after the body's first call.
+fn light_closure_of(
+    data: &crate::gc::Gc<crate::value::SubData>,
+) -> Option<(
+    crate::gc::Gc<crate::value::SubData>,
+    std::sync::Arc<CompiledCode>,
+)> {
+    let cc = data.compiled_code.as_ref()?;
+    cc.light_closure_shape
+        .get_or_init(|| LightClosureShape::of(cc))
+        .as_ref()?;
+    Some((data.clone(), cc.clone()))
 }
 
 impl Interpreter {
@@ -120,15 +155,47 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<Value, RuntimeError>> {
-        let ValueView::Sub(data) = self.stack.get(start.checked_sub(1)?)?.view() else {
+        let callee_at = start.checked_sub(1)?;
+        let ValueView::Sub(data) = self.stack.get(callee_at)?.view() else {
             return None;
         };
-        let cc = data.compiled_code.as_ref()?;
-        let shape = cc
-            .light_closure_shape
-            .get_or_init(|| LightClosureShape::of(cc));
-        shape.as_ref()?;
-        let (data, cc) = (data.clone(), cc.clone());
+        let (data, cc) = light_closure_of(&data)?;
+        let site = (start, callee_at);
+        self.call_closure_light_at(code, data, cc, site, arg_sources_idx, compiled_fns)
+    }
+
+    /// The `CallOnCodeVar` door: `callee` is what the site's `&name` binding
+    /// holds, and the arguments are `stack[start..]`. As
+    /// [`Self::try_value_call_closure_light`] otherwise.
+    // Cost: as `try_value_call_closure_light`.
+    pub(super) fn try_code_var_closure_light(
+        &mut self,
+        code: &CompiledCode,
+        callee: &Value,
+        start: usize,
+        arg_sources_idx: Option<u32>,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Sub(data) = callee.view() else {
+            return None;
+        };
+        let (data, cc) = light_closure_of(&data)?;
+        let site = (start, start);
+        self.call_closure_light_at(code, data, cc, site, arg_sources_idx, compiled_fns)
+    }
+
+    /// Call the closure `data` with `stack[start..]`, leaving the stack at
+    /// `keep` values.
+    // Cost: as `try_value_call_closure_light`.
+    fn call_closure_light_at(
+        &mut self,
+        code: &CompiledCode,
+        data: crate::gc::Gc<crate::value::SubData>,
+        cc: std::sync::Arc<CompiledCode>,
+        (start, keep): (usize, usize),
+        arg_sources_idx: Option<u32>,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<Value, RuntimeError>> {
         let shape = cc.light_closure_shape.get()?.as_ref()?;
         // The checks the value call makes on the way to the compiled closure
         // entry: a wrapped closure runs its wrappers, a multi's dispatcher
@@ -155,31 +222,7 @@ impl Interpreter {
         // was until the call is admitted. A spread item the slip marked as a
         // named argument (a Pair) declines.
         let spread = if kinds.slip {
-            // A slipped slice carries its elements' own cells for an `is rw`
-            // parameter (#19780). Readonly binds take the values; an
-            // `is rw` / `is raw` parameter declines below, so the general
-            // call binds it to the cell.
-            let args: Vec<Value> = crate::vm::vm_call_helpers::spread_slip_args(
-                code,
-                arg_sources_idx,
-                &self.stack[start..],
-            )
-            .into_iter()
-            .map(|a| {
-                if a.is_container_ref() {
-                    a.deref_container()
-                } else {
-                    a
-                }
-            })
-            .collect();
-            if args
-                .iter()
-                .any(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            {
-                return None;
-            }
-            Some(args)
+            Some(SpreadArgs::of(code, arg_sources_idx, &self.stack[start..])?)
         } else {
             None
         };
@@ -211,10 +254,11 @@ impl Interpreter {
                 me.stack[start + i].clone()
             })?,
         };
-        self.stack.truncate(start - 1);
+        self.stack.truncate(keep);
+        drop(spread);
         // The closure entry's own unit switch (`call_compiled_closure_with_topic`)
         // and `use fatal` scope (`call_compiled_closure_at`).
-        let unit = self.io.unit_of_source_sym(data.source_file_sym());
+        let unit = self.io.unit_of_source_sym(data.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let mut guard = crate::vm::vm_call_state_guard::PragmaGuard::new(self);
         guard.module.fatal_mode = data.captured_fatal_mode;
@@ -272,10 +316,10 @@ impl Interpreter {
         sources_any: bool,
     ) -> Option<LightAdmission<'p>> {
         // A light frame can't join a `start` task's chain of parkable frames
-        // (`claim_task_root`), so an `await` below it would hold the thread.
+        // (`claim_task_root`), so an `await` below it would hold the thread,
+        // and a `take` below it could not suspend the pull.
         if !self.async_state.task_park.active.is_empty()
-            && crate::runtime::start_task::frame_can_replay(&data.param_defs, cc)
-            && self.code_reaches_await(cc)
+            && self.may_join_chain(&data.param_defs, cc, cc)
         {
             return None;
         }
@@ -283,19 +327,21 @@ impl Interpreter {
         // name once set, and the lvalue context a `GetLocal` serves a
         // container for.
         //
-        // The atomic-variable source of the slot-read latch is a per-NAME
-        // fact, so once an atomic exists somewhere only a closure whose own
-        // parameters could be one declines, as `GetLocal`'s fast path decides
+        // Whether a slot read has to look past the slot is a fact of the
+        // variable's NAME, so only a closure one of whose own variables could be
+        // such a variable declines, as `GetLocal`'s fast path decides
         // (#12120). Declining for the whole process sent every closure call in
         // a program that loaded a module with one `my atomicint` (Cro's
         // `$current-id`) through the general call, ~12x the cost (#9170).
-        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if !(unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
-            || (!unspoiled
-                && cc
-                    .locals
+        if (crate::local_read_names::any()
+            && (cc
+                .locals
+                .iter()
+                .any(|name| crate::local_read_names::possible(name))
+                || cc
+                    .upvalue_syms
                     .iter()
-                    .any(|name| crate::runtime::atomic_names::atomic_name_possible(name)))
+                    .any(|name| name.with_str(crate::local_read_names::possible))))
             || (shape.lex_import_ops && self.light_body_has_live_operator_import(cc))
             || self.rw_return_context
             || !self.lexicals.escaping_our_lexical_names.is_empty()
@@ -311,6 +357,15 @@ impl Interpreter {
             if !self.env_free_name_checks(cc, &cc.locals[slot], slot, (false, false)) {
                 return None;
             }
+        }
+        // The outer scope of these is not the capture alone
+        // (`call_compiled_closure_in_unit`).
+        if shape.named_calls
+            && (cc.static_name_lookup
+                || data.env.is_activation_capture()
+                || data.env.is_eval_unit_capture())
+        {
+            return None;
         }
         let upvalues = self.light_upvalues(data, cc, shape)?;
         // A `&name(...)` callee is called by index only when it is a plain
@@ -546,9 +601,10 @@ impl Interpreter {
         // One expression over the parameters and captures is left to the
         // bytecode JIT, which runs the whole body in this frame for less than
         // the tier's own entry costs.
-        let tiered = shape.declares(cc)
-            || !shape.lexical_calls.is_empty()
-            || !shape.code_var_upvalues.is_empty();
+        let tiered = !shape.named_calls
+            && (shape.declares(cc)
+                || !shape.lexical_calls.is_empty()
+                || !shape.code_var_upvalues.is_empty());
         let spec = if tiered {
             self.try_closure_spec(data, cc, upvalues, params, compiled_fns, false)
         } else {
@@ -566,19 +622,32 @@ impl Interpreter {
             ClosureSpec::Declined => {}
         }
 
+        // A callee's `callframe(2)` counts this frame.
+        let pushed_caller_frame = self.push_light_call_caller_frame(locals_base.base());
         // A body with a `my` gets what a light routine call gives its own
         // (`call_compiled_function_positional_light`): an env tier the
         // declaration's by-name clears stay in, a readonly scope that journals
         // the mark it lifts, and store marks apart from the caller's.
-        let declares = shape.declares(cc);
+        // So does one that calls by name, over the closure's capture.
+        let declares = shape.declares(cc) || shape.named_calls;
         let _mark_context_guard =
             declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
         let caller_env = declares.then(|| {
-            let frame = crate::env::Env::scoped_child(self.env().clone());
+            let mut frame = crate::env::Env::scoped_child(self.env().clone());
+            if shape.named_calls {
+                link_closure_capture(&mut frame, data, shape);
+            }
             std::mem::replace(self.env_mut(), frame)
         });
+        // A routine the body calls by its name is the closure's own package's,
+        // not a same-named one of the package calling the closure (#24034).
+        let _pkg_guard = self.enter_closure_package(data);
         let _readonly_guard =
             declares.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
+        if shape.named_calls {
+            self.lexicals
+                .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
+        }
 
         let saved_line = self.cur_source_line;
         let saved_stack_depth = self.stack.len();
@@ -592,12 +661,12 @@ impl Interpreter {
         } else {
             data.name
         };
-        self.push_block_routine_with_location(
-            data.package,
+        self.push_called_block_frame(
+            data,
             frame_name,
             self.current_source_line(),
             self.executing_source_file_sym(),
-            data.source_file_sym(),
+            cc.is_whatever_code,
         );
         self.attach_closure_fixtures(data);
 
@@ -647,6 +716,7 @@ impl Interpreter {
             Err(payload) => {
                 self.unwind_call_frames_to(entry_call_depth);
                 self.finish_closure_light_env(cc, caller_env);
+                self.pop_light_call_caller_frame(pushed_caller_frame);
                 self.finish_closure_light(
                     saved_stack_depth,
                     routine_base,
@@ -659,6 +729,7 @@ impl Interpreter {
             }
         };
         self.finish_closure_light_env(cc, caller_env);
+        self.pop_light_call_caller_frame(pushed_caller_frame);
         self.finish_closure_light(
             saved_stack_depth,
             routine_base,

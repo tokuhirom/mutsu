@@ -200,6 +200,10 @@ impl Interpreter {
     /// single- or multi-parameter form. A multi-parameter loop chunks the
     /// source, so it needs the per-slot form. Inline so the per-iteration call
     /// of a loop with no source variables costs its one test, not a call.
+    ///
+    /// An item that is its variable's own container has nothing to write back:
+    /// each store went to the container, and a rebind of the parameter
+    /// (`$_ := 5`) is none of the variable's business.
     #[inline]
     pub(super) fn write_back_to_source_vars(
         &mut self,
@@ -208,6 +212,7 @@ impl Interpreter {
         param_name: &Option<String>,
         idx: usize,
         arity: usize,
+        item: Option<&Value>,
     ) {
         // A loop that owns its topic slot cannot write `$_`
         // (`ForLoopSpec::topic_slot_only`), so there is nothing to write back,
@@ -219,15 +224,8 @@ impl Interpreter {
             return;
         }
         if spec.chunks_items() {
-            self.write_back_to_source_vars_multi(
-                code,
-                &spec.source_var_names,
-                &spec.source_var_locals,
-                &spec.rw_param_names,
-                idx,
-                arity.max(1),
-            );
-        } else {
+            self.write_back_to_source_vars_multi(code, spec, idx, arity.max(1), item);
+        } else if !item.is_some_and(Value::is_container_ref) {
             self.write_back_to_source_var(
                 code,
                 &spec.source_var_names,
@@ -241,24 +239,37 @@ impl Interpreter {
     pub(super) fn write_back_to_source_vars_multi(
         &mut self,
         code: &CompiledCode,
-        source_var_names: &[String],
-        source_var_locals: &[Option<u32>],
-        rw_param_names: &[String],
+        spec: &crate::opcode::ForLoopSpec,
         idx: usize,
         arity: usize,
+        chunk: Option<&Value>,
     ) {
+        let cells = chunk.and_then(Value::as_list_items);
         let base = idx * arity;
-        for (j, pname) in rw_param_names.iter().enumerate() {
-            if pname.is_empty() {
+        for (j, pname) in spec.rw_param_names.iter().enumerate() {
+            let is_container = cells
+                .as_ref()
+                .is_some_and(|items| items.get(j).is_some_and(Value::is_container_ref));
+            if pname.is_empty() || is_container {
                 continue;
             }
-            let Some(target) = source_var_names.get(base + j).filter(|t| !t.is_empty()) else {
+            let Some(target) = spec
+                .source_var_names
+                .get(base + j)
+                .filter(|t| !t.is_empty())
+            else {
                 continue;
             };
             let Some(current_val) = self.env().get(pname).cloned() else {
                 continue;
             };
-            self.store_loop_source_var(code, source_var_locals, base + j, target, current_val);
+            self.store_loop_source_var(
+                code,
+                &spec.source_var_locals,
+                base + j,
+                target,
+                current_val,
+            );
         }
     }
 

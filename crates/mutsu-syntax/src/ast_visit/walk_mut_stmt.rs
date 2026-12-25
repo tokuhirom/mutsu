@@ -120,6 +120,7 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             is_our: _,
             is_export: _,
             export_tags: _,
+            custom_traits,
         }
         | Stmt::RuleDecl {
             name: _,
@@ -132,12 +133,14 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             is_our: _,
             is_export: _,
             export_tags: _,
+            custom_traits,
         } => {
             params_mut(v, param_defs);
             if let Some(tree) = source_regex {
                 walk_regex_tree_mut(v, tree);
             }
             v.visit_stmts_mut(body);
+            traits_mut(v, custom_traits);
         }
         Stmt::ProtoToken { .. } => {}
         Stmt::TrustsDecl { name: _ } => {}
@@ -159,6 +162,7 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             body,
             lexicals: _,
             our_names: _,
+            constants: _,
             decl: _,
         } => v.visit_stmts_mut(body),
         Stmt::Return(e)

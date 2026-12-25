@@ -10,12 +10,16 @@
 //! across a forward jump inside one segment, and its kind must agree on every
 //! edge.
 
+use super::vm_loop_kernel_branch::{BailPoints, branch_of};
+use super::vm_loop_kernel_decl::{
+    UNASSIGNED_DECL_LEN, Unassigned, kernel_type, next_target, typed_carried, unassigned_decl,
+};
 use super::vm_loop_kernel_types::{
     ElemRead, ElemShape, K, LoopShape, LoopVar, is_topic, nested_range, nested_while, num_const,
     num_method_call, plain_decl,
 };
 use super::*;
-use crate::opcode::kernel_slot::{ObjPrograms, SlotKind};
+use crate::opcode::kernel_slot::{FreeRead, ObjPrograms, SlotKind};
 use std::collections::BTreeMap;
 
 /// What the typing pass settled.
@@ -25,6 +29,8 @@ pub(super) struct Typed {
     /// The alias binds' `(target, source)` (`vm_loop_kernel_bind::alias_binds`):
     /// a read of the target is a read of the source's lane.
     pub(super) aliases: Vec<(u32, u32)>,
+    /// Where the region bails into a branch it cannot run (ADR-18034 D4).
+    pub(super) bails: BailPoints,
     /// The declarations `(SetVarDynamic ip, slot)` of the outermost body, in
     /// region order (a nested loop's declarations are not replayed: they are
     /// out of scope once the region ends).
@@ -42,8 +48,7 @@ pub(super) struct Typed {
     /// Every join `(segment start, ip)` with the stack kinds it is entered with
     /// (a jump target, and each segment's end).
     pub(super) joins: BTreeMap<(usize, usize), Vec<K>>,
-    /// The region stores under a `"prefix$i"` key: the entry checks that the
-    /// interpolation is the built-in one (`any_user_find_method`).
+    /// The region stores under a `"prefix$i"` key.
     pub(super) str_keys: bool,
     /// The region reads a captured array's element (`IndexUpvalue`).
     pub(super) upvalue_index_reads: bool,
@@ -52,6 +57,8 @@ pub(super) struct Typed {
     pub(super) named_stores: Vec<u32>,
     /// The ips of the region's scalar `GetLexFree` reads.
     pub(super) lex_free_sites: Vec<u32>,
+    /// The first `MAX_FREE_READS` free scalars the region reads, each once.
+    pub(super) free_reads: Vec<FreeRead>,
     /// The inlined calls and scalar-replaced constructions the region was
     /// typed with (ADR-22416).
     pub(super) objs: ObjPrograms,
@@ -71,8 +78,24 @@ pub(super) struct Typed {
     /// The lanes of `nqp::create` objects bound so far in the iteration, as
     /// (slot, lane) (ADR-9291 K3).
     pub(super) nqp_virt_bound: Vec<(u32, usize)>,
+    /// The type constants the region's declarations and typed carried slots
+    /// rely on, and the types of its loops' parameters (ADR-18034 D1).
+    pub(super) type_consts: Vec<u32>,
+    pub(super) param_types: Vec<&'static str>,
     /// The constant-key hash ops (ADR-9291 K4).
     pub(super) hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
+}
+
+impl Typed {
+    /// Give the free scalar `read` a word of the run's table, if one is left.
+    // Cost: O(1) (at most `MAX_FREE_READS` compares).
+    fn note_free_read(&mut self, read: FreeRead) {
+        if !self.free_reads.contains(&read)
+            && self.free_reads.len() < super::vm_loop_kernel_free_read::MAX_FREE_READS
+        {
+            self.free_reads.push(read);
+        }
+    }
 }
 
 pub(super) struct Walk<'c> {
@@ -98,9 +121,49 @@ pub(super) struct Walk<'c> {
     pub(super) objs: &'c ObjPrograms,
     /// The stack height inside each open flattened `given` (ADR-22515 D3).
     givens: Vec<usize>,
+    /// The `my Int $m;` variables not assigned yet, here and at the target of
+    /// each jump `(segment start, target)` (ADR-18034 D1).
+    unassigned: Unassigned,
+    edges: BTreeMap<(usize, usize), Vec<u32>>,
+    /// The op being typed, which is the one that declined when the walk does.
+    at: Option<usize>,
+}
+
+impl Typed {
+    /// The region relies on type constant `tc` naming the built-in type.
+    // Cost: O(t), t = the region's type constants.
+    fn note_type(&mut self, tc: u32) {
+        if !self.type_consts.contains(&tc) {
+            self.type_consts.push(tc);
+        }
+    }
+
+    /// As [`Self::note_type`], for the type of a range loop's parameter.
+    // Cost: O(1).
+    pub(super) fn note_param(&mut self, spec: &crate::opcode::ForLoopSpec) {
+        let name = match spec.param_type_constraint.as_deref() {
+            Some("Int") => "Int",
+            Some("int") => "int",
+            _ => return,
+        };
+        if !self.param_types.contains(&name) {
+            self.param_types.push(name);
+        }
+    }
 }
 
 impl Walk<'_> {
+    /// Record what is unassigned on the jump to `to`.
+    // Cost: O(d^2), d = `my Int $m;` declarations.
+    fn edge_state(&mut self, start: usize, to: usize) {
+        let state = self.edges.entry((start, to)).or_default();
+        for s in self.unassigned.state() {
+            if !state.contains(&s) {
+                state.push(s);
+            }
+        }
+    }
+
     fn readable(&self, s: u32) -> Option<SlotKind> {
         let s = self.t.aliases.iter().find(|a| a.0 == s).map_or(s, |a| a.1);
         let k = *self.t.slot_kind.get(&s)?;
@@ -109,10 +172,21 @@ impl Walk<'_> {
             k,
             SlotKind::StrLen | SlotKind::Obj | SlotKind::Str | SlotKind::Val
         ) || (self.declared.contains(&s) && !self.live.contains(&s))
+            || self.unassigned.contains(s)
         {
             return None;
         }
         Some(k)
+    }
+
+    /// Walk a segment of the loop whose op is at `ip`.
+    // Cost: as `segment`.
+    fn nested(&mut self, ip: usize, start: usize, end: usize, leaves: usize) -> Option<()> {
+        let done = self.segment(start, end, leaves);
+        if done.is_none() && self.at.is_none() {
+            self.at = Some(ip);
+        }
+        done
     }
 
     /// Walk `[start, end)` leaving `leaves` values. `None` declines.
@@ -137,9 +211,16 @@ impl Walk<'_> {
         };
         let mut i = start;
         loop {
+            self.at = None;
             if let Some(k) = incoming.get(&i).cloned() {
                 if open && stack != k {
                     return None;
+                }
+                let state = self.edges.remove(&(start, i)).unwrap_or_default();
+                if open {
+                    self.unassigned.join(&state);
+                } else {
+                    self.unassigned.restore(&state);
                 }
                 stack = k.clone();
                 open = true;
@@ -152,6 +233,41 @@ impl Walk<'_> {
             }
             if !open {
                 i += 1;
+                continue;
+            }
+            // A branch the kernel cannot run (ADR-18034 D4).
+            if self.t.bails.contains(i) {
+                open = false;
+                i += 1;
+                continue;
+            }
+            self.at = Some(i);
+            // `my Int $m;`: the slot is live once every path assigned it.
+            if let Some((slot, kind, tc)) = unassigned_decl(self.code, i) {
+                if pending.is_some() || self.loop_vars.contains(&slot) {
+                    return None;
+                }
+                if !self.declared.contains(&slot) {
+                    if self.t.slot_kind.contains_key(&slot) {
+                        return None;
+                    }
+                    self.declared.push(slot);
+                    if self.depth == 0 {
+                        self.t.decls.push((i as u32, slot));
+                    }
+                }
+                if self
+                    .t
+                    .slot_kind
+                    .insert(slot, kind)
+                    .is_some_and(|k| k != kind)
+                {
+                    return None;
+                }
+                self.t.note_type(tc);
+                self.live.push(slot);
+                self.unassigned.declare(slot, i);
+                i += UNASSIGNED_DECL_LEN;
                 continue;
             }
             // A `my $x := $u` statement, run once per run with no stack
@@ -182,6 +298,10 @@ impl Walk<'_> {
             }
             // An inlined call or a scalar-replaced construction (ADR-22416).
             if let Some(next) = self.obj_step(i, &mut stack, pending, &incoming)? {
+                // Its operands are not looked up in `unassigned`.
+                if self.unassigned.any() {
+                    return None;
+                }
                 i = next;
                 continue;
             }
@@ -229,10 +349,17 @@ impl Walk<'_> {
                 {
                     return None;
                 }
+                if let Some(OpCode::ForLoop(spec)) = self.code.ops.get(i + 1) {
+                    self.t.note_param(spec);
+                }
                 self.loop_vars.push(var);
+                // The body may not run at all: what it assigns counts only
+                // inside it.
+                let before = self.unassigned.state();
                 self.depth += 1;
-                self.segment(body_start, body_end, 0)?;
+                self.nested(i, body_start, body_end, 0)?;
                 self.depth -= 1;
+                self.unassigned.restore(&before);
                 i = resume;
                 continue;
             }
@@ -240,10 +367,12 @@ impl Walk<'_> {
                 if !stack.is_empty() || pending.is_some() {
                     return None;
                 }
+                let before = self.unassigned.state();
                 self.depth += 1;
-                self.segment(cond_start, cond_end, 1)?;
-                self.segment(cond_end, body_end, 0)?;
+                self.nested(i, cond_start, cond_end, 1)?;
+                self.nested(i, cond_end, body_end, 0)?;
                 self.depth -= 1;
+                self.unassigned.restore(&before);
                 i = body_end;
                 continue;
             }
@@ -262,14 +391,19 @@ impl Walk<'_> {
                 }
                 // A captured variable read per iteration through its cell
                 // (`vm_kernel_upvalue`): an `Int`, or the helper declines.
-                OpCode::GetUpvalue { .. } => stack.push(K::Int),
+                OpCode::GetUpvalue { index, .. } => {
+                    self.t.note_free_read(FreeRead::Upvalue(*index));
+                    stack.push(K::Int);
+                }
                 // A routine-nested sub's free scalar, read the same way
                 // through the binding its slot holds.
                 OpCode::GetLexFree {
+                    slot,
                     kind: crate::opcode::LexFreeKind::Scalar,
                     ..
                 } => {
                     self.t.lex_free_sites.push(i as u32);
+                    self.t.note_free_read(FreeRead::LexFree(*slot));
                     stack.push(K::Int);
                 }
                 OpCode::IndexUpvalue { .. } => {
@@ -520,15 +654,65 @@ impl Walk<'_> {
                     self.t.calls.push((i as u32, *arity as u8));
                     stack.push(K::Int);
                 }
+                OpCode::LoadTrue => stack.push(K::Bool),
+                OpCode::Not => {
+                    (stack.pop()? == K::Bool).then_some(())?;
+                    stack.push(K::Bool);
+                }
+                // Out of the iteration (ADR-18034 D2), from a body only
+                // (`leaves` is 1 in a condition) and to a later op.
+                OpCode::Next(None) | OpCode::Last(None) => {
+                    if leaves != 0
+                        || !stack.is_empty()
+                        || !self.givens.is_empty()
+                        || pending.is_some()
+                        || !self.unassigned.iteration_may_end(start, end)
+                    {
+                        return None;
+                    }
+                    if matches!(op, OpCode::Next(None)) {
+                        let to = next_target(self.code, start, end);
+                        if to <= i {
+                            return None;
+                        }
+                        edge(&mut incoming, to, &stack)?;
+                        self.edge_state(start, to);
+                    }
+                    open = false;
+                }
+                OpCode::SetVarTypeHoisted { tc_idx, .. } => {
+                    kernel_type(self.code, *tc_idx)?;
+                }
+                OpCode::SetVarTypeScoped { tc_idx, .. } => {
+                    kernel_type(self.code, *tc_idx)?;
+                    pending?;
+                }
+                // Settled here: the kinds agree or the region declines
+                // (ADR-18034 D1).
+                OpCode::TypeCheck(tc, ..) => {
+                    let (want, unbox) = kernel_type(self.code, *tc)?;
+                    pending?;
+                    self.t.note_type(*tc);
+                    let top = stack.pop()?;
+                    if top == K::Bool && unbox {
+                        stack.push(K::Int);
+                    } else if top.slot_kind()? == want {
+                        stack.push(top);
+                    } else {
+                        return None;
+                    }
+                }
                 OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
                     // A `Rat`'s truthiness is not on its list (ADR-22521 D2).
                     if stack.pop()? == K::Rat {
                         return None;
                     }
                     edge(&mut incoming, *t as usize, &stack)?;
+                    self.edge_state(start, *t as usize);
                 }
                 OpCode::Jump(t) => {
                     edge(&mut incoming, *t as usize, &stack)?;
+                    self.edge_state(start, *t as usize);
                     open = false;
                 }
                 // `$s ~= "lit"` on an append-only `Str` slot (`vm_kernel_str`).
@@ -553,6 +737,18 @@ impl Walk<'_> {
                 {
                     stack.pop()?;
                 }
+                OpCode::SetLocal(s)
+                    if stack.last() == Some(&K::Bool)
+                        && self.code.declared_constraint(*s as usize)
+                            == crate::binding_desc::DeclaredConstraint::NativeInt =>
+                {
+                    stack.pop();
+                    if self.t.slot_kind.get(s) != Some(&SlotKind::Int)
+                        || (self.declared.contains(s) && !self.live.contains(s))
+                    {
+                        return None;
+                    }
+                }
                 OpCode::SetLocal(s) => {
                     let v = stack.pop()?.slot_kind()?;
                     if self.loop_vars.contains(s) || self.t.slot_kind.get(s) != Some(&v) {
@@ -561,6 +757,7 @@ impl Walk<'_> {
                     if self.declared.contains(s) && !self.live.contains(s) {
                         return None;
                     }
+                    self.unassigned.assign(*s);
                 }
                 OpCode::SetVarDynamic { .. } => {
                     let slot = plain_decl(op)?;
@@ -628,11 +825,7 @@ impl Walk<'_> {
                         return None;
                     }
                 }
-                OpCode::SetLocalDecl {
-                    slot,
-                    explicit_init: true,
-                    typechecked: false,
-                } => {
+                OpCode::SetLocalDecl { slot, .. } => {
                     if pending != Some(*slot) {
                         return None;
                     }
@@ -652,15 +845,30 @@ impl Walk<'_> {
                     }
                     self.live.push(*slot);
                 }
+                OpCode::NqpOp { id, arity: 2 }
+                    if super::vm_loop_kernel_uniprop::uniprop_op(*id).is_some() =>
+                {
+                    if stack.pop()? != K::Int || stack.pop()? != K::Int {
+                        return None;
+                    }
+                    stack.push(K::Int);
+                }
                 _ => return None,
             }
             i += 1;
         }
-        if !open
-            || stack.len() != leaves
+        // Every path of the body left it by `last` or by a bail.
+        let left = !open && leaves == 0;
+        if left {
+            stack.clear();
+        } else if !open {
+            return None;
+        }
+        if stack.len() != leaves
             || !self.givens.is_empty()
             || pending.is_some()
             || stack.iter().any(super::vm_loop_kernel_types::k_is_pending)
+            || !(self.unassigned.iteration_may_end(start, end) || left)
         {
             return None;
         }
@@ -670,8 +878,10 @@ impl Walk<'_> {
     }
 }
 
-/// Type the region with the carried slots' kinds. `None` declines.
-// Cost: O(n), n = ops in the region.
+/// Type the region with the carried slots' kinds. `None` declines. An op that
+/// does not type bails when a jump goes around it (ADR-18034 D4), and so does
+/// each call in `barred`.
+// Cost: O(n * b), n = ops in the region, b = bail points.
 pub(super) fn type_region(
     code: &CompiledCode,
     shape: &LoopShape,
@@ -679,7 +889,35 @@ pub(super) fn type_region(
     elem_reads: &[ElemRead],
     elem_stores: &[(u32, bool)],
     objs: &ObjPrograms,
+    barred: &[u32],
 ) -> Option<Typed> {
+    let ((.., aliases), mut bails) = super::vm_loop_kernel_types::carried_slots(code, shape)?;
+    for &ip in barred {
+        if !bails.covers(ip as usize) {
+            bails.add(branch_of(code, shape, &bails, ip as usize)?)?;
+        }
+    }
+    let elems = (elem_reads, elem_stores);
+    loop {
+        let known = (aliases.clone(), bails.clone());
+        match type_with(code, shape, carried, elems, objs, known) {
+            Ok(typed) => return Some(typed),
+            Err(at) => bails.add(branch_of(code, shape, &bails, at?)?)?,
+        }
+    }
+}
+
+/// [`type_region`] with its bail points settled. `Err` names the op that does
+/// not type, when it is one op.
+// Cost: O(n), n = ops in the region.
+fn type_with(
+    code: &CompiledCode,
+    shape: &LoopShape,
+    carried: &[(u32, SlotKind)],
+    (elem_reads, elem_stores): (&[ElemRead], &[(u32, bool)]),
+    objs: &ObjPrograms,
+    (aliases, bails): (Vec<(u32, u32)>, BailPoints),
+) -> Result<Typed, Option<usize>> {
     let mut w = Walk {
         code,
         topic: shape.loop_var() == Some(LoopVar::Topic),
@@ -695,9 +933,8 @@ pub(super) fn type_region(
         },
         t: Typed {
             slot_kind: carried.iter().copied().collect(),
-            aliases: super::vm_loop_kernel_types::carried_slots(code, shape)
-                .map(|r| r.4)
-                .unwrap_or_default(),
+            aliases,
+            bails,
             decls: Vec::new(),
             readonly_checks: Vec::new(),
             num_sites: Vec::new(),
@@ -708,6 +945,7 @@ pub(super) fn type_region(
             upvalue_index_reads: false,
             named_stores: Vec::new(),
             lex_free_sites: Vec::new(),
+            free_reads: Vec::new(),
             objs: objs.clone(),
             virt_lanes: BTreeMap::new(),
             virt_decls: Vec::new(),
@@ -715,6 +953,8 @@ pub(super) fn type_region(
             temp_lanes: BTreeMap::new(),
             nqp_written: Vec::new(),
             nqp_virt_bound: Vec::new(),
+            type_consts: Vec::new(),
+            param_types: Vec::new(),
             hash: Default::default(),
         },
         loop_vars: Vec::new(),
@@ -725,7 +965,13 @@ pub(super) fn type_region(
         elem_stores,
         objs,
         givens: Vec::new(),
+        unassigned: Unassigned::default(),
+        edges: BTreeMap::new(),
+        at: None,
     };
+    for tc in carried.iter().filter_map(|c| typed_carried(code, c.0)) {
+        w.t.note_type(tc);
+    }
     if let Some(LoopVar::Slot(s)) = shape.loop_var() {
         // A `Str` list's variable holds no machine value (`K::StrItem`).
         if w.str_var.is_none() {
@@ -733,8 +979,15 @@ pub(super) fn type_region(
         }
         w.loop_vars.push(s);
     }
-    for (start, end, leaves) in shape.segments() {
-        w.segment(start, end, leaves)?;
+    if let LoopShape::Range { body, .. } = *shape
+        && let Some(OpCode::ForLoop(spec)) = body.0.checked_sub(1).and_then(|ip| code.ops.get(ip))
+    {
+        w.t.note_param(spec);
     }
-    Some(w.t)
+    for (start, end, leaves) in shape.segments() {
+        if w.segment(start, end, leaves).is_none() {
+            return Err(w.at);
+        }
+    }
+    Ok(w.t)
 }

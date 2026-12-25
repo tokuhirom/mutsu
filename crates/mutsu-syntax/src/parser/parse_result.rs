@@ -159,6 +159,19 @@ impl PError {
         }
     }
 
+    /// [`PError::infix_in_term_position`] where no other reading is left.
+    // Cost: O(1).
+    pub fn fatal_infix_in_term_position(op: &str, input: &str) -> Self {
+        let soft = Self::infix_in_term_position(op, input);
+        let message = soft.messages.first().map_or("", |message| &**message);
+        PError {
+            messages: super::expected_list::Expected::one(
+                format!("{FATAL_PREFIX}{message}").into(),
+            ),
+            ..soft
+        }
+    }
+
     /// Build a fatal (non-recoverable) parse error.
     /// Fatal errors are not swallowed by the statement dispatcher.
     pub fn fatal(message: String) -> Self {
@@ -244,8 +257,9 @@ impl PError {
     ///
     /// These are always *fatal*: the construct's opener is the commit point, so
     /// letting the alternative backtrack only loses the diagnosis to the
-    /// parser's generic "Confused."
-    pub fn malformed(what: &str) -> Self {
+    /// parser's generic "Confused." `at` is the text that cannot be read.
+    // Cost: O(n), n = length of `what`.
+    pub fn malformed(what: &str, at: &str) -> Self {
         let message = format!("X::Syntax::Malformed: Malformed {}", what);
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
@@ -260,7 +274,7 @@ impl PError {
             crate::symbol::Symbol::intern("X::Syntax::Malformed"),
             attrs,
         );
-        PError::fatal_with_exception(message, Box::new(exception))
+        PError::fatal_with_exception_at(message, Box::new(exception), at)
     }
 
     /// Build the fatal `X::Comp::Group` rakudo throws when one construct draws

@@ -28,7 +28,7 @@ impl Interpreter {
     ) -> Option<Value> {
         if kernel.disabled.load(Relaxed)
             || !kernels_on()
-            || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || super::vm_jit::user_infix_declared()
             || self.dispatch.compiled_bodies_miss_a_wrap()
         {
             return None;
@@ -40,7 +40,7 @@ impl Interpreter {
     /// process-wide gates clear through the specialization gate epoch
     /// (`crate::spec_gate`; the direct arms of `vm_jit_site_arm`) and checked
     /// `kernels_on`: no user infix operator (so no `infix:<~>` override, in a
-    /// lexical scope or not), no user `^find_method`, no wrapped routine.
+    /// lexical scope or not), no wrapped routine.
     /// Only the kernel's own disable latch is left to ask.
     // Cost: as `try_method_kernel`.
     #[cfg(feature = "jit")]
@@ -336,12 +336,10 @@ impl Interpreter {
     }
 
     /// What the `~` operator's plain-operand path requires besides plain
-    /// operands (`Interpreter::infix_concat`): no user `^find_method` and no
-    /// user `infix:<~>` in scope.
+    /// operands (`Interpreter::infix_concat`): no user `infix:<~>` in scope.
     // Cost: O(1) while no operator is declared or imported.
     fn kernel_concat_ok(&self) -> bool {
-        !crate::runtime::find_method_intercept::any_user_find_method()
-            && !self.plain_infix_override("infix:<~>")
+        !self.plain_infix_override("infix:<~>")
     }
 
     /// `receiver.name()` as the kernel of the leaf method the method-call
@@ -377,8 +375,8 @@ impl Interpreter {
             return None;
         }
         // The per-call checks `run_method_call_plan` makes before its kernel
-        // that a self-call does not already satisfy: the receiver (and so its
-        // alias metadata) and the slot-frame entry state are the caller's.
+        // that a self-call does not already satisfy: the receiver
+        // and the slot-frame entry state are the caller's.
         if !plan.lean
             || plan.private
             || plan.container_params

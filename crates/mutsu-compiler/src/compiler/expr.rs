@@ -67,12 +67,15 @@ impl Compiler {
         } else {
             false
         };
-        self.note_method_eval(expr);
+        let method_eval_scope = self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
         match fatalize.then(|| self.fatal_call(expr)).flatten() {
             Some(call) => self.compile_expr_inner(&call),
             None => self.compile_expr_inner(expr),
+        }
+        if let Some(scope) = method_eval_scope {
+            self.mark_eval_site(scope);
         }
         if self.sets_declared_match_var(expr)
             && !matches!(self.code.ops.last(), Some(OpCode::TakeMatchVar))
@@ -131,7 +134,8 @@ impl Compiler {
                 debug_assert!(false, "Expr::Ast reached the compiler");
             }
             Expr::GivenPointyTopic => {
-                self.code.emit(OpCode::GetGivenPointyTopic);
+                let must_hold = self.pointy_param_must_hold.take();
+                self.code.emit(OpCode::GetGivenPointyTopic { must_hold });
             }
             Expr::Whatever => {
                 let idx = self.code.add_constant(Value::WHATEVER);
@@ -484,6 +488,22 @@ impl Compiler {
                 {
                     self.emit_outer_var_access(bare.to_string(), depth);
                     return;
+                }
+                // A constant of the class body around this code hides an outer
+                // one, whose binding a look-up of the bare name would find.
+                if let Some(constant) = self.type_body_constant(name) {
+                    if let Some(value) = &constant.value {
+                        let value = value.clone();
+                        let idx = self.code.add_constant(value);
+                        self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
+                    if let Some(qualified) = &constant.qualified {
+                        let qualified = Value::str(qualified.clone());
+                        let name_idx = self.code.add_constant(qualified);
+                        self.emit_bare_word(name_idx);
+                        return;
+                    }
                 }
                 // `nqp::const::*` names are compile-time integer constants
                 // (binary read/write size/endian flags — see nqp_forms.rs).
@@ -882,6 +902,12 @@ impl Compiler {
                             .or_else(|| {
                                 c.scalar_decl_container_name(alias_elem).map(str::to_string)
                             })
+                            // `($n = 3, 1)`: an assignment is its target too.
+                            .or_else(|| {
+                                Self::assigned_scalar_name(alias_elem)
+                                    .filter(|_| !c.leaves_native_value(alias_elem))
+                                    .map(str::to_string)
+                            })
                             && !c.suppress_list_var_alias
                         {
                             c.emit_wrap_var_ref(&name);
@@ -962,7 +988,16 @@ impl Compiler {
                         }
                     }
                 });
-                self.code.emit(OpCode::MakeCapture(items.len() as u32));
+                let slips = items
+                    .iter()
+                    .take(32)
+                    .enumerate()
+                    .filter(|(_, item)| super::deferred_slip::slip_operand(item).is_some())
+                    .fold(0, |mask, (i, _)| mask | (1 << i));
+                self.code.emit(OpCode::MakeCapture {
+                    count: items.len() as u32,
+                    slips,
+                });
             }
             // `$_ .= meth` / `.=meth`: compile the method result, then
             // `TopicDotAssign` (assigns `$_` bypassing the whole-container
@@ -1033,7 +1068,8 @@ impl Compiler {
             }
             Expr::CallOn { target, args }
                 if args.len() == 2
-                    && matches!(target.as_ref(), Expr::CodeVar(n) if n == "infix:<=:=>") =>
+                    && matches!(target.as_ref(), Expr::CodeVar(n) if n == "infix:<=:=>")
+                    && self.lexical_infix_named("=:=").is_none() =>
             {
                 self.compile_expr(&Expr::Binary {
                     left: Box::new(args[0].clone()),
@@ -1099,10 +1135,14 @@ impl Compiler {
                 let name_idx = self.code.add_constant(crate::value::Value::from(v.clone()));
                 self.code.emit(OpCode::VarHasContainer(name_idx));
             }
+            // `$x or return $y`: the statement's own op, not a routine call.
+            Expr::Call { name, args, .. } if self.is_return_term(name, args) => {
+                self.compile_return_term(args);
+            }
             Expr::Call { name, args, .. } => {
-                if name.with_str(|n| n == "EVAL") {
-                    self.note_eval_scope_names();
-                }
+                let eval_scope = name
+                    .with_str(|n| n == "EVAL")
+                    .then(|| self.note_eval_scope_names());
                 // `f(@a.AT-POS($i))` hands the callee the element's container
                 // exactly as `f(@a[$i])` does (List::MoreUtils `pairwise`
                 // binds `is rw` parameters this way), so spell it as the
@@ -1112,6 +1152,9 @@ impl Compiler {
                     self.compile_expr_call(name, &args);
                 } else {
                     self.compile_expr_call(name, args);
+                }
+                if let Some(scope) = eval_scope {
+                    self.mark_eval_site(scope);
                 }
             }
             Expr::UserRoutineCall { name, args, .. } => {
@@ -1166,6 +1209,21 @@ impl Compiler {
                     quoted: false,
                     sugar: kind.method() == "list",
                 });
+            }
+            // `$lock.protect: { ... }`: the block runs in place (ADR-15530).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if !self.in_protect_fallback
+                && self.is_value_only(expr)
+                && *name == crate::sym!("protect")
+                && let Some(body) = protect_region::in_place_body(args) =>
+            {
+                self.compile_protect_region(expr, target, &args[0], body);
             }
             Expr::MethodCall {
                 target,
@@ -1538,7 +1596,7 @@ impl Compiler {
                     self.code.emit(OpCode::MakeGather(
                         idx,
                         Some(cc_idx),
-                        crate::opcode::GatherMode::LazyList,
+                        crate::opcode::GatherMode::LazyLoop,
                     ));
                 } else {
                     self.compile_expr_method_generic(target, name, args, &None, false);
@@ -1814,6 +1872,12 @@ impl Compiler {
                 self.code.emit(OpCode::DeitemizeZen);
             }
             // Reduction ([+] @arr)
+            Expr::Reduction { op, expr } if let Some(op) = self.lexical_meta_operator(op) => {
+                self.compile_expr(&Expr::Reduction {
+                    op,
+                    expr: expr.clone(),
+                });
+            }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {
                 // For short-circuit operators with a literal argument list, compile
@@ -1826,7 +1890,10 @@ impl Compiler {
                 // MetaOp tree so the per-element thunking is preserved.
                 if !is_scan
                     && let Some(zop) = base_op.strip_prefix('Z')
-                    && matches!(zop, "and" | "&&" | "or" | "||" | "andthen" | "orelse")
+                    && matches!(
+                        zop,
+                        "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse"
+                    )
                     && let Expr::ArrayLiteral(items) = expr.as_ref()
                     && items.len() >= 2
                 {
@@ -2317,7 +2384,7 @@ impl Compiler {
                         ControlFlowKind::Last
                     )));
                     self.code.emit(OpCode::Dup);
-                    self.code.emit(OpCode::Take);
+                    self.code.emit(OpCode::TakeLoopValue);
                 }
                 self.code.emit(match kind {
                     ControlFlowKind::Last => OpCode::LastValue,
@@ -2620,33 +2687,13 @@ impl Compiler {
                 uses_block_magic,
             } = stmt.as_ref()
         {
-            let mut new_body = body.clone();
-            // Wrap the last expression statement with `take(...)`.
-            // Otherwise append `take $_`.
-            let has_last_expr = matches!(new_body.last(), Some(Stmt::Expr(_)));
-            if has_last_expr {
-                let last = new_body.pop().unwrap();
-                if let Stmt::Expr(inner_expr) = last {
-                    new_body.push(Stmt::Expr(Expr::Call {
-                        name: crate::symbol::Symbol::intern("take"),
-                        args: vec![inner_expr],
-                        listop: false,
-                    }));
-                }
-            } else {
-                new_body.push(Stmt::Expr(Expr::Call {
-                    name: crate::symbol::Symbol::intern("take"),
-                    args: vec![Expr::Var("_".to_string())],
-                    listop: false,
-                }));
-            }
             let gather_body = vec![Stmt::For {
                 iterable: iterable.clone(),
                 param: param.clone(),
                 param_def: param_def.clone(),
                 params: params.clone(),
                 params_def: params_def.clone(),
-                body: new_body,
+                body: Self::wrap_loop_body_last_in_take(body),
                 label: label.clone(),
                 mode: *mode,
                 rw_block: *rw_block,

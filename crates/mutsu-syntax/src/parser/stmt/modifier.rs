@@ -218,10 +218,82 @@ fn second_modifier_allowed(first: &str, next: &str) -> bool {
 /// statement and its modifiers are one [`Modified`] node (ADR-10723 Stage 2),
 /// lowered by `rakuast::modifier_lower`.
 pub fn parse_statement_modifier(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
+    let (input, stmt) = with_feed(input, stmt)?;
     let (rest, stmt) = parse_statement_modifier_inner(input, stmt)?;
     // A signature declaration no modifier took stays as written until here.
     let stmt = super::decl::destructure::settle(stmt).map_err(PError::from_runtime)?;
     Ok((rest, stmt))
+}
+
+/// `stmt` with the feed operators at `input` applied to its value: a feed is
+/// the loosest infix, so `my $x = 5, 6 ==> f()` feeds the whole declaration.
+// Cost: O(n), n = length of the operators and their operands.
+fn with_feed(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
+    use crate::ast::parsed::ParsedStmt;
+    let (r, _) = ws(input)?;
+    if !crate::parser::expr::starts_with_feed(r) {
+        return Ok((input, stmt));
+    }
+    let feed = |source: Expr| crate::parser::expr::feed_tail(input, source);
+    let stmt = super::decl::destructure::settle(stmt).map_err(PError::from_runtime)?;
+    let listop = match &stmt {
+        Stmt::Die(_) => "die",
+        Stmt::Fail(_) => "fail",
+        _ => "take",
+    };
+    match stmt {
+        Stmt::Expr(expr) => feed(expr).map(|(rest, expr)| (rest, Stmt::Expr(expr))),
+        Stmt::Ast(node) => {
+            let (head, source) = match *node {
+                // `my $x = 5, 6`: the declaration, then the list that reads
+                // it. The declaration stays a statement of the scope.
+                ParsedStmt::DeclTail { head, tail } => (*head, Some(tail)),
+                // `my $x will leave {...} = 5`, `my $x += 5`: so does what
+                // the declaration lowers to.
+                declaration @ (ParsedStmt::WillDecl { .. } | ParsedStmt::DeclCompound { .. }) => {
+                    let head = Stmt::Ast(Box::new(declaration));
+                    let read = crate::ast::decl_tail::head_name(&head)
+                        .map(super::word_logical_split::seed_read_expr);
+                    (head, read)
+                }
+                other => (Stmt::Ast(Box::new(other)), None),
+            };
+            match source {
+                Some(source) => feed(source)
+                    .map(|(rest, tail)| (rest, super::word_logical_split::tail_stmt(head, tail))),
+                None => {
+                    feed(Expr::DoStmt(Box::new(head))).map(|(rest, expr)| (rest, Stmt::Expr(expr)))
+                }
+            }
+        }
+        Stmt::Assign {
+            name,
+            expr,
+            op: crate::ast::AssignOp::Bind,
+            target_is_sigilless: false,
+        } => {
+            let (rest, expr) = feed(Expr::AssignExpr {
+                name,
+                expr: Box::new(expr),
+                is_bind: true,
+            })?;
+            Ok((rest, Stmt::Expr(expr)))
+        }
+        // `take 1, 2 ==> f()`: the call as an expression, whose value is fed.
+        Stmt::Take(value, crate::ast::TakeKind::Take) | Stmt::Die(value) | Stmt::Fail(value) => {
+            let args = match value {
+                Expr::ArrayLiteral(items) => items,
+                other => vec![other],
+            };
+            let (rest, expr) = feed(Expr::Call {
+                name: crate::symbol::Symbol::intern(listop),
+                args,
+                listop: true,
+            })?;
+            Ok((rest, Stmt::Expr(expr)))
+        }
+        stmt => feed(Expr::DoStmt(Box::new(stmt))).map(|(rest, expr)| (rest, Stmt::Expr(expr))),
+    }
 }
 
 fn parse_statement_modifier_inner(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {

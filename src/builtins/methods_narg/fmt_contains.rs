@@ -113,7 +113,7 @@ pub(crate) fn list_item_pair_split(
         runtime::sprintf::validate_sprintf_directives(fmt, 2)?;
         return Ok(Some(kv));
     }
-    validate_one_fmt_argument(fmt)?;
+    validate_one_fmt_argument(fmt, item)?;
     Ok(None)
 }
 
@@ -122,7 +122,10 @@ pub(crate) fn list_item_pair_split(
 /// unwrapped message where `sprintf` raises the typed
 /// `X::Str::Sprintf::Directives::Count`.
 // Cost: O(f), f = chars of the format.
-pub(crate) fn validate_one_fmt_argument(fmt: &str) -> Result<(), RuntimeError> {
+///
+/// A string that is no number under a numeric directive is refused with the
+/// directive's bare letter, see [`bare_directive`].
+pub(crate) fn validate_one_fmt_argument(fmt: &str, value: &Value) -> Result<(), RuntimeError> {
     runtime::sprintf::validate_sprintf_directives(fmt, 1).map_err(|e| {
         let is_count = e.exception.as_ref().is_some_and(|x| {
             matches!(x.view(), ValueView::Instance { class_name, .. }
@@ -134,7 +137,34 @@ pub(crate) fn validate_one_fmt_argument(fmt: &str) -> Result<(), RuntimeError> {
         } else {
             e
         }
-    })
+    })?;
+    if value.is_str_value() {
+        runtime::sprintf::validate_sprintf_arg_types(fmt, std::slice::from_ref(value))
+            .map_err(bare_directive)?;
+    }
+    Ok(())
+}
+
+/// The refusal of a value by a numeric directive as `.fmt` on one value words
+/// it: a plain `X::AdHoc`, `Directive d not applicable ...`, where `sprintf`
+/// throws the typed exception and writes `%d`.
+// Cost: O(m), m = length of the message.
+pub(crate) fn bare_directive(e: RuntimeError) -> RuntimeError {
+    match e.message.strip_prefix("Directive %") {
+        Some(rest) if rest.contains(" not applicable for value of type ") => {
+            RuntimeError::new(format!("Directive {rest}"))
+        }
+        _ => e,
+    }
+}
+
+/// The check of a key and a value `.fmt` formats together: `sprintf`'s own.
+// Cost: O(f), f = chars of the format.
+fn validate_pair_fmt_arguments(fmt: &str, key: &Value, value: &Value) -> Result<(), RuntimeError> {
+    if key.is_str_value() || value.is_str_value() {
+        runtime::sprintf::validate_sprintf_arg_types(fmt, &[key.clone(), value.clone()])?;
+    }
+    Ok(())
 }
 
 /// The entries of a Hash or a QuantHash as key and value, which `.fmt` renders
@@ -160,7 +190,10 @@ pub(crate) fn associative_entries(target: &Value) -> Option<Vec<(Value, Value)>>
 // Cost: O(f + n), f = chars of the format, n = chars of the rendered value.
 pub(crate) fn fmt_list_item(fmt: &str, item: &Value) -> Result<String, RuntimeError> {
     Ok(match list_item_pair_split(fmt, item)? {
-        Some((k, v)) => runtime::format_sprintf_args(fmt, &[k, v]),
+        Some((k, v)) => {
+            validate_pair_fmt_arguments(fmt, &k, &v)?;
+            runtime::format_sprintf_args(fmt, &[k, v])
+        }
         None => runtime::format_sprintf(fmt, Some(item)),
     })
 }
@@ -228,6 +261,11 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
             // One directive is for the key alone; else each entry is a Pair,
             // and `Pair.fmt` counts its directives.
             if runtime::sprintf_directive_count(&fmt) == 1 {
+                for (k, _) in &entries {
+                    if let Err(e) = validate_one_fmt_argument(&fmt, k) {
+                        return Some(Err(e));
+                    }
+                }
                 return join(
                     entries
                         .into_iter()
@@ -240,6 +278,11 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
                 && let Err(e) = runtime::sprintf::validate_sprintf_directives(&fmt, 2)
             {
                 return Some(Err(e));
+            }
+            for (k, v) in &entries {
+                if let Err(e) = validate_pair_fmt_arguments(&fmt, k, v) {
+                    return Some(Err(e));
+                }
             }
             join(
                 entries
@@ -254,7 +297,9 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
             if has_directives && (fmt_value_needs_coercion(&k) || fmt_value_needs_coercion(&v)) {
                 return None;
             }
-            if let Err(e) = runtime::sprintf::validate_sprintf_directives(&fmt, 2) {
+            if let Err(e) = runtime::sprintf::validate_sprintf_directives(&fmt, 2)
+                .and_then(|()| validate_pair_fmt_arguments(&fmt, &k, &v))
+            {
                 return Some(Err(e));
             }
             Some(Ok(Value::str(runtime::format_sprintf_args(&fmt, &[k, v]))))
@@ -306,7 +351,7 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
             if has_directives && fmt_value_needs_coercion(target) {
                 return None;
             }
-            if let Err(e) = validate_one_fmt_argument(&fmt) {
+            if let Err(e) = validate_one_fmt_argument(&fmt, target) {
                 return Some(Err(e));
             }
             Some(Ok(Value::str(runtime::format_sprintf(&fmt, Some(target)))))

@@ -104,6 +104,8 @@ RULES = [
 # Basename (without `.t`) -> category. Judgment calls and rule mistakes.
 # Keep sorted; every entry should be obvious from the file's subject.
 OVERRIDES: dict[str, str] = {
+    # One row per small difference; most of them are about the language itself.
+    "small-differences-from-rakudo": "lang",
     # A variable's `is default(...)` trait following its declaration's lexical
     # scope is a scoping question, not a parameter-default one (#10796).
     "is-default-scoped-to-declaration": "vm/scope",
@@ -137,6 +139,8 @@ OVERRIDES: dict[str, str] = {
     # a property of `Hash`/`Array` as containers. The subscripts are only where
     # it becomes visible, so `hash`/`element`/`nested` must not pull these into
     # `collections`; they belong beside the other store-path pins.
+    "hot-code-after-process-flags": "vm",
+    "hot-code-beside-lane-arrays-and-wraps": "vm",
     "hash-element-store-early-lane": "vm/binding",
     "nested-element-store-fast-lane": "vm/binding",
     # ADR-0049's rule at the chained store (#8966): which default a `Nil` store

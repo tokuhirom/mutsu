@@ -11,69 +11,14 @@ impl Interpreter {
         explicit_catch: bool,
         catch_value: bool,
         resume_safe: bool,
-        control_handles_take: bool,
+        control_offers: crate::opcode::ControlOffers,
         is_bare_block: bool,
         traps: bool,
         decay_failure: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        // Reset any leftover resume_ip from previous exception handling so a
-        // later .resume cannot accidentally jump into a sibling scope.
-        let saved_resume_ip = self.resume_ip.take();
-        // A genuine bare block `{ ...; CATCH { } }` is a Raku callframe: push an
-        // anonymous frame so a backtrace captured while running the protected
-        // body (and visible inside the CATCH handler) includes this block. The
-        // restore truncates on every exit path — Ok or Err — so it is
-        // exception-safe and also reclaims frames a nested bare block leaked.
-        let routine_base = self.routine_stack_len();
-        if is_bare_block {
-            let call_line = self.current_source_line();
-            let call_file = self.executing_source_file_sym();
-            self.push_block_routine_with_location(
-                self.current_package_sym(),
-                crate::sym!(""),
-                call_line,
-                call_file,
-                // An inlined bare block belongs to its enclosing routine.
-                None,
-            );
-        }
-        // A genuine `try` block implicitly turns on `use fatal` for its whole
-        // lexical scope (body and CATCH/CONTROL handlers alike) — an unhandled
-        // Failure sunk anywhere inside it throws immediately instead of staying
-        // a soft value, per raku-doc/doc/Language/exceptions.rakudoc's `try
-        // blocks` section. `traps` distinguishes a real `try` from the implicit
-        // TryCatch wrapper the compiler adds around any block that merely
-        // *contains* a CATCH/CONTROL phaser (that wrapper is not `try` itself
-        // and must not turn on fatal).
-        //
-        // Both channels are set (#11391). `lexical_fatal_mode` is what the
-        // store/sink explosion checks read; it is reset at every routine entry
-        // to the callee's own compile-time state, so a Failure a routine
-        // *called* from the try stores or sinks stays soft, as in rakudo,
-        // where `try` fatalizes only the calls written in its own body.
-        // `fatal_mode` stays dynamic: a `.map`/`.grep` Seq built by a called
-        // routine still captures it (`SeqSource::MapGrep::fatal`).
-        let saved_fatal_mode = self.module.fatal_mode;
-        let saved_lexical_fatal_mode = self.module.lexical_fatal_mode;
-        if traps {
-            self.module.fatal_mode = true;
-            self.module.lexical_fatal_mode = true;
-        }
-        // ADR-0041 §9: a BEGIN-time region opened inside the protected body
-        // (`constant X = die ...`, `BEGIN { die }`) never reaches its closing
-        // opcode when the body throws. Unlike `check_phaser_depth`, a leaked
-        // region keeps sub declarations rolled out of the registry, so close
-        // any it left open before the handler resumes ordinary execution.
-        let begin_time_base = self.control.begin_time_hidden.len() as u32;
-        // A `quietly` region opened inside the protected body is closed by a
-        // plain `WarnSuppressPop` on its straight-through path only, so an
-        // error escaping it (`try { quietly { die } }`) would leave warnings
-        // suppressed for the rest of the process. `quietly` nests lexically
-        // inside this region, so the suppression state on every exit equals
-        // the state on entry.
-        let warn_suppression_base = self.io.warn_suppression_mark();
+        let region = self.open_try_region(traps, is_bare_block);
         let result = self.exec_try_catch_op_inner(
             code,
             catch_start,
@@ -82,28 +27,13 @@ impl Interpreter {
             explicit_catch,
             catch_value,
             resume_safe,
-            control_handles_take,
+            control_offers,
             traps,
             decay_failure,
             ip,
             compiled_fns,
         );
-        self.begin_time_unwind_to(begin_time_base);
-        self.io.restore_warn_suppression(warn_suppression_base);
-        if traps {
-            self.module.fatal_mode = saved_fatal_mode;
-            self.module.lexical_fatal_mode = saved_lexical_fatal_mode;
-        }
-        if is_bare_block {
-            self.truncate_routine_stack(routine_base);
-        }
-        // Restore the outer resume_ip so an outer .resume sees the right
-        // point. When the inner block escaped with an error (e.g. rethrow
-        // of CX::Warn), keep the inner resume_ip so an outer handler can
-        // resume at the original call site.
-        if result.is_ok() {
-            self.resume_ip = saved_resume_ip;
-        }
+        self.close_try_region(region, result.is_ok());
         result
     }
 
@@ -121,7 +51,7 @@ impl Interpreter {
         explicit_catch: bool,
         catch_value: bool,
         resume_safe: bool,
-        control_handles_take: bool,
+        control_offers: crate::opcode::ControlOffers,
         traps: bool,
         decay_failure: bool,
         ip: &mut usize,
@@ -162,7 +92,7 @@ impl Interpreter {
                 code,
                 (try_ip, control_begin, end),
                 resume_safe,
-                control_handles_take,
+                control_offers,
                 token,
                 compiled_fns,
             );
@@ -299,19 +229,9 @@ impl Interpreter {
                 // reported every such block as *died*.
                 // All of it is `try`'s doing: a block that merely holds a
                 // `CATCH`/`CONTROL` leaves `$!` and its value alone (#23153).
-                let mut failure_exception = None;
-                if traps
-                    && let Some(top) = self.stack.last()
-                    && crate::value::failure_class::is_failure_value(top)
-                    && !top.is_failure_handled()
-                {
-                    top.mark_failure_handled();
-                    if let ValueView::Instance { attributes, .. } = top.view()
-                        && let Some(exc) = attributes.as_map().get(crate::sym!("exception"))
-                    {
-                        failure_exception = Some(exc.clone());
-                    }
-                }
+                let failure_exception = traps
+                    .then(|| self.stack.last().and_then(Self::catch_live_failure))
+                    .flatten();
                 // `my $x = try %*UNDECLARED`: the Failure this `try` caught is
                 // not the declaration's value (rakudo leaves `Any`). A Failure
                 // that was already handled is an ordinary value the `try`
@@ -430,25 +350,29 @@ impl Interpreter {
                     Err(e)
                 }
             }
-            // A `when`/`default` succeed with nothing closer inside this
-            // `try`'s own body to catch it, AND no `CONTROL` block that might
-            // want to observe it (`roast/S04-exception-handlers/control.t`:
-            // `{ succeed; CONTROL { when CX::Succeed { ... } } }` must still
-            // reach the CONTROL block below, not be absorbed here), is
-            // absorbed HERE, exactly like a bare block: `given 5 { try {
-            // when 5 { "x" } }; say "after" }` still runs `say "after"` in
-            // real Raku — the succeed never reaches the outer `given`
-            // because `try` is the nearer boundary, taking precedence over
-            // it the same way a bare block does. Deliberately its own arm,
-            // ahead of (and no longer part of) the "control signals
-            // propagate through try" arm below: `succeed` is not an
-            // exception (`is_exceptional_block_exit` already treats it as an
-            // ordinary completion), so absent a CONTROL block it is not
-            // routed through this try's CATCH either — it simply ends the
-            // try, like a normal fall-off.
-            Err(e) if e.is_succeed() && control_begin >= end => {
-                self.control.discard_let_saves(let_mark);
+            // A `when`/`default` clause with nothing closer inside this region
+            // to end ends the region, exactly like a bare block: `given 5 { try
+            // { when 5 { "x" } }; say "after" }` still runs the `say`. It is an
+            // ordinary completion, so neither CATCH nor CONTROL sees it; only
+            // the statement `succeed` (`Control::SucceedCall`) is offered to a
+            // CONTROL block (roast S04-exception-handlers/control.t).
+            Err(mut e) if e.is_succeed() => {
+                // The region's value is the clause's, as `do { when ... }`'s is.
+                let value = self.take_succeed_value(&mut e, code);
+                // The region puts no environment back, so the container of its own
+                // `$x` must not be written under an outer `$x`'s name.
+                self.topic_state.container_ref_var = self
+                    .topic_state
+                    .container_ref_var
+                    .take()
+                    .filter(|(name, slot, _)| {
+                        let outermost = name.with_str(|n| code.locals.iter().position(|l| l == n));
+                        slot.is_none_or(|slot| outermost == Some(slot as usize))
+                    });
+                let value = value.unwrap_or(Value::NIL);
+                self.resolve_frame_let_saves(let_mark, &value);
                 self.stack.truncate(saved_depth);
+                self.stack.push(value);
                 loan_env!(self, topic_state.set_when_matched(saved_when_matched));
                 *ip = end;
                 Ok(())
@@ -468,18 +392,7 @@ impl Interpreter {
             // `succeed` with no CONTROL block never reaches here (the
             // dedicated arm above already returned).
             Err(e)
-                if (e.is_last()
-                    || e.is_next()
-                    || e.is_redo()
-                    || e.is_proceed()
-                    || e.is_succeed_call()
-                    || e.is_warn()
-                    || e.is_take()
-                    || e.is_emit()
-                    || e.is_done()
-                    || e.is_react_done()
-                    || e.is_resume()
-                    || e.is_supply_body_done())
+                if super::vm_try_region::signal_passes_try(&e)
                     // ...except a loop-control signal raised with no construct
                     // to act on. There is nothing further up that would consume
                     // it, so passing it through makes `X::ControlFlow`
@@ -614,7 +527,7 @@ impl Interpreter {
                                     code,
                                     (try_ip, control_begin, end),
                                     resume_safe,
-                                    control_handles_take,
+                                    control_offers,
                                     token,
                                     compiled_fns,
                                 );
@@ -789,7 +702,7 @@ impl Interpreter {
         self.push_catch_handler_entry(token, handler, installing_scope);
     }
 
-    fn push_catch_handler_entry(
+    pub(super) fn push_catch_handler_entry(
         &mut self,
         token: u64,
         handler: Option<crate::vm::CatchHandlerCode>,

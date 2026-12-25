@@ -272,6 +272,7 @@ impl Interpreter {
         mut args: Vec<Value>,
         fallback: Option<&crate::runtime::call_site::CallSite>,
     ) -> Result<Value, RuntimeError> {
+        self.settle_item_list_args(&mut args)?;
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8).
         if Self::has_builtin_seq_read(&args) {
@@ -285,6 +286,12 @@ impl Interpreter {
         }
         if let Some(lists) = self.list_subclass_args(name, &args)? {
             args = lists;
+        }
+        if let Some(refused) = Self::core_named_refusal(name, &args) {
+            return Err(refused);
+        }
+        if let Some(result) = self.core_routine_as_method(name, &args) {
+            return result;
         }
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
@@ -330,7 +337,6 @@ impl Interpreter {
             "__mutsu_custom_store" => self.builtin_custom_store(&args),
             "__mutsu_star_lvalue_rhs" => self.builtin_star_lvalue_rhs(&args),
             "__mutsu_sig_bind" => self.builtin_sig_bind(&args),
-            "__mutsu_slip_positionals" => self.builtin_slip_positionals(&args),
             "__mutsu_list_assign_rhs" => self.builtin_list_assign_rhs(&args),
             "__mutsu_bind_positional_element" => self.builtin_bind_positional_element(&args),
             "__mutsu_feed_whatever" => self.builtin_feed_whatever(&args),
@@ -361,17 +367,15 @@ impl Interpreter {
                 args.first()
                     .is_some_and(|target| target.with_deref(crate::value::shaped_hash::shaped_hash_dims).is_some()),
             )),
-            "__mutsu_multidim_adverb" => self.builtin_multidim_adverb(&args),
             "__mutsu_multidim_subscript_adverb" => self.builtin_multidim_subscript_adverb(&args),
             "__mutsu_multidim_exists_adverb" => self.builtin_multidim_exists_adverb(&args),
-            "__mutsu_multidim_delete" => self.builtin_multidim_delete(&mut args),
+            "__mutsu_multidim_delete" => self.builtin_multidim_delete(&args),
             "__mutsu_multidim_delete_assoc" => self.builtin_multidim_delete_assoc(&args),
-            "__mutsu_multidim_dynamic_adverb" => self.builtin_multidim_dynamic_adverb(&mut args),
             "__mutsu_multidim_subscript_adverb_dyn" => {
-                self.builtin_multidim_subscript_adverb_dyn(&mut args)
+                self.builtin_multidim_subscript_adverb_dyn(&args)
             }
             "__mutsu_multidim_exists_adverb_dyn" => {
-                self.builtin_multidim_exists_adverb_dyn(&mut args)
+                self.builtin_multidim_exists_adverb_dyn(&args)
             }
             "__mutsu_stub_die" => self.builtin_stub_die(&args),
             "__mutsu_stub_fatal" => self.builtin_stub_fatal(&args),
@@ -457,6 +461,29 @@ impl Interpreter {
                     self.cur_source_line,
                 );
                 Ok(Value::NIL)
+            }
+            // `push @a, |$x`: the arguments are the routine's name, `@a` and `$x`.
+            // Cost: O(1), or O(n) of the named arguments when it refuses.
+            "__mutsu_push_refuse_slipped_named" => {
+                let operand = args.get(2).map(Value::deref_container).unwrap_or(Value::NIL);
+                let named: Vec<Value> = match operand.view() {
+                    ValueView::Pair(..) | ValueView::ValuePair(..) => vec![operand.clone()],
+                    ValueView::Hash(map) => map
+                        .iter()
+                        .map(|(key, value)| Value::pair(key.to_string(), value.clone()))
+                        .collect(),
+                    ValueView::Capture { named, .. } => named
+                        .iter()
+                        .map(|(key, value)| Value::pair(key.to_string(), value.clone()))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                if named.is_empty() {
+                    return Ok(Value::NIL);
+                }
+                let mut call = args[..2].to_vec();
+                call.extend(named);
+                self.call_function("__mutsu_push_named_no_match", call)
             }
             // Cost: O(a), a = arguments (one type name each).
             "__mutsu_push_named_no_match" => {
@@ -670,7 +697,7 @@ impl Interpreter {
             "pairs" => self.builtin_pairs(&args),
             // sign removed (Category A dedup): native_function_1arg "sign"
             // (src/builtins/functions.rs) is authoritative via call_function_fallback.
-            "val" => Ok(super::builtins_collection::builtin_val(&args)),
+            "val" => self.builtin_val_routine(&args),
             "min" => self.builtin_min(&args),
             "max" => self.builtin_max(&args),
             "minmax" => self.builtin_minmax(&args),
@@ -1149,6 +1176,7 @@ impl Interpreter {
             return Ok(Value::seq(items));
         }
         self.call_method_with_values(list, method, count)
+            .map(Self::routine_seq)
     }
 
     // Reduce/produce/zip operations are in builtins_reduce.rs

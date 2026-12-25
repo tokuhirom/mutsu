@@ -138,7 +138,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if !crate::runtime::methods_native_bypass::is_classhow_method(meta_method)
             || self.types.has_any_wrap_chains()
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_for(how)
         {
             return None;
         }
@@ -191,7 +191,7 @@ impl Interpreter {
         if !crate::runtime::accessors_state::is_metamodel_class_name(class_name.as_str())
             || Self::how_target_from_value(how).is_some()
             || self.types.has_any_wrap_chains()
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_on(class_name)
             || self.has_user_method_of(class_name, crate::sym!("new_type"))
             || args.iter().any(|arg| {
                 arg.is_junction_value()

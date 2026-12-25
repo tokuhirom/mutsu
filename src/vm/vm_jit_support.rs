@@ -68,6 +68,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::DecontBelow(_)
             | OpCode::Pop
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::MarkPromiseSink
             // Variable reads
             | OpCode::GetGlobal(..)
@@ -75,6 +76,32 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::GetArrayVar(_)
             | OpCode::GetHashVar(_)
             | OpCode::GetBareWord(..)
+            // The same read of a name a `$`-variable shares, a nested sub's
+            // declaration, the container test and attribute resolution of an
+            // `is rw` accessor's result, a hyper method call and a `Z`/`X`:
+            // each arm only advances `ip` by one. Unlisted, one of them kept
+            // the whole of a long method body interpreted (#23855).
+            | OpCode::GetBareWordOverScalar(..)
+            | OpCode::RegisterDecl(_)
+            | OpCode::LocalHoldsContainer(_)
+            | OpCode::ResolveAttrRwCandidate(_)
+            | OpCode::HyperMethodCall { .. }
+            | OpCode::MetaOp { .. }
+            | OpCode::CallOnValue { .. }
+            | OpCode::CallDefined
+            | OpCode::LoadRegexClosure { .. }
+            | OpCode::Subst { .. }
+            | OpCode::StrictEq
+            | OpCode::InfixFunc { .. }
+            | OpCode::MakeRange
+            | OpCode::ArrayElementCells(_)
+            | OpCode::CallMethodDynamic { .. }
+            | OpCode::CallMethodDynamicMut { .. }
+            | OpCode::MakeListSlip(_)
+            | OpCode::MakeSlip
+            | OpCode::MakeCapture { .. }
+            | OpCode::SlipArgCells(_)
+            | OpCode::RestoreForParam
             // `True`/`False`/`Nil`/... in a compunit that imported through a
             // `sub EXPORT` hook (#9047): the folded constant unless the hook
             // installed the name. Its arm only advances `ip` by one. Unlisted,
@@ -198,6 +225,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::PublicRwAttrContainerRef(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
+            | OpCode::EvalSite(_)
             // List / hash construction, indexing and coercion
             | OpCode::MakeArray(_)
             | OpCode::MakeArrayOfRefs(_)
@@ -277,7 +305,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::MarkShapedDeclContext
             | OpCode::StashVarDeclInit { .. }
             | OpCode::SetTopic
-            | OpCode::GetGivenPointyTopic
+            | OpCode::GetGivenPointyTopic { .. }
             | OpCode::SaveTopic
             | OpCode::RestoreTopic
             | OpCode::EnterPointyTopic

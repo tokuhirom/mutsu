@@ -52,6 +52,7 @@ pub(super) fn anon_regex_value(
     // reads, where `$?LINE` keeps its spelling (#18291). It is parsed at its
     // place in the unit, so its own `$?LINE` already reads that line.
     let source = normalize_token_pattern(raw_body);
+    crate::parse_hooks::validate_regex_declaration(&source, false).map_err(PError::from_runtime)?;
     let raw_body = folded_body.as_str();
     let unit_base =
         crate::parser::primary::fragment_attempts::unit_offset_of_copy(body_source, &source);

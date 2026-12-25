@@ -1,7 +1,7 @@
 //! Declaration-metadata types for the class/role/method object model —
 //! `ClassDef`/`RoleDef`/`RoleCandidateDef`/`SubsetDef`/`MethodDef` and the
 //! dispatch-frame helpers (`MethodDispatchFrame`/`WrapDispatchFrame`,
-//! `ProtoMethodCtx`, `SquishIteratorMeta`).
+//! `ProtoMethodCtx`).
 //!
 //! Extracted verbatim from `runtime/mod.rs` (2026-07-21 hygiene re-slim).
 //! Previously module-private structs/fields are widened to `pub(crate)` so the
@@ -15,23 +15,6 @@ use crate::value::Value;
 use crate::value::ValueMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
-/// The env name of the variable a twigil-less `has` declaration aliases to
-/// its attribute: a scalar's bare name (`x`), an array's or hash's name with
-/// its sigil (`@a`, `%h`), as the method body spells it.
-// Cost: O(n), n = the attribute name's length.
-pub(crate) fn alias_attribute_var(name: &str, sigil: char) -> String {
-    match sigil {
-        '@' | '%' => format!("{sigil}{name}"),
-        _ => name.to_string(),
-    }
-}
-
-/// The attribute name behind an [`alias_attribute_var`] name: `@a` -> `a`.
-// Cost: O(1).
-pub(crate) fn alias_attribute_bare(var: &str) -> &str {
-    var.strip_prefix(['@', '%']).unwrap_or(var)
-}
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ClassDef {
@@ -47,11 +30,6 @@ pub(crate) struct ClassDef {
     /// to the member (`runtime::cstruct_layout`). Empty for every ordinary
     /// class.
     pub(crate) embedded_attributes: HashSet<String>,
-    /// Attributes declared with no twigil (`has $x`, `has @a`, `has %h`), by
-    /// the name of the variable that aliases the attribute inside class
-    /// methods: `x` for `$!x`, `@a` for `@!a`, `%h` for `%!h` (see
-    /// [`alias_attribute_var`]).
-    pub(crate) alias_attributes: HashSet<String>,
     pub(crate) native_methods: HashSet<String>,
     pub(crate) mro: std::sync::Arc<[crate::symbol::Symbol]>,
     /// Attribute var names (e.g. "!foo") that have `handles *` wildcard delegation.
@@ -534,6 +512,9 @@ pub(crate) enum DeferralEntry {
         /// every other MRO-tail candidate, whose wrap chain (if any) is only
         /// checked when advancement actually reaches it.
         wraps_spliced: bool,
+        /// Whether this `multi` joined the frame without a match against the
+        /// call's arguments (`method_defer_parent_multis.rs`).
+        unmatched: bool,
     },
     /// An auto-generated attribute accessor. It has no `MethodDef`, but a
     /// wrapped accessor is still a real callsame candidate after its wrapper
@@ -698,21 +679,16 @@ pub(crate) struct WrapDispatchFrame {
     pub(crate) dispatch_token: u64,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct SquishIteratorMeta {
-    /// Keeps the table's address key from naming a different, newer `Seq`.
-    pub(crate) life: crate::value::seq_body::SeqLife,
-    pub(crate) source_items: Vec<Value>,
-    pub(crate) as_func: Option<Value>,
-    pub(crate) with_func: Option<Value>,
-    pub(crate) revert_values: ValueMap,
-    pub(crate) revert_remove: Vec<String>,
-}
-
 impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {
     // Cost: O(1) expected, one registry hash probe.
     fn subset_base(&self, name: &str) -> Option<String> {
         self.types.registry().subsets.get(name).map(|s| s.base.clone())
+    }
+
+    // Cost: O(|name|) for the key, then O(1) env and registry probes.
+    fn enum_param(&self, name: &str) -> Option<Value> {
+        self.enum_param_value(name)
+            .filter(|_| !self.has_type_direct(name))
     }
 
     // Cost: O(1) expected, one cache hash probe.

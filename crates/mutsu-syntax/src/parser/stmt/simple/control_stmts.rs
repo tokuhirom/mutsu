@@ -90,7 +90,9 @@ pub fn return_stmt(input: &str) -> PResult<'_, Stmt> {
     // `return` call in expression position.
     {
         let (r, _) = ws(rest)?;
-        if crate::parser::expr::starts_with_loose_word_logical(r) {
+        if crate::parser::expr::starts_with_loose_word_logical(r)
+            || crate::parser::expr::starts_with_feed(r)
+        {
             // `return 1, 2 and 3` passes the list's items as arguments.
             let args = match expr {
                 Expr::ArrayLiteral(items) => items,
@@ -106,7 +108,8 @@ pub fn return_stmt(input: &str) -> PResult<'_, Stmt> {
                 &call,
                 crate::parser::primary::source_span(input, rest),
             );
-            let (r, whole) = crate::parser::expr::word_logical_tail_pub(r, call)?;
+            let (r, whole) =
+                crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(r, call)?;
             return parse_statement_modifier(r, Stmt::Expr(whole));
         }
     }
@@ -287,9 +290,11 @@ pub fn die_stmt(input: &str) -> PResult<'_, Stmt> {
         let (r, _) = ws(after)?;
         let (r, args) = crate::parser::primary::parse_call_arg_list(r)?;
         let (r, _) = ws(r)?;
-        if let Some(r) = r.strip_prefix(')')
-            && !args.is_empty()
-        {
+        if let Some(r) = r.strip_prefix(')') {
+            if args.is_empty() {
+                let error = crate::ast::spelled::implicit_error("Failed");
+                return parse_statement_modifier(r, Stmt::Fail(error));
+            }
             let failed = match args.as_slice() {
                 [only] => only.clone(),
                 _ => Expr::ArrayLiteral(args.clone()),
@@ -309,8 +314,8 @@ pub fn die_stmt(input: &str) -> PResult<'_, Stmt> {
     if no_arg {
         let (rest, _) = opt_char(rest, ';');
         // `die`/`fail` with no argument should reuse current `$!` when present.
-        // A later runtime fallback handles Nil -> default text.
-        let error = crate::ast::spelled::implicit_error();
+        let default = if is_fail { "Failed" } else { "Died" };
+        let error = crate::ast::spelled::implicit_error(default);
         let stmt = if is_fail {
             Stmt::Fail(error)
         } else {
@@ -407,7 +412,7 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
         }
         // `take-rw`: is_rw=true. The compiler captures the source container so the
         // gathered value keeps container identity (`=:=`) with the original lvalue.
-        return parse_statement_modifier(rest, Stmt::Take(expr, true));
+        return parse_statement_modifier(rest, Stmt::Take(expr, crate::ast::TakeKind::Rw));
     }
     let rest = keyword("take", input).ok_or_else(|| PError::expected("take statement"))?;
     let (rest, _) = ws1(rest)?;
@@ -455,7 +460,7 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
             ),
         );
     } else {
-        Stmt::Take(expr, false)
+        Stmt::Take(expr, crate::ast::TakeKind::Take)
     };
     parse_statement_modifier(rest, stmt)
 }
@@ -830,7 +835,7 @@ pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
     {
         return true;
     }
-    let r = rest.trim_start_matches([' ', '\t']);
+    let r = glued.trim_start_matches([' ', '\t']);
     starts_with_infix_operand_marker(r)
         || r.starts_with("??")
         || keyword("X", r).is_some()
@@ -904,9 +909,13 @@ pub fn block_stmt(input: &str) -> PResult<'_, Stmt> {
     // A `}` at the end of its line ends the statement, so a `.method` on the
     // next line is a new statement calling the method on `$_`
     // (`{ ... }\n.return with $no`), not a call on the block.
-    let has_postfix_dot = r_ws.starts_with('.')
-        && !r_ws.starts_with("..")
-        && !rest[..rest.len() - r_ws.len()].contains('\n');
+    // Unspace glues a method call to the block, across a line break too.
+    let glued = crate::parser::helpers::consume_unspace(rest);
+    let unspaced = glued.len() < rest.len();
+    let after_block = if unspaced { glued } else { r_ws };
+    let has_postfix_dot = after_block.starts_with('.')
+        && !after_block.starts_with("..")
+        && (unspaced || !rest[..rest.len() - r_ws.len()].contains('\n'));
     let has_immediate_call = rest.starts_with('(')
         || (rest.starts_with([' ', '\t'])
             && rest.trim_start_matches([' ', '\t']).starts_with('(')

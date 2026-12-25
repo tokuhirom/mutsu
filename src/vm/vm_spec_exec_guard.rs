@@ -101,7 +101,7 @@ impl Interpreter {
             },
         };
         (class.as_str() != "Failure"
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.types.find_method_on(class)
             && !self.has_user_method_memo(class, crate::sym!("defined")))
         .then_some(answer)
     }
@@ -169,7 +169,8 @@ impl Interpreter {
         type_object: bool,
     ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
         if self.caches.plain_method_lane.is_empty()
-            || !self.method_site_ic_gates_clear()
+            // (The plan is replayed: `spec_call_plan_resolved`.)
+            || !self.method_site_ic_gates_clear_for_replay()
             || if type_object {
                 super::vm_call_method_plain_lane::early_lane_method_excluded(method.as_str())
             } else {

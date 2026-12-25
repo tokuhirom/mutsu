@@ -60,13 +60,17 @@ pub fn after_default_error(kind: &str, modifier: &str, default: &str) -> PError 
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 
+/// The default of a parameter: rakudo's `EXPR('i=')`, an expression tighter
+/// than item assignment, so `sub f($x = 1 ... 5)` and `sub f($x = 1 => 2)` are
+/// malformed.
+// Cost: O(n), n = length of the expression.
 pub fn parse_param_default_expr(input: &str) -> PResult<'_, Expr> {
     let _guard = ParamDefaultGuard::enter();
-    if let Ok((rest, expr)) = crate::parser::expr::expression(input) {
+    if let Ok((rest, expr)) = crate::parser::expr::tighter_than_assignment(input) {
         return Ok((rest, expr));
     }
     if let Some(after_my) = input.strip_prefix("my ")
-        && let Ok((rest, expr)) = crate::parser::expr::expression(after_my)
+        && let Ok((rest, expr)) = crate::parser::expr::tighter_than_assignment(after_my)
     {
         return Ok((rest, expr));
     }
@@ -355,6 +359,7 @@ pub fn constant_literal(name: &str) -> Option<crate::ast::Literal> {
     }
     let value = match name {
         "Inf" => f64::INFINITY,
+        "NaN" => f64::NAN,
         "pi" | "\u{03C0}" => std::f64::consts::PI,
         "tau" | "\u{03C4}" => std::f64::consts::TAU,
         "e" | "\u{1D452}" => std::f64::consts::E,

@@ -317,8 +317,8 @@ impl Interpreter {
         for inner in self.types.type_metadata.values() {
             visit_map_values(visitor, inner);
         }
-        for vec in &self.async_state.gather_items {
-            visit_slice(visitor, vec);
+        for gather in &self.async_state.gathers {
+            visit_slice(visitor, &gather.items);
         }
         for frame in &self.block_stack {
             frame.visit_roots(visitor);
@@ -330,6 +330,11 @@ impl Interpreter {
         visit_map_values(visitor, &self.module.world.package_distributions.read());
         for inner in self.module.world.exported_sub_values.read().values() {
             visit_map_values(visitor, inner);
+        }
+        for names in self.module.world.export_tag_values.read().values() {
+            for (_, value) in names.values().flatten() {
+                visitor.visit_value(value);
+            }
         }
         visit_opt(visitor, &self.types.trait_capture.value);
         visit_opt(visitor, &self.types.trait_capture.attr_value);
@@ -398,12 +403,6 @@ impl Interpreter {
         }
         visit_map_values(visitor, &self.types.rebless_map);
         self.types.sc.visit_roots(visitor);
-        for meta in self.types.squish_iterator_meta.values() {
-            visit_slice(visitor, &meta.source_items);
-            visit_opt(visitor, &meta.as_func);
-            visit_opt(visitor, &meta.with_func);
-            visit_map_values(visitor, &meta.revert_values);
-        }
     }
 }
 

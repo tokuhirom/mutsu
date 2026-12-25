@@ -1,5 +1,5 @@
 use super::dispatch_2arg::native_function_2arg;
-use super::math::{gcd_u64, generic_range_as_bigint, is_extrema_named_pair};
+use super::math::is_extrema_named_pair;
 use crate::runtime;
 use crate::value::flat::{deitemize_flat_operand, flat_val, is_infinite_range};
 use crate::value::{RuntimeError, Value, ValueView};
@@ -137,9 +137,11 @@ pub(crate) fn native_function_variadic(
             // row element aliases `@a[i]` as in Rakudo (#21208).
             let lists: Vec<Vec<Value>> = raw_inputs
                 .iter()
-                .map(|c| {
-                    crate::runtime::Interpreter::zip_column_element_cells(c)
-                        .unwrap_or_else(|| runtime::value_to_list(c))
+                .map(|c| match c.view() {
+                    // A Set in a `$` variable (`Interpreter::plain_call_args`).
+                    ValueView::Scalar(inner) if inner.is_quanthash() => vec![inner.clone()],
+                    _ => crate::runtime::Interpreter::zip_column_element_cells(c)
+                        .unwrap_or_else(|| runtime::value_to_list(c)),
                 })
                 .collect();
             let min_len = lists.iter().map(|l| l.len()).min().unwrap_or(0);
@@ -274,98 +276,12 @@ pub(crate) fn native_function_variadic(
                             return Some(Ok(v));
                         }
                     }
-                    ValueView::GenericRange {
-                        start,
-                        end,
-                        excl_start,
-                        excl_end,
-                    } => {
-                        // Try to detect integer-valued ranges for Gauss formula
-                        let start_bi = generic_range_as_bigint(start);
-                        let end_bi = generic_range_as_bigint(end);
-                        if let (Some(a), Some(b)) = (start_bi, end_bi) {
-                            let one = NumBigInt::from(1);
-                            let two = NumBigInt::from(2);
-                            let zero = NumBigInt::from(0);
-                            let eff_start = if excl_start { &a + &one } else { a };
-                            let eff_end = if excl_end { &b - &one } else { b };
-                            if eff_start <= eff_end {
-                                let n = &eff_end - &eff_start + &one;
-                                let s_plus = &eff_start + &eff_end;
-                                let s = if &s_plus % &two == zero {
-                                    (&s_plus / &two) * &n
-                                } else {
-                                    &s_plus * (&n / &two)
-                                };
-                                if let Ok(val) = i64::try_from(&s) {
-                                    if has_num {
-                                        total_f += val as f64;
-                                    } else {
-                                        total += val;
-                                    }
-                                } else {
-                                    // Result is too large for i64, return BigInt directly
-                                    return Some(Ok(Value::bigint_arc(std::sync::Arc::new(s))));
-                                }
-                            }
-                        } else {
-                            // Non-integer range: sum via list with Rat support
-                            let items = crate::runtime::utils::value_to_list(arg);
-                            let items_have_rat = items
-                                .iter()
-                                .any(|v| matches!(v.view(), ValueView::Rat(_, _)));
-                            if items_have_rat {
-                                // Use rational arithmetic for the entire result
-                                let mut rat_num: i64 = total;
-                                let mut rat_den: i64 = 1;
-                                for item in &items {
-                                    let (in_num, in_den) = match item.view() {
-                                        ValueView::Rat(n, d) => (n, d),
-                                        ValueView::Int(n) => (n, 1),
-                                        _ => (crate::runtime::to_int(item), 1),
-                                    };
-                                    rat_num = rat_num * in_den + in_num * rat_den;
-                                    rat_den *= in_den;
-                                    let g = gcd_u64(rat_num.unsigned_abs(), rat_den.unsigned_abs())
-                                        as i64;
-                                    if g > 1 {
-                                        rat_num /= g;
-                                        rat_den /= g;
-                                    }
-                                }
-                                // Return Rat result directly
-                                return if rat_den == 1 {
-                                    Some(Ok(Value::int(rat_num)))
-                                } else {
-                                    Some(Ok(Value::rat_raw(rat_num, rat_den)))
-                                };
-                            }
-                            for item in &items {
-                                match item.view() {
-                                    ValueView::Int(i) => {
-                                        if has_num {
-                                            total_f += i as f64;
-                                        } else {
-                                            total += i;
-                                        }
-                                    }
-                                    ValueView::Num(f) => {
-                                        if !has_num {
-                                            total_f = total as f64;
-                                            has_num = true;
-                                        }
-                                        total_f += f;
-                                    }
-                                    _ => {
-                                        if has_num {
-                                            total_f += item.to_f64();
-                                        } else {
-                                            total += item.to_f64() as i64;
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    // The only argument: several are added above.
+                    ValueView::GenericRange { .. } => {
+                        return crate::builtins::method_table::collections::list_aggregate::sum(
+                            arg,
+                            &[],
+                        );
                     }
                     ValueView::Array(items, ..) => {
                         for item in items.iter() {

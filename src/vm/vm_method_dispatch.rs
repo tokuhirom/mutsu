@@ -6,8 +6,6 @@ use crate::value::AttrMap;
 use crate::vm::vm_method_fast_gate::MethodFastGate;
 use crate::vm::vm_method_frame_plan::LocalInit;
 
-pub(crate) const ATTR_ALIAS_META_PREFIX: &str = "__mutsu_attr_alias::";
-
 impl Interpreter {
     /// Call a compiled method body (MethodDef with compiled_code).
     /// Mirrors `Interpreter::run_resolved_method_celled` but executes bytecode.
@@ -35,6 +33,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         skip_constraint_recheck: bool,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        // `self` is the object, not the `$` container the call was made on.
+        let invocant = invocant.map(|value| value.with_instance_itemized(false));
         let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // A method has no surrounding block-scope opcode. Its own `my class`
@@ -149,22 +149,11 @@ impl Interpreter {
         // the attributes off `self`'s cell and must see the re-read fields too.
         self.seed_cstruct_fields_for_method(receiver_class_name, Some(&base));
         let gate = if skip_constraint_recheck {
-            self.method_fast_gate_with::<true>(
-                method_def,
-                cc,
-                owner_class,
-                &base,
-                attributes,
-                &args,
-            )
+            self.method_fast_gate_with::<true>(method_def, cc, owner_class, &base, &args)
         } else {
-            self.method_fast_gate(method_def, cc, owner_class, &base, attributes, &args)
+            self.method_fast_gate(method_def, cc, owner_class, &base, &args)
         };
-        let MethodFastGate {
-            can_skip_merge,
-            has_attr_aliases,
-            ..
-        } = gate;
+        let MethodFastGate { can_skip_merge, .. } = gate;
         if gate.fast {
             // A container parameter's caller variable becomes its shared cell
             // while the caller's frame is still current
@@ -250,11 +239,6 @@ impl Interpreter {
             frame.mark_owns_routine_state();
             self.set_env(frame);
         }
-
-        // Clear var_bindings so attribute aliases from outer interpreter-level
-        // method calls don't leak into compiled method locals (e.g. `x → !x`
-        // from forward_resolved_delegation shadowing a local parameter `x`).
-        let saved_var_bindings = self.lexicals.take_var_bindings();
 
         // The owner's role-ness is asked here once per call and handed to the
         // frame, so the body's attribute accesses never ask it again.
@@ -417,7 +401,6 @@ impl Interpreter {
                             base = coerced;
                         }
                         if !self.type_matches_value(expected, &base) {
-                            self.lexicals.restore_var_bindings(saved_var_bindings);
                             if cc.uses_dispatcher {
                                 self.dispatch.pop_method_samewith_context();
                             }
@@ -576,62 +559,9 @@ impl Interpreter {
             )
         };
 
-        // Bind attributes
-        for (attr_name, attr_val) in attributes {
-            let attr_name = attr_name.as_str();
-            // Skip class-qualified private attribute entries (ClassName\0attrName)
-            // — these are handled below when binding $!attr for the owner class.
-            if attr_name.contains('\0') {
-                continue;
-            }
-            if let Some(actual_attr) = attr_name.strip_prefix(ATTR_ALIAS_META_PREFIX) {
-                if let ValueView::Str(source_name) = attr_val.view() {
-                    // A sigilless attribute is in play — enable the cell-direct
-                    // routing's alias-table lookup (Phase 3 Stage 2c (ii)), and
-                    // spoil the JIT's inline local read, which skips exactly
-                    // that lookup (`vm_jit::LOCAL_READ_SPOILERS`).
-                    self.threads.sigilless_attrs_active = true;
-                    crate::vm::vm_jit::note_local_read_spoiler();
-                    // Set up bidirectional alias: !x ↔ alias_name, and
-                    // @!a ↔ @a / %!h ↔ %h for an array or hash attribute.
-                    let attr_var = match source_name.as_bytes().first() {
-                        Some(sigil @ (b'@' | b'%')) => {
-                            format!("{}!{actual_attr}", *sigil as char)
-                        }
-                        _ => format!("!{actual_attr}"),
-                    };
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_alias_key(&attr_var),
-                        Value::str(source_name.to_string()),
-                    );
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_readonly_key(&attr_var),
-                        Value::FALSE,
-                    );
-                    // Reverse alias: alias_name → !attr so writing to $x updates $!x
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_alias_key(&source_name),
-                        Value::str(attr_var),
-                    );
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_readonly_key(&source_name),
-                        Value::FALSE,
-                    );
-                    // Also set up the alias name with the current attribute value
-                    if let Some(attr_value) = attributes.get(actual_attr) {
-                        self.env_mut()
-                            .insert(source_name.to_string(), attr_value.clone());
-                    }
-                }
-                continue;
-            }
-            // Phase 3 Stage 2c (iii-b): the attribute value env copies (`!attr`,
-            // `.attr`, `@!attr`, …) that materialize used to insert here are no
-            // longer needed — every read of `$!x`/`$.x`/`@!a`/`%!h`/sigilless `$x`
-            // goes cell-direct (Stage 2a/2b/2c (ii)), and every bind seats the
-            // cell (ADR-18356). Only the sigilless alias table above is still
-            // required.
-        }
+        // The attributes themselves are not bound: every read of `$!x`/`$.x`/
+        // `@!a`/`%!h` goes to the attribute's own cell, and `has $x` is spelled
+        // `$!x` by the time a body is compiled (`ast::bare_attributes`).
 
         // Register `is default(...)` values for attribute variables so that
         // .VAR.default returns the correct value inside methods. Gated on the
@@ -644,7 +574,7 @@ impl Interpreter {
         if owner_has_defaults || receiver_has_defaults {
             for attr_name in attributes.keys() {
                 let attr_name = attr_name.as_str();
-                if attr_name.contains('\0') || attr_name.starts_with(ATTR_ALIAS_META_PREFIX) {
+                if attr_name.contains('\0') {
                     continue;
                 }
                 // Check both the owner class and the receiver class for defaults
@@ -720,7 +650,6 @@ impl Interpreter {
             Ok(bindings) => bindings,
             Err(e) => {
                 self.pop_routine();
-                self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
                     self.dispatch.pop_method_samewith_context();
                 }
@@ -752,7 +681,12 @@ impl Interpreter {
         self.record_bound_sigilless_verdicts(cc, &method_def.param_defs);
         // The names were interned when the chunk was built (`locals_sym`), so the
         // per-call seed is an array read, not an interner round trip per local.
+        // A `my` of this body (a fresh slot) or a `state` slot is not looked
+        // up, as on the routine paths (`vm_call_fast`).
         for i in 0..cc.locals.len() {
+            if cc.is_fresh_local(i) || crate::vm::vm_call_state_seed::is_state_slot(cc, i) {
+                continue;
+            }
             if let Some(sym) = cc.local_sym(i)
                 && let Some(val) = self.env().get_sym(sym)
             {
@@ -829,7 +763,7 @@ impl Interpreter {
         // parked.
         let task_claim = self.claim_method_frame(&method_def.param_defs, cc, cc, saved_stack_depth);
         let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
-        let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+        let (mut ip, is_task_root) = self.task_frame_start(cc, task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut explicit_origin = crate::value::ReturnOrigin::Routine;
@@ -915,8 +849,8 @@ impl Interpreter {
                     result = Ok(());
                     break;
                 }
-                Err(e) => {
-                    if is_task_root && Self::is_await_park(&e) {
+                Err(mut e) => {
+                    if is_task_root && self.frame_parks(&mut e, cc, &mut ip, saved_stack_depth) {
                         self.park_method_frame(cc, cc, ip);
                     }
                     loan_env!(self, restore_let_saves(let_mark));
@@ -992,13 +926,6 @@ impl Interpreter {
         // every write and every `:=` bind reaches it when it runs (ADR-18356),
         // so the exit has nothing to reconcile.
         if can_skip_merge {
-            let method_var_bindings = self.lexicals.take_var_bindings();
-            let mut restored_bindings = saved_var_bindings;
-            for (k, v) in method_var_bindings {
-                restored_bindings.insert(k, v);
-            }
-            self.lexicals.restore_var_bindings(restored_bindings);
-
             self.pop_routine();
             if cc.uses_dispatcher {
                 self.dispatch.pop_method_samewith_context();
@@ -1142,7 +1069,6 @@ impl Interpreter {
                             .get(owner_class)
                             .is_some_and(|names| names.contains(s))
                         || attr_twigil_local(attributes, s)
-                        || (has_attr_aliases && attr_alias_local(attributes, s))
                         // Sigilless alias/readonly markers for a method parameter
                         // are frame-local bookkeeping. A raw parameter may reuse a
                         // caller's name, so merging `__mutsu_sigilless_alias::p`
@@ -1203,13 +1129,6 @@ impl Interpreter {
                     .pending_rw_writeback_sources
                     .extend(rw_writeback.iter().map(|(source, _)| source.clone()));
             }
-
-            let method_var_bindings = self.lexicals.take_var_bindings();
-            let mut restored_bindings = saved_var_bindings;
-            for (k, v) in method_var_bindings {
-                restored_bindings.insert(k, v);
-            }
-            self.lexicals.restore_var_bindings(restored_bindings);
 
             self.pop_routine();
             if cc.uses_dispatcher {
@@ -1491,6 +1410,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         hints: MethodFastHints,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        // As in `call_compiled_method`.
+        let base = base.with_instance_itemized(false);
         let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let scopes_lexical_types = !cc.class_decl_plans.is_empty();
@@ -1677,7 +1598,6 @@ impl Interpreter {
         } else {
             no_role_binding_names()
         };
-        let saved_var_bindings = self.lexicals.take_var_bindings();
         self.types
             .push_method_class_sym(owner_sym, Some(owner_is_role));
         // See the matching comment in `call_compiled_method`.
@@ -1724,7 +1644,6 @@ impl Interpreter {
         // the binding error is returned.
         macro_rules! unwind_fast_bind {
             () => {{
-                self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
                     self.dispatch.pop_method_samewith_context();
                 }
@@ -2071,6 +1990,9 @@ impl Interpreter {
                             smiley == Some(":D"),
                             pd.is_some_and(|pd| pd.is_invocant),
                         ));
+                    }
+                    if let Some(err) = pd.and_then(|pd| self.enum_param_mismatch(pd, &val)) {
+                        return Err(err);
                     }
                     return Err(self
                         .typecheck_binding_parameter_failure(
@@ -2628,12 +2550,6 @@ impl Interpreter {
                 self.sync_env_from_locals(cc);
                 self.clone_env()
             });
-        let method_var_bindings = self.lexicals.take_var_bindings();
-        let mut restored_bindings = saved_var_bindings;
-        for (k, v) in method_var_bindings {
-            restored_bindings.insert(k, v);
-        }
-        self.lexicals.restore_var_bindings(restored_bindings);
 
         self.pop_routine();
         if cc.uses_dispatcher {
@@ -2996,8 +2912,7 @@ pub(crate) fn cheaply_unchanged(old: &Value, new: &Value) -> bool {
 /// True if `s` is an attribute-twigil env key (`!x` / `.x` / `@!x` / `@.x` /
 /// `%!x` / `%.x`) whose bare name is an attribute of this instance. Predicate
 /// form of the former per-call set build, which inserted all 6 twigil forms
-/// for every attribute key (skipping class-qualified `"C\0attr"` storage keys
-/// and `__mutsu_attr_alias::` metadata keys).
+/// for every attribute key (skipping class-qualified `"C\0attr"` storage keys).
 /// A `my $*x` declared in the method frame is stored under both `*x` (its
 /// compiled local) and `$*x`; the `$*x` spelling is as frame-local as `*x`, so
 /// the merge must not hand the method's `my $*OUT` back to the caller (where
@@ -3014,25 +2929,7 @@ pub(super) fn attr_twigil_local(attributes: &AttrMap, s: &str) -> bool {
         [b'!' | b'.', ..] => &s[1..],
         _ => return false,
     };
-    !bare.contains('\0')
-        && !bare.starts_with(ATTR_ALIAS_META_PREFIX)
-        && attributes.contains_key(bare)
-}
-
-/// True if `s` is a sigilless-attribute alias name for this instance: either
-/// the alias name stored as the value of a `__mutsu_attr_alias::<attr>` key,
-/// or the `<attr>` suffix of such a key. Predicate form of the former set
-/// build's alias branch (slow path only — the fast path gate excludes
-/// alias-carrying instances).
-fn attr_alias_local(attributes: &AttrMap, s: &str) -> bool {
-    attributes.iter().any(|(k, v)| {
-        let k = k.as_str();
-        !k.contains('\0')
-            && k.strip_prefix(ATTR_ALIAS_META_PREFIX)
-                .is_some_and(|actual| {
-                    actual == s || matches!(v.view(), ValueView::Str(alias) if alias.as_str() == s)
-                })
-    })
+    !bare.contains('\0') && attributes.contains_key(bare)
 }
 
 /// True if `s` has the SHAPE of an attribute-twigil env key (`!x` / `.x` /

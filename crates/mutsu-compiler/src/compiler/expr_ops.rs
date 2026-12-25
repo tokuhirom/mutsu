@@ -266,6 +266,23 @@ impl Compiler {
         dwim_left: bool,
         dwim_right: bool,
     ) {
+        if !self.lexical_infix_ops.is_empty()
+            && let Some(name) = self.lexical_infix_named(op)
+        {
+            self.note_lexical_infix_call(&name);
+            self.compile_expr_hyper_func_op(&name, left, right, dwim_left, dwim_right);
+            return;
+        }
+        // `@a »+=» 1` is `@a »[&infix:<+>]=» 1`.
+        let routine = op
+            .strip_suffix('=')
+            .filter(|_| !self.lexical_infix_ops.is_empty())
+            .and_then(|op| self.lexical_infix_named(op))
+            .map(|name| {
+                self.note_lexical_infix_call(&name);
+                format!("[&{name}]=")
+            });
+        let op = routine.as_deref().unwrap_or(op);
         // The write-back below dispatches on the *shape* of the left operand, so
         // it must see the shape the source wrote, not the parenthesization
         // marker around it: `($a, $b) »~=» <x y>` is the same list of lvalues as
@@ -527,6 +544,10 @@ impl Compiler {
     /// Compile MetaOp (Rop, Xop, Zop).
     // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_expr_meta_op(&mut self, meta: &str, op: &str, left: &Expr, right: &Expr) {
+        let routine = matches!(meta, "R" | "X" | "Z")
+            .then(|| self.lexical_meta_operator(op))
+            .flatten();
+        let op = routine.as_deref().unwrap_or(op);
         // Every branch below dispatches on the *shape* of an operand — a literal
         // list of lvalues, a grouped declaration, an `xx` to thunk per element —
         // so it must look through the parenthesization marker the parser records
@@ -812,12 +833,12 @@ impl Compiler {
                     if is_identity_op {
                         self.compile_meta_identity_operand(operand);
                     } else {
-                        self.compile_expr(operand);
+                        self.compile_list_infix_operand(meta_kind, operand);
                     }
                 }
                 if !is_identity_op {
                     self.reread_late_written_operands(&operands, |c, operand, _| {
-                        c.compile_expr(operand)
+                        c.compile_list_infix_operand(meta_kind, operand)
                     });
                 }
                 self.emit_lex_import_builtin_meta(op);
@@ -836,8 +857,8 @@ impl Compiler {
             self.compile_meta_identity_operand(left);
             self.compile_meta_identity_operand(right);
         } else {
-            self.compile_expr(left);
-            self.compile_expr(right);
+            self.compile_list_infix_operand(meta_kind, left);
+            self.compile_list_infix_operand(meta_kind, right);
             self.reread_late_written_left(left, right);
         }
         self.emit_lex_import_builtin_meta(op.trim_start_matches('R'));
@@ -848,6 +869,16 @@ impl Compiler {
             meta: meta_kind,
             op: Symbol::intern(op),
         });
+    }
+
+    /// Compile an operand of a meta-operator. For `Z`, a `$` variable is one
+    /// item whatever it holds; a Set, a Bag and a Mix have no itemized form of
+    /// their own, so the `@a = $x` opcode marks them.
+    fn compile_list_infix_operand(&mut self, meta: MetaKind, operand: &Expr) {
+        self.compile_expr(operand);
+        if matches!(meta, MetaKind::Zip) {
+            self.emit_array_target_itemize("@", operand);
+        }
     }
 
     /// Compile a cross/zip meta-op operand for a container-identity op
@@ -1000,6 +1031,21 @@ impl Compiler {
         right: &[Expr],
         modifier: &Option<String>,
     ) {
+        // A lexical `&infix:<op>` is what the operator calls, whether or not
+        // there is a builtin of that name (#23987).
+        if modifier.is_none()
+            && let Some(callee) = self.lexical_infix_named(name)
+        {
+            self.note_lexical_infix_call(&callee);
+            let mut args = Vec::with_capacity(1 + right.len());
+            args.push(left.clone());
+            args.extend(right.iter().cloned());
+            self.compile_expr(&Expr::CallOn {
+                target: Box::new(Expr::CodeVar(callee)),
+                args,
+            });
+            return;
+        }
         if modifier.is_none()
             && matches!(name, "any" | "all" | "one" | "none")
             && right.len() == 1

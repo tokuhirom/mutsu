@@ -665,8 +665,15 @@ impl Interpreter {
                 crate::builtins::str_prim::repeat(left, n)
             }
             "X" => {
-                let left_list = Self::value_to_list(left);
-                let right_list = Self::value_to_list(right);
+                let operand = |v: &Value| {
+                    if v.is_quanthash() {
+                        vec![v.clone()]
+                    } else {
+                        Self::value_to_list(v)
+                    }
+                };
+                let left_list = operand(left);
+                let right_list = operand(right);
                 Ok(Value::seq(
                     crate::builtins::cross_product::cross_product_rows(
                         &[left_list, right_list],
@@ -811,14 +818,14 @@ fn reduction_parse_repeat_count(value: &Value) -> Result<Option<i64>, RuntimeErr
             }
             Ok(Some((n / d).to_i64().unwrap_or(i64::MAX)))
         }
-        ValueView::Str(s) => {
-            let parsed = s.trim().parse::<f64>().map_err(|_| {
-                reduction_repeat_error(
-                    "X::Str::Numeric",
-                    &format!("Cannot convert string '{}' to a number", *s),
-                )
-            })?;
-            reduction_parse_repeat_count(&Value::num(parsed))
+        ValueView::Str(_) => reduction_parse_repeat_count(
+            &crate::runtime::builtins_operators_repeat::string_repeat_count(current)?,
+        ),
+        ValueView::Complex(..) => {
+            match crate::runtime::count_argument::complex_as_real(current, "Int")? {
+                Some(real) => reduction_parse_repeat_count(&real),
+                None => Ok(Some(0)),
+            }
         }
         ValueView::Array(items, ..) => Ok(Some(items.len() as i64)),
         ValueView::Seq(items) => Ok(Some(items.len() as i64)),

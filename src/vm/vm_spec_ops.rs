@@ -2,9 +2,11 @@
 //! ADR-22739).
 
 use super::vm_method_kernel_value::NumCmp;
+use super::vm_operator_values::StrCmp;
 use super::vm_spec_body::SpecReturn;
 use super::vm_spec_body_loop::SpecLoop;
 use super::vm_spec_body_shape::kind_fixes_type_check;
+use super::vm_spec_str_cmp::StrFrom;
 use crate::symbol::Symbol;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
@@ -23,6 +25,9 @@ pub(super) const MAX_SPEC_BAIL_STREAK: u32 = 8;
 /// A compiled body and its bookkeeping.
 #[derive(Debug)]
 pub(crate) struct SpecBody {
+    /// Never used for another body, unlike the address of its code: the key
+    /// of its call sites (`vm_spec_call_memo`).
+    pub(super) id: u64,
     pub(super) ops: Box<[SOp]>,
     /// The kinds of the positional arguments the body was compiled for
     /// (`spec_profile::observed_kind`).
@@ -43,6 +48,8 @@ pub(crate) struct SpecBody {
     /// The body calls methods: it runs only where a slot frame can continue
     /// it (`spec_resume_frame_ok`).
     pub(super) has_calls: bool,
+    /// An op looks a routine or type name up (`ops_ask_names`).
+    pub(super) asks_names: bool,
     /// What the method's return spec asks of the result.
     pub(super) ret: SpecReturn,
     /// The result kinds (`observed_kind`) the return spec's check passed
@@ -54,6 +61,12 @@ pub(crate) struct SpecBody {
     pub(super) returns_self: bool,
     /// No op makes a call or runs user code (`ops_are_leaf`).
     pub(super) leaf: bool,
+    /// Every op is a leaf's or a method call: the body's routine frame can
+    /// wait for the first call that is really made (`vm_spec_leaf_call`).
+    pub(super) lazy_frame: bool,
+    /// Light runs (`vm_spec_leaf_call`) in a row that met a call to really
+    /// make: past `MAX_LIGHT_MISSES` the body is no longer run light.
+    pub(super) light_misses: AtomicU32,
     /// An accessor op met a receiver whose method of that name is not a
     /// generated accessor (`.get-bounds` on a delegate): the body calls,
     /// and is a leaf no longer. Set once, by the run that found it.
@@ -97,6 +110,12 @@ pub(crate) struct SpecBody {
     /// Bit `k`: the body stores into the scalar parameter held in its `my`
     /// `k` (`SOp::SeedSet`), so a frame that continues it needs the value.
     pub(super) stored_seeds: u16,
+    /// The body's `my @x = @a.map(-> $v { ... })` (`vm_spec_map_decl`).
+    pub(super) maps: Box<[super::vm_spec_map_decl::SpecMap]>,
+    /// The body's `do given`s (`vm_spec_body_given`).
+    pub(super) givens: Box<[super::vm_spec_body_given::SpecGiven]>,
+    /// The body's `try` regions (`vm_spec_try`).
+    pub(super) tries: Box<[super::vm_spec_try::SpecTry]>,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -107,14 +126,14 @@ pub(crate) struct SpecCell {
 }
 
 impl SpecCell {
-    /// A leaf body has been compiled and is not disabled: a call site may
+    /// A light body has been compiled and is not disabled: a call site may
     /// run it off its operands (`try_method_site_ic_kernel`).
     // Cost: O(1).
     #[cfg(feature = "jit")]
     pub(crate) fn leaf_ready(&self) -> bool {
-        self.get()
-            .flatten()
-            .is_some_and(|b| b.is_leaf() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
+        self.get().flatten().is_some_and(|b| {
+            b.light_ready() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed)
+        })
     }
 
     /// The body may still be a ready leaf: compilation was not tried yet
@@ -151,6 +170,16 @@ impl SpecBody {
                 .load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Whether the body may run where no call is prepared: a leaf, or a body
+    /// whose calls so far were all of such bodies (`vm_spec_leaf_call`).
+    // Cost: O(1).
+    pub(super) fn light_ready(&self) -> bool {
+        self.is_leaf()
+            || (self.lazy_frame
+                && self.light_misses.load(std::sync::atomic::Ordering::Relaxed)
+                    < super::vm_spec_leaf_call::MAX_LIGHT_MISSES)
+    }
+
     /// Whether the body calls methods (`has_calls`, or an accessor op that
     /// turned out to be a call): it runs only where a slot frame can
     /// continue it, and is a frame its callees see.
@@ -178,6 +207,17 @@ impl SpecBody {
 pub(super) enum IndexFrom {
     /// The body's `my` scalar.
     Local(u8),
+    /// The body's constant.
+    Const(u16),
+}
+
+/// Where a `KeyUpvalue` takes its key from.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum KeyFrom {
+    /// The body's `my` scalar.
+    Local(u8),
+    /// The closure's parameter.
+    Param(u8),
     /// The body's constant.
     Const(u16),
 }
@@ -237,8 +277,14 @@ pub(super) enum SOp {
     Divide(DivOp),
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
-    /// `eq` (`false`) or `ne` (`true`) of two plain strings.
-    StrEq(bool),
+    /// `eq`, `ne`, `lt`, `gt`, `le` or `ge` of two plain strings.
+    StrCmp(StrCmp),
+    /// The same on operands read in place (`vm_spec_str_cmp`).
+    StrCmpRead {
+        cmp: StrCmp,
+        left: StrFrom,
+        right: StrFrom,
+    },
     /// Prefix `!` / `not`.
     Not,
     /// `?v` / `so v`: the top value's truth.
@@ -349,6 +395,13 @@ pub(super) enum SOp {
     /// `&!f(args)`: the private code attribute of `self`, called with the
     /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
     CallAttrCode { at: u16, arity: u8 },
+    /// The `try` region `t` of the body, up to the op after it
+    /// (`vm_spec_try`).
+    Try(u8),
+    /// The top value, unless it is a Failure, which body op `at` throws: an
+    /// unhandled one, or with `any` every one (`ThrowIfFailure`,
+    /// `FatalizeCallResult`).
+    Fatalize { at: u16, any: bool },
     /// `for ^$n -> $i {`: loop `l` takes the range's end; an empty range
     /// jumps to `end` (`vm_spec_body_loop`).
     ForStart { l: u8, end: u16, takes: u8 },
@@ -383,7 +436,23 @@ pub(super) enum SOp {
     /// body constant `k` names (an effect).
     AttrHashAssign(u32),
     /// `my @x = e` into the body's `my` `k`: a fresh Array of the top value.
-    ArrayDecl(u8),
+    ArrayDecl { k: u8, at: u16 },
+    /// `my @x = e.map(-> $v { ... })` or `e.kv.map(-> $k, $v { ... })`, entry
+    /// `m` of `SpecBody::maps`: the block's own compiled body run per element
+    /// of the top value, without making the block (`vm_spec_map_decl`).
+    MapDecl { m: u8 },
+    /// `%h<k>` / `%h{$k}` on captured variable `i` of the closure being run
+    /// (`KeyUpvalueAt`).
+    KeyUpvalue { i: u16, key: KeyFrom },
+    /// `@a[e]` (`positional`) or `%h{e}` of the top value on captured
+    /// variable `i` of the closure being run (`IndexUpvalue`, `KeyUpvalue`).
+    IndexUpvalue { i: u16, positional: bool },
+    /// Drop the value below the top one: a `given`'s topic, once a clause
+    /// has left its value (`vm_spec_body_given`).
+    Nip,
+    /// Pop the top value into the place of the `n`th below it, unless a
+    /// container is there (`OpCode::ReplaceBelow`).
+    ReplaceBelow(u8),
     /// The `SmartMatchExpr` at body op `at` whose right side is numeric
     /// constants joined by `|` (`const_num_rhs`): a numeric test of the top
     /// value.

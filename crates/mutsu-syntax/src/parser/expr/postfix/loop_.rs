@@ -24,6 +24,7 @@ use crate::parser::expr::{expression, expression_no_sequence, listop_arg_expr_li
 use crate::parser::helpers::{consume_unspace, is_ident_char, split_angle_words, ws};
 use crate::parser::parse_result::{PError, PResult, parse_char, take_while1};
 use crate::parser::primary::ident::predicates::next_is_bareword_fat_arrow_pair;
+use crate::parser::primary::var::callee_term;
 use crate::parser::primary::{colonpair_expr, parse_block_body, parse_call_arg_list, primary};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
@@ -1372,7 +1373,7 @@ fn postfix_expr_loop_from<'a>(
                 let (r, args) = parse_call_arg_list(r)?;
                 let (r, _) = ws(r)?;
                 let (r, _) = parse_char(r, ')')?;
-                reject_called_double_closure(&expr)?;
+                reject_called_double_closure(&expr, rest)?;
                 expr = Expr::CallOn {
                     target: Box::new(expr),
                     args,
@@ -1407,7 +1408,7 @@ fn postfix_expr_loop_from<'a>(
             }
             if r.starts_with('$') || r.starts_with('@') || r.starts_with('%') || r.starts_with('&')
             {
-                let (r, name_expr) = primary(r)?;
+                let (r, name_expr) = callee_term(r)?;
                 let r = consume_unspace(r);
                 if r.starts_with('(') {
                     let (r, _) = parse_char(r, '(')?;
@@ -1534,7 +1535,10 @@ fn postfix_expr_loop_from<'a>(
                     rest = r2;
                     continue;
                 } else {
-                    return Err(PError::malformed("class-qualified postfix call"));
+                    return Err(PError::malformed(
+                        "class-qualified postfix call",
+                        r_after_colons,
+                    ));
                 }
             }
             // Parse method name
@@ -1904,7 +1908,7 @@ fn postfix_expr_loop_from<'a>(
                 let after = &r[len..];
                 if is_postfix_operator_boundary(after) {
                     if !postfix_may_be_declared(&op) {
-                        return Err(PError::malformed("postfix call"));
+                        return Err(PError::malformed("postfix call", r));
                     }
                     expr = Expr::Call {
                         name: Symbol::intern(&format!("postfix:<{op}>")),
@@ -2154,7 +2158,7 @@ fn postfix_expr_loop_from<'a>(
             let (r, args) = parse_call_arg_list(r)?;
             let (r, _) = ws(r)?;
             let (r, _) = parse_char(r, ')')?;
-            reject_called_double_closure(&expr)?;
+            reject_called_double_closure(&expr, rest)?;
             expr = Expr::CallOn {
                 target: Box::new(expr),
                 args,
@@ -2475,7 +2479,7 @@ fn postfix_expr_loop_from<'a>(
         // any other value.
         if rest.starts_with("{**}")
             && crate::parser::current_language_version_starts_with("6.e")
-            && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
+            && brace_is_postcircumfix(&expr, term_ends_with_ws)
         {
             let r = &rest[4..];
             let (r_adv, _) = ws(r)?;
@@ -2528,7 +2532,7 @@ fn postfix_expr_loop_from<'a>(
         // apply unchanged.
         if rest.starts_with("{||")
             && crate::parser::current_language_version_starts_with("6.e")
-            && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
+            && brace_is_postcircumfix(&expr, term_ends_with_ws)
         {
             let r = &rest[3..];
             let (r, _) = ws(r)?;
@@ -3584,7 +3588,7 @@ pub(in crate::parser) fn parse_superscript_exp(
 /// WhateverCode (`my $b = { * + 1 }`), as is `do { * + 1 }`; measured on
 /// rakudo 2026.09 with its RakuAST frontend.
 // Cost: O(1) plus the body check, which looks at a single statement.
-fn reject_called_double_closure(target: &Expr) -> Result<(), PError> {
+fn reject_called_double_closure(target: &Expr, at: &str) -> Result<(), PError> {
     let mut inner = target;
     while let Expr::Grouped(next) = inner {
         inner = next;
@@ -3594,7 +3598,7 @@ fn reject_called_double_closure(target: &Expr) -> Result<(), PError> {
         is_block: true,
         ..
     } = inner
-        && let Some(err) = crate::parser::primary::misc::double_closure_error(body)
+        && let Some(err) = crate::parser::primary::misc::double_closure_error(body, at)
     {
         return Err(err);
     }

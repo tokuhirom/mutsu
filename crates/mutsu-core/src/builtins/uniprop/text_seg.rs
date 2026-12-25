@@ -1,0 +1,408 @@
+/// Whether `ch` has the binary property `prop`.
+fn has(ch: char, prop: &str) -> bool {
+    super::binary_props::try_binary_property(ch, prop) == Some(true)
+}
+
+/// Grapheme_Cluster_Break property (UAX #29 GraphemeBreakProperty), from the
+/// table the segmenter itself reads. An unassigned codepoint has none.
+// Cost: O(log t), t = ranges in the table.
+pub fn unicode_grapheme_cluster_break(ch: char) -> &'static str {
+    if crate::builtins::unicode::unicode_general_category(ch) == "Cn" {
+        return "Other";
+    }
+    crate::grapheme_break::grapheme_cluster_break(ch)
+}
+
+/// Joining_Type property (ArabicShaping.txt). Everything not in the
+/// dual/right/left/causing/transparent sets below is Non_Joining (U).
+pub fn unicode_joining_type(ch: char) -> &'static str {
+    let cp = ch as u32;
+    if is_jt_c(cp) {
+        return "C"; // Join_Causing
+    }
+    if is_jt_d(cp) {
+        return "D"; // Dual_Joining
+    }
+    if is_jt_r(cp) {
+        return "R"; // Right_Joining
+    }
+    if is_jt_l(cp) {
+        return "L"; // Left_Joining
+    }
+    if is_jt_t(cp) {
+        return "T"; // Transparent
+    }
+    "U" // Non_Joining
+}
+
+fn is_jt_c(cp: u32) -> bool {
+    matches!(cp, 0x0640 | 0x07FA | 0x180A | 0x200D)
+}
+
+fn is_jt_l(cp: u32) -> bool {
+    matches!(cp, 0xA872 | 0x10ACD | 0x10AD7 | 0x10D00 | 0x10FCB)
+}
+
+fn is_jt_t(cp: u32) -> bool {
+    matches!(cp, 0x070F | 0x1885..=0x1886 | 0x1E94B)
+}
+
+fn is_jt_d(cp: u32) -> bool {
+    matches!(cp,
+        0x0620 | 0x0626 | 0x0628 | 0x062A..=0x062E | 0x0633..=0x063F | 0x0641..=0x0647
+        | 0x0649..=0x064A | 0x066E..=0x066F | 0x0678..=0x0687 | 0x069A..=0x06BF | 0x06C1..=0x06C2
+        | 0x06CC | 0x06CE | 0x06D0..=0x06D1 | 0x06FA..=0x06FC | 0x06FF | 0x0712..=0x0714
+        | 0x071A..=0x071D | 0x071F..=0x0727 | 0x0729 | 0x072B | 0x072D..=0x072E | 0x074E..=0x0758
+        | 0x075C..=0x076A | 0x076D..=0x0770 | 0x0772 | 0x0775..=0x0777 | 0x077A..=0x077F
+        | 0x07CA..=0x07EA | 0x0841..=0x0845 | 0x0848 | 0x084A..=0x0853 | 0x0855 | 0x0860
+        | 0x0862..=0x0865 | 0x0868 | 0x08A0..=0x08A9 | 0x08AF..=0x08B0 | 0x08B3..=0x08B4
+        | 0x08B6..=0x08B8 | 0x08BA..=0x08C7 | 0x1807 | 0x1820..=0x1878 | 0x1887..=0x18A8 | 0x18AA
+        | 0xA840..=0xA871 | 0x10AC0..=0x10AC4 | 0x10AD3..=0x10AD6 | 0x10AD8..=0x10ADC
+        | 0x10ADE..=0x10AE0 | 0x10AEB..=0x10AEE | 0x10B80 | 0x10B82 | 0x10B86..=0x10B88
+        | 0x10B8A..=0x10B8B | 0x10B8D | 0x10B90 | 0x10BAD..=0x10BAE | 0x10D01..=0x10D21 | 0x10D23
+        | 0x10F30..=0x10F32 | 0x10F34..=0x10F44 | 0x10F51..=0x10F53 | 0x10FB0 | 0x10FB2..=0x10FB3
+        | 0x10FB8 | 0x10FBB..=0x10FBC | 0x10FBE..=0x10FBF | 0x10FC1 | 0x10FC4 | 0x10FCA
+        | 0x1E900..=0x1E943)
+}
+
+fn is_jt_r(cp: u32) -> bool {
+    matches!(cp,
+        0x0622..=0x0625 | 0x0627 | 0x0629 | 0x062F..=0x0632 | 0x0648 | 0x0671..=0x0673
+        | 0x0675..=0x0677 | 0x0688..=0x0699 | 0x06C0 | 0x06C3..=0x06CB | 0x06CD | 0x06CF
+        | 0x06D2..=0x06D3 | 0x06D5 | 0x06EE..=0x06EF | 0x0710 | 0x0715..=0x0719 | 0x071E | 0x0728
+        | 0x072A | 0x072C | 0x072F | 0x074D | 0x0759..=0x075B | 0x076B..=0x076C | 0x0771
+        | 0x0773..=0x0774 | 0x0778..=0x0779 | 0x0840 | 0x0846..=0x0847 | 0x0849 | 0x0854
+        | 0x0856..=0x0858 | 0x0867 | 0x0869..=0x086A | 0x08AA..=0x08AC | 0x08AE | 0x08B1..=0x08B2
+        | 0x08B9 | 0x10AC5 | 0x10AC7 | 0x10AC9..=0x10ACA | 0x10ACE..=0x10AD2 | 0x10ADD | 0x10AE1
+        | 0x10AE4 | 0x10AEF | 0x10B81 | 0x10B83..=0x10B85 | 0x10B89 | 0x10B8C | 0x10B8E..=0x10B8F
+        | 0x10B91 | 0x10BA9..=0x10BAC | 0x10D22 | 0x10F33 | 0x10F54 | 0x10FB4..=0x10FB6
+        | 0x10FB9..=0x10FBA | 0x10FBD | 0x10FC2..=0x10FC3 | 0x10FC9)
+}
+
+/// Joining_Group property (ArabicShaping.txt): letters that share a shaping
+/// shape are grouped; everything else is No_Joining_Group.
+pub fn unicode_joining_group(ch: char) -> &'static str {
+    match ch as u32 {
+        0x0620
+        | 0x0626
+        | 0x0649..=0x064A
+        | 0x0678
+        | 0x06D0..=0x06D1
+        | 0x0777
+        | 0x08A8..=0x08A9
+        | 0x08BA => "YEH",
+        0x0622..=0x0623 | 0x0625 | 0x0627 | 0x0671..=0x0673 | 0x0675 | 0x0773..=0x0774 => "ALEF",
+        0x0624 | 0x0648 | 0x0676..=0x0677 | 0x06C4..=0x06CB | 0x06CF | 0x0778..=0x0779 | 0x08AB => {
+            "WAW"
+        }
+        0x0628
+        | 0x062A..=0x062B
+        | 0x066E
+        | 0x0679..=0x0680
+        | 0x0750..=0x0756
+        | 0x08A0..=0x08A1
+        | 0x08B6..=0x08B8
+        | 0x08BE..=0x08C0 => "BEH",
+        0x0629 | 0x06C0 | 0x06D5 => "TEH MARBUTA",
+        0x062C..=0x062E
+        | 0x0681..=0x0687
+        | 0x06BF
+        | 0x0757..=0x0758
+        | 0x076E..=0x076F
+        | 0x0772
+        | 0x077C
+        | 0x08A2
+        | 0x08C1
+        | 0x08C5..=0x08C6 => "HAH",
+        0x062F..=0x0630 | 0x0688..=0x0690 | 0x06EE | 0x0759..=0x075A | 0x08AE => "DAL",
+        0x0631..=0x0632
+        | 0x0691..=0x0699
+        | 0x06EF
+        | 0x075B
+        | 0x076B..=0x076C
+        | 0x0771
+        | 0x08AA
+        | 0x08B2
+        | 0x08B9 => "REH",
+        0x0633..=0x0634 | 0x069A..=0x069C | 0x06FA | 0x075C | 0x076D | 0x0770 | 0x077D..=0x077E => {
+            "SEEN"
+        }
+        0x0635..=0x0636 | 0x069D..=0x069E | 0x06FB | 0x08AF => "SAD",
+        0x0637..=0x0638 | 0x069F | 0x08A3 => "TAH",
+        0x0639..=0x063A | 0x06A0 | 0x06FC | 0x075D..=0x075F | 0x08B3 | 0x08C3 => "AIN",
+        0x063B..=0x063C | 0x06A9 | 0x06AB | 0x06AF..=0x06B4 | 0x0762..=0x0764 | 0x08B0 | 0x08C2 => {
+            "GAF"
+        }
+        0x063D..=0x063F | 0x06CC | 0x06CE | 0x0775..=0x0776 => "FARSI YEH",
+        0x0641 | 0x06A1..=0x06A6 | 0x0760..=0x0761 | 0x08A4 => "FEH",
+        0x0642 | 0x066F | 0x06A7..=0x06A8 | 0x08A5 => "QAF",
+        0x0643 | 0x06AC..=0x06AE | 0x077F | 0x08B4 => "KAF",
+        0x0644 | 0x06B5..=0x06B8 | 0x076A | 0x08A6 | 0x08C7 => "LAM",
+        0x0645 | 0x0765..=0x0766 | 0x08A7 => "MEEM",
+        0x0646 | 0x06B9..=0x06BC | 0x0767..=0x0769 => "NOON",
+        0x0647 => "HEH",
+        0x06AA => "SWASH KAF",
+        0x06BD => "NYA",
+        0x06BE | 0x06FF => "KNOTTED HEH",
+        0x06C1..=0x06C2 => "HEH GOAL",
+        0x06C3 => "TEH MARBUTA GOAL",
+        0x06CD => "YEH WITH TAIL",
+        0x06D2..=0x06D3 => "YEH BARREE",
+        0x0710 => "ALAPH",
+        0x0712 | 0x072D => "BETH",
+        0x0713..=0x0714 | 0x072E => "GAMAL",
+        0x0715..=0x0716 | 0x072A | 0x072F => "DALATH RISH",
+        0x0717 => "HE",
+        0x0718 => "SYRIAC WAW",
+        0x0719 => "ZAIN",
+        0x071A => "HETH",
+        0x071B..=0x071C => "TETH",
+        0x071D => "YUDH",
+        0x071E => "YUDH HE",
+        0x071F => "KAPH",
+        0x0720 => "LAMADH",
+        0x0721 => "MIM",
+        0x0722 => "NUN",
+        0x0723 => "SEMKATH",
+        0x0724 => "FINAL SEMKATH",
+        0x0725 => "E",
+        0x0726 => "PE",
+        0x0727 => "REVERSED PE",
+        0x0728 => "SADHE",
+        0x0729 => "QAPH",
+        0x072B => "SHIN",
+        0x072C => "TAW",
+        0x074D => "ZHAIN",
+        0x074E => "KHAPH",
+        0x074F => "FE",
+        0x077A..=0x077B => "BURUSHASKI YEH BARREE",
+        0x0860 => "MALAYALAM NGA",
+        0x0861 => "MALAYALAM JA",
+        0x0862 => "MALAYALAM NYA",
+        0x0863 => "MALAYALAM TTA",
+        0x0864 => "MALAYALAM NNA",
+        0x0865 => "MALAYALAM NNNA",
+        0x0866 => "MALAYALAM BHA",
+        0x0867 => "MALAYALAM RA",
+        0x0868 => "MALAYALAM LLA",
+        0x0869 => "MALAYALAM LLLA",
+        0x086A => "MALAYALAM SSA",
+        0x08AC => "ROHINGYA YEH",
+        0x08B1 => "STRAIGHT WAW",
+        0x08BB => "AFRICAN FEH",
+        0x08BC | 0x08C4 => "AFRICAN QAF",
+        0x08BD => "AFRICAN NOON",
+        0x10AC0 => "MANICHAEAN ALEPH",
+        0x10AC1..=0x10AC2 => "MANICHAEAN BETH",
+        0x10AC3..=0x10AC4 => "MANICHAEAN GIMEL",
+        0x10AC5 => "MANICHAEAN DALETH",
+        0x10AC7 => "MANICHAEAN WAW",
+        0x10AC9..=0x10ACA => "MANICHAEAN ZAYIN",
+        0x10ACD => "MANICHAEAN HETH",
+        0x10ACE => "MANICHAEAN TETH",
+        0x10ACF => "MANICHAEAN YODH",
+        0x10AD0..=0x10AD2 => "MANICHAEAN KAPH",
+        0x10AD3 => "MANICHAEAN LAMEDH",
+        0x10AD4 => "MANICHAEAN DHAMEDH",
+        0x10AD5 => "MANICHAEAN THAMEDH",
+        0x10AD6 => "MANICHAEAN MEM",
+        0x10AD7 => "MANICHAEAN NUN",
+        0x10AD8 => "MANICHAEAN SAMEKH",
+        0x10AD9..=0x10ADA => "MANICHAEAN AYIN",
+        0x10ADB..=0x10ADC => "MANICHAEAN PE",
+        0x10ADD => "MANICHAEAN SADHE",
+        0x10ADE..=0x10AE0 => "MANICHAEAN QOPH",
+        0x10AE1 => "MANICHAEAN RESH",
+        0x10AE4 => "MANICHAEAN TAW",
+        0x10AEB => "MANICHAEAN ONE",
+        0x10AEC => "MANICHAEAN FIVE",
+        0x10AED => "MANICHAEAN TEN",
+        0x10AEE => "MANICHAEAN TWENTY",
+        0x10AEF => "MANICHAEAN HUNDRED",
+        0x10D02 | 0x10D09 | 0x10D1C => "HANIFI ROHINGYA PA",
+        0x10D19 | 0x10D1E | 0x10D20 | 0x10D23 => "HANIFI ROHINGYA KINNA YA",
+        _ => "No_Joining_Group",
+    }
+}
+
+/// Sentence_Break property (UAX #29 SentenceBreakProperty).
+// Cost: O(log t), t = ranges in the largest property table asked.
+pub fn unicode_sentence_break(ch: char) -> &'static str {
+    match ch as u32 {
+        0x000D => return "CR",
+        0x000A => return "LF",
+        0x0085 | 0x2028 | 0x2029 => return "Sep",
+        0x002E | 0x2024 | 0xFE52 | 0xFF0E => return "ATerm",
+        0x002C..=0x002D
+        | 0x003A..=0x003B
+        | 0x037E
+        | 0x055D
+        | 0x060C..=0x060D
+        | 0x07F8
+        | 0x1802
+        | 0x1808
+        | 0x2013..=0x2014
+        | 0x3001
+        | 0xFE10..=0xFE11
+        | 0xFE13..=0xFE14
+        | 0xFE31..=0xFE32
+        | 0xFE50..=0xFE51
+        | 0xFE54..=0xFE55
+        | 0xFE58
+        | 0xFE63
+        | 0xFF0C..=0xFF0D
+        | 0xFF1A..=0xFF1B
+        | 0xFF64 => return "SContinue",
+        // Quotation marks that are not `Pi` or `Pf`.
+        0x0022
+        | 0x0027
+        | 0x275B..=0x2760
+        | 0x2E00..=0x2E01
+        | 0x2E06..=0x2E08
+        | 0x2E0B
+        | 0x1F676..=0x1F678 => return "Close",
+        // Numeric without being a decimal digit.
+        0x066B..=0x066C | 0x19DA => return "Numeric",
+        // HEBREW PUNCTUATION GERESH
+        0x05F3 => return "OLetter",
+        // Georgian: Mtavruli are capitals for all-caps text only.
+        0x10D0..=0x10FA | 0x10FD..=0x10FF | 0x1C90..=0x1CBA | 0x1CBD..=0x1CBF => return "OLetter",
+        _ => {}
+    }
+    let gc = crate::builtins::unicode::unicode_general_category(ch);
+    if gc == "Mc" || ch == '\u{200D}' || has(ch, "Grapheme_Extend") {
+        return "Extend";
+    }
+    if gc == "Cf" {
+        return if has(ch, "Prepended_Concatenation_Mark") && ch != '\u{070F}' {
+            "Numeric"
+        } else {
+            "Format"
+        };
+    }
+    if has(ch, "White_Space") {
+        return "Sp";
+    }
+    if gc == "Nd" {
+        return "Numeric";
+    }
+    if has(ch, "Sentence_Terminal") {
+        return "STerm";
+    }
+    if matches!(gc, "Ps" | "Pe" | "Pi" | "Pf") {
+        return "Close";
+    }
+    if gc == "Lt" || has(ch, "Uppercase") {
+        return "Upper";
+    }
+    if has(ch, "Lowercase") {
+        return "Lower";
+    }
+    if has(ch, "Alphabetic") {
+        return "OLetter";
+    }
+    "Other"
+}
+
+/// Word_Break property (UAX #29 WordBreakProperty).
+// Cost: O(log t), t = ranges in the table.
+pub fn unicode_word_break(ch: char) -> &'static str {
+    use super::word_break_table::{WORD_BREAK_NAMES, WORD_BREAK_RANGES};
+    let cp = ch as u32;
+    let i = WORD_BREAK_RANGES.partition_point(|&(_, last, _)| last < cp);
+    if let Some(&(first, _, value)) = WORD_BREAK_RANGES.get(i)
+        && first <= cp
+    {
+        return WORD_BREAK_NAMES[value as usize];
+    }
+    // Extend: grapheme-extending marks, spacing marks and emoji modifiers.
+    if crate::builtins::unicode::unicode_general_category(ch) == "Mc"
+        || has(ch, "Grapheme_Extend")
+        || has(ch, "Emoji_Modifier")
+    {
+        return "Extend";
+    }
+    "Other"
+}
+
+/// Line_Break property.
+pub fn unicode_line_break(ch: char) -> &'static str {
+    let cp = ch as u32;
+    match cp {
+        0x000A => "LF",
+        0x000D => "CR",
+        0x000B => "BK",
+        0x000C => "BK",
+        0x0085 => "NL",
+        0x2028 => "BK",
+        0x2029 => "BK",
+        0x0020 => "SP",
+        0x200D => "ZWJ",
+        0x200B => "ZW",
+        0x00AD => "BA", // SOFT HYPHEN
+        _ => {
+            // Check for surrogates (not valid Rust chars but handle codepoints)
+            if (0xD800..=0xDFFF).contains(&cp) {
+                return "SG";
+            }
+            // Noncharacters
+            if (cp & 0xFFFE == 0xFFFE) || (0xFDD0..=0xFDEF).contains(&cp) {
+                return "XX";
+            }
+            let gc = crate::builtins::unicode::unicode_general_category(ch);
+            match gc {
+                "Ps" => "OP",
+                "Pe" => "CL",
+                "Zs" => "SP",
+                "Mn" | "Mc" | "Me" => {
+                    // Southeast Asian scripts use SA for combining marks too
+                    let script = crate::builtins::unicode::unicode_script_name(ch);
+                    match script {
+                        "Thai" | "Lao" | "Myanmar" | "Khmer" | "Javanese" | "Tai_Tham"
+                        | "New_Tai_Lue" | "Tai_Le" => "SA",
+                        _ => "CM",
+                    }
+                }
+                "Nd" => "NU",
+                "Lu" | "Ll" | "Lt" | "Lm" | "Lo" => {
+                    let script = crate::builtins::unicode::unicode_script_name(ch);
+                    match script {
+                        "Thai" | "Lao" | "Myanmar" | "Khmer" | "Javanese" | "Tai_Tham"
+                        | "New_Tai_Lue" | "Tai_Le" => "SA",
+                        // Ideographic scripts have Line_Break=ID (not AL), e.g. a
+                        // CJK ideograph or a Hiragana/Katakana letter.
+                        "Han"
+                        | "Hiragana"
+                        | "Katakana"
+                        | "Bopomofo"
+                        | "Yi"
+                        | "Tangut"
+                        | "Nushu"
+                        | "Khitan_Small_Script" => "ID",
+                        _ => "AL",
+                    }
+                }
+                "Sm" => "AL",
+                "Sc" => "PR",
+                "Sk" => "AL",
+                "So" => "AL",
+                "Pi" => "QU",
+                "Pf" => "QU",
+                "Pd" => "HY",
+                "Po" => {
+                    if cp == 0x002E || cp == 0x002C || cp == 0x003A || cp == 0x003B {
+                        "IS"
+                    } else {
+                        "AL"
+                    }
+                }
+                "Pc" => "AL",
+                "Cc" => "CM",
+                "Cf" => "CM",
+                "Cn" => "XX",
+                "Co" => "XX",
+                _ => "XX",
+            }
+        }
+    }
+}

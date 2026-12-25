@@ -75,19 +75,18 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // A shaped hash (`my %h{Str;Int}`, #19283) deletes the entry the key
         // list names, as rakudo 2026.11's `Hash::Shaped.DELETE-KEY` does.
-        if let Some((name, dims)) = args.split_first()
-            && let Some(target) = self.env.get(&name.to_string_value()).cloned()
+        if let Some((target, dims)) = args.split_first()
             && let Some(list) = self.shaped_hash_subscript_op(
-                &target,
+                &target.deref_container(),
                 dims,
                 crate::runtime::methods_shaped_hash::PrefixOp::Delete,
             )?
         {
             return Ok(list);
         }
-        if let Some((name, dims)) = args.split_first()
-            && let Some(mut target) = self.env.get(&name.to_string_value()).cloned()
-            && let Some((_, removed)) = self.shaped_hash_exists_or_delete(&mut target, dims, true)?
+        if let Some((target, dims)) = args.split_first()
+            && let Some((_, removed)) =
+                self.shaped_hash_exists_or_delete(&mut target.deref_container(), dims, true)?
         {
             return Ok(removed);
         }
@@ -111,17 +110,17 @@ impl Interpreter {
     }
 
     /// Handle :delete on multidim index.
-    /// Args: [var_name_string, dim0, dim1, ...]
+    /// Args: [target, dim0, dim1, ...]
+    // Cost: O(l), l = leaves the dimensions name.
     pub(super) fn builtin_multidim_delete(
         &mut self,
-        args: &mut [Value],
+        args: &[Value],
     ) -> Result<Value, RuntimeError> {
         if args.len() < 2 {
             return Err(RuntimeError::new(
-                "__mutsu_multidim_delete expects var_name and indices",
+                "__mutsu_multidim_delete expects a target and indices",
             ));
         }
-        let var_name = args[0].to_string_value();
         let mut raw_indices = args[1..].to_vec();
         // `@a[|| @list]:delete` passes the `||` operand list as a single
         // dimension; expand its elements into the real dimensions (the delete
@@ -132,14 +131,9 @@ impl Interpreter {
         {
             raw_indices = items.to_vec();
         }
-        let raw_target = self.env.get(&var_name).cloned().unwrap_or(Value::NIL);
-        // A variable an escaping closure captured is a shared `ContainerRef`
-        // cell (#9488): classify and delete from the container inside it.
-        let capture_cell = match raw_target.view() {
-            ValueView::ContainerRef(cell) => Some(cell.clone()),
-            _ => None,
-        };
-        let target_val = raw_target.deref_container();
+        // The container itself: deleting writes through its node, which the
+        // variable, attribute or element that holds it shares.
+        let mut target_val = args[0].deref_container();
         let indices = self.resolve_multidim_indices(&target_val, &raw_indices)?;
         // A shaped array (`my @a[2;2]`) has fixed dimensions; an out-of-range
         // index in any dimension is an error (raku throws X::AdHoc), not a
@@ -150,14 +144,7 @@ impl Interpreter {
         if has_multi_indices(&indices) {
             let mut leaves = Vec::new();
             multidim_collect_leaves(&target_val, &indices, &[], &mut leaves);
-            if let Some(cell) = capture_cell {
-                let mut inner = cell.load();
-                multidim_delete(&mut inner, &indices);
-                cell.store(inner);
-            } else if let Some(t) = self.env.get_mut(&var_name) {
-                multidim_delete(t, &indices);
-                self.writeback_multidim_var_to_local(&var_name);
-            }
+            multidim_delete(&mut target_val, &indices);
             let values: Vec<Value> = leaves
                 .into_iter()
                 .map(|(_, v, _)| array_to_list(v))
@@ -169,24 +156,13 @@ impl Interpreter {
         if multidim_index(&target_val, &indices).is_nil() {
             return Ok(Value::NIL);
         }
-        if let Some(cell) = capture_cell {
-            let mut inner = cell.load();
-            let result = multidim_delete(&mut inner, &indices);
-            cell.store(inner);
-            return Ok(array_to_list(result));
-        }
-        let Some(target) = self.env.get_mut(&var_name) else {
-            return Ok(Value::NIL);
-        };
-        let result = multidim_delete(target, &indices);
-        self.writeback_multidim_var_to_local(&var_name);
+        let result = multidim_delete(&mut target_val, &indices);
         // Decontainerize the deleted element (Array leaf → List), matching
         // raku's multi-dim `:delete` return value.
         Ok(array_to_list(result))
     }
 
-
-    /// After a multidim `:delete` mutates the env copy of `@a`/`%h` in place,
+    /// After a subscript's `:delete` with a value adverb mutates the env copy of `@a`/`%h` in place,
     /// mirror the mutated container back into the caller frame's local slot.
     /// `my @a` lives in a local slot (dual store), so mutating only env would
     /// leave the slot stale and `say @a` would read the pre-delete value.
@@ -266,6 +242,28 @@ impl Interpreter {
                     let resolved_idx = result.clone();
                     current = multidim_index(&current, std::slice::from_ref(&resolved_idx));
                     resolved.push(result);
+                }
+                ValueView::Array(items, ..)
+                    if items.iter().any(|i| matches!(i.view(), ValueView::Sub(..))) =>
+                {
+                    // `@a[0, *-1; 0]:exists`: elements that count from the end
+                    // of this level. Later dimensions are measured on the
+                    // first selected row.
+                    let len = match current.view() {
+                        ValueView::Array(items, ..) => Value::int(items.len() as i64),
+                        _ => Value::int(0),
+                    };
+                    let mut list = Vec::with_capacity(items.len());
+                    for item in items.iter() {
+                        list.push(match item.view() {
+                            ValueView::Sub(..) => {
+                                self.call_sub_value(item.clone(), vec![len.clone()])?
+                            }
+                            _ => item.clone(),
+                        });
+                    }
+                    current = multidim_index(&current, &list[..1]);
+                    resolved.push(Value::array(list));
                 }
                 _ if crate::runtime::utils::subscript_range_end_unbounded(idx) => {
                     // Unbounded-end range dimension (`1^..*`): clamp to this

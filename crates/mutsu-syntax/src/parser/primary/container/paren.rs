@@ -277,6 +277,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
     // If sequence syntax appears, try full expression parsing first.
     // This avoids mis-parsing cases like ("a"...* ~~ / z /) where
     // sequence is followed by another infix operator.
+    super::meta_ops::refuse_list_infix_seed(content_start, &first, input)?;
     if starts_with_sequence_op(input)
         && let Ok((r_full, full_expr)) = expression(content_start)
     {
@@ -417,6 +418,7 @@ fn paren_sections_tail(
         if saw_semicolon && starts_with_sequence_op(input) {
             let (rest, sequence) =
                 super::meta_ops::build_sequence_from_seeds(input, std::mem::take(&mut items))?;
+            let (rest, sequence) = crate::parser::expr::feed_tail(rest, sequence)?;
             items.push(sequence);
             folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
             input_rest = rest;

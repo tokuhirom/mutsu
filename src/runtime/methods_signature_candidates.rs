@@ -93,6 +93,25 @@ impl Interpreter {
         }
     }
 
+    /// The candidates the core table lists for the method object of a built-in
+    /// method; empty for any other method object.
+    // Cost: as `builtin_routine_candidates`, O(1) for a user's method.
+    pub(super) fn built_in_method_candidates(&self, method_obj: &Value) -> Vec<Value> {
+        let ValueView::Instance { attributes, .. } = method_obj.view() else {
+            return Vec::new();
+        };
+        let map = attributes.as_map();
+        if !map.contains_key(super::methods_code_render::BUILT_IN_METHOD) {
+            return Vec::new();
+        }
+        match (map.get("__mutsu_lookup_class"), map.get("__mutsu_lookup_method")) {
+            (Some(class), Some(method)) => {
+                self.builtin_routine_candidates(&class.to_string_value(), &method.to_string_value())
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// `Method.cando(\(invocant, args))` on a `.^find_method` / `.^lookup` object:
     /// the candidates (a multi dispatcher's, else the method itself) that accept
     /// the capture. The invocant (first capture element) is not part of a
@@ -104,7 +123,9 @@ impl Interpreter {
         capture: &Value,
     ) -> Result<Value, RuntimeError> {
         let all_args = Self::capture_to_call_args(capture);
+        let built_in = self.built_in_method_candidates(method_obj);
         let candidates: Vec<Value> = match method_obj.view() {
+            _ if !built_in.is_empty() => built_in,
             ValueView::Instance { attributes, .. } => {
                 let map = attributes.as_map();
                 match map.get("candidates").cloned().and_then(Value::into_array) {
@@ -278,7 +299,7 @@ impl Interpreter {
             if let ValueView::Sub(data) = candidate.view()
                 && (data.source_line.is_some() || data.source_file.is_some())
             {
-                return (data.source_line, data.source_file.clone());
+                return (data.source_line, data.source_file.map(|file| file.resolve()));
             }
         }
         // A top-level `my token`/`my regex`/`my rule` (or one declared `our`)
@@ -551,7 +572,15 @@ impl Interpreter {
                 ValueView::Str(s) => Some(s.to_string()),
                 _ => None,
             });
-        let mut info = param_defs_to_sig_info(&param_defs, return_type);
+        let mut info = param_defs_to_sig_info(&param_defs, return_type, data.signature_home());
+        // Names without declarations are placeholders (`sub { $^a + $:b }`),
+        // which take any `Mu` in a routine too.
+        if data.param_defs.is_empty() && !data.params.is_empty() {
+            for param in &mut info.params {
+                param.untyped_is_mu = true;
+            }
+            info.params.sort_by_key(|param| param.named);
+        }
         for param in &mut info.params {
             param.resolved_value_constraint =
                 param.type_constraint.as_deref().and_then(captured_constraint);

@@ -27,7 +27,7 @@
 //!   no alias answers, the read goes by name and the slot stays empty.
 //! - **A binding**: re-test the guards -- the probes of the chain whose
 //!   answer can change during a call: an rw-return context, an atomic
-//!   variable of the name, a sigilless attribute alias, an escaping `our`
+//!   variable of the name, an escaping `our`
 //!   capture, a running `for` parameter of the name, and for an `@`/`%` name
 //!   the cross-thread atomic lane -- then read through it.
 //!
@@ -227,7 +227,6 @@ impl Interpreter {
         kind: LexFreeKind,
     ) -> bool {
         if self.rw_return_context
-            || self.threads.sigilless_attrs_active
             || !self.lexicals.escaping_our_lexical_names.is_empty()
             || (matches!(kind, LexFreeKind::Array | LexFreeKind::Hash)
                 && crate::runtime::shared_store::atomic_lane_entries_exist())

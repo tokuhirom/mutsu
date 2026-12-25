@@ -193,7 +193,7 @@ impl Interpreter {
                 && (is_real_array || !(body.is_gather_source() || body.is_map_grep_source()))
             {
                 let body = std::sync::Arc::clone(&body);
-                self.reify_seq_body(&body)?;
+                self.pull_seq_body(&body)?;
                 val.clone()
             } else if is_real_array && let Some(forced) = self.force_finite_lazy_element(&val)? {
                 // Array literals (`[...]`) are eager: a finite gather/take or
@@ -611,15 +611,52 @@ impl Interpreter {
     pub(crate) fn capture_outer_scalar_cell(&mut self, name: &str) -> Option<Value> {
         let current = self.get_env_with_main_alias(name)?;
         if current.is_container_ref() {
-            return Some(current);
+            return Some(Self::bound_container(current));
         }
         let cell = current.into_container_ref();
         self.set_env_with_main_alias(name, cell.clone());
         Some(cell)
     }
 
+    /// What another name bound to a variable takes: the container the variable
+    /// is bound to, not the binding cell the variable's own frame and its
+    /// closures share (`Self::binding_cell_of`), which a `:=` through the
+    /// other name would reseat.
+    // Cost: O(c), c = binding cells chained in front of the value cell.
+    pub(crate) fn bound_container(cell: Value) -> Value {
+        match cell.view() {
+            ValueView::ContainerRef(arc) if Self::binding_cell_of(&cell).is_some() => {
+                Value::container_ref(Self::value_cell_of(&arc))
+            }
+            _ => cell,
+        }
+    }
+
+    /// The cell of [`Self::capture_var_binding`], or the container behind it
+    /// when that is a binding cell.
     // Cost: O(l), l = locals of the frame (the by-name slot fallback).
     fn capture_var_cell_with(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        inner: Value,
+        box_type_objects: bool,
+        box_references: bool,
+        slot_hint: Option<u32>,
+    ) -> (Value, bool) {
+        let (cell, local) = self.capture_var_binding(
+            code,
+            name,
+            inner,
+            box_type_objects,
+            box_references,
+            slot_hint,
+        );
+        (Self::bound_container(cell), local)
+    }
+
+    // Cost: O(l), l = locals of the frame (the by-name slot fallback).
+    fn capture_var_binding(
         &mut self,
         code: &CompiledCode,
         name: &str,
@@ -808,13 +845,13 @@ impl Interpreter {
         (cell, true)
     }
 
-    pub(super) fn exec_make_capture_op(&mut self, code: &CompiledCode, n: u32) {
+    pub(super) fn exec_make_capture_op(&mut self, code: &CompiledCode, n: u32, slips: u32) {
         let n = n as usize;
         let start = self.stack.len() - n;
         let raw: Vec<Value> = self.stack.drain(start..).collect();
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
-        for val in raw {
+        for (i, val) in raw.into_iter().enumerate() {
             // A `WrapVarRef`-tagged scalar variable positional (`\($a)`): capture
             // the variable's *container* so `$c[0]` aliases `$a` and `$c[0]++`
             // writes through. Box the named local into a shared `ContainerRef`
@@ -871,7 +908,8 @@ impl Interpreter {
                 // silently dissolved every nested capture literal -- XML's
                 // `make-xml('rss', \('channel', \('title', 'x')))` built one
                 // flat element instead of a tree.)
-                ValueView::Slip(items) => {
+                // A Slip that is an item of its own (`\(slip(1, 2))`) stays one.
+                ValueView::Slip(items) if i >= 32 || slips & (1 << i) != 0 => {
                     for item in items.iter() {
                         match item.view() {
                             ValueView::Pair(k, v) => {

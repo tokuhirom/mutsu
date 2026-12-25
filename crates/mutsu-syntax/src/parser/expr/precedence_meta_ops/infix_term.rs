@@ -5,7 +5,9 @@
 //! the two operands, under any metaoperators in front of the bracket.
 
 use crate::ast::Expr;
+use crate::parser::expr::operators::enrich_expected_error;
 use crate::parser::helpers::ws;
+use crate::parser::parse_result::{PError, PResult};
 
 /// A parsed `[&TERM]` operator.
 pub struct InfixTermOp<'a> {
@@ -57,6 +59,82 @@ pub fn parse_infix_term_op(input: &str) -> Option<InfixTermOp<'_>> {
     })
 }
 
+/// Read a run of `[&TERM]` / `R[&TERM]` applications at `r`, whose first left
+/// operand is `left`, and make `left` the whole run. They are infixes of the
+/// additive level, whatever the callable is: `2 * 3 [&f] 4 ~ "x"` calls `f`
+/// with 6 and 4. A plain one groups to the left, a reversed one to the right.
+/// `None` when no such operator starts at `r`; `X[&TERM]` and `Z[&TERM]` are
+/// list infixes, and `[&TERM]=` is an assignment.
+// Cost: O(n), n = source length of the run.
+pub fn call_infix_run<'a>(
+    r: &'a str,
+    left: &mut Expr,
+    operand: fn(&str) -> PResult<'_, Expr>,
+) -> Result<Option<&'a str>, PError> {
+    let next_op = |r: &'a str| {
+        if !r.starts_with("[&") && !r.starts_with("R[&") {
+            return None;
+        }
+        parse_infix_term_op(r).filter(|op| !op.assigns)
+    };
+    let Some(first) = next_op(r) else {
+        return Ok(None);
+    };
+    // The applications whose right operand is still being read.
+    let mut waiting: Vec<(InfixTermOp<'a>, Expr)> = Vec::new();
+    let mut last = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
+    let mut op = first;
+    let mut rest = r;
+    let settle = |waiting: &mut Vec<(InfixTermOp<'a>, Expr)>, mut last: Expr| {
+        while let Some((op, left)) = waiting.pop() {
+            last = infix_term_call(op, left, vec![last]);
+        }
+        last
+    };
+    loop {
+        let (after, _) = ws(&rest[op.len..])?;
+        let (mut after, right) = operand(after).map_err(|err| {
+            enrich_expected_error(
+                err,
+                "expected expression after infixed function",
+                after.len(),
+            )
+        })?;
+        // `3 [&f] 4 :x(5)`: the adverbs are the call's.
+        let mut args = vec![right];
+        while let (r, _) = ws(after)?
+            && r.starts_with(':')
+            && !r.starts_with("::")
+            && let Ok((r, adverb)) = crate::parser::primary::colonpair_expr(r)
+        {
+            args.push(adverb);
+            after = r;
+        }
+        if op.metas.is_empty() {
+            last = settle(&mut waiting, last);
+        }
+        if args.len() > 1 {
+            last = settle(&mut waiting, infix_term_call(op, last, args));
+        } else {
+            waiting.push((op, last));
+            last = args
+                .pop()
+                .unwrap_or(Expr::Literal(crate::ast::Literal::NIL));
+        }
+        rest = after;
+        let (r, _) = ws(rest)?;
+        match next_op(r) {
+            Some(next) => {
+                rest = r;
+                op = next;
+            }
+            None => break,
+        }
+    }
+    *left = settle(&mut waiting, last);
+    Ok(Some(rest))
+}
+
 /// The application of the operator to its left operand and the right
 /// operand(s) (a comma list for a list infix; adverbs may follow the one
 /// operand of any other).
@@ -88,19 +166,24 @@ pub fn infix_term_call(op: InfixTermOp, left: Expr, mut right: Vec<Expr>) -> Exp
     } else {
         Expr::ArrayLiteral(right)
     };
-    match &op.callable {
-        Expr::CodeVar(name) if !op.metas.is_empty() => Expr::MetaOp {
-            meta: op.metas[..1].to_string(),
-            op: format!(
-                "{}&{name}{}",
-                &op.metas[1..],
-                if op.assigns { "=" } else { "" }
-            ),
-            left: Box::new(left),
-            right: Box::new(right),
-        },
-        callable => {
-            crate::rakuast::function_meta::apply(op.metas, callable, op.assigns, left, right)
-        }
+    let named = matches!(op.callable, Expr::CodeVar(_));
+    // An assignment through a term keeps its operands, whose containers it
+    // needs.
+    if op.metas.is_empty() || (op.assigns && !named) {
+        return crate::rakuast::function_meta::apply(
+            op.metas,
+            &op.callable,
+            op.assigns,
+            left,
+            right,
+        );
+    }
+    let (name, right) = crate::rakuast::function_meta::named_routine(op.callable, right);
+    let sign = if op.assigns { "=" } else { "" };
+    Expr::MetaOp {
+        meta: op.metas[..1].to_string(),
+        op: format!("{}&{name}{sign}", &op.metas[1..]),
+        left: Box::new(left),
+        right: Box::new(right),
     }
 }

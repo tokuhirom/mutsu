@@ -294,7 +294,8 @@ impl crate::runtime::type_state::TypeState {
         let Some(pkg_name) = self.is_poisoned_enum_alias(name) else {
             return Ok(());
         };
-        let pkg_name = pkg_name.to_string();
+        // A `my` enum's key carries its declaration site: name it as written.
+        let pkg_name = crate::value::type_arg_display_name(pkg_name).into_owned();
         let message = format!(
             "Cannot directly use poisoned alias '{name}' because it was declared by \
              several enums. Please access it via explicit package name like: \
@@ -309,5 +310,60 @@ impl crate::runtime::type_state::TypeState {
         let mut err = crate::value::RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
         Err(err)
+    }
+}
+
+impl crate::runtime::Interpreter {
+    /// The enum value a type-only parameter names (`sub f(a)`, `sub f(E::a)`).
+    // Cost: O(|name|) for the key, then O(1) env and registry probes.
+    pub(crate) fn enum_param_value(&self, name: &str) -> Option<Value> {
+        if !crate::qualified::is_qualified_str(name) {
+            if let Some(value) = self.enum_bare_value(name) {
+                return Some(value);
+            }
+            // A core value (`Less`) is in the global base under its own name.
+            if !crate::env::global_base_contains(name) {
+                return None;
+            }
+        }
+        self.env
+            .get(name)
+            .filter(|value| matches!(value.view(), crate::value::ValueView::Enum { .. }))
+            .cloned()
+    }
+
+    /// The error of binding `value` to `pd`, a type-only parameter that names
+    /// an enum value, when `value` is not that value. A value of another type
+    /// is refused by the enum's type first, as in rakudo.
+    // Cost: O(1) when the value matches; else one `.raku` of each side.
+    pub(crate) fn enum_param_mismatch(
+        &mut self,
+        pd: &crate::ast::ParamDef,
+        value: &Value,
+    ) -> Option<crate::value::RuntimeError> {
+        if !pd.is_type_only() {
+            return None;
+        }
+        let constraint = pd.type_constraint.as_deref()?;
+        let expected = self.enum_param_value(constraint)?;
+        // The name is a type here too when a class of it is declared.
+        if self.has_type_direct(constraint) {
+            return None;
+        }
+        let held = value.deref_container();
+        let held = crate::value::peel_mixins(held.descalarize()).0;
+        if *held == expected {
+            return None;
+        }
+        let crate::value::ValueView::Enum { enum_type, .. } = expected.view() else {
+            return None;
+        };
+        let err = if self.type_matches_value(enum_type.as_str(), &held) {
+            crate::runtime::utils::typecheck_binding_parameter_literal(&expected, &held)
+        } else {
+            let shown = crate::value::user_facing_type_name(enum_type.as_str()).into_owned();
+            self.typecheck_binding_parameter_failure("<anon>", &shown, value)
+        };
+        Some(err.with_parameter_object(pd, Some(&*self)))
     }
 }

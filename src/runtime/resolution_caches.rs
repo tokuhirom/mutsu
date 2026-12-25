@@ -152,30 +152,6 @@ pub(crate) struct ResolutionCaches {
     /// own `&NAME` (a lexical proto's dispatcher) must resolve lexically, not
     /// compile the row again (#20221).
     pub(super) setting_subs_compiling: std::collections::HashSet<String>,
-    /// The env-dependent half of a `protect` block's analysis, keyed by the
-    /// body's compiled code and which of its locals / global names its captured
-    /// env holds (two bitmasks), so a loop that builds a fresh closure per
-    /// iteration reuses one result. Holds the `Arc` so the address cannot be
-    /// reused while the entry lives.
-    ///
-    /// The env-independent half of a `protect` block's analysis, by the body's
-    /// compiled code (see [`ProtectBlockOps`]). Holds the `Arc` so the address
-    /// cannot be reused while the entry lives.
-    pub(super) protect_block_bindings: HashMap<
-        (usize, u64, u64),
-        (
-            std::sync::Arc<crate::opcode::CompiledCode>,
-            super::ProtectBlockBindings,
-        ),
-    >,
-    /// See above: the env-independent half.
-    pub(super) protect_block_ops: HashMap<
-        usize,
-        (
-            std::sync::Arc<crate::opcode::CompiledCode>,
-            std::sync::Arc<super::ProtectBlockOps>,
-        ),
-    >,
     /// The type object a `C[T]` type constraint stands for when `C` declares
     /// its own `method ^parameterize`, keyed by the constraint's spelling
     /// (`types::meta_parameterized`). Rakudo evaluates such a constraint once,
@@ -515,6 +491,10 @@ pub(crate) struct ResolutionCaches {
     /// the next call builds its key without allocating (see
     /// `vm_call_method_plain_lane`).
     pub(crate) plain_method_lane_scratch: Vec<crate::symbol::Symbol>,
+    /// The leaf callees of compiled bodies' call sites
+    /// (`vm_spec_call_memo`), each valid for the registry write generation it
+    /// holds.
+    pub(crate) spec_call_memo: crate::vm::vm_spec_call_memo::SpecCallMemo,
     /// Resolved qualified method calls (`self.A::m`) by receiver class and
     /// qualified name, for `vm_qualified_method_lane`. Valid for the
     /// registry write generation in [`Self::qualified_method_memo_generation`].

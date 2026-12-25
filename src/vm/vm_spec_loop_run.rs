@@ -331,9 +331,6 @@ impl Interpreter {
     /// override). `None` for anything else.
     // Cost: O(k), k = keys.
     fn spec_loop_keys(&mut self, hash: &Value) -> Option<Vec<Value>> {
-        if crate::runtime::find_method_intercept::any_user_find_method() {
-            return None;
-        }
         let ValueView::Hash(map) = hash.view() else {
             return None;
         };
@@ -355,9 +352,6 @@ impl Interpreter {
     /// a `method` no user changed; `None` for anything else.
     // Cost: O(k), k = items.
     fn spec_loop_values(&mut self, list: &Value, method: Symbol) -> Option<Vec<Value>> {
-        if crate::runtime::find_method_intercept::any_user_find_method() {
-            return None;
-        }
         let ValueView::Array(items, kind) = list.view() else {
             return None;
         };
@@ -390,7 +384,7 @@ fn plain_array_node(items: &crate::value::ArrayData, kind: ArrayKind, list: &Val
 
 /// Whether `for @l` reads `list` in place, one element per iteration.
 // Cost: O(1).
-fn plain_array_source(list: &Value) -> bool {
+pub(super) fn plain_array_source(list: &Value) -> bool {
     let ValueView::Array(items, kind) = list.view() else {
         return false;
     };
@@ -431,7 +425,7 @@ fn plain_loop_item(v: &Value) -> bool {
 /// What a loop's `$v` parameter gets from `item`, reading an element's
 /// container now; `None` for a value it would not hold as it is.
 // Cost: O(1).
-fn loop_item(item: &Value) -> Option<Value> {
+pub(super) fn loop_item(item: &Value) -> Option<Value> {
     if item.is_container_ref() {
         let v = item.deref_container();
         return plain_loop_item(&v).then_some(v);

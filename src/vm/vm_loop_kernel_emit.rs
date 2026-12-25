@@ -11,7 +11,7 @@ use super::vm_loop_kernel_types::{
     K, LoopVar, NumMethod, nested_range, nested_while, num_const, num_method_call,
 };
 use super::*;
-use crate::opcode::kernel_slot::SlotKind;
+use crate::opcode::kernel_slot::{FreeRead, SlotKind};
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{Block, InstBuilder, MemFlagsData, SigRef, Value as ClValue, types};
@@ -54,6 +54,11 @@ pub(super) struct Em<'f, 'c> {
     pub(super) code: &'c CompiledCode,
     pub(super) vars: BTreeMap<u32, (Variable, SlotKind)>,
     pub(super) bail: Block,
+    /// The branches the kernel cannot run (ADR-18034 D4).
+    pub(super) bails: super::vm_loop_kernel_branch::BailPoints,
+    pub(super) call_conv: cranelift_codegen::isa::CallConv,
+    /// Where `last` goes, innermost loop last.
+    pub(super) exits: Vec<Block>,
     pub(super) var: Option<LoopVar>,
     /// A `Str` list loop's variable slot, whose reads are the counter as the
     /// item's index (`K::StrItem`).
@@ -104,6 +109,8 @@ pub(super) struct Em<'f, 'c> {
     pub(super) t_hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
     /// Each hash `bindkey`'s buffered key id, value word and flag.
     pub(super) nqp_hash_bufs: Vec<(Variable, Variable, Variable)>,
+    /// The free scalars with a word in the run's table.
+    pub(super) free_reads: Vec<crate::opcode::kernel_slot::FreeRead>,
 }
 
 impl Em<'_, '_> {
@@ -185,7 +192,8 @@ impl Em<'_, '_> {
             super::vm_loop_kernel_compile::CTX_POLL,
         );
         self.b.def_var(self.poll_left, every);
-        self.b.ins().jump(go, &[]);
+        // Zero: the program is exiting, which the general path unwinds.
+        self.b.ins().brif(every, go, &[], self.bail, &[]);
         self.b.switch_to_block(go);
     }
 
@@ -218,7 +226,9 @@ impl Em<'_, '_> {
         self.b.switch_to_block(body_blk);
         let (v, _) = *self.vars.get(&var)?;
         self.b.def_var(v, c);
+        self.exits.push(exit);
         self.segment(body.0, body.1, joins)?;
+        self.exits.pop();
         let c = self.b.use_var(cv);
         let one = self.b.ins().iconst(types::I64, 1);
         let (next, of) = self.b.ins().sadd_overflow(c, one);
@@ -248,7 +258,9 @@ impl Em<'_, '_> {
         let t = self.truthy(v, k);
         self.b.ins().brif(t, body_blk, &[], exit, &[]);
         self.b.switch_to_block(body_blk);
+        self.exits.push(exit);
         self.segment(cond.1, body_end, joins)?;
+        self.exits.pop();
         self.b.ins().jump(header, &[]);
         self.b.switch_to_block(exit);
         Some(())
@@ -307,6 +319,18 @@ impl Em<'_, '_> {
             }
             if !open {
                 i += 1;
+                continue;
+            }
+            if self.bails.contains(i) {
+                let to = self.bail;
+                self.b.ins().jump(to, &[]);
+                open = false;
+                i += 1;
+                continue;
+            }
+            // Nothing reads it before a store (typing).
+            if super::vm_loop_kernel_decl::unassigned_decl(self.code, i).is_some() {
+                i += super::vm_loop_kernel_decl::UNASSIGNED_DECL_LEN;
                 continue;
             }
             if let Some(len) = super::vm_loop_kernel_bind::decl_bind_len(self.code, i) {
@@ -391,7 +415,7 @@ impl Em<'_, '_> {
                     stack.push((self.b.use_var(v), K::of(k)));
                 }
                 OpCode::GetUpvalue { index, .. } => {
-                    let v = self.upvalue_read(*index);
+                    let v = self.free_int(FreeRead::Upvalue(*index), |em| em.upvalue_read(*index));
                     stack.push((v, K::Int));
                 }
                 OpCode::GetLexFree {
@@ -399,7 +423,9 @@ impl Em<'_, '_> {
                     name_idx,
                     kind: crate::opcode::LexFreeKind::Scalar,
                 } => {
-                    let v = self.lex_free_read(*slot, *name_idx);
+                    let v = self.free_int(FreeRead::LexFree(*slot), |em| {
+                        em.lex_free_read(*slot, *name_idx)
+                    });
                     stack.push((v, K::Int));
                 }
                 OpCode::IndexUpvalue { index, .. } => {
@@ -690,6 +716,34 @@ impl Em<'_, '_> {
                     self.guard(ok);
                     stack.push((r, K::Int));
                 }
+                OpCode::LoadTrue => {
+                    let v = self.b.ins().iconst(types::I8, 1);
+                    stack.push((v, K::Bool));
+                }
+                OpCode::Not => {
+                    let (v, _) = stack.pop()?;
+                    let r = self.b.ins().icmp_imm_s(IntCC::Equal, v, 0);
+                    stack.push((r, K::Bool));
+                }
+                OpCode::Next(None) => {
+                    let to = super::vm_loop_kernel_decl::next_target(self.code, start, end);
+                    let to = target(to, &blocks)?;
+                    self.b.ins().jump(to, &[]);
+                    open = false;
+                }
+                OpCode::Last(None) => {
+                    let to = *self.exits.last()?;
+                    self.b.ins().jump(to, &[]);
+                    open = false;
+                }
+                OpCode::SetVarTypeScoped { .. } | OpCode::SetVarTypeHoisted { .. } => {}
+                OpCode::TypeCheck(..) => {
+                    if let Some((v, K::Bool)) = stack.last().copied() {
+                        stack.pop();
+                        let r = self.b.ins().uextend(types::I64, v);
+                        stack.push((r, K::Int));
+                    }
+                }
                 OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
                     let (c, k) = stack.pop()?;
                     let c = self.truthy(c, k);
@@ -732,9 +786,21 @@ impl Em<'_, '_> {
                 OpCode::SetLocal(s)
                 | OpCode::SetLocalDecl { slot: s, .. }
                 | OpCode::GivenEnter { slot: s, .. } => {
-                    let (v, _) = stack.pop()?;
+                    let (v, k) = stack.pop()?;
+                    let v = if k == K::Bool {
+                        self.b.ins().uextend(types::I64, v)
+                    } else {
+                        v
+                    };
                     let (var, _) = *self.vars.get(s)?;
                     self.b.def_var(var, v);
+                }
+                OpCode::NqpOp { id, arity: 2 } => {
+                    let property = super::vm_loop_kernel_uniprop::uniprop_op(*id)?;
+                    let (prop, _) = stack.pop()?;
+                    let (cp, _) = stack.pop()?;
+                    let r = self.uniprop(property, cp, prop);
+                    stack.push((r, K::Int));
                 }
                 _ => return None,
             }

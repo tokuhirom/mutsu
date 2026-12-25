@@ -426,41 +426,32 @@ impl Interpreter {
         Some(installed)
     }
 
-    /// If `name` is an operator (`infix:<…>`/`prefix:<…>`/`postfix:<…>`) that was
-    /// bound as a synonym of another operator via `constant &name := &other`, the
-    /// lexical env holds `&name` as a `Routine` carrying the *target* operator's
-    /// name. Return that canonical target so multi candidates declared on the
-    /// synonym extend the shared routine. Returns `None` for ordinary operators.
-    fn operator_alias_target(&self, name: &str) -> Option<String> {
+    /// The routine that `constant &name := &other` made `name` a synonym of:
+    /// the lexical env then holds `&name` as a routine carrying the *target*'s
+    /// name, and a `multi` declared on the synonym extends the shared routine.
+    /// A word names a synonym only for a `multi` of the constant's own scope:
+    /// one in a scope inside it (`in_nested_scope`) shadows `&name` instead.
+    // Cost: O(l), l = length of the names.
+    fn routine_alias_target(&self, name: &str, in_nested_scope: bool) -> Option<String> {
         let is_operator = |n: &str| {
             (n.starts_with("infix:<") || n.starts_with("prefix:<") || n.starts_with("postfix:<"))
                 && n.ends_with('>')
         };
-        if !is_operator(name) {
+        let operator = is_operator(name);
+        if !operator && in_nested_scope {
             return None;
         }
-        match self.env.get(&format!("&{name}")).map(Value::view) {
-            Some(ValueView::Routine { name: target, .. }) => {
-                let target = target.resolve();
-                if target != name && is_operator(&target) {
-                    Some(target.to_string())
-                } else {
-                    None
-                }
-            }
-            Some(ValueView::Sub(data)) => {
-                data.env
-                    .get("__mutsu_multi_dispatch_name")
-                    .and_then(|value| match value.view() {
-                        ValueView::Str(target) => {
-                            let target = target.to_string();
-                            (target != name && is_operator(&target)).then_some(target)
-                        }
-                        _ => None,
-                    })
-            }
-            _ => None,
-        }
+        let target = match self.env.get(&format!("&{name}"))?.view() {
+            // A `multi` on a synonym of a core routine that is no operator is
+            // still refused: a call by that name runs the built-in.
+            ValueView::Routine { name: target, .. } if operator => target.resolve().to_string(),
+            ValueView::Sub(data) => match data.env.get("__mutsu_multi_dispatch_name")?.view() {
+                ValueView::Str(target) => target.to_string(),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        (target != name && is_operator(&target) == operator).then_some(target)
     }
 
 
@@ -929,7 +920,7 @@ impl Interpreter {
             if is_new || !files.is_empty() {
                 files.insert(unit);
             }
-            self.note_infix_decl(multi, param_defs);
+            self.note_infix_decl(name, multi, param_defs);
         }
         // A plain (non-multi) `sub name` supersedes any earlier empty-signature
         // proto of the same name (e.g. an EVAL-scoped `proto bar {*}` followed
@@ -1056,13 +1047,12 @@ impl Interpreter {
                 .bare_name_packages()
                 .iter()
                 .any(|pkg| self.module.imported_routine_alias(pkg, name));
-        // `constant &infix:<alias> := &infix:<target>` installs a routine
-        // value in the lexical environment, but Rakudo permits later `multi`
+        // `constant &alias := &target` installs a routine value in the lexical environment, but Rakudo permits later `multi`
         // candidates on that alias and makes them visible through both names.
         // The candidate registration below merges the two registry families;
         // do not mistake the constant's routine value for a conflicting
         // ordinary sub declaration.
-        let operator_alias = multi && self.operator_alias_target(name).is_some();
+        let routine_alias = multi && self.routine_alias_target(name, in_nested_scope).is_some();
         // Idempotent re-registration fast path. A `RegisterSub` re-executes every
         // time its enclosing frame runs (e.g. a `my sub` inside a hot routine),
         // but the declaration it installs is constant. When a structurally
@@ -1664,7 +1654,7 @@ impl Interpreter {
                 && !imported_routine_alias
                 && !is_our_scoped
                 && !is_method_value_decl
-                && !operator_alias
+                && !routine_alias
                 // A `my &x` placeholder is a Callable type object, not the sub's
                 // own earlier install: `my &x; sub x {}` is a redeclaration even
                 // though the hoisted run of `sub x {}` already recorded its site.
@@ -1917,12 +1907,14 @@ impl Interpreter {
                 .map(|p| p.type_constraint.as_deref().unwrap_or("Any"))
                 .collect();
             let has_types = type_sig.iter().any(|t| *t != "Any");
-            // When `name` is an operator synonym created via `constant &op := &other`,
-            // a later `multi sub op(...)` candidate must extend the *shared* routine
-            // so that both names dispatch it (raku: `&op === &other`). Register the
+            // When `name` is a synonym created via `constant &name := &other`,
+            // a later `multi sub name(...)` candidate must extend the *shared* routine
+            // so that both names dispatch it (raku: `&name === &other`). Register the
             // candidate under both the declared name and the alias target.
             let mut targets = vec![name.to_string()];
-            if let Some(canonical) = self.operator_alias_target(name) {
+            if let Some(canonical) = self.routine_alias_target(name, in_nested_scope) {
+                crate::runtime::cow_table_mut(&mut self.dispatch.synonym_grown_families)
+                    .insert(Symbol::intern(&canonical));
                 targets.push(canonical);
             }
             for reg_name in targets {
@@ -2275,10 +2267,7 @@ impl Interpreter {
                     // because the handler may not be visible yet.
                     let in_eval = self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy());
                     if in_eval {
-                        return Err(RuntimeError::new(format!(
-                            "Can't use unknown trait 'is' -> '{}' in sub declaration.",
-                            trait_name
-                        )));
+                        return Err(super::unknown_traits::unknown_trait_error("is", trait_name, "sub"));
                     }
                     continue;
                 }
@@ -2425,10 +2414,7 @@ impl Interpreter {
                         if trait_name != "test-assertion"
                             && self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy())
                         {
-                            return Err(RuntimeError::new(format!(
-                                "Can't use unknown trait 'is' -> '{}' in sub declaration.",
-                                trait_name
-                            )));
+                            return Err(super::unknown_traits::unknown_trait_error("is", trait_name, "sub"));
                         }
                     }
                     // A real error raised from inside a handler that DID
@@ -2568,7 +2554,7 @@ impl Interpreter {
         source_line: Option<i64>,
         qq_thunk_chunks: &[(Symbol, crate::opcode::CompiledDeclExpr)],
     ) -> Result<(), RuntimeError> {
-        let (name, params, param_defs, body, multi, is_my) = match stmt {
+        let (name, params, param_defs, body, multi, is_my, traits) = match stmt {
             Stmt::TokenDecl {
                 name,
                 params,
@@ -2576,6 +2562,7 @@ impl Interpreter {
                 body,
                 multi,
                 is_my,
+                custom_traits,
                 ..
             }
             | Stmt::RuleDecl {
@@ -2585,8 +2572,9 @@ impl Interpreter {
                 body,
                 multi,
                 is_my,
+                custom_traits,
                 ..
-            } => (name, params, param_defs, body, *multi, *is_my),
+            } => (name, params, param_defs, body, *multi, *is_my, custom_traits),
             _ => unreachable!("register_token_decl_from_stmt expects TokenDecl/RuleDecl"),
         };
         let captured_body = self.token_body_with_qq_thunks(body, qq_thunk_chunks)?;
@@ -2604,7 +2592,14 @@ impl Interpreter {
             captured_body.as_deref().unwrap_or(body),
             multi,
             source_line,
-        )
+        )?;
+        self.apply_regex_is_traits(super::regex_traits::TraitedRegex {
+            name: name.as_str(),
+            param_defs,
+            body,
+            source_line,
+            traits,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2622,7 +2617,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         if name.starts_with("infix:<") {
             // The dispatcher itself may answer for any operands.
-            self.note_infix_decl(false, &[]);
+            self.note_infix_decl(name, false, &[]);
         }
         let key = self.current_package_qualified(name).to_string();
         // `our proto sub f(|) {*}` makes the whole multi a package symbol. Its
@@ -2809,7 +2804,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         if name.starts_with("infix:<") {
             // The dispatcher itself may answer for any operands.
-            self.note_infix_decl(false, &[]);
+            self.note_infix_decl(name, false, &[]);
         }
         let key = format!("GLOBAL::{}", name);
         if self
@@ -3227,6 +3222,10 @@ impl Interpreter {
             // Track for poisoned alias detection before inserting
             if !is_anonymous {
                 self.register_enum_bare_name(key, enum_type_name);
+                if enum_variants[..index].iter().any(|(earlier, _)| earlier == key) {
+                    crate::runtime::cow_table_mut(&mut self.types.poisoned_enum_aliases)
+                        .insert(key.clone(), name.to_string());
+                }
             }
             // The bare spelling goes into the enum-key namespace, NOT under the
             // plain env key: `$s` is stored sigil-stripped as `"s"`, so a plain

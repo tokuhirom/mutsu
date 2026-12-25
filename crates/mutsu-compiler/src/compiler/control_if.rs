@@ -160,12 +160,13 @@ impl Compiler {
             // truthiness test, one for `@_` / the placeholder in the then branch.
             self.code.emit(OpCode::Dup);
         }
+        let else_args = self.keep_condition_for_else(else_branch, is_statement_modifier);
         let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
         self.compile_if_binding_container_decl(&deferred_container_decl);
         let mut saved_args = None;
         if needs_at_underscore {
             // Flatten the duplicated condition into the branch's own `@_`.
-            saved_args = Some(self.emit_if_args_bind());
+            saved_args = Some(self.emit_if_args_bind(cond));
         } else if bind_cond_placeholders {
             // ADR-0048 D3's shared bind: binds every placeholder the branch
             // declares that the single condition value can satisfy, and raises
@@ -267,6 +268,7 @@ impl Compiler {
                     }
                 }
             } else {
+                let saved_args = else_args.map(|value| self.emit_else_args_bind(value, cond));
                 let else_state_reset =
                     self.emit_branch_state_reset(else_branch, is_statement_modifier);
                 self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
@@ -274,6 +276,9 @@ impl Compiler {
                 self.compile_if_branch(else_branch, position, is_statement_modifier);
                 self.with_element_tag_pending = false;
                 self.patch_nested_block_state_reset(else_state_reset);
+                if let Some(saved) = saved_args {
+                    self.emit_if_args_restore(saved);
+                }
             }
             self.code.patch_jump(jump_end);
         }
@@ -360,15 +365,22 @@ impl Compiler {
         // A pointy `with X -> \v { }` has none; tagging it left the element
         // pending for the first `given`/`with` of any routine its body
         // called, which then wrote its own topic back into `X`.
+        // The element itself is the container a writable parameter is bound
+        // to, so the condition leaves that in the temp and tags nothing.
+        let bound_to_param = then_branch.iter().any(
+            |stmt| matches!(stmt, Stmt::Given { body, .. } if Self::has_writable_pointy_param(body)),
+        );
+        let saved_reference = std::mem::replace(&mut self.with_temp_holds_element, bound_to_param);
         let capture = then_branch
             .iter()
-            .any(|stmt| matches!(stmt, Stmt::Given { .. }))
+            .any(|stmt| matches!(stmt, Stmt::Given { .. }) && !bound_to_param)
             .then(|| crate::with_desugar::condition_element_source(cond))
             .flatten();
         let captured = capture.is_some();
         self.with_element_source_capture = capture;
         compile(self);
         self.with_element_source_capture = saved;
+        self.with_temp_holds_element = saved_reference;
         captured
     }
 

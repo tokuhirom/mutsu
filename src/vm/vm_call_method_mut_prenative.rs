@@ -216,9 +216,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let list_view = method == "list";
         let end_read = list_view || matches!(method, "head" | "tail");
-        if !(end_read || matches!(method, "elems" | "end"))
-            || crate::runtime::find_method_intercept::any_user_find_method()
-        {
+        if !(end_read || matches!(method, "elems" | "end")) {
             return None;
         }
         let target = self.stack.last()?;
@@ -315,7 +313,6 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if !matches!(method, "HOW" | "WHAT")
             || self.types.registry().method_name_ever_wrapped(method)
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
@@ -323,7 +320,8 @@ impl Interpreter {
         if !matches!(
             target.view(),
             ValueView::Package(_) | ValueView::Instance { .. }
-        ) {
+        ) || self.types.find_method_for(target)
+        {
             return None;
         }
         let target = target.clone();
@@ -454,7 +452,6 @@ impl Interpreter {
             || modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx))
                 != Some("^")
             || self.types.registry().method_name_ever_wrapped(method)
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }

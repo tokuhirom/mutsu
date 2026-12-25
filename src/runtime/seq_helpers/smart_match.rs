@@ -1,6 +1,7 @@
 use super::super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
+use crate::builtins::method_table::native_array_result::is_native_array;
 use crate::value::ValueMap;
 use crate::value::ValueView;
 use crate::value::signature::{extract_sig_info, signature_smartmatch_with};
@@ -401,6 +402,15 @@ impl Interpreter {
     ) -> bool {
         // Handle type smileys (:U, :D, :_)
         let type_name_resolved = type_name.resolve();
+        // What a `role { ... }` expression gave names one declaration of the
+        // role; what does the role is recorded under the role's own name.
+        if let Some((role, _)) = self.types.role_candidate_group(&type_name_resolved) {
+            return self.type_object_accepts_uncached_why(left, Symbol::intern(&role), why);
+        }
+        // `Nil` out of a list of types is the matcher the bare word is.
+        if type_name == crate::sym!("Nil") {
+            return self.smart_match_inner(left, &Value::NIL, &mut None);
+        }
         let (base_type, smiley) = super::super::types::strip_type_smiley(&type_name_resolved);
         // A raw `VMArray`/`VMHash`, a BOOT scalar box, or a `BOOT*` type
         // object has a `KnowHOW` outside `Mu`: it smartmatches its own `BOOT*`
@@ -584,6 +594,7 @@ impl Interpreter {
                 }
                 ValueView::Package(name) => {
                     name == crate::sym!("Nil")
+                        || crate::value::failure_class::is_failure_class(name)
                         || self.types.class_mro(name.as_str()).iter().any(|c| *c == crate::sym!("Nil"))
                 }
                 _ => false,
@@ -773,11 +784,13 @@ impl Interpreter {
                         def_file: None,
                         invocation_id,
                         callable_id: 0,
+                        outer_id: 0,
                         code: 0,
                         fixtures: 0,
                         unit_scoped: false,
                         fixtures_floor: 0,
                         value_only_result: false,
+                        display: Default::default(),
                     };
                     self.record_profile_routine_frame(&frame);
                     self.routine_stack.push(frame);
@@ -1314,6 +1327,10 @@ impl Interpreter {
                         v.is_match_instance() || self.type_matches_value("Match", &v)
                     });
                 }
+                // A native array is no `List`: only a native array matches it.
+                if is_native_array(right) && !is_native_array(left) {
+                    return false;
+                }
                 // A lazy Seq never matches, not even itself (rakudo:
                 // `my $q = (1..*).map(*+1); $q ~~ $q` is False), while an
                 // identical lazy Array does (`List.ACCEPTS`'s identity check).
@@ -1390,8 +1407,7 @@ impl Interpreter {
                     );
                 }
                 if lhs_base_resolved == rhs_resolved
-                    || self.role_application_does(&lhs_base_resolved, lhs_args, &rhs_resolved, None)
-                    || self.types.role_is_subtype(&lhs_base_resolved, &rhs_resolved)
+                    || self.curried_role_does(&lhs_base_resolved, lhs_args, &rhs_resolved)
                 {
                     return true;
                 }
@@ -1405,7 +1421,10 @@ impl Interpreter {
                         .role_candidates
                         .get(&lhs_base_resolved)
                         .and_then(|candidates| {
-                            candidates.iter().find(|c| !c.type_params.is_empty())
+                            candidates
+                                .iter()
+                                .find(|c| c.type_params.len() == lhs_args.len())
+                                .or_else(|| candidates.iter().find(|c| !c.type_params.is_empty()))
                         })
                         .map(|candidate| candidate.parents.clone())
                 };

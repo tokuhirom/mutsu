@@ -293,6 +293,14 @@ pub fn build_compound_assign_expr(
         Expr::Grouped(inner) => *inner,
         other => other,
     };
+    // `(state @t)[0] //= 1`: declare, then assign to an element of the variable.
+    let mut lhs = lhs;
+    if let Some(decl) = crate::ast::declared_root::take_declared_root(&mut lhs) {
+        return Ok(Expr::desugar_block(vec![
+            Stmt::Expr(decl),
+            Stmt::Expr(build_compound_assign_expr(lhs, op, rhs)?),
+        ]));
+    }
     // `(temp $x) += 2`: save, then assign to what was saved.
     let lhs = match crate::rakuast::assign_target::temporized_lvalue(lhs) {
         Ok((save, lvalue)) => {
@@ -982,7 +990,18 @@ fn assign_combined(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr
 /// `lhs = combine(lhs)`: the current value of the target, combined, and stored
 /// back through the target's own form of assignment.
 // Cost: O(n), n = size of the target, plus `combine`.
-fn assign_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
+fn assign_combined_place(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
+    let declaration = crate::ast::declared_root::take_declared_root(&mut lhs);
+    let store = store_combined_place(lhs, combine)?;
+    Ok(match declaration {
+        Some(decl) => Expr::desugar_block(vec![Stmt::Expr(decl), Stmt::Expr(store)]),
+        None => store,
+    })
+}
+
+/// [`assign_combined_place`] for a target that declares nothing.
+// Cost: O(n), n = size of the target, plus `combine`.
+fn store_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
     let assign = |name: String, target: Expr| Expr::AssignExpr {
         name,
         expr: Box::new(combine(target)),
@@ -1039,6 +1058,15 @@ fn assign_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Ex
             modifier,
             quoted,
         } => compound_dynamic_method_assign((*target, *name_expr), args, modifier, quoted, combine),
+        // The same for a user's routine named like a built-in one.
+        Expr::UserRoutineCall { name, args, listop } => {
+            let value = combine(Expr::UserRoutineCall {
+                name,
+                args: args.clone(),
+                listop,
+            });
+            crate::lvalue_call::assign_named_sub(name.resolve(), args, value)
+        }
         // `f() [+]= 4`: written through the container an rw routine returns.
         Expr::Call { name, args, .. }
             if !name.with_str(|n| n.starts_with("__mutsu_") || n.starts_with("nqp::")) =>
@@ -1094,7 +1122,7 @@ pub fn build_meta_assign_expr(
             is_positional,
             spelling,
             ..
-        } if op != "=" => {
+        } if op != "=" && matches!(meta.as_str(), "X" | "Z") => {
             let lhs_expr = Expr::Index {
                 target: target.clone(),
                 index: index.clone(),

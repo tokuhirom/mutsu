@@ -26,6 +26,14 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let _region = crate::profile::enter(crate::profile::Region::NativeBuiltin);
+        match self.method_counts(target, method_sym, args) {
+            Ok(None) => {}
+            Ok(Some(_)) | Err(_) if self.native_lever_a_user_override_sym(target, method_sym) => {}
+            // A decline leaves the call to the by-name path, which reads the
+            // counts itself.
+            Ok(Some(read)) => return self.try_native_method(target, method_sym, &read),
+            Err(e) => return Some(Err(e)),
+        }
         // Some interpreter rows inspect receiver state before a pure row of
         // the same owner can answer. A declined row leaves the ordinary table
         // lookup untouched; a user declaration still takes precedence.
@@ -360,6 +368,9 @@ impl Interpreter {
         args: &mut Vec<Value>,
         literal_native_args: u32,
     ) -> Option<Result<Value, RuntimeError>> {
+        if let Err(e) = self.settle_item_list_args(args) {
+            return Some(Err(e));
+        }
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8). The read is written
         // back, so a caller that falls through to another dispatch path after
@@ -384,7 +395,18 @@ impl Interpreter {
             Ok(None) => {}
             Err(e) => return Some(Err(e)),
         }
+        match self.function_counts(name_sym, args) {
+            Ok(Some(read)) => *args = read,
+            Ok(None) => {}
+            Err(e) => return Some(Err(e)),
+        }
+        if let Some(result) = self.core_routine_as_method(name_sym.as_str(), args) {
+            return Some(result);
+        }
         let args: &[Value] = args;
+        if let Some(refused) = Self::core_named_refusal(name_sym.as_str(), args) {
+            return Some(Err(refused));
+        }
         // Atomic var/element RMW markers (`__mutsu_atomic_*` / `__mutsu_cas_*`) for the
         // `⚛`-operators. Dispatch them here directly so they don't fall through to the
         // generic `call_function` name-match (§D state ownership). Checked before the

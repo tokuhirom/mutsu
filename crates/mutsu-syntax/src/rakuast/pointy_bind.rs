@@ -203,7 +203,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
                 // declaration says the name reads from its slot and is not a
                 // `$`-scalar (#11898).
                 term: if pd.sigilless {
-                    TermMark::Readonly
+                    TermMark::Bound
                 } else {
                     TermMark::No
                 },
@@ -377,41 +377,7 @@ pub fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Vec<Stmt>
         // block's own `$_` is the outer topic, as for every other pointy
         // parameter. The topic is read into a hidden lexical first, by the
         // declaration that carries the restore mark.
-        let arg = Stmt::VarDecl {
-            marks: Default::default(),
-            anonymous: false,
-            name: GIVEN_POINTY_ARG.to_string(),
-            expr: Expr::GivenPointyTopic,
-            type_constraint: None,
-            is_state: false,
-            is_our: false,
-            is_dynamic: false,
-            is_export: false,
-            export_tags: Vec::new(),
-            custom_traits: Vec::new(),
-            has_initializer: true,
-            constant: None,
-            bind: None,
-            where_constraint: None,
-        };
-        let call = Stmt::Expr(Expr::CallOn {
-            target: Box::new(Expr::AnonSubParams {
-                params: vec![pd.name.clone()],
-                param_defs: vec![pd],
-                return_type: None,
-                body,
-                is_rw: false,
-                is_raw: false,
-                custom_traits: Default::default(),
-                is_whatever_code: false,
-                declarator: crate::ast::RoutineDeclarator::PointyBlock,
-            }),
-            args: vec![Expr::Var(GIVEN_POINTY_ARG.to_string())],
-        });
-        body = vec![
-            crate::ast::var_marks::with_restore_pointy_given_topic(arg),
-            call,
-        ];
+        return call_with_topic(vec![pd], body);
     } else {
         let binding = pointy_topic_bind(&pd);
         body.insert(0, binding);
@@ -419,11 +385,50 @@ pub fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Vec<Stmt>
     body
 }
 
+/// The body of a `given` that calls `body`, a pointy block with `defs`, with
+/// the topic: its own signature binds it, and its `$_` is the enclosing one.
+// Cost: O(1) (the parts are moved).
+pub(super) fn call_with_topic(defs: Vec<ParamDef>, body: Vec<Stmt>) -> Vec<Stmt> {
+    let mut call =
+        super::loop_bind::call_pointy(defs, body, Expr::Var(GIVEN_POINTY_ARG.to_string()));
+    call.insert(0, hidden_topic_arg());
+    call
+}
+
+/// The head statement of a `given` block that takes its topic as an argument
+/// and not as `$_`: it reads the topic into a hidden lexical, and `$_` is the
+/// enclosing one again after it.
+// Cost: O(1).
+pub fn hidden_topic_arg() -> Stmt {
+    crate::ast::var_marks::with_restore_pointy_given_topic(Stmt::VarDecl {
+        marks: Default::default(),
+        anonymous: false,
+        name: GIVEN_POINTY_ARG.to_string(),
+        expr: Expr::GivenPointyTopic,
+        type_constraint: None,
+        is_state: false,
+        is_our: false,
+        is_dynamic: false,
+        is_export: false,
+        export_tags: Vec::new(),
+        custom_traits: Vec::new(),
+        has_initializer: true,
+        constant: None,
+        bind: None,
+        where_constraint: None,
+    })
+}
+
 /// Whether a `given ... -> PARAM` binds by calling the block: a plain scalar
 /// parameter whose declared type does not itself accept a Junction, so the call
-/// autothreads. Every other shape (untyped, `Mu`/`Junction`, sub-signatures,
+/// autothreads, or a slurpy one. Every other shape (untyped, `Mu`/`Junction`,
+/// sub-signatures,
 /// `is rw`/`is copy`/`is raw`, `@`/`%`/`&` sigils) keeps the inline bind.
 fn pointy_param_autothreads(pd: &crate::ast::ParamDef) -> bool {
+    // Only the signature binder collects the topic into a slurpy.
+    if pd.slurpy || pd.double_slurpy || pd.onearg {
+        return true;
+    }
     let Some(ty) = pd.type_constraint.as_deref() else {
         return false;
     };

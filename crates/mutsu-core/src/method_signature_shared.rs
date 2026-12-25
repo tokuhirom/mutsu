@@ -32,10 +32,11 @@ pub fn placeholder_scope_error(kind: &str, placeholder: &str) -> Value {
 /// suppress the implicit `*%_` every method otherwise gets — else `%_`
 /// stays `Any` and `self.bless(|%_)` splats a stray `Any` positional
 /// into `TWEAK`/`BUILD` (raku: `%_` is always an empty Hash here).
+/// A capture (`|c`) takes the named arguments itself.
 fn has_explicit_named_slurpy(param_defs: &[ParamDef]) -> bool {
-    param_defs
-        .iter()
-        .any(|pd| pd.slurpy && pd.name.starts_with('%'))
+    param_defs.iter().any(|pd| {
+        pd.slurpy && (pd.name.starts_with('%') || crate::value::signature::is_capture_param(pd))
+    })
 }
 
 /// A `|c` takes the named arguments too, so a signature with one gets no

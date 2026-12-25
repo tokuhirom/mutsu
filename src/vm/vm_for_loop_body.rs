@@ -1,5 +1,7 @@
 use super::vm_control_ops::ForLoopSpec;
 use super::vm_for_loop_items::ForItemIter;
+#[cfg(feature = "jit")]
+use super::vm_for_loop_list_kernel::{ListKernelRun, ListKernelStep};
 use super::vm_for_loop_map_grep::MapGrepStream;
 use super::*;
 
@@ -232,6 +234,8 @@ impl Interpreter {
         let release =
             crate::vm::vm_loop_body_release::loop_body_release_slots(code, body_start, loop_end);
         #[cfg(feature = "jit")]
+        let mut kernel_retry = None;
+        #[cfg(feature = "jit")]
         let resume_index = if resume_index == 0 && stream.is_none() && release.is_none() {
             let ran = match live {
                 Some(array) => self.try_live_list_loop_kernel(
@@ -251,10 +255,8 @@ impl Interpreter {
                     compiled_fns,
                 )?,
             };
-            // A live source's items are its array's, not `items`.
-            let total = live.map_or(items.len(), live_array_len);
             match ran {
-                Some(done) if done >= total && iteration_end_at.is_none() => {
+                ListKernelRun::Done { left } if left || iteration_end_at.is_none() => {
                     // A named parameter's prior binding is restored by the
                     // `RestoreForParam` after the loop, from the entry the
                     // driver pushes on completion: push it here too. The
@@ -265,10 +267,15 @@ impl Interpreter {
                         let saved = self.save_for_param(name.as_str(), spec.param_local);
                         self.topic_state.for_param_restore_stack.push(saved);
                     }
-                    return Ok(true);
+                    return Ok(!left);
                 }
-                Some(done) => done,
-                None => 0,
+                // The items end at a sentinel: the driver reports the early exit.
+                ListKernelRun::Done { .. } => items.len(),
+                ListKernelRun::Bailed { at, retry } => {
+                    kernel_retry = Some(retry);
+                    at
+                }
+                ListKernelRun::Declined => 0,
             }
         } else {
             resume_index
@@ -841,6 +848,8 @@ impl Interpreter {
         // Set per iteration at the bind site below; the initial value is never
         // read.
         let mut writes_back_loop_var;
+        // The iteration's item, kept for the source variables' writeback.
+        let mut source_item: Option<Value> = None;
         let mut loop_items = match (live, stream) {
             (Some(array), _) => ForItemIter::Live {
                 array: array.clone(),
@@ -892,6 +901,9 @@ impl Interpreter {
         let source_registration = live
             .or(element_alias.indexed_array())
             .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
+        let has_source_vars = !spec.source_var_names.is_empty();
+        #[cfg(feature = "jit")]
+        let mut next_index = resume_index;
         'for_loop: loop {
             if let Some(reg) = &source_registration
                 && let Some(detached) = reg.take_detached()
@@ -899,6 +911,38 @@ impl Interpreter {
                 element_alias.retarget_array(&detached);
                 if let ForItemIter::Live { array, .. } = &mut loop_items {
                     *array = detached;
+                }
+            }
+            // Go back into the kernel after a bail. What it runs needs nothing
+            // bound, and an error is raised after the loop's restores.
+            #[cfg(feature = "jit")]
+            if let Some(retry) = kernel_retry.as_mut().filter(|r| r.at == next_index) {
+                let live = match &loop_items {
+                    ForItemIter::Live { array, .. } => Some(array),
+                    _ => None,
+                };
+                match self.retry_list_loop_kernel(
+                    code,
+                    spec,
+                    (items, live),
+                    retry,
+                    (body_start, loop_end),
+                    compiled_fns,
+                ) {
+                    Ok(ListKernelStep::At(done)) => {
+                        loop_items.skip_ahead(next_index, done);
+                        next_index = done;
+                        continue 'for_loop;
+                    }
+                    Ok(ListKernelStep::Left) => {
+                        completed_all = false;
+                        break;
+                    }
+                    Ok(ListKernelStep::Declined) => kernel_retry = None,
+                    Err(e) => {
+                        pull_error = Some(e);
+                        break;
+                    }
                 }
             }
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
@@ -909,6 +953,13 @@ impl Interpreter {
                     break;
                 }
             };
+            #[cfg(feature = "jit")]
+            {
+                next_index = idx + 1;
+            }
+            if has_source_vars {
+                source_item = Some(item.clone());
+            }
             let item = if let Some(bind) = &slot_only_bind {
                 rw_writeback = false;
                 writes_back_loop_var = false;
@@ -1540,7 +1591,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             if let Some(ref mut coll) = collected
                                 && self.stack.len() > stack_base
                             {
@@ -1606,7 +1664,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             break 'body_redo;
                         }
                         Err(e)
@@ -1680,7 +1745,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             if let Some(v) = e.return_value {
                                 if let Some(ref mut coll) = collected {
                                     crate::vm::vm_control_ops::collect_loop_value(coll, v);
@@ -1731,7 +1803,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             completed_all = false;
                             break 'for_loop;
                         }
@@ -1772,7 +1851,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             break 'body_redo;
                         }
                         Err(e)

@@ -260,7 +260,7 @@ impl Interpreter {
         topic: ClosureTopic,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        let unit = self.io.unit_of_source_sym(data.source_file_sym());
+        let unit = self.io.unit_of_source_sym(data.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // The body's `exec_one` points `current_code` at `cc`, which the
         // caller may free as soon as this returns (a `where * > 3` WhateverCode
@@ -810,17 +810,17 @@ impl Interpreter {
         let routine_base = self.routine_stack_len();
         let call_line = self.current_source_line();
         let call_file = self.executing_source_file_sym();
-        let def_file = data.source_file_sym();
+        let def_file = data.source_file;
         if cc.is_pointy_block || data.is_bare_block {
             // Bare blocks and pointy blocks are NOT routine boundaries.
             // Push a marker name so &?ROUTINE skips them and finds the
             // enclosing sub/method.
-            self.push_block_routine_with_location(
-                data.package,
+            self.push_called_block_frame(
+                data,
                 crate::symbol::wk::pointy_block(),
                 call_line,
                 call_file,
-                def_file,
+                cc.is_whatever_code,
             );
         } else if cc.is_routine {
             // A genuine routine (a named `sub`/`my sub`, or an anonymous one
@@ -860,16 +860,19 @@ impl Interpreter {
             // able to tell that a `return` aimed at it (e.g. from an inline
             // CATCH handler) still has its routine on the stack.
             self.set_top_routine_callable_id(data.id);
+            if let Some(kind) = data.env.get("__mutsu_callable_type") {
+                self.show_top_routine_as_declared(kind);
+            }
             if cc.is_hidden_from_backtrace {
                 self.hide_top_routine_from_backtrace();
             }
         } else {
-            self.push_block_routine_with_location(
-                data.package,
+            self.push_called_block_frame(
+                data,
                 data.name,
                 call_line,
                 call_file,
-                def_file,
+                cc.is_whatever_code,
             );
         }
         self.attach_closure_fixtures(data);
@@ -1423,24 +1426,7 @@ impl Interpreter {
         // `self.set_current_package(p)` statement near this function's end --
         // means the restore also runs when a Rust panic unwinds through the
         // body loop below, not just on normal completion.
-        let pkg_guard = {
-            let pkg = data.package.as_str();
-            // `GLOBAL` counts: a block declared at file scope and *invoked from
-            // a module* (`Test::Util`'s `group-of` calling the caller's block)
-            // must still declare its classes in `GLOBAL`, not in the module's
-            // package. Skipping the restore for GLOBAL left the callee's package
-            // in place, so `group-of { … my class Foo {} … }` named the class
-            // `Test::Util::Foo` and every message quoting it diverged from raku
-            // (roast/integration/error-reporting.t).
-            if !pkg.is_empty()
-                && !crate::runtime::utils::has_routine_scope_marker(pkg)
-                && data.package != self.current_package_sym()
-            {
-                Some(self.enter_package_guarded_sym(data.package))
-            } else {
-                None
-            }
-        };
+        let pkg_guard = self.enter_closure_package(data);
         // `samewith` is lexical to the routine containing it. An anonymous
         // `sub` has no registry name to restart through, so retain the
         // callable value for the duration of this routine frame. Bare and
@@ -1471,7 +1457,7 @@ impl Interpreter {
         // (`vm_task_park`); a resumed one continues where it parked.
         let claim = self.claim_task_root(data, cc, saved_stack_depth);
         let task_frame = !matches!(claim, super::vm_task_park::TaskRootClaim::No);
-        let (mut ip, is_task_root) = self.task_frame_start(claim, saved_stack_depth);
+        let (mut ip, is_task_root) = self.task_frame_start(cc, claim, saved_stack_depth);
         let given_base = self.topic_state.inline_given_scopes.len();
         while ip < cc.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_named_inner.rs — at
@@ -1620,8 +1606,8 @@ impl Interpreter {
                     result = Ok(());
                     break;
                 }
-                Err(e) => {
-                    if is_task_root && Self::is_await_park(&e) {
+                Err(mut e) => {
+                    if is_task_root && self.frame_parks(&mut e, cc, &mut ip, saved_stack_depth) {
                         self.park_task_root_frame(data, cc, ip);
                     }
                     loan_env!(self, restore_let_saves(let_mark));

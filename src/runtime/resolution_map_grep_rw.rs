@@ -103,7 +103,7 @@ impl Interpreter {
             if needs_call_path {
                 // Fall through to call_sub_value path for complex cases
                 let keeps_outer_topic = super::resolution_map_grep::block_keeps_outer_topic(&data);
-                let arity = crate::runtime::map_grep_plan::inline_loop_arity(&data);
+                let arity = self.sub_group(&data);
                 // An explicit `is rw`/`is raw` scalar block param (`-> Int $x
                 // is rw { $x++ }`) rw-aliases the source element's container,
                 // same as a `$_`-mutating block via `topic_key` below -- but a
@@ -319,6 +319,11 @@ impl Interpreter {
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 vm.topic_state.topic_owner = slot.topic_owner.clone();
+                vm.topic_state.copied_pair_body = if slot.pair_values_copied {
+                    std::ptr::from_ref::<CompiledCode>(code) as usize
+                } else {
+                    0
+                };
                 slot.take_first_phaser(src.has(1));
                 // A `NEXT` phaser fires after every iteration, including one
                 // ended by `next` (not by `last`).
@@ -363,10 +368,7 @@ impl Interpreter {
                     .flatten();
                 while !by_last && !src.satisfied(result, produced_base) && src.has(i + 1) {
                     if arity > 1 && !src.has(i + arity) {
-                        return Err(RuntimeError::new(format!(
-                            "Too few positionals passed; expected {arity} arguments but got {}",
-                            src.buf.len() - i
-                        )));
+                        return Err(RuntimeError::too_few_elements(arity, src.buf.len() - i));
                     }
                     // The elements taken, this one included: if the callback
                     // dies, the Seq resumes after it (#12401).

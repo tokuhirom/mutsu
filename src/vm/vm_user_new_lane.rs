@@ -60,7 +60,6 @@
 //! deferred `.map`/`.grep` argument is reified.
 
 use super::*;
-use crate::vm::vm_method_call_attrs::CallAttrs;
 use crate::vm::vm_method_call_plan::{MethodFastHints, MethodFrameFacts};
 
 /// The replayable outcome of one class's `.new` dispatch tail.
@@ -138,8 +137,8 @@ impl Interpreter {
         let Some(cc) = def.compiled_code.as_ref() else {
             return;
         };
-        let gate = self.method_fast_gate(def, cc, owner.as_str(), target, CallAttrs::Empty, args);
-        if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
+        let gate = self.method_fast_gate(def, cc, owner.as_str(), target, args);
+        if !gate.fast || gate.has_rw_params {
             return;
         }
         let ctor_plan = self.native_ctor_plan(class_sym);
@@ -200,7 +199,6 @@ impl Interpreter {
             || method_sym != crate::symbol::wk::new_method()
             || !plain
             || self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
@@ -213,7 +211,9 @@ impl Interpreter {
         };
         let scan =
             crate::vm::vm_ctor_arg_scan::ctor_early_args_scan(&self.stack[target_idx + 1..], true)?;
-        if self.types.method_wrapped_on(class_sym, method_sym) {
+        if self.types.find_method_on(class_sym)
+            || self.types.method_wrapped_on(class_sym, method_sym)
+        {
             return None;
         }
         let plan = self.user_new_lane_hit(class_sym)?;

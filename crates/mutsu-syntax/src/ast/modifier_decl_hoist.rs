@@ -20,6 +20,21 @@ use super::{Expr, Stmt};
 // Cost: O(s), s = statements of the sequence.
 pub fn split(stmt: Stmt) -> (Option<Stmt>, Stmt) {
     let mut stmts = match stmt {
+        // `my $x += $_, 7 for ...`: the compound declaration heads a tail. Its
+        // assignment stays in the loop.
+        Stmt::SyntheticBlock(mut stmts)
+            if stmts.len() >= 2
+                && stmts
+                    .first()
+                    .is_some_and(|head| super::decl_compound_assign::declared(head).is_some()) =>
+        {
+            if let Stmt::DeclCompoundGroup(mut parts) = stmts.remove(0) {
+                let declaration = parts.remove(0);
+                parts.append(&mut stmts);
+                return (Some(declaration), Stmt::SyntheticBlock(parts));
+            }
+            stmts
+        }
         // A bind group (`my @a := @b for ...`) splits the same way: its bound
         // declaration is hoisted, its re-read stays in the loop.
         Stmt::SyntheticBlock(stmts)

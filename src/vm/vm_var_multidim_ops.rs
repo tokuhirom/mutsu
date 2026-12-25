@@ -960,6 +960,10 @@ impl Interpreter {
                 });
                 let mut out = Vec::with_capacity(indices.len());
                 for idx in indices.iter() {
+                    // `@a[0, *-1; 0]`: an element counts from the end of this
+                    // level, as a lone `*-1` does.
+                    let resolved = self.resolve_whatever_code_index(idx, target);
+                    let idx = resolved.as_ref().unwrap_or(idx);
                     let level =
                         crate::vm::vm_var_multidim_helpers::index_to_usize(idx).and_then(|i| {
                             crate::vm::vm_multidim_level_read::multidim_level_elem(target, i)
@@ -971,7 +975,7 @@ impl Interpreter {
                             // A missing slot of a real Array reads as its
                             // element default, Any (indexing further into the
                             // Any type object stays Any, matching raku).
-                            missing_multi_dim_read(rest, true)
+                            self.missing_row_read(rest)
                         } else {
                             self.multi_dim_index_read(&Value::NIL, rest)?
                         }
@@ -1034,7 +1038,7 @@ impl Interpreter {
                         } else if level.is_real {
                             // Out of bounds on a real Array: the element default
                             // (Any), like a single-dim OOB read; a List stays Nil.
-                            missing_multi_dim_read(rest, true)
+                            self.missing_scalar_row_read(rest)
                         } else {
                             // Out of bounds — return Nil for scalar index
                             Value::NIL
@@ -1051,7 +1055,7 @@ impl Interpreter {
                             if let Some(elem) = level.elem {
                                 self.multi_dim_element_read(&elem, rest)?
                             } else if level.is_real {
-                                missing_multi_dim_read(rest, true)
+                                self.missing_scalar_row_read(rest)
                             } else {
                                 Value::NIL
                             }
@@ -1070,6 +1074,48 @@ impl Interpreter {
                 })
             }
         }
+    }
+
+    /// [`Self::missing_row_read`] below a single index: before a list or `*`
+    /// asks for a slice, 6.e reads a block as one more single index.
+    // Cost: O(E + d), E = selected leaves, d = dimensions; plus the blocks.
+    fn missing_scalar_row_read(&mut self, rest: &[Value]) -> Value {
+        if rest.iter().any(dim_is_read_slice) {
+            self.missing_row_read(rest)
+        } else {
+            missing_multi_dim_read(rest, true)
+        }
+    }
+
+    /// What the dimensions `rest` read below a row that is not there. A block
+    /// among them is asked with 1, the `.elems` of a missing element, and may
+    /// name several indices.
+    // Cost: O(E + d), E = selected leaves, d = dimensions; plus the blocks.
+    fn missing_row_read(&mut self, rest: &[Value]) -> Value {
+        if !rest
+            .iter()
+            .any(|dim| matches!(dim.view(), ValueView::Sub(..)))
+        {
+            return missing_multi_dim_read(rest, true);
+        }
+        let dims: Vec<Value> = rest
+            .iter()
+            .map(|dim| {
+                let index = self.eval_whatever_code_index(dim, 1);
+                // Before 6.e a block is a slice, also of a single index.
+                match index {
+                    Some(index)
+                        if dim_is_read_slice(dim)
+                            && normalize_multidim_dim(&index).as_list_items().is_none() =>
+                    {
+                        Value::array(vec![index])
+                    }
+                    Some(index) => index,
+                    None => dim.clone(),
+                }
+            })
+            .collect();
+        missing_multi_dim_read(&dims, true)
     }
 
     fn multi_dim_hash_read(
@@ -1824,7 +1870,10 @@ impl Interpreter {
                     dim.view(),
                     ValueView::Array(_, kind) if kind.is_itemized()
                 );
-                let dim = self.itemized_as_single_subscript(dim, is_positional)?;
+                let mut dim = self.itemized_as_single_subscript(dim, is_positional)?;
+                if is_positional {
+                    dim = self.complex_subscript(dim)?;
+                }
                 // One index, but the subscript is still a slice.
                 Ok(if itemized {
                     Value::array(vec![dim])

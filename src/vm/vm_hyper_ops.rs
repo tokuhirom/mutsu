@@ -61,6 +61,7 @@ impl Interpreter {
                 return Err(RuntimeError::typed("X::Assignment::RO", attrs));
             }
         }
+        self.refuse_untranslatable(&target)?;
         let text = self.subst_subject(&target)?;
 
         let translated = crate::builtins::transliterate::transliterate(
@@ -216,6 +217,21 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
+        // The inner operator was interned by the compiler, so `as_str` is the
+        // interner's own `&'static str` and this allocates nothing. Its shape
+        // is decoded ONCE here: `hyper_op_pair` recurses per element (and per
+        // nested Hash/Pair/list level), and each of those used to re-derive it.
+        let op_shape = if assigning {
+            crate::compiled_operator::InfixShape::lower_assigning(op.as_str())
+        } else {
+            crate::compiled_operator::InfixShape::lower(op.as_str())
+        };
+        if let Some(result) =
+            self.hyper_numeric_lists(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)
+        {
+            self.stack.push(result);
+            return Ok(());
+        }
         // An object that is `Positional` but not `Iterable` (a NativeCall `CArray`)
         // ties rakudo's three `Hyper` candidates against any other listy operand
         // (`X::Multi::Ambiguous`); against a plain scalar it expands as its `.list`.
@@ -265,16 +281,6 @@ impl Interpreter {
         let right_iterable = self.hyper_operand_is_iterable(&right);
         let left = self.hyper_iterable_instance_operand(left, right_iterable)?;
         let right = self.hyper_iterable_instance_operand(right, left_iterable)?;
-        // The inner operator was interned by the compiler, so `as_str` is the
-        // interner's own `&'static str` and this allocates nothing. Its shape
-        // is decoded ONCE here: `hyper_op_pair` recurses per element (and per
-        // nested Hash/Pair/list level), and each of those used to re-derive it.
-        let op = op.as_str();
-        let op_shape = if assigning {
-            crate::compiled_operator::InfixShape::lower_assigning(op)
-        } else {
-            crate::compiled_operator::InfixShape::lower(op)
-        };
         // X::HyperOp::Infinite: when the result length is determined by an
         // infinite/lazy operand, the hyper op cannot produce a finite result.
         // Checked once at the top level (nested elements are already realized).
@@ -416,6 +422,9 @@ impl Interpreter {
             &deitemize_hyper_operand(left),
             &deitemize_hyper_operand(right),
         );
+        if let Some(result) = self.hyper_numeric_lists(op, left, right, dwim_left, dwim_right) {
+            return Ok(result);
+        }
         // A Junction of lists or hashes: the operator works on each of them.
         for (side, junction) in [left, right].into_iter().enumerate() {
             if let ValueView::Junction { kind, values } = junction.view()
@@ -491,6 +500,9 @@ impl Interpreter {
         if let ValueView::Hash(map) = left.view()
             && !is_listy(right)
         {
+            if hash_refuses_scalar(map.len(), dwim_left, dwim_right) {
+                return Err(hyperop_nondwim_error(map.len(), 1, op.leaf()));
+            }
             let map = map.clone();
             let mut result = crate::value::user_key_map::with_capacity(map.len());
             for (key, value) in map.iter() {
@@ -507,6 +519,9 @@ impl Interpreter {
         if let ValueView::Hash(map) = right.view()
             && !is_listy(left)
         {
+            if hash_refuses_scalar(map.len(), dwim_right, dwim_left) {
+                return Err(hyperop_nondwim_error(1, map.len(), op.leaf()));
+            }
             let map = map.clone();
             let mut result = crate::value::user_key_map::with_capacity(map.len());
             for (key, value) in map.iter() {
@@ -773,11 +788,23 @@ fn hyperop_infinite_error(side: &str) -> RuntimeError {
     err
 }
 
+/// Whether a hyper operator refuses a hash of `keys` keys against a scalar:
+/// the scalar is one element, which only a dwim arrow repeats for each key.
+// Cost: O(1).
+pub(super) fn hash_refuses_scalar(keys: usize, dwim_hash: bool, dwim_scalar: bool) -> bool {
+    !dwim_scalar && keys != 1 && (keys != 0 || !dwim_hash)
+}
+
 /// Build an `X::HyperOp::NonDWIM` exception carrying `left-elems`,
 /// `right-elems`, and `operator` attributes for a non-dwimmy hyper op length
 /// mismatch. `op` is the infix source (e.g. `+`); `.operator` is exposed as
 /// a routine handle named `infix:<+>` so `.operator.name` works.
-fn hyperop_nondwim_error(left_elems: usize, right_elems: usize, op: &str) -> RuntimeError {
+// Cost: O(1).
+pub(crate) fn hyperop_nondwim_error(
+    left_elems: usize,
+    right_elems: usize,
+    op: &str,
+) -> RuntimeError {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("left-elems".to_string(), Value::int(left_elems as i64));
     attrs.insert("right-elems".to_string(), Value::int(right_elems as i64));
@@ -790,10 +817,10 @@ fn hyperop_nondwim_error(left_elems: usize, right_elems: usize, op: &str) -> Run
         ),
     );
     let msg = format!(
-        "Lists on both sides of non-dwimmy hyperop are not of the same length: \
-         left: {} elements, right: {} elements",
-        left_elems, right_elems
+        "Lists on either side of non-dwimmy hyperop of infix:<{op}> are not of the same \
+         length while recursing\nleft: {left_elems} elements, right: {right_elems} elements"
     );
+    attrs.insert("recursing".to_string(), Value::TRUE);
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     let mut err = RuntimeError::new(format!("X::HyperOp::NonDWIM: {}", msg));
     err.exception = Some(Box::new(Value::make_instance(

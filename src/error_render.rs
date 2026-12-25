@@ -5,7 +5,7 @@
 //! parse errors render as `===SORRY!===` with a caret snippet, runtime errors
 //! with a backtrace render Raku-style (`message\n  in block <unit> at ...`).
 
-use crate::value::RuntimeError;
+use crate::value::{RuntimeError, Value};
 
 /// Extract a short, human-readable summary from a verbose parse error message.
 /// The parser produces messages like:
@@ -64,8 +64,18 @@ fn short_parse_message(msg: &str) -> String {
 /// Strip internal location details like "at line N (after M stmts)" from parse messages.
 fn strip_internal_location(msg: &str) -> String {
     let mut result = msg.to_string();
-    while let Some(start) = result.find(" at line ") {
+    let mut from = 0;
+    while let Some(start) = result[from..].find(" at line ").map(|at| from + at) {
+        // "(corresponding starter was at line 2)" is the diagnosis itself.
+        if result[..start].ends_with("starter was") {
+            from = start + 1;
+            continue;
+        }
         let rest = &result[start + " at line ".len()..];
+        // The line of the opening bracket is part of the message.
+        if result[..start].ends_with(" was") {
+            break;
+        }
         let digit_end = rest
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());
@@ -106,13 +116,17 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
 
     // Several sorrows of one compile (rakudo's `X::Comp::Group`): a bare
     // header, then each error with its own position.
-    if !err.grouped().is_empty() {
+    if !err.grouped().is_empty() || !err.other_worries().is_empty() {
         out.push_str("===SORRY!===\n");
         for (i, one) in std::iter::once(err).chain(err.grouped()).enumerate() {
             if i > 0 {
                 out.push('\n');
             }
             push_positioned(&mut out, one, source, program_name);
+        }
+        if !err.other_worries().is_empty() {
+            out.push_str("\nOther potential difficulties:\n");
+            out.push_str(&err.other_worries().join("\n"));
         }
         return out;
     }
@@ -141,6 +155,23 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
     }
 
     out
+}
+
+/// A program's compile error that rakudo raises as a plain `die` in the
+/// compiler: a bare heading and the message. A typed error is kept.
+// Cost: O(m), m = length of the message.
+pub(crate) fn untyped_compile_error(err: RuntimeError) -> RuntimeError {
+    if err.exception.is_some() {
+        return err;
+    }
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!("===SORRY!===\n{}", err.message)),
+    );
+    // A compile-time report has no frames to show.
+    attrs.insert("backtrace".to_string(), Value::NIL);
+    RuntimeError::from_exception_value(Value::make_instance(crate::sym!("X::Comp::Group"), attrs))
 }
 
 /// One compile error's message, `at FILE:LINE` and source snippet.

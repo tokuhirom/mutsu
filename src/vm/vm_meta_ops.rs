@@ -1,10 +1,25 @@
 use super::*;
 use crate::compiled_operator::MetaKind;
 
+/// Whether `value` is a `Slip`, whose elements are operands of their own.
+// Cost: O(1).
+fn is_slip(value: &Value) -> bool {
+    !value.is_lazy_match_value() && matches!(value.view(), ValueView::Slip(_))
+}
+
 impl Interpreter {
     pub(super) fn exec_meta_op(&mut self, meta: MetaKind, op: Symbol) -> Result<(), RuntimeError> {
+        self.settle_item_list_operands(2)?;
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
+        // `|@a X @b` is one call whose list of operands `@a` slips into.
+        if matches!(meta, MetaKind::Zip | MetaKind::Cross) && (is_slip(&left) || is_slip(&right)) {
+            let operands =
+                crate::runtime::builtins_collection_listops::slurped_elements(&[left, right]);
+            let count = operands.len() as u32;
+            self.stack.extend(operands);
+            return self.exec_meta_op_nary(meta, op, count);
+        }
         // The bare `X` / `Z` is the routine `infix:<X>` / `infix:<Z>`: a `multi`
         // candidate of that name that a `use` brought in (or the unit declared)
         // joins the core candidate and wins the call it accepts. The operands
@@ -216,6 +231,7 @@ impl Interpreter {
         op: Symbol,
         right_outer: bool,
     ) -> Result<(), RuntimeError> {
+        self.settle_item_list_operands(2)?;
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
         let op = op.as_str();
@@ -331,11 +347,16 @@ impl Interpreter {
         count: u32,
     ) -> Result<(), RuntimeError> {
         let n = count as usize;
+        self.settle_item_list_operands(n)?;
         let mut operands: Vec<Value> = Vec::with_capacity(n);
         for _ in 0..n {
             operands.push(self.stack.pop().unwrap_or(Value::NIL));
         }
         operands.reverse();
+        if operands.iter().any(is_slip) {
+            operands = crate::runtime::builtins_collection_listops::slurped_elements(&operands);
+        }
+        let n = operands.len();
         // A chain `a X b X c` is one call of the list-associative `infix:<X>`.
         if op.as_str().is_empty()
             && let Some(canon) = list_infix_routine(meta)

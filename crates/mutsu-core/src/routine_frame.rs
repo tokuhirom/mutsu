@@ -3,6 +3,23 @@
 
 use crate::symbol::Symbol;
 
+/// What a backtrace calls a frame when the frame's other fields do not say it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameDisplay {
+    /// `sub`, `method` or `block`, as the frame's flags have it.
+    #[default]
+    ByFlags,
+    /// A `method` value called by its code object (`5.$m`).
+    Method,
+    /// As [`FrameDisplay::Method`], for a `submethod`.
+    Submethod,
+    /// A `token`, `rule` or `regex`.
+    Regex,
+    /// The mainline of an `EVAL`. Its lexical outer is the code that called
+    /// `EVAL`, and rakudo's text lists that instead.
+    EvalUnit,
+}
+
 /// Entry in the routine stack, tracking the call chain for backtraces.
 ///
 /// `package`/`lexical_package`/`name`/`file`/`def_file` are interned
@@ -48,8 +65,13 @@ pub struct RoutineFrame {
     /// this frame, for a frame whose id is not its routine's registration id:
     /// a method invocation binds a fresh id per call. `0` = none recorded (the
     /// registration id identifies the frame). Read by
-    /// `Interpreter::return_target_is_live`.
+    /// `Interpreter::return_target_is_live`. For a called block it is the
+    /// block's own id, and `0` for a block that is no code object.
     pub callable_id: u64,
+    /// For a called block: the id of the callable (block or routine) that was
+    /// running where the block was written, `0` when that was a unit's
+    /// mainline. A backtrace names the block by it (#23911).
+    pub outer_id: u64,
     /// The call that pushed this frame reads its result only for its value
     /// (`StaticArgTypes::value_only_result`, set by the positional light call
     /// path): a parameter returned bare by THIS frame's own code needs no
@@ -76,4 +98,6 @@ pub struct RoutineFrame {
     /// default, a role body) and belongs to code the frame runs, so a
     /// `unit_scoped` frame does not hide it.
     pub fixtures_floor: u32,
+    /// How a backtrace names the frame; read by nothing else.
+    pub display: FrameDisplay,
 }

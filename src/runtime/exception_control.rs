@@ -109,6 +109,7 @@ impl Interpreter {
             || !matches!(
                 method,
                 "message" | "gist" | "Str" | "Stringy" | "backtrace" | "payload"
+                    | "explain" | "operation" | "gotn" | "expectedn" | "priors"
             )
         {
             return None;
@@ -317,6 +318,15 @@ impl Interpreter {
         // writes it to stderr and execution continues.
         if cn == "CX::Warn" {
             err.control = Some(crate::value::Control::Warn);
+        }
+        // `.rethrow` of a `take`'s or `emit`'s in a CONTROL block sends it on to
+        // the next handler out; `offer_control_signal` has the value.
+        if method == "rethrow" {
+            match cn.as_str() {
+                "CX::Take" => return Err(RuntimeError::take_signal(Value::NIL)),
+                "CX::Emit" => return Err(RuntimeError::emit_signal(Value::NIL)),
+                _ => {}
+            }
         }
         // `.rethrow` of a loop's or a `when`'s own signal in a CONTROL block
         // sends it on to the construct it belongs to.

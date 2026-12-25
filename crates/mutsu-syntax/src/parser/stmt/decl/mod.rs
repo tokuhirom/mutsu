@@ -13,7 +13,7 @@ pub(in crate::parser) mod has_tail;
 mod has_trait_argument;
 pub use has_decl::{attribute_type_seed, refuse_anon_variable};
 mod helpers;
-pub use helpers::normalize_language_version;
+pub use helpers::{is_supported_variable_trait, normalize_language_version};
 mod my_decl;
 mod my_decl_assign;
 mod my_decl_dispatch;
@@ -41,7 +41,7 @@ pub(in crate::parser::stmt) use my_decl_dispatch::our_routine;
 pub use use_decl::leading_version_pragma_end;
 pub(in crate::parser::stmt) use use_decl::{import_stmt, need_stmt, no_stmt, use_stmt};
 
-use super::super::expr::expression;
+use super::super::expr::expression_no_feed;
 use super::super::helpers::{ws, ws1};
 use super::super::parse_result::{PError, PResult, parse_char, take_while1};
 
@@ -254,8 +254,9 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
     // ending in it returns `(6 3)` (Math::Handy's `infix:</%>`). The trailing
     // items are therefore emitted as ONE list headed by the declared scalar,
     // after the declaration so evaluation order is unchanged.
-    let decl_name =
-        crate::ast::decl_target_var_name(&first).filter(|n| !n.starts_with(['$', '@', '%', '&']));
+    let decl_name = crate::ast::decl_target_var_name(&first)
+        .or_else(|| crate::ast::decl_tail::head_name(&first).map(str::to_string))
+        .filter(|n| !n.starts_with(['$', '@', '%', '&']));
     let mut stmts = vec![first];
     let mut r_inner = after_ws;
     if r_inner.starts_with(';') || r_inner.is_empty() || r_inner.starts_with('}') {
@@ -270,7 +271,7 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
         }
         return Ok((r_inner, comma_list(stmts)));
     }
-    let (r2, sink_expr) = expression(r_inner)?;
+    let (r2, sink_expr) = expression_no_feed(r_inner)?;
     check_sink_expr_two_terms_boundary(&sink_expr, r2)?;
     let mut sinks = vec![sink_expr];
     r_inner = r2;
@@ -286,7 +287,7 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
             r_inner = r2;
             break;
         }
-        let (r2, sink_expr) = expression(r2)?;
+        let (r2, sink_expr) = expression_no_feed(r2)?;
         check_sink_expr_two_terms_boundary(&sink_expr, r2)?;
         sinks.push(sink_expr);
         r_inner = r2;

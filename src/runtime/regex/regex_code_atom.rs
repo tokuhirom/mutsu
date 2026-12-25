@@ -7,6 +7,7 @@
 //! compiled engine's `Code` / `VarDecl` ops call it.
 
 use super::super::*;
+use super::regex_grammar_cursor::RuleSelf;
 
 impl Interpreter {
     /// Run one `CodeAssertion` atom `atom` at `pos`: the position it leaves the
@@ -37,7 +38,7 @@ impl Interpreter {
         };
         // Taken first, so the compiled engine's publication for this op never
         // outlives it, whichever way the atom returns.
-        let start_invocant = self.regex_state.code_block_start_invocant();
+        let rule_self = self.regex_state.take_rule_self();
         // Declarative-prefix (LTM) measurement: never execute the code
         // (ADR-0009). The two kinds are treated differently, per
         // roast/S05-grammar/protoregex.t:
@@ -69,11 +70,12 @@ impl Interpreter {
         // attribute (`$!n`, `$.n`) reads it too (#10730). The start rule's
         // own blocks run on the built invocant `.parse` made (#10848); every
         // other rule's on a cursor minted without BUILD.
-        let self_cursor = (code_needs_self(code) && self.class_is_grammar(pkg.as_str()))
-            .then(|| start_invocant.unwrap_or_else(|| self.new_grammar_cursor(chars, pos, pkg)));
-        let fixtures_mark = self_cursor
-            .as_ref()
-            .map(|cursor| self.begin_scoped_invocant(cursor.clone()));
+        let fixtures_mark = self.enter_rule_self(
+            code_needs_self(code),
+            rule_self.unwrap_or(RuleSelf::EnteredAt { from: pos, pos }),
+            chars,
+            pkg,
+        );
         // The rule's code closes over the scope of the file declaring it
         // (#13915), which is not the running rule's for an inherited one.
         let rule = self.regex_state.code_atom_rule.take();
@@ -164,8 +166,11 @@ impl Interpreter {
         chars: &[char],
         pos: usize,
         current_caps: &RegexCaptures,
+        pkg: Symbol,
     ) -> Option<(usize, RegexCaptures)> {
-        self.regex_var_decl_run(code, chars, pos, current_caps)
+        self.with_rule_self(code, chars, pos, pkg, |interp| {
+            interp.regex_var_decl_run(code, chars, pos, current_caps)
+        })
     }
 
     /// The value an `@`/`%` `:my` declaration stores from its initializer
@@ -419,12 +424,51 @@ impl Interpreter {
         Some((pos, RegexCaptures::default()))
     }
 
-    /// Run one `<{ code }>` closure interpolation at `pos`: evaluate `code` to a
-    /// pattern, then match that pattern here. Only the pattern's first match
-    /// counts (the caller cannot backtrack into it), and its positional and
-    /// named captures join the caller's.
+    /// Run one `<{ code }>` closure interpolation at `pos` and answer the
+    /// pattern its result is matched as.
     // Cost: O(n) for the subject text handed to the code, plus one run of the
-    // code and the match of the pattern it returns, n = the subject's chars.
+    // code and the parse of its result, n = the subject's chars.
+    pub(super) fn regex_closure_interp_parsed(
+        &mut self,
+        code: &str,
+        body: Option<&std::sync::Arc<Vec<crate::ast::Stmt>>>,
+        chars: &[char],
+        pos: usize,
+        current_caps: &RegexCaptures,
+        ignore_case: bool,
+    ) -> Option<std::sync::Arc<RegexPattern>> {
+        let target: String = chars.iter().collect();
+        let matched_so_far: String = chars[current_caps.inline_match_from().min(chars.len())..pos]
+            .iter()
+            .collect();
+        let source = self.eval_regex_closure_interpolation(
+            code,
+            body,
+            current_caps,
+            &target,
+            &matched_so_far,
+        )?;
+        if !self.monkey_see_no_eval()
+            && crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(&source)
+        {
+            super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
+                *e.borrow_mut() =
+                    Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error());
+            });
+            return None;
+        }
+        if ignore_case {
+            // An `:i` in force around the atom holds inside its pattern too.
+            self.parse_regex(&format!(":i {source}"))
+        } else {
+            self.parse_regex(&source)
+        }
+    }
+
+    /// [`Self::regex_closure_interp_parsed`] matched here, for the matchers
+    /// that take one end of a leaf atom. Rakudo gives the interpolated pattern
+    /// a match of its own: its captures are discarded.
+    // Cost: that of the parse, plus the match of the pattern.
     pub(super) fn regex_closure_interp_atom(
         &mut self,
         code: &str,
@@ -432,44 +476,13 @@ impl Interpreter {
         chars: &[char],
         pos: usize,
         current_caps: &RegexCaptures,
+        ignore_case: bool,
     ) -> Option<(usize, RegexCaptures)> {
-        'run: {
-            let interp = &mut *self;
-            let target: String = chars.iter().collect();
-            let matched_so_far: String = chars
-                [current_caps.inline_match_from().min(chars.len())..pos]
-                .iter()
-                .collect();
-            let pattern_str = interp.eval_regex_closure_interpolation(
-                code,
-                body,
-                current_caps,
-                &target,
-                &matched_so_far,
-            );
-            if let Some(ref pat_str) = pattern_str
-                && !interp.monkey_see_no_eval()
-                && crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(pat_str)
-            {
-                super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-                    *e.borrow_mut() = Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error());
-                });
-                break 'run None;
-            }
-            if let Some(pat_str) = pattern_str
-                && let Some(parsed) = interp.parse_regex(&pat_str)
-            {
-                let pkg = interp.current_package_sym();
-                // Rakudo gives the interpolated pattern a match of its own:
-                // its captures are discarded, not merged into the caller's.
-                if let Some((end, _inner_caps)) =
-                    interp.regex_match_end_from_caps_in_pkg(&parsed, chars, pos, pkg)
-                {
-                    break 'run Some((end, RegexCaptures::default()));
-                }
-            }
-            None
-        }
+        let parsed =
+            self.regex_closure_interp_parsed(code, body, chars, pos, current_caps, ignore_case)?;
+        let pkg = self.current_package_sym();
+        self.regex_match_end_from_caps_in_pkg(&parsed, chars, pos, pkg)
+            .map(|(end, _)| (end, RegexCaptures::default()))
     }
 }
 

@@ -4,6 +4,9 @@
 use crate::value::{RuntimeError, Value, ValueView};
 use crate::vm::vm_undefined_operands::is_undefined_operand;
 
+/// How two values are ordered: `cmp`, or the `:by` of the call.
+type Order<'o> = dyn FnMut(&Value, &Value) -> Result<i32, RuntimeError> + 'o;
+
 /// The range that covers the values folded so far.
 struct Bounds {
     lo: Value,
@@ -65,15 +68,24 @@ fn no_bounds() -> Bounds {
 /// of its elements, any other value by itself. An undefined value takes no
 /// part.
 // Cost: O(e) comparisons, e = elements of `value`, nested lists included.
-fn widen(bounds: &mut Option<Bounds>, value: &Value) -> Result<(), RuntimeError> {
+fn widen(
+    bounds: &mut Option<Bounds>,
+    value: &Value,
+    order: &mut Order<'_>,
+) -> Result<(), RuntimeError> {
     let value = value.deref_container();
     let value = value.descalarize();
     let range = match range_bounds(value) {
         Some(range) => Some(range),
-        None => match value.as_list_items() {
-            Some(items) => Some(bounds_of(items.iter())?.unwrap_or_else(no_bounds)),
-            None => None,
-        },
+        None => {
+            let storage = value.list_subclass_storage();
+            match storage.as_ref().unwrap_or(value).as_list_items() {
+                // A `Seq` is no `Positional`: it is one value, and no endpoint.
+                Some(_) if crate::runtime::value_type_name(value) == "Seq" => None,
+                Some(items) => Some(bounds_of(items.iter(), order)?.unwrap_or_else(no_bounds)),
+                None => None,
+            }
+        }
     };
     let Some(range) = range else {
         if is_undefined_operand(value) {
@@ -113,10 +125,13 @@ fn widen(bounds: &mut Option<Bounds>, value: &Value) -> Result<(), RuntimeError>
 }
 
 // Cost: O(e) comparisons, e = elements, nested lists included.
-fn bounds_of<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Option<Bounds>, RuntimeError> {
+fn bounds_of<'a>(
+    values: impl Iterator<Item = &'a Value>,
+    order: &mut Order<'_>,
+) -> Result<Option<Bounds>, RuntimeError> {
     let mut bounds = None;
     for value in values {
-        widen(&mut bounds, value)?;
+        widen(&mut bounds, value, order)?;
     }
     Ok(bounds)
 }
@@ -126,12 +141,32 @@ fn bounds_of<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Option<Bound
 pub(crate) fn minmax_of<'a>(
     values: impl Iterator<Item = &'a Value>,
 ) -> Result<Value, RuntimeError> {
+    minmax_by(values, &mut order)
+}
+
+/// [`minmax_of`] with the ordering `by` in place of `cmp`.
+// Cost: O(e) calls of `by`, e = elements, nested lists included.
+pub(crate) fn minmax_by<'a>(
+    values: impl Iterator<Item = &'a Value>,
+    by: &mut Order<'_>,
+) -> Result<Value, RuntimeError> {
     let Bounds {
         lo,
         hi,
         excludes_lo,
         excludes_hi,
-    } = bounds_of(values)?.unwrap_or_else(no_bounds);
+    } = bounds_of(values, by)?.unwrap_or_else(no_bounds);
+    // A Hash or a Set is an endpoint as it is, unless it stands above a number.
+    let is_whole = |v: &Value| v.is_quanthash() || matches!(v.view(), ValueView::Hash(_));
+    if is_whole(&lo) || (is_whole(&hi) && !lo.is_numeric()) {
+        let bare = |v: Value| v.with_hash_itemized(false);
+        return Ok(Value::generic_range(
+            bare(lo),
+            bare(hi),
+            excludes_lo,
+            excludes_hi,
+        ));
+    }
     crate::vm::vm_misc_typed_range::range_of_endpoints(
         endpoint(lo)?,
         endpoint(hi)?,

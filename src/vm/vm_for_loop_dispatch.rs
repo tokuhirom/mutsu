@@ -35,9 +35,16 @@ impl Interpreter {
         let result = if !spec.body_declares_routines {
             self.exec_for_loop_op_inner(code, spec, ip, compiled_fns)
         } else {
-            let snapshot = self.snapshot_routine_registry();
+            let loop_ip = *ip;
+            let site = (code.ops.as_ptr() as usize, loop_ip);
+            let parked_here = |vm: &Self| {
+                let state = vm.async_state.gather_for_loop_resume.as_ref();
+                state.is_some_and(|state| state.resume_op_site() == site)
+            };
+            let snapshot = self.open_routine_region(code, loop_ip, parked_here(self));
             let result = self.exec_for_loop_op_inner(code, spec, ip, compiled_fns);
-            self.restore_routine_registry(snapshot);
+            let suspended = result.is_err() && parked_here(self);
+            self.close_routine_region(code, loop_ip, snapshot, suspended);
             result
         };
         for (name, kind) in saved_readonly {
@@ -241,7 +248,13 @@ impl Interpreter {
 
         // Fast path for integer range iteration: avoid materializing the entire range.
         // Applies when the range is simple (arity 1, not threaded, no writeback, no collect).
-        if !spec.threaded && !spec.collect && !spec.do_writeback && spec.arity <= 1 && !spec.kv_mode
+        if !spec.threaded
+            && !spec.collect
+            && !spec.do_writeback
+            && spec.arity <= 1
+            && !spec.kv_mode
+            // `-> *@a` takes its elements from the chunk.
+            && spec.chunk_local.is_none()
         {
             let int_range = match iterable.view() {
                 ValueView::Range(a, b) => Some((a, b, true)), // a..b (inclusive)
@@ -326,7 +339,7 @@ impl Interpreter {
             let loop_end = spec.body_end as usize;
             self.exec_for_loop_lazy_gather(code, spec, &ll, body_start, loop_end, compiled_fns)?;
             if ll.gather_finished() {
-                self.reify_seq_body(&body)?;
+                self.pull_seq_body(&body)?;
             }
             *ip = loop_end;
             return Ok(());
@@ -535,6 +548,14 @@ impl Interpreter {
             expanded
         } else {
             raw_items
+        };
+        // An Array holds its elements in containers, which a slurpy keeps
+        // whole; a List's elements are flattened into it.
+        let items = match iterable.view() {
+            ValueView::Array(_, kind) if spec.lone_slurpy && kind.is_real_array() => {
+                items.into_iter().map(Self::itemize_value).collect()
+            }
+            _ => items,
         };
         // A zero-positional-parameter signature (`-> { }`, `-> *%h { }`) still
         // receives one chunk per iteration, so the FIRST invocation already

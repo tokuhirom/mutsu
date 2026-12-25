@@ -1,0 +1,90 @@
+# Scratch branch only, never merged: runs the last steps of ci.yml's `test` job.
+name: Measure the late check
+on: push
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+    steps:
+      - name: Check out the tested merge
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its parents: the tested `main`, the PR's head.
+          fetch-depth: 2
+          ref: 7b26fc5f545ec6155a259579eb979d98088b7760
+
+      - name: Merge the PR into the main of now
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tested=$(git rev-parse HEAD^1)
+          head=$(git rev-parse HEAD^2)
+          git fetch --quiet --no-tags --depth=1 origin main
+          main=$(git rev-parse FETCH_HEAD)
+          # Without a change to Rust source or manifests there is nothing new to check.
+          if git diff --quiet "$tested" "$main" -- '*.rs' '*.toml' Cargo.lock; then
+            echo "No Rust source changed on main since $tested, which this run tested."
+            exit 0
+          fi
+          # `merge-tree` needs the three trees, not the history between them.
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$main...$head" --jq .merge_base_commit.sha)
+          git fetch --quiet --no-tags --depth=1 origin "$base"
+          if ! tree=$(git merge-tree --write-tree --merge-base="$base" "$main" "$head"); then
+            echo "$tree"
+            echo "::error::The PR conflicts with main ($main). Merge main into the branch."
+            exit 1
+          fi
+          git read-tree -u --reset "$tree"
+          echo "Checking $head merged into $main (tested: $tested)."
+          echo "main=$main" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+        if: steps.latest.outputs.main
+        with:
+          # As in `test-check`, whose dependency cache this restores.
+          components: clippy, rustfmt
+
+      - name: Cache cargo (rust-cache)
+        if: steps.latest.outputs.main
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: "ci-linux"
+          save-if: false
+
+      - name: Install mold
+        if: steps.latest.outputs.main
+        uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        with:
+          mold-version: '2.42.0'
+          make-default: false
+
+      - name: The PR compiles on the main of now
+        if: steps.latest.outputs.main
+        env:
+          MAIN: ${{ steps.latest.outputs.main }}
+        # The packages of the Clippy step, in one invocation for its reasons.
+        run: |
+          set -euo pipefail
+          check() {
+            cargo check --all-targets -p mutsu -p mutsu-syntax -p mutsu-core -p mutsu-compiler -p mutsu-cli -p mutsu-lsp
+          }
+          if check; then
+            exit 0
+          fi
+          # Tell the PR's own break from one that is on `main` already.
+          git read-tree -u --reset "$MAIN"
+          if check; then
+            echo "::error::The PR compiles on the main it was tested with, but not on $MAIN. Merge main into the branch and fix the build."
+          else
+            echo "::error::main itself ($MAIN) does not compile. Once it is fixed, re-run this job alone."
+          fi
+          exit 1

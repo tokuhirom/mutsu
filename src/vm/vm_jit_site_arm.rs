@@ -39,12 +39,13 @@
 //!   parameter, no `*%h`, the arity) is a function of the plan;
 //! * whether the method was ever wrapped is a function of the registry, so
 //!   it holds as long as both registry generations are the entry's;
-//! * the process-wide latches (a user `^find_method`, a user infix
-//!   operator, a wrapped routine, a spoiled local read, a rebound
-//!   `&return`, an atomic or dirty shared variable, a lexical operator
+//! * no user `^find_method` answers for the receiver's class: such a class
+//!   gets no site entry, which holds as the previous point does;
+//! * the process-wide latches (a user infix operator, a wrapped routine, a rebound `&return`, a dirty shared
+//!   variable, one of the frame's names marked in `local_read_names`, a lexical operator
 //!   scope) only move through `crate::spec_gate::note_change`.
 //!
-//! So the arm decides the first two when it is built, and reads the spec
+//! So the arm decides the first three when it is built, and reads the spec
 //! gate epoch before it finds the latches clear ([`Interpreter::folded_gates_clear`]). A
 //! call whose entry passed and whose epoch is unchanged checks only the
 //! per-interpreter flags, the two generations and the per-call argument
@@ -87,6 +88,20 @@ struct ArmEntry {
     /// method was not wrapped under the entry's registry generations: the
     /// direct path may run it.
     direct: bool,
+}
+
+/// Whether the slots of `site`'s frame are all its reads have to look at: none
+/// of its names is an atomic variable
+/// (`crate::local_read_names`). Marking a name moves the spec gate epoch, so
+/// the answer holds for an arm as long as its epoch is current.
+// Cost: O(1) (at most 16 loads).
+fn site_reads_its_slots(site: &KernelSiteEntry) -> bool {
+    if site.plan.slot_frame {
+        !site.plan.slot_atomic_names.any_possible()
+    } else {
+        // Only a slot frame's plan holds its names.
+        !crate::local_read_names::any()
+    }
 }
 
 const _: fn() = || {
@@ -148,7 +163,8 @@ impl Interpreter {
             let entries = entries
                 .into_iter()
                 .map(|site| ArmEntry {
-                    direct: self.types.direct_entry_ok(&site, method, arity),
+                    direct: self.types.direct_entry_ok(&site, method, arity)
+                        && site_reads_its_slots(&site),
                     site,
                 })
                 .collect();
@@ -191,12 +207,8 @@ impl Interpreter {
     /// `crate::spec_gate::note_change`.
     // Cost: O(1), two of them a lock-free snapshot read.
     fn folded_gates_clear(&self) -> bool {
-        !crate::runtime::find_method_intercept::any_user_find_method()
-            && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0
-            && super::vm_jit::local_read_unspoiled()
+        !super::vm_jit::user_infix_declared()
             && !crate::env::return_rebound_possible()
-            && !crate::runtime::runtime_var_meta::atomic_var_seen_anywhere()
-            && !self.lexicals.atomic_var_seen()
             && !self.threads.shared_vars_dirty_any()
             && !self.dispatch.compiled_bodies_miss_a_wrap()
             && self.dispatch.lexical_operator_scopes.is_empty()
@@ -212,7 +224,6 @@ impl Interpreter {
             // Lexical, as `method_site_ic_gates_clear` (#22988).
             && !self.module.lexical_fatal_mode
             && !self.rw_return_context
-            && self.lexicals.var_bindings.is_empty()
             && super::vm_method_kernel_run::kernels_on()
             && self.types.registry().method_generation == site.method_generation
             && self.types.registry_write_generation() == site.write_generation
@@ -231,7 +242,7 @@ impl Interpreter {
         site: &KernelSiteEntry,
     ) -> Option<()> {
         debug_assert!(
-            self.folded_gates_clear(),
+            self.folded_gates_clear() && site_reads_its_slots(site),
             "a latch folded into the spec gate epoch was set without crate::spec_gate::note_change"
         );
         // Lent out for the attempt, as in `try_method_site_ic_kernel`.
@@ -269,10 +280,8 @@ impl Interpreter {
         {
             return None;
         }
-        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
-        if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
-            || (!args.is_empty() && !self.lean_args_ok(&plan.def, args))
-        {
+        target.as_instance()?;
+        if !args.is_empty() && !self.lean_args_ok(&plan.def, args) {
             return None;
         }
         self.try_method_kernel_folded(kernel, body, target, args)

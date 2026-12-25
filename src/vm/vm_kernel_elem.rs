@@ -91,26 +91,26 @@ pub(super) fn kernel_elem_entry_ok(
 }
 
 /// The aggregate `GetLocal` fast path's dynamic half for slot `idx`: no
-/// `$CALLER::` alias, sigilless attribute alias or atomic variable that could
-/// answer this name instead of the slot.
-// Cost: O(1) (two latch loads; a name probe once an atomic exists).
+/// atomic variable could answer this name instead of
+/// the slot.
+// Cost: O(1) (a latch load; a name probe once such a name exists).
 pub(super) fn local_read_unspoiled_for(code: &CompiledCode, idx: usize) -> bool {
-    crate::vm::vm_jit::local_read_unspoiled()
-        || (crate::vm::vm_jit::local_read_unspoiled_by_any_name()
-            && code
-                .locals
-                .get(idx)
-                .is_some_and(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
+    crate::local_read_names::slot_is_whole(&code.locals, idx)
 }
 
 /// Whether the core subscript answers a kernel's accesses: no user
-/// `postcircumfix:<[ ]>` (`positional`) or `postcircumfix:<{ }>`, no `rw`
+/// `postcircumfix:<[ ]>` that takes a plain array (`positional`; a kernel
+/// serves no other, `array_node_served`) or `postcircumfix:<{ }>`, no `rw`
 /// return context, no core-subscript re-entry.
 // Cost: O(1) (latch loads).
 pub(super) fn core_subscript_answers(interp: &Interpreter, positional: bool) -> bool {
     !(interp.dispatch.skip_postcircumfix_overload
         || interp.rw_return_context
-        || interp.user_subscript_routine_may_answer(positional))
+        || if positional {
+            !interp.core_subscripts_plain_arrays()
+        } else {
+            interp.user_subscript_routine_may_answer(false)
+        })
 }
 
 pub(super) use super::vm_kernel_elem_node::{array_node_served, with_plain_array_node};
@@ -380,7 +380,7 @@ mod tests {
         // The process latches are shared by every test in this binary (a
         // test elsewhere may have declared an atomic or started a thread), so
         // the positive answer is only required while they are all clear.
-        let latches_clear = crate::vm::vm_jit::local_read_unspoiled();
+        let latches_clear = !crate::local_read_names::any();
         if latches_clear {
             assert!(kernel_elem_entry_ok(&interp, &code, slot, name_idx, false));
             assert!(kernel_elem_entry_ok(&interp, &code, slot, name_idx, true));

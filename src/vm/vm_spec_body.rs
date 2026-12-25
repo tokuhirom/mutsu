@@ -26,7 +26,9 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+use super::vm_operator_values::StrCmp;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
+use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{
     LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
@@ -109,8 +111,23 @@ impl SpecBody {
         let mut hashes: Vec<u32> = Vec::new();
         let mut seeds: Vec<(u8, u16)> = Vec::new();
         let mut stored_seeds: u16 = 0;
+        let mut givens: Vec<SpecGiven> = Vec::new();
+        let mut maps: Vec<super::vm_spec_map_decl::SpecMap> = Vec::new();
+        let mut tries: Vec<super::vm_spec_try::SpecTry> = Vec::new();
+        // The last of `givens` is being compiled.
+        let mut in_given = false;
         let mut i = 0usize;
         while i < n {
+            // The end of a `do given`: its `default` clause falls through
+            // with the topic below its value.
+            if in_given && givens.last()?.end == i {
+                in_given = false;
+                if live {
+                    ops.push(SOp::Nip);
+                    src_ip.push(u16::try_from(i).ok()?);
+                    depth = depth.checked_sub(1)?;
+                }
+            }
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
             let at = u16::try_from(i).ok()?;
             if !super::vm_method_kernel_stack::join_depths(&mut at_target, i, &mut depth, &mut live)
@@ -155,6 +172,76 @@ impl SpecBody {
             let mut deopt_skip = 0usize;
             let s = match op {
                 _ if let Some(k) = fused => SOp::MatchValue(k),
+                // `do given $x { when T { ... } ... }` (`vm_spec_body_given`).
+                OpCode::TagContainerRef(..) | OpCode::DoGivenExpr { .. }
+                    if !in_given
+                        && open_loop.is_none()
+                        && let Some(given) = given_shape(body, i, depth)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t < given.end) =>
+                {
+                    i = given.at + 1;
+                    givens.push(given);
+                    in_given = true;
+                    continue;
+                }
+                // `try { ... }`: its ops follow, and its end is reached by an
+                // error too.
+                OpCode::TryCatch { .. }
+                    if !in_given
+                        && open_loop.is_none()
+                        && !target.closure
+                        && let Some(error) = super::vm_spec_try::error_local(&mut declared)
+                        && let Some(region) =
+                            super::vm_spec_try::SpecTry::shape(body, i, depth, error)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t < region.end) =>
+                {
+                    match at_target.iter().find(|(t, _)| *t == region.end) {
+                        Some(&(_, d)) if d != depth + 1 => return None,
+                        Some(_) => {}
+                        None => at_target.push((region.end, depth + 1)),
+                    }
+                    max_depth = max_depth.max(depth + 1);
+                    tries.push(region);
+                    SOp::Try(u8::try_from(tries.len() - 1).ok()?)
+                }
+                // `$!`: `Nil` until a `try` of the body sets it.
+                OpCode::GetGlobal(name, _)
+                    if !target.closure
+                        && body.const_sym(*name) == crate::symbol::wk::error_var() =>
+                {
+                    match local_index(&declared, super::vm_spec_try::ERROR_SLOT) {
+                        Some(k) => SOp::LocalGet(k),
+                        None => SOp::Nil,
+                    }
+                }
+                OpCode::Default { .. } if in_given && givens.last()?.default_at(i) => {
+                    i += 1;
+                    continue;
+                }
+                OpCode::GetBareWord(..) | OpCode::LexImportCall { .. }
+                    if in_given && let Some(clause) = givens.last()?.when_at(i) =>
+                {
+                    let memo = super::vm_spec_body_typed::next_type_memo(&mut memos)?;
+                    ops.push(SOp::Dup);
+                    ops.push(SOp::TypeMatch {
+                        at,
+                        negate: false,
+                        memo,
+                    });
+                    src_ip.extend([at, at]);
+                    depth += 1;
+                    max_depth = max_depth.max(depth);
+                    jumps.push((ops.len(), clause.to + 1));
+                    width = clause.from - i;
+                    SOp::JumpIfFalse(0)
+                }
+                OpCode::Pop if in_given && givens.last()?.when_ends_at(i) => {
+                    ops.push(SOp::Nip);
+                    src_ip.push(at);
+                    depth = depth.checked_sub(1)?;
+                    jumps.push((ops.len(), givens.last()?.end));
+                    SOp::Jump(0)
+                }
                 // The block-entry registration of a later `my T $x` that this
                 // body declares itself (`local_decl`): only a by-name reader
                 // could see it, and a frame that continues the body registers
@@ -189,10 +276,13 @@ impl SpecBody {
                     }
                     continue;
                 }
-                // The same `my %h` in another branch, which shares its slot.
+                // The same `my %h` or `my @x` in another branch, which shares
+                // its slot.
                 OpCode::SetVarDynamic { .. }
                     if super::vm_spec_body_make::hash_decl_slot(body, i, &plan.locals)
-                        .is_some_and(|slot| hashes.contains(&slot)) =>
+                        .is_some_and(|slot| hashes.contains(&slot))
+                        || local_decl(body, i, &plan.locals)
+                            .is_some_and(|(slot, array)| array && arrays.contains(&slot)) =>
                 {
                     i += 1;
                     continue;
@@ -244,6 +334,23 @@ impl SpecBody {
                 {
                     width = w;
                     s
+                }
+                OpCode::CallMethod { .. }
+                | OpCode::CallMethodMut { .. }
+                | OpCode::MakeAnonSubParams(..)
+                | OpCode::MakeLambda(..)
+                    if let Some((map, w)) = super::vm_spec_map_decl::map_decl_shape(
+                        body,
+                        i,
+                        (&declared, &arrays),
+                        (&plan, inv_offset),
+                    ) =>
+                {
+                    width = w;
+                    maps.push(map);
+                    SOp::MapDecl {
+                        m: u8::try_from(maps.len() - 1).ok()?,
+                    }
                 }
                 _ if let Some((s, w)) = typed_op(
                     body,
@@ -366,6 +473,18 @@ impl SpecBody {
                 OpCode::LoadFalse => SOp::Bool(false),
                 OpCode::GetUpvalue { index, .. } if target.closure => {
                     SOp::Upvalue(u16::try_from(*index).ok()?)
+                }
+                OpCode::KeyUpvalueAt { .. }
+                | OpCode::IndexUpvalue { .. }
+                | OpCode::KeyUpvalue { .. }
+                    if target.closure
+                        && let Some(s) = super::vm_spec_map_decl::upvalue_index_op(
+                            op,
+                            &declared,
+                            def.param_defs.len(),
+                        ) =>
+                {
+                    s
                 }
                 OpCode::GetLocal(idx) if declared.contains(idx) => {
                     SOp::LocalGet(local_index(&declared, *idx)?)
@@ -594,9 +713,10 @@ impl SpecBody {
                     Some(OpCode::SetLocal(idx))
                         if matches!(cc.local_attr_key(*idx as usize), Some((_, true, '$')))
                             && cc.local_sym(*idx as usize).is_some()
-                            && body.locals.get(*idx as usize).is_some_and(|name| {
-                                !crate::runtime::atomic_names::atomic_name_possible(name)
-                            })
+                            && body
+                                .locals
+                                .get(*idx as usize)
+                                .is_some_and(|name| !crate::local_read_names::possible(name))
                             && !stored.contains(idx)
                             && stored.len() < MAX_SPEC_STORES =>
                     {
@@ -636,8 +756,25 @@ impl SpecBody {
                 OpCode::NumLe => SOp::NumCmp(NumCmp::Le),
                 OpCode::NumGt => SOp::NumCmp(NumCmp::Gt),
                 OpCode::NumGe => SOp::NumCmp(NumCmp::Ge),
-                OpCode::StrEq => SOp::StrEq(false),
-                OpCode::StrNe => SOp::StrEq(true),
+                OpCode::StrEq => SOp::StrCmp(StrCmp::Eq),
+                OpCode::StrNe => SOp::StrCmp(StrCmp::Ne),
+                OpCode::StrLt => SOp::StrCmp(StrCmp::Lt),
+                OpCode::StrGt => SOp::StrCmp(StrCmp::Gt),
+                OpCode::StrLe => SOp::StrCmp(StrCmp::Le),
+                OpCode::StrGe => SOp::StrCmp(StrCmp::Ge),
+                OpCode::StrEqLocalConst { .. } | OpCode::StrCmpLocals { .. }
+                    if let Some(s) = super::vm_spec_str_cmp::str_cmp_op(
+                        body,
+                        op,
+                        (&declared, &plan),
+                        (def, inv_offset),
+                    ) =>
+                {
+                    s
+                }
+                OpCode::ReplaceBelow(n) if (1..=depth).contains(&(*n as usize + 1)) => {
+                    SOp::ReplaceBelow(u8::try_from(*n).ok()?)
+                }
                 OpCode::Not => SOp::Not,
                 OpCode::BoolCoerce => SOp::Truthy,
                 OpCode::Dup => SOp::Dup,
@@ -661,6 +798,11 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::Return if depth == 1 => SOp::Ret,
+                _ if let Some((check, read)) = super::vm_spec_sub_call::sub_index_arg(body, i) => {
+                    ops.push(check);
+                    src_ip.push(at);
+                    read
+                }
                 _ if let Some(s) = guard_op(body, op, i) => s,
                 _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
                 _ if let Some(s) = super::vm_spec_sub_call::sub_call_op(body, i) => s,
@@ -745,6 +887,7 @@ impl SpecBody {
         patch_jumps(&mut ops, &jumps, &start_of, &loops)?;
         super::vm_spec_body_finish::fuse_attr_index(&mut ops);
         let has_calls = ops_have_calls(&ops);
+        let asks_names = super::vm_spec_body_finish::ops_ask_names(&ops);
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {
@@ -753,10 +896,26 @@ impl SpecBody {
                 _ => false,
             };
         let leaf = ops_are_leaf(&ops);
+        let lazy_frame = super::vm_spec_body_kinds::frame_can_wait(&ops);
         let match_nums = super::vm_spec_body_typed::match_nums_of(body, &ops)?;
+        for given in &mut givens {
+            given.place(&start_of);
+        }
+        // The blocks of `maps` would read `$!` by name.
+        if !tries.is_empty() && !maps.is_empty() {
+            return None;
+        }
+        for region in &mut tries {
+            region.end_pc = start_of[region.end]?;
+        }
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Some(SpecBody {
+            id,
             returns_self,
             leaf,
+            lazy_frame,
+            light_misses: AtomicU32::new(0),
             ops: ops.into_boxed_slice(),
             entry_tuple: args
                 .iter()
@@ -768,6 +927,7 @@ impl SpecBody {
             local_slots: declared.clone().into_boxed_slice(),
             src_ip: src_ip.into_boxed_slice(),
             has_calls,
+            asks_names,
             accessor_calls: AtomicBool::new(false),
             attr_code_memo: AtomicU64::new(0),
             #[cfg(feature = "jit")]
@@ -794,6 +954,9 @@ impl SpecBody {
                 .fold(0u16, |m, k| m | (1 << k)),
             seeds: seeds.into_boxed_slice(),
             stored_seeds,
+            givens: givens.into_boxed_slice(),
+            tries: tries.into_boxed_slice(),
+            maps: maps.into_boxed_slice(),
         })
     }
 

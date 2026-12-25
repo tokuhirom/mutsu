@@ -15,10 +15,32 @@ impl Interpreter {
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
         let call_has_named = site.arg_kinds.named;
+        // Find arg indices that contain Junctions (positional or named)
+        let junction_indices: Vec<usize> = args
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| {
+                // Check for junction in named arg (Pair value)
+                if v.is_any_pair_value()
+                    && let ValueView::Pair(_, val) = v.view()
+                {
+                    return unwrap_junction_value(val).is_some();
+                }
+                unwrap_junction_value(v).is_some()
+            })
+            .map(|(i, _)| i)
+            .collect();
+
+        if junction_indices.is_empty() {
+            return Ok(None);
+        }
+
         // Skip auto-threading for internal functions and junction constructors
+        // of the core. A program's own `only` routine of such a name (`sub
+        // one($x)`) replaces the core one, and threads like any other.
         if name.starts_with("__mutsu_")
             || Self::core_candidate_takes_junction(name)
-            || matches!(
+            || (matches!(
                 name,
                 "any"
                     | "all"
@@ -89,28 +111,9 @@ impl Interpreter {
                     | "eager"
                     | "lazy"
                     | "sink"
-            )
+            ) && !(self.resolve_function(name).is_some()
+                && !self.has_multi_candidates_cached(name)))
         {
-            return Ok(None);
-        }
-
-        // Find arg indices that contain Junctions (positional or named)
-        let junction_indices: Vec<usize> = args
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| {
-                // Check for junction in named arg (Pair value)
-                if v.is_any_pair_value()
-                    && let ValueView::Pair(_, val) = v.view()
-                {
-                    return unwrap_junction_value(val).is_some();
-                }
-                unwrap_junction_value(v).is_some()
-            })
-            .map(|(i, _)| i)
-            .collect();
-
-        if junction_indices.is_empty() {
             return Ok(None);
         }
 
@@ -281,24 +284,26 @@ impl Interpreter {
         }
     }
 
-    /// Pick the junction argument to thread over, based on Raku's priority:
-    /// all/none junctions are threaded first (leftmost), then any/one (leftmost).
+    /// Pick the junction argument to thread over, by Raku's priority: the
+    /// positionals ahead of the named arguments, and among either the leftmost
+    /// all/none junction, else the leftmost any/one.
+    // Cost: O(n), n = entries of `indices`.
     pub(crate) fn pick_autothread_junction_index(
         &self,
         args: &[Value],
         indices: &[usize],
     ) -> usize {
         use crate::value::JunctionKind::{All, None as JNone};
-        // First, look for leftmost all/none junction
-        for &idx in indices {
-            if let Some((kind, _, _)) = Self::extract_junction_from_arg(&args[idx])
-                && matches!(kind, All | JNone)
-            {
-                return idx;
-            }
-        }
-        // Then, leftmost any/one junction
-        indices[0]
+        let rank = |idx: usize| {
+            let (kind, _, key) = Self::extract_junction_from_arg(&args[idx])?;
+            Some((key.is_some(), !matches!(kind, All | JNone)))
+        };
+        // `min_by_key` keeps the leftmost of equal ranks.
+        indices
+            .iter()
+            .copied()
+            .min_by_key(|&idx| rank(idx).unwrap_or((true, true)))
+            .unwrap_or(0)
     }
 
     /// Get CALL-ME override for a function name (extracted from exec_call_func_op).
@@ -951,7 +956,11 @@ impl Interpreter {
             // A positional past the last declared one is collected by a slurpy
             // if there is one, and is an arity error otherwise; either way it is
             // not threaded.
-            if let Some(pd) = positional_pds.get(idx)
+            let position = args[..idx]
+                .iter()
+                .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                .count();
+            if let Some(pd) = positional_pds.get(position)
                 && !(pd.slurpy || pd.onearg || pd.double_slurpy)
                 && !accepts_junction(self, pd)
             {

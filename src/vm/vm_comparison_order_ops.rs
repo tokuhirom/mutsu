@@ -218,7 +218,7 @@ impl Interpreter {
                 Ok(Value::num(re))
             } else {
                 Err(RuntimeError::new(
-                    "Cannot use <=> on Complex number with non-negligible imaginary part",
+                    "Cannot convert Complex to Real: Complex is not numerically orderable",
                 ))
             }
         } else {
@@ -365,6 +365,11 @@ impl Interpreter {
             }
             return self.cmp_value(a_value.deref_container(), b_value.deref_container());
         }
+        // An object of a list class is compared as the list it holds.
+        let left = left.list_subclass_storage().unwrap_or(left);
+        let right = right.list_subclass_storage().unwrap_or(right);
+        self.reify_map_grep_seq(&left)?;
+        self.reify_map_grep_seq(&right)?;
         // Two lists compare element by element with `cmp`, which warns about an
         // undefined element; the pure order below cannot.
         if let (Some(a), Some(b)) = (get_list_elements(&left), get_list_elements(&right))

@@ -1,9 +1,8 @@
 use super::registration_class::{
     AttrValidationCtx, ResolvedHandle, make_delegation_method, resolve_role_pseudo_types_in_method,
 };
-use super::registration_class_body_method_forms::method_sub_form_params;
+use super::registration_class_body_method_forms::method_sub_form_body;
 use super::*;
-use crate::ast::HandleSpec;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
@@ -391,14 +390,14 @@ impl Interpreter {
                                 .as_str()
                                 .to_string();
                         let (our_params, our_param_defs) =
-                            method_sub_form_params(&effective_params, &effective_param_defs);
+                            self.class_method_sub_form(name, &effective_params, &effective_param_defs);
                         let func_def = crate::ast::FunctionDef {
                             is_cached: false,
                             package: Symbol::intern(name),
                             name: Symbol::intern(&resolved_method_name),
                             params: our_params.into(),
                             param_defs: our_param_defs.into(),
-                            body: decl.body.clone(),
+                            body: method_sub_form_body(&effective_param_defs, &decl.body),
                             is_test_assertion: false,
                             is_hidden_from_backtrace: false,
                             is_implementation_detail: false,
@@ -431,14 +430,14 @@ impl Interpreter {
                     }
                     if decl.is_my && !decl.is_submethod {
                         let (my_params, my_param_defs) =
-                            method_sub_form_params(&effective_params, &effective_param_defs);
+                            self.class_method_sub_form(name, &effective_params, &effective_param_defs);
                         let func_def = crate::ast::FunctionDef {
                             is_cached: false,
                             package: Symbol::intern(name),
                             name: Symbol::intern(&resolved_method_name),
                             params: my_params.into(),
                             param_defs: my_param_defs.into(),
-                            body: decl.body.clone(),
+                            body: method_sub_form_body(&effective_param_defs, &decl.body),
                             is_test_assertion: false,
                             is_hidden_from_backtrace: false,
                             is_implementation_detail: false,
@@ -506,45 +505,23 @@ impl Interpreter {
                     if !decl.handles.is_empty() && self.types.registry().classes.contains_key(name) {
                         let owner = Symbol::intern(name);
                         let source_attr_marker = format!("&{}", resolved_method_name);
-                        let handles = self.expand_handle_specs(&decl.handles);
-                        for spec in &handles {
-                            match spec {
-                                HandleSpec::Name(target) => {
-                                    self.types.registry_mut().push_user_method(
-                                        owner,
-                                        Symbol::intern(target),
-                                        make_delegation_method(&source_attr_marker, target),
-                                    );
-                                }
-                                HandleSpec::Rename { exposed, target } => {
-                                    self.types.registry_mut().push_user_method(
-                                        owner,
-                                        Symbol::intern(exposed),
-                                        make_delegation_method(&source_attr_marker, target),
-                                    );
-                                }
-                                HandleSpec::Wildcard => {
-                                    if let Some(class_def) =
-                                        self.types.registry_mut().classes.get_mut(name)
-                                    {
-                                        class_def.wildcard_handles.push(source_attr_marker.clone());
-                                    }
-                                }
-                                HandleSpec::Regex(pattern) => {
-                                    if let Some(class_def) =
-                                        self.types.registry_mut().classes.get_mut(name)
-                                    {
-                                        class_def.wildcard_handles.push(format!(
-                                            "{}:regex:{}",
-                                            source_attr_marker, pattern
-                                        ));
-                                    }
-                                }
-                                HandleSpec::Type(_) => {}
-                                // Expression-backed specs are expanded before
-                                // this branch; ignore one left by a partial
-                                // declaration rather than panicking.
-                                HandleSpec::Expr(_) => {}
+                        let resolved =
+                            self.resolve_handle_specs_to_names(&decl.handles, &source_attr_marker);
+                        let mut registry = self.types.registry_mut();
+                        for handle in &resolved {
+                            if let ResolvedHandle::Method {
+                                exposed,
+                                target,
+                                attr_var,
+                            } = handle
+                            {
+                                registry.push_user_method(
+                                    owner,
+                                    Symbol::intern(exposed),
+                                    make_delegation_method(attr_var, target),
+                                );
+                            } else if let Some(class_def) = registry.classes.get_mut(name) {
+                                class_def.wildcard_handles.extend(handle.wildcard_entry());
                             }
                         }
                     }
@@ -591,12 +568,6 @@ impl Interpreter {
                         if decl.where_constraint.is_some() {
                             Self::mark_attr_where_constraint_seen();
                         }
-                        if decl.is_alias {
-                            class_def.alias_attributes.insert(crate::runtime::alias_attribute_var(
-                &attr_name_str,
-                decl.sigil,
-            ));
-                        }
                         if let Some(tc) = &decl.type_constraint {
                             class_def
                                 .attribute_types
@@ -608,17 +579,7 @@ impl Interpreter {
                         // registry below, there is no `ClassDef::methods`
                         // left for the shared helper to target.
                         for handle in &resolved {
-                            match handle {
-                                ResolvedHandle::Regex { attr_var, pattern } => {
-                                    class_def
-                                        .wildcard_handles
-                                        .push(format!("{}:regex:{}", attr_var, pattern));
-                                }
-                                ResolvedHandle::WildcardHandle(attr_var) => {
-                                    class_def.wildcard_handles.push(attr_var.clone());
-                                }
-                                ResolvedHandle::Method { .. } => {}
-                            }
+                            class_def.wildcard_handles.extend(handle.wildcard_entry());
                         }
                     }
                     if self.types.registry().classes.contains_key(name) {
@@ -1256,7 +1217,6 @@ impl Interpreter {
                 (None, None) => super::sym_mro(&[role_name, "Any", "Mu"]),
             },
             wildcard_handles: all_wildcard_handles,
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         };
         self.types.registry_mut()
@@ -1806,6 +1766,10 @@ pub(crate) fn parametric_role_pun_name(
     (role_spelling, pun_name)
 }
 
+/// Whether the spelling of `arg` in `R[...]` says which value it is. A string
+/// is spelled bare, like the number or the type of that name (`R["2"]`,
+/// `R[2]`; `R["Int"]`, `R[Int]`), and `2.0` and `2e0` like `2` (#24026).
+// Cost: O(1).
 fn pun_arg_spelling_is_identity(arg: &Value) -> bool {
     matches!(
         arg.view(),
@@ -1815,11 +1779,8 @@ fn pun_arg_spelling_is_identity(arg: &Value) -> bool {
             | ValueView::ValuePair(..)
             | ValueView::Int(_)
             | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Str(_)
             | ValueView::Bool(_)
             | ValueView::Enum { .. }
-            | ValueView::Rat(..)
             | ValueView::Nil
     )
 }

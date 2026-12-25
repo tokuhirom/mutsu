@@ -659,16 +659,6 @@ impl Interpreter {
         } else {
             crate::value::AttrMap::new()
         });
-        // The `has $x` (no twigil) alias metadata every construction adds,
-        // collected across the MRO once instead of per construction.
-        let alias_attributes: std::sync::Arc<[String]> = {
-            let mro = self.types.class_mro(cn_resolved);
-            let registry = self.types.registry();
-            mro.iter()
-                .filter_map(|cn| registry.classes.get(cn.as_str()))
-                .flat_map(|cd| cd.alias_attributes.iter().map(|a| a.to_string()))
-                .collect()
-        };
         let seed_defaults = (0..class_attrs.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
@@ -720,7 +710,6 @@ impl Interpreter {
             deferred_seeds,
             store_check_needed,
             container_elem_types,
-            alias_attributes,
             eligible,
             eligible_when_user_new_declines,
             noarg_user_new_declines: std::sync::OnceLock::new(),
@@ -924,7 +913,9 @@ impl Interpreter {
     /// [`Self::user_new_declines`] for a call with arguments, answered from the
     /// plan's memo when every argument is a named one and the class's `new`
     /// candidates look at nothing but the argument type keys: the answer is
-    /// then a function of the class shape (the plan's lifetime) and those keys.
+    /// then a function of the class shape (the plan's lifetime) and those keys,
+    /// or of the class shape alone when every candidate requires a positional
+    /// argument.
     // Cost: O(a) on a hit, a = arguments; a miss is the O(m * c) resolution.
     fn user_new_declines_memo(
         &mut self,
@@ -938,6 +929,13 @@ impl Interpreter {
         let candidates = plan
             .new_candidates
             .get_or_init(|| self.new_candidates_of(class_name));
+        if let super::ctor_user_new::NewCandidates::PositionalOnly(answer) = candidates {
+            if let Some(&declines) = answer.get() {
+                return Ok(declines);
+            }
+            let declines = self.user_new_declines_uncached(class_name, args)?;
+            return Ok(*answer.get_or_init(|| declines));
+        }
         // The dispatch runs the value checks itself, once, and falls back to
         // the default constructor when they all refuse.
         if candidates.value_checks_decide(args) {

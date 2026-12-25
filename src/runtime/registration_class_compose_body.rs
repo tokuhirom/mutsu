@@ -987,6 +987,7 @@ impl Interpreter {
             // does: X::Role::Instantiation wrapping the original.
             if let Err(err) = r {
                 self.end_scoped_fixtures(fixtures_mark);
+                self.restore_role_body_statics(base_role_name, &role.deferred_body);
                 if err.control.is_none() {
                     match saved_topic.clone() {
                         Some(topic) => {
@@ -1014,6 +1015,7 @@ impl Interpreter {
         }
         self.end_scoped_fixtures(fixtures_mark);
         self.leave_source_file(saved_file);
+        self.restore_role_body_statics(base_role_name, &role.deferred_body);
         self.apply_nested_method_captures(base_role_name, cx.name);
         // Persist the role body's lexicals as class-body statics of
         // the composing class. Leaving them only in the live env
@@ -1432,7 +1434,6 @@ impl crate::runtime::type_state::TypeState {
                     native_methods: HashSet::new(),
                     mro: [].into(),
                     wildcard_handles: Vec::new(),
-                    alias_attributes: HashSet::new(),
                     class_level_attrs: ValueMap::default(),
                 };
                 self.registry_mut()

@@ -226,7 +226,8 @@ fn while_driver_entry(
             if !crate::jit_flag::jit_enabled() {
                 return WhileEntry::Never;
             }
-            if st.calls.fetch_add(1, Ordering::Relaxed) + 1 < super::vm_jit::jit_threshold() {
+            let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
+            if super::vm_jit_heat::still_cold(code, cond_start, end, calls) {
                 return WhileEntry::Cold;
             }
             let arms = interp.jit_site_arms(code, cond_start, end);
@@ -353,8 +354,8 @@ impl Interpreter {
     /// `[body_start, loop_end)` natively from the top of an iteration, when
     /// its driver body is hot. `iterations` counts the iterations started
     /// (the current one included) and grows by those the driver completed;
-    /// with `kernel_tried` false, the run stops at iteration 256 so that the
-    /// loop kernel's retry still happens there.
+    /// the run stops at iteration `kernel_at`, where the loop kernel is tried
+    /// next.
     // Cost: O(1) plus the iterations run.
     pub(super) fn drive_while(
         &mut self,
@@ -362,17 +363,16 @@ impl Interpreter {
         code: &CompiledCode,
         (cond_start, body_start, loop_end): (usize, usize, usize),
         (stack_base, body_defer): (usize, bool),
-        (iterations, kernel_tried): (&mut u32, bool),
+        (iterations, kernel_at): (&mut u32, Option<u32>),
         compiled_fns: &CompiledFns,
     ) -> Driven {
         let Some(f) = driver.entry(self, code, (cond_start, body_start, loop_end)) else {
             return Driven::Interpreted;
         };
-        let budget = if kernel_tried || *iterations > 256 {
-            u32::MAX
-        } else {
-            257 - *iterations
-        };
+        let budget = kernel_at
+            .and_then(|at| at.saturating_add(1).checked_sub(*iterations))
+            .filter(|&b| b > 0)
+            .unwrap_or(u32::MAX);
         let mut done = 0u32;
         let run = self.run_while_driver(
             code,

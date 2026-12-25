@@ -946,6 +946,7 @@ impl Interpreter {
     ) -> bool {
         cf.code.links_frame_to_unit()
             && !cf.code.declared_in_block
+                && !crate::vm::vm_call_state_seed::depends_on_clone(&cf.code)
                 // The body resolves nothing through the env (#18083): no free
                 // variable and no lexical sub. A routine declared in a block
                 // or loop body reads that block's lexicals only through the
@@ -961,19 +962,26 @@ impl Interpreter {
                 })
                 && !crate::vm::vm_light_aggregate_params::light_slurpy_needs_bare_args(cf)
                 // The light path's arity errors word an optional tail
-                // differently; a call that supplies exactly the positionals
-                // the signature declares cannot raise one.
-                && Self::positional_light_argc(args)
-                    == cf.param_defs.iter().filter(|pd| !pd.named && !pd.is_invocant).count()
+                // differently; a call within the signature's arity cannot
+                // raise one.
+                && {
+                    let given = Self::positional_light_argc(args);
+                    let declared =
+                        cf.param_defs.iter().filter(|pd| !pd.named && !pd.is_invocant).count();
+                    given == declared
+                        || (given < declared
+                            && cf.light_required_positionals.is_some_and(|n| n <= given))
+                }
                 && data.assumed_positional.is_empty()
                 && data.assumed_named.is_empty()
                 && !args.iter().any(|a| a.is_string_pair_value())
-                && self.is_positional_light_call_eligible(
+                && self.is_positional_light_call_eligible_where(
                     cf,
                     data.name.as_str(),
                     Self::positional_light_argc(args),
                     args,
                     None,
+                    crate::vm::LightBindTrust::OnlyRoutine,
                 )
     }
 
@@ -1171,7 +1179,7 @@ impl Interpreter {
             // Lexical to the unit that declared it: bareword visibility
             // (`module_name_hidden_here`) follows the executing unit, not the
             // unit of whoever calls `.build`.
-            let entered = self.enter_source_file(data.source_file.as_deref());
+            let entered = self.enter_source_file(data.source_file.map(|f| f.as_str()));
             // A frame of its own: the thunk is lexical to the unit that declared
             // it, so the calling routine's frame (a module's top-level sub) must
             // not hide that unit's block-scoped imports from it.

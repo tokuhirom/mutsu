@@ -5,10 +5,10 @@
 //! original visibility through explicit named re-exports so external callers
 //! (`string::<name>`) keep working unchanged.
 
-mod escape_codepoint;
 mod escapes;
 mod helpers;
 mod heredoc;
+mod interp_args;
 mod interp_code_call;
 mod interp_content;
 mod interp_contextualizer;
@@ -35,7 +35,7 @@ pub(in crate::parser::primary) use interp_content::{
 pub(super) use interp_error::interpolate_var;
 pub use q_string::normalized_quote;
 pub(super) use q_string::{big_q_string, q_string};
-pub(super) use quoted::{corner_bracket_string, parse_backslash_c_bracket};
+pub(super) use quoted::corner_bracket_string;
 pub use regex_quote::{decode_q_regex_quote, decode_qq_regex_quote};
 // Reachable from other `crate::parser` submodules (e.g. pointy-block literal
 // parameters in `stmt::control::pointy_param`), so widen past `pub(super)`.

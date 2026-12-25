@@ -447,6 +447,11 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     // A feed keeps declarations as operands until compiler lowering. The
     // loose-tail declaration splitter would turn a leftwards sink into an
     // initializer executed on every modifier iteration.
+    if super::decl_tail::feeds_will_declaration(node)
+        && let Some(stmt) = super::decl_tail::lower(names, node)
+    {
+        return stmt;
+    }
     if let Some(feed) = super::feed_op::lower(names, node) {
         return Ok(Stmt::Expr(feed?));
     }
@@ -744,7 +749,8 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                 },
                 // A bare `die` / `fail` throws `$!` again, as the parser has it.
                 "die" | "fail" if args.is_empty() => {
-                    let error = crate::ast::spelled::implicit_error();
+                    let default = if name == "die" { "Died" } else { "Failed" };
+                    let error = crate::ast::spelled::implicit_error(default);
                     Ok(if name == "die" {
                         Stmt::Die(error)
                     } else {
@@ -761,14 +767,15 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                         .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
                 )),
                 // `take(1, 2)`: one list, as the parser keeps it (#16356).
-                "take" | "take-rw" if args.len() > 1 => {
-                    Ok(Stmt::Take(Expr::ArrayLiteral(args), name == "take-rw"))
-                }
+                "take" | "take-rw" if args.len() > 1 => Ok(Stmt::Take(
+                    Expr::ArrayLiteral(args),
+                    crate::ast::TakeKind::of_name(&name),
+                )),
                 "take" | "take-rw" => Ok(Stmt::Take(
                     args.into_iter()
                         .next()
                         .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
-                    name == "take-rw",
+                    crate::ast::TakeKind::of_name(&name),
                 )),
                 // Without arguments these are the control-flow statements;
                 // `proceed |c` / `succeed EXPR` stay calls, as the parser has them.
@@ -1546,6 +1553,7 @@ fn phaser_kind(node: &RakuAstNode) -> Result<crate::ast::PhaserKind, ParseFailur
 /// them where they were written, `nested_methods::unhoist`).
 pub(super) fn lower_package_body(mut body: Vec<Stmt>) -> Vec<Stmt> {
     super::nested_methods::hoist(&mut body);
+    crate::ast::bare_attributes::resolve_body(&mut body);
     body
 }
 
@@ -1881,12 +1889,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
         Some(tags) => (true, tags),
     };
     let node = &node_without_header;
-    if node.fields.iter().any(|field| {
-        field.name == Some("traits")
-            && matches!(&field.value, RakuAstFieldValue::List(items) if !items.is_empty())
-    }) {
-        return Err(unsupported(node));
-    }
+    let custom_traits = super::regex_declaration::lower_traits(names, node)?;
     let name = call_name_str(node)?;
     let body = named_child(node, "body")?;
     let declaration_kind = match node.class {
@@ -1904,7 +1907,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
     }
     // `proto token t {*}`: only the dispatcher, whose body is `{*}`.
     if multiness == "proto" {
-        if body.class != RakuAstClass::OnlyStar {
+        if body.class != RakuAstClass::OnlyStar || !custom_traits.is_empty() {
             return Err(unsupported(node));
         }
         let (is_my, is_our) = regex_declaration_scope(node)?;
@@ -1961,6 +1964,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
             is_our,
             is_export,
             export_tags,
+            custom_traits,
         }),
         RakuAstClass::RuleDeclaration => Ok(Stmt::RuleDecl {
             name: crate::symbol::Symbol::intern(&name),
@@ -1971,6 +1975,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
             multi,
             is_export,
             export_tags,
+            custom_traits,
             is_my,
             is_our,
         }),
@@ -2735,17 +2740,8 @@ fn lower_parameter(
         if matches!(value.view(), ItemView::RakuAst(_)) || has_target {
             return Err(unsupported(owner));
         }
-        if let Some(name) = super::literal_parameter::special_num_name(value)
-            && owner.class != RakuAstClass::PointyBlock
-        {
-            // `sub f(Inf)`: the parser's type-only parameter of type `Inf`.
-            def.name = crate::ast::TYPE_ONLY_PARAM.to_string();
-            def.target = ParamTarget::TypeOnly;
-            def.type_constraint = Some(name.to_string());
-        } else {
-            def.literal_value = Some(crate::ast::Literal::from(value.clone()));
-            def.required = false;
-        }
+        def.literal_value = Some(crate::ast::Literal::from(value.clone()));
+        def.required = false;
         // A pointy block's literal parameter keeps no type of its own (the
         // parser leaves it to the value); a routine's has the inferred one.
         if owner.class == RakuAstClass::PointyBlock {
@@ -3450,8 +3446,9 @@ fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         }
         crate::parser::stamp_call_site_markers(&name, line, &mut args);
     }
+    let user_call = super::declared_routines::is_user_call(node);
     let name = crate::symbol::Symbol::intern(&name);
-    if super::declared_routines::is_user_call(node) {
+    if user_call {
         Ok(Expr::UserRoutineCall {
             name,
             args,
@@ -3628,8 +3625,13 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         marks.dynamic_trait_pos = u16::try_from(dynamic_pos).ok();
     }
     let sigil = leaf_str(node, "sigil")?;
-    let type_constraint =
+    let mut type_constraint =
         super::keyed_hash::lower(names, node, &sigil, type_constraint, &mut marks)?;
+    marks.imply_element_type(
+        sigil.chars().next().unwrap_or('$'),
+        &custom_traits,
+        &mut type_constraint,
+    );
     let anonymous = node.class == RakuAstClass::VarDeclarationAnonymous;
     let desigil = if anonymous {
         // The parser's names for a bare declared `$` / `@` / `%`.
@@ -6057,18 +6059,17 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                         }
                         if list_field(postfix, "colonpairs").is_ok_and(|c| !c.is_empty()) {
                             // `@a[]:exists` is the zen slice itself.
-                            let subscript = if super::subscript_adverb::leads_with_exists(postfix)
-                                && is_positional
-                            {
+                            let exists = super::subscript_adverb::leads_with_exists(postfix);
+                            let subscript = if exists && is_positional {
                                 Expr::ZenSlice(Box::new(operand))
                             } else {
                                 Expr::Index {
                                     target: Box::new(operand),
                                     // `%h{}:exists` answers like `%h{*}:exists`.
-                                    index: Box::new(if is_positional {
-                                        Expr::Literal(crate::ast::Literal::WHATEVER)
-                                    } else {
+                                    index: Box::new(if exists {
                                         Expr::Whatever
+                                    } else {
+                                        Expr::Literal(crate::ast::Literal::WHATEVER)
                                     }),
                                     is_positional,
                                     spelling: Default::default(),

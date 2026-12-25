@@ -3,19 +3,8 @@ use crate::ast::CallArg;
 use std::sync::Arc;
 
 impl Compiler {
-    /// Check if the body uses @_ or %_ legacy argument variables.
-    ///
-    /// A read is an `ArrayVar("_")` / `HashVar("_")` node; a write or `temp`
-    /// carries the sigiled name in a `name: "@_"` field. A string literal that
-    /// merely spells `@_` or `%_` (`Str("%_")`, e.g. `<$_ @_ %_>`) is data,
-    /// not a use: counting it made an `if` block bind its condition as `@_`
-    /// (LLM::Graph's `when $name ∈ <$_ @_ %_>`), while a real read was missed.
-    pub(super) fn body_uses_legacy_args(body: &[Stmt]) -> bool {
-        crate::ast_visit::legacy_arg_uses(body)
-    }
-
-    /// The write-only half of [`Compiler::body_uses_legacy_args`]: a sigiled
-    /// `@_` / `%_` assignment, `temp` or declaration target.
+    /// Whether `body` has a sigiled `@_` / `%_` assignment, `temp` or
+    /// declaration target.
     pub(super) fn body_writes_legacy_args(body: &[Stmt]) -> bool {
         crate::ast_visit::legacy_arg_writes(body)
     }
@@ -26,7 +15,33 @@ impl Compiler {
     /// put back with [`Compiler::emit_if_args_restore`] when the branch ends:
     /// `sub f { if 1 { say @_ }; say @_ }; f(5, 6)` prints `[1]` then `[5 6]`.
     /// Stack: `[cond] → []`; returns the slot holding the saved `@_`.
-    pub(super) fn emit_if_args_bind(&mut self) -> u32 {
+    pub(super) fn emit_if_args_bind(&mut self, cond: &Expr) -> u32 {
+        let saved = self.emit_args_save();
+        self.emit_block_args_bind(cond);
+        saved
+    }
+
+    /// `@_ := *@_` of the value on the stack, which `source` computed: the
+    /// arguments of a block that gets this one value. What a scalar or an
+    /// element holds is one argument, as in a call.
+    // Cost: O(1) to emit.
+    pub(super) fn emit_block_args_bind(&mut self, source: &Expr) {
+        let item = match source.peel_parens() {
+            // The hidden scalar of a `with` holds whatever its condition gave.
+            Expr::Var(name) => !crate::with_desugar::is_tmp_name(name),
+            Expr::Index { index, .. } => super::assigned_element::is_single_subscript(index),
+            _ => false,
+        };
+        if item {
+            self.code.emit(OpCode::Itemize);
+        }
+        self.code.emit(OpCode::FlattenSlurpy);
+        self.emit_rebind_args();
+    }
+
+    /// Keep the enclosing `@_` for [`Self::emit_if_args_restore`].
+    // Cost: O(1) to emit.
+    pub(super) fn emit_args_save(&mut self) -> u32 {
         let saved = self.alloc_fresh_local(&format!("__mutsu_if_outer_args_{}", self.tmp_counter));
         self.tmp_counter += 1;
         // A scope with no `@_` of its own (`sub f() { if 1 { @_ = 7 } }`, the
@@ -43,8 +58,6 @@ impl Compiler {
             else_expr: Box::new(Expr::BracketArray(Vec::new(), false)),
         });
         self.code.emit(OpCode::SetLocal(saved));
-        self.code.emit(OpCode::FlattenSlurpy);
-        self.emit_rebind_args();
         saved
     }
 
@@ -54,6 +67,34 @@ impl Compiler {
         self.code.emit(OpCode::MarkBindContext);
         self.code.emit(OpCode::MarkRebindContext);
         self.emit_set_named_var("@_");
+    }
+
+    /// The condition value on the stack, copied to a slot when the block of the
+    /// `else` takes it as its `@_`. An `elsif` has a condition of its own.
+    // Cost: O(n), n = size of the branch's own placeholder scope.
+    pub(super) fn keep_condition_for_else(
+        &mut self,
+        else_branch: &[Stmt],
+        is_statement_modifier: bool,
+    ) -> Option<u32> {
+        if is_statement_modifier
+            || matches!(else_branch, [Stmt::If { .. }])
+            || !self.block_takes_own_args(else_branch)
+        {
+            return None;
+        }
+        let value = self.alloc_fresh_local(&format!("__mutsu_else_arg_{}", self.tmp_counter));
+        self.tmp_counter += 1;
+        self.code.emit(OpCode::Dup);
+        self.code.emit(OpCode::SetLocal(value));
+        Some(value)
+    }
+
+    /// Bind the `@_` of an `else` block to the condition value kept in `value`.
+    // Cost: O(1) to emit.
+    pub(super) fn emit_else_args_bind(&mut self, value: u32, cond: &Expr) -> u32 {
+        self.code.emit(OpCode::GetLocal(value));
+        self.emit_if_args_bind(cond)
     }
 
     /// Restore the enclosing `@_` saved by [`Compiler::emit_if_args_bind`].
@@ -247,6 +288,7 @@ impl Compiler {
                     // `do for ^3 { { state $x = 0; $x++ } }` gave `[0 1 2]`
                     // where raku gives `[0 0 0]`. `compile_block_inline`'s own
                     // tail arm already routes this way — this mirrors it.
+                    Stmt::Block(inner) if self.tail_block_wants_argument(inner) => {}
                     Stmt::Block(inner) => {
                         if Self::needs_phaser_block_scope(inner) {
                             self.compile_phaser_block_literal_inline(inner);
@@ -329,6 +371,9 @@ impl Compiler {
                     } => {
                         self.compile_check_phaser_value(body);
                     }
+                    s if self.compile_tail_builtin_value(s) => {}
+                    // A named `sub` is its own value.
+                    Stmt::SubDecl { .. } => self.compile_expr_do_stmt(stmt),
                     _ => {
                         self.compile_stmt(stmt);
                         self.emit_nil_value();
@@ -579,12 +624,13 @@ impl Compiler {
             // receive the condition value).
             self.code.emit(OpCode::Dup);
         }
+        let else_args = self.keep_condition_for_else(else_branch, is_statement_modifier);
         let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
         self.compile_if_binding_container_decl(&deferred_container_decl);
         let mut saved_args = None;
         if needs_at_underscore {
             // Flatten the duplicated condition into the branch's own `@_`.
-            saved_args = Some(self.emit_if_args_bind());
+            saved_args = Some(self.emit_if_args_bind(cond));
         } else if bind_cond_placeholders {
             // Bind the branch's placeholders to the (unflattened) condition value
             // -- ADR-0048 D3.
@@ -637,6 +683,7 @@ impl Compiler {
             let empty_idx = self.code.add_constant(Value::slip(vec![]));
             self.code.emit(OpCode::LoadConst(empty_idx));
         } else {
+            let saved_args = else_args.map(|value| self.emit_else_args_bind(value, cond));
             let else_state_reset = self.emit_branch_state_reset(else_branch, is_statement_modifier);
             self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
             self.compile_if_value_branch(else_branch, |c| {
@@ -649,6 +696,9 @@ impl Compiler {
             });
             self.with_element_tag_pending = false;
             self.patch_nested_block_state_reset(else_state_reset);
+            if let Some(saved) = saved_args {
+                self.emit_if_args_restore(saved);
+            }
         }
         self.code.patch_jump(jump_end);
         if let Some(scope) = binding_scope {
@@ -801,9 +851,8 @@ impl Compiler {
         self.code.patch_block_local_body_end(idx);
     }
 
-    /// Bracket an if-branch value with the save frame owned by the branch.
-    /// `body` supplies the position-specific branch lowering while the frame
-    /// consistently reads the value stack, preserving the enclosing topic.
+    /// Compile the value of an `if` branch: the save frame and the succeed
+    /// barrier the branch owns, around `body`, its position-specific lowering.
     pub(super) fn compile_if_value_branch(&mut self, stmts: &[Stmt], body: impl FnOnce(&mut Self)) {
         self.compile_if_value_branch_scoped(stmts, false, body)
     }
@@ -812,14 +861,26 @@ impl Compiler {
     /// a STATEMENT MODIFIER's body rather than a block. A modifier opens no
     /// `let`/`temp` scope of its own -- see
     /// [`Compiler::compile_if_statement_branch_scoped`], which makes the same
-    /// distinction for the statement position.
+    /// distinction for the statement position -- and is no block for a clause
+    /// to end.
     pub(super) fn compile_if_value_branch_scoped(
         &mut self,
         stmts: &[Stmt],
         is_statement_modifier: bool,
         body: impl FnOnce(&mut Self),
     ) {
-        let let_frame = (Self::has_let_deep(stmts) && !is_statement_modifier).then(|| {
+        if is_statement_modifier {
+            body(self);
+            return;
+        }
+        self.with_value_let_frame(stmts, |c| c.with_succeed_barrier(stmts, true, body));
+    }
+
+    /// Bracket `body`, which leaves the value of the block `stmts` on the
+    /// stack, with the `let`/`temp` save frame the block owns. The frame reads
+    /// the value stack, preserving the enclosing topic.
+    pub(super) fn with_value_let_frame(&mut self, stmts: &[Stmt], body: impl FnOnce(&mut Self)) {
+        let let_frame = Self::has_let_deep(stmts).then(|| {
             self.code.emit(OpCode::LetBlock {
                 body_end: 0,
                 value_on_stack: true,
@@ -1148,12 +1209,23 @@ impl Compiler {
     /// for `if`/`unless` branches and loop bodies; `Stmt::Block`'s own
     /// `SucceedBarrier` (`stmt.rs`) is the twin for a bare `{ ... }`, and
     /// `run()` (`runtime/run.rs`) is the twin for the mainline.
-    pub(super) fn with_succeed_barrier(&mut self, stmts: &[Stmt], f: impl FnOnce(&mut Self)) {
+    ///
+    /// `has_value`: `body` leaves the block's value on the stack, and so does a
+    /// succeed.
+    pub(super) fn with_succeed_barrier(
+        &mut self,
+        stmts: &[Stmt],
+        has_value: bool,
+        f: impl FnOnce(&mut Self),
+    ) {
         if !Self::body_has_toplevel_when(stmts) {
             f(self);
             return;
         }
-        let idx = self.code.emit(OpCode::SucceedBarrier { body_end: 0 });
+        let idx = self.code.emit(OpCode::SucceedBarrier {
+            body_end: 0,
+            has_value,
+        });
         f(self);
         self.code.patch_succeed_barrier_body_end(idx);
     }
@@ -1162,7 +1234,7 @@ impl Compiler {
     /// CATCH or CONTROL blocks. This should be used for any block context (bare blocks,
     /// if branches, loop bodies, sub bodies) to ensure CATCH/CONTROL are not silently ignored.
     pub(super) fn compile_body_with_implicit_try(&mut self, stmts: &[Stmt]) {
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, false, |c| {
             c.compile_body_with_implicit_try_inner(stmts, false)
         });
     }
@@ -1209,7 +1281,7 @@ impl Compiler {
             self.compile_body_with_implicit_try(stmts);
             return;
         }
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, false, |c| {
             for stmt in stmts {
                 c.compile_stmt(stmt);
                 if Self::stmt_nets_a_stack_value(stmt) {
@@ -1227,7 +1299,7 @@ impl Compiler {
     /// sink context, so the tail statement has to be compiled for value to
     /// produce one. The caller balances the stack.
     pub(super) fn compile_body_with_implicit_try_value(&mut self, stmts: &[Stmt]) {
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, true, |c| {
             c.compile_body_with_implicit_try_inner(stmts, true)
         });
     }
@@ -1444,10 +1516,13 @@ impl Compiler {
             .as_deref()
             .map(Self::control_block_is_resume_safe)
             .unwrap_or(false);
-        let control_handles_take = control_stmts
+        let control_offers = control_stmts
             .as_deref()
-            .map(Self::control_block_handles_take)
-            .unwrap_or(false);
+            .map(|body| crate::opcode::ControlOffers {
+                take: Self::control_block_offer(body, "CX::Take"),
+                emit: Self::control_block_offer(body, "CX::Emit"),
+            })
+            .unwrap_or_default();
         // Emit TryCatch placeholder. Mark it a bare-block callframe when the
         // `Stmt::Block` arm requested it for a genuine source
         // `{ ...; CATCH { } }`, or for the source block of an explicit `try`.
@@ -1487,7 +1562,7 @@ impl Compiler {
             explicit_catch: has_explicit_catch,
             catch_value,
             resume_safe,
-            control_handles_take,
+            control_offers,
             is_bare_block,
             traps,
             decay_failure,
@@ -1791,6 +1866,23 @@ impl Compiler {
     /// with named args once fell to a value-less statement op and the routine
     /// returned its topic instead: JSON::Marshal's `to-json($ret,
     /// :$sorted-keys, :$pretty)` tail made `marshal` return Any.)
+    /// Compile a statement-form builtin (`say`, `put`, `print`, `note`, `take`,
+    /// `take-rw`) that ends a block, leaving its value on the stack: the
+    /// output routines answer `True`, `take` the value it took. `false` (and
+    /// nothing compiled) for any other statement.
+    // Cost: as compiling the statement.
+    pub(super) fn compile_tail_builtin_value(&mut self, stmt: &Stmt) -> bool {
+        match stmt {
+            Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadOutputResult);
+            }
+            Stmt::Take(expr, kind) => self.compile_take(expr, *kind, true),
+            _ => return false,
+        }
+        true
+    }
+
     pub(super) fn compile_tail_stmt_call_value(
         &mut self,
         name: crate::symbol::Symbol,
@@ -1917,18 +2009,39 @@ impl Compiler {
         }
     }
 
-    /// Whether a CONTROL block has an arm that can match a `CX::Take`: an
-    /// explicit `when CX::Take` clause or a catch-all `default`. Anything else
-    /// (a `when` for a different `CX::` type, or an unclassifiable matcher)
-    /// does not count — a `when` whose matcher we cannot read stays
-    /// conservative (`false`), keeping `take`'s direct fast path.
-    fn control_block_handles_take(stmts: &[Stmt]) -> bool {
-        stmts.iter().any(|s| match s {
-            Stmt::SetLine(..) => false,
-            Stmt::Default(_) => true,
-            Stmt::When { cond, .. } => matches!(cond, Expr::BareWord(n) if n == "CX::Take"),
-            _ => false,
-        })
+    /// What a CONTROL block does with a control exception of `class`: its
+    /// first `when` or `default` arm for it, else a tail `.resume` that every
+    /// exception reaches. A matcher or statement we cannot read before that
+    /// leaves it to the run.
+    // Cost: O(s), s = statements of the block.
+    fn control_block_offer(stmts: &[Stmt], class: &str) -> crate::opcode::ControlOffer {
+        use crate::opcode::ControlOffer;
+        for stmt in stmts.iter().filter(|s| !s.is_marker()) {
+            match stmt {
+                Stmt::Default(_) => return ControlOffer::Takes,
+                Stmt::When {
+                    cond: Expr::BareWord(name),
+                    ..
+                } if name == class => return ControlOffer::Takes,
+                Stmt::When {
+                    cond: Expr::BareWord(name),
+                    ..
+                } if name.starts_with("CX::") => {}
+                Stmt::Expr(e) if Self::expr_is_resume_call(e) => return ControlOffer::Takes,
+                Stmt::When { .. } => return ControlOffer::Unknown,
+                other if Self::stmt_exits_control_block(other) => return ControlOffer::Unknown,
+                // It may run before an arm that does not match.
+                _ if !matches!(
+                    stmts.iter().rfind(|s| !s.is_marker()),
+                    Some(Stmt::Expr(e)) if Self::expr_is_resume_call(e)
+                ) =>
+                {
+                    return ControlOffer::Unknown;
+                }
+                _ => {}
+            }
+        }
+        ControlOffer::Declines
     }
 
     fn expr_is_resume_call(e: &Expr) -> bool {

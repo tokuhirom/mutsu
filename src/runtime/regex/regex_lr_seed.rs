@@ -10,6 +10,7 @@
 //! call (ADR-0135 Slice E, `rx_call`), so the loop has one implementation.
 
 use super::super::*;
+use super::regex_grammar_cursor::RuleEntry;
 use super::regex_lr_state::{LrKey, lr_end_activation, lr_seed_was_consulted, lr_store_seed};
 use super::regex_token_candidates::TokenCandidates;
 use crate::runtime::regex::regex_helpers::NamedRegexLookupSpec;
@@ -445,7 +446,11 @@ impl Interpreter {
         packages: (Symbol, Symbol, Symbol),
         options: SubruleMatchOptions,
     ) -> Vec<(usize, RegexCaptures)> {
-        let Some(frame) = self.enter_grammar_candidate_dynvars(rule_name, sym) else {
+        let Some(frame) = self.enter_grammar_candidate_dynvars(
+            rule_name,
+            sym,
+            RuleEntry::cursor((chars, pos, packages.2)),
+        ) else {
             return self.subrule_candidate_ends_routine_frame(
                 rule_name, parsed, chars, pos, packages, options,
             );
@@ -492,7 +497,7 @@ impl Interpreter {
                 options,
             );
         }
-        self.push_routine_with_location(
+        self.push_regex_routine(
             frame_pkg,
             Symbol::intern(rule_name),
             self.current_source_line(),

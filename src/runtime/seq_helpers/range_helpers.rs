@@ -120,14 +120,34 @@ impl Interpreter {
     /// `Range ~~ Numeric`: whether the range has `count` elements.
     // Cost: O(1) for numeric endpoints, O(e) for a string range, e = elements.
     pub(crate) fn range_count_equals(range: &Value, count: &Value) -> bool {
-        let elems = if Self::range_has_string_endpoints(range)
+        Self::range_count(range) == count.to_f64()
+    }
+
+    /// The number of elements of `range`, `Inf` when it has no end.
+    // Cost: O(1) for numeric endpoints, O(e) for a string range, e = elements.
+    fn range_count(range: &Value) -> f64 {
+        if Self::range_has_string_endpoints(range)
             && !crate::builtins::methods_0arg::is_infinite_range(range)
         {
             value_to_list(range).len() as f64
         } else {
             Self::range_elems_f64(range).max(0.0)
-        };
-        elems == count.to_f64()
+        }
+    }
+
+    /// The one `[ ]` index a Range in a `$` container stands for: its number
+    /// of elements. One without an end has none.
+    // Cost: as `range_count`.
+    pub(crate) fn itemized_range_index(range: &Value) -> Result<Value, RuntimeError> {
+        let count = Self::range_count(range);
+        if count.is_finite() {
+            return Ok(Value::int(count as i64));
+        }
+        let failure = crate::builtins::method_table::scalars::coerce::cannot_convert_to_int_failure(
+            &Value::num(count),
+            count,
+        );
+        Self::unhandled_failure_error(&failure).map(|()| Value::NIL)
     }
 
     /// Compute element count of a range as f64.
@@ -138,7 +158,16 @@ impl Interpreter {
     /// float once their magnitude exceeds `f64`'s 52-bit mantissa (e.g. two
     /// `BigInt`s around `2**70`, 10 apart), collapsing a genuinely non-zero
     /// difference to zero (see #8591).
+    ///
+    /// A range of strings is counted by walking it: `"1".."10"` has one
+    /// element.
+    // Cost: O(1), O(e) for a string range, e = elements.
     pub(crate) fn range_elems_f64(v: &Value) -> f64 {
+        if Self::range_has_string_endpoints(v)
+            && !crate::builtins::methods_0arg::is_infinite_range(v)
+        {
+            return value_to_list(v).len() as f64;
+        }
         match v.view() {
             ValueView::Range(a, b) => {
                 if b == i64::MAX || a == i64::MIN {
@@ -248,12 +277,16 @@ impl Interpreter {
         if Self::range_has_string_endpoints(range) {
             let v_str = val.to_string_value();
             let (r_start, r_end) = range_raw_endpoints(range);
-            let start_is_whatever = matches!(
-                r_start.view(),
-                ValueView::Whatever | ValueView::HyperWhatever
-            );
-            let end_is_whatever =
-                matches!(r_end.view(), ValueView::Whatever | ValueView::HyperWhatever);
+            let start_is_whatever = match r_start.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => true,
+                ValueView::Num(n) => n == f64::NEG_INFINITY,
+                _ => false,
+            };
+            let end_is_whatever = match r_end.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => true,
+                ValueView::Num(n) => n == f64::INFINITY,
+                _ => false,
+            };
             let (r_min_s, r_max_s) = Self::range_raw_string_bounds(range);
             let min_ok = if start_is_whatever {
                 true

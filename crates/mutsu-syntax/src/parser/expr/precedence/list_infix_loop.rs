@@ -27,7 +27,8 @@ fn missing_infix_inside_brackets(name: &str, input: &str) -> Option<PError> {
 }
 
 /// Shared loop for Z/X meta operators and infix function calls.
-/// Modifies `left` in place and returns the remaining input.
+/// Modifies `left` in place and returns the remaining input. Used to extend a
+/// listop *argument*: the list infixes bind tighter than the listop's comma.
 pub fn parse_list_infix_loop<'a>(
     input: &'a str,
     orig_input: &str,
@@ -39,27 +40,6 @@ pub fn parse_list_infix_loop<'a>(
         orig_input,
         left,
         current_assoc_key,
-        true,
-        ListInfixOperand::Range,
-    )
-}
-
-/// Like `parse_list_infix_loop`, but does NOT consume feed operators
-/// (`==>`/`<==`/`==>>`/`<<==`). Used to extend a listop *argument*: the
-/// list-infix operators (Z/X/meta/infix-func) bind tighter than the listop's
-/// comma, but a trailing feed stays outside the call (`grep {...} ==> @b`).
-pub fn parse_list_infix_loop_no_feed<'a>(
-    input: &'a str,
-    orig_input: &str,
-    left: &mut Expr,
-    current_assoc_key: &mut Option<String>,
-) -> Result<&'a str, PError> {
-    parse_list_infix_loop_impl(
-        input,
-        orig_input,
-        left,
-        current_assoc_key,
-        false,
         ListInfixOperand::Range,
     )
 }
@@ -72,17 +52,9 @@ pub fn parse_list_infix_loop_with_operand<'a>(
     orig_input: &str,
     left: &mut Expr,
     current_assoc_key: &mut Option<String>,
-    allow_feed: bool,
     operand: ListInfixOperand,
 ) -> Result<&'a str, PError> {
-    parse_list_infix_loop_impl(
-        input,
-        orig_input,
-        left,
-        current_assoc_key,
-        allow_feed,
-        operand,
-    )
+    parse_list_infix_loop_impl(input, orig_input, left, current_assoc_key, operand)
 }
 
 /// Whether the right operand of `meta` over `op` is a comma list. `Ror` and
@@ -103,7 +75,6 @@ fn parse_list_infix_loop_impl<'a>(
     orig_input: &str,
     left: &mut Expr,
     current_assoc_key: &mut Option<String>,
-    allow_feed: bool,
     operand: ListInfixOperand,
 ) -> Result<&'a str, PError> {
     let mut rest = input;
@@ -119,6 +90,18 @@ fn parse_list_infix_loop_impl<'a>(
         // parse-error blob instead of `X::Syntax::CannotMeta`.
         if let Some(err) = cannot_meta_loose_bracket_assign_error(r) {
             return Err(err);
+        }
+        if super::redeclared_core_infix(r, &["X", "Z"])
+            && let Some(new_rest) = super::custom_infix::try_custom_infix_word(
+                r,
+                left,
+                i32::MIN,
+                crate::parser::stmt::simple::PREC_COMMA,
+                &|s| operand.parse_single(s),
+            )?
+        {
+            rest = new_rest;
+            continue;
         }
         // `1 S, 2 S, 3`: the comma list under the `S` metaoperator (#22962).
         if r.starts_with("S,") {
@@ -653,32 +636,6 @@ fn parse_list_infix_loop_impl<'a>(
             continue;
         }
         let ws_before = &rest[..rest.len() - r.len()];
-        // A feed operator may start a continuation line -- `==>` and `<==` are symbol
-        // operators that can never begin a statement, so crossing a newline is
-        // unambiguous. (The user-defined infix *word* below keeps the newline guard: a
-        // bare identifier opening the next line would otherwise be eaten as an infix.)
-        if allow_feed && let Some((feed_op, len)) = parse_feed_op(r) {
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = (if matches!(feed_op, FeedOp::ToLeft | FeedOp::AppendLeft) {
-                sequence_expr(r)
-            } else {
-                range_expr(r)
-            })
-            .map_err(|err| {
-                enrich_expected_error(err, "expected expression after feed operator", r.len())
-            })?;
-            // A feed is looser than the comma: `@p <== grep { $_ } <== 3, 4`
-            // feeds the list `3, 4`, as a declaration feed does.
-            let (r, right) = if matches!(feed_op, FeedOp::ToLeft | FeedOp::AppendLeft) {
-                super::feed::leftward_source_list(r, right)?
-            } else {
-                (r, right)
-            };
-            *left = make_feed_node(feed_op, left.clone(), right);
-            rest = r;
-            continue;
-        }
         // User-defined infix words (e.g. via my &infix:<...> = ...,
         // `42 same-in-Int "42"`) and CORE infix words with no dedicated parser.
         //
@@ -692,6 +649,13 @@ fn parse_list_infix_loop_impl<'a>(
         // Do not span statement boundaries across newlines — unless the word is
         // an operator the parser has seen declared, which is unambiguous (see
         // `is_declared_custom_infix_word`).
+        let is_minmax = parse_custom_infix_word(r).is_some_and(|(name, _)| name == "minmax");
+        if is_minmax
+            && let Some(prev) = current_assoc_key.as_deref()
+            && prev != "minmax"
+        {
+            return Err(non_list_associative_error(prev, "minmax"));
+        }
         if (!ws_before.contains('\n') || super::custom_infix::is_declared_custom_infix_word(r))
             && let Some(new_rest) = super::custom_infix::try_custom_infix_word(
                 r,
@@ -703,6 +667,9 @@ fn parse_list_infix_loop_impl<'a>(
                 &|s| operand.parse_single(s),
             )?
         {
+            if is_minmax {
+                *current_assoc_key = Some("minmax".to_string());
+            }
             rest = new_rest;
             continue;
         }

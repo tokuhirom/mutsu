@@ -11,6 +11,7 @@ impl Interpreter {
         pointy_param_idx: Option<u32>,
         restore_outer_topic: bool,
         has_pointy_topic_binding: bool,
+        pointy_rw: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -112,7 +113,7 @@ impl Interpreter {
             &topic,
             container_binding.as_deref(),
             container_source_slot,
-            has_pointy_topic_binding
+            (has_pointy_topic_binding && !pointy_rw)
                 || element_source.is_some()
                 || (topic_readonly && !sigilless_source),
         );
@@ -206,8 +207,13 @@ impl Interpreter {
         // The parameter then holds the cached List, not the topic itself, so
         // there is nothing to alias and no writeback (`$seq` keeps its Seq).
         let mut bound_through_failover = false;
+        // `given $x -> $v is rw`: the parameter is the topic's container, so a
+        // write through either name is seen through the other at once.
+        let pointy_container = Self::pointy_topic_container(pointy_rw, &body_topic);
+        let bound_to_container = pointy_container.is_some();
         if has_pointy_topic_binding {
-            let mut pointy_value = body_topic.clone().into_deref();
+            let mut pointy_value =
+                pointy_container.unwrap_or_else(|| body_topic.clone().into_deref());
             if pointy_param.as_deref().is_some_and(|p| p.starts_with('@'))
                 && let ValueView::Seq(body) = pointy_value.view()
             {
@@ -273,8 +279,9 @@ impl Interpreter {
         // detached copy: it records no param name above, and `$_` is back at the
         // enclosing topic by now, so a writeback would store that unrelated
         // value into the source element.
-        let detached_pointy_copy =
-            (restore_outer_topic && pointy_param.is_none()) || bound_through_failover;
+        let detached_pointy_copy = (restore_outer_topic && pointy_param.is_none())
+            || bound_through_failover
+            || bound_to_container;
         let restore = move |this: &mut Self, write_back: bool| {
             let write_back =
                 write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
@@ -408,17 +415,8 @@ impl Interpreter {
         let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
         let given_base = self.topic_state.inline_given_scopes.len();
         while inner_ip < end {
-            // A `given` body is a nested range that cannot resume (ADR-19820);
-            // counted only while a parkable `start` body runs here.
-            let counted = !self.async_state.task_park.active.is_empty();
-            if counted {
-                self.async_state.enter_task_range();
-            }
             let step =
                 self.exec_one_ladder_polled(code, &mut inner_ip, compiled_fns, polls, given_base);
-            if counted {
-                self.async_state.leave_task_range();
-            }
             if let Err(e) = step {
                 if e.is_succeed() {
                     self.stack.truncate(stack_base);
@@ -430,7 +428,7 @@ impl Interpreter {
                     *ip = end;
                     return Ok(());
                 }
-                let e = if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) {
+                let e = if crate::vm::vm_try_catch_gather::is_suspension(&e) {
                     // The topic as the body left it, read before `restore`
                     // puts the outer one back.
                     let topic = topic_local_slot
@@ -441,8 +439,12 @@ impl Interpreter {
                         Ok(e) => {
                             restore(self, false)?;
                             // The re-entered op pops its topic again: give it
-                            // back the one the suspended body was using.
-                            self.stack.push(topic);
+                            // back the one the suspended body was using. A
+                            // parked frame's operands are its call site's copy.
+                            match self.async_state.task_park.parked_stack.as_mut() {
+                                Some(parked) if Self::is_await_park(&e) => parked.push(topic),
+                                _ => self.stack.push(topic),
+                            }
                             return Err(e);
                         }
                         Err(e) => e,
@@ -478,6 +480,7 @@ impl Interpreter {
         code: &CompiledCode,
         body_end: u32,
         restore_outer_topic: bool,
+        pointy_rw: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -485,7 +488,10 @@ impl Interpreter {
         // The read-only mark of a pointy block's parameter ends with the block.
         let _readonly_guard = restore_outer_topic
             .then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
-        let body_start = *ip + 1;
+        let body_start = match self.topic_state.given_starts_at.take() {
+            Some((at, from)) if at == *ip => from,
+            _ => *ip + 1,
+        };
         let end = body_end as usize;
 
         let saved_topic = self.env().get_sym(crate::symbol::wk::topic()).cloned();
@@ -533,14 +539,6 @@ impl Interpreter {
                 self.topic_state.topic_container_source = Some(src.clone());
             }
         }
-        // A pointy block (`do given X -> $p { ... }`) reads the topic once for
-        // its synthetic parameter declaration via `GetGivenPointyTopic`, same
-        // as the statement-position `Given` (which pushes it when the body
-        // binds one). Pushing unconditionally is O(1) and harmless otherwise.
-        let given_pointy_topic_value_depth = self.topic_state.given_pointy_topic_values.len();
-        self.topic_state
-            .given_pointy_topic_values
-            .push(topic.clone().into_deref());
         // The generated declaration closes this save right after binding
         // (`ExitPointyTopic`); drained below if the body exits early.
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
@@ -554,7 +552,7 @@ impl Interpreter {
         }
         // `do given $x { ... }` binds `$_` to `$x`'s container, as the
         // statement form does (#19585).
-        let topic = if element_source.is_none() && !restore_outer_topic {
+        let topic = if element_source.is_none() && (!restore_outer_topic || pointy_rw) {
             let source = saved_container_ref.as_ref().map(|(n, s)| (n.as_str(), *s));
             self.given_topic_alias_cell(
                 code,
@@ -568,6 +566,16 @@ impl Interpreter {
             topic
         };
         let topic = element_cell.unwrap_or(topic);
+        // A pointy block (`do given X -> $p { ... }`) reads the topic once for
+        // its synthetic parameter declaration via `GetGivenPointyTopic`, same
+        // as the statement-position `Given` (which pushes it when the body
+        // binds one). Pushing unconditionally is O(1) and harmless otherwise.
+        let pointy_value = Self::pointy_topic_container(pointy_rw, &topic)
+            .unwrap_or_else(|| topic.clone().into_deref());
+        let given_pointy_topic_value_depth = self.topic_state.given_pointy_topic_values.len();
+        self.topic_state
+            .given_pointy_topic_values
+            .push(pointy_value);
         if let Some(slot) = topic_local_slot {
             self.locals[slot] = topic.clone();
         }
@@ -591,19 +599,7 @@ impl Interpreter {
                 self.stack.truncate(stack_base);
             }
             Err(mut e) if e.is_succeed() => {
-                // Take the container name before moving `return_value` out (a
-                // method borrow of `e` cannot coexist with a partial move).
-                // The slot was resolved in the frame that raised the signal;
-                // keep it only where it names the same variable here.
-                self.topic_state.container_ref_var = e.take_container_ref().map(|(n, slot)| {
-                    let slot = slot.filter(|&s| code.locals.get(s as usize) == Some(&n));
-                    (
-                        Symbol::intern(&n),
-                        slot,
-                        crate::vm::vm_run_loop::resume_code_fp(code),
-                    )
-                });
-                if let Some(v) = e.return_value {
+                if let Some(v) = self.take_succeed_value(&mut e, code) {
                     last = v;
                 }
                 self.stack.truncate(stack_base);
@@ -746,11 +742,12 @@ impl Interpreter {
             .clause_gather_resume(code, default_ip)
             .unwrap_or(body_start);
         let clause = crate::runtime::when_clause_depth::WhenClauseGuard::new();
-        let run = self.run_range(code, run_start, end, compiled_fns);
+        let run =
+            self.as_resumable_construct(|vm| vm.run_range(code, run_start, end, compiled_fns));
         drop(clause);
         match run {
             Ok(()) => {}
-            Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) => {
+            Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                 return Err(self
                     .park_clause_gather_suspend(code, default_ip, end, e, stack_base)
                     .unwrap_or_else(|e| e));
@@ -784,6 +781,28 @@ impl Interpreter {
         sig.set_container_ref(self.take_container_ref_for(code));
         *ip = end;
         Err(sig)
+    }
+
+    /// The value of the clause that `e`, a succeed, ends, for the block it
+    /// ends in `code`. A clause that ends in a variable hands out its
+    /// container, so the pending container tag moves over with the value.
+    // Cost: O(1).
+    pub(super) fn take_succeed_value(
+        &mut self,
+        e: &mut RuntimeError,
+        code: &CompiledCode,
+    ) -> Option<Value> {
+        // The slot was resolved in the frame that raised the signal; keep it
+        // only where it names the same variable here.
+        self.topic_state.container_ref_var = e.take_container_ref().map(|(n, slot)| {
+            let slot = slot.filter(|&s| code.locals.get(s as usize) == Some(&n));
+            (
+                Symbol::intern(&n),
+                slot,
+                crate::vm::vm_run_loop::resume_code_fp(code),
+            )
+        });
+        e.return_value.take()
     }
 }
 

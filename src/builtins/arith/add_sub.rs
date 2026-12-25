@@ -1,15 +1,15 @@
 //! Addition and subtraction arithmetic operators.
 
 use super::is_complex;
-use super::range::{mixin_range_arith, mixin_range_arith_val, range_offset};
+use super::range::range_arith;
 use super::rat::{
     big_int_add, big_int_sub, is_fat_rat_like, make_fat_rat, needs_bigrat_path, rat_add_checked,
     rat_sub_checked, to_big_rat_parts,
 };
 use super::temporal::{
-    instance_datetime_parts, instance_days, instance_duration_raw_value, instance_instant_raw,
-    instance_instant_value, make_duration_real, numify_beside_temporal, rebuild_date_like,
-    shift_datetime, value_add, value_sub,
+    daycount_of_date, instance_datetime_parts, instance_days, instance_duration_raw_value,
+    instance_instant_raw, instance_instant_value, make_duration_real, numify_beside_temporal,
+    rebuild_date_like, shift_datetime, value_add, value_sub,
 };
 use crate::value::temporal_second::{datetime_to_tai_nanos, nanos_of, seconds_of_nanos};
 use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat};
@@ -18,7 +18,7 @@ use num_bigint::BigInt as NumBigInt;
 /// An Instant holding `tai` seconds, stored as Rakudo stores them (see
 /// [`super::temporal::tai_rat`]).
 // Cost: O(d), see `tai_rat`.
-fn make_instant(tai: Value) -> Value {
+pub(crate) fn make_instant(tai: Value) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("value".to_string(), super::temporal::tai_rat(&tai));
     Value::make_instance(crate::sym!("Instant"), attrs)
@@ -53,16 +53,10 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     crate::runtime::require_numeric_candidate(&left)?;
     crate::runtime::require_numeric_candidate(&right)?;
     let (left, right) = numify_beside_temporal(left, right);
-    // Mixin-wrapped Range + Real (or Real + Mixin Range): perform Range arithmetic and re-wrap
-    if let Some(result) = mixin_range_arith(left.clone(), right.clone(), arith_add)
-        .or_else(|| mixin_range_arith(right.clone(), left.clone(), arith_add))
-    {
-        return result;
-    }
     // Range + Real (commutative): shift both bounds, preserving exclusivity.
     let add_endpoint = |a: Value, b: Value| arith_add(a, b).unwrap_or(Value::int(0));
-    if let Some(range) = range_offset(&left, &right, add_endpoint)
-        .or_else(|| range_offset(&right, &left, add_endpoint))
+    if let Some(range) = range_arith(&left, &right, &add_endpoint)
+        .or_else(|| range_arith(&right, &left, &add_endpoint))
     {
         return Ok(range);
     }
@@ -80,7 +74,7 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     // Instant + Instant is illegal
     if instance_instant_value(&left).is_some() && instance_instant_value(&right).is_some() {
         return Err(RuntimeError::new(
-            "Cannot add two Instants together".to_string(),
+            "Adding two Instant values has no meaning.\nDid you mean to subtract?  Perhaps you need to convert to .Numeric first?",
         ));
     }
     // Instant + Duration => Instant, exact when both hold Rats.
@@ -134,6 +128,7 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     {
         return Ok(shift_datetime(&right, &parts, nanos_of(&delta)));
     }
+    let (left, right) = (daycount_of_date(left), daycount_of_date(right));
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     Ok(arith_add_coerced(l, r))
 }
@@ -291,15 +286,12 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
     {
         return rebuild_date_like(&left, days - delta);
     }
-    // Mixin-wrapped Range - Real: perform Range arithmetic and re-wrap
-    if let Some(result) = mixin_range_arith_val(left.clone(), right.clone(), arith_sub) {
-        return result;
-    }
     // Range - Real: shift both bounds (only when the Range is on the left;
     // `Real - Range` numifies the Range, matching Raku).
-    if let Some(range) = range_offset(&left, &right, arith_sub) {
+    if let Some(range) = range_arith(&left, &right, &arith_sub) {
         return range;
     }
+    let (left, right) = (daycount_of_date(left), daycount_of_date(right));
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     if matches!(l.view(), ValueView::Complex(_, _)) || matches!(r.view(), ValueView::Complex(_, _))
     {

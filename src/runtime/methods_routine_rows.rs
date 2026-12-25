@@ -25,10 +25,11 @@ impl Interpreter {
     // Cost: O(c), c = multi candidates, for a handle; O(1) for a `Sub`.
     pub(crate) fn routine_is_dispatcher(&mut self, target: &Value) -> Option<Value> {
         match target.view() {
-            // A built-in routine is a proto of its candidates in Rakudo.
+            // All but a few built-in routines are protos in Rakudo.
             ValueView::Routine { name, package, .. } => Some(Value::truth(
                 self.routine_name_is_multi(package.as_str(), name.as_str())
-                    || is_core_routine_handle(name.as_str()),
+                    || (is_core_routine_handle(name.as_str())
+                        && !super::methods_code_render::CORE_ONLY_SUBS.contains(&name.as_str())),
             )),
             ValueView::Sub(data) => Some(Value::truth(
                 Self::sub_multi_method_dispatcher_name(&data).is_some()
@@ -189,6 +190,23 @@ impl Interpreter {
                     Some(Value::NIL)
                 }
             }
+            // A candidate of a multi method: its class's dispatcher.
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if crate::sym_in!(class_name, "Method" | "Submethod") => {
+                let map = attributes.as_map();
+                if !map.get("multi").is_some_and(Value::truthy) {
+                    return Some(Value::NIL);
+                }
+                let owner = Symbol::intern(&map.get("__mutsu_lookup_class")?.to_string_value());
+                let name = map.get("__mutsu_lookup_method")?.to_string_value();
+                Some(
+                    self.classhow_lookup(&Value::package(owner), &name)
+                        .unwrap_or(Value::NIL),
+                )
+            }
             _ => None,
         }
     }
@@ -196,11 +214,17 @@ impl Interpreter {
     /// `Routine.package`: the package the routine was declared in. A `&Pkg::name`
     /// handle's package is the one its name spells. A `Method` object built by
     /// `.^methods` for a multi's dispatcher records no package (Rakudo reports
-    /// a stub one).
-    // Cost: O(n), n = the handle's name length.
+    /// a stub one). A `sub` of a role body belongs to the role, also in the
+    /// scope one composition runs it in.
+    // Cost: O(n), n = the length of the package's or the handle's name.
     pub(crate) fn routine_package(&self, target: &Value) -> Option<Value> {
         match target.view() {
-            ValueView::Sub(data) => Some(Value::package(data.package)),
+            ValueView::Sub(data) => Some(Value::package(
+                crate::runtime::registration_role_composition_scope::role_of_composition_scope(
+                    data.package,
+                )
+                .unwrap_or(data.package),
+            )),
             ValueView::Routine { package, name, .. } => Some(Value::package(
                 crate::qualified::package_parent(name)
                     .filter(|_| crate::qualified::is_qualified(name))

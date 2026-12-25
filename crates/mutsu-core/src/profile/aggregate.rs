@@ -316,11 +316,13 @@ mod tests {
             def_file: Some(crate::sym!("fixture.raku")),
             invocation_id: 1,
             callable_id: 0,
+            outer_id: 0,
             code: 0,
             fixtures: 0,
             unit_scoped: false,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         }
     }
 
@@ -399,11 +401,13 @@ mod tests {
                 def_file: Some(module),
                 invocation_id: 1,
                 callable_id: 0,
+                outer_id: 0,
                 code: 0,
                 fixtures: 0,
                 unit_scoped: false,
                 fixtures_floor: 0,
                 value_only_result: false,
+                display: Default::default(),
             },
             RoutineFrame {
                 package: crate::sym!("Module"),
@@ -421,11 +425,13 @@ mod tests {
                 def_file: Some(module),
                 invocation_id: 2,
                 callable_id: 0,
+                outer_id: 0,
                 code: 0,
                 fixtures: 0,
                 unit_scoped: false,
                 fixtures_floor: 0,
                 value_only_result: false,
+                display: Default::default(),
             },
         ];
         buffer.record(1000, at("Module.rakumod", 5), Region::Interp, &stack);

@@ -30,14 +30,11 @@
 //!   its name is declared nowhere else in the unit; none is named,
 //!   and none is written as a word quote (`<a>`, which rakudo does not judge);
 //! - the refutation is an arity mismatch, a required named parameter with no
-//!   named argument, or a literal that fails a core nominal type (or the
-//!   `Positional` / `Associative` / `Callable` of an `@` / `%` / `&`
-//!   parameter). As in rakudo, a parameter with a default, an `is rw` one, a
-//!   `:D`/`:U` smiley and a coercion type are left to the run-time binder.
-//!   A native type (`int`, `uint8`) is left to it too. A signature with an
-//!   optional named parameter is not judged at all, as in rakudo, and neither
-//!   is a routine written without a signature (its `@_` / placeholders are
-//!   not in its parameter list) or one with a type capture or a sub-signature.
+//!   named argument, or an argument that fails a parameter's core nominal type
+//!   (or the `Positional` / `Associative` / `Callable` of an `@` / `%` / `&`
+//!   parameter; a literal parameter's own type). The rules are in [`rules`]. A
+//!   routine written without a signature is not judged: its `@_` and
+//!   placeholders are not in its parameter list.
 //!
 //! A call of a core routine (`chars 1, 2`) is judged by the number of
 //! positionals its `proto` takes (#23218), when the unit neither declares nor
@@ -63,11 +60,13 @@ mod callees;
 mod conditional;
 mod eval_unit;
 mod report;
+mod rules;
 pub(crate) use conditional::defer_past_check_phase;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
 };
 use callees::callees;
+use rules::Rules;
 use report::{call_offset, refutation_error, written_with_word_quote};
 
 /// One call whose arguments are all static-shaped (see [`static_arg`]).
@@ -261,53 +260,11 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     }
 }
 
-/// Which of rakudo's static checks judges a callee: an `only` sub's, a
-/// multi's, which tries every candidate as the dispatcher would, or a core
-/// routine's.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Rules {
-    Only,
-    Multi,
-    /// A core routine's `proto`, by the number of positionals alone.
-    Core,
-}
-
-/// The parameter type a positional literal must match, or `None` when the
-/// binder, not the signature, decides (`is rw`, a coercion or parametric
-/// type, a type the unit declares itself; for an `only` sub also a default
-/// and a smiley, which a multi candidate's dispatch still judges: a literal
-/// is defined, so `Int:D` is `Int` for it).
-// Cost: O(t), t = length of the type name.
-fn judged_type<'a>(
-    param: &'a ParamDef,
-    user_types: &HashSet<String>,
-    rules: Rules,
-) -> Option<&'a str> {
-    if param.traits.iter().any(|t| t == "rw") || (rules == Rules::Only && param.default.is_some()) {
-        return None;
-    }
-    let declared = param.type_constraint.as_deref().map(|ty| match rules {
-        Rules::Multi => ty.strip_suffix(":D").unwrap_or(ty),
-        Rules::Only | Rules::Core => ty,
-    });
-    let ty = match (declared, param.name.chars().next()) {
-        (Some(ty), _) => ty,
-        (None, Some('@')) => "Positional",
-        (None, Some('%')) => "Associative",
-        (None, Some('&')) => "Callable",
-        (None, _) => return None,
-    };
-    // A native type (`int`, `uint8`) unboxes at run time: rakudo refutes
-    // some of its mismatches statically and not others (`int` takes a Rat
-    // until the binder truncates it), so the binder decides.
-    if ty.contains([':', '(', '[', '{'])
-        || crate::native_types::is_native_type_name(ty)
-        || user_types.contains(ty)
-        || !crate::known_types::is_known_type_constraint(ty)
-    {
-        return None;
-    }
-    Some(ty)
+/// The signature a judged `sub` was declared with.
+#[derive(Clone, Copy)]
+struct Declared<'ast> {
+    params: &'ast [ParamDef],
+    return_type: Option<&'ast str>,
 }
 
 impl Interpreter {
@@ -368,8 +325,8 @@ impl Interpreter {
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 Some(None) => continue,
-                Some(Some(params)) => {
-                    inner = (Rules::Only, vec![params], vec![false]);
+                Some(Some(declared)) => {
+                    inner = (Rules::Only, vec![declared], vec![false]);
                     (&inner.0, &inner.1, &inner.2)
                 }
                 None => match callees.get(site.name) {
@@ -399,9 +356,16 @@ impl Interpreter {
                 continue;
             }
             // `Rules::Core` has no candidates here: its arity was judged.
-            let refuted = candidates
-                .iter()
-                .all(|params| self.refutes(params, &args, &survey.type_decls, *rules));
+            let refuted = match rules {
+                Rules::Core => true,
+                Rules::Only => candidates
+                    .iter()
+                    .all(|declared| self.only_refutes(declared.params, &args, &survey.type_decls)),
+                Rules::Multi => {
+                    let params: Vec<_> = candidates.iter().map(|declared| declared.params).collect();
+                    self.multi_refutes(&params, &args, &survey.type_decls)
+                }
+            };
             if !refuted {
                 continue;
             }
@@ -419,7 +383,7 @@ impl Interpreter {
                     .iter()
                     .zip(traited)
                     .filter(|(_, traited)| **traited)
-                    .map(|(params, _)| (site.name.to_string(), params.to_vec()))
+                    .map(|(declared, _)| (site.name.to_string(), declared.params.to_vec()))
                     .collect(),
             );
         }
@@ -445,84 +409,4 @@ impl Interpreter {
             .map(|(error, conditions)| crate::unit_diagnostics::Refutation { error, conditions })
             .collect())
     }
-
-    /// Whether no binding of `args` to `params` can ever succeed, by the
-    /// rules rakudo's optimizer applies (see the module docs).
-    // Cost: O(p + a * t), p = parameters, a = arguments, t = one type match.
-    fn refutes(
-        &mut self,
-        params: &[ParamDef],
-        args: &[Value],
-        user_types: &HashSet<String>,
-        rules: Rules,
-    ) -> bool {
-        let unjudged = |p: &ParamDef| {
-            p.type_capture.is_some()
-                || p.target == crate::ast::ParamTarget::TypeCapture
-                || p.sub_signature.is_some()
-                || p.outer_sub_signature.is_some()
-                || p.literal_value.is_some()
-                || p.is_invocant
-        };
-        // A routine written without a signature takes what its body uses
-        // (`@_`, `%_`, placeholders), which its parameter list does not show.
-        // rakudo's optimizer does not judge a signature with an optional
-        // named parameter at all (`sub f($n, :$a) {}; f(1, 2)` is the
-        // run-time "Too many positionals passed").
-        // A multi candidate's dispatch judges it all the same.
-        let optional_named = |p: &ParamDef| rules == Rules::Only && p.named && !p.required;
-        if params.is_empty() || params.iter().any(|p| unjudged(p) || optional_named(p)) {
-            return false;
-        }
-        let positional: Vec<&ParamDef> = params
-            .iter()
-            // `*%h` takes named arguments only (`double_slurpy` is `**@a`).
-            .filter(|p| !p.named && !(p.slurpy && p.name.starts_with('%')))
-            .collect();
-        // `*@a`, `+@a` and `|c` take any number of positionals.
-        let takes_many = |p: &ParamDef| p.slurpy || p.onearg;
-        let slurpy = positional.iter().any(|p| takes_many(p));
-        // rakudo leaves a missing required named argument to the binder when
-        // the signature takes any number of positionals (`*@a`, `|c`).
-        if !slurpy && params.iter().any(|p| p.named && p.required) {
-            return true;
-        }
-        let fixed: Vec<&ParamDef> = positional
-            .iter()
-            .copied()
-            .filter(|p| !takes_many(p))
-            .collect();
-        // A type object that is a supertype of its parameter's type (`f(Cool)`
-        // for `Int $x`, `f(Mu)`) may still name a value that binds: rakudo then
-        // leaves the whole call to the binder (#10944), arity included and
-        // whatever the other arguments are.
-        let mut mismatched = false;
-        for (param, arg) in fixed.iter().zip(args) {
-            let Some(ty) = judged_type(param, user_types, rules) else {
-                continue;
-            };
-            if self.type_matches_value(ty, arg) {
-                continue;
-            }
-            if let ValueView::Package(name) = arg.view() {
-                let param_type = Value::package(crate::symbol::Symbol::intern(ty));
-                if self.type_matches_value(name.as_str(), &param_type) {
-                    return false;
-                }
-            }
-            mismatched = true;
-        }
-        let required = fixed
-            .iter()
-            .filter(|p| !p.optional_marker && p.default.is_none())
-            .count();
-        // An `only` sub with a defaulted positional is not judged for too many
-        // positionals: rakudo leaves `sub s($a, $b = 1) {}; s(1, 2, 3)` to the
-        // binder ("Too many positionals passed"), though it refutes the same
-        // call against `($a, $b?)` and a multi candidate with a default.
-        let defaulted = rules == Rules::Only && fixed.iter().any(|p| p.default.is_some());
-        let too_many = !slurpy && !defaulted && args.len() > fixed.len();
-        mismatched || args.len() < required || too_many
-    }
 }
-

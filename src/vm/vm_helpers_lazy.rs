@@ -358,7 +358,7 @@ impl Interpreter {
             .peek_io_lines_parts()
             .is_some_and(|(handle, _, _)| self.is_seq_private_handle(&handle));
         if !body.has_prefix_source() || private_io {
-            self.reify_seq_body(body)?;
+            self.pull_seq_body(body)?;
             return Ok(());
         }
         body.pull_prefix(needed, |handle, words, count| {
@@ -382,6 +382,14 @@ impl Interpreter {
             .to_vec())
     }
 
+    /// [`Self::reify_seq_body`] for a caller that reads the elements from
+    /// `body` afterwards, or not at all: they are not copied out.
+    // Cost: O(1) once pulled; otherwise the pull of the source.
+    pub(crate) fn pull_seq_body(&mut self, body: &Arc<SeqBody>) -> Result<(), RuntimeError> {
+        body.reify(|source, out| self.pull_seq_source_listing(source, out))
+            .map(|_| ())
+    }
+
     /// Pull every List that reifies as it is read (`$seq.list`, #21063) in
     /// `value`, itself or nested in lists, so that a pure walk over it sees
     /// the elements. The Lists keep what they pulled.
@@ -396,7 +404,7 @@ impl Interpreter {
         if value.is_unread_list()
             && let ValueView::Seq(body) = value.view()
         {
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         for item in value.as_list_items().unwrap_or_default().to_vec() {
             self.reify_unread_lists(&item)?;
@@ -425,7 +433,7 @@ impl Interpreter {
             }
             _ => return Ok(index),
         };
-        self.reify_seq_body(&body)?;
+        self.pull_seq_body(&body)?;
         let list = Value::array_arc(body.to_vec());
         // The same object under another representation: an object hash keys it
         // by `.WHICH`.
@@ -463,7 +471,7 @@ impl Interpreter {
     }
 
     /// `index` as the one index or key it names when it is an itemized list
-    /// (`%h<a>{$list}`): its element count under `[ ]`, itself under `{ }`,
+    /// or Range (`%h<a>{$list}`): its element count under `[ ]`, itself under `{ }`,
     /// wrapped so that the slice arms, which match every `Array`, leave it
     /// alone. A list that is a slice passes through.
     // Cost: as `itemized_seq_subscript`.
@@ -474,6 +482,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut index = self.itemized_seq_subscript(index)?;
         index = self.seq_subscript_as_list(index)?;
+        index = crate::vm::vm_positional_index_key::slip_subscript(index);
         if is_positional {
             index = self.positional_index_to_store(index)?;
         }
@@ -484,6 +493,9 @@ impl Interpreter {
                 } else {
                     Value::scalar(index.clone())
                 }
+            }
+            ValueView::Scalar(inner) if is_positional && inner.is_range() => {
+                Self::itemized_range_index(inner)?
             }
             _ => index,
         })
@@ -609,7 +621,7 @@ impl Interpreter {
             && body.is_map_grep_source()
         {
             let body = Arc::clone(&body);
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         Ok(())
     }
@@ -1214,10 +1226,15 @@ impl Interpreter {
                 target
             });
         }
+        if method == "gist"
+            && let Some(head) = self.gist_prefix(&target)?
+        {
+            return Ok(head);
+        }
         if pull_one {
             body.reify(|source, out| self.pull_seq_source(source, out))?;
         } else {
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         Ok(target)
     }
@@ -1250,7 +1267,7 @@ impl Interpreter {
             .and_then(crate::vm::vm_var_index_ops::seq_subscript_needed_count)
         {
             Some(needed) => self.reify_seq_body_prefix(&body, needed),
-            None => self.reify_seq_body(&body).map(|_| ()),
+            None => self.pull_seq_body(&body),
         }
     }
 
@@ -1668,8 +1685,8 @@ impl Interpreter {
 
         // Push gather items collector
         let saved_gather_len = self.async_state.gather_items_len();
-        self.async_state.push_gather_items(Vec::new());
-        self.async_state.push_gather_take_limit(None);
+        self.async_state
+            .open_gather(list, Vec::new(), None, self.control.control_handlers.len());
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(
             list,
             Some(saved_gather_len),
@@ -1725,15 +1742,8 @@ impl Interpreter {
         drop(gather_last_guard);
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
-        let items = self.async_state.pop_gather_items().unwrap_or_default();
-        self.async_state.pop_gather_take_limit();
+        let items = self.async_state.close_gather(saved_gather_len);
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(list, None);
-
-        // Clean up extra gather items if needed
-        while self.async_state.gather_items_len() > saved_gather_len {
-            self.async_state.pop_gather_items();
-            self.async_state.pop_gather_take_limit();
-        }
 
         // Sync locals back to env before reading the result environment.
         // During Interpreter execution, variable assignments go to self.locals, not
@@ -2005,10 +2015,13 @@ pub(super) fn lazy_lane_reification(
     .then_some(policy)
 }
 
-/// The count a `.head` call reads (`seq_prefix::prefix_call`), for the
-/// lazy lanes that force only that prefix of a lazy list.
+/// The count a `.head` call reads (`seq_prefix::prefix_call`) or a `.gist`
+/// shows, for the lazy lanes that force only that prefix of a lazy list.
 // Cost: O(1).
 pub(super) fn gather_head_bound(method: &str, args: &[Value]) -> Option<usize> {
+    if method == "gist" && args.is_empty() {
+        return Some(crate::vm::vm_gist_prefix::GIST_PULL);
+    }
     match crate::builtins::method_table::seq_prefix::prefix_call(method, args)? {
         crate::builtins::method_table::seq_prefix::PrefixCall::Head { n, .. } => Some(n),
         _ => None,

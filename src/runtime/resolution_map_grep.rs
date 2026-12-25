@@ -364,7 +364,7 @@ pub(crate) fn push_map_value(result: &mut Vec<Value>, val: Value) {
 
 /// Normalize the last non-`SetLine` statement of a `.map`/`.grep` block `body`
 /// so the re-compiled block leaves its value on the stack (otherwise the map/grep
-/// result wrongly falls back to the topic `$_`). Two statement shapes compile as
+/// result wrongly falls back to the topic `$_`). These statement shapes compile as
 /// value-discarding statements and need rewriting into their expression form:
 ///
 /// - a bare `Stmt::Call` carrying named/slip args (`f(k => v)`) → `Stmt::Expr(Call)`
@@ -372,8 +372,9 @@ pub(crate) fn push_map_value(result: &mut Vec<Value>, val: Value) {
 ///   `Stmt::Expr(AssignExpr)`, so `(1, 2, 3).map({ $x = 9 })` yields the assigned
 ///   value, not the topic. Using the assignment *expression* keeps the normal
 ///   store (readonly / type-constraint checks) intact.
+/// - a loop, which has no value → a `Nil` after it
 pub(super) fn normalize_tail_stmt_for_value(body: &[crate::ast::Stmt]) -> Vec<crate::ast::Stmt> {
-    use crate::ast::{AssignOp, Expr, Stmt};
+    use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
     let Some(last_idx) = crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
     else {
         return body.to_vec();
@@ -410,6 +411,19 @@ pub(super) fn normalize_tail_stmt_for_value(body: &[crate::ast::Stmt]) -> Vec<cr
                 expr: Box::new(expr.clone()),
                 is_bind: false,
             });
+            out
+        }
+        // A loop or a loop phaser has no value: the block answers Nil.
+        Stmt::For { .. }
+        | Stmt::While { .. }
+        | Stmt::Loop { .. }
+        | Stmt::Use { .. }
+        | Stmt::Phaser {
+            kind: PhaserKind::Next | PhaserKind::Last,
+            ..
+        } => {
+            let mut out = body.to_vec();
+            out.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL)));
             out
         }
         _ => body.to_vec(),
@@ -626,6 +640,9 @@ impl Interpreter {
                 &mut code, origin,
             );
             code.package = origin.package;
+            // A closure the body creates freezes the callback's read-only
+            // `&` parameters, as one created by a call of the callback does.
+            code.readonly_code_params = origin.readonly_code_params.clone();
         }
         let code = std::sync::Arc::new(code);
         let fns = std::sync::Arc::new(fns);
@@ -695,6 +712,51 @@ impl Interpreter {
         out: &mut PullOut,
     ) -> Result<(), RuntimeError> {
         self.eval_map_loop(func, LoopSource::fed(feed), slot, out)
+    }
+
+    /// How many elements one call of the `.map`/`.grep` callback `func` takes:
+    /// its positional parameters, one for a slurpy callable and for a value
+    /// that is none.
+    // Cost: as `map_group_size` for a block, as `routine_group` for a routine.
+    pub(crate) fn callback_group(&mut self, func: Option<&Value>, is_grep: bool) -> usize {
+        let group = crate::vm::map_group_size(func, is_grep);
+        match func {
+            Some(func) if group == 1 => self.routine_group(func),
+            _ => group,
+        }
+    }
+
+    /// [`Self::callback_group`] of a `Sub` in the loops that call it.
+    // Cost: as `routine_group`.
+    pub(super) fn sub_group(&mut self, data: &crate::gc::Gc<SubData>) -> usize {
+        let arity = crate::runtime::map_grep_plan::inline_loop_arity(data);
+        if arity > 1 {
+            return arity;
+        }
+        self.routine_group(&Value::sub_value(data.clone()))
+    }
+
+    /// [`Self::callback_group`] of a routine handle (`&infix:<+>`, `&atan2`)
+    /// or a multi's dispatcher, whose proto says it; one for any other
+    /// callback.
+    // Cost: O(1) unless `func` is one of the two, then O(p) for its p parameters,
+    // O(c * p) for a multi with c candidates.
+    pub(crate) fn routine_group(&mut self, func: &Value) -> usize {
+        let proto_says = match func.view() {
+            ValueView::Routine { is_regex, .. } => !is_regex,
+            ValueView::Sub(data) => data
+                .env
+                .contains_key_sym(crate::symbol::wk::multi_dispatch_candidates()),
+            _ => false,
+        };
+        if !proto_says {
+            return 1;
+        }
+        let count = self.code_arity_count(func, crate::runtime::ArityCount::Count);
+        match count.and_then(Result::ok).as_ref().map(Value::view) {
+            Some(ValueView::Int(count)) => usize::try_from(count).unwrap_or(1).max(1),
+            _ => 1,
+        }
     }
 
     /// The map loop: over the elements `src` holds or reads. The produced
@@ -866,17 +928,14 @@ impl Interpreter {
                 return Ok(());
             }
             // Account for assumed positional args (from .assuming).
-            let arity = crate::runtime::map_grep_plan::inline_loop_arity(&data);
+            let arity = self.sub_group(&data);
             // Carrier Subs (.assuming wrapper, composed callable, multi-candidate
             // dispatcher) — delegate to call_sub_value which resolves the markers.
             if cached_plan.is_none() && sub_is_call_carrier(&data) {
                 let mut i = 0usize;
                 while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
                     if arity > 1 && !src.has(i + arity) {
-                        return Err(RuntimeError::new(format!(
-                            "Too few positionals passed; expected {arity} arguments but got {}",
-                            src.buf.len() - i
-                        )));
+                        return Err(RuntimeError::too_few_elements(arity, src.buf.len() - i));
                     }
                     let chunk: Vec<Value> = if arity == 1 {
                         vec![src.buf[i].clone()]
@@ -971,6 +1030,11 @@ impl Interpreter {
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 vm.topic_state.topic_owner = slot.topic_owner.clone();
+                vm.topic_state.copied_pair_body = if slot.pair_values_copied {
+                    std::ptr::from_ref::<CompiledCode>(code) as usize
+                } else {
+                    0
+                };
                 slot.take_first_phaser(src.has(1));
                 // A `NEXT` phaser fires after every iteration, including one
                 // ended by `next` (not by `last`).
@@ -995,10 +1059,7 @@ impl Interpreter {
                 let mut param_seeds: Vec<(usize, Value)> = Vec::new();
                 while !src.satisfied(produced, produced_base) && src.has(i + 1) {
                     if arity > 1 && !src.has(i + arity) {
-                        return Err(RuntimeError::new(format!(
-                            "Too few positionals passed; expected {arity} arguments but got {}",
-                            src.buf.len() - i
-                        )));
+                        return Err(RuntimeError::too_few_elements(arity, src.buf.len() - i));
                     }
                     // The source elements consumed, the one in flight
                     // included: if the callback dies, the Seq resumes after it
@@ -1149,8 +1210,7 @@ impl Interpreter {
                     match run {
                         Ok(()) => {
                             let val = vm
-                                .last_stack_value()
-                                .cloned()
+                                .take_last_stack_value()
                                 .or_else(|| seed_topic.clone())
                                 .or_else(|| vm.env().get_sym(crate::symbol::wk::topic()).cloned())
                                 .unwrap_or(Value::NIL);
@@ -1247,15 +1307,14 @@ impl Interpreter {
             return loop_result;
         }
         if let Some(func) = func {
-            // A role mixed into a multi-parameter Block (`-> $a, $b {...} but R`)
-            // takes its elements a group at a time, as the Block does; a short
-            // final group raises "Too few positionals" from the call, as on
-            // rakudo.
-            // So does a core routine of two parameters (`.map(&pair)`).
+            // A callable of several parameters takes its elements a group at a
+            // time, as a Block does: a role mixed into one (`-> $a, $b {...}
+            // but R`), and a routine by its proto (`.map(&infix:<+>)`). A
+            // short final group raises "Too few positionals" from the call, or
+            // leaves an optional parameter unbound, as on rakudo.
             let arity = match func.view() {
                 ValueView::Mixin(..) => crate::vm::callback_positionals(&func).max(1),
-                ValueView::Routine { .. } => super::core_routine_count::core_routine_group(&func),
-                _ => 1,
+                _ => self.routine_group(&func),
             };
             if arity > 1 {
                 let mut i = 0usize;
@@ -1265,11 +1324,7 @@ impl Interpreter {
                     let chunk: Vec<Value> = src.buf[i..end].to_vec();
                     i = end;
                     out.consumed = consumed_base + i;
-                    let value = if matches!(func.view(), ValueView::Routine { .. }) {
-                        self.call_sub_value(func.clone(), chunk)?
-                    } else {
-                        self.vm_call_on_value(func.clone(), chunk, None)?
-                    };
+                    let value = self.vm_call_on_value(func.clone(), chunk, None)?;
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
                 }
@@ -1328,6 +1383,30 @@ impl Interpreter {
     ) -> Result<(Value, Option<Vec<usize>>), RuntimeError> {
         let (result, _, indices) = self.eval_grep_over_items_with_mutated(func, list_items)?;
         Ok((result, indices))
+    }
+
+    /// [`Self::eval_grep_over_items_indexed`] for an adverbed grep, which
+    /// hands even a callback of several parameters one element per call.
+    // Cost: one callback call per element.
+    pub(super) fn eval_grep_one_by_one(
+        &mut self,
+        func: Option<Value>,
+        list_items: Vec<Value>,
+    ) -> Result<(Value, Option<Vec<usize>>), RuntimeError> {
+        let callback = match &func {
+            Some(callback) if self.callback_group(func.as_ref(), true) > 1 => callback.clone(),
+            _ => return self.eval_grep_over_items_indexed(func, list_items),
+        };
+        let mut found = Vec::new();
+        let mut indices = Vec::new();
+        for (i, item) in list_items.into_iter().enumerate() {
+            let verdict = self.vm_call_on_value(callback.clone(), vec![item.clone()], None)?;
+            if self.eval_predicate_truthy(&verdict) {
+                found.push(item);
+                indices.push(i);
+            }
+        }
+        Ok((Value::array(found), Some(indices)))
     }
 
     pub(super) fn find_first_match_over_items(
@@ -1518,8 +1597,7 @@ impl Interpreter {
                     ) {
                         Ok(()) => {
                             let pred = vm
-                                .last_stack_value()
-                                .cloned()
+                                .take_last_stack_value()
                                 .or_else(|| vm.env().get_sym(crate::symbol::wk::topic()).cloned())
                                 .unwrap_or(Value::NIL);
                             // A regex used as the predicate leaves its match

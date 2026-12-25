@@ -647,6 +647,13 @@ impl Interpreter {
         // raises "Odd number of elements" when appropriate. Hash values from
         // scalar containers (`$h`) are NOT pre-flattened, so they appear as
         // opaque items (triggering the odd-number check when expected).
+        let value = match value.into_seq_elements() {
+            Ok(items) => {
+                let filled = build_items(self, items, nil_value)?;
+                return self.decont_filled_hash(filled);
+            }
+            Err(value) => value,
+        };
         let hash_val = match value.view() {
             ValueView::Array(items, _) => {
                 // `build_hash_from_items` flattens a bare `%h` element into its
@@ -656,7 +663,6 @@ impl Interpreter {
                 // "Odd number") — matching Raku.
                 build_items(self, items.iter().cloned().collect(), nil_value)?
             }
-            ValueView::Seq(items) => build_items(self, items.iter().cloned().collect(), nil_value)?,
             ValueView::Slip(items) => {
                 build_items(self, items.iter().cloned().collect(), nil_value)?
             }
@@ -699,9 +705,14 @@ impl Interpreter {
             }
             _ => self.coerce_object_to_hash(value),
         };
-        // Decont `:=`-bound `ContainerRef` cells when assigning to a new hash
-        // variable: assignment creates new containers, so the copy snapshots
-        // values instead of sharing cells.
+        self.decont_filled_hash(hash_val)
+    }
+
+    /// Decont `:=`-bound `ContainerRef` cells when assigning to a new hash
+    /// variable: assignment creates new containers, so the copy snapshots
+    /// values instead of sharing cells.
+    // Cost: O(n), n = entries.
+    fn decont_filled_hash(&mut self, hash_val: Value) -> Result<Value, RuntimeError> {
         if let ValueView::Hash(items) = hash_val.view()
             && items.values().any(Value::is_container_ref)
         {
@@ -1124,26 +1135,26 @@ impl Interpreter {
     }
 }
 
-/// The value a hash-initializer item stores under its key, when the item is a
-/// `Pair` of either flavour (ADR-0021 makes named-ness a call-site marker, not
-/// a semantic difference here).
-fn initializer_pair_value(item: &Value) -> Option<Value> {
+/// Whether a hash-initializer item is a `Pair` that stores a `Nil`: a `Pair`
+/// of either flavour (ADR-0021 makes named-ness a call-site marker, not a
+/// semantic difference here).
+// Cost: O(1).
+fn initializer_pair_is_nil(item: &Value) -> bool {
     match item.view() {
-        ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => Some(v.deref_container()),
-        _ => None,
+        ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => v.with_deref(Value::is_nil),
+        _ => false,
     }
 }
 
 /// Whether a hash initializer (a list or one `Pair`) may store a `Nil`.
 // Cost: O(e), e = items of `value`.
 pub(crate) fn hash_initializer_has_nil(value: &Value) -> bool {
-    let nil_item =
-        |item: &Value| item.is_nil() || initializer_pair_value(item).is_some_and(|v| v.is_nil());
+    let nil_item = |item: &Value| item.is_nil() || initializer_pair_is_nil(item);
     match value.view() {
         ValueView::Array(items, _) => items.iter().any(nil_item),
         ValueView::Seq(items) => items.iter().any(nil_item),
         ValueView::Slip(items) => items.iter().any(nil_item),
-        _ => initializer_pair_value(value).is_some_and(|v| v.is_nil()),
+        _ => initializer_pair_is_nil(value),
     }
 }
 

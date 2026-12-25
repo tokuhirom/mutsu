@@ -250,6 +250,21 @@ pub fn parse_param_list_with_return(input: &str) -> PResult<'_, (Vec<ParamDef>, 
     Ok((rest, (params, return_type)))
 }
 
+/// [`parse_param_list_with_return`] for a declarator that has seen its `(`:
+/// anything but the `)` after the parameters is a malformed one (`sub f($x 5)`).
+// Cost: as `parse_param_list_with_return`.
+pub fn parse_routine_params(input: &str) -> PResult<'_, (Vec<ParamDef>, Option<String>)> {
+    let (rest, signature) = parse_param_list_with_return(input)?;
+    let (at, _) = ws(rest)?;
+    if at.is_empty() || at.starts_with(')') {
+        return Ok((rest, signature));
+    }
+    Err(PError::fatal_at(
+        "X::Syntax::Malformed: Malformed parameter".to_string(),
+        at,
+    ))
+}
+
 pub fn parse_param_list_with_return_inner(
     input: &str,
 ) -> PResult<'_, (Vec<ParamDef>, Option<String>)> {
@@ -396,8 +411,7 @@ pub fn parse_param_list_with_return_inner(
             }
             return Ok((r, (params, return_type)));
         }
-        let (r, _) = parse_char(r, ',')?;
-        let (r, _) = ws(r)?;
+        let r = super::param_list::after_param_comma(r)?;
         if r.starts_with(')') {
             return Ok((r, (params, return_type)));
         }

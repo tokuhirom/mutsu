@@ -85,14 +85,13 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
 
     // Traits between the signature and the body: `my token n is export { ... }`,
     // `token n is export(:tag) { ... }`. A regex declarator is a routine, so it
-    // takes the routine trait grammar; `is export` is the one with semantics
-    // here (the Regex becomes importable under `&n`) and the rest are accepted
-    // and dropped, which is strictly better than the hard parse error a single
-    // unimplemented trait used to make of the whole compilation unit.
+    // takes the routine trait grammar: `is export` makes the Regex importable
+    // under `&n`, and a user trait goes to `trait_mod:<is>`.
     let at = rest;
     let (rest, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
     crate::parser::stmt::sub::refuse_on_non_operator(&traits, "regex", &name, at)?;
     let (is_export, export_tags) = (traits.is_export, traits.export_tags);
+    let custom_traits = traits.custom_traits;
 
     let (rest, _) = ws(rest)?;
     let body_region = rest;
@@ -170,6 +169,7 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
                 multi: is_multi,
                 is_export,
                 export_tags,
+                custom_traits,
                 is_my: false,
                 is_our: false,
             },
@@ -189,6 +189,7 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
                 is_our: false,
                 is_export,
                 export_tags,
+                custom_traits,
             },
         ))
     }
@@ -353,6 +354,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     };
     super::reject_duplicate_methods(&name, &body, false, &source)?;
     super::reject_duplicate_attributes(&name, &body)?;
+    super::reject_compound_type_defaults(&name, &body)?;
     // A `grammar G { also is Base; }` body carries its parent the same way a
     // `class` body does; without this extraction the bare `is(also, Base)`
     // infix expression would reach the runtime as "two terms in a row".

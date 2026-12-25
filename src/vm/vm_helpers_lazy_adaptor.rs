@@ -9,7 +9,8 @@
 //! and `roundrobin(1..*, (5, 6))` all stream exactly as they do in Rakudo.
 
 use super::*;
-use crate::value::{PipeAdaptor, PullOperand, RowCombine};
+use crate::value::list_gen_rotor::{RotorCount, RotorSpec, RotorTake};
+use crate::value::{PipeAdaptor, PullOperand, RotorCycle, RowCombine};
 
 /// What one adaptor step produced.
 struct AdaptorStep {
@@ -125,7 +126,7 @@ impl Interpreter {
     pub(crate) fn cross_operand_list(&mut self, v: &Value) -> Result<Vec<Value>, RuntimeError> {
         match v.view() {
             ValueView::LazyList(ll) => self.force_lazy_list_vm(&ll),
-            _ if is_item_seq(v) => Ok(vec![v.clone()]),
+            _ if is_item_seq(v) || v.is_quanthash() => Ok(vec![v.clone()]),
             _ => Ok(crate::runtime::value_to_list(v)),
         }
     }
@@ -326,6 +327,34 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Spec number `turn` of a `.rotor` cycle, counted over all rounds; `None`
+    /// for a cycle without specs.
+    // Cost: O(1) plus one pull for a cycle that is read as it is needed.
+    fn rotor_spec_at(
+        &mut self,
+        cycle: &mut RotorCycle,
+        turn: usize,
+    ) -> Result<Option<RotorSpec>, RuntimeError> {
+        match cycle {
+            RotorCycle::Fixed(specs) => Ok(specs.get(turn % specs.len().max(1)).cloned()),
+            RotorCycle::Pulled { list, len } => {
+                if len.is_none() {
+                    if let Some(spec) = self.pull_source_element(list, turn)? {
+                        return Self::rotor_spec_of(&spec).map(Some);
+                    }
+                    *len = Some(turn);
+                }
+                match *len {
+                    Some(n) if n > 0 => {
+                        let spec = self.pull_source_element(list, turn % n)?;
+                        spec.map(|spec| Self::rotor_spec_of(&spec)).transpose()
+                    }
+                    _ => Ok(None),
+                }
+            }
+        }
+    }
+
     fn run_adaptor_step(
         &mut self,
         source: &Value,
@@ -352,6 +381,7 @@ impl Interpreter {
             }
             PipeAdaptor::MultiMap {
                 arity,
+                grep,
                 required,
                 pending,
             } => {
@@ -374,14 +404,21 @@ impl Interpreter {
                         // when the elements left cover its required
                         // positionals, as for `(1, 2, 3).map(-> $a, $b? { })`.
                         None if i >= *required => break,
-                        None => {
-                            return Err(RuntimeError::new(
-                                "Not enough elements for map block arity",
-                            ));
-                        }
+                        None => return Err(RuntimeError::too_few_elements(*required, i)),
                     }
                 }
                 let next = idx + args.len();
+                if *grep {
+                    let verdict = self.vm_call_on_value(func.clone(), args.clone(), None);
+                    return match verdict {
+                        Ok(verdict) if self.eval_predicate_truthy(&verdict) => {
+                            Ok(one(vec![Value::array(args)], next))
+                        }
+                        Ok(_) => Ok(one(Vec::new(), next)),
+                        Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
+                        Err(e) => Err(e),
+                    };
+                }
                 match self
                     .vm_call_on_value(func.clone(), args, None)
                     .and_then(|v| self.reify_lazy_slip_tail(v))
@@ -402,44 +439,51 @@ impl Interpreter {
                 }
             }
             PipeAdaptor::Chunk {
-                specs,
-                next_spec,
+                cycle,
+                turn,
                 partial,
-                emitted,
+                window,
             } => {
-                let (count, gap) = specs[*next_spec % specs.len()];
-                let mut chunk = Vec::with_capacity(count);
-                for i in 0..count {
-                    match self.pull_source_element(source, idx + i)? {
-                        Some(v) => chunk.push(v),
-                        None => break,
-                    }
-                }
-                if chunk.len() < count {
-                    // A trailing short chunk is kept only under `:partial`,
-                    // and not when an overlapping spec already covered it
-                    // (same rule as the eager `dispatch_rotor`).
-                    let covered = gap < 0 && *emitted && (chunk.len() as i64) < -gap;
-                    let out = if *partial && !chunk.is_empty() && !covered {
-                        vec![Value::array(chunk)]
-                    } else {
-                        Vec::new()
-                    };
-                    return Ok(AdaptorStep {
+                let step = |out: Vec<Value>, done: bool| {
+                    Ok(AdaptorStep {
                         out,
                         next_idx: idx,
-                        done: true,
-                    });
+                        done,
+                    })
+                };
+                let Some(spec) = self.rotor_spec_at(cycle, *turn)? else {
+                    return step(Vec::new(), true);
+                };
+                *turn += 1;
+                let (count, rest) = match spec.count {
+                    RotorCount::Fixed(count) => (count, false),
+                    _ => (usize::MAX, true),
+                };
+                let back = spec.gap.min(0).unsigned_abs();
+                if back > count as u64 {
+                    return Err(
+                        crate::runtime::methods_collection_ops::rotor_gap_out_of_range(
+                            count as i64,
+                            spec.gap,
+                        ),
+                    );
                 }
-                let next = idx as i64 + count as i64 + gap;
-                if next < 0 {
-                    return Err(RuntimeError::new(
-                        "X::OutOfRange: Rotoring gap is too large",
-                    ));
+                let taken = window.take(count, spec.gap, |i| {
+                    self.pull_source_element(source, i).map(|v| v.is_some())
+                })?;
+                let (indices, ended) = match taken {
+                    RotorTake::Full(indices) => (indices, false),
+                    // A trailing short sub-list is kept only under `:partial`.
+                    RotorTake::Short(left) if (*partial || rest) && !left.is_empty() => {
+                        (left, true)
+                    }
+                    RotorTake::Short(_) => return step(Vec::new(), true),
+                };
+                let mut chunk = Vec::with_capacity(indices.len());
+                for i in indices {
+                    chunk.extend(self.pull_source_element(source, i)?);
                 }
-                *next_spec += 1;
-                *emitted = true;
-                Ok(one(vec![Value::array(chunk)], next as usize))
+                step(vec![Value::array(chunk)], ended)
             }
             PipeAdaptor::Distinct(state) => {
                 let Some(elem) = self.pull_source_element(source, idx)? else {
@@ -478,12 +522,14 @@ impl Interpreter {
                 }
             }
             PipeAdaptor::Zip { operands, combine } => {
+                // Every column is read in each round, also in the one that
+                // ends the zip, as rakudo does.
                 let mut row = Vec::with_capacity(operands.len());
                 for op in operands.iter() {
-                    match self.pull_operand(op, idx)? {
-                        Some(v) => row.push(v),
-                        None => return Ok(AdaptorStep::finished(idx)),
-                    }
+                    row.extend(self.pull_operand(op, idx)?);
+                }
+                if row.len() < operands.len() {
+                    return Ok(AdaptorStep::finished(idx));
                 }
                 let combine = combine.clone();
                 Ok(one(vec![self.combine_row(&combine, row)?], idx + 1))

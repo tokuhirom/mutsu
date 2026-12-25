@@ -34,6 +34,57 @@ impl Drop for TypeCheckNesting {
     }
 }
 
+/// What the text of a type constraint says about how it can resolve, classified
+/// once per symbol ([`Interpreter::constraint_names_itself`]).
+mod spelling_shape {
+    use crate::symbol::{Symbol, SymbolMemo};
+
+    /// Needs the full resolution: a parameterization, a coercion, an indirect
+    /// name, a non-core name with a smiley.
+    pub(super) const OTHER: u16 = 0;
+    /// A core type's name without a smiley.
+    pub(super) const CORE: u16 = 1;
+    /// An unqualified name without a smiley that is no core type's.
+    pub(super) const SHORT: u16 = 2;
+    /// A package-qualified name without a smiley.
+    pub(super) const QUALIFIED: u16 = 3;
+    /// As `SHORT`, for a built-in constraint the catalogue has no entry for.
+    pub(super) const BUILT_IN: u16 = 4;
+    /// As `CORE`, with a smiley.
+    pub(super) const CORE_SMILEY: u16 = 5;
+
+    // Cost: O(1) on a hit (one atomic load); O(n) once per symbol.
+    #[inline]
+    pub(super) fn of(spelling: Symbol) -> u16 {
+        static SHAPES: SymbolMemo = SymbolMemo::new();
+        SHAPES.get(spelling, classify)
+    }
+
+    fn classify(text: &str) -> u16 {
+        let (base, smiley) = crate::runtime::types::strip_type_smiley(text);
+        if base.is_empty() || base.starts_with(':') || base.contains(['(', '[', '{']) {
+            return OTHER;
+        }
+        if !base.contains(':') {
+            let built_in = crate::runtime::utils::is_known_type_constraint(base);
+            let core =
+                built_in && crate::builtin_types::catalog::builtin_type_info(base).is_some();
+            return match (smiley.is_some(), core, built_in) {
+                (false, true, _) => CORE,
+                (true, true, _) => CORE_SMILEY,
+                (false, false, true) => BUILT_IN,
+                (false, false, false) => SHORT,
+                (true, false, _) => OTHER,
+            };
+        }
+        if smiley.is_none() && crate::qualified::is_qualified_str(base) {
+            QUALIFIED
+        } else {
+            OTHER
+        }
+    }
+}
+
 impl Interpreter {
     pub(crate) fn type_arg_value_from_name(&self, name: &str) -> Value {
         // A type object's gist (`(Int)`) names the type; a coercion type's own
@@ -188,6 +239,46 @@ impl Interpreter {
             .unwrap_or_else(|| constraint.to_string())
     }
 
+    /// Whether `constraint` is a plain spelling whose own type is all it can
+    /// mean here, so [`Self::try_resolved_type_capture_name_known`] answers
+    /// `None` for it: a core type (`Int`, `Bool:D`), or a registered class or
+    /// role by its exact name, that no `::T` capture, package alias or lexical
+    /// type takes over. What the text alone decides is kept per symbol, so a
+    /// repeated check does not read it again. `false` says nothing.
+    // Cost: O(1) expected: a symbol lookup, a few atomic loads and hashed
+    // probes, and O(n) for the capture filter once any capture was bound.
+    #[inline]
+    fn constraint_names_itself(&self, constraint: &str, known_direct: bool) -> bool {
+        let spelling = crate::qualified::known_symbol(constraint);
+        let shape = spelling_shape::of(spelling);
+        let compound = matches!(shape, spelling_shape::QUALIFIED | spelling_shape::CORE_SMILEY);
+        if shape == spelling_shape::OTHER
+            || crate::runtime::types::type_capture_possible(constraint, compound)
+        {
+            return false;
+        }
+        if shape == spelling_shape::QUALIFIED {
+            return (known_direct || self.has_type_direct(constraint))
+                && self.package_type_behind_lexical(constraint).is_none();
+        }
+        if self.types.package_type_aliases.contains_name(constraint) {
+            return false;
+        }
+        if matches!(shape, spelling_shape::CORE | spelling_shape::CORE_SMILEY) {
+            return true;
+        }
+        if crate::symbol::may_have_lexical_storage(spelling) {
+            return false;
+        }
+        if shape == spelling_shape::BUILT_IN {
+            return self.type_of_lexical_package(constraint).is_none();
+        }
+        known_direct || {
+            let registry = self.types.registry();
+            registry.classes.contains_key(constraint) || registry.roles.contains_key(constraint)
+        }
+    }
+
     /// Core of [`Self::resolved_type_capture_name`], returning `None` instead
     /// of an owned passthrough copy of `constraint` when nothing needs
     /// resolving. `type_matches_value` calls this directly: it runs on every
@@ -220,6 +311,9 @@ impl Interpreter {
             || self.types.core_pin_depth > 0
             || self.types.return_scope_pin_depth > 0
         {
+            return None;
+        }
+        if self.constraint_names_itself(constraint, known_direct) {
             return None;
         }
         if let Some(inner) = constraint
@@ -389,6 +483,9 @@ impl Interpreter {
             // package type is registered.
             if bracket_start.is_none() && !constraint.contains('(') {
                 let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+                if let Some(own) = self.package_type_behind_lexical(base) {
+                    return Some(pinned_type_name(own, smiley));
+                }
                 // A core type's spelling (`Bool:D`, `Int`) settles here: the
                 // package alias above was its only override, the lexical
                 // probe below refuses a catalogued core name, and
@@ -2151,8 +2248,7 @@ impl Interpreter {
                 .map(|(base, _)| base)
                 .unwrap_or_else(|| crate::runtime::types::optional_type_object_name(constraint));
             if base_name.as_str() == constraint_base
-                || self.types.role_is_subtype(base_name.as_str(), &constraint_base)
-                || self.role_application_does(base_name.as_str(), type_args, &constraint_base, None)
+                || self.curried_role_does(base_name.as_str(), type_args, &constraint_base)
             {
                 return true;
             }

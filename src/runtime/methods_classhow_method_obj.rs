@@ -255,26 +255,55 @@ impl Interpreter {
         }
     }
 
-    /// `owner` is the catalog type this native method is being reported for --
-    /// ADR-0019 Phase F box F1's mechanism slice: `.package` defaults to it,
-    /// and `.signature` defaults to a synthesized generic shape (see
-    /// [`crate::value::signature::synthesize_native_signature`]). Neither is
-    /// always Rakudo's true answer (e.g. `Str.uc`'s real `.package` is
-    /// `Cool`, not `Str`) -- that per-method fidelity data is a later,
-    /// separate slice (see
-    /// `todo/deep/adr0019-f1-f2-introspection-canonical-source.md`).
+    /// `owner` is the catalog type this native method is being reported for.
+    /// `.package`, `.signature` and `.returns` are Rakudo's (`Str.uc` is
+    /// `Cool`'s, `(Cool $:: *%)`), read from the table of its method objects.
+    /// A method the table lacks answers `owner` and a generic shape
+    /// ([`crate::value::signature::synthesize_native_signature`]).
+    // Cost: O(1) amortized: a signature is built once per thread.
     pub(super) fn make_native_method_object(&self, name: &str, owner: &str) -> Value {
         // One object per declaration, so `Array.^find_method('pick') ===
         // List.^find_method('pick')` and `.WHERE` agree.
         let method = self.make_native_method_object_ex(name, owner, false);
         if let ValueView::Instance { attributes, .. } = method.view() {
-            attributes.insert(super::methods_code_render::BUILT_IN_METHOD, Value::TRUE);
+            let facts = super::builtin_method_sigs::method_facts(owner, name);
+            if let Some(facts) = facts {
+                attributes.insert("package", Value::package(Symbol::intern(facts.package)));
+                if let Some((signature, returns)) = self.built_in_signature(facts.signature) {
+                    attributes.insert("signature", signature);
+                    attributes.insert("returns", returns.clone());
+                    attributes.insert("of", returns);
+                }
+            }
+            // A built-in dispatcher is spelled as its proto.
+            let only = facts.is_some_and(|facts| facts.only);
+            attributes.insert(super::methods_code_render::BUILT_IN_METHOD, Value::truth(!only));
         }
         super::methods_classhow_private_methods::stable_method_object(
             method,
             &format!("native:{owner}"),
             name,
         )
+    }
+
+    /// The signature the table spells `gist`, with its return type; `None`
+    /// when the gist is no signature the parser reads.
+    // Cost: O(1) after the first call per gist and thread; the parse of the
+    // gist for that one.
+    fn built_in_signature(&self, gist: &'static str) -> Option<(Value, Value)> {
+        use crate::value::signature;
+        let value = signature::cached_native_signature(gist).or_else(|| {
+            let (params, returns) = super::builtin_method_sigs::signature_params(gist)?;
+            let info = signature::param_defs_to_sig_info(&params, returns, signature::SigHome::Routine);
+            let value = signature::make_signature_value(info, Some(self));
+            signature::cache_native_signature(gist, value.clone());
+            Some(value)
+        })?;
+        let returns = match value.view() {
+            ValueView::Instance { attributes, .. } => attributes.as_map().get("returns").cloned()?,
+            _ => return None,
+        };
+        Some((value, returns))
     }
 
     /// A public attribute's auto-generated accessor method object, carrying
@@ -401,7 +430,11 @@ impl Interpreter {
         if let ValueView::Instance { attributes, .. } = method_obj.view() {
             attributes.insert("candidates", Value::array(vec![method_obj.clone()]));
         }
-        method_obj
+        if is_regex {
+            self.regex_with_declared_roles(method_obj)
+        } else {
+            method_obj
+        }
     }
 
 
@@ -619,7 +652,12 @@ impl Interpreter {
             );
             attrs.insert(
                 "__mutsu_method_callable".to_string(),
-                crate::runtime::methods_classhow_lookup::method_def_callable(owner, name, method_def),
+                crate::runtime::methods_classhow_lookup::method_def_callable(
+                    owner,
+                    name,
+                    method_def,
+                    self.types.has_role(owner),
+                ),
             );
         }
 
@@ -644,7 +682,13 @@ impl Interpreter {
         if let Some(owner) = owner_class
             && !has_explicit_invocant
         {
-            full_param_defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(owner));
+            // A role's method takes the class the role is composed into.
+            let invocant = if self.types.has_role(owner) {
+                crate::runtime::GENERIC_CLASS_TYPE
+            } else {
+                owner
+            };
+            full_param_defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(invocant));
         }
         full_param_defs.extend(declared);
         // Cache the materialized Signature under a stable per-(owner, name,
@@ -666,6 +710,7 @@ impl Interpreter {
             let sig_info = crate::value::signature::param_defs_to_sig_info(
                 &full_param_defs,
                 return_type.clone(),
+                crate::value::signature::SigHome::Routine,
             );
             // Thread an owner key so a parameter's own `#=`/`#|` doc comment
             // is reachable through `.signature.params[N].WHY` -- mirrors
@@ -1192,9 +1237,12 @@ impl Interpreter {
                 false,
             ));
         }
-        results.extend(native_declared.into_iter().map(|cn| {
-            Value::routine_parts(Symbol::intern(cn), Symbol::intern(method_name), false)
-        }));
+        // The objects `.^lookup` answers (`"a".can("uc")[0].signature`).
+        results.extend(
+            native_declared
+                .into_iter()
+                .map(|cn| self.make_native_method_object(method_name, cn)),
+        );
         // Also check for native/builtin methods if no user-defined methods found.
         // For built-in types, consult the native-method-row catalog to see if
         // the method exists.

@@ -89,6 +89,61 @@ impl Interpreter {
         cursor
     }
 
+    /// Open the scope in which code of a rule of `pkg` sees `rule_self` as its
+    /// `self`, to be closed by `end_scoped_fixtures`. Only a grammar's rule
+    /// whose code `needs_self` has one (`None` otherwise): elsewhere the regex
+    /// sees the `self` around it.
+    // Cost: O(1), plus `new_grammar_cursor`'s when a cursor is needed.
+    pub(in crate::runtime) fn enter_rule_self(
+        &mut self,
+        needs_self: bool,
+        rule_self: RuleSelf,
+        chars: &[char],
+        pkg: Symbol,
+    ) -> Option<usize> {
+        if !needs_self || !self.class_is_grammar(pkg.as_str()) {
+            return None;
+        }
+        let invocant = match rule_self {
+            RuleSelf::Start(invocant) => invocant,
+            RuleSelf::EnteredAt { from, pos } => {
+                let cursor = self.new_grammar_cursor(chars, pos, pkg);
+                if from != pos
+                    && let ValueView::Instance { attributes, .. } = cursor.view()
+                {
+                    attributes.insert("from", Value::int(from as i64));
+                }
+                cursor
+            }
+        };
+        Some(self.begin_scoped_invocant(invocant))
+    }
+
+    /// Run `f`, which runs `code` of a rule of `pkg` at `pos`, with the
+    /// published `self` bound ([`Self::enter_rule_self`]).
+    // Cost: O(c), c = the code's length, when nothing reads `self`; else
+    // `new_grammar_cursor`'s.
+    pub(in crate::runtime) fn with_rule_self<R>(
+        &mut self,
+        code: &str,
+        chars: &[char],
+        pos: usize,
+        pkg: Symbol,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let rule_self = self
+            .regex_state
+            .take_rule_self()
+            .unwrap_or(RuleSelf::EnteredAt { from: pos, pos });
+        let needs_self = super::regex_code_atom::code_needs_self(code);
+        let mark = self.enter_rule_self(needs_self, rule_self, chars, pkg);
+        let result = f(self);
+        if let Some(mark) = mark {
+            self.end_scoped_fixtures(mark);
+        }
+        result
+    }
+
     /// The cursor `slot` (the calling rule invocation's) holds, created on the
     /// first request: an instance of grammar `pkg` at `pos`.
     // Cost: O(1) once created; the first request is `new_grammar_cursor`'s.
@@ -123,10 +178,39 @@ impl Interpreter {
 pub(crate) struct StartRuleInvocant {
     /// Armed by `.parse`, not yet taken by a run.
     armed: Option<Value>,
-    /// Published by the compiled engine for one `Code` op: `Some(invocant)`
-    /// when the op runs in the start rule's own root frame, `Some(None)` in
-    /// any other frame, `None` outside a `Code` op.
-    rx_code: Option<Option<Value>>,
+    /// Published by the compiled engine for one op that runs code of a rule
+    /// (a block, a `:my` clause, an interpolation, a call's arguments): the
+    /// `self` that code sees. `None` outside such an op.
+    rule_self: Option<RuleSelf>,
+}
+
+/// The `self` of the code in a rule's body.
+pub(crate) enum RuleSelf {
+    /// The invocant `.parse` built for its start rule.
+    Start(Value),
+    /// The cursor the rule was called on: it stands at `pos`, where the rule
+    /// was entered, and belongs to the calling rule, which began at `from`.
+    EnteredAt { from: usize, pos: usize },
+}
+
+/// Where a rule is entered, for the initializers of its `:my $*x`
+/// declarations: they run before its body does, and see its `self`.
+pub(crate) struct RuleEntry<'a> {
+    pub(crate) rule_self: RuleSelf,
+    pub(crate) chars: &'a [char],
+    pub(crate) pkg: Symbol,
+}
+
+impl<'a> RuleEntry<'a> {
+    /// A rule of `pkg` called at `pos` of `chars`.
+    // Cost: O(1).
+    pub(crate) fn cursor((chars, pos, pkg): (&'a [char], usize, Symbol)) -> Self {
+        RuleEntry {
+            rule_self: RuleSelf::EnteredAt { from: pos, pos },
+            chars,
+            pkg,
+        }
+    }
 }
 
 impl Interpreter {
@@ -203,18 +287,17 @@ impl crate::runtime::regex_grammar_state::RegexGrammarState {
         }
     }
 
-    /// Publish the invocant a compiled `Code` op's block runs on (see
-    /// [`StartRuleInvocant::rx_code`]).
+    /// Publish the `self` the code of the op about to run sees.
     // Cost: O(1).
-    pub(super) fn publish_rx_code_invocant(&mut self, invocant: Option<Value>) {
-        self.start_invocant.rx_code = Some(invocant);
+    pub(super) fn publish_rule_self(&mut self, rule_self: RuleSelf) {
+        self.start_invocant.rule_self = Some(rule_self);
     }
 
-    /// The invocant a code block at the current point runs on when it is the
-    /// start rule's own: the compiled engine's publication for this op.
+    /// The published `self` ([`Self::publish_rule_self`]), taken: it never
+    /// outlives its op.
     // Cost: O(1).
-    pub(super) fn code_block_start_invocant(&mut self) -> Option<Value> {
-        self.start_invocant.rx_code.take().flatten()
+    pub(super) fn take_rule_self(&mut self) -> Option<RuleSelf> {
+        self.start_invocant.rule_self.take()
     }
 
     /// Take the armed invocant for a compiled run's root frame; hand it back

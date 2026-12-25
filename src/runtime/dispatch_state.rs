@@ -345,6 +345,14 @@ pub(crate) struct DispatchState {
     /// an idempotent no-op, while a textually NEW stub after a definition (a
     /// different site, different fingerprint) still raises X::Redeclaration.
     pub(crate) registered_stub_decl_sites: std::sync::Arc<rustc_hash::FxHashSet<(Symbol, u64)>>,
+    /// The multi families a `multi` declared on a `constant` synonym joined
+    /// (#24012). They may grow after a dispatcher captured them, as a family
+    /// with a `proto` may.
+    pub(crate) synonym_grown_families: std::sync::Arc<rustc_hash::FxHashSet<Symbol>>,
+    /// The regex declarations whose user traits ran, each with the cell that
+    /// holds the roles they mixed in (`regex_traits`).
+    pub(crate) traited_regexes_run:
+        std::sync::Arc<rustc_hash::FxHashMap<u64, Option<crate::value::RoutineCell>>>,
     /// Derive-once cache: a declaration is parsed into a `FunctionDef` exactly
     /// once, then shared. Keyed by the routine's fully-qualified name
     /// (`package::name`), the value is `(declaration fingerprint, Arc<FunctionDef>)`.
@@ -402,6 +410,8 @@ impl DispatchState {
             // parent (stub hoisted, then defined) does not re-raise
             // X::Redeclaration when the thread re-executes the block.
             registered_stub_decl_sites: self.registered_stub_decl_sites.clone(),
+            synonym_grown_families: self.synonym_grown_families.clone(),
+            traited_regexes_run: self.traited_regexes_run.clone(),
             // `samewith` is lexical (it re-dispatches `&?ROUTINE`): a block
             // the routine hands to a worker (`.hyper.map`, `start`) still
             // re-dispatches that routine there (#20311).

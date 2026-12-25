@@ -63,6 +63,17 @@ impl Interpreter {
         }
         if !is_zen && let Some(index) = self.stack.pop() {
             let index = self.itemized_seq_subscript(index)?;
+            let index = crate::vm::vm_positional_index_key::slip_subscript(index);
+            let index = match kind {
+                SubscriptKind::Positional => {
+                    let index = self.complex_subscript(index)?;
+                    self.aggregate_index_to_int(index)?
+                }
+                SubscriptKind::Associative => {
+                    crate::vm::vm_positional_index_key::hash_key_slice(index)
+                }
+                SubscriptKind::Unknown => index,
+            };
             self.stack.push(index);
         }
 
@@ -273,7 +284,7 @@ impl Interpreter {
                                 self.reify_seq_body_prefix(&body, i as usize + 1)?;
                             }
                             _ => {
-                                self.reify_seq_body(&body)?;
+                                self.pull_seq_body(&body)?;
                             }
                         }
                     }
@@ -500,7 +511,7 @@ impl Interpreter {
                     // Whatever (*) — all hash keys.
                     ValueView::Whatever => {
                         let pairs: Vec<(Value, bool)> =
-                            map.keys().map(|k| (Value::str(k.clone()), true)).collect();
+                            map.keys().map(|k| (map.typed_key(k), true)).collect();
                         let result = match adverb_bits {
                             0 => Value::array(
                                 pairs
@@ -561,7 +572,7 @@ impl Interpreter {
                     }
                     ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => {
                         let pairs: Vec<(Value, bool)> =
-                            map.keys().map(|k| (Value::str(k.clone()), true)).collect();
+                            map.keys().map(|k| (map.typed_key(k), true)).collect();
                         let result = match adverb_bits {
                             0 => Value::array(
                                 pairs

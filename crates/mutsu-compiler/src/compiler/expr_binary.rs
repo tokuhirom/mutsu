@@ -159,8 +159,12 @@ impl Compiler {
         // A lexical `&infix:<op>` (parameter or `my &infix:<op>`) shadows the
         // builtin operator: `$a op $b` calls it (#16967).
         if !self.lexical_infix_ops.is_empty()
+            // `a => 1` is a pair literal, not a use of the operator.
+            && !(matches!(op, TokenKind::FatArrow)
+                && matches!(left, Expr::Literal(lit) if lit.as_str().is_some()))
             && let Some(name) = self.lexical_infix_callable(op)
         {
+            self.note_lexical_infix_call(&name);
             self.compile_expr(&Expr::CallOn {
                 target: Box::new(Expr::CodeVar(name)),
                 args: vec![left.clone(), right.clone()],
@@ -809,6 +813,18 @@ impl Compiler {
             self.anon_scalar_as_cell = true;
             self.compile_expr(right);
             self.anon_scalar_as_cell = false;
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
+
+        // `key => (my $n = 3)`: the declared variable's container.
+        if matches!(op, TokenKind::FatArrow)
+            && !self.suppress_pair_capture
+            && let Some(name) = self.scalar_decl_container_name(right.peel_parens())
+        {
+            self.compile_expr(left);
+            self.compile_expr(right);
+            self.emit_wrap_var_ref(name);
             self.emit_make_pair(mint_named_pair, false);
             return;
         }

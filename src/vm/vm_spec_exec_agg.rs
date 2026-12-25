@@ -188,10 +188,14 @@ impl Interpreter {
             ) => *idx,
             // No argument names a source: the frame's call passes none
             // either.
-            Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }) => return plan.lean,
+            Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }) => {
+                return plan.lean || plan.lean_but_slurpy;
+            }
             _ => return false,
         };
-        plan.lean && !plan.container_params && arg_sources_plain_locals(body, idx)
+        (plan.lean || plan.lean_but_slurpy)
+            && !plan.container_params
+            && arg_sources_plain_locals(body, idx)
     }
 
     /// The fresh Array `my @x = v` stores in the body's `my` `k`, as the
@@ -201,23 +205,7 @@ impl Interpreter {
     /// `None` for any other value, or when the lane's dynamic checks fail.
     // Cost: O(n), n = elements.
     pub(super) fn spec_array_decl(&self, run: &SpecRun<'_>, k: u8, v: &Value) -> Option<Value> {
-        let slot = *run.spec.local_slots.get(usize::from(k))? as usize;
-        let name = run.body.locals.get(slot)?;
-        let sym = run.body.locals_sym.get(slot).copied()?;
-        // `env_free_array_decl_slot`'s checks but the frame's own: this
-        // declaration has no frame.
-        let bits = run.body.env_free_decl_static(slot);
-        if bits & crate::opcode::ENV_FREE_DECL_ARRAY == 0
-            || !self.env_free_name_checks(
-                run.body,
-                name,
-                slot,
-                (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
-            )
-            || (crate::symbol::maybe_env_key(sym) && self.env().contains_key_sym(sym))
-        {
-            return None;
-        }
+        let name = self.spec_array_decl_name(run, k)?;
         let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
         let items = match v.view() {
             ValueView::Array(
@@ -230,5 +218,37 @@ impl Interpreter {
         let mut array = Value::real_array(items);
         array.stamp_descriptor_name(name);
         Some(array)
+    }
+
+    /// The name of the body's `my @` `k`, when its declaration's dynamic
+    /// checks (the declaration lane's) pass.
+    // Cost: O(1).
+    pub(super) fn spec_array_decl_name<'c>(&self, run: &SpecRun<'c>, k: u8) -> Option<&'c str> {
+        let slot = *run.spec.local_slots.get(usize::from(k))? as usize;
+        let body = run.body;
+        let name = body.locals.get(slot)?;
+        let sym = body.locals_sym.get(slot).copied()?;
+        // `env_free_array_decl_slot`'s checks but the frame's own: this
+        // declaration has no frame.
+        let bits = run.body.env_free_decl_static(slot);
+        if bits & (crate::opcode::ENV_FREE_DECL_ARRAY | crate::opcode::ENV_FREE_DECL_CELLED) == 0
+            || !self.env_free_name_checks(
+                run.body,
+                name,
+                slot,
+                (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
+            )
+            || (crate::symbol::maybe_env_key(sym)
+                && if bits & crate::opcode::ENV_FREE_DECL_ARRAY_SYNCED != 0 {
+                    self.env()
+                        .get_for(name, Some(sym))
+                        .is_some_and(Value::is_container_ref)
+                } else {
+                    self.env().contains_key_sym(sym)
+                })
+        {
+            return None;
+        }
+        Some(name)
     }
 }

@@ -27,17 +27,15 @@ impl Interpreter {
                 if let Some(def) = self.resolve_proto_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                // Rakudo's proto is `(Mu, Mu $?, Mu $?, *%)`: arity 1, count 3,
-                // which `nodemap` refuses (`»{}` dies there).
-                if name.as_str() == "postcircumfix:<{ }>" {
-                    let defs: Vec<ParamDef> = (0..3)
-                        .map(|i| ParamDef {
-                            required: i == 0,
-                            optional_marker: i > 0,
-                            ..ParamDef::blank(format!("arg{i}"))
-                        })
+                // A core routine or operator answers with Rakudo's own
+                // signature; `params` has the positionals only, for the
+                // callers that count them.
+                if let Some(defs) = crate::builtins::rakudo_protos::core_param_defs(&name.resolve()) {
+                    let params = defs
+                        .iter()
+                        .filter(|pd| !pd.slurpy)
+                        .map(|pd| pd.name.clone())
                         .collect();
-                    let params = defs.iter().map(|pd| pd.name.clone()).collect();
                     return (params, defs);
                 }
                 // `pair(Mu \key, Mu \value)` behind the proto `(Mu, Mu, *%)`.
@@ -60,24 +58,8 @@ impl Interpreter {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());
                 }
-                // Well-known 0-arity terms, and slurpy (`*@args`) builtins whose
-                // required-positional arity is 0, should report no parameters
-                // (raku: `&warn.arity == 0`). Mustache's logger keys on
-                // `&warn.?arity == 2`, so a spurious arity of 1 sent it down the
-                // wrong (2-arg) branch.
-                if matches!(
-                    name.resolve().as_ref(),
-                    "rand"
-                        | "now"
-                        | "time"
-                        | "warn"
-                        | "note"
-                        | "say"
-                        | "print"
-                        | "put"
-                        | "die"
-                        | "fail"
-                ) {
+                // Terms, which take nothing.
+                if matches!(name.resolve().as_ref(), "rand" | "now" | "time") {
                     return (Vec::new(), Vec::new());
                 }
                 (vec!["arg0".to_string()], Vec::new())
@@ -1061,18 +1043,23 @@ impl Interpreter {
     ///   across threads.
     /// - Otherwise the innermost block/once scope (top-level / bare-block `once`).
     ///
+    /// Neither the method's name nor a sub's clone id tells the candidates of a
+    /// multi apart, so `candidate` (`CompiledCode::mark_once_sites`) joins both.
+    ///
     /// The `m`/`c`/`r` tag keeps the id spaces from colliding numerically, and
     /// `op_ip` is unique per `once` site within a single code object, so the key
     /// is collision-free. Unlike the old global compile-time counter it is
     /// deterministic across every recompilation of the same source.
-    pub(crate) fn once_scope_key(&self, op_ip: usize) -> String {
-        if let Some(frame) = self.routine_stack.last()
+    pub(crate) fn once_scope_key(&self, op_ip: usize, candidate: u64) -> String {
+        // A block in a method (`candidate` 0) is a clone of its own.
+        if candidate != 0
+            && let Some(frame) = self.routine_stack.last()
             && frame.is_method
         {
-            return format!("m{}::{}::{op_ip}", frame.package, frame.name);
+            return format!("m{}::{}::{op_ip}/{candidate:x}", frame.package, frame.name);
         }
         match self.env.callable_id() {
-            Some(id) if id >= 0 => format!("c{id}::{op_ip}"),
+            Some(id) if id >= 0 => format!("c{id}::{op_ip}/{candidate:x}"),
             _ => format!(
                 "r{}::{op_ip}",
                 self.control.once_scope_stack.last().copied().unwrap_or(0)
@@ -1478,6 +1465,12 @@ impl Interpreter {
     /// DIFFERENT argument list — filtering a plain override out here because
     /// its arity doesn't match the original call wrongly hides it even when
     /// it would perfectly match the args `nextwith` is about to use (#8654).
+    ///
+    /// The second list names the classes whose `multi`s joined without a match:
+    /// the dispatch of a class above the winner's is made with the arguments
+    /// the chain hands on when none of its candidates takes the call's own, or
+    /// when the winner is no `multi` (`method_defer_parent_multis.rs`).
+    // Cost: O(c), c = candidates in the expansion, one signature match each.
     pub(super) fn matched_deferral_candidates(
         &mut self,
         receiver_class: &str,
@@ -1485,20 +1478,32 @@ impl Interpreter {
         args: &[Value],
         invocant: &Value,
         matched_winner: Option<(Symbol, u64)>,
-    ) -> Result<Vec<(Symbol, std::sync::Arc<super::MethodDef>)>, RuntimeError> {
+    ) -> Result<(super::method_defer_parent_multis::RankedCandidates, Vec<Symbol>), RuntimeError> {
         let role_bindings = self.types.registry().get_role_param_bindings(receiver_class);
         let expansion = self.deferral_expansion_shared(receiver_class, method_name);
-        let mut all_candidates: Vec<(Symbol, std::sync::Arc<super::MethodDef>)> = Vec::new();
+        // The class whose dispatch `args` are for, and whether it was a multi's.
+        let mut called: Option<(Symbol, bool)> = None;
+        let mut matched: Vec<bool> = Vec::with_capacity(expansion.len());
         for (owner, def) in expansion.iter() {
             let owner = *owner;
+            // The parent's dispatch is a new one: nothing to match yet.
+            if def.is_multi && called.is_some_and(|(called, multi)| called != owner && !multi) {
+                matched.push(false);
+                continue;
+            }
+            // An only method between ends the dispatch the call made.
+            if !def.is_multi && let Some((_, multi)) = &mut called {
+                *multi = false;
+            }
             // Reuse only the resolved winner's successful applicability test;
             // every other multi candidate still needs its own signature match.
             // A candidate whose match runs a `where`/subset predicate is
             // matched only when the chain reaches it (#20076).
-            if !def.is_multi
-                || matched_winner.is_some_and(|(matched_owner, fp)| {
-                    owner == matched_owner && self.caches.method_def_fingerprint(def) == fp
-                })
+            let is_winner = matched_winner.is_some_and(|(matched_owner, fp)| {
+                owner == matched_owner && self.caches.method_def_fingerprint(def) == fp
+            });
+            let takes = !def.is_multi
+                || is_winner
                 || self.types.deferral_match_runs_predicate(def)
                 || self.method_args_match_for_invocant(
                     receiver_class,
@@ -1506,12 +1511,34 @@ impl Interpreter {
                     args,
                     role_bindings.as_ref(),
                     Some(invocant),
-                )?
-            {
-                all_candidates.push((owner, std::sync::Arc::clone(def)));
+                )?;
+            if takes {
+                called.get_or_insert((owner, def.is_multi));
             }
+            matched.push(takes);
         }
-        Ok(all_candidates)
+        let mut unmatched: Vec<Symbol> = Vec::new();
+        let mut all_candidates = Vec::with_capacity(expansion.len());
+        // A class below the one that answered had its turn before the call.
+        let mut below = true;
+        for ((owner, def), takes) in expansion.iter().zip(&matched) {
+            below &= called.is_some_and(|(called, _)| called != *owner);
+            if !takes {
+                let own_class = called.is_none_or(|(called, _)| called == *owner) || below;
+                let class_answers = expansion
+                    .iter()
+                    .zip(&matched)
+                    .any(|((other, def), takes)| other == owner && *takes && def.is_multi);
+                if own_class || class_answers {
+                    continue;
+                }
+                if !unmatched.contains(owner) {
+                    unmatched.push(*owner);
+                }
+            }
+            all_candidates.push((*owner, std::sync::Arc::clone(def)));
+        }
+        Ok((all_candidates, unmatched))
     }
 
     /// ADR-0019 E9b-2: the plain MRO-tail deferral entries following an
@@ -1556,7 +1583,7 @@ impl Interpreter {
         chosen_fp: u64,
         invocant: &Value,
     ) -> Result<Vec<super::DeferralEntry>, RuntimeError> {
-        let all_candidates =
+        let (all_candidates, unmatched) =
             self.matched_deferral_candidates(receiver_class, method_name, args, invocant, None)?;
         let mut remaining = Vec::new();
         let mut skipped = false;
@@ -1570,6 +1597,7 @@ impl Interpreter {
                 continue;
             }
             remaining.push(super::DeferralEntry::Candidate {
+                unmatched: def.is_multi && unmatched.contains(&owner),
                 owner,
                 def,
                 wraps_spliced: false,
@@ -1643,6 +1671,7 @@ impl Interpreter {
             owner: owner_class,
             def: std::sync::Arc::clone(method_def),
             wraps_spliced: true,
+            unmatched: false,
         });
         remaining.extend(mro_tail);
         self.dispatch

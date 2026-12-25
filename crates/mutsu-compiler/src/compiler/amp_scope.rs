@@ -10,6 +10,65 @@
 use super::Compiler;
 use crate::ast::Expr;
 use crate::symbol::Symbol;
+use crate::token_kind::TokenKind;
+
+/// The infix operators that rakudo compiles itself, whatever routine of that
+/// name is in scope: their right side runs on demand, or not at all.
+// Cost: O(1).
+fn is_special_form_infix(text: &str) -> bool {
+    matches!(
+        text,
+        "&&" | "||"
+            | "//"
+            | "^^"
+            | "~~"
+            | "and"
+            | "or"
+            | "xor"
+            | "ff"
+            | "^ff"
+            | "ff^"
+            | "^ff^"
+            | "fff"
+            | "^fff"
+            | "fff^"
+            | "^fff^"
+    )
+}
+
+/// Whether the parser writes the infix operator `text` as the token `op`.
+// Cost: O(1).
+fn token_spells_infix(op: &TokenKind, text: &str) -> bool {
+    match op {
+        // A word operator without a token of its own (`o`, `x`) is spelled by
+        // an identifier.
+        TokenKind::Ident(word) => word == text,
+        TokenKind::FatArrow => text == "=>",
+        TokenKind::BitShiftLeft => text == "+<",
+        TokenKind::BitShiftRight => text == "+>",
+        TokenKind::StrShiftLeft => text == "~<",
+        TokenKind::StrShiftRight => text == "~>",
+        TokenKind::StrBitAnd => text == "~&",
+        TokenKind::StrBitOr => text == "~|",
+        TokenKind::StrBitXor => text == "~^",
+        TokenKind::BoolBitAnd => text == "?&",
+        TokenKind::BoolBitOr => text == "?|",
+        TokenKind::BoolBitXor => text == "?^",
+        TokenKind::DotDot => text == "..",
+        TokenKind::DotDotCaret => text == "..^",
+        TokenKind::CaretDotDot => text == "^..",
+        TokenKind::CaretDotDotCaret => text == "^..^",
+        TokenKind::SetDiff => text == "(-)",
+        TokenKind::SetSubset => text == "(<=)",
+        TokenKind::SetSuperset => text == "(>=)",
+        TokenKind::SetStrictSubset => text == "(<)",
+        TokenKind::SetStrictSuperset => text == "(>)",
+        TokenKind::AndThen => text == "andthen",
+        TokenKind::OrElse => text == "orelse",
+        TokenKind::NotAndThen => text == "notandthen",
+        _ => crate::parser::infix_spelling_to_token(text).as_ref() == Some(op),
+    }
+}
 
 impl Compiler {
     /// Remember that `name` (a local being allocated) is a `&infix:<op>`
@@ -30,27 +89,82 @@ impl Compiler {
     /// operator: Raku resolves an operator lexically (#16967).
     // Cost: O(k * s), k = distinct `&infix:` lexicals declared (0 almost
     // always, which exits first), s = scopes in the chain.
-    pub(super) fn lexical_infix_callable(
-        &self,
-        op: &crate::token_kind::TokenKind,
-    ) -> Option<String> {
-        for text in &self.lexical_infix_ops {
-            if crate::parser::infix_spelling_to_token(text).as_ref() != Some(op) {
-                continue;
-            }
-            let name = format!("infix:<{text}>");
-            let key = format!("&{name}");
-            if self.amp_binding_in_active_scope(&name)
-                || self.prebound_amp_params.contains(&key)
-                // A method body's only view of the enclosing `my &infix:<op>`
-                // (it inherits no scope chain, #22172).
-                || (self.lexically_in_method && self.code.outer_code_var_names.contains(&key))
-                || (self.local_scopes.is_empty() && self.local_map.contains_key(&key))
-            {
-                return Some(name);
+    pub(super) fn lexical_infix_callable(&self, op: &TokenKind) -> Option<String> {
+        self.lexical_infix_ops
+            .iter()
+            .filter(|text| token_spells_infix(op, text))
+            .find_map(|text| self.visible_lexical_infix(text))
+    }
+
+    /// [`Self::lexical_infix_callable`] for an operator the parser kept by its
+    /// spelling (`Expr::InfixFunc`), as it does once a `&infix:<op>` is
+    /// declared (#23987).
+    // Cost: O(k + s), k and s as above.
+    pub(super) fn lexical_infix_named(&self, text: &str) -> Option<String> {
+        self.lexical_infix_ops
+            .iter()
+            .any(|known| known == text)
+            .then(|| self.visible_lexical_infix(text))
+            .flatten()
+    }
+
+    /// The operator of a metaoperator (`Z+`, `R+=`, `>>+>>`, `[\+]`) spelled
+    /// as the routine a visible `&infix:<op>` lexical makes of it: `RX+` is
+    /// `RX[&infix:<+>]` (#23987).
+    // Cost: O(k + s + l), k and s as above, l = the operator's length.
+    pub(super) fn lexical_meta_operator(&self, op: &str) -> Option<String> {
+        if self.lexical_infix_ops.is_empty() || op.contains('&') && op.contains("infix:<") {
+            return None;
+        }
+        let base = op.trim_start_matches(['\\', 'R', 'X', 'Z']);
+        let metas = &op[..op.len() - base.len()];
+        let (name, assigns) = match self.lexical_infix_named(base) {
+            Some(name) => (name, ""),
+            None => (self.lexical_infix_named(base.strip_suffix('=')?)?, "="),
+        };
+        Some(format!("{metas}&{name}{assigns}"))
+    }
+
+    /// Record that this code calls the `&infix:<op>` lexical `name`, for a
+    /// recompile of its body away from the enclosing scopes
+    /// ([`Self::seed_enclosing_terms_from`]).
+    // Cost: O(b), b = the lexical `&name` reads recorded so far.
+    pub(super) fn note_lexical_infix_call(&mut self, name: &str) {
+        let sym = Symbol::intern(name);
+        if !self.code.bound_amp_reads.contains(&sym) {
+            self.code.bound_amp_reads.push(sym);
+        }
+    }
+
+    /// `infix:<text>` when a `&infix:<text>` lexical is visible here and the
+    /// operator is one that a routine can replace.
+    // Cost: O(s + r), s = scopes in the chain, r = active routine declarations.
+    fn visible_lexical_infix(&self, text: &str) -> Option<String> {
+        if is_special_form_infix(text) {
+            return None;
+        }
+        let name = format!("infix:<{text}>");
+        let key = format!("&{name}");
+        // `constant &infix:<b> := &infix:<a>; multi sub infix:<b>(...) {...}`:
+        // the scope's `multi`s are further candidates of the operator, which
+        // the dispatch by name finds.
+        let level = self
+            .local_scopes
+            .iter()
+            .rposition(|frame| frame.contains_key(&key));
+        if let Some(level) = level.map(|index| index + 1) {
+            let sym = Symbol::intern(&name);
+            if self.scope_routine_decls.contains(&(level, sym)) {
+                return None;
             }
         }
-        None
+        (self.amp_binding_in_active_scope(&name)
+            || self.prebound_amp_params.contains(&key)
+            // A method body's only view of the enclosing `my &infix:<op>`
+            // (it inherits no scope chain, #22172).
+            || (self.lexically_in_method && self.code.outer_code_var_names.contains(&key))
+            || (self.local_scopes.is_empty() && self.local_map.contains_key(&key)))
+        .then_some(name)
     }
 
     /// Record `name` in `CompiledCode::unscoped_amp_reads` when this `&name`
@@ -165,12 +279,11 @@ impl Compiler {
             .extend(origin.type_term_names.iter().cloned());
         // A `&name` of an enclosing scope hides an imported routine of that
         // name here as it did in `origin` (#23665).
-        self.prebound_amp_params.extend(
-            origin
-                .bound_amp_reads
-                .iter()
-                .map(|name| format!("&{}", name.as_str())),
-        );
+        for name in &origin.bound_amp_reads {
+            let key = format!("&{}", name.as_str());
+            self.note_lexical_infix(&key);
+            self.prebound_amp_params.push(key);
+        }
     }
 
     /// Record which of the enclosing terms this closure reads name a type (an

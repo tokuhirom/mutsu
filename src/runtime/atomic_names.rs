@@ -16,102 +16,27 @@
 //! `cas` loop iteration that a non-atomic loop of the same shape does not pay
 //! ([#12120](https://github.com/tokuhirom/mutsu/issues/12120)).
 //!
-//! This set answers the same question of THIS name. It is the twin of the
-//! type-constraint name set in `runtime_var_meta`, with one difference: the
-//! callers here hold a `&str`, not a `Symbol`, so the bit is derived from a
-//! hash of the name's bytes instead of its interned id. Reading it must not
-//! intern — the intern was a large part of the cost it removes.
+//! The question is asked of THIS name instead, through the set of the names
+//! whose reads look past their slot ([`crate::local_read_names`]). That set
+//! hashes the names, so "maybe" is all it says of an atomic.
 //!
-//! Soundness is the same one-directional argument. A name is marked wherever
+//! Soundness is one-directional. A name is marked wherever
 //! atomic storage can be registered for it (an `atomicint` constraint, or a
 //! lane mapping created by `atomic_value_key_for_name`), and nothing else ever
-//! writes either, so a clear bit proves neither exists. Two names may share a
-//! bit; the loser merely takes the cascade it took before. The set is never
-//! cleared.
+//! writes either, so a clear bit proves neither exists.
 
 use super::*;
-use std::hash::Hasher;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// How many `u64` words [`ATOMIC_NAMES`] spreads names over (a power of two).
-const ATOMIC_NAME_WORDS: usize = 16;
-
-/// Process-global, monotonic: which names have ever been registered as atomic,
-/// as a 1024-bit set. Process-global for the reason the latch it refines is:
-/// a worker thread's `cas` registers a name its parent's interpreter never saw.
-static ATOMIC_NAMES: [AtomicU64; ATOMIC_NAME_WORDS] =
-    [const { AtomicU64::new(0) }; ATOMIC_NAME_WORDS];
-
-/// The `(word, bit)` of [`ATOMIC_NAMES`] holding `name`.
-///
-/// The `$` sigil is dropped, because the lane is keyed "by the canonical atomic
-/// name, which may or may not carry the `$` sigil depending on how the op
-/// spelled its argument" (`legacy_atomic_lane_owns`); `@`/`%`/`&` names stay
-/// distinct from the scalar of the same spelling.
-// Cost: O(m), m = name bytes.
-#[inline(always)]
-fn atomic_name_slot(name: &str) -> (usize, u64) {
-    let canonical = name.strip_prefix('$').unwrap_or(name);
-    let mut hasher = rustc_hash::FxHasher::default();
-    hasher.write(canonical.as_bytes());
-    // The top ten bits of the multiplicative hash are the well mixed ones.
-    let index = (hasher.finish() >> 54) as usize;
-    (index >> 6, 1u64 << (index & 63))
-}
-
-/// The bits of [`ATOMIC_NAMES`] a fixed list of names occupies, merged per
-/// word: built once (a method's local slot names, for its slot frame), so the
-/// per-call question "could any of these be atomic?" is a few loads with no
-/// hashing (`any_possible`).
-#[derive(Debug, Default, Clone)]
-pub(crate) struct AtomicNameMask(Box<[(u8, u64)]>);
-
-impl AtomicNameMask {
-    /// The mask of `names`.
-    // Cost: O(n·m), n = names, m = name bytes.
-    pub(crate) fn of<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
-        let mut words = [0u64; ATOMIC_NAME_WORDS];
-        for name in names {
-            let (word, bit) = atomic_name_slot(name);
-            words[word] |= bit;
-        }
-        Self(
-            words
-                .iter()
-                .enumerate()
-                .filter(|(_, bits)| **bits != 0)
-                .map(|(word, bits)| (word as u8, *bits))
-                .collect(),
-        )
-    }
-
-    /// Whether any of the names could be an atomic variable: the
-    /// [`crate::runtime::atomic_names::atomic_name_possible`] of each, answered at once.
-    // Cost: O(w), w ≤ 16 words; O(1) when no atomic exists anywhere.
-    #[inline]
-    pub(crate) fn any_possible(&self) -> bool {
-        crate::runtime::runtime_var_meta::atomic_var_seen_anywhere()
-            && self
-                .0
-                .iter()
-                .any(|&(word, bits)| ATOMIC_NAMES[word as usize].load(Ordering::Relaxed) & bits != 0)
-    }
-}
 
 impl Interpreter {
     /// Record that atomic storage may exist under `name`: a typed `atomicint`
     /// declaration, or a legacy-lane mapping. Latches this interpreter's own
     /// flag (the half of the read gates that a thread cloned earlier does not
-    /// share), the process-wide "any atomic" flag, the name's bit and the JIT's
-    /// inline-read spoiler.
+    /// share), the process-wide "any atomic" flag and the name's bit.
     // Cost: O(m), m = name bytes; O(1) after the first call for a name.
     pub(crate) fn mark_atomic_var_seen(&mut self, name: &str) {
         self.lexicals.atomic_var_seen = true;
         mark_atomic_name_process_wide(name);
     }
-
-
-
 }
 
 /// The process-wide half of [`crate::runtime::Interpreter::mark_atomic_var_seen`].
@@ -124,23 +49,8 @@ fn mark_atomic_name_process_wide(name: &str) {
     if atomic_name_possible(name) {
         return;
     }
-    let (word, bit) = atomic_name_slot(name);
-    ATOMIC_NAMES[word].fetch_or(bit, Ordering::Relaxed);
     crate::runtime::runtime_var_meta::note_atomic_var_seen_anywhere();
-    crate::vm::vm_jit::note_atomic_local_read_spoiler();
-}
-
-/// Where the JIT's inline local read asks [`atomic_name_possible`] of
-/// a slot whose name is known when the code is compiled: the address of the
-/// word of [`ATOMIC_NAMES`] holding `name`, and its bit. The word is a
-/// static, so the address is stable; a bit that is clear when the emitted
-/// code runs proves no atomic storage exists under the name, and a name
-/// registered after the compile sets the bit the emitted code tests.
-// Cost: O(m), m = name bytes, once per compiled read.
-#[cfg(feature = "jit")]
-pub(crate) fn atomic_name_probe(name: &str) -> (usize, u64) {
-    let (word, bit) = atomic_name_slot(name);
-    (std::ptr::addr_of!(ATOMIC_NAMES[word]) as usize, bit)
+    crate::local_read_names::mark(name);
 }
 
 /// Whether `name` could be an atomic variable. `false` proves no
@@ -161,8 +71,7 @@ pub(crate) fn atomic_name_possible(name: &str) -> bool {
     if !crate::runtime::runtime_var_meta::atomic_var_seen_anywhere() {
         return false;
     }
-    let (word, bit) = atomic_name_slot(name);
-    ATOMIC_NAMES[word].load(Ordering::Relaxed) & bit != 0
+    crate::local_read_names::possible(name)
 }
 
 #[cfg(test)]

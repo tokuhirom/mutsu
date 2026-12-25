@@ -70,7 +70,6 @@ impl Interpreter {
                 .is_some()
             || self.dispatch.routine_name_ever_wrapped(name_sym)
             || self.module.export_amp_override_names.contains(&name_sym)
-            || self.class_lexical_method_callable(code, name_sym).is_some()
         {
             return None;
         }
@@ -80,11 +79,7 @@ impl Interpreter {
         // declares. A Junction (in a container, or as a named argument's
         // value) is left to the general path's autothreading, which the
         // fallback below does not repeat.
-        let args: Vec<Value> = self.stack[start..]
-            .iter()
-            .cloned()
-            .map(crate::vm::vm_call_helpers::unwrap_var_ref_arg)
-            .collect();
+        let args = self.plain_call_args(name_sym, &self.stack[start..]);
         if args.iter().any(|arg| {
             let junction = match arg.view() {
                 ValueView::Pair(_, value) => {

@@ -144,7 +144,17 @@ impl Interpreter {
                 };
                 code_value_binds_container_at(&callee, positional)
             }
-            RwArgCallee::CodeVar { name_idx } => {
+            RwArgCallee::CodeVar {
+                name_idx,
+                upvalue,
+                local_slot,
+            } => {
+                // The binding the call will read (`exec_call_on_code_var_op`).
+                if let Some(callee) =
+                    self.rw_arg_code_var_binding(code, *name_idx, *upvalue, *local_slot)
+                {
+                    return code_value_binds_container_at(&callee, positional);
+                }
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                 let callee = self.resolve_rw_arg_code_var(code, &name);
                 // A `&g(...)` whose code variable resolves to a real code
@@ -268,10 +278,16 @@ impl Interpreter {
             crate::opcode::RwArgCallee::Code => {
                 self.rw_arg_callee_stack_value(mark.stack_offset as usize)
             }
-            crate::opcode::RwArgCallee::CodeVar { name_idx } => {
-                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
-                self.resolve_rw_arg_code_var(code, &name)
-            }
+            crate::opcode::RwArgCallee::CodeVar {
+                name_idx,
+                upvalue,
+                local_slot,
+            } => self
+                .rw_arg_code_var_binding(code, *name_idx, *upvalue, *local_slot)
+                .or_else(|| {
+                    let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                    self.resolve_rw_arg_code_var(code, &name)
+                }),
             // A method never binds an argument to the topic, and neither does
             // a named routine (a bare block has no name to call it by).
             crate::opcode::RwArgCallee::Method { .. }
@@ -316,6 +332,25 @@ impl Interpreter {
             .any(|owner| registry.any_method_binds_container_at(*owner, name, positional))
     }
 
+    /// The code object the `&name(...)` site's own binding holds: its upvalue,
+    /// or its `&name` slot. `None` for a site with neither, and for a binding
+    /// that is unset or holds no plain code object; the name answers then.
+    // Cost: O(1).
+    fn rw_arg_code_var_binding(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        upvalue: Option<u32>,
+        local_slot: Option<u32>,
+    ) -> Option<Value> {
+        let callee = match (upvalue, local_slot) {
+            (Some(index), _) => self.code_var_upvalue(code, index, name_idx)?,
+            (None, Some(slot)) => self.locals.get(slot as usize)?.clone().into_deref(),
+            (None, None) => return None,
+        };
+        matches!(callee.view(), ValueView::Sub(_)).then_some(callee)
+    }
+
     /// Resolve `&name` the way `exec_call_on_code_var_op` does: the env first,
     /// then this frame's own `&`-sigil local slot (which is how a `&`-sigil
     /// named parameter binds). Deliberately without that function's `&!attr`
@@ -354,6 +389,9 @@ fn code_value_binds_topic_raw(callee: &Value) -> bool {
 /// `param_defs` directly, so this is exact and needs no registry lookup.
 // Cost: O(c * p), c = captured multi candidates (1 for a plain code value), p = parameters.
 fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
+    if let ValueView::Sub(data) = callee.view() {
+        return sub_binds_container_at(&data, positional, false);
+    }
     let callee = callee.deref_container();
     if let ValueView::Routine { package, name, .. } = callee.view()
         && crate::qualified::is_global_package(package)
@@ -387,9 +425,20 @@ fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
         }
         _ => (callee, false),
     };
-    let ValueView::Sub(data) = callee.view() else {
-        return false;
-    };
+    match callee.view() {
+        ValueView::Sub(data) => sub_binds_container_at(&data, positional, counts_invocant),
+        _ => false,
+    }
+}
+
+/// [`code_value_binds_container_at`] of a `Sub`. `counts_invocant`: its
+/// invocant parameter is one of the positionals counted.
+// Cost: as `code_value_binds_container_at`.
+fn sub_binds_container_at(
+    data: &crate::value::SubData,
+    positional: usize,
+    counts_invocant: bool,
+) -> bool {
     // A captured multi dispatcher (`my &h = &q`, a lexical proto returned
     // from a block) binds a container when any candidate it can pick does:
     // its arguments are still being evaluated, so the candidate set is

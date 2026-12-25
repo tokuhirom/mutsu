@@ -238,6 +238,7 @@ impl Interpreter {
                 *self.env_mut() = coro.env.clone();
                 self.inherit_puller_dynamics(&puller);
                 self.async_state.gather_for_loop_resume = coro.for_loop_resume.clone();
+                self.async_state.suspended_registries = coro.registries.clone();
                 has_prior_state = true;
             } else {
                 // Fresh start (scoped overlay over the gather's captured env; see
@@ -295,17 +296,26 @@ impl Interpreter {
         let already_cached = if has_prior_state {
             let items = list.cache.lock().unwrap().take().unwrap_or_default();
             let len = items.len();
-            self.async_state.push_gather_items(items);
+            self.async_state.open_gather(
+                list,
+                items,
+                Some(needed),
+                self.control.control_handlers.len(),
+            );
             len
         } else {
-            self.async_state.push_gather_items(Vec::new());
+            self.async_state.open_gather(
+                list,
+                Vec::new(),
+                Some(needed),
+                self.control.control_handlers.len(),
+            );
             0
         };
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(
             list,
             Some(saved_gather_len),
         );
-        self.async_state.push_gather_take_limit(Some(needed));
         // The body's own frame counts in the recorded depths below.
         let gather_scope = self.enter_gather_defining_unit(list);
         // Record this pull's VM and interpreter routine depths so `take_value`
@@ -334,6 +344,8 @@ impl Interpreter {
         let saved_lazy_take_boundary_defer =
             std::mem::replace(&mut self.async_state.lazy_take_boundary_defer, false);
 
+        let saved_chain = self.open_gather_chain(list, &cc, entry_given_depth);
+
         // Run the compiled code
         let run_fns = fns.as_ref();
         let mut run_result = Ok(());
@@ -360,6 +372,18 @@ impl Interpreter {
                     }
                     ip += 1;
                     continue;
+                }
+                // Suspended in a routine the body called: `ip` is the call
+                // op (or the loop or `try` around it), run again on resume.
+                Err(e) if Self::is_await_park(&e) => {
+                    self.async_state.gather_take_return = None;
+                    self.stack = self
+                        .async_state
+                        .task_park
+                        .parked_stack
+                        .take()
+                        .unwrap_or_default();
+                    break;
                 }
                 Err(e)
                     if e.message == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
@@ -393,6 +417,8 @@ impl Interpreter {
         }
 
         drop(gather_last_guard);
+        let parked_calls =
+            std::mem::replace(&mut self.async_state.task_park, saved_chain).parked_frames;
         // If we exited the loop normally (ip >= cc.ops.len()), body is finished
         if run_result.is_ok() && ip >= cc.ops.len() {
             body_finished = true;
@@ -409,13 +435,7 @@ impl Interpreter {
         // into an unrelated later loop.
         self.async_state.gather_suspend_pending = false;
         // Collect gather items
-        let items = self.async_state.pop_gather_items().unwrap_or_default();
-        self.async_state.pop_gather_take_limit();
-
-        while self.async_state.gather_items_len() > saved_gather_len {
-            self.async_state.pop_gather_items();
-            self.async_state.pop_gather_take_limit();
-        }
+        let items = self.async_state.close_gather(saved_gather_len);
 
         // Sync locals back to env, by their pre-interned symbols (this runs
         // once per pull).
@@ -447,6 +467,8 @@ impl Interpreter {
                 for_loop_resume,
                 state_scope_id: gather_scope_id,
                 running_collector: None,
+                parked_calls,
+                registries: std::mem::take(&mut self.async_state.suspended_registries),
             };
             if let Some(ref coro_mutex) = list.coroutine {
                 *coro_mutex.lock().unwrap() = coro_state;

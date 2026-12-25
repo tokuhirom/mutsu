@@ -99,8 +99,7 @@ pub fn named_adverb_call(subscript: &Expr, pairs: Vec<Expr>) -> Option<Expr> {
             is_positional,
             ..
         } => {
-            let zen = matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Whatever))
-                || (!is_positional && matches!(index.as_ref(), Expr::Whatever));
+            let zen = matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Whatever));
             let shape = match (is_positional, zen) {
                 (true, false) => "[ ]",
                 (true, true) => "[ ] zen",
@@ -228,15 +227,14 @@ pub fn deleting(read: &Expr) -> Expr {
                 listop: false,
             }
         }
-        // `@a[I;J]:k:delete`: the by-name `_dyn` builtin, which must mutate the
-        // variable. Arguments go from [target, mode, dims...] to
-        // [var, mode, True, dims...].
+        // `@a[I;J]:k:delete`: the `_dyn` builtin. Arguments go from
+        // [target, mode, dims...] to [target, mode, True, dims...].
         Expr::Call { name, args, .. } if *name == Symbol::intern(MULTIDIM_ADVERB_FN) => {
             let [target, mode, dims @ ..] = args.as_slice() else {
                 return delete_key(read.clone());
             };
             let mut dyn_args = vec![
-                Expr::Literal(crate::ast::Literal::str(multidim_target_var_name(target))),
+                target.clone(),
                 mode.clone(),
                 Expr::Literal(crate::ast::Literal::TRUE),
             ];
@@ -288,19 +286,13 @@ pub fn build_adverb_error_call(
     }
 }
 
-/// The variable a multi-dimension subscript's by-name builtins address.
-pub fn multidim_target_var_name(target: &Expr) -> String {
-    target.container_var_key().unwrap_or_default()
-}
-
 /// Apply a `:delete` adverb to an already-built `:exists` node, whichever
 /// order the two were written in (`@a[0]:exists:delete` / `@a[0]:delete:exists`).
 ///
 /// A single-dimension subscript just records the flag on the node; the compiler
 /// emits the read and the delete together. A **multi**-dimensional subscript
-/// (`@a[0;1;2]`) cannot: its `:exists` is lowered to a by-value builtin call,
-/// and only the by-name `_dyn` builtin can mutate the variable — so lower to
-/// that here, the same form the dynamic `:$delete` produces with a runtime-true
+/// (`@a[0;1;2]`) cannot: its `:exists` is lowered to a builtin call that only
+/// reads, so lower to the `_dyn` builtin that deletes as well here, the same form the dynamic `:$delete` produces with a runtime-true
 /// flag. `:!exists:delete` has no candidate at all there and is an X::Adverb.
 pub fn apply_delete_to_exists(expr: Expr) -> Expr {
     let Expr::Exists {
@@ -327,11 +319,10 @@ pub fn apply_delete_to_exists(expr: Expr) -> Expr {
             adverb,
         };
     };
-    let var_name = multidim_target_var_name(mdt);
     if negated {
         let error = build_adverb_error_call(
             "slice",
-            &var_name,
+            &mdt.container_var_key().unwrap_or_default(),
             Some(mdt),
             &["!exists".to_string(), "delete".to_string()],
             &[],
@@ -346,7 +337,7 @@ pub fn apply_delete_to_exists(expr: Expr) -> Expr {
         _ => "none",
     };
     let mut args = vec![
-        Expr::Literal(crate::ast::Literal::str(var_name)),
+        mdt.as_ref().clone(),
         Expr::Literal(crate::ast::Literal::truth(negated)),
         Expr::Literal(crate::ast::Literal::TRUE),
         Expr::Literal(crate::ast::Literal::str(adverb_str.to_string())),
@@ -369,10 +360,10 @@ pub fn subscript_adverb_expr_with_cond(
 ) -> Expr {
     // `@a[...]:delete:k` (delete adverb BEFORE the value adverb): the leading
     // `:delete` already lowered the multislice to a `__mutsu_multidim_delete`
-    // call `(var, dims...)`. Combine it with this value adverb (`:k`/`:kv`/`:p`/
+    // call `(target, dims...)`. Combine it with this value adverb (`:k`/`:kv`/`:p`/
     // `:v`) into the same delete+adverb `_dyn` form the reverse `:k:delete`
     // order produces, so both orders read the removed elements as
-    // keys/kv-pairs/pairs/values. Args become [var, adverb, True(delete), dims...].
+    // keys/kv-pairs/pairs/values. Args become [target, adverb, True(delete), dims...].
     if let Expr::Call { name, args, .. } = &expr
         && *name == Symbol::intern("__mutsu_multidim_delete")
         && !args.is_empty()
@@ -525,7 +516,7 @@ fn exists_secondary(key: &str, value: &Expr) -> Option<ExistsAdverb> {
     })
 }
 
-/// The by-name builtin a multi-dimensional `:delete` lowers to.
+/// The builtin a multi-dimensional `:delete` lowers to.
 /// `six_e` is whether the source is `use v6.e` or later (see the parser's
 /// `multidim_delete_fn`, which supplies the language version).
 // Cost: O(1).
@@ -542,8 +533,8 @@ const MULTIDIM_ADVERB_DYN_FN: &str = "__mutsu_multidim_subscript_adverb_dyn";
 const MULTIDIM_DELETE: &str = "__mutsu_multidim_delete";
 const MULTIDIM_DELETE_ASSOC: &str = "__mutsu_multidim_delete_assoc";
 
-/// `@a[I;J]:delete` / `%h{I;J}:delete`: the by-name delete builtin over the
-/// target's variable name and the dimensions.
+/// `@a[I;J]:delete` / `%h{I;J}:delete`: the delete builtin over the target
+/// container, which any expression may give, and the dimensions.
 // Cost: O(d), d = dimensions.
 fn multidim_delete_call(read: &Expr, six_e: bool) -> Option<Expr> {
     let Expr::MultiDimIndex {
@@ -554,9 +545,7 @@ fn multidim_delete_call(read: &Expr, six_e: bool) -> Option<Expr> {
     else {
         return None;
     };
-    let mut args = vec![Expr::Literal(crate::ast::Literal::str(
-        multidim_target_var_name(target),
-    ))];
+    let mut args = vec![target.as_ref().clone()];
     args.extend(dimensions.iter().cloned());
     Some(Expr::Call {
         name: Symbol::intern(multidim_delete_fn(*is_positional, dimensions.len(), six_e)),

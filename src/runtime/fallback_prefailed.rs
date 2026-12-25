@@ -11,6 +11,25 @@
 
 use super::*;
 
+/// How a call's multi resolution ended without a winner. Carried to the
+/// fallback, which would otherwise resolve the call again and run every
+/// candidate's `where` a second and third time (#20035, #23833).
+#[derive(Debug)]
+pub(crate) enum NoWinner {
+    /// The resolution raised: a `where` died, the dispatch is ambiguous.
+    Raised(RuntimeError),
+    /// Every candidate was tried and none binds.
+    NoMatch,
+}
+
+impl NoWinner {
+    /// Whether the resolution ended in an exception.
+    // Cost: O(1).
+    pub(crate) fn raised(&self) -> bool {
+        matches!(self, NoWinner::Raised(_))
+    }
+}
+
 impl Interpreter {
     /// The interpreter's call path for `name` with no resolution done yet.
     // Cost: see `call_function_fallback_with`.
@@ -23,17 +42,19 @@ impl Interpreter {
     }
 
     /// `resolve_function_with_alias`, unless this call's resolution already
-    /// raised: that error is raised once, in its place.
+    /// ended without a winner: an error is raised once, in its place, and after
+    /// a plain mismatch only the operator spellings of `name` are left to try.
     // Cost: O(1) with a carried error; otherwise the resolution's own cost.
     pub(super) fn resolve_with_alias_unless_failed(
         &mut self,
         name: &str,
         args: &[Value],
-        prefailed: &mut Option<RuntimeError>,
+        prefailed: &mut Option<NoWinner>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Resolved {
         match prefailed.take() {
-            Some(e) => Err(e),
+            Some(NoWinner::Raised(e)) => Err(e),
+            Some(NoWinner::NoMatch) => self.resolve_operator_alias(name, args, site),
             None => self.resolve_function_with_alias(name, args, site),
         }
     }

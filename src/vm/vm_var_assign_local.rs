@@ -23,13 +23,16 @@ impl Interpreter {
             return Ok(raw);
         }
         crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+        if name.starts_with('%') {
+            crate::value::SeqBody::copy_pair_values_if_unshared(&body);
+        }
         if name.starts_with('@')
             && let Some(lazy_array) = self.lazy_array_from_seq(&body)?
         {
             return Ok(lazy_array);
         }
         let body = std::sync::Arc::clone(&body);
-        self.reify_seq_body(&body)?;
+        self.pull_seq_body(&body)?;
         Ok(raw)
     }
 
@@ -46,7 +49,7 @@ impl Interpreter {
         }
         let lazy = self.lazy_array_from_seq(body)?;
         if lazy.is_none() {
-            self.reify_seq_body(body)?;
+            self.pull_seq_body(body)?;
         }
         Ok(lazy)
     }
@@ -93,6 +96,7 @@ impl Interpreter {
                         let name = &code.locals[idx];
                         !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&')
                     }
+                    && self.scalar_type_takes_share(code, idx, &val)?
                 {
                     self.array_share_assign(code, idx, val.clone(), src, false)?;
                     self.stack.push(val);
@@ -391,12 +395,11 @@ impl Interpreter {
                     let reset_value = Value::package(Symbol::intern(&nominal));
                     // ... which a `:D` constraint cannot hold.
                     if self.is_definite_constraint(&constraint) {
-                        let err = runtime::utils::definite_type_check_assignment_error(
+                        return Err(self.type_check_assignment_failure(
                             name,
                             &constraint,
                             &reset_value,
-                        );
-                        return Err(self.with_complaint(err));
+                        ));
                     }
                     val = reset_value;
                 }
@@ -1258,6 +1261,8 @@ pub(crate) fn hyperslice_recurse(
     use crate::ast::HyperSliceAdverb;
 
     for (key, value) in hash.iter() {
+        // An entry whose pair was handed out (`.map({ .value })`) holds a cell.
+        let value = &value.deref_container();
         let mut cur_path: Vec<String> = path.to_vec();
         cur_path.push(key.clone());
 

@@ -1,7 +1,9 @@
 //! The plain call front (ADR-23021): a positional `CallFunc` whose callee's
 //! direct-mapped dispatch slot carries a plain verdict runs the callee's
-//! native kernel or TRIR body without re-asking the ordinary path's probe
-//! chain.
+//! native kernel, TRIR body or light bind without re-asking the ordinary
+//! path's probe chain. A body the name-keyed cache owns (compiled on the fly: a
+//! sub that `MAIN` or a callback calls) has a slot with no address
+//! ([`CallIcSlot::CACHE_OWNED`]), and the front takes it from that cache.
 //!
 //! The verdict is name-keyed (ADR-23021 D2): the ordinary path records it in
 //! the `call_ic` slot right after it ran the call that way itself
@@ -20,7 +22,17 @@
 
 use super::*;
 use crate::opcode::{CallIcSlot, StaticArgTypes};
+use crate::runtime::StaticCallSite;
+use crate::runtime::call_site::CallSite;
 use crate::symbol::Symbol;
+
+/// What a plain verdict rests on ([`Interpreter::plain_call_stamp`]).
+#[derive(Clone, Copy)]
+pub(super) struct PlainStamp {
+    fns_id: u64,
+    epoch: u64,
+    world_gen: u64,
+}
 
 /// Whether the front may run (`MUTSU_PLAIN_CALL=off` turns it off).
 // Cost: O(1).
@@ -28,7 +40,8 @@ use crate::symbol::Symbol;
 fn plain_call_front_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
-        !matches!(std::env::var("MUTSU_PLAIN_CALL").ok().as_deref(), Some(v)
+        !crate::opcode::frame_needs::full_frames()
+            && !matches!(std::env::var("MUTSU_PLAIN_CALL").ok().as_deref(), Some(v)
             if v == "0" || v.eq_ignore_ascii_case("off"))
     })
 }
@@ -48,17 +61,31 @@ impl Interpreter {
             .wrapping_add(self.dispatch.wraps.generation())
     }
 
-    /// Record that the call of `name` under `pkg` from the table `fns_id`
-    /// just ran its callee as `kind` on the ordinary path, every name-keyed
-    /// probe having answered "nothing special" (ADR-23021 D2). Only a slot
-    /// that still holds that resolution is marked.
+    /// What a plain verdict about to be earned under the table `fns_id` rests
+    /// on: that table (or [`CallIcSlot::CACHE_OWNED`]), the dispatch cache's
+    /// epoch and the world stamp.
+    // Cost: O(1), three atomic loads.
+    #[inline]
+    pub(super) fn plain_call_stamp(&self, fns_id: u64) -> PlainStamp {
+        PlainStamp {
+            fns_id,
+            epoch: self.pos_light_ic_epoch,
+            world_gen: self.plain_call_world_gen(),
+        }
+    }
+
+    /// Record that the call of `name` under `pkg` just ran its callee as
+    /// `kind` on the ordinary path, every name-keyed probe having answered
+    /// "nothing special" (ADR-23021 D2) while `stamp` held. Nothing is
+    /// recorded when the body changed what the stamp holds, or when the slot
+    /// of a table's body no longer has that resolution.
     // Cost: O(1).
     #[inline]
     pub(super) fn note_plain_call_verdict(
         &mut self,
         name: Symbol,
         pkg: Symbol,
-        fns_id: u64,
+        stamp: PlainStamp,
         kind: u8,
     ) {
         // A name the ordinary path answers per site rather than per name is
@@ -78,9 +105,26 @@ impl Interpreter {
         {
             return;
         }
-        let world_gen = self.plain_call_world_gen();
+        let PlainStamp {
+            fns_id,
+            epoch,
+            world_gen,
+        } = stamp;
+        if epoch != self.pos_light_ic_epoch || world_gen != self.plain_call_world_gen() {
+            return;
+        }
         let slot = &mut self.call_ic[CallIcSlot::way(name)];
-        if slot.epoch == self.pos_light_ic_epoch
+        if fns_id == CallIcSlot::CACHE_OWNED {
+            *slot = CallIcSlot {
+                epoch,
+                fns_id,
+                target: 0,
+                name: name.id(),
+                pkg: pkg.id(),
+                plain: kind,
+                world_gen,
+            };
+        } else if slot.epoch == epoch
             && slot.fns_id == fns_id
             && slot.name == name.id()
             && slot.pkg == pkg.id()
@@ -102,6 +146,19 @@ impl Interpreter {
         static_arg_types: StaticArgTypes,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<(), RuntimeError>> {
+        if !(code.lexical_routines.is_empty() && code.block_lexical_routines.is_empty())
+            && plain_call_front_enabled()
+            && let Some(done) = self.try_frame_lexical_front(
+                code,
+                name_idx,
+                arity,
+                arg_sources_idx,
+                static_arg_types,
+                compiled_fns,
+            )
+        {
+            return Some(done);
+        }
         let name_sym = code.const_sym(name_idx);
         let way = CallIcSlot::way(name_sym);
         if self.call_ic[way].plain == CallIcSlot::PLAIN_NONE
@@ -125,16 +182,15 @@ impl Interpreter {
         let slot = self.call_ic[way];
         let pkg_sym = self.current_package_sym();
         if slot.epoch != self.pos_light_ic_epoch
-            || slot.fns_id != compiled_fns.id()
+            || (slot.fns_id != compiled_fns.id() && slot.fns_id != CallIcSlot::CACHE_OWNED)
             || slot.pkg != pkg_sym.id()
             || slot.world_gen != self.plain_call_world_gen()
         {
             return None;
         }
         // World-wide sets and latches outside the epoch.
-        if crate::parser::static_outer_latch::static_outer_observed()
-            || !self.lexicals.amp_param_shadowed_names.is_empty()
-            || !self.module.export_amp_override_names.is_empty()
+        if code.may_declare_static_view_routine()
+            || self.name_caches_skipped(name_sym)
             || (!self.dispatch.empty_sig_proto_names.is_empty()
                 && self.dispatch.empty_sig_proto_names.contains(&name_sym))
         {
@@ -154,22 +210,47 @@ impl Interpreter {
         {
             return None;
         }
-        // SAFETY: the slot's `fns_id` equals this table's (checked above),
-        // which proves the address was taken from this very table and that
-        // the table has not been mutated since (every mutating entry point
-        // re-draws the id), as at `call_ic_hit`'s use in
-        // `exec_call_func_op_inner`. The referent lives as long as the borrow
-        // of `compiled_fns`.
-        let cf: &Arc<CompiledFunction> = unsafe {
-            super::vm_call_func_ops::ic_target(
-                compiled_fns,
-                slot.target as *const Arc<CompiledFunction>,
-            )
+        let owned;
+        let cf: &Arc<CompiledFunction> = if slot.fns_id == CallIcSlot::CACHE_OWNED {
+            // The body may be dropped from the cache while it runs.
+            let generation = self.caches.fn_resolve_gen;
+            owned = match self
+                .caches
+                .pos_light_call_cache
+                .get(generation, &(name_sym, pkg_sym))
+            {
+                Some(crate::runtime::PosLightTarget::Otf { cf }) => Arc::clone(cf),
+                _ => return None,
+            };
+            &owned
+        } else {
+            // SAFETY: the slot's `fns_id` equals this table's (checked above,
+            // and it is not `CACHE_OWNED`), which proves the address was taken
+            // from this very table and that the table has not been mutated
+            // since (every mutating entry point re-draws the id), as at
+            // `call_ic_hit`'s use in `exec_call_func_op_inner`. The referent
+            // lives as long as the borrow of `compiled_fns`.
+            unsafe {
+                super::vm_call_func_ops::ic_target(
+                    compiled_fns,
+                    slot.target as *const Arc<CompiledFunction>,
+                )
+            }
         };
         self.debug_check_plain_front(code, name_idx, arg_sources_idx, compiled_fns, cf);
         let result = match slot.plain {
             CallIcSlot::PLAIN_KERNEL => self.plain_front_kernel(cf, name_sym, pkg_sym, arity)?,
             CallIcSlot::PLAIN_TRIR => self.plain_front_trir(code, cf, arity, compiled_fns)?,
+            CallIcSlot::PLAIN_LIGHT => {
+                let site = CallSite::of_op(
+                    StaticCallSite::of(code, static_arg_types),
+                    arg_sources_idx,
+                    kinds,
+                    // Only multi-candidate ranking reads the literal mask.
+                    0,
+                );
+                self.plain_front_light(code, (cf, name_sym), arity, &site, compiled_fns)?
+            }
             _ => return None,
         };
         crate::vm::vm_stats::record_function_dispatch();
@@ -207,7 +288,7 @@ impl Interpreter {
         };
         let info = *info;
         if info.arity as usize != arity
-            || crate::vm::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || crate::vm::vm_jit::user_infix_declared()
             // A wrap of the callee, or a scope routine prototype, moves the
             // wrap tables' generation, which the verdict's world stamp holds.
             || crate::runtime::wrap_tables::inlined_routine_rewrapped()
@@ -260,6 +341,72 @@ impl Interpreter {
             return None;
         }
         self.try_call_trir(cf, start, Some(code), compiled_fns)
+    }
+
+    /// The light half of the front: the ordinary path's light admission, for a
+    /// routine with neither a kernel nor a TRIR body, which that path tries
+    /// first. A junction or a Pair sends the call there.
+    // Cost: O(a) checks plus the light call.
+    fn plain_front_light(
+        &mut self,
+        code: &CompiledCode,
+        (cf, name_sym): (&CompiledFunction, Symbol),
+        arity: usize,
+        site: &CallSite,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if cf.trir.is_some() || !Self::kernel_known_absent(cf) || cf.param_defs.is_empty() {
+            return None;
+        }
+        let start = self.stack.len() - arity;
+        if self.stack[start..].iter().any(|v| {
+            v.is_junction_value()
+                || v.is_any_pair_value()
+                || super::vm_call_helpers::bound_proxy(v).is_some()
+        }) || !self.cached_light_args_admitted(code, cf, start, false)
+        {
+            return None;
+        }
+        Some(self.call_compiled_function_positional_light_at(
+            cf,
+            start,
+            compiled_fns,
+            (name_sym.as_str(), name_sym),
+            Some(code),
+            site,
+        ))
+    }
+
+    /// What the light bind of a cached body `cf` still has to ask of each
+    /// call's own arguments `stack[start..]`, the last of them a callsite-line
+    /// marker when `marker`. The cache is keyed by name, so one entry serves
+    /// every arity and argument shape its call sites use. Each question is one
+    /// bool test for a routine it does not concern.
+    // Cost: O(a), a = arguments.
+    #[inline]
+    pub(super) fn cached_light_args_admitted(
+        &self,
+        code: &CompiledCode,
+        cf: &CompiledFunction,
+        start: usize,
+        marker: bool,
+    ) -> bool {
+        use crate::vm::{
+            vm_call_eligibility as eligibility, vm_light_aggregate_params as aggregate,
+        };
+        let args = &self.stack[start..];
+        // A default the const-fill precompute could not represent: the light
+        // bind has no value for the parameter a shorter call omits.
+        (!cf.light_full_arity_only
+            || eligibility::positional_light_full_arity_call(cf, args.len() - marker as usize, args))
+            // ADR-0109: an `is rw` parameter's alias-capability.
+            && eligibility::positional_light_rw_args_admitted(cf, args)
+            // A plain `@x`/`%x` parameter's argument shape.
+            && aggregate::positional_light_aggregate_args_admitted(cf, args)
+            // A sigilless `\x` parameter's (`vm_call_light_sigilless.rs`).
+            && self.positional_light_sigilless_args_admitted(cf, args, Some(code))
+            // A user-typed parameter's (`vm_call_light_nominal.rs`, ADR-22584).
+            && self.light_nominal_args_admitted(cf, args)
     }
 
     /// ADR-23021 D4: in debug builds, a front hit re-derives the probes the

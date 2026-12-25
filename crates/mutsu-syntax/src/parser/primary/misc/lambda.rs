@@ -1,3 +1,4 @@
+use super::declaration_scan::body_declares;
 use super::topic_scan::{body_has_placeholder_vars, body_references_topic};
 use super::*;
 use crate::ast::{Expr, make_anon_sub};
@@ -37,6 +38,19 @@ pub fn capture_literal(input: &str) -> PResult<'_, Expr> {
     let (r, _) = ws(r)?;
     let (r, _) = parse_char(r, ')')?;
     Ok((r, Expr::CaptureLiteral(items, true)))
+}
+
+/// `-> $x 5 { }`: what follows the parameters is neither the block nor a
+/// return type.
+// Cost: O(1).
+pub(in crate::parser) fn refuse_after_parameter(rest: &str) -> Result<(), PError> {
+    if rest.is_empty() || rest.starts_with('{') || rest.starts_with("-->") {
+        return Ok(());
+    }
+    Err(PError::fatal_at(
+        "X::Syntax::Malformed: Malformed parameter".to_string(),
+        rest,
+    ))
 }
 
 /// Parse `-> $param { body }` or `-> $a, $b { body }` arrow lambda.
@@ -236,8 +250,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
         let mut param_defs = vec![first];
         let mut r = r;
         loop {
-            let (r2, _) = parse_char(r, ',')?;
-            let (r2, _) = ws(r2)?;
+            let r2 = crate::parser::stmt::sub::after_param_comma(r)?;
             // Trailing comma before the block / return type: `-> $a, { ... }`,
             // `-> IO() :$file, { ... }`. Raku allows a trailing comma in a
             // signature; stop the param loop instead of trying to parse `{` /
@@ -259,6 +272,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             r = r2;
         }
         crate::parser::stmt::sub::validate_signature_params(&param_defs)?;
+        refuse_after_parameter(r)?;
         let (r, return_type) = skip_pointy_return_type(r)?;
         let (r, mut body) = parse_block_body_with_sigilless(&param_defs, r)?;
         if arrow_is_original {
@@ -293,6 +307,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             inject_rw_trait(std::slice::from_mut(&mut first));
         }
         crate::parser::stmt::sub::validate_signature_params(std::slice::from_ref(&first))?;
+        refuse_after_parameter(r)?;
         let (r, return_type) = skip_pointy_return_type(r)?;
         let (r, mut body) = parse_block_body_with_sigilless(std::slice::from_ref(&first), r)?;
         if arrow_is_original {
@@ -418,7 +433,7 @@ fn inject_rw_trait(params: &mut [crate::ast::ParamDef]) {
 /// * `{ my $x = 1; * + 1 }` and `{ * + 1; 2 }` — fine, more than one statement;
 /// * `-> $x { * + 1 }`, `sub { * + 1 }`, `if 1 { * + 1 }` — fine, those are not
 ///   bare `{ }` terms and never reach this parser.
-pub fn double_closure_error(stmts: &[crate::ast::Stmt]) -> Option<PError> {
+pub fn double_closure_error(stmts: &[crate::ast::Stmt], at: &str) -> Option<PError> {
     let mut body = stmts.iter().filter(|s| !is_line_marker(s));
     let only = body.next()?;
     if body.next().is_some() {
@@ -442,6 +457,7 @@ pub fn double_closure_error(stmts: &[crate::ast::Stmt]) -> Option<PError> {
         PError::malformed(
             "double closure; WhateverCode is already a closure without curlies, \
              so either remove the curlies or use valid parameter syntax instead of *",
+            at,
         )
     })
 }
@@ -485,14 +501,15 @@ pub fn block_or_hash_expr(input: &str) -> PResult<'_, Expr> {
         let semilist = crate::parser::stmt::trace::semilist_open(r);
         let result = super::hash::parse_hash_literal_body(r);
         match (&result, semilist) {
-            (Ok((rest, _)), Some(list)) => list.close_after(rest),
-            (Err(_), Some(list)) => list.abandon(),
+            (Ok((rest, Some(_))), Some(list)) => list.close_after(rest),
+            (Ok((_, None)) | Err(_), Some(list)) => list.abandon(),
             _ => {}
         }
-        let (rest, hash) = result?;
-        crate::parser::stmt_ending_brace::mark_stmt_ending_brace(rest);
-        crate::parser::stmt_ending_brace::mark_block_term(rest);
-        return Ok((rest, hash));
+        if let (rest, Some(hash)) = result? {
+            crate::parser::stmt_ending_brace::mark_stmt_ending_brace(rest);
+            crate::parser::stmt_ending_brace::mark_block_term(rest);
+            return Ok((rest, hash));
+        }
     }
 
     // Otherwise parse as a block (anonymous sub)
@@ -727,7 +744,8 @@ fn parse_block_body_with_sigilless<'a>(
 ///
 /// Heuristic: if we see `ident =>`, `"str" =>`, `'str' =>` or a leading
 /// `%hash`, it is a hash. Placeholder variables (`$^x`, `@^x`, `%^x`) and a
-/// reference to the topic force it back to a block.
+/// reference to the topic force it back to a block, and so does a variable
+/// declared in the braces.
 fn body_is_hash_composer(input: &str) -> bool {
     // Check the block's topic references before the structural hash probe.
     // `is_hash_literal_start` may parse an arbitrary expression to distinguish
@@ -736,6 +754,7 @@ fn body_is_hash_composer(input: &str) -> bool {
     // wrong state-bearing AST before the real block scope is pushed.
     !body_has_placeholder_vars(input)
         && !body_references_topic(input)
+        && !body_declares(input)
         && is_hash_literal_start(input)
 }
 
@@ -904,7 +923,7 @@ fn first_element_has_toplevel_fatarrow(input: &str) -> bool {
             op: crate::token_kind::TokenKind::FatArrow,
             ..
         }
-    )
+    ) || matches!(first, Expr::MetaOp { meta, op, .. } if meta == "R" && op == "=>")
 }
 
 /// A cheap pre-scan for the expensive check above: whether a `=>` can be the

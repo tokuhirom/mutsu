@@ -1,6 +1,6 @@
 use super::super::expr::{
-    QuotedMethodName, expression, expression_no_sequence, expression_no_sequence_or_word_logical,
-    expression_no_word_logical, parse_called_quoted_method_name,
+    QuotedMethodName, expression, expression_no_sequence, expression_no_word_logical,
+    item_assignment_value, parse_called_quoted_method_name,
 };
 use super::super::helpers::ws;
 use super::super::parse_result::{
@@ -153,9 +153,10 @@ pub use crate::rakuast::compound::lower::{
 };
 pub(in crate::parser) use assign_stmt::{
     assign_stmt, comma_items_expr, is_list_infix_source, item_initializer,
-    wrap_list_infix_left_operand,
+    try_wrap_list_infix_left_operand, wrap_list_infix_left_operand,
 };
 pub use comma::normalize_comma_list_items;
+pub(in crate::parser) use comma::parse_feed_operand;
 pub(in crate::parser) use comma::{
     comma_list_ends_here, parse_comma_or_expr, parse_comma_or_expr_item_no_word_logical,
     parse_comma_or_expr_no_word_logical,

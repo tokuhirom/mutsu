@@ -265,7 +265,7 @@ impl Interpreter {
         // it parked.
         let task_claim = self.claim_routine_frame(cf, saved_stack_depth, false);
         let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
-        let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+        let (mut ip, is_task_root) = self.task_frame_start(&cf.code, task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut explicit_origin = crate::value::ReturnOrigin::Routine;
@@ -370,8 +370,10 @@ impl Interpreter {
                     result = Ok(());
                     break;
                 }
-                Err(e) => {
-                    if is_task_root && Self::is_await_park(&e) {
+                Err(mut e) => {
+                    if is_task_root
+                        && self.frame_parks(&mut e, &cf.code, &mut ip, saved_stack_depth)
+                    {
                         self.park_routine_frame(cf, ip);
                     }
                     loan_env!(self, restore_let_saves(let_mark));
@@ -414,10 +416,16 @@ impl Interpreter {
         // env as the full call path does (ADR-21102 §2.5): only a
         // capture-free spec reaches here (`fast_return_spec_ok`), so this is
         // the routine's cache probe.
-        let return_spec = cf
-            .return_type
-            .as_deref()
-            .map(|spec| self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), spec));
+        // A value the declared core type admits by its tag (`returns Bool` of
+        // a `Bool`) needs neither the resolution nor the general check.
+        let admitted = result.is_ok()
+            && !fail_bypass
+            && cf.return_type.is_some()
+            && self.core_return_type_admits(cf, explicit_return.as_ref().unwrap_or(&ret_val));
+        let return_spec =
+            cf.return_type.as_deref().filter(|_| !admitted).map(|spec| {
+                self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), spec)
+            });
 
         self.cur_source_line = saved_line;
         // Sync state variables back to persistent storage. Prefer the env
@@ -476,7 +484,9 @@ impl Interpreter {
                 if is_callee_private(*k) {
                     continue;
                 }
-                self.env_mut().insert_sym(*k, v.clone());
+                // Usually the binding the caller already has: a class-body
+                // `my` put back by `leave_routine_package`.
+                self.env_mut().insert_sym_unless_same(*k, v.clone());
             }
         } else if let Some(saved_env) = saved_env {
             if saved_env.ptr_eq(self.env()) {

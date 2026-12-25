@@ -383,14 +383,13 @@ impl Interpreter {
                     source_line: None,
                     // The thunk is lexical to the unit that declared the attribute, wherever
                     // `.build` is later called from (a Red `Dirtable` method calls it).
-                    source_file: self.current_source_file(),
+                    source_file: self.current_source_file_sym(),
                     owned_captures: Vec::new(),
                     authoritative_captures: Vec::new(),
                     own_cell_captures: Vec::new(),
                     upvalues: Vec::new(),
                     captured_fatal_mode: false,
                     param_name_syms_cache: std::sync::OnceLock::new(),
-                    source_file_sym_cache: std::sync::OnceLock::new(),
                     _state_scope_guard: None,
                     captured_readonly: None,
                     routine_cell: Default::default(),
@@ -887,21 +886,7 @@ impl Interpreter {
                     Err(err) => return Err(err),
                 }
             }
-            let msg = format!(
-                "Can't use unknown trait '{}' -> '{}' in an attribute declaration.",
-                kind, trait_name
-            );
-            let mut attrs = HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            attrs.insert("type".to_string(), Value::str(kind.clone()));
-            attrs.insert("subtype".to_string(), Value::str(trait_name.clone()));
-            attrs.insert("declaring".to_string(), Value::str("attribute".to_string()));
-            let mut err = RuntimeError::new(msg);
-            err.exception = Some(Box::new(Value::make_instance(
-                crate::sym!("X::Comp::Trait::Unknown"),
-                attrs,
-            )));
-            return Err(err);
+            return Err(super::unknown_traits::unknown_trait_error(kind, trait_name, "an attribute"));
         }
         // A handler that re-dispatched to CORE's `:rw` / `:built` candidates
         // left the result on the attribute's meta-object.

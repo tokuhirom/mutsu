@@ -664,11 +664,13 @@ impl Interpreter {
                 def_file: None,
                 invocation_id,
                 callable_id: 0,
+                outer_id: 0,
                 code: 0,
                 fixtures: 0,
                 unit_scoped: false,
                 fixtures_floor: 0,
                 value_only_result: false,
+                display: Default::default(),
             };
             interp.record_profile_routine_frame(&frame);
             interp.routine_stack.push(frame);

@@ -8,6 +8,7 @@
 mod anon_decl;
 mod anon_package;
 mod colonpair;
+mod declaration_scan;
 mod hash;
 mod lambda;
 #[cfg(test)]
@@ -23,8 +24,8 @@ pub use anon_decl::{
     mark_anon_package_stmt, next_anon_class_name, next_anon_grammar_name, next_anon_role_name,
     prepend_does_header,
 };
-pub(in crate::parser) use lambda::arrow_lambda;
 pub(super) use lambda::capture_literal;
+pub(in crate::parser) use lambda::{arrow_lambda, refuse_after_parameter};
 pub(super) use reduction::reduction_op;
 
 pub(in crate::parser) use anon_decl::{anon_role_expr, anon_role_expr_scoped};

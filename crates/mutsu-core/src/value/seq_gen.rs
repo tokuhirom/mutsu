@@ -19,6 +19,13 @@ pub enum SeqMode {
     Geometric(f64),
     /// `last * num / den`, exact.
     GeometricRat(i64, i64),
+    /// `last + step`, where a `Num` would lose a part of a term.
+    ExactStep(Value),
+    /// `last * ratio`, where a `Num` would lose a part of a term.
+    ExactRatio(Value),
+    /// `.succ` of an object that is `Less` than the endpoint object by `cmp`,
+    /// `.pred` of one that is `More`, for as long as a term stays there.
+    Objects(std::cmp::Ordering),
     /// A user generator closure.
     Closure,
     /// The seeds, whose last three follow no pattern: the first term after

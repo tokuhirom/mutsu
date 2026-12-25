@@ -31,7 +31,7 @@ pub struct RoutineInfix<'o> {
     pub assigns: bool,
 }
 
-/// Reads the `op` of an [`Expr::MetaOp`]: `&op`, `R&op=`. `None` for an
+/// Reads the `op` of an [`Expr::MetaOp`]: `&op`, `R&op=`, `&infix:<+>`. `None` for an
 /// operator, the infixes `&` and `&&` included.
 // Cost: O(k), k = length of `op`.
 pub fn routine_infix(op: &str) -> Option<RoutineInfix<'_>> {
@@ -219,6 +219,69 @@ fn pointy(names: &[&str], body: Stmt) -> Expr {
         is_whatever_code: false,
         declarator: RoutineDeclarator::PointyBlock,
     }
+}
+
+/// The name (no `&`) under which an operator node names `routine`, and the
+/// right operand to use with it. A term that is no plain name (`&($code)`) is
+/// declared under a name of its own, in front of the right operand.
+// Cost: O(1).
+pub fn named_routine(routine: Expr, right: Expr) -> (String, Expr) {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if let Expr::CodeVar(name) = routine {
+        return (name, right);
+    }
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("{ROUTINE}_{id}");
+    let declaration = Stmt::VarDecl {
+        marks: Default::default(),
+        anonymous: true,
+        name: format!("&{name}"),
+        expr: routine,
+        type_constraint: None,
+        is_state: false,
+        is_our: false,
+        is_dynamic: false,
+        is_export: false,
+        export_tags: Vec::new(),
+        custom_traits: Vec::new(),
+        has_initializer: true,
+        constant: None,
+        bind: None,
+        where_constraint: None,
+    };
+    let right = Expr::desugar_block(vec![declaration, Stmt::Expr(right)]);
+    (name, right)
+}
+
+/// The term that [`named_routine`] declared for the operator `op`, and the
+/// right operand it stands in front of; `None` when `op` names a routine of
+/// the program.
+// Cost: O(k), k = length of `op`.
+pub(super) fn declared_routine<'e>(op: &str, right: &'e Expr) -> Option<(&'e Expr, &'e Expr)> {
+    let routine = routine_infix(op)?.name;
+    let Expr::DoBlock { body, .. } = right else {
+        return None;
+    };
+    match body.as_slice() {
+        [Stmt::VarDecl { name, expr, .. }, Stmt::Expr(right)]
+            if routine.starts_with(ROUTINE) && name.strip_prefix('&') == Some(routine) =>
+        {
+            Some((expr, right))
+        }
+        _ => None,
+    }
+}
+
+/// `declaring`, the right operand [`named_routine`] built, with `right` as the
+/// operand it holds.
+// Cost: O(1).
+pub(super) fn declare_before(mut declaring: Expr, right: Expr) -> Expr {
+    if let Expr::DoBlock { body, .. } = &mut declaring
+        && let Some(operand) = body.last_mut()
+    {
+        *operand = Stmt::Expr(right);
+    }
+    declaring
 }
 
 /// `FunctionInfix(Var::Lexical("&op"))`, the infix node of the routine `name`.

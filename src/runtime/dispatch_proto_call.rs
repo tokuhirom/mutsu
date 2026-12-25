@@ -557,6 +557,32 @@ impl Interpreter {
         Self::multi_no_match_exception(name, message)
     }
 
+    /// The `X::Multi::NoMatch` of a call that passes the core multi sub `name` a
+    /// named argument none of its candidates takes: `uc("a", :x)`.
+    // Cost: O(a), a = arguments; with a named one, also a table lookup and the
+    // message.
+    pub(crate) fn core_named_refusal(name: &str, args: &[Value]) -> Option<RuntimeError> {
+        let keys = || {
+            args.iter().filter_map(|arg| match arg.view() {
+                ValueView::Pair(key, _) => Some(key.as_str()),
+                _ => None,
+            })
+        };
+        keys().next()?;
+        let signatures = crate::builtins::rakudo_protos::refused_named(name, keys())?;
+        // The proto refuses the number of positionals before any candidate does.
+        let positionals = args.len() - keys().count();
+        if !crate::builtins::rakudo_protos::proto_arity(name)?.takes(positionals) {
+            return None;
+        }
+        let message = format!(
+            "Cannot resolve caller {}; none of these signatures matches:\n    {}",
+            multi_call_profile(name, args),
+            signatures.join("\n    ")
+        );
+        Some(Self::multi_no_match_exception(name, message))
+    }
+
     /// The `X::Multi::NoMatch` a call to a `proto` that has no candidates at
     /// all raises (mutsu#10531):
     ///
@@ -630,8 +656,16 @@ impl Interpreter {
             candidates.retain(|(_, def)| self.operator_candidate_visible(name_sym, def));
         }
         candidates.sort_by_key(|(_, def)| def.decl_order);
-        for (_, def) in candidates {
-            let sig_str = format!("    {}", Self::build_signature_string(&def.param_defs));
+        let candidates: Vec<_> = candidates.into_iter().map(|(_, def)| def.clone()).collect();
+        // Rendering looks subsets up in the same registry.
+        drop(registry);
+        for def in candidates {
+            let signature = Self::build_signature_string(
+                &def.param_defs,
+                def.return_type.as_deref(),
+                Some(self),
+            );
+            let sig_str = format!("    {signature}");
             if seen_sigs.insert(sig_str.clone()) {
                 sig_lines.push(sig_str);
             }

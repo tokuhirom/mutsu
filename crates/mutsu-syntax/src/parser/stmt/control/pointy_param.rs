@@ -148,6 +148,16 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         {
             type_constraint = Some(tc);
             r2
+        } else if (r2.starts_with(['{', ',']) || r2.starts_with("-->"))
+            && let Some(value) = super::super::sub_param::constant_literal(&tc)
+            && super::super::sub_param::literal_param_type(&value).is_some()
+        {
+            // `-> Inf { }`: the constant's value is the literal.
+            let mut p =
+                crate::parser::stmt::sub_param::make_param(crate::ast::LITERAL_PARAM.to_string());
+            p.literal_value = Some(value);
+            p.block_param = true;
+            return Ok((r2, p));
         } else if r2.starts_with('{') || r2.starts_with(',') || r2.starts_with("-->") {
             // Type-only parameter in pointy block (e.g., `-> True { }`, `-> Int { }`)
             let mut p = if tc == "True" || tc == "False" {
@@ -204,7 +214,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             && !after_eq.starts_with('>')
         {
             let (after_eq, _) = ws(after_eq)?;
-            let (after_default, default_expr) = expression(after_eq)?;
+            let (after_default, default_expr) =
+                crate::parser::stmt::sub_param::parse_param_default_expr(after_eq)?;
             default = Some(default_expr);
             r = after_default;
         }
@@ -299,7 +310,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             && !after_eq.starts_with('>')
         {
             let (after_eq, _) = ws(after_eq)?;
-            let (after_default, default_expr) = expression(after_eq)?;
+            let (after_default, default_expr) =
+                crate::parser::stmt::sub_param::parse_param_default_expr(after_eq)?;
             default = Some(default_expr);
             r = after_default;
         }
@@ -626,7 +638,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         && !after_eq.starts_with('>')
     {
         let (after_eq, _) = ws(after_eq)?;
-        let (after_default, default_expr) = expression(after_eq)?;
+        let (after_default, default_expr) =
+            crate::parser::stmt::sub_param::parse_param_default_expr(after_eq)?;
         default = Some(default_expr);
         rest = after_default;
     } else {

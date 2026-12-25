@@ -232,7 +232,8 @@ pub enum HandleSpec {
     Expr(Box<Expr>),
     /// Rename: expose `exposed` on the class, forwarding to `target` on the delegate.
     Rename { exposed: String, target: String },
-    /// Forward all methods defined in the given type (class or role name).
+    /// Forward every method the given type can do and the class itself does
+    /// not have (rakudo's `handles TypeObject`).
     Type(String),
     /// Forward all methods whose name matches the regex pattern.
     Regex(String),
@@ -2676,6 +2677,39 @@ pub enum VarTraitOp {
     Initializer,
 }
 
+/// What a [`Stmt::Take`] hands over, and to whom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TakeKind {
+    /// `take`: a value for the innermost `gather`.
+    Take,
+    /// `take-rw`: as `take`, but an lvalue gives its container (a shared
+    /// `ContainerRef` cell), so the gathered item stays `=:=` to the original.
+    Rw,
+    /// The value of one iteration of a loop used as an expression (`do while`,
+    /// `do loop`, `lazy for`). The compiler makes it, the parser never does;
+    /// it goes to the loop's own sequence, and a `take` in the body passes
+    /// that sequence by.
+    LoopValue,
+}
+
+impl TakeKind {
+    /// The routine that takes this way.
+    // Cost: O(1).
+    pub(crate) fn name(self) -> &'static str {
+        if self == Self::Rw { "take-rw" } else { "take" }
+    }
+
+    /// The kind of a call spelled `take` or `take-rw`.
+    // Cost: O(1).
+    pub(crate) fn of_name(name: &str) -> Self {
+        if name == "take-rw" {
+            Self::Rw
+        } else {
+            Self::Take
+        }
+    }
+}
+
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Stmt {
     VarDecl {
@@ -2831,6 +2865,10 @@ pub enum Stmt {
         is_export: bool,
         /// Tags named by `is export(:TAG)`; `["DEFAULT"]` for a bare `is export`.
         export_tags: Vec<String>,
+        /// The `is` traits a user `trait_mod:<is>` may take, with their
+        /// arguments, as on a `SubDecl`.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
     },
     RuleDecl {
         name: Symbol,
@@ -2846,6 +2884,10 @@ pub enum Stmt {
         is_export: bool,
         /// Tags named by `is export(:TAG)`; `["DEFAULT"]` for a bare `is export`.
         export_tags: Vec<String>,
+        /// The `is` traits a user `trait_mod:<is>` may take, with their
+        /// arguments, as on a `SubDecl`.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
         /// The scope as written (`my rule foo`, `our rule foo`): the RakuAST
         /// boundary shows it, as for a `TokenDecl`.
         #[serde(default)]
@@ -2907,6 +2949,9 @@ pub enum Stmt {
         /// The body's own package aliases, which shadow caller local slots
         /// without becoming entries in the private lexical store.
         our_names: Vec<String>,
+        /// The `our`-scoped sigilless `constant`s the declaration's body
+        /// declares, as spelled: a bare word here means the package's.
+        constants: Vec<String>,
         /// Which declaration the body belongs to, so the package name is
         /// qualified the way that declaration's own registration qualifies it.
         decl: PackageRuntimeDecl,
@@ -3248,10 +3293,9 @@ pub enum Stmt {
     /// `DOC <phaser>` (e.g. `DOC INIT { ... }`): the phaser runs only under
     /// `--doc` and is a no-op in an ordinary run, as in rakudo.
     DocPhaser(Box<Stmt>),
-    /// `take` / `take-rw`. The bool is `is_rw`: a `take-rw` of an lvalue captures
-    /// the source container (a shared `ContainerRef` cell) so the gathered value
-    /// keeps container identity with the original (`=:=`), instead of a snapshot.
-    Take(Expr, bool),
+    /// `take` / `take-rw`, or the value of one iteration of a collecting loop
+    /// (see [`TakeKind`]).
+    Take(Expr, TakeKind),
     Goto(Expr),
     Label {
         name: String,
@@ -4124,7 +4168,7 @@ pub fn expand_take_logical_tail(value: Expr, op: TokenKind, right: Expr) -> Stmt
             bind: None,
             where_constraint: None,
         },
-        Stmt::Take(variable.clone(), false),
+        Stmt::Take(variable.clone(), TakeKind::Take),
         Stmt::Expr(Expr::Binary {
             left: Box::new(variable),
             op,
@@ -4159,6 +4203,7 @@ pub mod atomic_op;
 pub mod attr_trait;
 pub mod attribute_list;
 pub mod attribute_modifier;
+pub(crate) mod bare_attributes;
 pub mod begin_expr_decls;
 pub mod bind_decl;
 mod body_local_names;
@@ -4167,11 +4212,14 @@ mod chains;
 pub mod implicit_args;
 mod param_default_ref;
 pub mod param_display;
+mod replayable_default;
 pub use param_default_ref::default_reads_earlier_param;
 pub mod core_named_type;
 pub mod decl_compound_assign;
 pub mod decl_modifier;
 pub mod decl_tail;
+pub mod declared_root;
+mod default_at_begin;
 pub mod does_target;
 pub mod dotty_assign;
 pub(crate) mod element_writes;
@@ -4189,8 +4237,10 @@ pub mod outer_topic;
 pub mod package_header;
 pub mod parsed;
 mod placeholder_kind;
+pub(crate) mod placeholder_names;
 pub mod placeholders;
 pub mod prefix_phaser_decls;
+pub mod react_close;
 pub mod role_our_scope;
 pub mod routine_trait;
 pub mod shaped_decl;
@@ -4231,6 +4281,7 @@ pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
     collect_where_assign_placeholders, implicit_placeholder_signature, placeholder_params,
 };
+pub use replayable_default::default_is_replayable;
 pub use scope_members::{scope_members, scope_members_mut};
 pub use tail::{TailSkip, is_nil_valued_tail_phaser, last_value_stmt, last_value_stmt_index};
 pub use virtual_call::first_virtual_call_in_expr;
@@ -4511,7 +4562,7 @@ pub fn body_reads_args_hash(stmts: &[Stmt]) -> bool {
 /// The parameter a block without a signature takes for the `@_` or `%_` it
 /// reads.
 // Cost: O(1).
-fn legacy_slurpy_param(name: &str) -> ParamDef {
+pub fn legacy_slurpy_param(name: &str) -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),

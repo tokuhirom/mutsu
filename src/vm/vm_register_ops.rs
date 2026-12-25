@@ -418,6 +418,7 @@ impl Interpreter {
                     unit: self.current_unit,
                     defining_unit: self.executing_unit_sym(),
                     package: self.current_package_sym(),
+                    loop_values: mode != crate::opcode::GatherMode::Seq,
                 }),
                 body: shared_body,
                 env,
@@ -439,6 +440,8 @@ impl Interpreter {
                     for_loop_resume: None,
                     state_scope_id: crate::value::next_instance_id(),
                     running_collector: None,
+                    parked_calls: Vec::new(),
+                    registries: Vec::new(),
                 })),
                 lazy_pipe: None,
                 closure_seq: None,
@@ -456,10 +459,10 @@ impl Interpreter {
             let val = match mode {
                 // A plain gather is a `Seq` whose body pulls from the
                 // coroutine list (ADR-11678 §2.1); the list stays private to it.
-                crate::opcode::GatherMode::Seq => {
+                crate::opcode::GatherMode::Seq | crate::opcode::GatherMode::Loop => {
                     Value::seq_deferred(crate::value::SeqSource::Gather(list))
                 }
-                crate::opcode::GatherMode::LazyList => list,
+                crate::opcode::GatherMode::LazyLoop => list,
             };
             self.stack.push(val);
             Ok(())
@@ -839,8 +842,15 @@ impl Interpreter {
         let mut captures: std::collections::HashMap<usize, Vec<Env>> =
             std::collections::HashMap::new();
         for (method_code, signature_reads) in method_codes {
+            // A variable the body only writes (`method inc { ++$x }`) is
+            // captured like one it reads.
             let mut capture_syms = method_code.free_var_syms.clone();
-            for sym in signature_reads {
+            for sym in method_code
+                .free_var_writes
+                .iter()
+                .copied()
+                .chain(signature_reads)
+            {
                 if !capture_syms.contains(&sym) {
                     capture_syms.push(sym);
                 }
@@ -934,8 +944,11 @@ impl Interpreter {
             // Callable container, and a method that assigns it (`&k = ...`)
             // must share one cell with the declaring frame, or either side's
             // later store leaves the other reading a stale copy (#11046).
-            for (_, slot) in &capture_slots {
+            for (sym, slot) in &capture_slots {
                 self.box_decl_local_cell_any_sigil(code, *slot);
+                if code.is_routine || code.lexically_in_routine {
+                    self.share_package_lexical(owner, *sym, *slot);
+                }
             }
             let mut env = Env::new();
             // Declaration-time parameter expressions are evaluated from their
@@ -1597,7 +1610,7 @@ impl Interpreter {
         }
     }
 
-    fn inject_mainline_lexical_captures(&self, cc: &CompiledCode, env: &mut Env) {
+    pub(super) fn inject_mainline_lexical_captures(&self, cc: &CompiledCode, env: &mut Env) {
         self.inject_lexsub_alias_captures(cc, env);
         let Some(bucket) = self.active_unit_lexical_bucket() else {
             return;
@@ -1727,12 +1740,13 @@ impl Interpreter {
                 // method's captured env ahead of that slot copy. Otherwise an
                 // inner closure would snapshot the slot as non-cell and later
                 // resolve the same name through its caller chain.
-                let capture_view = self.env().capture_view();
-                let inherited_cell = code
+                let capture_view = code
                     .free_var_syms
                     .contains(sym)
-                    .then(|| capture_view.get(sym))
-                    .flatten()
+                    .then(|| self.env().capture_view());
+                let inherited_cell = capture_view
+                    .as_ref()
+                    .and_then(|view| view.get(sym))
                     .filter(|value| value.is_container_ref());
                 // Resolve the creating frame's current binding: an inherited
                 // captured cell, then own local slot, then the enclosing env.
@@ -1758,11 +1772,13 @@ impl Interpreter {
                     // The creating closure froze this container itself (a
                     // fixed binding of an enclosing frame, below): hand it on.
                     return Some(val.clone());
-                } else if sym.with_str(|s| s.starts_with('&'))
+                } else if sym
+                    .with_str(|s| s.starts_with('&') || crate::term_names::is_lexical_type_key(s))
                     && let Some(j) = code.upvalue_syms.iter().position(|s| s == sym)
                     && let Some(Some(val)) = self.upvalues.get(j)
                 {
-                    // The creating closure captured this `&name` itself: hand
+                    // The creating closure captured this `&name` or type
+                    // itself: hand
                     // its binding on (see `compute_upvalues`'s transit
                     // upvalues). It is frozen below on the same terms.
                     return Some(val.clone());
@@ -1816,6 +1832,11 @@ impl Interpreter {
                     // runs, and nothing writes it after.
                     || (!resolved.is_nil()
                         && sym.with_str(crate::anon_names::is_begin_value_slot))
+                    // The binding of a lexical type (`my class A`): its
+                    // declaration is the only store. The look-up by name would
+                    // find a same-named type of the unit first (ADR-23781).
+                    || (!resolved.is_nil()
+                        && sym.with_str(crate::term_names::is_lexical_type_key))
                 {
                     Some(resolved)
                 } else {

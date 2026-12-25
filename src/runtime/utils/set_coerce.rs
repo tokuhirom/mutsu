@@ -121,10 +121,25 @@ pub(crate) fn strip_quanthash_mixin_elem(val: &Value) -> &Value {
     if spills { stripped } else { val }
 }
 
+/// A list item as a QuantHash coercion reads it: the Pair a variable holds
+/// (`($p, 1)`) is a pair with its weight, as `(:42foo, 1)` is. Any other item
+/// is `item` itself.
+// Cost: O(1).
+pub(super) fn held_pair(item: &Value) -> std::borrow::Cow<'_, Value> {
+    if item.is_container_ref() {
+        let held = item.deref_container();
+        if matches!(held.descalarize().view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
+            return std::borrow::Cow::Owned(held.descalarize().clone());
+        }
+    }
+    std::borrow::Cow::Borrowed(item)
+}
+
 pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<String> {
     fn insert_set_elem(elems: &mut HashSet<String>, originals: &mut ValueMap, value: &Value) {
         let pair_selected = |weight: &Value| weight.truthy() || weight.is_nil();
-        let value = strip_quanthash_mixin_elem(value);
+        let value = held_pair(value);
+        let value = strip_quanthash_mixin_elem(&value);
         match value.view() {
             ValueView::Set(items, _) => {
                 extend_quanthash_originals(originals, &items.original_keys);
@@ -290,6 +305,7 @@ pub(crate) fn coerce_value_to_quanthash(val: &Value) -> Value {
             let mut set = HashSet::new();
             let mut originals = ValueMap::default();
             for item in val.as_list_items().unwrap().iter() {
+                let item = held_pair(item);
                 match item.view() {
                     ValueView::Pair(k, v) => {
                         if v.truthy() {
@@ -325,7 +341,7 @@ pub(crate) fn coerce_value_to_quanthash(val: &Value) -> Value {
                         }
                     }
                     _ => {
-                        quanthash_insert_set(&mut set, &mut originals, item);
+                        quanthash_insert_set(&mut set, &mut originals, &item);
                     }
                 }
             }

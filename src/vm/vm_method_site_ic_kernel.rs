@@ -20,7 +20,7 @@
 //!
 //! * the plan is lean and has neither a container parameter, a `*%h` nor a
 //!   private method, so the replay's per-call checks before the kernel are
-//!   `has_alias_meta`, `slot_frame_entry_ok` and `lean_args_ok`, all re-asked
+//!   `slot_frame_entry_ok` and `lean_args_ok`, both re-asked
 //!   here;
 //! * every argument is a plain instance of exactly the class its plan key
 //!   names (the replay's own key comparison for such arguments), so no
@@ -80,9 +80,10 @@ impl Interpreter {
     /// The kernel lane for a plan whose method has a compiled body of the
     /// specializing tier instead of a kernel (ADR-22739 S2): run it on the
     /// arguments where they lie, under the conditions the kernel lane asks.
-    /// Only a leaf body takes the lane (`SpecBody::is_leaf`): like a kernel,
-    /// it binds nothing, reads no argument source and runs no user code, so
-    /// the replay's call preparation has nothing to give it. The body itself
+    /// Only a light body takes the lane (`SpecBody::light_ready`): like a
+    /// kernel, it binds nothing, reads no argument source and runs no user
+    /// code but other light bodies, so the replay's call preparation has
+    /// nothing to give it. The body itself
     /// asks the replay's per-call gates (`try_planned_method_spec`). `None`:
     /// the lane does not apply or the body bailed, and nothing changed.
     // Cost: O(a + n), a = arguments, n = body ops.
@@ -95,7 +96,7 @@ impl Interpreter {
         plan: &super::vm_method_call_plan::MethodCallPlan,
     ) -> Option<()> {
         let spec = plan.spec.get().flatten()?;
-        if !spec.is_leaf()
+        if !spec.light_ready()
             || spec.disabled.load(std::sync::atomic::Ordering::Relaxed)
             || !plan.lean
             || plan.private
@@ -107,12 +108,11 @@ impl Interpreter {
         }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
         let (target, args) = self.stack.get(target_idx..)?.split_first()?;
-        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
+        target.as_instance()?;
         if !args
             .iter()
             .zip(arg_keys)
             .all(|(arg, key)| direct_arg_keyed(arg, *key))
-            || super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
         {
             return None;
         }
@@ -132,10 +132,14 @@ impl Interpreter {
         // Lent out for the attempt, as for a kernel.
         let stack = std::mem::take(&mut self.stack);
         let (target, args) = stack[target_idx..].split_first()?;
-        let value =
-            self.try_planned_method_spec((plan, method), target, args, &mut None, &mut None);
+        let value = self.run_light_method_spec(
+            (plan, method),
+            target,
+            args,
+            super::vm_spec_leaf_call::LIGHT_DEPTH,
+        );
         self.stack = stack;
-        // A leaf body makes no call, so it neither fails nor stops: its run
+        // A light body prepares no call, so it neither fails nor stops: its run
         // gives a value or bails with nothing changed.
         let value = value?.ok()?;
         self.finish_method_site_ic_kernel(code, ip, target_idx, value);
@@ -260,10 +264,8 @@ impl Interpreter {
         {
             return None;
         }
-        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
-        if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
-            || !self.slot_frame_entry_ok(&plan.slot_atomic_names)
-            || !self.lean_args_ok(&plan.def, args)
+        target.as_instance()?;
+        if !self.slot_frame_entry_ok(&plan.slot_atomic_names) || !self.lean_args_ok(&plan.def, args)
         {
             return None;
         }

@@ -2,6 +2,7 @@ pub mod comment_log;
 pub mod core_type_fold;
 pub mod decl_doc;
 mod expr;
+mod fatal_worries;
 pub mod static_outer_latch;
 mod type_qualify;
 pub use type_qualify::{UnitQualify, qualify_program as qualify_type_names};
@@ -346,26 +347,14 @@ pub fn parsing_package_scope() -> Option<String> {
     stmt::simple::parsing_package_scope()
 }
 
-/// Whether a package the unit being parsed finished at its top level declares
-/// `name` (the compiler's qualified name) as an `our` variable whose static
-/// state is modelled: the first segment of the package's name (ADR-20414 B1).
-// Cost: O(1) expected.
-pub fn unit_package_our_var(name: &str) -> Option<String> {
-    stmt::simple::unit_package_our_var(name)
-}
+pub use stmt::simple::UnitNames;
 
-/// Whether the unit being parsed declared `name` (the compiler's name) as a
-/// top-level `our` variable of `GLOBAL` (ADR-20414 B1).
-// Cost: O(o), o = the unit's `our` variables.
-pub fn unit_our_var(name: &str) -> bool {
-    stmt::simple::unit_our_var(name)
-}
-
-/// Whether the unit being parsed declared `name` as a top-level term constant
-/// of a literal value (ADR-20414 B1).
-// Cost: O(c), c = the unit's such constants.
-pub fn unit_constant(name: &str) -> bool {
-    stmt::simple::unit_constant(name)
+/// What the unit being parsed has declared so far that a `BEGIN` may reach by
+/// name: a copy, for code that asks while the parse is suspended
+/// ([`unit_state::suspend`]).
+// Cost: O(n), n = the names [`UnitNames`] holds.
+pub fn unit_names() -> UnitNames {
+    stmt::simple::unit_names()
 }
 
 /// Whether the unit being parsed provides `name` at the parse position: it
@@ -634,9 +623,9 @@ pub use stmt::sub::is_builtin_param_trait;
 
 /// Descend a feed chain to its textually-leftmost operand slot — for splitting a
 /// declaration/assignment that binds tighter than the feed.
-pub use expr::precedence::{feed_leftmost_operand_mut, lift_feed_in_list};
+pub use expr::precedence::{feed_leftmost_operand_mut, lift_feed_in_list, list_or_feed};
 
-pub use stmt::decl::{enum_value_names, enum_variants_from_body};
+pub use stmt::decl::{enum_value_names, enum_variants_from_body, is_supported_variable_trait};
 
 pub fn current_language_version() -> String {
     stmt::simple::current_language_version()
@@ -802,8 +791,6 @@ struct InheritedScopes {
     language_version: String,
 }
 
-/// Install the scope state [`parse_nested_block_fragment`] armed, if any
-/// (one-shot: a parse nested inside the fragment starts fresh).
 /// The parse-level thread-locals of this module, for [`unit_state::suspend`].
 // Cost: O(1).
 fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
@@ -813,8 +800,13 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take_cell(&EVAL_VALUE_TAIL, false);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
+    unit.take_cell(&FRAGMENT_DEPTH, 0);
+    unit.take_cell(&IN_BLOCK_FRAGMENT, false);
 }
 
+/// Install the scope state [`parse_nested_block_fragment`] armed, if any
+/// (one-shot: a parse nested inside the fragment starts fresh).
+// Cost: O(s), s = the inherited scopes.
 fn apply_inherited_scopes() {
     let Some(inherited) = INHERITED_SCOPES.with(|slot| slot.borrow_mut().take()) else {
         return;
@@ -966,13 +958,21 @@ pub(super) fn add_parse_warning(msg: String, line: i64) {
 // Cost: O(m), m = the message's length.
 pub(super) fn add_parse_worry(msg: String, line: i64, pointer: Option<String>) {
     let file = stmt::simple::parser_source_file();
-    let display_file = file.as_deref().unwrap_or("-e");
-    let mut tagged = format!("{WORRY_HEADER}\n    {msg}\n    at {display_file}:{line}");
-    if let Some(pointer) = pointer {
-        tagged.push_str("\n    ------> ");
-        tagged.push_str(&pointer);
-    }
+    let tagged = format!("{WORRY_HEADER}\n{}", worry_text(&msg, line, pointer));
     PARSE_WARNINGS.with(|w| w.borrow_mut().push((file, tagged)));
+}
+
+/// One worry as its "Potential difficulties" report lists it.
+// Cost: O(m), m = the message's length.
+fn worry_text(msg: &str, line: i64, pointer: Option<String>) -> String {
+    let file = stmt::simple::parser_source_file();
+    let display_file = file.as_deref().unwrap_or("-e");
+    let mut text = format!("    {msg}\n    at {display_file}:{line}");
+    if let Some(pointer) = pointer {
+        text.push_str("\n    ------> ");
+        text.push_str(&pointer);
+    }
+    text
 }
 
 /// The header rakudo lists a unit's compile-time worries under.
@@ -1822,7 +1822,10 @@ fn settle_unit(
         // is the answer outright, as it always was.
         return Err(render_parse_error(source, error));
     }
-    passes.publish_warnings();
+    if let Some(error) = passes.publish_warnings(stmts) {
+        // `use fatal` makes errors of the worries in its scope.
+        return Err(error);
+    }
     decl_doc::finish_unit();
     // Every decision the parser and its whole-unit passes make
     // about the unit's terms is made: they can carry where they

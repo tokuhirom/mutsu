@@ -63,6 +63,10 @@ pub(crate) struct TopicState {
     /// enough).
     pub(crate) when_matched: Box<Cell<bool>>,
     pub(crate) in_smartmatch_rhs: bool,
+    /// The next `DoGivenExpr` op, and the op of its body it starts at: set by
+    /// a frame that continues a specialized body stopped inside a `given`
+    /// (`vm_spec_body_given`), and taken by that op.
+    pub(crate) given_starts_at: Option<(usize, usize)>,
     /// The routine-stack depth when the innermost smartmatch started running its
     /// right side. An `s///`/`tr///` only acts as that smartmatch's RHS when it
     /// runs in the same routine: one inside a routine the RHS calls
@@ -119,6 +123,12 @@ pub(crate) struct TopicState {
     /// alone. Scoped with `topic_source_var` (see `take_topic_source`), which is
     /// also a write-back target and so stays empty for these topics.
     pub(crate) topic_owner: Option<std::sync::Arc<str>>,
+    /// The `.map` callback being run, by the address of its compiled body,
+    /// when whoever reads the map copies the value out of each Pair it gets
+    /// and drops the Pair (`MapGrepPlanSlot::pair_values_copied`); 0 otherwise.
+    /// Scoped with `topic_source_var`, so a call the callback makes starts
+    /// without it.
+    pub(crate) copied_pair_body: usize,
     /// Active given/with bodies. Rebinding metadata below belongs only to
     /// these scopes, not an unrelated block's use of `$_`.
     pub(crate) given_topic_depth: u32,
@@ -210,7 +220,8 @@ pub(crate) struct TopicState {
     /// as an env key, which is how `HTTP::HPACK`'s Huffman-table `my int $i`
     /// stayed visible process-wide and was later merged over an unrelated frame's
     /// loop variable.
-    pub(crate) loop_local_saved_env: ScopeStack<rustc_hash::FxHashMap<crate::symbol::Symbol, Option<Value>>>,
+    pub(crate) loop_local_saved_env:
+        ScopeStack<rustc_hash::FxHashMap<crate::symbol::Symbol, Option<Value>>>,
     pub(crate) loop_cond_active: bool,
 }
 
@@ -227,7 +238,9 @@ impl TopicState {
     /// hides them).
     // Cost: O(l), l = loops of the running call that are executing.
     pub(crate) fn any_loop_param_active(&self) -> bool {
-        self.active_loop_param_names.iter().any(|names| !names.is_empty())
+        self.active_loop_param_names
+            .iter()
+            .any(|names| !names.is_empty())
     }
 
     /// Whether a running `for` loop of this call binds `name` as a parameter

@@ -1,3 +1,4 @@
+use super::vm_call_eligibility::LightBindTrust;
 use super::*;
 
 /// The value a positional argument's type constraint applies to: through the
@@ -87,7 +88,7 @@ impl Interpreter {
     /// [`Self::positional_light_arity_error`].
     #[cold]
     #[inline(never)]
-    fn positional_light_type_error(
+    pub(super) fn positional_light_type_error(
         &mut self,
         site: &crate::runtime::call_site::CallSite,
         cf: &CompiledFunction,
@@ -157,7 +158,36 @@ impl Interpreter {
         caller_code: Option<&CompiledCode>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        self.call_compiled_function_positional_light_impl::<false>(
+        self.call_compiled_function_positional_light_impl::<{ LightBindTrust::None as u8 }>(
+            site,
+            cf,
+            args_base,
+            compiled_fns,
+            (func_name, func_name_sym),
+            caller_code,
+        )
+    }
+
+    /// [`Self::call_compiled_function_positional_light`] for a multi winner
+    /// whose `where` clauses the resolution has just run: the prologue does
+    /// not run them again ([`LightBindTrust::Wheres`]).
+    // Cost: as `call_compiled_function_positional_light`.
+    pub(super) fn call_compiled_function_positional_light_wheres_run(
+        &mut self,
+        cf: &CompiledFunction,
+        args: &[Value],
+        compiled_fns: &CompiledFns,
+        (func_name, func_name_sym): (&str, Symbol),
+        caller_code: Option<&CompiledCode>,
+        site: &crate::runtime::call_site::CallSite,
+    ) -> Result<Value, RuntimeError> {
+        let args_base = self.stack.len();
+        self.stack.extend(
+            args.iter()
+                .filter(|v| !Self::is_callsite_line_marker(v))
+                .cloned(),
+        );
+        self.call_compiled_function_positional_light_impl::<{ LightBindTrust::Wheres as u8 }>(
             site,
             cf,
             args_base,
@@ -188,7 +218,7 @@ impl Interpreter {
                 .filter(|v| !Self::is_callsite_line_marker(v))
                 .cloned(),
         );
-        self.call_compiled_function_positional_light_impl::<true>(
+        self.call_compiled_function_positional_light_impl::<{ LightBindTrust::Constraints as u8 }>(
             site,
             cf,
             args_base,
@@ -199,7 +229,7 @@ impl Interpreter {
     }
 
     // Cost: O(p) binds plus the body, p = parameters.
-    fn call_compiled_function_positional_light_impl<const CONSTRAINTS_VERIFIED: bool>(
+    fn call_compiled_function_positional_light_impl<const TRUST: u8>(
         &mut self,
         site: &crate::runtime::call_site::CallSite,
         cf: &CompiledFunction,
@@ -222,7 +252,7 @@ impl Interpreter {
         // guard-page abort. Same boundary as this path's `Call` GC safepoint.
         crate::guard_native_stack!(
             self,
-            self.call_compiled_function_positional_light_impl::<CONSTRAINTS_VERIFIED>(
+            self.call_compiled_function_positional_light_impl::<TRUST>(
                 site,
                 cf,
                 args_base,
@@ -245,23 +275,35 @@ impl Interpreter {
         // The specializing tier's body, when the routine has one (ADR-23196
         // C1). A run it stopped continues in the frame below.
         let mut spec_resume = None;
-        if let Some(done) = self.try_sub_spec(
-            cf,
-            args_base,
-            (
-                compiled_fns,
-                func_name_sym,
-                site.static_args.value_only_result,
-            ),
-            &mut spec_resume,
-        ) {
+        // The defaults and `where` clauses this call has to run before the
+        // body (ADR-23784 D3). The specialized body has no place for them.
+        let prologue = cf.positional_prologue();
+        let run_wheres = TRUST == LightBindTrust::None as u8;
+        let run_prologue = prologue.runs(self.stack.len() - args_base, run_wheres);
+        if !run_prologue
+            && let Some(done) = self.try_sub_spec(
+                cf,
+                args_base,
+                (
+                    compiled_fns,
+                    func_name_sym,
+                    site.static_args.value_only_result,
+                ),
+                &mut spec_resume,
+            )
+        {
             return done;
         }
         let saved_unit = self.enter_compilation_unit(cf);
         let param_slots = cf.param_local_slots.as_ref().unwrap();
         let positional_count = param_slots.len();
         if cf.aggregate_positional_params != 0 {
-            self.pack_light_slurpies(cf, args_base, site.static_args.bare_args.positional);
+            self.pack_light_slurpies(
+                cf,
+                args_base,
+                site.static_args.bare_args.positional,
+                caller_code,
+            );
         }
         let actual_count = self.stack.len() - args_base;
         // PRECONDITION: `stack[args_base..]` holds arguments only. The parser
@@ -366,82 +408,13 @@ impl Interpreter {
         // already-boxed cell relayed from an outer `is rw` parameter, and --
         // for a native `int` parameter -- needs no `Bool`/`BigInt` coercion.
         // So this loop only ever promotes; it never has to reject or coerce.
-        if cf.has_rw_positional_param {
-            // Every dispatch site is required to have already refused a
-            // `has_rw_positional_param` routine when it has no caller code
-            // to alias with (see `caller_code`'s own doc comment and the
-            // `debug_assert!` above) -- this is an internal dispatch-site
-            // invariant, not a value a Raku program can trigger, so a
-            // violation is reported rather than panicked on (#8186).
-            let Some(caller_code) = caller_code else {
-                self.current_unit = saved_unit;
-                self.stack.truncate(args_base);
-                return Err(RuntimeError::new(format!(
-                    "internal error: '{func_name}' has an is rw positional parameter \
-                     but no caller_code was supplied for aliasing"
-                )));
-            };
-            for (param_idx, pd) in cf.param_defs.iter().enumerate().take(actual_count) {
-                if pd.named || !pd.traits.iter().any(|t| t == "rw") {
-                    continue;
-                }
-                let slot_hint = self.stack[args_base + param_idx].varref_slot();
-                if let ValueView::VarRef { name, value, .. } =
-                    self.stack[args_base + param_idx].view()
-                {
-                    let name = name.resolve();
-                    if self.name_is_readonly_binding(&name) {
-                        let err = crate::runtime::utils::parameter_rw_not_container(
-                            &crate::runtime::types::param_display_name(pd),
-                            &self.stack[args_base + param_idx],
-                        );
-                        self.current_unit = saved_unit;
-                        self.stack.truncate(args_base);
-                        return Err(err);
-                    }
-                    let inner = value.clone();
-                    // `_boxing_type_objects`, not plain `capture_var_cell`:
-                    // an uninitialized `my $var;` still holds a real,
-                    // writable Scalar container in raku -- it just happens
-                    // to currently hold the `Any` type object. Plain
-                    // `capture_var_cell` declines to box a bare type object
-                    // (that guard exists for a DIFFERENT case: keeping four
-                    // uninitialized `my` scalars four distinct containers is
-                    // `_boxing_type_objects`'s own job, not this one's), so
-                    // it would have handed back `Any` itself with no cell at
-                    // all -- the callee's `$x = 5` would then write only its
-                    // own detached param slot, leaving the caller's variable
-                    // permanently `Any` (roast's own
-                    // `integration/advent2011-day16.t` pins exactly this
-                    // shape: `sub set_five($x is rw) { $x = 5 } my $var;
-                    // set_five $var`).
-                    // `capture_rw_arg_cell` also boxes a slot holding a
-                    // Hash/Array/object: `$h` is a Scalar whatever it
-                    // holds, and `$p = 5` must replace it (#11077).
-                    let cell = self.capture_rw_arg_cell(caller_code, &name, inner, slot_hint);
-                    // A variable bound to a read-only cell (`my $v := s(1)` of
-                    // a parameter returned bare) is no writable container
-                    // either (#20137).
-                    if matches!(cell.view(), ValueView::ContainerRef(c) if c.is_readonly()) {
-                        let err = crate::runtime::utils::parameter_rw_not_container(
-                            &crate::runtime::types::param_display_name(pd),
-                            &self.stack[args_base + param_idx],
-                        );
-                        self.current_unit = saved_unit;
-                        self.stack.truncate(args_base);
-                        return Err(err);
-                    }
-                    // The alias writes into the CALLER's container, so the
-                    // caller's `of` (`my Str $t`) rides on the cell and a
-                    // callee store is checked against it (#10146). Resolved
-                    // here, while the env is still the caller's.
-                    self.register_slot_cell_constraint(caller_code, slot_hint, &cell, &name);
-                    self.stack[args_base + param_idx] = cell;
-                }
-                // Else: already a shared cell (`ContainerRef`/`HashEntryRef`)
-                // relayed from an outer `is rw` parameter -- admission
-                // guaranteed this shape, so hand it out unchanged.
-            }
+        if cf.has_rw_positional_param
+            && let Err(e) =
+                self.promote_light_rw_args(cf, args_base, actual_count, caller_code, func_name)
+        {
+            self.current_unit = saved_unit;
+            self.stack.truncate(args_base);
+            return Err(e);
         }
 
         // A sigilless `\x` parameter binds its argument as a read-only term or
@@ -614,7 +587,10 @@ impl Interpreter {
             // slot. Not entering them also means the frame may still be empty.
         } else if cf.code.locals_sym.len() == num_locals {
             for (i, sym) in cf.code.locals_sym.iter().enumerate() {
-                if param_slots.contains(&i) || cf.code.is_fresh_local(i) {
+                if param_slots.contains(&i)
+                    || cf.code.is_fresh_local(i)
+                    || crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
+                {
                     continue;
                 }
                 if let Some(val) = self.env().get_sym(*sym) {
@@ -701,7 +677,7 @@ impl Interpreter {
             }
             // A keyed stage program already checked this parameter
             // (ADR-18580 D2); a native `int` still goes through for its coercion.
-            if CONSTRAINTS_VERIFIED
+            if TRUST == LightBindTrust::Constraints as u8
                 && !cf.param_defs[param_idx]
                     .type_constraint
                     .as_deref()
@@ -892,30 +868,23 @@ impl Interpreter {
                 .pop_frame(saved_block_declared_vars);
             self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
             self.current_unit = saved_unit;
+            // An earlier parameter's default or `where` runs before this
+            // check is reached: the general binder does both in order. Nothing
+            // has run yet and the arguments are still whole.
+            if run_prologue && prologue.runs_before(param_idx, actual_count, run_wheres) {
+                self.pop_light_call_caller_frame(pushed_caller_frame);
+                return self.rebind_light_call_generally(
+                    cf,
+                    args_base,
+                    compiled_fns,
+                    func_name_sym,
+                    site,
+                    run_wheres,
+                );
+            }
             let err = match native_coerce_err {
                 Some(e) => e,
-                // A sized native-int parameter only reaches this path since
-                // #9506; keep the general binder's error for it (it had no
-                // light path before, so its callers only ever saw that one).
-                None if tc != "int" && crate::runtime::native_types::is_native_int_type(tc) => {
-                    let pd = &cf.param_defs[param_idx];
-                    let val = arg_binding_value(&self.stack[args_base + param_idx]).into_owned();
-                    match crate::runtime::types::wrap_native_int_for_binding(self, tc, val.clone())
-                    {
-                        // A type object: the binder's own "Cannot unbox" error.
-                        Err(e) => e,
-                        Ok(_) => self
-                            .typecheck_binding_parameter_failure(
-                                &crate::runtime::types::param_display_name(pd),
-                                tc,
-                                &val,
-                            )
-                            .with_parameter_object(pd, Some(&*self)),
-                    }
-                }
-                None => {
-                    self.positional_light_type_error(site, cf, func_name, args_base, param_idx, tc)
-                }
+                None => self.light_param_error(site, cf, func_name, args_base, param_idx, tc),
             };
             self.stack.truncate(args_base);
             self.pop_light_call_caller_frame(pushed_caller_frame);
@@ -998,6 +967,8 @@ impl Interpreter {
                 // own constraint once, at precompute time.
                 match cf.param_const_fills.get(param_idx).and_then(|v| v.clone()) {
                     Some(v) => v,
+                    // The prologue evaluates the default: a seed until then.
+                    None if run_prologue => Value::NIL,
                     None => {
                         // The sized-frame path leaves this slot at the `Nil` the
                         // frame was filled with. The push path has to push that
@@ -1016,6 +987,8 @@ impl Interpreter {
             // and a named element store (`compute_needs_env_sync`, #12526).
             let needs_env = write_all_params
                 || val.is_nil()
+                || (run_prologue
+                    && (param_idx >= 64 || prologue.reads_params & (1 << param_idx) != 0))
                 || cf.code.needs_env_sync.get(*slot).copied().unwrap_or(true);
             if needs_env {
                 // The env mirror is keyed by the pre-interned param name
@@ -1269,20 +1242,38 @@ impl Interpreter {
         if outer_is_unit && caller_env.is_some() {
             self.link_frame_to_code_unit(&cf.code);
         }
+        let light_steps = self.enter_light_steps(cf, func_name_sym);
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let entry_call_depth = self.call_frames.len();
+        // Set when the prologue failed: the call's error is a binding error.
+        let mut failed_bind_args: Option<Vec<Value>> = None;
         let body_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ADR-19820 §5: a routine a parkable frame calls may join the chain
             // of parkable frames (`vm_task_park`); a resumed one continues where
             // it parked.
             let task_claim = self.claim_routine_frame(cf, saved_stack_depth, false);
             let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
-            let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+            let task_resumed = matches!(task_claim, super::vm_task_park::TaskRootClaim::Resume(_));
+            let (mut ip, is_task_root) =
+                self.task_frame_start(&cf.code, task_claim, saved_stack_depth);
             let resumed = spec_resume.is_some();
             if resumed {
                 ip = super::vm_spec_run::apply_spec_resume(self, &cf.code, spec_resume.take());
             }
             let mut result = Ok(());
+            // A resumed frame restored the prologue's values with its locals.
+            if run_prologue
+                && !task_resumed
+                && let Err(e) = self.run_light_prologue(
+                    cf,
+                    (prologue, param_slots),
+                    (actual_count, run_wheres),
+                    &mut failed_bind_args,
+                )
+            {
+                result = Err(e);
+                ip = cf.code.ops.len();
+            }
             let mut explicit_return: Option<Value> = None;
             let mut explicit_origin = crate::value::ReturnOrigin::Routine;
             let mut fail_bypass = false;
@@ -1379,8 +1370,10 @@ impl Interpreter {
                         result = Ok(());
                         break;
                     }
-                    Err(e) => {
-                        if is_task_root && Self::is_await_park(&e) {
+                    Err(mut e) => {
+                        if is_task_root
+                            && self.frame_parks(&mut e, &cf.code, &mut ip, saved_stack_depth)
+                        {
                             self.park_routine_frame(cf, ip);
                         }
                         loan_env!(self, restore_let_saves(let_mark));
@@ -1410,6 +1403,7 @@ impl Interpreter {
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
                 self.pop_light_call_caller_frame(pushed_caller_frame);
+                self.unwind_light_steps(light_steps);
                 if cf.code.is_routine {
                     self.topic_state.set_when_matched(saved_when_matched);
                 }
@@ -1467,6 +1461,7 @@ impl Interpreter {
         // above (explicit return / fail / error / natural fall-through)
         // reaches this point, there is no early `return` between push and
         // here.
+        self.leave_light_steps(cf, light_steps);
         self.pop_routine();
         self.pop_light_call_caller_frame(pushed_caller_frame);
 
@@ -1573,7 +1568,10 @@ impl Interpreter {
                     Ok(ret_val)
                 }
             }
-            Err(e) => Err(e),
+            Err(e) => Err(match failed_bind_args {
+                Some(args) => self.light_prologue_error(e, site, cf, func_name, args),
+                None => e,
+            }),
         }
     }
 
@@ -1651,6 +1649,24 @@ impl Interpreter {
             self.light_check_return_type(rt, cf.return_fast_type, cf.return_smiley, check_val)?;
         }
         Ok(definite_value)
+    }
+
+    /// Whether `val` satisfies `cf`'s declared return type by its tag alone: a
+    /// built-in type without a smiley, classified at registration, and a value
+    /// that is no container the general check would look into. `false` decides
+    /// nothing.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn core_return_type_admits(&mut self, cf: &CompiledFunction, val: &Value) -> bool {
+        matches!(
+            cf.return_fast_type,
+            Some(crate::opcode::FastParamCheck::Fast { kind, name_sym, .. })
+                if cf.return_smiley.is_none()
+                    && cf.return_definite_const.is_none()
+                    && !val.is_container_ref()
+                    && !val.is_proxy_value()
+                    && self.light_return_check(val, kind, name_sym)
+        )
     }
 
     /// Check `check_val` against a declared light return type `rt`, with the

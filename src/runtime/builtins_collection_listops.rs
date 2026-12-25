@@ -3,15 +3,13 @@ use crate::value::ValueView;
 use std::collections::HashMap as StdHashMap;
 
 /// The elements a `+values` slurpy takes from several arguments: each argument
-/// is one element, and only a `Slip` contributes its own.
+/// is one element, and only a `Slip` contributes its own, also one held in the
+/// container of the variable an argument names.
 // Cost: O(n), n = arguments and slipped elements.
 pub(crate) fn slurped_elements(args: &[Value]) -> Vec<Value> {
     let mut items = Vec::with_capacity(args.len());
     for arg in args {
-        match arg.view() {
-            ValueView::Slip(elems) => items.extend(elems.iter().cloned()),
-            _ => items.push(arg.clone()),
-        }
+        crate::builtins::parameters::push_value(arg, &mut items);
     }
     items
 }
@@ -26,11 +24,63 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
-        let Some(bound) = crate::builtins::parameters::bind_arguments(name, args) else {
-            return Ok(None);
+        let bound = crate::builtins::parameters::bind_arguments(name, args);
+        if bound.is_some() {
+            self.reify_map_grep_seq_args(args)?;
+        }
+        let now = bound.as_deref().unwrap_or(args);
+        let Some(at) = crate::builtins::parameters::consumed_seq(name, now) else {
+            return Ok(bound);
         };
-        self.reify_map_grep_seq_args(args)?;
-        Ok(Some(bound))
+        // An endless one is refused or streamed, not read.
+        if Self::is_lazy_for_coerce(&now[at]) {
+            return Ok(bound);
+        }
+        let list = self.consume_seq_as_list(now[at].clone())?;
+        let mut read = now.to_vec();
+        read[at] = list;
+        Ok(Some(read))
+    }
+
+    /// The core routines that are the method on their one list where that list
+    /// is lazy or native: a lazy list is refused or read as far as it is asked
+    /// for, and a native array's `sort` and `reverse` keep its type. `None`
+    /// leaves the call to the routine's own handler.
+    // Cost: O(1), or that of the method.
+    pub(crate) fn core_routine_as_method(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (list, method_args) = match (name, args) {
+            ("sum" | "reverse" | "list" | "sort", [list]) => (list, Vec::new()),
+            ("produce", [with, list]) => (list, vec![with.clone()]),
+            _ => return None,
+        };
+        if let ValueView::LazyList(lazy) = list.view()
+            && let Some(refused) =
+                crate::builtins::method_table::lazy_refusal::sum_reverse(list, &lazy, &[], name)
+        {
+            return Some(refused);
+        }
+        let is_native = matches!(name, "sort" | "reverse")
+            && crate::builtins::method_table::native_array_result::is_native_array(list);
+        // `sort` words its own refusal.
+        let is_lazy = name != "sort"
+            && (matches!(list.view(), ValueView::LazyList(_) | ValueView::Seq(_))
+                || (name == "sum" && list.is_range()))
+            && Self::is_lazy_for_coerce(list);
+        (is_native || is_lazy).then(|| self.call_method_with_values(list.clone(), name, method_args))
+    }
+
+    /// `answer` of a routine that lists its values: a native array argument
+    /// gives a `Seq`, where the method gives a native array.
+    // Cost: O(1), or O(n) for a native array of n elements.
+    pub(super) fn routine_seq(answer: Value) -> Value {
+        if !crate::builtins::method_table::native_array_result::is_native_array(&answer) {
+            return answer;
+        }
+        Value::seq(Self::value_to_list(&answer))
     }
 
     /// The list a `+values` slurpy of a core routine is: a lone argument that
@@ -130,7 +180,7 @@ impl Interpreter {
         }) {
             return threaded;
         }
-        let sep = self.join_separator_text(args.first())?;
+        let sep = self.join_separator_text(args.first(), false)?;
         // `join(sep, *@rest)` joins the flattened rest. Force any lazy lists
         // (join is eager over the flattened list) then run the single shared
         // `join_flat` helper — the same one the pure `native_function("join", ..)`
@@ -374,12 +424,23 @@ impl Interpreter {
     pub(crate) fn join_separator_text(
         &mut self,
         separator: Option<&Value>,
+        takes_any: bool,
     ) -> Result<String, RuntimeError> {
         let Some(separator) = separator else {
             return Ok(String::new());
         };
         let separator = separator.deref_container();
         let separator = separator.descalarize();
+        // `Str(Cool) $separator`, but `Str() $separator` for `Seq.join`
+        // (`takes_any`). `Nil` leaves the parameter at its default.
+        if !takes_any
+            && !separator.is_nil() && !self.type_matches_value("Cool", separator) {
+            return Err(self.typecheck_binding_parameter_failure(
+                "$separator",
+                "Str(Cool)",
+                separator,
+            ));
+        }
         Ok(match self.undefined_element_str(separator)? {
             Some(text) => text.to_string_value(),
             None => separator.to_string_value(),
@@ -546,27 +607,6 @@ impl Interpreter {
         Ok(Value::seq(result))
     }
 
-    /// `__mutsu_slip_positionals(x)`: what `|x` passes to a routine that
-    /// ignores named arguments. A hash or a pair is nothing but named
-    /// arguments, a capture or a match has both kinds, and any other value
-    /// passes its elements.
-    // Cost: O(p), p = the positionals of a capture or match; else O(1).
-    pub(super) fn builtin_slip_positionals(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let Some(value) = args.first().map(Value::deref_container) else {
-            return Ok(Value::slip(Vec::new()));
-        };
-        Ok(match value.view() {
-            ValueView::Hash(_) | ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                Value::slip(Vec::new())
-            }
-            ValueView::Capture { positional, .. } => Value::slip(positional.to_vec()),
-            _ if value.is_match_instance() => {
-                return self.call_method_with_values(value.clone(), "list", Vec::new());
-            }
-            _ => value.clone(),
-        })
-    }
-
     pub(super) fn builtin_slip(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `slip(+args)`: under the single-argument rule a lone lazy list or
         // gather is the list, and it slips as a lazy tail (#13117).
@@ -660,22 +700,16 @@ impl Interpreter {
 
     /// The routine forms of `unique`/`repeated`/`squish` (`+values, :&as,
     /// :&with`): the `:as`/`:with` pairs go to the method, the rest is the
-    /// list under the single-argument rule, with a `Slip` argument slipping
-    /// into it (`unique((1, 2).Slip, (2, 3).Slip)` is `(1 2 3)`, #13506).
-    // Cost: O(n) to gather the arguments, n = arguments plus slipped items,
+    /// list. `bind_core_arguments` has made one list of all but plain values.
+    // Cost: O(n) to gather the arguments, n = arguments,
     // then the method's own cost.
     fn builtin_uniq_family(&mut self, args: &[Value], method: &str) -> Result<Value, RuntimeError> {
         let mut positional = Vec::new();
         let mut method_args = Vec::new();
-        let mut slipped = false;
         for arg in args {
             match arg.view() {
                 ValueView::Pair(key, _) if key == "as" || key == "with" => {
                     method_args.push(arg.clone());
-                }
-                ValueView::Slip(items) => {
-                    slipped = true;
-                    positional.extend(items.iter().cloned());
                 }
                 _ => positional.push(arg.clone()),
             }
@@ -683,7 +717,7 @@ impl Interpreter {
         if positional.is_empty() {
             return Ok(Value::array(Vec::new()));
         }
-        let target = if positional.len() == 1 && !slipped {
+        let target = if positional.len() == 1 {
             positional.pop().unwrap_or(Value::NIL)
         } else {
             Value::array(positional)
@@ -692,5 +726,6 @@ impl Interpreter {
             self.warm_which_identity(&target);
         }
         self.call_method_with_values(target, method, method_args)
+            .map(Self::routine_seq)
     }
 }

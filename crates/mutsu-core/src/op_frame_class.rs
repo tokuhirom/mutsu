@@ -167,7 +167,7 @@ impl OpCode {
             | OpCode::BoxOuterRef { .. }
             | OpCode::ShareLaterDecl { .. } => FrameOpClass::Closure,
             OpCode::SetTopic
-            | OpCode::GetGivenPointyTopic
+            | OpCode::GetGivenPointyTopic { .. }
             | OpCode::SaveTopic
             | OpCode::RestoreTopic
             | OpCode::EnterPointyTopic
@@ -181,7 +181,7 @@ impl OpCode {
             | OpCode::TakeMatchVar
             | OpCode::TryCatch { .. } => FrameOpClass::RoutineState,
             OpCode::FlattenSlurpy
-            | OpCode::MakeCapture(..)
+            | OpCode::MakeCapture { .. }
             | OpCode::CallMethodDynamic { .. }
             | OpCode::CallMethodDynamicMut { .. }
             | OpCode::AssignCallOnValue
@@ -252,6 +252,7 @@ impl OpCode {
             | OpCode::StrBitNeg
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
+            | OpCode::SlipPositionals
             | OpCode::MakeListSlip(..)
             | OpCode::ArrayElementCells(..)
             | OpCode::SlipArgCells(..)
@@ -286,6 +287,7 @@ impl OpCode {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
+            | OpCode::EvalSite(_)
             | OpCode::MarkArrayShareSource(..)
             | OpCode::NumNeNative(..)
             | OpCode::ApproxEq
@@ -368,6 +370,7 @@ impl OpCode {
             | OpCode::CallDefined
             | OpCode::XorXor
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::MarkPromiseSink
             | OpCode::StartPrefix
             | OpCode::SinkPop(..)
@@ -402,6 +405,7 @@ impl OpCode {
             | OpCode::BlockScope { .. }
             | OpCode::BlockLocalScope { .. }
             | OpCode::SucceedBarrier { .. }
+            | OpCode::ProtectRegion { .. }
             | OpCode::DoBlockExpr { .. }
             | OpCode::DoGivenExpr { .. }
             | OpCode::Eager
@@ -486,6 +490,7 @@ impl OpCode {
             | OpCode::ExistsIndexNamedAdv { .. }
             | OpCode::Reduction(..)
             | OpCode::Take
+            | OpCode::TakeLoopValue
             | OpCode::PackageScope { .. }
             | OpCode::RegisterPackage { .. }
             | OpCode::ApplyPackageTrait { .. }

@@ -59,7 +59,7 @@ impl Interpreter {
             | OpCode::Div
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
-            | OpCode::GetGivenPointyTopic
+            | OpCode::GetGivenPointyTopic { .. }
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
             | OpCode::ItemArgContainer(..)
@@ -85,6 +85,7 @@ impl Interpreter {
             | OpCode::SetVarTypeHoisted { .. }
             | OpCode::SetVarTypeScoped { .. }
             | OpCode::SlipArgCells(..)
+            | OpCode::SlipPositionals
             | OpCode::StrBitNeg
             | OpCode::Sub
             | OpCode::UnpackCheck { .. } => self.exec_ops_group_03(code, ip, compiled_fns),
@@ -99,6 +100,7 @@ impl Interpreter {
             | OpCode::ContainerEqDeconted { .. }
             | OpCode::ContainerEqIndexed { .. }
             | OpCode::ContainerEqNamed { .. }
+            | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkArrayShareSource(..)
@@ -213,6 +215,7 @@ impl Interpreter {
             | OpCode::DecontBelow(..)
             | OpCode::Dup
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::ListToSeq
             | OpCode::MarkPromiseSink
             | OpCode::MopMacro(..)
@@ -243,7 +246,7 @@ impl Interpreter {
             | OpCode::LexImportMeta { .. }
             | OpCode::MakeArray(..)
             | OpCode::MakeArrayOfRefs(..)
-            | OpCode::MakeCapture(..)
+            | OpCode::MakeCapture { .. }
             | OpCode::MakeHash(..)
             | OpCode::MakeHashFromPairs(..)
             | OpCode::MakeRange
@@ -366,6 +369,7 @@ impl Interpreter {
             | OpCode::ShadowedBodySlots { .. }
             | OpCode::Subst { .. }
             | OpCode::Take
+            | OpCode::TakeLoopValue
             | OpCode::Transliterate { .. } => self.exec_ops_group_12(code, ip, compiled_fns),
             OpCode::AssignTargets { .. }
             | OpCode::AssignThroughTargets(..)
@@ -427,6 +431,7 @@ impl Interpreter {
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
             | OpCode::PreloadModule(..)
+            | OpCode::ProtectRegion { .. }
             | OpCode::RegisterDecl(..)
             | OpCode::RegisterEnum(..)
             | OpCode::RegisterEnumShell { .. }

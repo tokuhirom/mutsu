@@ -8,6 +8,7 @@
 //! reads it. So a `die` inside a `try` that never asks for `.backtrace` no
 //! longer pays for the whole stack (#9172); Rakudo's backtraces are lazy too.
 
+use super::vm_backtrace_text::Outer;
 use crate::runtime::routine_stack::FrameNode;
 use crate::runtime::side_frames::{SideFrame, SideFrames};
 use crate::runtime::{Interpreter, RoutineFrame};
@@ -24,33 +25,21 @@ pub(crate) struct BacktraceCapture {
     current_file: Option<String>,
     /// See `Interpreter::executing_source_file`.
     executing_file: Option<String>,
-    /// See `Interpreter::thread_origin_frame`.
-    thread_origin: Option<(String, u32)>,
+    /// The stack is a thread's own: it starts at the block or routine the
+    /// thread runs, with no mainline below it.
+    pub(super) on_thread: bool,
     /// See `Interpreter::stack_bottom_is_mainline_unit`.
-    bottom_is_mainline: bool,
+    pub(super) bottom_is_mainline: bool,
     /// The `EVAL`s and `do` blocks running at the throw, spliced into the
     /// frames (#19242, #19244).
     side: Vec<SideFrame>,
 }
 
-fn is_anonymous_block(frame: &RoutineFrame) -> bool {
+pub(super) fn is_anonymous_block(frame: &RoutineFrame) -> bool {
     frame.is_block && (frame.name.is_empty() || frame.name == crate::sym!("<pointy-block>"))
 }
 
 impl Interpreter {
-    /// A callback run by a thread clone can leave only an anonymous block at
-    /// the bottom of its stack. That frame is deliberately omitted from concise
-    /// backtraces, so retain the source location of the spawn as one synthetic
-    /// bottom frame. A named entry block already renders its own location and
-    /// must not receive another frame (the Promise.start duplicate-frame case).
-    fn thread_origin_frame(&self, stack: &[crate::runtime::RoutineFrame]) -> Option<(String, u32)> {
-        let bottom_is_anon_block = stack.first().is_some_and(is_anonymous_block);
-        (self.io.is_thread_clone() && bottom_is_anon_block)
-            .then_some(self.thread_spawn_origin.as_ref())
-            .flatten()
-            .map(|(file, line)| (file.resolve(), *line))
-    }
-
     /// Capture the current call stack for a backtrace rendered later.
     // Cost: O(1) amortized (the stack snapshot shares its prefix with earlier
     // ones), plus O(b), b = anonymous block frames on top of the stack
@@ -64,7 +53,7 @@ impl Interpreter {
             current_file: self.current_source_file(),
             executing_file: self
                 .executing_file_within_eval(stack, side.iter().rev().find(|f| f.is_eval)),
-            thread_origin: self.thread_origin_frame(stack),
+            on_thread: self.io.is_thread_clone(),
             bottom_is_mainline: self.io.stack_bottom_is_mainline_unit(stack),
             side,
         })
@@ -148,7 +137,7 @@ pub(crate) fn setting_frame(subname: &str, file: Value, line: Value) -> Value {
 /// A frame's routine name as rakudo reports it: a private method (`!p`) is
 /// `p` in a backtrace, its `.subname` and its rendered line.
 // Cost: O(|name|).
-fn routine_display_name(frame: &RoutineFrame) -> std::borrow::Cow<'static, str> {
+pub(super) fn routine_display_name(frame: &RoutineFrame) -> std::borrow::Cow<'static, str> {
     let name = frame.name.resolve();
     if (frame.is_method || frame.is_submethod)
         && let Some(public) = name.strip_prefix('!')
@@ -156,6 +145,13 @@ fn routine_display_name(frame: &RoutineFrame) -> std::borrow::Cow<'static, str> 
         return std::borrow::Cow::Owned(public.to_string());
     }
     std::borrow::Cow::Owned(name.to_string())
+}
+
+/// Whether the frame is a routine written without a name (`sub { }`), which
+/// rakudo lists as `in sub  at FILE`.
+// Cost: O(1).
+pub(super) fn is_anonymous_routine(frame: &RoutineFrame) -> bool {
+    frame.name.is_empty() && !frame.is_block && frame.callable_id != 0
 }
 
 /// Where rakudo 2026.11's CORE setting declares the routine behind a synthetic
@@ -205,19 +201,9 @@ impl BacktraceCapture {
         let executing_file = self.executing_file.clone();
         // Build reversed list: stack[last] is innermost, stack[0] is outermost
         let reversed: Vec<_> = stack.iter().rev().collect();
+        let shown = self.shown_frames(stack);
         let mut lines = Vec::new();
         for (i, frame) in reversed.iter().enumerate() {
-            // An anonymous block callframe is omitted
-            // from this concise rendering — the enclosing `<unit>` line covers it
-            // (matching Raku's `.nice`). It still appears in the structured
-            // `.list` built by `build_backtrace_value`.
-            if is_anonymous_block(frame) {
-                continue;
-            }
-            // So is a routine declared `is hidden-from-backtrace`.
-            if frame.is_hidden_from_backtrace {
-                continue;
-            }
             let (line, file) = if i == 0 {
                 // Innermost frame: use current ?LINE, and the frame's own
                 // lexical file for ?FILE.
@@ -232,35 +218,13 @@ impl BacktraceCapture {
             // its defining file; the call-site line is within that file.
             let file = frame.def_file.map(|s| s.resolve()).or(file);
             let location = Self::format_location(file.as_deref(), line);
-            if frame.name.is_empty()
-                || frame.name == crate::sym!("<unit>")
-                || frame.name == crate::sym!("<pointy-block>")
-            {
-                lines.push(format!("  in block <unit>{}", location));
-            } else {
-                let kind = if frame.is_submethod {
-                    "submethod"
-                } else if frame.is_method {
-                    "method"
-                } else {
-                    "sub"
-                };
-                lines.push(format!(
-                    "  in {} {}{}",
-                    kind,
-                    routine_display_name(frame),
-                    location
-                ));
-            }
+            lines.extend(shown.line(stack.len() - 1 - i, stack, &location));
         }
         // Add the <unit> frame at the bottom
         if stack.is_empty() {
             let location = Self::format_location(current_file.as_deref(), current_line);
             lines.push(format!("  in block <unit>{}", location));
-        } else if let Some((file, line)) = self.thread_origin.clone() {
-            let location = Self::format_location(Some(&file), Some(line));
-            lines.push(format!("  in block <unit>{}", location));
-        } else if !self.bottom_is_mainline {
+        } else if !self.bottom_is_mainline && !shown.unit_is_shown {
             // The outermost routine frame's stored call-site is where
             // <unit> called it.
             let outermost = &stack[0];
@@ -316,8 +280,11 @@ impl BacktraceCapture {
         let executing_file = self.executing_file.clone();
         let reversed: Vec<_> = stack.iter().rev().collect();
 
+        let shown = self.shown_frames(stack);
         let mut frames = Vec::new();
         let mut text_lines = Vec::new();
+        // Where each frame of the stack is in `frames`.
+        let mut places = vec![0; stack.len()];
 
         // Synthetic leading frame (setting `throw`/`rethrow`): structured-only,
         // omitted from the rendered text just like Raku hides setting frames.
@@ -374,7 +341,7 @@ impl BacktraceCapture {
             let is_anon_block = is_anonymous_block(frame);
             let subname = if is_anon_block {
                 String::new()
-            } else if frame.name.is_empty()
+            } else if (frame.name.is_empty() && !is_anonymous_routine(frame))
                 || frame.name == crate::sym!("<unit>")
                 || frame.name == crate::sym!("<pointy-block>")
             {
@@ -384,25 +351,10 @@ impl BacktraceCapture {
             };
 
             let location = Self::format_location(file.as_deref(), line);
-            // The rendered text (`.Str`/gist) is a concise view: like Raku's
-            // `.nice`, it omits the anonymous bare-block line (the enclosing
-            // `<unit>` line already covers it). The block still appears in the
-            // structured `frames` below (so `.list`/`.elems` count it).
-            // `is hidden-from-backtrace` routines are no line of the text either.
-            if !is_anon_block && !frame.is_hidden_from_backtrace {
-                if subname == "<unit>" {
-                    text_lines.push(format!("  in block <unit>{}", location));
-                } else {
-                    let kind = if frame.is_submethod {
-                        "submethod"
-                    } else if frame.is_method {
-                        "method"
-                    } else {
-                        "sub"
-                    };
-                    text_lines.push(format!("  in {} {}{}", kind, subname, location));
-                }
-            }
+            // The rendered text (`.Str`/gist) is a concise view, like Raku's
+            // `.nice`; every frame is in the structured `frames` below (so
+            // `.list`/`.elems` count it).
+            text_lines.extend(shown.line(stack.len() - 1 - i, stack, &location));
 
             let mut frame_attrs = HashMap::new();
             frame_attrs.insert("subname".to_string(), Value::str(subname));
@@ -417,6 +369,7 @@ impl BacktraceCapture {
                 "is-hidden".to_string(),
                 Value::truth(frame.is_hidden_from_backtrace),
             );
+            places[stack.len() - 1 - i] = frames.len();
             frame_attrs.insert(
                 "file".to_string(),
                 file.map(|f| Value::str(crate::module_display_files::display_owned(f)))
@@ -447,6 +400,27 @@ impl BacktraceCapture {
             }
         }
 
+        // How far below a called block the code around it is, for `.nice` and
+        // `.outer-caller-idx`. Every frame is listed, and the mainline is last.
+        let mainline = if self.bottom_is_mainline {
+            frames.len().saturating_sub(1)
+        } else {
+            frames.len()
+        };
+        for (i, frame) in stack.iter().enumerate() {
+            if i + skip >= stack.len() || !frame.is_block || frame.callable_id == 0 {
+                continue;
+            }
+            let distance = match self.outer_of(i, stack) {
+                Outer::Frame(outer) => places[outer] - places[i],
+                Outer::Mainline => mainline - places[i],
+                Outer::NotRunning => 0,
+            };
+            if let ValueView::Instance { attributes, .. } = frames[places[i]].view() {
+                attributes.insert("outer".to_string(), Value::int(distance as i64));
+            }
+        }
+
         // Add <unit> frame at bottom if needed.
         if stack.is_empty() && skip > 0 {
             // The skipped innermost frame was this synthetic `<unit>`.
@@ -472,21 +446,6 @@ impl BacktraceCapture {
                 crate::sym!("Backtrace::Frame"),
                 frame_attrs,
             ));
-        } else if let Some((file, line)) = self.thread_origin.clone() {
-            let location = Self::format_location(Some(&file), Some(line));
-            text_lines.push(format!("  in block <unit>{}", location));
-
-            let mut frame_attrs = HashMap::new();
-            frame_attrs.insert("subname".to_string(), Value::str("<unit>".to_string()));
-            frame_attrs.insert(
-                "file".to_string(),
-                Value::str(crate::module_display_files::display_owned(file)),
-            );
-            frame_attrs.insert("line".to_string(), Value::int(line as i64));
-            frames.push(Value::make_instance(
-                crate::sym!("Backtrace::Frame"),
-                frame_attrs,
-            ));
         } else if !self.bottom_is_mainline {
             let outermost = &stack[0];
             // If every live frame is an anonymous block (not rendered above),
@@ -498,7 +457,9 @@ impl BacktraceCapture {
             } else {
                 Self::format_location(outermost.file.map(|s| s.as_str()), outermost.line)
             };
-            text_lines.push(format!("  in block <unit>{}", location));
+            if !shown.unit_is_shown {
+                text_lines.push(format!("  in block <unit>{}", location));
+            }
 
             let mut frame_attrs = HashMap::new();
             frame_attrs.insert("subname".to_string(), Value::str("<unit>".to_string()));
@@ -568,8 +529,9 @@ impl crate::runtime::io_state::IoState {
         if self.is_thread_clone() {
             return true;
         }
-        stack
-            .first()
-            .is_some_and(|f| f.name == crate::sym!("<unit>") || (f.name.is_empty() && !f.is_block))
+        stack.first().is_some_and(|f| {
+            f.name == crate::sym!("<unit>")
+                || (f.name.is_empty() && !f.is_block && f.callable_id == 0)
+        })
     }
 }

@@ -275,7 +275,7 @@ impl Interpreter {
                     // semantics); run inline, a `return False` escaped the
                     // enclosing routine (Test::Fuzz's type generator).
                     || super::resolution_map_grep::callback_is_routine(&data));
-            let arity = crate::runtime::map_grep_plan::inline_loop_arity(&data);
+            let arity = self.sub_group(&data);
             if needs_full_binding {
                 if let Some(feed) = feed.take() {
                     list_items = feed.window(arity);
@@ -345,10 +345,7 @@ impl Interpreter {
                 while i < list_items.len() {
                     if arity > 1 && i + arity > list_items.len() {
                         *consumed = consumed_base + list_items.len();
-                        return Err(RuntimeError::new(format!(
-                            "Too few positionals passed; expected {arity} arguments but got {}",
-                            list_items.len() - i
-                        )));
+                        return Err(RuntimeError::too_few_elements(arity, list_items.len() - i));
                     }
                     let chunk: Vec<Value> = if arity == 1 {
                         vec![list_items[i].clone()]
@@ -412,6 +409,10 @@ impl Interpreter {
             let immutable_topic = plan.immutable_topic;
             let topic_per_element = plan.topic_per_element;
             let topic_unobservable = plan.topic_unobservable && arity == 1;
+            // Whether the body's `$_` is the element, under `topic_source_key`:
+            // only then is the element read back after the call. A pointy block
+            // leaves `$_` alone, and the key is then an enclosing grep's.
+            let topic_is_element = arity == 1 && !keeps_outer_topic && !topic_unobservable;
             let lean_readonly = topic_unobservable
                 && crate::runtime::resolution_map_grep::implicit_topic_block(&data);
             let topic_slot = plan.topic_slot.filter(|_| topic_unobservable);
@@ -477,10 +478,7 @@ impl Interpreter {
                     }
                     if arity > 1 && i + arity > list_items.len() {
                         *consumed = consumed_base + list_items.len();
-                        return Err(RuntimeError::new(format!(
-                            "Too few positionals passed; expected {arity} arguments but got {}",
-                            list_items.len() - i
-                        )));
+                        return Err(RuntimeError::too_few_elements(arity, list_items.len() - i));
                     }
                     // The topic element, and (arity > 1 only) the whole chunk: an
                     // arity-1 callback takes no per-element `Vec` (#19323).
@@ -605,12 +603,11 @@ impl Interpreter {
                         // element, so it must not write back to it.
                         // Set per element (the body may have changed it), but
                         // without a fresh `String` when it already names the key.
-                        let wants_source = arity == 1 && !keeps_outer_topic && !topic_unobservable;
                         if vm.topic_state.topic_source_var.as_deref()
-                            != wants_source.then(|| topic_source_key.as_str())
+                            != topic_is_element.then(|| topic_source_key.as_str())
                         {
                             vm.topic_state.set_topic_source_var(
-                                wants_source.then(|| topic_source_key.as_str().to_string()),
+                                topic_is_element.then(|| topic_source_key.as_str().to_string()),
                             );
                         }
                         let saved_when_matched = vm.topic_state.when_matched();
@@ -646,16 +643,13 @@ impl Interpreter {
                         ) {
                             Ok(()) => {
                                 let pred = vm
-                                    .last_stack_value()
-                                    .cloned()
+                                    .take_last_stack_value()
                                     .or_else(|| seed_topic.clone())
                                     .or_else(|| {
                                         vm.env().get_sym(crate::symbol::wk::topic()).cloned()
                                     })
                                     .unwrap_or(Value::NIL);
-                                let updated_item = if topic_unobservable {
-                                    first.clone()
-                                } else if arity == 1 {
+                                let updated_item = if topic_is_element {
                                     let topic = vm
                                         .env()
                                         .get_sym(topic_source_key)
@@ -673,9 +667,7 @@ impl Interpreter {
                                 } else {
                                     first.clone()
                                 };
-                                // An unobservable topic was never written:
-                                // the source item is unchanged.
-                                if arity == 1 && !topic_unobservable {
+                                if topic_is_element {
                                     list_items[i] = updated_item.clone();
                                 }
                                 let keep = if arity == 1 {
@@ -707,9 +699,7 @@ impl Interpreter {
                             Err(e) if e.is_succeed() => {
                                 vm.topic_state.set_when_matched(saved_when_matched);
                                 let pred = e.return_value.unwrap_or(Value::NIL);
-                                let updated_item = if topic_unobservable {
-                                    first.clone()
-                                } else if arity == 1 {
+                                let updated_item = if topic_is_element {
                                     let topic = vm
                                         .env()
                                         .get_sym(topic_source_key)
@@ -727,9 +717,7 @@ impl Interpreter {
                                 } else {
                                     first.clone()
                                 };
-                                // An unobservable topic was never written:
-                                // the source item is unchanged.
-                                if arity == 1 && !topic_unobservable {
+                                if topic_is_element {
                                     list_items[i] = updated_item.clone();
                                 }
                                 let keep = if arity == 1 {
@@ -770,6 +758,39 @@ impl Interpreter {
         if let Some(pattern) = func {
             if matches!(pattern.view(), ValueView::Bool(_)) {
                 return Err(RuntimeError::match_bool(".grep"));
+            }
+            // `.grep(&infix:<==>)` tests two elements at a time.
+            let arity = self.routine_group(&pattern);
+            if arity > 1 {
+                let mut i = 0usize;
+                loop {
+                    if let Some(feed) = &feed {
+                        if result.len() - produced_base >= feed.limit {
+                            break;
+                        }
+                        while list_items.len() < i + arity {
+                            match feed.fetch(list_items.len()) {
+                                Some(item) => list_items.push(item),
+                                None => break,
+                            }
+                        }
+                    }
+                    if i >= list_items.len() {
+                        break;
+                    }
+                    let end = (i + arity).min(list_items.len());
+                    let chunk = list_items[i..end].to_vec();
+                    i = end;
+                    *consumed = consumed_base + i;
+                    if chunk.len() < arity {
+                        return Err(RuntimeError::too_few_elements(arity, chunk.len()));
+                    }
+                    let verdict = self.vm_call_on_value(pattern.clone(), chunk.clone(), None)?;
+                    if self.eval_predicate_truthy(&verdict) {
+                        result.push(Value::array(chunk));
+                    }
+                }
+                return Ok((list_items, None));
             }
             let mut matched = Vec::new();
             if let Some(feed) = feed {

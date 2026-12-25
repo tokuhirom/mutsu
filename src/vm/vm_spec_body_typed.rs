@@ -29,15 +29,21 @@ pub(super) struct TypedScope<'a> {
     pub(super) memos: &'a mut u16,
 }
 
+/// The next free type memo of a body with `memos` of them taken.
+// Cost: O(1).
+pub(super) fn next_type_memo(memos: &mut u16) -> Option<u16> {
+    let m = *memos;
+    if m >= MAX_SPEC_MEMOS {
+        return None;
+    }
+    *memos += 1;
+    Some(m)
+}
+
 impl TypedScope<'_> {
     // Cost: O(1).
     fn next_memo(&mut self) -> Option<u16> {
-        let m = *self.memos;
-        if m >= MAX_SPEC_MEMOS {
-            return None;
-        }
-        *self.memos += 1;
-        Some(m)
+        next_type_memo(self.memos)
     }
 
     /// A declared slot that is not typed: one a plain store may write.
@@ -148,8 +154,9 @@ pub(super) fn local_decl(
 /// The local slot `my @x` declares at body op `at` (its `SetVarDynamic`)
 /// when its `my @x = e` store can be the tier's own (`SOp::ArrayDecl`): an
 /// untyped plain `@` lexical the static half of the declaration lane admits
-/// (`ENV_FREE_DECL_ARRAY`) and nothing reads by name (no env mirror to
-/// write).
+/// (`ENV_FREE_DECL_ARRAY`), or one a closure captures, as for
+/// `hash_decl_slot`. An env mirror another op reads by name is written when a
+/// frame goes on with the body (`apply_spec_resume`): no op of the tier does.
 // Cost: O(1).
 pub(super) fn array_decl_slot(body: &CompiledCode, at: usize) -> Option<u32> {
     let OpCode::SetVarDynamic {
@@ -171,8 +178,7 @@ pub(super) fn array_decl_slot(body: &CompiledCode, at: usize) -> Option<u32> {
             .get(idx)
             .is_some_and(|d| d.flags.simple_array_local())
         && body.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::Untyped
-        && flags & crate::opcode::ENV_FREE_DECL_ARRAY != 0
-        && flags & crate::opcode::ENV_FREE_DECL_ARRAY_SYNCED == 0)
+        && flags & (crate::opcode::ENV_FREE_DECL_ARRAY | crate::opcode::ENV_FREE_DECL_CELLED) != 0)
         .then_some(*slot)
 }
 
@@ -234,7 +240,13 @@ pub(super) fn typed_op(
             slot,
             typechecked: false,
             ..
-        } if sc.arrays.contains(slot) => (SOp::ArrayDecl(local_index(sc.declared, *slot)?), 1),
+        } if sc.arrays.contains(slot) => (
+            SOp::ArrayDecl {
+                k: local_index(sc.declared, *slot)?,
+                at: u16::try_from(at).ok()?,
+            },
+            1,
+        ),
         // `e ~~ T` with a bare type name on the right (maybe behind its
         // lexical-import check): the type lane's match.
         OpCode::SmartMatchExpr {

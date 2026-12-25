@@ -40,6 +40,32 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `SlipPositionals`: what `|x` passes to a routine that ignores named
+    /// arguments. A hash or a pair is nothing but named arguments, a capture
+    /// or a match has both kinds, and any other value passes its elements.
+    // Cost: O(p), p = the positionals of a capture or match; else O(1).
+    pub(super) fn exec_slip_positionals_op(&mut self) {
+        let Some(top) = self.stack.last() else {
+            return;
+        };
+        let value = top.deref_container();
+        let positionals = match value.view() {
+            ValueView::Hash(_) | ValueView::Pair(..) | ValueView::ValuePair(..) => Vec::new(),
+            ValueView::Capture { positional, .. } => positional.to_vec(),
+            _ if value.is_match_instance() => {
+                let captures = value.match_list();
+                captures
+                    .as_ref()
+                    .map(crate::runtime::value_to_list)
+                    .unwrap_or_default()
+            }
+            // `MakeSlip` looks through the container itself.
+            _ => return,
+        };
+        self.stack.pop();
+        self.stack.push(Value::slip(positionals));
+    }
+
     /// `MakeSlip` on the entry `depth` below the stack top (`MakeSlipAt`).
     // Cost: O(e + d), e = elements slipped, d = depth.
     pub(super) fn exec_make_slip_at_op(&mut self, depth: usize) -> Result<(), RuntimeError> {
@@ -132,12 +158,39 @@ impl Interpreter {
         }
     }
 
+    /// `|@a` of an Array or List that is its elements and nothing more: no
+    /// lazy tail, no dimensions to walk, and no other thread that may
+    /// restructure it meanwhile. `None` leaves `val` to the general slip,
+    /// whose `Array` arm says why a Pair element becomes a positional one.
+    // Cost: O(n), n = elements.
+    fn plain_array_slip(val: &Value) -> Option<Value> {
+        let ValueView::Array(items, kind) = val.view() else {
+            return None;
+        };
+        if kind == crate::value::ArrayKind::Shaped
+            || items.lazy_tail.is_some()
+            || crate::value::container_lock::multi_mutator_threads_live()
+        {
+            return None;
+        }
+        Some(Value::slip(
+            items
+                .iter()
+                .map(|item| Self::containerize_pair_item(item.clone()))
+                .collect(),
+        ))
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.
         // `|$_` where the topic is an itemized Seq element must expand the Seq's
         // values (`($seq,).map(|*)`), not wrap the Seq as a single slip item.
         let val = val.into_deref().into_descalarized();
+        if let Some(slip) = Self::plain_array_slip(&val) {
+            self.stack.push(slip);
+            return Ok(());
+        }
         // `|$f` is `$f.Slip`, and a Failure answers that method call by
         // throwing its exception, handled or not (rakudo), instead of being
         // wrapped as one slip item (#19958).
@@ -538,12 +591,11 @@ impl Interpreter {
         // Plain `Str`/`Int`/`Num` operands, the common `~`: no BOOT box to
         // hllize, no junction to thread, no `.Stringy`/`.Str` to dispatch
         // (`coerce_stringy_operand` answers all three unchanged) and no Blob,
-        // so only a user `infix:<~>` or a user `^find_method` could answer
+        // so only a user `infix:<~>` could answer
         // differently. Each step below declines such operands one probe at a
         // time (~800 Ir per `~`).
         if plain_concat_operand(&left)
             && plain_concat_operand(&right)
-            && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.user_infix_override("infix:<~>")
         {
             return Ok(crate::builtins::str_prim::concat(left, &right));

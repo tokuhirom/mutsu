@@ -59,6 +59,18 @@ impl Interpreter {
         // `as_str` is the reverse direction: an indexed read out of the
         // per-thread resolve cache, with no hashing, for the handful of places
         // in this function that still want the text.
+        //
+        // A qualified call (`P::tick(1)`) hands over the calling package with
+        // the whole spelling; the routine belongs to its own package, which is
+        // what its frame, its `state` and a non-local `return` are keyed by.
+        let fn_package_sym = if crate::qualified::is_qualified(fn_name_sym)
+            && !cf.package.is_empty()
+            && !cf.package_is_routine_scoped()
+        {
+            cf.package_sym()
+        } else {
+            fn_package_sym
+        };
         let fn_package = fn_package_sym.as_str();
         let fn_name = fn_name_sym.as_str();
         // Record deprecation for cached compiled functions
@@ -151,7 +163,7 @@ impl Interpreter {
             // Memoized per (package, name) symbol pair: the key is fixed for
             // the routine, and the `format!` + intern of its ~40-byte string
             // used to run on every named call (#7573).
-            let callable_key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(
+            let callable_key = crate::runtime::runtime_var_meta::called_routine_id_key(
                 fn_package_sym,
                 fn_name_sym,
             );
@@ -406,7 +418,7 @@ impl Interpreter {
         // it parked.
         let task_claim = self.claim_routine_frame(cf, saved_stack_depth, true);
         let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
-        let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+        let (mut ip, is_task_root) = self.task_frame_start(&cf.code, task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut explicit_origin = crate::value::ReturnOrigin::Routine;
@@ -499,8 +511,10 @@ impl Interpreter {
                     result = Ok(());
                     break;
                 }
-                Err(e) => {
-                    if is_task_root && Self::is_await_park(&e) {
+                Err(mut e) => {
+                    if is_task_root
+                        && self.frame_parks(&mut e, &cf.code, &mut ip, saved_stack_depth)
+                    {
                         self.park_routine_frame(cf, ip);
                     }
                     loan_env!(self, restore_let_saves(let_mark));

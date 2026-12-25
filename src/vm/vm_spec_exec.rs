@@ -35,6 +35,12 @@ pub(super) struct SpecRun<'a> {
     /// The captured variables of the closure being run, by upvalue index;
     /// empty for any other target.
     pub(super) upvalues: &'a [Option<Value>],
+    /// The routine frame the body's first real call pushes; `None` when the
+    /// caller already pushed what the body needs.
+    pub(super) frame: Option<&'a super::vm_spec_leaf_call::LazyFrame<'a>>,
+    /// A run where no call is prepared, and how many more may nest in it
+    /// (`run_light_method_spec`); `None` for a full one.
+    pub(super) light: Option<u8>,
 }
 
 /// How a run ended.
@@ -58,6 +64,12 @@ pub(super) enum Step {
     /// The op ran a call whose callee left writebacks for the caller's
     /// frame: a frame continues after the call (`SpecResume::drain`).
     Drain,
+    /// The run stops at op `pc` of the `try` region that the op ran; `drain`
+    /// as `Step::Drain`.
+    StopIn {
+        pc: usize,
+        drain: bool,
+    },
 }
 
 impl Interpreter {
@@ -119,7 +131,12 @@ impl Interpreter {
                         }
                     };
                     // D7's stress mode: stop at the first op past an effect.
-                    if effected && super::vm_spec_tier::spec_stress() {
+                    // (Not between a `given` clause's value and its end, where
+                    // no frame could go on.)
+                    if effected
+                        && super::vm_spec_tier::spec_stress()
+                        && !matches!(op, SOp::Nip | SOp::Jump(_))
+                    {
                         break;
                     }
                     self.spec_one_op(
@@ -154,14 +171,21 @@ impl Interpreter {
                     }
                     None => return RunEnd::Err(e),
                 },
-                Some(Step::Drain) => {
-                    let ip = spec.src_ip.get(pc).map_or(0, |at| usize::from(*at) + 1);
+                Some(step @ (Step::Drain | Step::StopIn { .. })) => {
+                    let (at, drain) = match step {
+                        Step::StopIn { pc, drain } => (pc, drain),
+                        _ => (pc, true),
+                    };
+                    let ip = spec
+                        .src_ip
+                        .get(at)
+                        .map_or(0, |at| usize::from(*at) + usize::from(drain));
                     return RunEnd::Stop(self.spec_resume(
                         run,
                         ip,
                         &mut stack,
                         (&locals, &lr),
-                        true,
+                        drain,
                     ));
                 }
                 None => {
@@ -272,7 +296,13 @@ impl Interpreter {
                 lr.next(spec, (l, body, pc), locals)
                     .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?)))
             }
-            _ => self.spec_step(run, op, (stack, locals), stores, effected),
+            SOp::Try(t) => self.spec_try(run, (t, pc), (stack, locals), stores, effected, lr),
+            _ if spec.givens.is_empty() => {
+                self.spec_step(run, op, (stack, locals), stores, effected)
+            }
+            _ => spec.in_clause(spec.clause_at(pc), stack, |stack| {
+                self.spec_step(run, op, (stack, locals), stores, effected)
+            }),
         }
     }
 
@@ -290,25 +320,33 @@ impl Interpreter {
     ) -> Box<SpecResume> {
         let stop_ip = ip;
         let mut items = stack.take_all();
-        let (ip, for_resume) =
-            match Self::spec_loop_resume(run.body, &run.spec.loops, (locals.as_slice(), lr), ip) {
-                Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                    let own = items.split_off(depth);
-                    if let Some(
-                        crate::value::ForLoopResumeState::IntRange { body_stack, .. }
-                        | crate::value::ForLoopResumeState::List { body_stack, .. }
-                        | crate::value::ForLoopResumeState::CStyleLoop { body_stack, .. },
-                    ) = &mut state
-                    {
-                        *body_stack = own;
+        let (ip, given_from) = run.spec.given_resume(ip, drain, &mut items);
+        let in_try = super::vm_spec_try::try_resume(run.body, &run.spec.tries, ip, &mut items);
+        let (ip, for_resume) = match in_try {
+            Some((ip, state)) => (ip, Some(state)),
+            None => {
+                match Self::spec_loop_resume(run.body, &run.spec.loops, (locals.as_slice(), lr), ip)
+                {
+                    Some((mut state, loop_ip, depth)) if depth <= items.len() => {
+                        let own = items.split_off(depth);
+                        if let Some(
+                            crate::value::ForLoopResumeState::IntRange { body_stack, .. }
+                            | crate::value::ForLoopResumeState::List { body_stack, .. }
+                            | crate::value::ForLoopResumeState::CStyleLoop { body_stack, .. },
+                        ) = &mut state
+                        {
+                            *body_stack = own;
+                        }
+                        (loop_ip, state)
                     }
-                    (loop_ip, state)
+                    _ => (ip, None),
                 }
-                _ => (ip, None),
-            };
+            }
+        };
         Box::new(SpecResume {
             ip,
             for_resume,
+            given_from,
             stack: items,
             locals: run
                 .spec
@@ -409,7 +447,6 @@ impl Interpreter {
                 // `.elems` of a built-in Hash, or of an Array with no lazy
                 // tail.
                 if name == crate::sym!("elems")
-                    && !crate::runtime::find_method_intercept::any_user_find_method()
                     && let Some(n) = self.builtin_aggregate_len(target, name)
                 {
                     stack.set_top(Value::int(n))?;
@@ -426,6 +463,11 @@ impl Interpreter {
                     if Self::holds_nested_proxy(&v) {
                         return None;
                     }
+                }
+                // The same of a string or number (`$ch.ord`).
+                if let Some(v) = self.spec_scalar_row(run.body, usize::from(at), target, name) {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
                 }
                 // A pure built-in method of a list (`@!stack.tail`): the
                 // row the frame's own call remembered, with no effect.
@@ -614,10 +656,15 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(r)?;
             }
-            SOp::StrEq(negate) => {
-                let r = kv::str_eq(&KV::of(stack.peek(1)?)?, &KV::of(stack.peek(0)?)?, negate)?;
+            SOp::StrCmp(cmp) => {
+                let holds = super::vm_spec_str_cmp::str_cmp(cmp, stack.peek(1)?, stack.peek(0)?)?;
                 stack.pop()?;
-                stack.set_top(r.into_value())?;
+                stack.set_top(Value::truth(holds))?;
+            }
+            SOp::StrCmpRead { cmp, left, right } => {
+                let read = (cmp, left, right);
+                let holds = super::vm_spec_str_cmp::str_cmp_read(run, locals, read)?;
+                stack.push(Value::truth(holds))?;
             }
             SOp::Not => {
                 let t = self.kernel_truthy(&KV::of(stack.peek(0)?)?)?;
@@ -625,10 +672,10 @@ impl Interpreter {
             }
             // A type with a user `^find_method` answers `.Bool` itself.
             SOp::Truthy => {
-                if crate::runtime::find_method_intercept::any_user_find_method() {
+                let v = stack.peek(0)?;
+                if self.types.find_method_for(v) {
                     return None;
                 }
-                let v = stack.peek(0)?;
                 // A built-in Hash or Array is true when it holds anything.
                 let t = match self.builtin_aggregate_len(v, crate::sym!("Bool")) {
                     Some(n) => n > 0,
@@ -753,7 +800,13 @@ impl Interpreter {
             | SOp::WhileTest(_)
             | SOp::ForNext { .. }
             | SOp::ForLast(_)
+            | SOp::Try(_)
             | SOp::AttrIndex { .. } => return None,
+            SOp::Fatalize { at, any } => {
+                if let Some(e) = self.spec_fatalize(body, (at, any), stack.peek(0)?) {
+                    return Some(Step::Err(e));
+                }
+            }
             SOp::CallAttrCode { at, arity } => {
                 return self.spec_call_attr_code(run, (at, arity), stack, stores, effected);
             }
@@ -795,11 +848,24 @@ impl Interpreter {
                     stack.set_top(inner)?;
                 }
             }
-            SOp::ArrayDecl(k) => {
-                let v = self.spec_array_decl(run, k, stack.peek(0)?)?;
+            SOp::ArrayDecl { k, at } => {
+                let local = locals.get_mut(usize::from(k))?;
+                let Some(v) = self.spec_array_decl(run, k, stack.peek(0)?) else {
+                    let to = (stack, local);
+                    return self.spec_array_decl_general(run, (k, at), to, stores, effected);
+                };
                 stack.pop()?;
-                *locals.get_mut(usize::from(k))? = v;
+                *local = v;
             }
+            SOp::MapDecl { m } => self.spec_map_decl(run, m, stack, locals)?,
+            SOp::KeyUpvalue { .. } | SOp::IndexUpvalue { .. } => {
+                self.spec_upvalue_index(run, op, stack, locals)?;
+            }
+            SOp::Nip => {
+                let v = stack.pop()?;
+                stack.set_top(v)?;
+            }
+            SOp::ReplaceBelow(n) => stack.replace_below(usize::from(n))?,
             SOp::NamedPair => Self::spec_named_pair(stack)?,
             SOp::MakeHash(n) => self.spec_make_hash(stack, n)?,
             SOp::FromEnd { k, upto, at } => self.spec_from_end(run.body, stack, (k, upto, at))?,
@@ -853,7 +919,7 @@ impl Interpreter {
 /// for a variable the frame reads by name and for a value whose read runs
 /// code.
 // Cost: O(1), one cell read.
-fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
+pub(super) fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
     let held = run.upvalues.get(usize::from(i))?.as_ref()?;
     let v = if held.is_container_ref() {
         held.deref_clone()

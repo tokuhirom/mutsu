@@ -84,6 +84,12 @@ pub(super) struct LoopCtx {
     /// One bit per `$t := @a` bind of the region that already ran in this
     /// run (`vm_loop_kernel_bind`).
     pub(super) binds_done: u64,
+    /// The pushes and counts of the current iteration, which a bail takes back
+    /// (`vm_loop_kernel_undo`).
+    pub(super) undo: super::vm_loop_kernel_undo::UndoLog,
+    /// Where each free scalar's word is (`vm_loop_kernel_free_read`),
+    /// resolved at entry and fixed for the run.
+    pub(super) free_words: super::vm_loop_kernel_free_read::FreeWords,
 }
 
 pub(super) const CTX_POLL: i32 = 0;
@@ -104,6 +110,12 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
         (*ctx).str_held.put_back(&mut *(*ctx).interp);
     }
     crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
+    // SAFETY: as above.
+    unsafe {
+        if (*(*ctx).interp).control.is_halted() {
+            (*ctx).poll = 0;
+        }
+    }
 }
 
 /// The buffer words a slot of kind `k` takes: a `Rat` two (ADR-22521 D1).
@@ -311,6 +323,7 @@ fn build(
         code_offset: std::mem::offset_of!(LoopCtx, code) as i32,
         views_offset: std::mem::offset_of!(LoopCtx, elem_views) as i32,
         store_table_offset: std::mem::offset_of!(LoopCtx, elem_stores) as i32,
+        undo_offset: std::mem::offset_of!(LoopCtx, undo) as i32,
     };
     let rat_sig = {
         let mut sig = cranelift_codegen::ir::Signature::new(module.isa().default_call_conv());
@@ -395,6 +408,7 @@ fn build(
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
+    let last = b.create_block();
     b.ins().jump(header, &[]);
 
     // -- header: snapshot, poll, the loop test --
@@ -413,6 +427,9 @@ fn build(
         code,
         vars,
         bail,
+        bails: typed.bails.clone(),
+        call_conv: module.isa().default_call_conv(),
+        exits: vec![last],
         var: shape.loop_var(),
         str_var: match (*shape, shape.loop_var()) {
             (
@@ -447,7 +464,20 @@ fn build(
         val_memo,
         t_hash: typed.hash.clone(),
         nqp_hash_bufs,
+        free_reads: typed.free_reads.clone(),
     };
+    // A region that logs its steps tells the log which iteration this is.
+    let logs = shape.segments().iter().any(|&(start, end, _)| {
+        code.ops[start..end]
+            .iter()
+            .any(super::vm_loop_kernel_undo::op_logs)
+    });
+    if logs {
+        let it = em.b.use_var(iters);
+        let at = std::mem::offset_of!(LoopCtx, undo)
+            + std::mem::offset_of!(super::vm_loop_kernel_undo::UndoLog, iteration);
+        em.b.ins().store(mf, it, ctxp, at as i32);
+    }
     // Each iteration starts with an empty store buffer (ADR-9291 K2).
     em.nqp_writes_reset();
     em.nqp_hash_reset();
@@ -514,6 +544,14 @@ fn build(
     let it = em.b.ins().iadd_imm_s(it, 1);
     em.b.def_var(iters, it);
     em.b.ins().jump(header, &[]);
+
+    // -- last: the iteration that ran it counts, and commits --
+    em.b.switch_to_block(last);
+    em.nqp_commit();
+    let it = em.b.use_var(iters);
+    let it = em.b.ins().iadd_imm_s(it, 1);
+    em.b.def_var(iters, it);
+    em.b.ins().jump(exit, &[]);
 
     // -- exit: the final state out --
     em.b.switch_to_block(exit);

@@ -1,20 +1,51 @@
 pub use super::word_result::{
     word_quote_items, word_quote_text_is_plain, word_quote_text_is_plain_mode,
 };
+use crate::char_escape::{CharEscapeError, EscapeHome};
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 
 /// Build the structured `X::Backslash::UnrecognizedSequence` parse error for an
 /// unknown backslash escape (e.g. `\u`) inside an interpolating string.
+///
+/// `\1` was a capture in Perl 5, so a digit names the Raku spelling (`$0`).
 pub fn unrecognized_backslash_perror(seq: char) -> PError {
-    let msg = format!("Unrecognized backslash sequence: '\\{seq}'");
+    let mut msg = format!("Unrecognized backslash sequence: '\\{seq}'");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    if matches!(seq, '1'..='9') {
+        msg = CharEscapeError::Capture(seq).message(EscapeHome::Quote);
+        let suggestion = crate::char_escape::capture_spelling(seq);
+        attrs.insert(
+            "suggestion",
+            crate::ast::compile_error::ErrAttr::str(suggestion),
+        );
+    }
     attrs.insert(
         "sequence",
         crate::ast::compile_error::ErrAttr::str(seq.to_string()),
     );
     let ex = crate::ast::compile_error::CompileError::make_instance(
         Symbol::intern("X::Backslash::UnrecognizedSequence"),
+        attrs,
+    );
+    PError::fatal_with_exception(msg, Box::new(ex))
+}
+
+/// The parse error of a malformed codepoint escape (`\c[no such name]`,
+/// `\x[zz]`) inside an interpolating string.
+// Cost: O(n), n = length of the message.
+pub fn char_escape_perror(error: &CharEscapeError) -> PError {
+    if let CharEscapeError::Sequence(letter) = error {
+        return unrecognized_backslash_perror(*letter);
+    }
+    let msg = error.message(EscapeHome::Quote);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern(error.type_name(EscapeHome::Quote)),
         attrs,
     );
     PError::fatal_with_exception(msg, Box::new(ex))

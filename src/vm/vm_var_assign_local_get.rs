@@ -342,10 +342,9 @@ impl Interpreter {
     #[inline(always)]
     pub(super) fn debug_assert_get_local_fast_path(&self, code: &CompiledCode, idx: usize) {
         let _ = (code, idx);
-        // The latch is one counter shared by three sources, so a NEW spoiler
-        // mechanism added without bumping it would silently break this path
-        // instead of failing. These restate its contract for those sources,
-        // and the env/slot invariant that replaced the cell/`Proxy` sources
+        // A new kind of name-keyed storage that does not mark its names
+        // (`crate::local_read_names`) would silently break this path instead
+        // of failing. These restate the contract for the known kinds, and the env/slot invariant that replaced the cell/`Proxy` sources
         // (ADR-0097 §15), so a missing bump or a new divergence surfaces as
         // a debug-build assertion in the `debug-tap` suite run rather than
         // as a wrong answer in release.
@@ -354,16 +353,6 @@ impl Interpreter {
                 .get(idx)
                 .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)),
             "GetLocal fast path taken for a name registered as atomic"
-        );
-        debug_assert!(
-            !self.threads.sigilless_attrs_active,
-            "GetLocal fast path taken with a sigilless attribute alias live"
-        );
-        debug_assert!(
-            code.locals
-                .get(idx)
-                .is_none_or(|name| self.lexicals.resolve_binding(name).is_none()),
-            "GetLocal fast path taken with a $CALLER:: binding alias live"
         );
         // ADR-0097 §15: a cell or `Proxy` no longer spoils the latch, so
         // the fast path relies on the env/slot invariant instead — no
@@ -420,13 +409,13 @@ impl Interpreter {
         //    thread-clone probes, the attribute-cell and CStruct-field reads,
         //    the type-object-invocant error) is decided against, statically and
         //    once per chunk.
-        // 2. `local_read_unspoiled` — nothing the arm looks for *at runtime*
-        //    has ever been created anywhere in the process: no `$CALLER::x :=`
-        //    alias for `resolve_binding` to answer, no atomic variable, no
-        //    sigilless attribute alias. Monotonic and never cleared, so it can
-        //    only ever turn pessimistic. A cell or `Proxy` is not on this list
-        //    (ADR-0097 §15): the env cell-adoption probe only finds a container
-        //    the slot does not hold, and the env/slot invariant rules that out.
+        // 2. `local_read_names::possible` — nothing the arm looks for *at
+        //    runtime* was ever created under this slot's name: no atomic
+        //    variable. A name is never unmarked, so
+        //    it can only ever turn pessimistic. A cell or `Proxy` is not on
+        //    this list (ADR-0097 §15): the env cell-adoption probe only finds a
+        //    container the slot does not hold, and the env/slot invariant rules
+        //    that out.
         // 3. `is_plain_local_read` — the slot's own word is none of the kinds
         //    the arm's TAIL still inspects after cloning (`ContainerRef`,
         //    `Proxy`, `HashEntryRef`, `LazyThunk`, `Nil`). A pure tag probe, so
@@ -442,18 +431,10 @@ impl Interpreter {
         // (ADR-0004 J4d, `vm_jit_tier_b.rs`), and shares both of its halves —
         // the JIT was the only consumer of that analysis until now.
         //
-        // Ordered cheapest-refusal-first: the latch is one relaxed load of a
-        // static, `local_read_plain` a `OnceLock` acquire and an indexed load,
-        // so a program that has spoiled the latch pays only the load before
-        // falling through to the chain below.
-        //
-        // The atomic-variable source of the latch is a per-NAME fact, so once an
-        // atomic exists somewhere the fast path is asked of this slot's name
-        // instead of being lost for the whole process
-        // (`Interpreter::atomic_name_possible`, #12120): a loop around one
-        // `my atomicint` reads every OTHER local at full speed.
-        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if self.local_fast_read_name_ok(code, idx, unspoiled)
+        // While no name is marked, condition 2 is one relaxed load. After that
+        // it hashes the slot's own name: a loop around one `my atomicint`
+        // reads every OTHER local at full speed (#12120).
+        if self.local_fast_read_name_ok(code, idx)
             && let Some(val) = self.locals.get(idx)
             && (val.is_plain_local_read() || val.is_container_ref())
         {
@@ -471,26 +452,20 @@ impl Interpreter {
             return Ok(());
         }
         // #19286: the same fast path for a plain `@`/`%` local. Its name
-        // decides every guard of the chain below as it does a scalar's, except
-        // two sigil-keyed probes that are runtime facts and are asked here
-        // instead: an atomic-lane entry somewhere in the process, and this
-        // interpreter being a thread clone (whose `@`/`%` reads prefer the
-        // shared snapshot). With both false, the lane block is skipped, the
+        // decides every guard of the chain below as it does a scalar's (an
+        // atomic-lane entry under the name included, `local_read_names`),
+        // except one runtime fact asked here instead: this interpreter being a
+        // thread clone (whose `@`/`%` reads prefer the shared snapshot). With
+        // both false, the lane block is skipped, the
         // attribute and CStruct reads need an attribute key the slot does not
         // have, and `adopt_overlay_container` declines a slot holding an
         // `Array`/`Hash` node or a cell -- so the chain reduces to the tail's
         // clone-and-push, which is what this does.
-        if (unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
-            && code.local_read_plain_aggregate(idx)
-            && !crate::runtime::shared_store::atomic_lane_entries_exist()
+        if code.local_read_plain_aggregate(idx)
             && !self.io.is_thread_clone()
             && let Some(val) = self.locals.get(idx)
             && (val.is_container_ref() || val.is_array_view_value() || val.is_hash_view_value())
-            && (unspoiled
-                || code
-                    .locals
-                    .get(idx)
-                    .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
+            && crate::local_read_names::slot_is_whole(&code.locals, idx)
         {
             debug_assert!(
                 self.local_cell_adoption_target(code, idx).is_none(),
@@ -506,17 +481,9 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
-        // Check if this variable has a binding alias (e.g. from $CALLER::foo := $other_var)
         // Borrow the name from the compiled code (it is independent of `self`),
         // avoiding a String clone on every GetLocal.
         let name: &str = code.locals.get(idx).map(|s| s.as_str()).unwrap_or("");
-        if let Some(bound_to) = self.lexicals.resolve_binding(name) {
-            let bound_to = bound_to.to_string();
-            if let Some(val) = self.env().get(&bound_to).cloned() {
-                self.stack.push(val);
-                return Ok(());
-            }
-        }
         // Attribute locals (!attr) modified by CAS: env holds the authoritative
         // value since sync_locals_from_env skips !-prefixed names for performance.
         if name.starts_with('!')
@@ -1049,12 +1016,17 @@ impl Interpreter {
             container = crate::vm::vm_register_ops::wrap_in_binding_cell(container);
         }
         self.locals[idx] = container.clone();
-        let nm = name.to_string();
-        self.env_mut().insert(nm.clone(), container.clone());
+        // The slot's own symbol, when it is spelled as `name` is.
+        let sym = code
+            .and_then(|code| code.locals_sym.get(idx).copied())
+            .filter(|sym| sym.as_str() == name)
+            .unwrap_or_else(|| Symbol::intern(name));
+        crate::env::note_env_key(name);
+        self.env_mut().insert_sym(sym, container.clone());
         // Track C: keep a running thread's shared snapshot pointing at the cell
         // (mirrors box_captured_lexicals).
         if self.threads.shared_vars_active {
-            loan_env!(self, set_shared_var(&nm, container.clone()));
+            loan_env!(self, set_shared_var(name, container.clone()));
         }
     }
 

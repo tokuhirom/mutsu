@@ -109,6 +109,8 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::CallValue { .. }
                 | SOp::CallSub { .. }
                 | SOp::CallAttrCode { .. }
+                | SOp::Try(_)
+                | SOp::Fatalize { .. }
                 | SOp::New { .. }
                 | SOp::AttrPush(_)
                 | SOp::AttrPushValue(_)
@@ -116,6 +118,32 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::AttrHashAssign(_)
                 | SOp::HashRowStore(_)
                 | SOp::AttrElemStore(_)
+        )
+    })
+}
+
+/// Whether a run of `ops` looks a routine or type name up, which starts from
+/// the running package: the method's frame switches to the package of the
+/// class that declares it, and so must the run.
+// Cost: O(n), n = ops.
+pub(super) fn ops_ask_names(ops: &[SOp]) -> bool {
+    ops.iter().any(|s| {
+        matches!(
+            s,
+            SOp::CallSub { .. }
+                | SOp::CallPure { .. }
+                | SOp::MapDecl { .. }
+                | SOp::ValueArg(_)
+                | SOp::New { .. }
+                | SOp::Make { .. }
+                | SOp::BareWord(_)
+                | SOp::ImportWord { .. }
+                | SOp::NoOpImport { .. }
+                | SOp::PairOf { .. }
+                | SOp::ListPair { .. }
+                | SOp::RoCell(_)
+                | SOp::TypeCheck { .. }
+                | SOp::TypeMatch { .. }
         )
     })
 }

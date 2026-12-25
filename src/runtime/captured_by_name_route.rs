@@ -56,7 +56,8 @@ impl Interpreter {
         // The family grew since the capture (#15925); not again
         // while this dispatcher's own by-name call is running.
         let grown_live = !exactly_live
-            && self.has_proto(name)
+            && (self.has_proto(name)
+                || self.dispatch.synonym_grown_families.contains(&Symbol::intern(name)))
             && !self.dispatch.grown_family_dispatch.contains(&data.id)
             && !Self::is_lexical_family_dispatcher(data)
             && self.captured_candidates_are_live_subset(name, candidates);
@@ -129,7 +130,7 @@ impl Interpreter {
         if self.module.operator_has_import_scope(name)
             && let Some(unit) = candidates.first().and_then(|c| match c.view() {
                 ValueView::Sub(d) => {
-                    Some(self.io.unit_of_source(d.source_file.as_deref()))
+                    Some(self.io.unit_of_source_sym(d.source_file))
                 }
                 _ => None,
             })

@@ -59,7 +59,6 @@ impl Interpreter {
                     method,
                     "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY" | "ASSIGN-KEY" | "BIND-KEY"
                 ))
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
@@ -71,7 +70,9 @@ impl Interpreter {
             ValueView::Package(name) => (name, true),
             _ => return None,
         };
-        if self.types.method_wrapped_on(class_name, method_sym) {
+        if self.types.find_method_on(class_name)
+            || self.types.method_wrapped_on(class_name, method_sym)
+        {
             return None;
         }
         // A call asked for a container (the right side of `:=`) keys apart

@@ -107,6 +107,10 @@ frame_needs_bits! {
     /// reason with no bit of its own.
     PARAM_NOT_POSITIONAL_LIGHT = 43;
 
+    /// A `where` clause the light prologue does not run
+    /// (`positional_prologue::positional_where_deferrable`).
+    PARAM_WHERE_GENERAL = 44;
+
     /// An op whose use of the frame is not modelled
     /// ([`FrameOpClass::Unsupported`]), so a new op sets it until it is
     /// classified. The light paths build a frame and run such an op; a path
@@ -171,6 +175,19 @@ impl FrameNeedsMemo {
     pub fn get_or_init(&self, compute: impl FnOnce() -> FrameNeeds) -> FrameNeeds {
         *self.0.get_or_init(compute)
     }
+}
+
+/// `MUTSU_CALL_FRAME=full` (ADR-23784 D6): every call of a routine binds and
+/// runs with all the steps of the general frame, so `t/` run with it and
+/// without it compares the short paths with the general one. Routine kernels, the
+/// specializing tier and TRIR bodies, which run a call without that frame, are
+/// off with it. Methods and closures have call paths of their own and are not
+/// covered.
+// Cost: O(1) after the first call.
+#[inline]
+pub fn full_frames() -> bool {
+    static FULL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FULL.get_or_init(|| std::env::var("MUTSU_CALL_FRAME").is_ok_and(|v| v == "full"))
 }
 
 impl CompiledCode {

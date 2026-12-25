@@ -81,7 +81,12 @@ impl Interpreter {
         // for `leave_routine_package` to restore.
         let statics = if self.lexicals.class_has_package_lexicals(&cf.package) {
             let mut shadowed = Vec::new();
-            self.inject_class_body_statics_saving(&cf.package, &mut shadowed);
+            // The parameters are bound already, and are nearer.
+            self.inject_class_body_statics_saving_except(
+                &cf.package,
+                &mut shadowed,
+                &cf.param_name_syms,
+            );
             Some(shadowed.into_boxed_slice())
         } else {
             None
@@ -128,14 +133,15 @@ impl Interpreter {
         fn_name: &str,
         fn_name_sym: crate::symbol::Symbol,
     ) -> Option<Option<crate::state_scope::StateScopeId>> {
-        if cf.code.state_locals.is_empty() || fn_name.is_empty() {
+        if (cf.code.state_locals.is_empty() && !cf.code.has_once) || fn_name.is_empty() {
             return None;
         }
         // Both halves are already interned (the routine's cached package
         // symbol, the call site's name symbol): re-interning their text cost
         // two string hashes per call of a routine with a `state` (#7573).
         debug_assert!(fn_name_sym == crate::symbol::Symbol::intern(fn_name));
-        let key = crate::meta_ns::MetaNs::CallableId.key_pair(cf.package_sym(), fn_name_sym);
+        let key =
+            crate::runtime::runtime_var_meta::called_routine_id_key(cf.package_sym(), fn_name_sym);
         let id = self
             .registration_callable_id(key)
             .map(|i| (i as u64).into());
@@ -337,18 +343,16 @@ impl Interpreter {
 const FAST_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
     .with(FrameNeeds::PARAMS)
     .with(FrameNeeds::PLACEHOLDER_PARAMS)
+    // The samewith context.
+    .with(FrameNeeds::SAMEWITH)
     .with(FrameNeeds::CACHED)
     // The spec goes through the routine's cache (`finish_fast_return`).
     .with(FrameNeeds::RETURN_UNCACHED);
 
 /// The body features no light frame provides; the full call path does.
 const LIGHT_FRAME_REFUSES: FrameNeeds = FrameNeeds::NONE
-    // The clone-id setup.
-    .with(FrameNeeds::ONCE)
     // A pushed frame: introspection would resolve to the grand-caller.
     .with(FrameNeeds::CALLER_FRAME)
-    // The samewith context.
-    .with(FrameNeeds::SAMEWITH)
     // The recorded argument capture.
     .with(FrameNeeds::CALL_CAPTURE)
     // The registry snapshot that takes the declaration away on return
@@ -359,7 +363,6 @@ const LIGHT_FRAME_REFUSES: FrameNeeds = FrameNeeds::NONE
 
 /// What neither light path with parameters provides.
 const LIGHT_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
-    .with(FrameNeeds::STATE)
     .with(FrameNeeds::CACHED)
     // The lvalue-return contract (`rw_return_context`).
     .with(FrameNeeds::RW_RESULT)
@@ -371,7 +374,8 @@ const LIGHT_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
 /// What the light named-call path does not provide.
 const NAMED_LIGHT_REFUSES: FrameNeeds = LIGHT_REFUSES
     .with(FrameNeeds::RAW_RESULT)
-    .with(FrameNeeds::PARAM_UNPLANNED);
+    .with(FrameNeeds::PARAM_UNPLANNED)
+    .with(FrameNeeds::PARAM_WHERE_GENERAL);
 
 /// What the positional-light path does not provide when the dispatch vouches
 /// for every constraint. `is raw` is admitted: its raw return is compiled into
@@ -388,6 +392,10 @@ const POSITIONAL_LIGHT_REFUSES_CHECKED: FrameNeeds = LIGHT_REFUSES
 const POSITIONAL_LIGHT_REFUSES_WHERES: FrameNeeds = POSITIONAL_LIGHT_REFUSES_CHECKED
     .with(FrameNeeds::PARAM_TYPE_BY_DISPATCH)
     .with(FrameNeeds::PARAM_NAMELESS);
+
+/// The same for an `only` routine, whose `where` clauses the prologue runs.
+const POSITIONAL_LIGHT_REFUSES_ONLY: FrameNeeds =
+    POSITIONAL_LIGHT_REFUSES_WHERES.with(FrameNeeds::PARAM_WHERE_GENERAL);
 
 /// The same for a call nothing has checked.
 const POSITIONAL_LIGHT_REFUSES: FrameNeeds =
@@ -406,12 +414,21 @@ pub(super) fn is_fast_call_eligible(cf: &CompiledFunction, fn_name: &str) -> boo
 ///
 /// It takes signatures with at least one named parameter or a `*%o`, all-named
 /// or mixed; an all-positional one takes the positional-light path.
+///
+/// The bind runs the `where` clauses, so only a caller that knows no dispatch
+/// has run them (`trust` is [`LightBindTrust::OnlyRoutine`]) may call a routine
+/// with one.
 // Cost: O(1) once the routine's needs are memoized.
-pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bool {
+pub(super) fn is_light_call_eligible(
+    cf: &CompiledFunction,
+    fn_name: &str,
+    trust: LightBindTrust,
+) -> bool {
     let needs = routine_frame_needs(cf);
     !fn_name.is_empty()
         && needs.any_of(FrameNeeds::PARAM_NAMED.with(FrameNeeds::PARAM_NAMED_SLURPY))
         && !needs.any_of(NAMED_LIGHT_REFUSES)
+        && (trust == LightBindTrust::OnlyRoutine || !needs.any_of(FrameNeeds::PARAM_WHERE))
 }
 
 /// The routine's half of
@@ -423,6 +440,7 @@ fn positional_light_routine_ok(cf: &CompiledFunction, trust: LightBindTrust) -> 
     needs.any_of(FrameNeeds::PARAMS)
         && !needs.any_of(match trust {
             LightBindTrust::None => POSITIONAL_LIGHT_REFUSES,
+            LightBindTrust::OnlyRoutine => POSITIONAL_LIGHT_REFUSES_ONLY,
             LightBindTrust::Wheres => POSITIONAL_LIGHT_REFUSES_WHERES,
             LightBindTrust::Constraints => POSITIONAL_LIGHT_REFUSES_CHECKED,
         })
@@ -762,7 +780,7 @@ pub(super) fn type_check_argument_attrs(
     attrs.insert(
         "signature".to_string(),
         Value::str(crate::runtime::Interpreter::build_signature_string(
-            param_defs,
+            param_defs, None, None,
         )),
     );
     let arg_type_values: Vec<Value> = crate::runtime::Interpreter::arg_type_names(args)
@@ -791,8 +809,12 @@ pub(super) struct RoutinePackageSave {
 /// call's arguments, so the bind may admit (and skip) it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum LightBindTrust {
-    /// Nothing: the bind checks every constraint it admits.
+    /// Nothing, and the routine may be a multi candidate, whose `where` the
+    /// dispatch has run: a routine with one is refused.
     None,
+    /// Nothing, for a routine that is no multi candidate: the light frame's
+    /// prologue runs its `where` clauses.
+    OnlyRoutine,
     /// Every `where` clause (a value-dependent multi winner the resolver
     /// just checked); type constraints are still the bind's to check.
     Wheres,

@@ -706,8 +706,9 @@ impl Interpreter {
         if !has_fn && !has_multi {
             return Ok(false);
         }
-        let def = self.resolve_function_with_types_at(name, args, site).ok().flatten();
-        let Some(def) = def else {
+        // Two user candidates that tie make the call ambiguous; it does not go
+        // to the builtin of the name instead.
+        let Some(def) = self.resolve_function_with_types_at(name, args, site)? else {
             return Ok(false);
         };
         // The memoised probe, not `has_multi_function`: this is the same
@@ -725,12 +726,11 @@ impl Interpreter {
             // once more than the program wrote (#23873).
             Ok(true)
         } else {
-            // In the sub's declaring package and compunit, as a multi
-            // candidate is matched: a `where` clause (or the default it checks)
-            // calls the module's own lexical subs, which the caller of
-            // `Mod::f()` cannot see (AWS::Pricing's
-            // `:$region where { ... valid-region($region) } = ''`).
-            self.args_match_param_types_in_scope(args, &def)
+            // An `only` sub hides a builtin of its name whatever the arguments
+            // are ([`Self::user_only_sub_hides_builtin`]): the bind checks
+            // them. Matching here would run a `where` clause the bind runs
+            // again (#23873).
+            Ok(true)
         }
     }
 
@@ -806,7 +806,7 @@ pub(super) fn is_stub_routine_body(body: &[Stmt]) -> bool {
     crate::ast::stub::is_stub_body(body)
 }
 
-fn is_stub_method_def(def: &MethodDef) -> bool {
+pub(super) fn is_stub_method_def(def: &MethodDef) -> bool {
     is_stub_routine_body(&def.body)
 }
 

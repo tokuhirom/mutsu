@@ -11,6 +11,7 @@ pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
+pub mod positional_prologue;
 pub mod subscript_target_sites;
 mod topic_param_code;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
@@ -22,8 +23,8 @@ mod compile_latches;
 mod control_reflection;
 mod env_free_decl_slots;
 pub use env_free_decl_slots::{
-    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_HASH, ENV_FREE_DECL_HASH_SYNCED,
-    ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_CELLED, ENV_FREE_DECL_HASH,
+    ENV_FREE_DECL_HASH_SYNCED, ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
@@ -80,6 +81,8 @@ static REFLECTIVE_NAME_ACCESS_SEEN: AtomicBool = AtomicBool::new(false);
 /// local stores need the env write only when this latch is set or the chunk's
 /// own flag says it (or a closure/routine nested in it) holds the `EVAL`
 /// ([`CompiledCode::mirrors_all_params`], #14337, #15048).
+// Process flag: the reader names a variable of a caller at run time, so any frame that
+// calls anything may be the one it reads; the frame cannot tell beforehand.
 static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code reads the *immediate* caller's frame
@@ -91,12 +94,16 @@ static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 /// local store to write `env` (#14337, #15048).
 /// Deeper (`CALLER::CALLER::`) and cascading (`CALLERS::`) readers keep
 /// [`NON_EVAL_REFLECTIVE_SEEN`].
+// Process flag: as `NON_EVAL_REFLECTIVE_SEEN`: whoever this body calls, at any later
+// time, may be the reader.
 static CALLER_FRAME_READ_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code calls `callframe` and names a
 /// `my` method (#21699). A TRIR frame keeps its lexicals in registers, so
 /// `callframe(N).my` cannot read them. While this is set every TRIR door
 /// declines and routines run as bytecode.
+// Process flag: `callframe(N)` counts frames at run time, so any live frame may be the
+// one whose lexicals it lists.
 static CALLFRAME_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// See [`CALLFRAME_SEEN`].
@@ -702,6 +709,10 @@ pub struct ForLoopSpec {
     pub topic_alias_unobservable: bool,
     /// What a `Failure` in place of the source does.
     pub failed_source: FailedSource,
+    /// The only parameter is a positional slurpy (`-> *@a`, a block's own
+    /// `@_`): it flattens or keeps the element by whether a container holds
+    /// it, so the body gets a chunk array and never the bare element.
+    pub lone_slurpy: bool,
 }
 
 impl ForLoopSpec {
@@ -716,7 +727,7 @@ impl ForLoopSpec {
     /// itself a list — `for (1,2),(3,4) -> $a, *@rest` must bind `$a` to the
     /// whole `(1,2)`, not to `1`.
     pub fn chunks_items(&self) -> bool {
-        self.arity > 1 || self.multi_param_names.len() > 1
+        self.arity > 1 || self.multi_param_names.len() > 1 || self.lone_slurpy
     }
 }
 
@@ -1050,13 +1061,38 @@ pub enum LoopExitGuardField {
     End,
 }
 
+/// Whether a CONTROL handler has an arm for a kind of control exception, as
+/// far as its source tells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum ControlOffer {
+    /// No arm matches it.
+    #[default]
+    Declines,
+    /// An arm matches it, or the handler resumes whatever it gets.
+    Takes,
+    /// Only running the handler tells.
+    Unknown,
+}
+
+/// See `control_offers` of [`OpCode::TryCatch`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub struct ControlOffers {
+    /// For a `CX::Take`.
+    pub take: ControlOffer,
+    /// For a `CX::Emit`.
+    pub emit: ControlOffer,
+}
+
 /// What an [`OpCode::MakeGather`] builds (ADR-11678 §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub enum GatherMode {
     /// A plain `gather`: a `Seq` over `SeqSource::Gather`.
     Seq,
-    /// `lazy for`: the coroutine `LazyList` itself, still lazy.
-    LazyList,
+    /// A loop used as an expression (`do while`, `do loop`): a `Seq` of the
+    /// iterations' values, which a `take` in the body passes by.
+    Loop,
+    /// `lazy for`: such a loop's coroutine `LazyList` itself, still lazy.
+    LazyLoop,
 }
 
 /// Which by-name read an [`OpCode::GetLexFree`] stands for: the opcode it
@@ -1337,6 +1373,23 @@ pub enum CodeVarStore {
     Assign,
     Bind,
     Constant,
+}
+
+/// The parts of a list assignment to targets only the run time can size
+/// ([`OpCode::ListAssignStep`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ListAssignStep {
+    /// `[target, index] → [index, width]`: the subscript with its `*` and
+    /// Ranges settled for `target`, as a list, and how many elements it
+    /// selects.
+    Width { is_positional: bool },
+    /// `[list] → [list]`: the values, read before any target is written. A
+    /// lazy list stays as it is.
+    Snapshot,
+    /// `[list, width] → [rest, values]`: the values of a target of `width`
+    /// past the first `offset`, and what follows them.
+    Take { offset: u32 },
 }
 
 /// What [`OpCode::HeldCells`] makes of an Array.
@@ -1837,7 +1890,11 @@ pub enum OpCode {
     ///
     /// The compiler emits this only for that declaration; the matching topic is
     /// held in the runtime's scoped `given_pointy_topic_values` stack.
-    GetGivenPointyTopic,
+    ///
+    /// `must_hold` names a writable parameter whose topic always hands over
+    /// its container when it has one: a bare value is refused
+    /// (`X::Parameter::RW`).
+    GetGivenPointyTopic { must_hold: Option<u32> },
     /// Save the current `$_` onto the interpreter's topic save stack.
     /// Stack: `[] → []`.
     ///
@@ -2090,6 +2147,12 @@ pub enum OpCode {
     /// array, range or hash is turned into a `Slip` of its elements. Emitted
     /// for prefix `|EXPR` and for the `name |capture` listop form.
     MakeSlip,
+    /// `|x` as the argument of a routine that ignores named arguments
+    /// (`[+] |%h`), before its `MakeSlip`: a hash or a pair, which is nothing
+    /// but named arguments, becomes an empty `Slip`, a capture or a match its
+    /// positionals; any other value stays.
+    /// Stack: `[v] → [v']`.
+    SlipPositionals,
     /// `MakeSlip` on the value `depth` entries below the stack top, in place:
     /// a `|EXPR` argument flattened once the arguments after it are on the
     /// stack, as rakudo builds the capture (#19135).
@@ -2446,6 +2509,10 @@ pub enum OpCode {
     /// branch) must stay one code path, or the container a `:=` bind gets and
     /// the container an argument gets could drift apart.
     MarkRwArgRefContextCallee(Box<RwArgCalleeMark>),
+    /// Stands right before the call of an `EVAL` (or of a method that
+    /// compiles in its caller's scope): the index into
+    /// [`CompiledCode::eval_scopes`] of the names in scope at that call.
+    EvalSite(u32),
     /// Slice 2a/2b (`docs/scalar-array-sharing.md`): signal that the next
     /// SetLocal/AssignExpr assigns to a `$` scalar via plain `=` and that the
     /// named source variable's container should be shared by reference. The
@@ -3179,6 +3246,9 @@ pub enum OpCode {
     /// compiler emits as this op instead of a by-name call
     /// (`Interpreter::list_assign_rhs_value` is the one implementation).
     ListAssignRhs,
+    /// A step of a list assignment with a slice among its targets whose
+    /// width the source does not say (`(@a[@i], $b) = …`).
+    ListAssignStep(ListAssignStep),
     /// Mark a sunk `start` promise for Raku's deferred unhandled-exception
     /// diagnostic, then let the following `SinkPop` discard its value.
     MarkPromiseSink,
@@ -3301,8 +3371,10 @@ pub enum OpCode {
     /// Build a Hash from `count` Pair values on the stack (from `%(k=>v, ...)` syntax).
     MakeHashFromPairs(u32),
     /// Create a Capture from `count` items on stack. Pair values become named args,
-    /// non-Pair values become positional args. Slip values are flattened.
-    MakeCapture(u32),
+    /// non-Pair values become positional args. `slips` has bit `i` set when item
+    /// `i` is a `|EXPR`, whose Slip is flattened; one past the 32nd item is
+    /// flattened whatever it is.
+    MakeCapture { count: u32, slips: u32 },
 
     // -- I/O --
     /// The `say` statement. Stack: `[a1, …, an] → []` (`n` = the operand, the
@@ -3586,7 +3658,22 @@ pub enum OpCode {
     /// `BlockLocalScope` (when there is one) still does that. It runs
     /// `ip+1 .. body_end` and absorbs a succeed signal, resetting the
     /// `when_matched` flag so an enclosing `given` does not break out of its body.
-    SucceedBarrier { body_end: u32 },
+    ///
+    /// `has_value`: the block stands where its value is wanted (`do if`), so a
+    /// succeed leaves the clause's value on the stack (#23983). Otherwise it
+    /// leaves nothing.
+    SucceedBarrier { body_end: u32, has_value: bool },
+    /// `RECV.protect: { BODY }` with the block's code in place (ADR-15530).
+    /// Stack: `[receiver]`. When the receiver is a plain lock, pops it, runs
+    /// `ip+1 .. body_end` holding the lock, and continues at `end` with the
+    /// block's value on the stack. For anything else it continues at
+    /// `body_end`, where the ordinary method call is compiled; the receiver
+    /// stays on the stack for it when `keep_receiver` is set.
+    ProtectRegion {
+        body_end: u32,
+        end: u32,
+        keep_receiver: bool,
+    },
     /// Drop the `state` variables initialized in `ip+1 .. body_end` from the
     /// state store, so their declarations re-run their initializers.
     ///
@@ -3671,7 +3758,11 @@ pub enum OpCode {
     /// (`c<callable id>`) or the once-scope id, so each closure clone runs its
     /// own `once`. An error in the body abandons the claim, so a later execution
     /// runs it again.
-    OnceExpr { body_end: u32 },
+    ///
+    /// `candidate` tells the candidates of a multi apart, which share the name
+    /// the scope is made from ([`CompiledCode::mark_once_sites`]); 0 in code
+    /// that is no routine body.
+    OnceExpr { body_end: u32, candidate: u64 },
     /// A block's `FIRST` phasers, compiled inline as `[ip+1, body_end)` at the
     /// block's entry: they run on the first call of each closure clone and are
     /// skipped ever after (rakudo's `p6takefirstflag`). The flag is the one a
@@ -3703,6 +3794,8 @@ pub enum OpCode {
         restore_outer_topic: bool,
         /// As [`Self::Given`]'s `topic_slot` (ADR-19613).
         topic_slot: Option<u32>,
+        /// As [`Self::Given`]'s `pointy_rw`.
+        pointy_rw: bool,
     },
     /// Create a lazy gather list from `stmt_pool[.0]`. `.1` indexes the
     /// analysis-only escaping closure compiled from the same body
@@ -4680,6 +4773,9 @@ pub enum OpCode {
         /// Whether the body contains a synthetic declaration that reads the
         /// active topic through [`OpCode::GetGivenPointyTopic`].
         has_pointy_topic_binding: bool,
+        /// A scalar pointy parameter that is the topic's own container (`given
+        /// $x -> $v is rw`), not a value written back at exit.
+        pointy_rw: bool,
         /// Whether the topic expression ends in a `TagContainerRef` naming
         /// the topic's source variable. Only then does this op take the
         /// container-ref register; otherwise it discards whatever an earlier
@@ -5017,6 +5113,10 @@ pub enum OpCode {
     /// `take` builtin instead. The op records its resume point, so
     /// `CONTROL { .resume }` and a suspended lazy gather continue after it.
     Take,
+    /// Pop the value of one iteration of a loop used as an expression and
+    /// append it to that loop's own sequence (`GatherMode::Loop`), the
+    /// innermost collector. Suspends a lazy pull as [`Self::Take`] does.
+    TakeLoopValue,
 
     // -- Package scope --
     /// The body of a `package` / `module` / `grammar` block (not a `unit`
@@ -5389,16 +5489,13 @@ pub enum OpCode {
         /// what enables cross-frame resumable warns. Computed at compile time
         /// from the CONTROL block AST (the runtime cannot see the AST).
         resume_safe: bool,
-        /// True when this block's CONTROL handler has an arm that can match a
-        /// `CX::Take` — an explicit `when CX::Take` or a catch-all `default`.
-        /// Raku's `take` ALWAYS raises a `CX::Take` control exception, which
-        /// `gather` is merely the outermost handler of; a lexically nearer
-        /// CONTROL block sees it first and can `.resume` it (discarding the
-        /// value) or handle it without resuming (abandoning the block). mutsu
-        /// takes directly into the gather buffer for speed, so this flag marks
-        /// the rare blocks where the control-exception route must be taken
-        /// instead. Computed at compile time from the CONTROL block AST.
-        control_handles_take: bool,
+        /// What this block's CONTROL handler does with a `CX::Take` and a
+        /// `CX::Emit`. `take` and `emit` always raise a control exception in
+        /// Raku, and a `gather` or `supply` is merely its outermost handler; a
+        /// nearer CONTROL block sees it first and can `.resume` it (discarding
+        /// the value) or end its block. mutsu hands the value over directly
+        /// for speed, and runs the handlers that match at the raise site.
+        control_offers: ControlOffers,
         /// True when this try/catch frame is a genuine bare block statement
         /// (`{ ...; CATCH { } }`) from source. Like `BlockScope::is_bare_block`,
         /// such a block is a callframe and contributes an anonymous backtrace
@@ -6021,10 +6118,13 @@ pub enum OpCode {
     /// `OUTER::` key) for a variable the scope declares further down, so that
     /// `{ OUTER::<$x> = 5 }; my $x` stores into the variable (#23567). A `$`
     /// variable holds the type object `type_idx` names.
+    /// `name_idx`: the variable's own name, published too when a sub of the
+    /// scope can use the variable before its declaration runs.
     /// `rebinds`: a `$OUTER::x := ...` may name it, as in `BoxOuterRef`.
     ShareLaterDecl {
         key_idx: u32,
         type_idx: u32,
+        name_idx: Option<u32>,
         rebinds: bool,
     },
 
@@ -6321,6 +6421,24 @@ pub struct CompiledDeclExpr {
 }
 
 impl CompiledDeclExpr {
+    /// Whether the chunk is an expression that declares nothing and assigns
+    /// no variable: the scope a carrier block opens around it would have
+    /// nothing to undo.
+    // Cost: O(1).
+    #[inline]
+    pub fn opens_no_scope(&self) -> bool {
+        let code = &*self.code;
+        code.locals.is_empty()
+            && code.stmt_pool.is_empty()
+            && code.sub_decl_plans.is_empty()
+            && code.my_declared_sym.is_empty()
+            && code.state_locals.is_empty()
+            && code.free_var_writes.is_empty()
+            && code.free_var_container_writes.is_empty()
+            && !code.needs_reflective_capture
+            && self.fns.is_empty()
+    }
+
     /// The CORE term keyword (`True`, `False`, `Nil`, ...) this chunk is, and
     /// the constant it folds to, when the whole chunk is that one
     /// `OpCode::GetShadowableTerm`: what a compunit that imported through a
@@ -6630,7 +6748,7 @@ pub fn compiled_routine_metadata(
     // `RoutineBodyFacts::uses_return_rw`).
     let _ = (is_rw, is_raw);
     let (uses_positional, uses_named) = if params.is_empty() && param_defs.is_empty() {
-        let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
+        let (positional, named) = crate::ast::implicit_args::auto_signature_uses(body);
         (positional && !outer_args.array, named && !outer_args.hash)
     } else {
         (false, false)
@@ -7946,6 +8064,9 @@ pub struct CompiledTokenDeclPlan {
     /// `regex_captures` instead), so registration runs these chunks and puts
     /// the thunks on the body's regex value. Empty everywhere else.
     pub qq_thunk_chunks: Vec<(Symbol, CompiledDeclExpr)>,
+    /// The declaration's user `is` traits, with their arguments.
+    #[bincode(with_serde)]
+    pub custom_traits: Vec<(String, Option<Expr>)>,
 }
 
 /// Build a [`CompiledTokenDeclPlan`] from a `Stmt::TokenDecl`/`RuleDecl`.
@@ -7979,12 +8100,13 @@ fn build_token_decl_plan(
         } => (name, params, param_defs, body, *multi),
         _ => panic!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
-    let (is_export, export_tags, is_our, is_my) = match stmt {
+    let (is_export, export_tags, is_our, is_my, custom_traits) = match stmt {
         Stmt::TokenDecl {
             is_export,
             export_tags,
             is_our,
             is_my,
+            custom_traits,
             ..
         }
         | Stmt::RuleDecl {
@@ -7992,8 +8114,15 @@ fn build_token_decl_plan(
             export_tags,
             is_our,
             is_my,
+            custom_traits,
             ..
-        } => (*is_export, export_tags.clone(), *is_our, *is_my),
+        } => (
+            *is_export,
+            export_tags.clone(),
+            *is_our,
+            *is_my,
+            custom_traits,
+        ),
         _ => unreachable!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
     CompiledTokenDeclPlan {
@@ -8009,6 +8138,7 @@ fn build_token_decl_plan(
         is_my,
         regex_captures,
         qq_thunk_chunks: Vec::new(),
+        custom_traits: custom_traits.clone(),
     }
 }
 
@@ -9203,13 +9333,15 @@ pub struct CompiledCode {
     /// not as terms holding a value: `Pointer[$_]` parameterizes the type
     /// (#23159).
     pub type_term_names: std::collections::HashSet<String>,
-    /// The lexicals the static scopes around this chunk's `EVAL` calls
-    /// declare, including those declared later in the source (#10511):
+    /// For each scope this chunk calls `EVAL` in, the sorted names of the
+    /// lexicals the static scopes around the call declare, including those
+    /// declared later in the source (#10511):
     /// rakudo's pads are static, so `EVAL '$y'` before `my $y` in the same
     /// block names a declared variable. The `EVAL` undeclared-variable check
     /// consults it; the run-time env only knows names already declared.
-    /// Empty unless the chunk calls `EVAL`.
-    pub eval_scope_names: std::collections::HashSet<String>,
+    /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
+    /// the chunk calls `EVAL`.
+    pub eval_scopes: Vec<Vec<String>>,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -9528,6 +9660,8 @@ pub struct CompiledCode {
     /// Lazily-built: whether the body reads nothing through its captured env
     /// ([`Self::capture_free_closure`], #22833).
     pub capture_free_closure_memo: std::sync::OnceLock<bool>,
+    /// Memo of [`Self::upvalue_only_closure`] (#23858).
+    pub upvalue_only_closure_memo: std::sync::OnceLock<bool>,
     /// The inline map/grep plans shared by every closure of a capture-free
     /// body (#22833), by `crate::map_grep_plan_data::shared_plan_index`.
     pub shared_inline_plans: crate::map_grep_plan_data::SharedInlinePlans,
@@ -9550,6 +9684,11 @@ pub struct CompiledCode {
     /// it calls (ADR-19820 §5.5, `Interpreter::code_reaches_await`); settled
     /// once final.
     pub task_park_reach: std::sync::OnceLock<bool>,
+    /// Whether a frame running this code can reach a `take` of the `gather`
+    /// around it (`runtime::task_park_reach`), and whether a routine it calls
+    /// can. Memoized; never serialized.
+    pub take_reach: std::sync::OnceLock<bool>,
+    pub callee_take_reach: std::sync::OnceLock<bool>,
     /// Memo of the native rw map's body classification for a block with
     /// this code (`vm_native_map::native_rw_map_block_shape`): `None` when the
     /// body escapes the native loop, else whether it writes its topic. A
@@ -9565,6 +9704,10 @@ pub struct CompiledCode {
     /// Memo of [`Self::declares_inner_routines`]: a function of the ops
     /// alone, asked on every method call (`call_compiled_method_fast`).
     pub declares_inner_routines_memo: std::sync::OnceLock<bool>,
+    /// Memo of the chunk's plain `my` declarations as (op position, slot), in
+    /// op order: what a loop entry releases once a `DESTROY` exists
+    /// (`vm_loop_body_release`).
+    pub plain_decl_ops_memo: std::sync::OnceLock<Box<[(u32, u32)]>>,
     /// Memo of [`Self::body_name_tokens`] (`vm_role_binding_observers`).
     pub body_name_tokens: std::sync::OnceLock<Option<Box<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built enum-bare env keys (`enum_bare_key`) of
@@ -9718,6 +9861,14 @@ impl CallIcSlot {
     pub const PLAIN_KERNEL: u8 = 1;
     /// The callee's TRIR body may run directly.
     pub const PLAIN_TRIR: u8 = 2;
+    /// The callee's light bind may run directly.
+    pub const PLAIN_LIGHT: u8 = 3;
+
+    /// The `fns_id` of a slot whose body the name-keyed cache owns (compiled on
+    /// the fly) rather than a table: the slot holds no address, only the plain
+    /// verdict, and the front asks that cache for the body. No table has this
+    /// id, so no other reader of the slot takes it for a filled one.
+    pub const CACHE_OWNED: u64 = u64::MAX;
 
     /// Which way of the table a callee name maps to.
     #[inline]
@@ -10587,7 +10738,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
-            eval_scope_names: std::collections::HashSet::new(),
+            eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
@@ -10623,16 +10774,20 @@ impl CompiledCode {
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),
             capture_free_closure_memo: std::sync::OnceLock::new(),
+            upvalue_only_closure_memo: std::sync::OnceLock::new(),
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
+            take_reach: std::sync::OnceLock::new(),
+            callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
+            plain_decl_ops_memo: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
             free_enum_bare_keys: std::sync::OnceLock::new(),
             smartmatch_rhs_names: std::sync::OnceLock::new(),
@@ -10705,7 +10860,7 @@ impl CompiledCode {
     ///
     /// Everything a *name* cannot decide — a `$CALLER::x :=` alias, an atomic
     /// variable, a shared cell, a sigilless alias table — is the dynamic half,
-    /// and is what [`crate::vm::vm_jit::local_read_unspoiled`] answers.
+    /// and is what [`crate::local_read_names::possible`] answers.
     ///
     /// Memoized per chunk for the same reason [`Self::local_attr_key`] is: this
     /// runs on the single most frequent opcode in the VM, and the byte tests
@@ -10876,27 +11031,6 @@ impl CompiledCode {
         }
     }
 
-    /// The shared body of the closure declaration at `stmt_pool[idx]`, built
-    /// once per slot. `Stmt::SubDecl`/`Stmt::Block` bodies live in the pool and
-    /// are never mutated through the `SubData` that carries them, so every
-    /// closure created from this slot can share one `Arc` instead of deep-cloning
-    /// the `Vec<Stmt>`. That clone was O(body size) on a path that runs once per
-    /// `.map({...})` CALL: ~5.9us per creation for a 29-statement block.
-    ///
-    /// `extract` yields the body for the two closure-declaring statement kinds;
-    /// any other pool entry (never asked for here) shares an empty body.
-    /// Whether `body` is the shared body of a closure literal of this chunk
-    /// (one [`Self::closure_body_arc`] handed out), i.e. whether a code object
-    /// with that body was written inside this chunk's source.
-    // Cost: O(p), p = `stmt_pool` slots.
-    pub fn owns_closure_body(&self, body: &std::sync::Arc<Vec<Stmt>>) -> bool {
-        self.stmt_pool_bodies.get().is_some_and(|slots| {
-            slots
-                .iter()
-                .any(|slot| slot.get().is_some_and(|b| std::sync::Arc::ptr_eq(b, body)))
-        })
-    }
-
     /// The decoded argument-source descriptor at `constants[idx]`, built once
     /// per slot by `decode` (`None` when the constant is no descriptor).
     // Cost: O(1) after the first call for a slot; O(a) for it, a = arguments.
@@ -10948,6 +11082,15 @@ impl CompiledCode {
         })
     }
 
+    /// The shared body of the closure declaration at `stmt_pool[idx]`, built
+    /// once per slot. `Stmt::SubDecl`/`Stmt::Block` bodies live in the pool and
+    /// are never mutated through the `SubData` that carries them, so every
+    /// closure created from this slot can share one `Arc` instead of deep-cloning
+    /// the `Vec<Stmt>`. That clone was O(body size) on a path that runs once per
+    /// `.map({...})` CALL: ~5.9us per creation for a 29-statement block.
+    ///
+    /// `extract` yields the body for the two closure-declaring statement kinds;
+    /// any other pool entry (never asked for here) shares an empty body.
     pub fn closure_body_arc(&self, idx: usize) -> std::sync::Arc<Vec<Stmt>> {
         let extract = |i: usize| -> std::sync::Arc<Vec<Stmt>> {
             match self.stmt_pool.get(i) {
@@ -14503,7 +14646,7 @@ impl CompiledCode {
         // cell) like any other free variable it writes (ADR-12529 §3, slice
         // 35). Without this the chunk reached `$log` by name through the
         // caller chain, and only the sub's return merge carried the write.
-        for chunk in self.class_body_chunk_codes() {
+        for chunk in self.type_body_chunk_codes() {
             for sym in &chunk.free_var_syms {
                 if !sym.with_str(|s| own.contains(s)) {
                     free.insert(*sym);
@@ -15222,7 +15365,9 @@ impl CompiledCode {
                     // could capture it runs: a plain read-only outer lexical,
                     // though its internal name is not a user's.
                     (crate::env::is_user_lexical_or_term_key(s)
-                        || crate::anon_names::is_begin_value_slot(s))
+                        || crate::anon_names::is_begin_value_slot(s)
+                        // The binding of an enclosing scope's `my class A`.
+                        || crate::term_names::is_lexical_type_key(s))
                         && !s.starts_with('&')
                         && !own.contains(s)
                         // `%$h` / `@$a` read through `GetHashVar("%h")`, which
@@ -15392,7 +15537,16 @@ impl CompiledCode {
                 }
             }
         }
-        let mut handed_on: Vec<Symbol> = eligible_code.iter().copied().collect();
+        // So does a lexical type of an enclosing scope.
+        let mut handed_on: Vec<Symbol> = eligible_code
+            .iter()
+            .chain(
+                eligible
+                    .iter()
+                    .filter(|sym| sym.with_str(crate::term_names::is_lexical_type_key)),
+            )
+            .copied()
+            .collect();
         handed_on.sort_by_cached_key(|sym| sym.with_str(str::to_owned));
         for sym in &handed_on {
             if !index_of.contains_key(sym)
@@ -15431,15 +15585,41 @@ impl CompiledCode {
         if any_rewrite {
             self.fuse_upvalue_index_reads();
         }
-        for (op_pos, uv) in code_rewrites {
-            if let OpCode::CallOnCodeVar { upvalue, .. } = &mut self.ops[op_pos] {
-                *upvalue = Some(uv);
-            }
-        }
+        self.bind_code_var_calls(&code_rewrites);
         code_var_reads.sort_unstable();
         code_var_reads.dedup();
         self.code_var_upvalue_reads = code_var_reads;
         self.upvalue_syms = syms;
+    }
+
+    /// Give each `CallOnCodeVar` at `calls`' positions its upvalue index, and
+    /// the same index to the ops that ask that callee's signature about an
+    /// argument.
+    // Cost: O(n) when `calls` is not empty, plus O(m * c), n = ops, m = marks
+    // of a code variable, c = calls.
+    pub fn bind_code_var_calls(&mut self, calls: &[(usize, u32)]) {
+        if calls.is_empty() {
+            return;
+        }
+        let mut names = Vec::with_capacity(calls.len());
+        for &(op_pos, uv) in calls {
+            if let OpCode::CallOnCodeVar {
+                upvalue, name_idx, ..
+            } = &mut self.ops[op_pos]
+            {
+                *upvalue = Some(uv);
+                names.push((*name_idx, uv));
+            }
+        }
+        for op in &mut self.ops {
+            if let Some(RwArgCallee::CodeVar {
+                name_idx, upvalue, ..
+            }) = op.rw_arg_callee_mut()
+                && let Some((_, uv)) = names.iter().find(|(name, _)| name == name_idx)
+            {
+                *upvalue = Some(*uv);
+            }
+        }
     }
 
     /// Whether an op of this code reads the raw container of the captured
@@ -15955,8 +16135,30 @@ impl CompiledCode {
     pub fn patch_succeed_barrier_body_end(&mut self, idx: usize) {
         let target = self.ops.len() as u32;
         match &mut self.ops[idx] {
-            OpCode::SucceedBarrier { body_end } => *body_end = target,
+            OpCode::SucceedBarrier { body_end, .. } => *body_end = target,
             _ => panic!("patch_succeed_barrier_body_end on non-SucceedBarrier opcode"),
+        }
+    }
+
+    /// Set where the in-place body of the `ProtectRegion` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_protect_region_body_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { body_end, .. }) = op {
+            *body_end = target;
+        }
+    }
+
+    /// Set where the ordinary call of the `ProtectRegion` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_protect_region_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { end, .. }) = op {
+            *end = target;
         }
     }
 
@@ -16029,6 +16231,21 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::RepeatLoop { cond_end, .. } => *cond_end = target,
             _ => panic!("patch_repeat_cond_end on non-RepeatLoop opcode"),
+        }
+    }
+
+    /// Put the identity of the routine candidate this code is the body of on
+    /// its `once` sites.
+    // Cost: O(n) in the ops of a body that holds a `once`, else O(1).
+    pub fn mark_once_sites(&mut self, candidate_of: impl FnOnce() -> u64) {
+        if !self.has_once {
+            return;
+        }
+        let id = candidate_of();
+        for op in &mut self.ops {
+            if let OpCode::OnceExpr { candidate, .. } = op {
+                *candidate = id;
+            }
         }
     }
 
@@ -17063,6 +17280,21 @@ pub struct IndexArgRefMark {
     pub is_positional: bool,
 }
 
+impl OpCode {
+    /// The callee of an op that asks a callee's signature about one argument.
+    // Cost: O(1).
+    fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
+        match self {
+            OpCode::MarkRwArgRefContextCallee(mark) | OpCode::RwArgCalleeBindsContainer(mark) => {
+                Some(&mut mark.callee)
+            }
+            OpCode::SlipArgCells(slip) => Some(&mut slip.mark.callee),
+            OpCode::IndexArgRef(index) => Some(&mut index.mark.callee),
+            _ => None,
+        }
+    }
+}
+
 /// Where [`RwArgCalleeMark`]'s callee comes from.
 #[derive(Clone, Debug, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -17074,8 +17306,13 @@ pub enum RwArgCallee {
     /// `$code(...)` / `$code.(...)` — the stack value *is* the code object.
     Code,
     /// `&g(...)` — nothing is pushed; the callee is the code variable this
-    /// constant names, resolved exactly as `CallOnCodeVar` resolves it.
-    CodeVar { name_idx: u32 },
+    /// constant names, resolved exactly as `CallOnCodeVar` resolves it:
+    /// `upvalue` and `local_slot` are that op's.
+    CodeVar {
+        name_idx: u32,
+        upvalue: Option<u32>,
+        local_slot: Option<u32>,
+    },
     /// `g(...)` — a named routine call (`CallFunc` / `CallFuncNamed`, or a
     /// user-defined operator's `CallFunc`-shaped dispatch); nothing is pushed
     /// for the callee. Answered over every registered candidate of the name,
@@ -17562,7 +17799,7 @@ impl FastParamCheck {
 
     /// How many slurpies end the signature `defs` in a shape the
     /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
-    /// both in that order, after required positionals only. `None` when the
+    /// both in that order, or a plain `|c`, after required positionals only. `None` when the
     /// signature has a slurpy of any other kind or place.
     ///
     /// Plain means what it does for [`Self::light_aggregate_sigil`].
@@ -17578,10 +17815,27 @@ impl FastParamCheck {
         }
         let plain = Self::is_plain_slurpy;
         match tail {
-            [one] if plain(one, '@') || plain(one, '%') => Some(1),
+            [one] if plain(one, '@') || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
             [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
             _ => None,
         }
+    }
+
+    /// Whether `pd` is a named `|c` with nothing attached: no type, trait,
+    /// `where` or sub-signature.
+    // Cost: O(1).
+    pub fn is_plain_capture(pd: &ParamDef) -> bool {
+        pd.is_plain_capture()
+            && pd.no_traits()
+            && pd.name.starts_with(|c: char| c.is_alphabetic())
+            && !pd.optional_marker
+            && pd.default.is_none()
+            && pd.type_constraint.is_none()
+            && pd.type_capture.is_none()
+            && pd.where_constraint.is_none()
+            && pd.literal_value.is_none()
+            && pd.outer_sub_signature.is_none()
+            && pd.code_signature.is_none()
     }
 
     /// Whether `pd` is a slurpy `*@x` / `*%x` (its `sigil`) that is plain as
@@ -17743,6 +17997,8 @@ pub struct CompiledFunction {
     /// function of its compiled shape alone. Read through the VM's
     /// `routine_frame_needs`. Not serialized.
     pub frame_needs_memo: frame_needs::FrameNeedsMemo,
+    /// Memoized [`Self::positional_prologue`]. Not serialized.
+    pub positional_prologue_memo: positional_prologue::PositionalPrologueMemo,
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub source_file: Option<String>,
@@ -17898,17 +18154,19 @@ pub struct CompiledFunction {
     /// omitted value is a compile-time constant — a literal default (`''`, `1`,
     /// `Nil`) or the type object a bare `?` binds. `None` for a mandatory
     /// parameter, and also for an optional one whose default is an arbitrary
-    /// expression (which only the general binder can evaluate).
+    /// expression ([`Self::positional_prologue`] or the general binder
+    /// evaluates it).
     ///
     /// [`Self::light_required_positionals`] is what distinguishes those two
     /// `None` cases; consult it, not this vector, to decide eligibility.
     pub param_const_fills: Vec<Option<Value>>,
     /// How many leading positional parameters a light call MUST be given,
-    /// with every parameter past that point fillable from `param_const_fills`.
+    /// with every parameter past that point fillable from `param_const_fills`
+    /// or evaluated in the prologue ([`Self::positional_prologue`]).
     ///
-    /// `None` when the signature cannot be served that way — a non-constant
-    /// default, an optional parameter whose omitted value is not a constant, or
-    /// a mandatory parameter sitting after an optional one. The light paths then
+    /// `None` when the signature cannot be served that way — a default the
+    /// prologue does not take, or a mandatory parameter sitting after an
+    /// optional one. The light paths then
     /// stay off the routine entirely, exactly as they did before defaults were
     /// admitted at all.
     pub light_required_positionals: Option<usize>,
@@ -18714,6 +18972,7 @@ mod compiled_fns_identity {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
             frame_needs_memo: Default::default(),
+            positional_prologue_memo: Default::default(),
             source_file: None,
             params: Default::default(),
             param_defs: Default::default(),

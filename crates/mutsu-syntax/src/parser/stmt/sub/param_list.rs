@@ -302,6 +302,21 @@ pub fn in_signature_scope<T>(parse: impl FnOnce() -> T) -> T {
     parsed
 }
 
+/// What follows the `,` at the start of `r` and the whitespace after it. A
+/// second comma leaves a parameter out: `sub f($x,, $y)`.
+// Cost: O(w), w = the whitespace after the comma.
+pub(in crate::parser) fn after_param_comma(r: &str) -> Result<&str, PError> {
+    let (after, _) = parse_char(r, ',')?;
+    let (after, _) = ws(after)?;
+    if after.starts_with(',') {
+        return Err(PError::fatal_at(
+            "X::Syntax::Malformed: Malformed parameter".to_string(),
+            r,
+        ));
+    }
+    Ok(after)
+}
+
 pub fn parse_param_list_inner(input: &str) -> PResult<'_, Vec<ParamDef>> {
     let mut params = Vec::new();
     let mut multi_invocant = true;
@@ -400,7 +415,8 @@ pub fn parse_param_list_inner(input: &str) -> PResult<'_, Vec<ParamDef>> {
         // Handle invocant separator ';'
         if let Some(r) = r.strip_prefix(';') {
             let (r, _) = ws(r)?;
-            if r.starts_with(')') {
+            // `-> $x; { }`
+            if r.starts_with(')') || r.starts_with('{') {
                 return Ok((r, params));
             }
             let (r, mut p) = parse_single_param(r)?;
@@ -431,8 +447,7 @@ pub fn parse_param_list_inner(input: &str) -> PResult<'_, Vec<ParamDef>> {
             }
             return Ok((r, params));
         }
-        let (r, _) = parse_char(r, ',')?;
-        let (r, _) = ws(r)?;
+        let r = after_param_comma(r)?;
         // A trailing comma is allowed before the closer of either list form:
         // `sub f($a,)` and a role's `role R[::T, Int :$n = 1,]`, and before a
         // pointy signature's block (`if 1 -> $a, { }`).
@@ -493,7 +508,8 @@ pub fn register_sigilless_terms(params: &[crate::ast::ParamDef]) {
 }
 
 // A `&name` parameter shadows a same-named builtin or control-flow keyword
-// for bare calls, including calls inside closures nested in the body.
+// for bare calls, including calls inside closures nested in the body, and a
+// `&infix:<op>` parameter is what the operator calls there (#23987).
 pub fn any_callable_param(params: &[crate::ast::ParamDef]) -> bool {
     params.iter().any(|p| {
         p.name.starts_with('&') || p.sub_signature.as_deref().is_some_and(any_callable_param)
@@ -504,7 +520,7 @@ pub fn register_callable_param_terms(params: &[crate::ast::ParamDef]) {
     for pd in params {
         if let Some(callable_name) = pd.name.strip_prefix('&')
             && !callable_name.is_empty()
-            && !callable_name.contains(':')
+            && (!callable_name.contains(':') || callable_name.starts_with("infix:<"))
         {
             super::super::simple::register_user_sub(callable_name);
         }

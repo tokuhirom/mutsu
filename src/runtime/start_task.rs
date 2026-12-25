@@ -18,6 +18,7 @@
 
 use super::*;
 use crate::opcode::{CompiledCode, OpCode};
+pub(crate) use mutsu_core::value::{FrameKey, ParkedFrame};
 
 /// The signal the body's frame unwinds with when it parks. It never reaches
 /// user code: only an `await` armed by a task-root frame (see
@@ -28,6 +29,9 @@ pub(crate) const AWAIT_PARK_SIGNAL: &str = "__mutsu_await_park__";
 /// (`AsyncState::task_park`).
 #[derive(Default)]
 pub(crate) struct TaskPark {
+    /// The chain belongs to a lazy pull of a `gather` (its body is the root),
+    /// not to a `start` task: a `take` parks it, an `await` never does.
+    pub(crate) gather: bool,
     /// Set by [`StartTask::run`] for the duration of the body's call: the id
     /// of the block whose frame is the task root, and the chain of frames to
     /// resume. The block's frame claims it on entry.
@@ -92,6 +96,13 @@ pub(crate) struct ActiveFrame {
     /// call frame, so without it a recursive call of the routine that did
     /// not join would look like the frame that did.
     pub(crate) code: usize,
+    /// The address of the frame's `CompiledCode` (`Interpreter::current_code`
+    /// while the frame itself runs), and the depth of user routine frames
+    /// inside it: what a `take` compares to tell whether this frame made it.
+    pub(crate) code_addr: usize,
+    pub(crate) routine_depth: usize,
+    /// How many routine frames there were when the frame joined, its own last.
+    pub(crate) routine_frames: usize,
     /// Where the frame's operand stack starts.
     pub(crate) stack_base: usize,
     /// Depth of the caller's inline given scopes on frame entry.
@@ -111,6 +122,10 @@ pub(crate) struct ArmedAwait {
     /// it. A closure a builtin calls on a routine or method call's behalf
     /// (`map`'s block) is entered at the same depth, and must not.
     pub(crate) kind: CallKind,
+    /// The routine a [`CallKind::Routine`] op names. The name may run as a
+    /// `Sub` value, a closure frame then: a sub a parked frame declared is
+    /// reached through its `&name` once the frame is resumed.
+    pub(crate) routine: Option<crate::symbol::Symbol>,
 }
 
 /// The kind of call op an [`ArmedAwait`] came from, and the kind of frame
@@ -123,34 +138,6 @@ pub(crate) enum CallKind {
     Routine,
     /// `CallMethod` / `CallMethodMut`: a compiled method.
     Method,
-}
-
-/// Who a parkable frame belongs to: a closure (by its block's id; the root
-/// is one) or a compiled routine (by its code, which a re-dispatch of the
-/// same call with the same arguments picks again).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum FrameKey {
-    Closure(u64),
-    Routine(usize),
-}
-
-/// A parked frame.
-pub(crate) struct ParkedFrame {
-    /// Whose frame this is; the frame entered on resume must be the same.
-    pub(crate) key: FrameKey,
-    /// The op to continue at: the `await` or call op, re-run on resume, or
-    /// the outermost loop/`try` op the park unwound through, re-entered with
-    /// [`Self::loop_resume`].
-    pub(crate) ip: usize,
-    pub(crate) locals: Vec<Value>,
-    pub(crate) verdicts: crate::runtime::locals::SlotVerdicts,
-    pub(crate) stack: Vec<Value>,
-    /// Given scopes owned by this frame at the suspension point.
-    pub(crate) inline_given_scopes: Vec<crate::value::InlineGivenScope>,
-    pub(crate) env: crate::env::Env,
-    /// The resume records of the loops and `try` regions the park unwound
-    /// through (the records a lazy `gather` suspends with, ADR-19820 §2).
-    pub(crate) loop_resume: Option<crate::value::ForLoopResumeState>,
 }
 
 /// Whether `op` is a call of the `await` routine.
@@ -169,6 +156,27 @@ pub(crate) fn is_take_call(cc: &CompiledCode, op: &OpCode) -> bool {
             Some("take" | "take-rw")))
 }
 
+/// Whether `op` itself takes: the `take` statement, a `take` call or the
+/// `.take` method.
+// Cost: O(1).
+pub(crate) fn takes(cc: &CompiledCode, op: &OpCode) -> bool {
+    match op {
+        OpCode::Take | OpCode::TakeLoopValue => true,
+        OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
+            cc.constants.get(*name_idx as usize).and_then(Value::as_str) == Some("take")
+        }
+        op => is_take_call(cc, op),
+    }
+}
+
+/// Whether a block `cc` makes takes, itself or in a block of its own.
+// Cost: O(n) over the ops of the nested blocks, once per code object.
+fn blocks_take(cc: &CompiledCode) -> bool {
+    cc.closure_compiled_codes
+        .iter()
+        .any(|block| park_shape(block) & ParkShape::TAKES != 0)
+}
+
 /// `CompiledCode::task_park_shape` bits.
 pub(crate) struct ParkShape;
 
@@ -178,6 +186,7 @@ impl ParkShape {
     pub(crate) const CALLS_CLOSURES: u8 = 4;
     pub(crate) const CALLS_ROUTINES: u8 = 8;
     pub(crate) const CALLS_METHODS: u8 = 16;
+    pub(crate) const TAKES: u8 = 32;
 }
 
 /// A block's park shape, settled once per code object. The frame can be
@@ -208,6 +217,7 @@ pub(crate) fn park_shape(cc: &CompiledCode) -> u8 {
                     shape |= ParkShape::CALLS_CLOSURES;
                 }
                 op if is_await_call(cc, op) => shape |= ParkShape::AWAITS,
+                op if takes(cc, op) => shape |= ParkShape::TAKES,
                 OpCode::CallMethod { .. } | OpCode::CallMethodMut { .. } => {
                     shape |= ParkShape::CALLS_METHODS;
                 }
@@ -224,6 +234,11 @@ pub(crate) fn park_shape(cc: &CompiledCode) -> u8 {
                 }
                 _ => {}
             }
+        }
+        // A `take` in a block this body makes (`.map({ take $_ })`): the block
+        // takes for the `gather` this body runs under.
+        if blocks_take(cc) {
+            shape |= ParkShape::TAKES;
         }
         shape
     })
@@ -255,18 +270,51 @@ pub(crate) fn body_can_park(cc: &CompiledCode) -> bool {
 /// `ENTER` and `FIRST` included, already fail the park shape.)
 // Cost: O(1) after the first call per code object, plus O(p), p = parameters.
 pub(crate) fn frame_can_replay(params: &[crate::ast::ParamDef], cc: &CompiledCode) -> bool {
-    body_can_park(cc)
+    body_can_park(cc) && params_can_replay(params)
+}
+
+/// Whether binding `params` again on a resume is unobservable (see
+/// [`frame_can_replay`]).
+// Cost: O(p), p = parameters.
+fn params_can_replay(params: &[crate::ast::ParamDef]) -> bool {
+    params.iter().all(|pd| {
+        matches!(
+            pd.default,
+            None | Some(crate::ast::Expr::Literal(_) | crate::ast::Expr::LiteralSrc(..))
+        ) && pd.where_constraint.is_none()
+            && pd.code_signature.is_none()
+            && binds_without_side_effect(pd)
+    })
+}
+
+/// Whether a routine a `gather` body calls may join the pull's chain
+/// (#23779), as [`frame_can_replay`] says for an `await`. More parameters
+/// qualify: without the chain a `take` in an endless loop never returns, so a
+/// default that only computes is evaluated again, and so is a `where` clause,
+/// which a multi dispatch already runs any number of times.
+// Cost: O(1) after the first call per code object, plus O(p + d), p =
+// parameters, d = nodes of their defaults.
+pub(crate) fn taking_frame_can_replay(
+    params: &[crate::ast::ParamDef],
+    cc: &CompiledCode,
+) -> bool {
+    park_shape(cc) & ParkShape::PARKABLE != 0
         && params.iter().all(|pd| {
-            matches!(
-                pd.default,
-                None | Some(crate::ast::Expr::Literal(_) | crate::ast::Expr::LiteralSrc(..))
-            ) && pd.where_constraint.is_none()
-                && pd.sub_signature.is_none()
-                && pd.outer_sub_signature.is_none()
-                && pd.code_signature.is_none()
-                && pd.shape_constraints.is_none()
-                && pd.trait_args.is_empty()
+            pd.default
+                .as_ref()
+                .is_none_or(crate::ast::default_is_replayable)
+                && binds_without_side_effect(pd)
         })
+}
+
+/// The part both replay rules share: no sub-signature (it may use up a Seq),
+/// shape or trait with an argument.
+// Cost: O(1).
+fn binds_without_side_effect(pd: &crate::ast::ParamDef) -> bool {
+    pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.shape_constraints.is_none()
+        && pd.trait_args.is_empty()
 }
 
 impl crate::value::promise_wake::TracedWaiter for StartTask {

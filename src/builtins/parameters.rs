@@ -47,7 +47,7 @@ fn row(routine: &str, args: &[Value]) -> Option<Row> {
         "minmax" => (0, IsOneValue, &["by"]),
         "sum" | "permutations" => (0, PositionalIsTheList, &[]),
         "sort" => (by, PositionalIsTheList, &["by", "k"]),
-        "cache" => (0, IsOneValue, &[]),
+        "cache" | "list" => (0, IsOneValue, &[]),
         "classify" | "categorize" => (1, IsOneValue, &["as", "into"]),
         "reduce" | "produce" => (1, IsOneValue, &[]),
         "head" | "tail" | "skip" => (1, IsOneValue, &[]),
@@ -132,13 +132,21 @@ pub(crate) fn bind_arguments(name: &str, args: &[Value]) -> Option<Vec<Value>> {
 
 /// `args` with the elements of a `Slip` in its place, and, for a routine whose
 /// arguments are `columns`, with an object of a list class in a `$` container
-/// as a list of that one item. `None` when that changes nothing.
+/// as a list of that one item and a hash as the list of its pairs. `None` when that changes nothing.
 // Cost: O(a), a = arguments and the items of the slips among them.
 fn spliced(args: &[Value], columns: bool) -> Option<Vec<Value>> {
     let is_item = |arg: &Value| columns && arg.instance_is_itemized();
-    let is_slip =
-        |arg: &Value| !arg.is_lazy_match_value() && matches!(arg.view(), ValueView::Slip(_));
-    if !args.iter().any(|arg| is_slip(arg) || is_item(arg)) {
+    let is_pairs = |arg: &Value| {
+        columns
+            && !arg.is_lazy_match_value()
+            && matches!(arg.view(), ValueView::Hash(_))
+            && !arg.hash_is_itemized()
+    };
+    let is_slip = |arg: &Value| !arg.is_lazy_match_value() && names_slip(arg);
+    if !args
+        .iter()
+        .any(|arg| is_slip(arg) || is_item(arg) || is_pairs(arg))
+    {
         return None;
     }
     let mut items = Vec::with_capacity(args.len());
@@ -148,19 +156,31 @@ fn spliced(args: &[Value], columns: bool) -> Option<Vec<Value>> {
     for item in &mut items {
         if is_item(item) {
             *item = Value::array(vec![item.clone()]);
+        } else if is_pairs(item) {
+            *item = Value::array(crate::runtime::value_to_list(item));
         }
     }
     Some(items)
 }
 
-/// One of several values: itself, and only a slip gives its own.
+/// Whether `arg` is a slip, or the container of a variable that holds one.
+// Cost: O(1).
+fn names_slip(arg: &Value) -> bool {
+    matches!(
+        arg.deref_container().descalarize().view(),
+        ValueView::Slip(_)
+    )
+}
+
+/// One of several values: itself, and only a slip gives its own, also one held
+/// in the container of the variable an argument names.
 // Cost: O(1), or O(s) for a slip of s items.
-fn push_value(arg: &Value, items: &mut Vec<Value>) {
+pub(crate) fn push_value(arg: &Value, items: &mut Vec<Value>) {
     if arg.is_lazy_match_value() {
         items.push(arg.clone());
         return;
     }
-    match arg.view() {
+    match arg.deref_container().descalarize().view() {
         ValueView::Slip(elems) => items.extend(elems.iter().cloned()),
         _ => items.push(arg.clone()),
     }
@@ -220,4 +240,156 @@ fn lone_value(arg: &Value, row: Row) -> Option<Value> {
     }
     // A routine that takes one list refuses the value itself.
     row.several.then(|| Value::array(vec![arg.clone()]))
+}
+
+/// The place in `args` of the lone `Seq` the core routine `name` iterates and
+/// so consumes (`max($seq); max($seq)` dies), if there is one. The arguments
+/// are those [`bind_arguments`] leaves. Other routines read a `Seq` through its
+/// cache (`any`, `sort`, `join`).
+// Cost: O(a), a = arguments.
+pub(crate) fn consumed_seq(name: &str, args: &[Value]) -> Option<usize> {
+    if !args.iter().any(Value::is_seq_value) {
+        return None;
+    }
+    let (lead, named): (usize, &[&str]) = match name {
+        "max" | "min" => (0, &["by", "k", "v", "kv", "p"]),
+        "minmax" => (0, &["by"]),
+        "sum" | "flat" | "permutations" => (0, &[]),
+        "classify" | "categorize" => (1, &["as", "into"]),
+        "reduce" | "produce" => (1, &[]),
+        "map" | "grep" | "first" => (1, &["k", "v", "kv", "p", "end"]),
+        _ => return None,
+    };
+    let mut values = args
+        .iter()
+        .enumerate()
+        .filter(|(_, arg)| {
+            !matches!(arg.view(), ValueView::Pair(key, _) if named.contains(&key.as_str()))
+        })
+        .skip(lead);
+    let (at, only) = values.next()?;
+    let is_seq = matches!(only.view(), ValueView::Seq(body)
+        if matches!(body.view(), SeqView::Seq | SeqView::ItemSeq));
+    (is_seq && values.next().is_none()).then_some(at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builtins::rakudo_candidates::core_sub_candidates;
+    use crate::builtins::rakudo_core_sub_names::CORE_SUB_NAMES;
+
+    /// Routines with a `+values` parameter and no row, and why.
+    const WITHOUT_ROW: &[(&str, &str)] = &[
+        ("cross", "`spliced` leaves each argument a column"),
+        ("roundrobin", "`spliced` leaves each argument a column"),
+        ("zip", "`spliced` leaves each argument a column"),
+        ("first", "the handler keeps the elements' containers"),
+        ("grep", "the handler keeps the elements' containers"),
+        ("map", "the handler keeps the elements' containers"),
+        ("pick", "the handler takes the values"),
+        ("roll", "the handler takes the values"),
+    ];
+
+    /// Routines with a row and no `+values` parameter, and why.
+    const WITHOUT_SLURPY: &[(&str, &str)] = &[(
+        "permutations",
+        "its `Iterable \\n` sees through a container as an `@values` does",
+    )];
+
+    fn has_reason(reasons: &[(&str, &str)], name: &str) -> bool {
+        reasons.iter().any(|(routine, _)| *routine == name)
+    }
+
+    /// The parameters of `signature`, each without its return type and `!`.
+    fn parameters(signature: &str) -> Vec<&str> {
+        let inner = signature.trim_start_matches(":(").trim_end_matches(')');
+        let inner = inner.split("-->").next().unwrap_or("");
+        inner
+            .split(',')
+            .map(|p| p.trim().trim_end_matches('!'))
+            .filter(|p| !p.is_empty())
+            .collect()
+    }
+
+    fn slurpy_place(params: &[&str]) -> Option<usize> {
+        params.iter().position(|p| p.starts_with('+'))
+    }
+
+    #[test]
+    fn every_routine_with_one_list_parameter_has_a_row_or_a_reason() {
+        for name in CORE_SUB_NAMES.iter() {
+            // Operators bind their operands themselves (ADR-23782).
+            if name.contains("fix:") {
+                continue;
+            }
+            let takes_values = core_sub_candidates(name)
+                .iter()
+                .any(|c| slurpy_place(&parameters(c.signature)).is_some());
+            let has_row = row(name, &[]).is_some();
+            if has_reason(WITHOUT_SLURPY, name) {
+                assert!(has_row && !takes_values, "{name}");
+                continue;
+            }
+            assert_eq!(
+                takes_values,
+                has_row || has_reason(WITHOUT_ROW, name),
+                "{name}"
+            );
+            assert!(!(has_row && has_reason(WITHOUT_ROW, name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn rows_agree_with_rakudos_signatures() {
+        for name in CORE_SUB_NAMES.iter() {
+            let Some(row) = row(name, &[]) else { continue };
+            let candidates: Vec<Vec<&str>> = core_sub_candidates(name)
+                .iter()
+                .map(|c| parameters(c.signature))
+                .collect();
+            let places: Vec<usize> = candidates.iter().filter_map(|c| slurpy_place(c)).collect();
+            assert!(
+                places.contains(&row.lead) || has_reason(WITHOUT_SLURPY, name),
+                "{name}: lead {}",
+                row.lead
+            );
+
+            let whole_list = |c: &Vec<&str>| {
+                c.get(row.lead)
+                    .is_some_and(|p| p.starts_with('@') || matches!(*p, "\\SELF" | "Iterable \\n"))
+            };
+            let expected = if candidates.iter().any(whole_list) {
+                "list"
+            } else if candidates.iter().any(|c| c.contains(&"Range:D $range")) {
+                "range"
+            } else {
+                "value"
+            };
+            let actual = match row.lone_item {
+                LoneItem::PositionalIsTheList => "list",
+                LoneItem::RangeIsTheList => "range",
+                LoneItem::IsOneValue => "value",
+            };
+            assert_eq!(actual, expected, "{name}: a lone argument in a container");
+
+            let declared: Vec<&str> = candidates
+                .iter()
+                .flatten()
+                .filter_map(|p| p.strip_prefix(':'))
+                .map(|p| p.trim_start_matches(['$', '&', '@', '%']))
+                .collect();
+            for named in &declared {
+                assert!(row.named.contains(named), "{name}: no :{named} in the row");
+            }
+            // What the method behind the routine names comes in through these.
+            let passes_on = candidates
+                .iter()
+                .flatten()
+                .any(|p| p.starts_with("*%") || *p == "|c");
+            for named in row.named {
+                assert!(passes_on || declared.contains(named), "{name}: :{named}");
+            }
+        }
+    }
 }

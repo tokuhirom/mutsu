@@ -157,6 +157,8 @@ fn plain_needle(arg: &Value) -> bool {
         arg.view(),
         crate::value::ValueView::Regex(..)
             | crate::value::ValueView::RegexWithAdverbs(..)
+            | crate::value::ValueView::Routine { is_regex: true, .. }
+            | crate::value::ValueView::Mixin(..)
             | crate::value::ValueView::Package(_)
             | crate::value::ValueView::Array(..)
     )

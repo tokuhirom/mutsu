@@ -98,12 +98,7 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        // Phase 3 Stage 2c (ii): a sigilless attribute (`has $x`) compiles
-        // to a bare `Var("x")` that reads via GetGlobal (it is not a method
-        // local), so route it to `self`'s shared cell here too — otherwise
-        // a read after a nested-frame mutation sees the stale entry copy.
-        // `read_self_attr_cell` is gated on `sigilless_attrs_active`, so
-        // non-sigilless programs pay only a string check.
+        // A twigiled attribute reads `self`'s shared cell.
         if let Some(cell_val) = self.read_self_attr_cell(name) {
             self.stack.push(cell_val);
             *ip += 1;
@@ -264,6 +259,24 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Whether no store consulted ahead of `env` can hold the topic `_`, so
+    /// that its env entry is its binding.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn topic_lives_in_env(&self, code: &CompiledCode) -> bool {
+        if (self.lexicals.atomic_var_seen()
+            && crate::runtime::atomic_names::atomic_name_possible("_"))
+            || !self.lexicals.escaping_our_lexical_names.is_empty()
+        {
+            return false;
+        }
+        debug_assert!(
+            self.topic_outside_env_stores_miss(code),
+            "a store ahead of env holds the topic"
+        );
+        true
+    }
+
     /// A `GetGlobal` of the topic `_`, when it takes the plain-env shortcut:
     /// the same value, gates and filter as that shortcut, minus the probes
     /// that run before it and cannot answer for `_` -- the routine-nested
@@ -274,18 +287,9 @@ impl Interpreter {
     // Cost: O(d), d = env tiers walked.
     #[inline]
     pub(super) fn topic_read_shortcut(&self, code: &CompiledCode) -> Option<Value> {
-        if self.rw_return_context
-            || (self.lexicals.atomic_var_seen()
-                && crate::runtime::atomic_names::atomic_name_possible("_"))
-            || self.threads.sigilless_attrs_active
-            || !self.lexicals.escaping_our_lexical_names.is_empty()
-        {
+        if self.rw_return_context || !self.topic_lives_in_env(code) {
             return None;
         }
-        debug_assert!(
-            self.topic_outside_env_stores_miss(code),
-            "a store ahead of env holds the topic"
-        );
         match self.env().get_sym(crate::symbol::wk::topic()) {
             Some(val) if !val.is_nil() && !val.is_container_ref() && !val.is_lazy_thunk_value() => {
                 Some(val.clone())

@@ -34,19 +34,14 @@ impl Interpreter {
         // The caller reads its slot back through `GetLocal`'s slot-only fast
         // path only while none of the process-wide latches that path checks
         // is set (the same test as the slot frame's `slot_frame_entry_ok`): a
-        // started thread, an atomic or a by-name binding sends the read
-        // through the name-keyed lanes, which a cell promoted without its env
-        // mirror does not reach.
-        // An atomic variable is a fact of its name: the interpreter's own
-        // `GetLocal` asks the name-independent latch plus the name
-        // (`local_read_unspoiled_for`), and the JIT's inline read, which
-        // cannot ask a name, falls back to that path once any atomic exists.
+        // started thread or an atomic sends the read through the name-keyed
+        // lanes, which a cell promoted without its env mirror does not reach.
+        // An atomic variable is a fact of its name, which `GetLocal` and the
+        // JIT's inline read ask (`crate::local_read_names`).
         // So one atomic elsewhere in the program (Cro's `cas` counters) does
         // not send every other variable down the by-name route.
         if slot == u32::MAX
-            || !crate::vm::vm_jit::local_read_unspoiled_by_any_name()
-            || crate::runtime::atomic_names::atomic_name_possible(source)
-            || !self.lexicals.var_bindings.is_empty()
+            || crate::local_read_names::possible(source)
             || self.threads.shared_vars_dirty_any()
         {
             return None;
@@ -153,33 +148,12 @@ impl Interpreter {
         // TODO: read the slot's declared type from `(caller code, slot)`
         // (ADR-19693 D1) once the compiler records it, instead of by name.
         let declared = match arg.varref_declared() {
-            Some(crate::value::VarRefDeclared::Resolved(declared)) => {
-                declared.and_then(|declared| match declared.view() {
-                    ValueView::Str(constraint) => Some(constraint.as_str().to_owned()),
-                    _ => None,
-                })
+            Some(crate::value::VarRefDeclared::Resolved(_)) => {
+                self.caller_source_type(source, slot, arg)
             }
-            // The caller's own slot answers its declared type: a baked
-            // slot writes no record (ADR-21148 stage 2).
-            _ => match (
-                self.caller_slot_index(source, slot, arg),
-                self.call_frames.last().map(|f| f.caller_code),
-            ) {
-                (Some(idx), Some(code_addr)) if code_addr != 0 => {
-                    // SAFETY: as in `caller_slot_index`: the suspended
-                    // caller's code is alive while its frame is pushed.
-                    let code = unsafe { &*(code_addr as *const crate::opcode::CompiledCode) };
-                    match self.baked_slot_constraint(code, idx).filter(|_| code.declares_slot(idx)) {
-                        Some(baked) => baked.as_str().map(str::to_owned),
-                        None => self
-                            .caller_baked_scalar_type(source)
-                            .or_else(|| self.var_type_constraint(source)),
-                    }
-                }
-                _ => self
-                    .caller_baked_scalar_type(source)
-                    .or_else(|| self.var_type_constraint(source)),
-            },
+            _ => self
+                .caller_source_type(source, slot, arg)
+                .or_else(|| self.var_type_constraint(source)),
         };
         if let Some(constraint) = declared
             && let ValueView::ContainerRef(c) = cell.view()
@@ -191,6 +165,34 @@ impl Interpreter {
             );
         }
         Some(cell)
+    }
+
+    /// The declared type of the caller's scalar `source`, passed as `arg`:
+    /// what the argument's `VarRef` resolved in the caller's frame, else what
+    /// the caller's own slot was compiled with (a baked slot writes no record,
+    /// ADR-21148 stage 2). `None` also when neither says.
+    // Cost: O(1) expected.
+    fn caller_source_type(&self, source: &str, slot: u32, arg: &Value) -> Option<String> {
+        if let Some(crate::value::VarRefDeclared::Resolved(declared)) = arg.varref_declared() {
+            return match declared?.view() {
+                ValueView::Str(constraint) => Some(constraint.as_str().to_owned()),
+                _ => None,
+            };
+        }
+        let code_addr = self.call_frames.last()?.caller_code;
+        if slot != u32::MAX && code_addr != 0 {
+            // SAFETY: as in `caller_slot_index`: the suspended caller's code
+            // is alive while its frame is pushed.
+            let code = unsafe { &*(code_addr as *const crate::opcode::CompiledCode) };
+            let idx = slot as usize;
+            if code.locals.get(idx).map(String::as_str) == Some(source)
+                && code.declares_slot(idx)
+                && let Some(baked) = self.baked_slot_constraint(code, idx)
+            {
+                return baked.as_str().map(str::to_owned);
+            }
+        }
+        self.caller_baked_scalar_type(source)
     }
 
     /// The caller slot of an argument's source variable: the slot its
@@ -240,6 +242,7 @@ impl Interpreter {
                 // A cell minted for a caller variable that never had one tells
                 // an integer atomic that the variable was untyped (#12007).
                 self.mark_fresh_cell_declared_untyped(&cell, source);
+                self.carry_caller_descriptor(&cell, source, Some(slot), arg);
                 *self.locals.absolute_slot_mut(index) = cell.clone();
                 // A mirrored local's env copy becomes the same cell, so the
                 // caller's by-name readers (a bare block's exit, a closure
@@ -252,6 +255,34 @@ impl Interpreter {
                 }
                 Some(cell)
             }
+        }
+    }
+
+    /// Put the `is default(...)` and the declared type of the caller's scalar
+    /// `source` on the cell just made for it, so a `Nil` the callee stores
+    /// decays to them.
+    // Cost: O(1) expected.
+    pub(crate) fn carry_caller_descriptor(
+        &self,
+        cell: &Value,
+        source: &str,
+        slot: Option<u32>,
+        arg: &Value,
+    ) {
+        if let ValueView::ContainerRef(held) = cell.view()
+            && let Some(default) = self.caller_var_default(source)
+        {
+            held.set_default(default);
+        }
+        if let ValueView::ContainerRef(held) = cell.view()
+            && crate::value::lookup_container_constraint(&held).is_none()
+            && let Some(constraint) = self.caller_source_type(source, slot.unwrap_or(u32::MAX), arg)
+        {
+            crate::value::register_container_constraint_named(
+                &held,
+                &constraint,
+                &format!("${source}"),
+            );
         }
     }
 

@@ -103,7 +103,7 @@ impl Interpreter {
         // `while` whose body is the body and the step; a bail reruns its
         // iteration from the condition.
         #[cfg(feature = "jit")]
-        let mut kernel_tried = release.is_some();
+        let mut kernel_at: Option<u32> = release.is_none().then_some(0);
         #[cfg(feature = "jit")]
         let mut iterations: u32 = 0;
         // ADR-8819 D1: the condition, the body and the step run natively
@@ -111,18 +111,21 @@ impl Interpreter {
         // declines.
         #[cfg(feature = "jit")]
         let mut driver = super::vm_jit_while_driver::WhileDriver::cstyle(
-            release.is_none() && !spec.collect && code.state_locals.is_empty(),
+            release.is_none()
+                && !self.in_task_root_frame(code)
+                && !spec.collect
+                && code.state_locals.is_empty(),
             step_begin,
         );
         'c_loop: loop {
             #[cfg(feature = "jit")]
-            if !kernel_tried
+            if kernel_at == Some(iterations)
                 && !resume_in_body
                 && body_entry.is_none()
                 && !spec.collect
-                && (iterations == 0 || iterations == 256)
             {
-                kernel_tried = iterations == 256;
+                let hot = iterations > 0;
+                kernel_at = (!hot).then_some(256);
                 let shape = super::vm_loop_kernel_types::LoopShape::While {
                     cond: (cond_start, body_start),
                     body_end: loop_end,
@@ -132,12 +135,14 @@ impl Interpreter {
                     cond_start - 1,
                     shape,
                     None,
-                    iterations == 256,
+                    (hot, !hot),
                     compiled_fns,
                 ) {
                     Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {}
-                    Ok(super::vm_loop_kernel::LoopOutcome::Done) => break 'c_loop,
-                    Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_)) => kernel_tried = true,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Done(_)) => break 'c_loop,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_, wait)) => {
+                        kernel_at = iterations.checked_add(1 + wait);
+                    }
                     Err(e) => {
                         self.pop_loop_local_scope(code);
                         return Err(e);
@@ -176,7 +181,7 @@ impl Interpreter {
             if !resume_in_body && body_entry.is_none() {
                 use super::vm_jit_while_driver::Driven;
                 let ranges = (cond_start, body_start, loop_end);
-                let tally = (&mut iterations, kernel_tried);
+                let tally = (&mut iterations, kernel_at);
                 let frame = (stack_base, body_defer);
                 match self.drive_while(&mut driver, code, ranges, frame, tally, compiled_fns) {
                     Driven::Interpreted => {}
@@ -224,10 +229,11 @@ impl Interpreter {
                     Some(r) => r,
                     None => {
                         self.async_state.lazy_take_boundary_defer = body_defer;
-                        let r = self.run_range(
+                        let start = body_entry.take().unwrap_or(body_start);
+                        let r = self.run_cond_loop_body(
                             code,
-                            body_entry.take().unwrap_or(body_start),
-                            step_begin,
+                            start..step_begin,
+                            spec.collect,
                             compiled_fns,
                         );
                         self.async_state.lazy_take_boundary_defer = true;
@@ -312,10 +318,7 @@ impl Interpreter {
                         );
                         break 'body_redo;
                     }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
-                    {
+                    Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                         // Gather coroutine suspend inside a `loop`/`while`/C-style
                         // loop. Run this iteration's step now (it would otherwise
                         // run after the body's normal completion below), so that
@@ -519,12 +522,9 @@ impl Interpreter {
             first = false;
             'body_redo: loop {
                 self.async_state.lazy_take_boundary_defer = body_defer;
-                let body_res = self.run_range(
-                    code,
-                    body_entry.take().unwrap_or(body_start),
-                    cond_start,
-                    compiled_fns,
-                );
+                let start = body_entry.take().unwrap_or(body_start);
+                let body_res =
+                    self.run_cond_loop_body(code, start..cond_start, false, compiled_fns);
                 self.async_state.lazy_take_boundary_defer = true;
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
@@ -569,10 +569,7 @@ impl Interpreter {
                         self.stack.truncate(stack_base);
                         break 'body_redo;
                     }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
-                    {
+                    Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                         // A gather coroutine suspends inside this body: at a
                         // `take` here (resume right after it) or inside a
                         // loop nested in the body (resume into that loop).

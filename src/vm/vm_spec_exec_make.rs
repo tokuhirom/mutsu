@@ -125,7 +125,7 @@ impl Interpreter {
     // Cost: O(d), d = MRO depth.
     pub(super) fn spec_class_scoped_read(&mut self, target: &Value, name: Symbol) -> Option<Value> {
         let class = target.plain_instance_class()?;
-        if crate::runtime::find_method_intercept::any_user_find_method()
+        if self.types.find_method_on(class)
             || self.types.method_wrapped_on(class, name)
             || self.has_user_method_memo(class, name)
             || self.has_public_accessor_memo(class, name)
@@ -186,21 +186,22 @@ impl Interpreter {
         let name = run.body.locals.get(slot)?;
         let sym = run.body.locals_sym.get(slot).copied()?;
         let bits = run.body.env_free_decl_static(slot);
-        let refused = bits & crate::opcode::ENV_FREE_DECL_HASH == 0
-            || !self.env_free_name_checks(
-                run.body,
-                name,
-                slot,
-                (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
-            )
-            || (crate::symbol::maybe_env_key(sym)
-                && if bits & crate::opcode::ENV_FREE_DECL_HASH_SYNCED != 0 {
-                    self.env()
-                        .get_for(name, Some(sym))
-                        .is_some_and(Value::is_container_ref)
-                } else {
-                    self.env().contains_key_sym(sym)
-                });
+        let refused =
+            bits & (crate::opcode::ENV_FREE_DECL_HASH | crate::opcode::ENV_FREE_DECL_CELLED) == 0
+                || !self.env_free_name_checks(
+                    run.body,
+                    name,
+                    slot,
+                    (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
+                )
+                || (crate::symbol::maybe_env_key(sym)
+                    && if bits & crate::opcode::ENV_FREE_DECL_HASH_SYNCED != 0 {
+                        self.env()
+                            .get_for(name, Some(sym))
+                            .is_some_and(Value::is_container_ref)
+                    } else {
+                        self.env().contains_key_sym(sym)
+                    });
         (!refused).then_some(name.as_str())
     }
 

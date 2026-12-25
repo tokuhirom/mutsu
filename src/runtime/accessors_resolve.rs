@@ -1,20 +1,18 @@
 //! Method-body compilation, `resolve_code_var`, and smart-match/sequence eval.
-use crate::value::{FunctionDefHostExt};
-use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
+use crate::compiled_lazy::RoutineBodySlot;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
+use crate::value::FunctionDefHostExt;
 
 use crate::meta_ns::CORE_ROUTINE_KEY;
 
 impl Interpreter {
-
-
-
     /// Compile method bodies for a given class using the bytecode compiler.
     pub(crate) fn compile_class_methods(&mut self, class_name: &str) {
         let dist = self.module.resolve_package_distribution(class_name);
-        self.types.registry_mut()
+        self.types
+            .registry_mut()
             .map_user_methods_in_place(Symbol::intern(class_name), |def| {
                 compile_method_def_in_place_with_dist(def, class_name, dist.clone());
             });
@@ -85,7 +83,11 @@ impl Interpreter {
         }
         // Filtered like a closure capture, not the whole live env: sharing the
         // running frame's tier made its next write copy the tier (#9169).
-        let mut captured_env = self.routine_code_object_env(compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()));
+        let mut captured_env = self.routine_code_object_env(
+            compiled_body
+                .get::<crate::compiled_lazy::RoutineBody>()
+                .map(|body| body.get()),
+        );
         captured_env.remove("__mutsu_callable_type");
         // The routine's return type is its own, never the running frame's: a
         // capture taken inside `sub f(--> Supply)` (whole-env when the callee
@@ -116,14 +118,20 @@ impl Interpreter {
             );
         }
         let empty_sig = def.empty_sig;
-        let writes_free_vars = compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()).is_none_or(|cf| {
-            !cf.code.free_var_writes.is_empty() || !cf.code.free_var_container_writes.is_empty()
-        });
+        let writes_free_vars = compiled_body
+            .get::<crate::compiled_lazy::RoutineBody>()
+            .map(|body| body.get())
+            .is_none_or(|cf| {
+                !cf.code.free_var_writes.is_empty() || !cf.code.free_var_container_writes.is_empty()
+            });
         let stable_id = self.registration_clone_id(def.package.as_str(), def.name.as_str());
         // The routine's own bytecode rides along, so calling this code object runs
         // compiled code instead of re-compiling the AST body copied below
         // (ADR-0019 C6c).
-        let compiled_routine = compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()).cloned();
+        let compiled_routine = compiled_body
+            .get::<crate::compiled_lazy::RoutineBody>()
+            .map(|body| body.get())
+            .cloned();
         let declared_readonly = def.captured_readonly().cloned();
         let routine_cell = def.routine_cell().clone();
         routine_cell.note_handed_out();
@@ -145,15 +153,18 @@ impl Interpreter {
         // belong to no running routine frame, so the mentioning frame says
         // nothing about them: they take the snapshot of the frame the
         // declaration registered in instead (#11070).
-        let captured_readonly = compiled_body.get::<crate::compiled_lazy::RoutineBody>().map(|body| body.get()).and_then(|cf| {
-            if cf.code.declared_in_routine {
-                self.lexicals.capture_readonly_state(&cf.code)
-            } else if writes_free_vars || !cf.code.nested_sub_written_free.is_empty() {
-                declared_readonly
-            } else {
-                None
-            }
-        });
+        let captured_readonly = compiled_body
+            .get::<crate::compiled_lazy::RoutineBody>()
+            .map(|body| body.get())
+            .and_then(|cf| {
+                if cf.code.declared_in_routine {
+                    self.lexicals.capture_readonly_state(&cf.code)
+                } else if writes_free_vars || !cf.code.nested_sub_written_free.is_empty() {
+                    declared_readonly
+                } else {
+                    None
+                }
+            });
         // Preserve empty_sig from the FunctionDef (arity checks, e.g. sort
         // rejecting 0-arity callables), stabilize the id, and share the def's
         // composition cell (ADR-11827: this rebuild IS the routine, so a
@@ -287,11 +298,12 @@ impl Interpreter {
         let mut next: crate::value::SubData = (**data).clone();
         // The dispatcher belongs where its proto was declared (`&Pkg::f`).
         next.package = proto.package;
-        next.env
-            .insert_sym(crate::symbol::wk::multi_dispatch_declared_proto(), proto_value);
+        next.env.insert_sym(
+            crate::symbol::wk::multi_dispatch_declared_proto(),
+            proto_value,
+        );
         Value::sub_value(crate::gc::Gc::new(next))
     }
-
 
     /// `dispatcher` (a [`Self::sub_value_from_multi_candidates`] value over
     /// user candidates of the built-in operator `name`, `infix:<+>`) falling
@@ -318,7 +330,9 @@ impl Interpreter {
         // dispatcher declares (#13792). A call never binds these: it goes to
         // the captured candidates (`call_captured_candidates`).
         let arity = match next.env.get("__mutsu_multi_dispatch_name").map(Value::view) {
-            Some(ValueView::Str(name)) => crate::runtime::accessors::inferred_operator_arity(name.as_str()),
+            Some(ValueView::Str(name)) => {
+                crate::runtime::accessors::inferred_operator_arity(name.as_str())
+            }
             _ => None,
         };
         if let Some(arity) = arity {
@@ -333,7 +347,6 @@ impl Interpreter {
         }
         Value::sub_value(crate::gc::Gc::new(next))
     }
-
 
     pub(crate) fn sub_value_from_multi_candidates(
         &self,
@@ -354,8 +367,8 @@ impl Interpreter {
         // `&name` mention of this family shares it, and a scope that adds
         // candidates under an outer family has a family of its own, as
         // rakudo's derived proto is (ADR-20889 W1, #20983).
-        let family_cell =
-            crate::runtime::wrap_tables::family_anchor(&candidates).map(|cand| self.dispatch.family_cell_of(cand));
+        let family_cell = crate::runtime::wrap_tables::family_anchor(&candidates)
+            .map(|cand| self.dispatch.family_cell_of(cand));
         let mut base_env = self.env.clone();
         // The caller's callable kind belongs to its frame, not to the routine
         // being resolved. Stamp each candidate from its own declarator below.
@@ -458,7 +471,9 @@ impl Interpreter {
         // `multi pretty-json(Cool:D)` calling the imported `to-json` it also
         // exports over): `callable_declared_in_unit_of` needs a `source_file`.
         let unit_file = candidates.first().and_then(|c| c.source_file.as_deref());
-        self.with_captured_fixtures(crate::runtime::native_supply_methods::sub_with_source_file(dispatcher, unit_file))
+        self.with_captured_fixtures(crate::runtime::native_supply_methods::sub_with_source_file(
+            dispatcher, unit_file,
+        ))
     }
 
     /// `value`, a `Sub` built here from a declaration, as that declaration's
@@ -536,6 +551,7 @@ impl Interpreter {
         package: &str,
         value_name: &str,
         dispatch_name: &str,
+        param_defs: Vec<ParamDef>,
     ) -> Value {
         let mut env = self.env.clone();
         env.insert(
@@ -553,8 +569,8 @@ impl Interpreter {
         Value::make_sub(
             Symbol::intern(package),
             Symbol::intern(value_name),
-            Vec::new(),
-            Vec::new(),
+            param_defs.iter().map(|pd| pd.name.clone()).collect::<Vec<_>>(),
+            param_defs,
             Vec::new(),
             false,
             env,
@@ -568,10 +584,7 @@ impl Interpreter {
     // Cost: O(e), e = the frame env the Sub captures.
     pub(crate) fn core_routine_sub(&self, name: &str) -> Value {
         let mut env = self.env.clone();
-        env.insert(
-            CORE_ROUTINE_KEY.to_string(),
-            Value::str(name.to_string()),
-        );
+        env.insert(CORE_ROUTINE_KEY.to_string(), Value::str(name.to_string()));
         // A call carrier (`sub_is_call_carrier`): the body is empty, the call
         // goes through `call_sub_value`, which reads `CORE_ROUTINE_KEY` first.
         env.insert(
@@ -631,7 +644,8 @@ impl Interpreter {
     // Cost: O(|name|), one memoized name build and one hashed `our` probe.
     pub(crate) fn core_stash_routine(&self, name: &str) -> Option<Value> {
         let key = crate::qualified::qualified_text("&CORE", name);
-        self.get_our_var_sym(key).map(|value| value.deref_container())
+        self.get_our_var_sym(key)
+            .map(|value| value.deref_container())
     }
 
     pub(crate) fn user_declares_routine(&self, name: &str) -> bool {
@@ -646,7 +660,10 @@ impl Interpreter {
     /// Raku exposes the same routines as code values (`&sleep`,
     /// `&term:<now>`, ...), including for `.wrap`/`.unwrap`.
     fn native_callable_sub(&self, value_name: &str, dispatch_name: &str) -> Value {
-        self.routine_dispatch_sub("GLOBAL", value_name, dispatch_name)
+        // `&sleep` has Rakudo's signature, a term (`&now`) none.
+        let param_defs =
+            crate::builtins::rakudo_protos::core_param_defs(value_name).unwrap_or_default();
+        self.routine_dispatch_sub("GLOBAL", value_name, dispatch_name, param_defs)
     }
 
     pub(crate) fn resolve_code_var(&self, name: &str) -> Value {
@@ -681,7 +698,8 @@ impl Interpreter {
         // An operator is looked up under its bare categorical name: the scope was
         // already selected by the pseudo-package prefix, which is how
         // `&CALLER::LEXICAL::("infix:<+>")` reaches the built-in operator.
-        let normalized_name = crate::runtime::accessors::normalize_categorical_operator_name(bare_name);
+        let normalized_name =
+            crate::runtime::accessors::normalize_categorical_operator_name(bare_name);
         // `postcircumfix:<...>` joins the list for the same reason the other
         // three are here: the term must denote the *operator*, which for a name
         // carrying user proto/multi candidates is the by-name routine reference
@@ -799,11 +817,7 @@ impl Interpreter {
             return self.core_routine_sub(lookup_name);
         }
         if has_packages && core_visible && Self::is_builtin_function(lookup_name) {
-            return Value::routine_parts(
-                crate::sym!("GLOBAL"),
-                Symbol::intern(lookup_name),
-                false,
-            );
+            return Value::routine_parts(crate::sym!("GLOBAL"), Symbol::intern(lookup_name), false);
         }
         // For &-sigil private attribute access (e.g. &!m), the attribute
         // value is stored in env as "!m" (not "&!m"), so check directly.
@@ -876,17 +890,11 @@ impl Interpreter {
             && self.resolve_function(lookup_name).is_none()
             && self.resolve_all_multi_candidates(lookup_name).is_empty()
         {
-            return Value::routine_parts(
-                crate::sym!("GLOBAL"),
-                Symbol::intern(bare_name),
-                false,
-            );
+            return Value::routine_parts(crate::sym!("GLOBAL"), Symbol::intern(bare_name), false);
         }
         // A routine a block-scoped `use` bound lexically has no registry
         // alias: a by-name lookup in that block reads its binding (ADR-8751).
-        if !has_packages
-            && let Some(value) = self.active_lexical_import_value(lookup_name)
-        {
+        if !has_packages && let Some(value) = self.active_lexical_import_value(lookup_name) {
             return value;
         }
         // Look up as a function reference (including multi subs).
@@ -919,20 +927,6 @@ impl Interpreter {
                     None
                 }
             });
-        // A class body's `my method` shadows a same-named routine registered
-        // globally: `&STORE` inside the class's `method new` is the class's own
-        // `my method STORE`, not a `sub STORE` declared elsewhere. Only a
-        // method sees it: the key sits in the
-        // body's env, which the unit's plain subs share.
-        if !has_packages
-            && self.inside_routine()
-            && self.routine_stack.last().is_some_and(|f| f.is_method)
-            && let Some(sub_val) = self
-                .env
-                .get(&format!("{}{lookup_name}", crate::env::CLASS_LEXICAL_METHOD_PREFIX))
-        {
-            return sub_val.clone();
-        }
         // A routine lexical to a scope that has since exited (a class body's
         // `my method`) is still carried by the closure env under its reserved
         // key, for the routines (methods) that close over that scope; code
@@ -1064,10 +1058,12 @@ impl Interpreter {
                 && !self.has_proto_token(lookup_name)
                 && let Some(regex_value) = self.extract_token_regex_value(lookup_name)
             {
-                Value::routine_token_capture(package, name, std::sync::Arc::new(regex_value))
-            } else if !is_regex_ref
-                && let Some(proto) = self.resolve_proto_function(lookup_name)
-            {
+                self.regex_with_declared_roles(Value::routine_token_capture(
+                    package,
+                    name,
+                    std::sync::Arc::new(regex_value),
+                ))
+            } else if !is_regex_ref && let Some(proto) = self.resolve_proto_function(lookup_name) {
                 // A routine proto with no candidates yet (`my proto f(Int)
                 // {*}` as a value, CompUnit::Util's `push-unit-multi`) is a
                 // dispatcher of its own: it outlives its declaring scope, takes
@@ -1105,15 +1101,16 @@ impl Interpreter {
             // Rakudo's process-level `&*EXIT` is the `exit` routine itself
             // (`&*EXIT.name` is `exit`), so `&*EXIT(1)` — zef's `MAIN` `CATCH`
             // — exits. A caller's own `my &*EXIT` was found in the env above.
-            let routine = if lookup_name == "EXIT" { "exit" } else { lookup_name };
+            let routine = if lookup_name == "EXIT" {
+                "exit"
+            } else {
+                lookup_name
+            };
             Value::routine_parts(crate::sym!("GLOBAL"), Symbol::intern(routine), false)
         } else {
             Value::NIL
         }
     }
-
-
-
 
     /// Strip pseudo-package prefixes (SETTING::, OUTER::, CALLER::, CORE::, etc.)
     /// from a qualified name and return the final bare function name.
@@ -1208,11 +1205,7 @@ fn compile_methods_for_map(
 ) {
     for overloads in methods.values_mut() {
         for def in overloads.iter_mut() {
-            compile_method_def_in_place_with_dist(
-                def,
-                package_name,
-                distribution.clone(),
-            );
+            compile_method_def_in_place_with_dist(def, package_name, distribution.clone());
         }
     }
 }
@@ -1251,7 +1244,10 @@ pub(crate) fn with_proto_shadowing_core(dispatcher: Value) -> Value {
 /// The core routines Rakudo binds in the PROCESS stash as `&*name`.
 // Cost: O(1), a fixed-size name table.
 fn is_dynamic_core_routine(name: &str) -> bool {
-    matches!(name, "chdir" | "ARGS-TO-CAPTURE" | "GENERATE-USAGE" | "EXIT")
+    matches!(
+        name,
+        "chdir" | "ARGS-TO-CAPTURE" | "GENERATE-USAGE" | "EXIT"
+    )
 }
 
 impl Interpreter {
@@ -1280,10 +1276,7 @@ impl Interpreter {
 /// through them is undefined (roast pseudo-6c: `!defined(&GLOBAL::say)`).
 /// `GLOBAL::CORE::not` still sees CORE because CORE is the innermost prefix.
 fn innermost_pseudo_is_package_only(name: &str) -> bool {
-    matches!(
-        leading_pseudo_packages(name).1,
-        Some("GLOBAL" | "OUR")
-    )
+    matches!(leading_pseudo_packages(name).1, Some("GLOBAL" | "OUR"))
 }
 
 /// The run of pseudo-package qualifiers (`SETTING::`, `OUTER::`,
@@ -1322,14 +1315,16 @@ impl Interpreter {
     // Cost: O(n), n = the name's length (two keyed `our` probes).
     pub(crate) fn package_code_stash_entry(&self, qualified_name: &str) -> Option<Value> {
         let global = crate::qualified::qualified_text("GLOBAL", qualified_name);
-        [format!("&{qualified_name}"), format!("&{}", global.as_str())]
-            .iter()
-            .find_map(|key| self.get_our_var(key))
-            .map(|value| value.deref_container())
-            .filter(crate::runtime::types::value_is_defined)
+        [
+            format!("&{qualified_name}"),
+            format!("&{}", global.as_str()),
+        ]
+        .iter()
+        .find_map(|key| self.get_our_var(key))
+        .map(|value| value.deref_container())
+        .filter(crate::runtime::types::value_is_defined)
     }
 }
-
 
 impl crate::runtime::type_state::TypeState {
     /// Check all methods in a class for assignment to native-typed read-only
@@ -1343,8 +1338,7 @@ impl crate::runtime::type_state::TypeState {
         let registry = self.registry();
         registry.classes.get(class_name)?;
         for method_name in registry.owner_method_names(class_name) {
-            let Some(overloads) =
-                registry.user_method_overloads(class_name, method_name.as_str())
+            let Some(overloads) = registry.user_method_overloads(class_name, method_name.as_str())
             else {
                 continue;
             };

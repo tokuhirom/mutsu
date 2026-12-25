@@ -100,6 +100,9 @@ impl Interpreter {
                 _ => args[2].clone(),
             };
             let method_value = unwrap_method_instance_callable(&method_arg);
+            if role_target.is_none() {
+                self.refuse_duplicate_method(&class_name, &method_name, &args[2], private)?;
+            }
             if let ValueView::Routine {
                 package,
                 name,
@@ -222,9 +225,10 @@ impl Interpreter {
                 // across the whole family, so keeping one user candidate's
                 // typed `param_defs` (`multi infix:<==>(Foo:D, Foo:D)`
                 // declared elsewhere) would reject the builtin's operands.
-                let (declared, _) = self.callable_signature(&method_value);
+                let arity = crate::runtime::accessors::inferred_operator_arity(&name.resolve())
+                    .unwrap_or_else(|| self.callable_signature(&method_value).0.len());
                 let params: Vec<String> =
-                    (0..declared.len()).map(|i| format!("arg{i}")).collect();
+                    (0..arity).map(|i| format!("arg{i}")).collect();
                 let param_defs = Vec::new();
                 let call_name = if crate::qualified::is_global_package(package) {
                     name
@@ -429,7 +433,6 @@ impl crate::runtime::type_state::TypeState {
                 attribute_smileys: HashMap::new(),
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
-                alias_attributes: HashSet::new(),
                 native_methods: HashSet::new(),
                 mro: sym_mro(&[class_name]),
                 wildcard_handles: vec![],

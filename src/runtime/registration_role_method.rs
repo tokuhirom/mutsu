@@ -2,10 +2,8 @@
 //! `submethod` arm of the role-body walk. Pure mechanical extraction from
 //! `registration_role.rs` — no behavior change.
 
-use super::registration_class::make_delegation_method;
 use super::registration_role_decl::RoleDeclCx;
 use super::*;
-use crate::ast::HandleSpec;
 
 impl Interpreter {
     /// The `method` arm of the role-body walk: validate the declaration and
@@ -120,6 +118,9 @@ impl Interpreter {
                     // `my subset`, ...) is not registered until the body
                     // runs; accept its name here.
                     || cx.body_declared_types.contains(tc_base)
+                    // ... under its storage name when the signature was already
+                    // resolved: only a declaration has one (ADR-0047).
+                    || tc_base.contains('\u{0}')
                     // A bare enum member in a method signature is a literal
                     // value constraint, not a type name (`multi method
                     // encode(Text, ...)` where Text is an enum member).
@@ -404,38 +405,7 @@ impl Interpreter {
         // `handles` on a role method: synthesize forwarder methods.
         if !is_role_private && !decl.handles.is_empty() {
             let source_attr_marker = format!("&{}", resolved_method_name);
-            let handles = self.expand_handle_specs(&decl.handles);
-            for spec in &handles {
-                match spec {
-                    HandleSpec::Name(target) => {
-                        cx.role_def
-                            .methods
-                            .entry(target.clone())
-                            .or_default()
-                            .push(make_delegation_method(&source_attr_marker, target));
-                    }
-                    HandleSpec::Rename { exposed, target } => {
-                        cx.role_def
-                            .methods
-                            .entry(exposed.clone())
-                            .or_default()
-                            .push(make_delegation_method(&source_attr_marker, target));
-                    }
-                    HandleSpec::Wildcard => {
-                        cx.role_def
-                            .wildcard_handles
-                            .push(source_attr_marker.clone());
-                    }
-                    HandleSpec::Regex(pattern) => {
-                        cx.role_def
-                            .wildcard_handles
-                            .push(format!("{}:regex:{}", source_attr_marker, pattern));
-                    }
-                    HandleSpec::Type(_) => {}
-                    // Expression-backed specs are expanded before this branch.
-                    HandleSpec::Expr(_) => {}
-                }
-            }
+            self.apply_handle_specs_to_role(&decl.handles, &source_attr_marker, &mut cx.role_def);
         }
         Ok(())
     }

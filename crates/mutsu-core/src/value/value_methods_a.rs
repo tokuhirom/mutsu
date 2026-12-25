@@ -381,6 +381,31 @@ impl Value {
         }
     }
 
+    /// Whether this is one of the shapes a `Regex` takes: an anonymous
+    /// `/.../`, one carrying adverbs, or a named `regex`/`token`/`rule`.
+    // Cost: O(1).
+    pub fn is_regex_shape(&self) -> bool {
+        matches!(
+            self.view(),
+            ValueView::Regex(_)
+                | ValueView::RegexWithAdverbs(_)
+                | ValueView::Routine { is_regex: true, .. }
+        )
+    }
+
+    /// The regex under the roles mixed into it (`/a/ but R`, `&r does R`), or
+    /// the value itself when it is no such regex. Code that matches with a
+    /// regex reads it through this: the roles change what the object answers,
+    /// not what it matches.
+    // Cost: O(d), d = nested mixins (one in practice).
+    pub fn without_regex_roles(self) -> Value {
+        let inner = match self.view() {
+            ValueView::Mixin(inner, _) => inner.as_ref().clone().without_regex_roles(),
+            _ => return self,
+        };
+        if inner.is_regex_shape() { inner } else { self }
+    }
+
     /// Source-level provenance carried by a parser-created regex value, or
     /// `None` for synthesized/legacy values without a structural tree.
     pub fn regex_source_tree(&self) -> Option<&crate::regex_tree::RegexTree> {
@@ -932,6 +957,16 @@ impl Value {
         Value::from_repr(ValueRepr::Hash(Gc::new(data), false))
     }
 
+    /// Whether this is a Set, a Bag or a Mix, mutable or not. None of them is
+    /// `Iterable`: an operator that reads lists takes one as a single item.
+    // Cost: O(1).
+    pub fn is_quanthash(&self) -> bool {
+        matches!(
+            self.view(),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        )
+    }
+
     /// True when this value is a `$`-scalar-itemized hash (`$(%h)` / `.item` /
     /// `my $h = %x`). The per-holder itemization flag lives on the `Value::Hash`
     /// variant, not in the shared `HashData`, so two holders of the same hash
@@ -1008,6 +1043,23 @@ impl Value {
         self.0.is_iterable_instance()
     }
 
+    /// The list an object of an `Array` or `List` subclass holds, in a `$`
+    /// container or not. `None` for any other value.
+    // Cost: O(1).
+    pub fn list_subclass_storage(&self) -> Option<Value> {
+        if !self.is_iterable_instance() {
+            return None;
+        }
+        let ValueView::Instance { attributes, .. } = self.view() else {
+            return None;
+        };
+        let storage = attributes
+            .as_map()
+            .get(crate::symbol::wk::array_storage())?
+            .deref_container();
+        Some(storage.deitemize_element())
+    }
+
     /// Return this value with its instance itemization flag set to `itemized`,
     /// over the same object. Any value but an iterable instance is unchanged.
     // Cost: O(1).
@@ -1082,6 +1134,12 @@ impl Value {
             // while a `Scalar` wrapper means exactly "stop flattening".
             ValueRepr::Slip(items, _) => Value::Slip(items, true),
             ValueRepr::SlipShared(data, _) => Value::from_repr(ValueRepr::SlipShared(data, true)),
+            // An object of a list or hash class records the container itself.
+            repr @ ValueRepr::Instance { .. }
+                if Value::from_repr(repr.clone()).is_iterable_instance() =>
+            {
+                Value::from_repr(repr).with_instance_itemized(true)
+            }
             // Any other aggregate (Range, LazyList, Set/Bag/Mix, ...) is wrapped
             // in a `Scalar` container so it becomes a single non-flattening
             // element in list context (mirrors the `.item` method form in

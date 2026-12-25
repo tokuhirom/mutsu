@@ -86,6 +86,10 @@ pub(crate) enum LeanShapes {
     /// [`Self::Method`] for a guarded plan (`vm_method_call_plan_where`),
     /// whose guard decides the parameters' `where` clauses.
     GuardedMethod,
+    /// [`Self::Method`] with a `*@x` too, which the lean frame does not bind:
+    /// a call the fast binder's frame runs, from a body that could not see
+    /// the difference (`MethodCallPlan::lean_but_slurpy`).
+    SlurpyMethod,
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
     /// (`:$!x`, `:@!x`, `:%!x`), bound by the fast binders' shared named arm
@@ -165,7 +169,10 @@ pub(crate) fn lean_frame_eligible_with(
                 shapes != LeanShapes::PhaseStep,
             )
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd))
-                || (shapes == LeanShapes::Method && lean_plain_named_ok(def, idx, pd)))
+                || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
+                    && lean_plain_named_ok(def, idx, pd))
+                || (shapes == LeanShapes::SlurpyMethod
+                    && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
                     // A builtin type, or a user class (not a role, subset or
                     // enum, whose checks read more than the instance's class),
@@ -325,6 +332,8 @@ impl Interpreter {
         base: Value,
         resume: Option<Box<super::vm_spec_run::SpecResume>>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        // As in `call_compiled_method`.
+        let base = base.with_instance_itemized(false);
         let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let result = self.call_compiled_method_lean_in_unit(call, args, base, resume);
@@ -402,7 +411,6 @@ impl Interpreter {
             // and `$!` for the callees this body runs.
             self.env_mut().set_callable_id(method_callable_id as i64);
         }
-        let saved_var_bindings = self.lexicals.take_var_bindings();
         self.types.push_method_class_sym(owner_sym, Some(false));
         let body_package = match body_package {
             Some(package) => package,
@@ -684,13 +692,6 @@ impl Interpreter {
                 self.clone_env()
             });
 
-        let method_var_bindings = self.lexicals.take_var_bindings();
-        let mut restored_bindings = saved_var_bindings;
-        for (k, v) in method_var_bindings {
-            restored_bindings.insert(k, v);
-        }
-        self.lexicals.restore_var_bindings(restored_bindings);
-
         self.pop_routine();
         self.types.pop_method_class();
         if let Some(pkg) = saved_package {
@@ -813,12 +814,11 @@ impl crate::runtime::type_state::TypeState {
 /// Whether the lean frame binds every parameter of `def` without the call's
 /// argument sources: an aggregate reads its source
 /// (`light_aggregate_param_value`); the invocant, a scalar, a named parameter
-/// (`bind_named_param_fast`) and the skipped `*%_` never do.
+/// (`bind_named_param_fast`), the skipped `*%_` and a `*@x`, whose Array is
+/// a fresh one (`bind_array_slurpy`), never do.
 // Cost: O(p), p = parameters; once per plan.
 pub(super) fn lean_reads_no_arg_sources(def: &crate::runtime::MethodDef) -> bool {
-    def.param_defs.iter().all(|pd| {
-        !(pd.name.starts_with('@') || pd.name.starts_with('%'))
-            || (pd.slurpy && pd.name.starts_with('%'))
-            || pd.named
-    })
+    def.param_defs
+        .iter()
+        .all(|pd| !(pd.name.starts_with('@') || pd.name.starts_with('%')) || pd.slurpy || pd.named)
 }

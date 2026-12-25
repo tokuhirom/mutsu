@@ -751,7 +751,6 @@ dependencies = [
  "num-integer",
  "num-traits",
  "regex",
- "regex-syntax",
  "rustc-hash",
  "rustyline",
  "serde",
