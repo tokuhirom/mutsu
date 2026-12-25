@@ -103,6 +103,7 @@ fn op_is_recordable(code: &CompiledCode, op: &OpCode, declared: &[u32]) -> bool 
         // (a container reached twice).
         | OpCode::Dup
         | OpCode::ReplaceBelow(_)
+        | OpCode::DecontBelow(_)
         | OpCode::WrapVarRef { .. }
         | OpCode::CaptureVarCell
         | OpCode::Jump(_)

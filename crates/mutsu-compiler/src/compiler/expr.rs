@@ -49,6 +49,9 @@ impl Compiler {
     }
 
     pub(super) fn compile_expr(&mut self, expr: &Expr) {
+        if self.compile_late_cell(expr) {
+            return;
+        }
         self.expr_depth += 1;
         if self.implicit_underscore || self.implicit_named_underscore {
             self.note_implicit_slurpy_read(expr);
@@ -71,6 +74,11 @@ impl Compiler {
             Some(call) => self.compile_expr_inner(&call),
             None => self.compile_expr_inner(expr),
         }
+        if self.sets_declared_match_var(expr)
+            && !matches!(self.code.ops.last(), Some(OpCode::TakeMatchVar))
+        {
+            self.code.emit(OpCode::TakeMatchVar);
+        }
         if let Some(slot) = slice {
             self.fatal_slice_indices.truncate(slice_mark);
             self.emit_slice_fatalize(slot);
@@ -84,6 +92,22 @@ impl Compiler {
         self.fatalize_exempt
             .truncate(exempt_mark.min(self.fatalize_exempt.len()));
         self.expr_depth -= 1;
+    }
+
+    /// Whether `expr` calls a string method that sets `$/`, in a scope whose
+    /// `$/` has a slot (a `my $/`; the methods write it by name).
+    // Cost: O(1).
+    fn sets_declared_match_var(&self, expr: &Expr) -> bool {
+        let may_match = match expr {
+            Expr::MethodCall { name, .. } => {
+                *name == crate::sym!("match")
+                    || *name == crate::sym!("subst")
+                    || *name == crate::sym!("subst-mutate")
+            }
+            Expr::DynamicMethodCall { .. } => true,
+            _ => false,
+        };
+        may_match && self.local_map.contains_key("/")
     }
 
     fn compile_expr_inner(&mut self, expr: &Expr) {

@@ -566,12 +566,29 @@ impl Interpreter {
         if let Some(pipe) = Self::lazy_zip_pipe(&columns, combine) {
             return Ok(pipe);
         }
-        let rows = self.zip_rows_bounded(&columns)?;
+        let rows = if Self::combiner_needs_element_cells(&combiner) {
+            self.zip_rows_with_element_containers(&columns)?
+        } else {
+            self.zip_rows_bounded(&columns)?
+        };
         let mut result = Vec::with_capacity(rows.len());
         for row in rows {
             result.push(self.zip_with_combine_row(&combiner, row)?);
         }
         Ok(Value::seq(result))
+    }
+
+    /// Whether the `:with` routine of a `zip` or `cross` may write the elements
+    /// it is given (`cross(@a, 3, with => -> \a, \b { a = a + b })`), so it
+    /// must get their containers and not their values.
+    // Cost: O(p * n), p = parameters, n = AST nodes of the routine's body.
+    pub(super) fn combiner_needs_element_cells(combiner: &Value) -> bool {
+        match combiner.view() {
+            ValueView::Sub(data) => {
+                crate::runtime::callback_containers::callback_needs_element_cells(&data)
+            }
+            _ => false,
+        }
     }
 
     /// Plain `zip(...)` (no `:with`) with an unbounded column: a lazy pipe

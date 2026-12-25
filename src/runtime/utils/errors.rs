@@ -24,17 +24,18 @@ pub(crate) fn merge_junction(kind: JunctionKind, left: Value, right: Value) -> V
 /// The eigenstates an infix junction operator builds from its operands.
 /// Rakudo's `infix:<|>`/`&`/`^` take `+values`, whose slurpy slips a
 /// (non-itemized) `Slip` operand into the list: `|(1, 2) | 3` is
-/// `any(1, 2, 3)`, not `any((1 2), 3)`.
+/// `any(1, 2, 3)`, not `any((1 2), 3)`. An eigenstate is a value, without the
+/// `$` container an operand came in.
 // Cost: O(n), n = operand count after slipping.
 pub(crate) fn junction_operands(values: Vec<Value>) -> Vec<Value> {
     if !values.iter().any(is_bare_slip) {
-        return values;
+        return values.into_iter().map(Value::deitemize_element).collect();
     }
     let mut out = Vec::with_capacity(values.len());
     for v in values {
         match v.view() {
             ValueView::Slip(items) if !v.slip_is_itemized() => out.extend(items.iter().cloned()),
-            _ => out.push(v),
+            _ => out.push(v.deitemize_element()),
         }
     }
     out
