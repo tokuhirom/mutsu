@@ -490,6 +490,7 @@ impl Interpreter {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCall target")
         })?;
         let (target, target_was_itemized) = hyper_target(target);
+        self.reify_hyper_stage(&target)?;
         if arity == 0 && !quoted && method_raw == "__mutsu_hyper_zen" {
             let items = hyper_source_items(&target);
             let result = items.into_iter().map(Value::deitemize_element).collect();
@@ -1631,8 +1632,9 @@ impl Interpreter {
             let body = std::sync::Arc::clone(&body);
             let (items, _) = self.take_seq_body(&body)?;
             body.store_taken_elements(items);
+            return Ok(());
         }
-        Ok(())
+        self.reify_hyper_stage(target)
     }
 
     /// `OpCode::HyperMethodCallDynamic` (`@a>>."$name"()`, `@a>>.&f`). Owns

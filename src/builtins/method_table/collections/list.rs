@@ -699,7 +699,9 @@ pub(crate) fn join_items(items: &[Value], sep: &str) -> Option<Value> {
                     | ValueView::LazyThunk(_)
                     | ValueView::Nil
                     | ValueView::Package(_)
-            ) || matches!(inner.view(), ValueView::Seq(s) if s.awaits_vm_reify())
+            ) || inner
+                .seq_body_of()
+                .is_some_and(|body| body.awaits_vm_reify())
         }) || crate::value::gist::str_needs_dispatch(v)
             || crate::Interpreter::list_str_needs_interpreter(v)
     }) {

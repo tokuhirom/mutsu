@@ -103,7 +103,8 @@ pub(crate) fn holds_deferred_seq(arg: &Value) -> bool {
     with_flattened_elements(arg, |items| {
         items.iter().any(|v| {
             matches!(v.view(), ValueView::Seq(body)
-                if body.is_map_grep_source() || body.is_gather_source())
+                | ValueView::HyperSeq(body)
+                | ValueView::RaceSeq(body) if body.is_map_grep_source() || body.is_gather_source())
                 || holds_deferred_seq(v)
         })
     })
