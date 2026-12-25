@@ -11,6 +11,7 @@ pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
+pub mod positional_prologue;
 pub mod subscript_target_sites;
 mod topic_param_code;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
@@ -6332,6 +6333,24 @@ pub struct CompiledDeclExpr {
 }
 
 impl CompiledDeclExpr {
+    /// Whether the chunk is an expression that declares nothing and assigns
+    /// no variable: the scope a carrier block opens around it would have
+    /// nothing to undo.
+    // Cost: O(1).
+    #[inline]
+    pub fn opens_no_scope(&self) -> bool {
+        let code = &*self.code;
+        code.locals.is_empty()
+            && code.stmt_pool.is_empty()
+            && code.sub_decl_plans.is_empty()
+            && code.my_declared_sym.is_empty()
+            && code.state_locals.is_empty()
+            && code.free_var_writes.is_empty()
+            && code.free_var_container_writes.is_empty()
+            && !code.needs_reflective_capture
+            && self.fns.is_empty()
+    }
+
     /// The CORE term keyword (`True`, `False`, `Nil`, ...) this chunk is, and
     /// the constant it folds to, when the whole chunk is that one
     /// `OpCode::GetShadowableTerm`: what a compunit that imported through a
@@ -17785,6 +17804,8 @@ pub struct CompiledFunction {
     /// function of its compiled shape alone. Read through the VM's
     /// `routine_frame_needs`. Not serialized.
     pub frame_needs_memo: frame_needs::FrameNeedsMemo,
+    /// Memoized [`Self::positional_prologue`]. Not serialized.
+    pub positional_prologue_memo: positional_prologue::PositionalPrologueMemo,
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub source_file: Option<String>,
@@ -17940,17 +17961,19 @@ pub struct CompiledFunction {
     /// omitted value is a compile-time constant — a literal default (`''`, `1`,
     /// `Nil`) or the type object a bare `?` binds. `None` for a mandatory
     /// parameter, and also for an optional one whose default is an arbitrary
-    /// expression (which only the general binder can evaluate).
+    /// expression ([`Self::positional_prologue`] or the general binder
+    /// evaluates it).
     ///
     /// [`Self::light_required_positionals`] is what distinguishes those two
     /// `None` cases; consult it, not this vector, to decide eligibility.
     pub param_const_fills: Vec<Option<Value>>,
     /// How many leading positional parameters a light call MUST be given,
-    /// with every parameter past that point fillable from `param_const_fills`.
+    /// with every parameter past that point fillable from `param_const_fills`
+    /// or evaluated in the prologue ([`Self::positional_prologue`]).
     ///
-    /// `None` when the signature cannot be served that way — a non-constant
-    /// default, an optional parameter whose omitted value is not a constant, or
-    /// a mandatory parameter sitting after an optional one. The light paths then
+    /// `None` when the signature cannot be served that way — a default the
+    /// prologue does not take, or a mandatory parameter sitting after an
+    /// optional one. The light paths then
     /// stay off the routine entirely, exactly as they did before defaults were
     /// admitted at all.
     pub light_required_positionals: Option<usize>,
@@ -18756,6 +18779,7 @@ mod compiled_fns_identity {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
             frame_needs_memo: Default::default(),
+            positional_prologue_memo: Default::default(),
             source_file: None,
             params: Default::default(),
             param_defs: Default::default(),

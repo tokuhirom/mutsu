@@ -211,6 +211,7 @@ pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
 mod vm_call_light_named_prologue;
 mod vm_call_light_nominal;
+mod vm_call_light_prologue;
 mod vm_call_light_typed;
 mod vm_call_light_uint;
 mod vm_call_method_compiled;
