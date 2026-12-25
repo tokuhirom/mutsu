@@ -6,7 +6,6 @@
 ($set) Z (7, 8, 9)	#23782
 ($set).flat	#23782
 ($set).produce({ $^a ~ $^b })	#23782
-($sublist) (|) (7,)	#23782
 ($sublist) X (7, 8)	#23782
 ($sublist) Z (7, 8, 9)	#23782
 ($sublist) cmp (3, 1, 2)	#23782
@@ -29,7 +28,6 @@
 (slip(3, 1, 2)).cache	#23782
 (slip(3, 1, 2)).list	#23782
 (slip(3, 1, 2)).skip(2)	#23782
-3 (elem) ($sublist)	#23782
 @var[$hash]	#23782
 @var[$hash]:p	#23782
 @var[$set]	#23782
@@ -45,24 +43,13 @@
 [|] $hash	#23782
 [|] $list	#23782
 [|] $sublist	#23782
-[|] (3, 1, 2)	#23782
-[|] (3, 1, 2).map({ $_ })	#23782
-[|] (3, 1, 2).map({ $_ }).List	#23782
-[|] 1..3	#23782
-[|] @native	#23782
 [|] @nested[0]	#23782
-[|] @typed	#23782
-[|] @var	#23782
-[|] sigilless	#23782
-[|] slip(3, 1, 2)	#23782
 [~] $range	#23782
 all($array, 9)	#23782
 all($bound, 9)	#23782
 all($hash)	#23782
 all($hash, 9)	#23782
 all($list, 9)	#23782
-all($range)	#23782
-all($sublist)	#23782
 all($sublist, 9)	#23782
 all(%hash)	#23782
 all(@nested[0], 9)	#23782
@@ -71,8 +58,6 @@ any($bound, 9)	#23782
 any($hash)	#23782
 any($hash, 9)	#23782
 any($list, 9)	#23782
-any($range)	#23782
-any($sublist)	#23782
 any($sublist, 9)	#23782
 any(%hash)	#23782
 any(@nested[0], 9)	#23782
@@ -128,48 +113,6 @@ cache(sigilless)	#23782
 cache(sigilless, 9)	#23782
 cache(slip(3, 1, 2))	#23782
 cache(slip(3, 1, 2), 9)	#23782
-categorize({ .gist }, $array)	#23782
-categorize({ .gist }, $array, 9)	#23782
-categorize({ .gist }, $bound)	#23782
-categorize({ .gist }, $bound, 9)	#23782
-categorize({ .gist }, $hash)	#23782
-categorize({ .gist }, $hash, 9)	#23782
-categorize({ .gist }, $list)	#23782
-categorize({ .gist }, $list, 9)	#23782
-categorize({ .gist }, $set)	#23782
-categorize({ .gist }, $set, 9)	#23782
-categorize({ .gist }, %hash, 9)	#23782
-categorize({ .gist }, (3, 1, 2), 9)	#23782
-categorize({ .gist }, (3, 1, 2).map({ $_ }), 9)	#23782
-categorize({ .gist }, (3, 1, 2).map({ $_ }).List, 9)	#23782
-categorize({ .gist }, 1..3, 9)	#23782
-categorize({ .gist }, @native, 9)	#23782
-categorize({ .gist }, @nested[0])	#23782
-categorize({ .gist }, @nested[0], 9)	#23782
-categorize({ .gist }, @typed, 9)	#23782
-categorize({ .gist }, @var, 9)	#23782
-categorize({ .gist }, sigilless, 9)	#23782
-classify({ .gist }, $array)	#23782
-classify({ .gist }, $array, 9)	#23782
-classify({ .gist }, $bound)	#23782
-classify({ .gist }, $bound, 9)	#23782
-classify({ .gist }, $hash)	#23782
-classify({ .gist }, $hash, 9)	#23782
-classify({ .gist }, $list)	#23782
-classify({ .gist }, $list, 9)	#23782
-classify({ .gist }, $set)	#23782
-classify({ .gist }, $set, 9)	#23782
-classify({ .gist }, %hash, 9)	#23782
-classify({ .gist }, (3, 1, 2), 9)	#23782
-classify({ .gist }, (3, 1, 2).map({ $_ }), 9)	#23782
-classify({ .gist }, (3, 1, 2).map({ $_ }).List, 9)	#23782
-classify({ .gist }, 1..3, 9)	#23782
-classify({ .gist }, @native, 9)	#23782
-classify({ .gist }, @nested[0])	#23782
-classify({ .gist }, @nested[0], 9)	#23782
-classify({ .gist }, @typed, 9)	#23782
-classify({ .gist }, @var, 9)	#23782
-classify({ .gist }, sigilless, 9)	#23782
 cross($set, (7, 8))	#23782
 cross($sublist, (7, 8))	#23782
 cross(slip(3, 1, 2), (7, 8))	#23782
@@ -177,7 +120,6 @@ hash($set)	#23782
 hash($set, 9)	#23782
 hash($sublist, 9)	#23782
 head(2, @native)	#23782
-head(2, endless).List, $pulled	#23782
 item($sublist)	#23782
 join($set)	#23782
 join($set, 9)	#23782
@@ -185,27 +127,14 @@ list($set)	#23782
 list($sublist)	#23782
 list(endless)[^2], $pulled	#23782
 map({ [$_] }, 1..3, 9)	#23782
-max($array)	#23782
-max($bound)	#23782
-max($hash)	#23782
-max($list)	#23782
-max($range)	#23782
 max($sublist, 9)	#23782
 max(%hash, 9)	#23782
-max(@nested[0])	#23782
-min($array)	#23782
-min($bound)	#23782
-min($hash)	#23782
-min($list)	#23782
-min($range)	#23782
 min($sublist, 9)	#23782
 min((3, 1, 2), 9)	#23782
 min((3, 1, 2).map({ $_ }), 9)	#23782
 min((3, 1, 2).map({ $_ }).List, 9)	#23782
-min(@nested[0])	#23782
 min(@var, 9)	#23782
 min(sigilless, 9)	#23782
-min(slip(3, 1, 2), 9)	#23782
 minmax($hash)	#23782
 minmax($set)	#23782
 minmax($set, 9)	#23782
@@ -232,8 +161,6 @@ none($bound, 9)	#23782
 none($hash)	#23782
 none($hash, 9)	#23782
 none($list, 9)	#23782
-none($range)	#23782
-none($sublist)	#23782
 none($sublist, 9)	#23782
 none(%hash)	#23782
 none(@nested[0], 9)	#23782
@@ -242,29 +169,11 @@ one($bound, 9)	#23782
 one($hash)	#23782
 one($hash, 9)	#23782
 one($list, 9)	#23782
-one($range)	#23782
-one($sublist)	#23782
 one($sublist, 9)	#23782
 one(%hash)	#23782
 one(@nested[0], 9)	#23782
 produce(&[+], endless)[^2], $pulled	#23782
-produce({ $^a ~ $^b }, $set)	#23782
-produce({ $^a ~ $^b }, $set, 9)	#23782
-produce({ $^a ~ $^b }, $sublist)	#23782
-produce({ $^a ~ $^b }, $sublist, 9)	#23782
 produce({ $^a ~ $^b }, %hash)	#23782
-produce({ $^a ~ $^b }, (3, 1, 2), 9)	#23782
-produce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }), 9)	#23782
-produce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }).List, 9)	#23782
-produce({ $^a ~ $^b }, 1..3, 9)	#23782
-produce({ $^a ~ $^b }, @native, 9)	#23782
-produce({ $^a ~ $^b }, @typed, 9)	#23782
-produce({ $^a ~ $^b }, @var, 9)	#23782
-produce({ $^a ~ $^b }, sigilless, 9)	#23782
-reduce({ $^a ~ $^b }, $sublist)	#23782
-reduce({ $^a ~ $^b }, slip(3, 1, 2), 9)	#23782
-reverse($range)	#23782
-reverse($sublist)	#23782
 reverse(%hash)	#23782
 reverse(%hash, 9)	#23782
 reverse((3, 1, 2), 9)	#23782
@@ -274,7 +183,6 @@ reverse(@native)	#23782
 reverse(@var, 9)	#23782
 reverse(endless)	#23782
 reverse(sigilless, 9)	#23782
-reverse(slip(3, 1, 2), 9)	#23782
 roundrobin(%hash, (7, 8))	#23782
 roundrobin(slip(3, 1, 2), (7, 8))	#23782
 set($array)	#23782
@@ -291,47 +199,14 @@ set(@nested[0])	#23782
 set(@nested[0], 9)	#23782
 set(slip(3, 1, 2))	#23782
 set(slip(3, 1, 2), 9)	#23782
-skip(1, endless)[^2], $pulled	#23782
-skip(2, (3, 1, 2), 9)	#23782
-skip(2, (3, 1, 2).map({ $_ }), 9)	#23782
-skip(2, (3, 1, 2).map({ $_ }).List, 9)	#23782
-skip(2, 1..3, 9)	#23782
-skip(2, @native, 9)	#23782
-skip(2, @nested[0])	#23782
-skip(2, @nested[0], 9)	#23782
-skip(2, @typed, 9)	#23782
-skip(2, @var, 9)	#23782
-skip(2, sigilless)	#23782
-slip($range)	#23782
-slip($sublist)	#23782
-sort($range)	#23782
 sort($sublist, 9)	#23782
-sort(1..3, 9)	#23782
 sort(@native)	#23782
-sort(slip(3, 1, 2), 9)	#23782
-squish($array)	#23782
-squish($bound)	#23782
-squish($hash)	#23782
-squish($list)	#23782
-squish($range)	#23782
-squish($set)	#23782
-squish($sublist)	#23782
 squish(@native)	#23782
-squish(@nested[0])	#23782
-sum($range)	#23782
 sum($range, 9)	#23782
 sum(endless)	#23782
 sum(slip(3, 1, 2))	#23782
 tail(2, @native)	#23782
-unique($array)	#23782
-unique($bound)	#23782
-unique($hash)	#23782
-unique($list)	#23782
-unique($range)	#23782
-unique($set)	#23782
-unique($sublist)	#23782
 unique(@native)	#23782
-unique(@nested[0])	#23782
 val($array)	#23782
 val($array, 9)	#23782
 val($bound)	#23782
