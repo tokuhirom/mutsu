@@ -615,12 +615,23 @@ impl Compiler {
     /// The temp's name embeds the accessor spelling (`@.a`) so an element type
     /// error still names something the user wrote -- see
     /// `format_var_name_for_error`.
-    fn bind_method_rooted_chain_root(&mut self, target: &Expr, binding: bool) -> Option<Expr> {
+    ///
+    /// `bind_positional` is `Some` for a `:=`, whether the outermost subscript
+    /// is positional. A bind needs no accessor write-back, so its single-level
+    /// form (`$o.a[0] := $v`) takes this route too (#23886).
+    fn bind_method_rooted_chain_root(
+        &mut self,
+        target: &Expr,
+        bind_positional: Option<bool>,
+    ) -> Option<Expr> {
+        let binding = bind_positional.is_some();
         // `target` is the chain BELOW the outermost subscript, so requiring one
         // `Expr::Index` here is what makes this depth >= 2.
-        let Expr::Index { .. } = target else {
+        let single_level_bind =
+            binding && matches!(target, Expr::MethodCall { name, .. } if name.resolve() != "WHO");
+        if !matches!(target, Expr::Index { .. }) && !single_level_bind {
             return None;
-        };
+        }
         // Walk down to the root, remembering the levels on the way.
         let mut levels: Vec<(&Expr, bool)> = Vec::new();
         let mut cur = target;
@@ -634,11 +645,8 @@ impl Compiler {
             levels.push((index.as_ref(), *is_positional));
             cur = inner.as_ref();
         }
-        let sigil = if levels.last().map(|(_, p)| *p).unwrap_or(true) {
-            '@'
-        } else {
-            '%'
-        };
+        let innermost = levels.last().map(|(_, p)| *p).or(bind_positional);
+        let sigil = if innermost.unwrap_or(true) { '@' } else { '%' };
         // The temp's name after the prefix: `<sigil><method>` for an accessor
         // root, `=<spelling>` (shown verbatim in an error) for any other root.
         let spelling = match cur {
@@ -709,7 +717,31 @@ impl Compiler {
                 cur
             }
         };
-        self.compile_expr(root_expr);
+        // `$o.s<a> := $v` with nothing in `$o.s` yet puts a hash there first.
+        if single_level_bind
+            && sigil == '%'
+            && let Expr::MethodCall { target, name, .. } = root_expr
+            && let Expr::Var(invocant) = target.as_ref()
+        {
+            let vivify = crate::lvalue_call::assign_method(
+                (**target).clone(),
+                Expr::Literal(crate::ast::Literal::str(name.resolve())),
+                Vec::new(),
+                Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
+                crate::lvalue_call::AssignMethodHints {
+                    target_var: Some(invocant.clone()),
+                    ..Default::default()
+                },
+            );
+            self.compile_expr(&Expr::Binary {
+                left: Box::new(root_expr.clone()),
+                op: TokenKind::SlashSlash,
+                right: Box::new(vivify),
+                form: Default::default(),
+            });
+        } else {
+            self.compile_expr(root_expr);
+        }
         let tmp = format!(
             "{}{}#{}",
             crate::compile_shared::LVALUE_ROOT_TEMP_PREFIX,
@@ -1034,7 +1066,9 @@ impl Compiler {
         // correct through `__mutsu_index_assign_method_lvalue`, which also
         // performs the accessor write-back a non-container attribute needs.
         let binding = matches!(value, Expr::IndexBindValue(_));
-        if let Some(rewritten) = self.bind_method_rooted_chain_root(target, binding) {
+        if let Some(rewritten) =
+            self.bind_method_rooted_chain_root(target, binding.then_some(outer_positional))
+        {
             self.compile_expr_index_assign(&rewritten, index, value, outer_positional, spelling);
             return;
         }
@@ -1150,6 +1184,9 @@ impl Compiler {
             modifier: None,
             ..
         } = target
+            // A bind needs no accessor write-back; `X.m(@r)[0] := $v` is the
+            // generic bind below (#23886).
+            && !binding
             // `$t.WHO<k> = v` stores into the stash the type object names, as
             // `Foo.WHO<k> = v` does: `.WHO` is not an rw accessor of `$t`.
             && method_name.resolve() != "WHO"

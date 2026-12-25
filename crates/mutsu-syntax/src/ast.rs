@@ -1920,8 +1920,9 @@ pub enum Expr {
         /// True for a call written as sugar, without a `.name` of its own:
         /// a method call on the topic (`.say`, raku's `Term::TopicCall`, whose
         /// `target` is then `$_`), the item contextualizer (`$[1, 2]`, `${...}`)
-        /// and the `lazy` / `hyper` / `race` statement prefixes. The compiler
-        /// does not read it.
+        /// the `lazy` / `hyper` / `race` statement prefixes, and the
+        /// `Array.new(shape => ...)` of a shaped declaration
+        /// (`ast::shaped_decl`), the one the compiler reads.
         sugar: bool,
     },
     DynamicMethodCall {

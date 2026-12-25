@@ -46,7 +46,10 @@ pub(super) fn capture_subscript_aggregate(
     }
     let held = elem.descalarize();
     let writable = match held.view() {
-        ValueView::Array(_, kind) => !kind.is_immutable_list(),
+        // A captured List stays; a container it holds takes the store.
+        ValueView::Array(items, kind) => {
+            !kind.is_immutable_list() || items.iter().any(Value::is_container_ref)
+        }
         ValueView::Hash(_) => true,
         // An object answers the subscript by its own protocol, and a type
         // object vivifies: the callers' ordinary descent.
@@ -117,6 +120,46 @@ impl Interpreter {
         result
     }
 
+    /// Store `value` into the element `idx` of the Capture that `holder` holds,
+    /// the last step of a longer subscript (`@a[0][0] = 7`, `$p.value[0] = 7`).
+    /// `None` as [`Self::try_capture_subscript_store`].
+    // Cost: O(1) when `holder` holds no Capture; as `try_capture_subscript_store`.
+    pub(crate) fn store_into_captured_element(
+        &mut self,
+        holder: &Value,
+        idx: Value,
+        is_positional: bool,
+        value: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let target = holder.deref_container();
+        if !matches!(target.descalarize().view(), ValueView::Capture { .. }) {
+            return None;
+        }
+        let depth = self.stack.len();
+        self.stack.extend([value.clone(), idx]);
+        let stored = self.store_into_capture(&target, is_positional);
+        let top = self.stack.pop();
+        self.stack.truncate(depth);
+        Some(stored?.map(|()| top.unwrap_or(Value::NIL)))
+    }
+
+    /// The element `idx` of the Capture that `holder` holds, as its container
+    /// when it has one. `None` for any other holder or subscript.
+    // Cost: O(1) expected.
+    pub(super) fn captured_element_reference(
+        holder: &Value,
+        idx: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
+        let target = holder.deref_container();
+        if !matches!(target.descalarize().view(), ValueView::Capture { .. })
+            || !matches!(idx.view(), ValueView::Int(_) | ValueView::Str(_))
+        {
+            return None;
+        }
+        capture_element(target.descalarize(), idx, is_positional)?
+    }
+
     /// Store the value below the index on the stack into the element of the
     /// Capture `target`.
     // Cost: as `try_capture_subscript_store`.
@@ -141,32 +184,37 @@ impl Interpreter {
         }
         let elem = capture_element(target.descalarize(), idx, is_positional)?;
         if Self::is_bind_index_value(&self.stack[depth]) {
-            // rakudo's Capture has no BIND-POS, and its BIND-KEY names the type.
-            let attrs = match is_positional {
-                true => ValueMap::default(),
-                false => [("target".to_string(), Value::str_from("Capture"))]
-                    .into_iter()
-                    .collect(),
-            };
-            return Some(Err(RuntimeError::typed("X::Bind", attrs)));
+            return capture_bind_error(target, is_positional).map(Err);
         }
         let Some(elem) = elem else {
             return Some(Err(RuntimeError::assignment_ro_value(Value::NIL)));
         };
-        // Proxies and entry paths have their own store machinery downstream.
-        if elem.is_varref()
-            || elem.is_proxy_value()
-            || matches!(elem.view(), ValueView::HashEntryRef { .. })
-        {
+        // Proxies have their own store machinery downstream.
+        if elem.is_varref() || elem.is_proxy_value() {
             return None;
         }
+        // `\(@a[5])` of a missing element: the store creates it.
+        let missing = matches!(elem.view(), ValueView::HashEntryRef { .. });
         self.stack.pop();
         let val = self.stack.pop().unwrap_or(Value::NIL);
         Some(self.fetch_proxy_for_store(val).and_then(|val| {
+            if missing {
+                let stored = self.assign_lvalue_container(&elem, val.into_deref());
+                self.stack.push(stored.unwrap_or(Ok(Value::NIL))?);
+                return Ok(());
+            }
             if let ValueView::ContainerRef(cell) = elem.view() {
                 let val = self.element_store_through_cell(&cell, val.into_deref())?;
                 let mut slot = elem.clone();
                 Value::assign_element_slot(&mut slot, val.clone());
+                self.stack.push(val);
+                return Ok(());
+            }
+            // `$c[0].value = 8` ends by storing the Pair back where it was
+            // read from.
+            if matches!(elem.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
+                && crate::runtime::values_identical(&elem, &val)
+            {
                 self.stack.push(val);
                 return Ok(());
             }
@@ -193,6 +241,24 @@ pub(crate) fn capture_part(value: &Value, is_positional: bool) -> Option<Value> 
         ValueView::Capture { named, .. } => Some(Value::hash(named.clone())),
         _ => None,
     }
+}
+
+/// The error for a `:=` to an element of the Capture `value`, `None` for
+/// another value: rakudo's Capture has no `BIND-POS`, and its `BIND-KEY` names
+/// the type.
+// Cost: O(1).
+pub(super) fn capture_bind_error(value: &Value, is_positional: bool) -> Option<RuntimeError> {
+    let held = value.deref_container();
+    if !matches!(held.descalarize().view(), ValueView::Capture { .. }) {
+        return None;
+    }
+    let attrs = match is_positional {
+        true => ValueMap::default(),
+        false => [("target".to_string(), Value::str_from("Capture"))]
+            .into_iter()
+            .collect(),
+    };
+    Some(RuntimeError::typed("X::Bind", attrs))
 }
 
 /// The error for `:delete` on the Capture `value`, `None` for another value.

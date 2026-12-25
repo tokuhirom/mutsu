@@ -276,7 +276,11 @@ fn attr_declared_shape(default: Option<&Expr>) -> (Option<Vec<usize>>, bool) {
     };
     // Match Array.new(:shape(...)) or Array.new(:shape(...), :data(...))
     let Expr::MethodCall {
-        target, name, args, ..
+        target,
+        name,
+        args,
+        sugar: true,
+        ..
     } = expr
     else {
         return (None, false);

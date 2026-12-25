@@ -1435,6 +1435,22 @@ pub(super) fn detach_shared_container(val: Value) -> Value {
     val.detach_shared_container()
 }
 
+/// What `@y = LIST` / `%y = LIST` answers after a store through the variable's
+/// `cell`: the array or hash that was assigned to, not `written`, the one built
+/// from the list. `.map({ @y = $_, $_ })` collects one `@y` as often as it runs.
+// Cost: O(1).
+pub(super) fn stored_aggregate(
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+    written: Value,
+) -> Value {
+    let stored = cell.load();
+    if matches!(stored.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+        stored
+    } else {
+        written
+    }
+}
+
 /// Store a whole-container reassignment through a `ContainerRef` cell while
 /// PRESERVING the inner container's identity: when the cell currently holds
 /// an Array/Hash and the new value is the same container kind, copy the new
