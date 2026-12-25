@@ -26,12 +26,6 @@ pub(crate) enum TokenWrapTerminal<'a> {
     /// The `.parse`/`.subparse` call that entered a wrapped start rule, once
     /// more without the wrap check (`methods_grammar_wrapped_start`).
     Parse(WrappedParseCall<'a>),
-    /// The match of `subject` against the code object `regex`, once more
-    /// without the wrap check (`regex_wrapped_match`).
-    Match { subject: &'a Value, regex: &'a Value },
-    /// The search of a string method that takes the code object, by its place
-    /// among the running ones (`regex_wrapped_match`).
-    Search(usize),
 }
 
 /// The inner regex captures of the most recent token-method call
@@ -241,12 +235,12 @@ impl Interpreter {
         }
         // `<&$r>` calls the regex a scalar holds.
         if let Some(scalar) = name.strip_prefix('$') {
-            return self.regex_wrap_chain(&self.env.get(scalar)?.clone().into_deref());
+            return self.wrap_chain_of_regex(&self.env.get(scalar)?.clone().into_deref());
         }
         // An imported `&name` is a binding of the caller's scope, and so is a
         // `my &name` holding a regex of another name.
         if let Some(local) = self.env.get(&format!("&{name}")) {
-            return self.regex_wrap_chain(&local.clone().into_deref());
+            return self.wrap_chain_of_regex(&local.clone().into_deref());
         }
         if !self.types.registry().method_name_ever_wrapped(name) {
             return None;
@@ -274,6 +268,12 @@ impl Interpreter {
         self.types.get_method_wrap_chain(owner.as_str(), name, 0)
     }
 
+
+    /// The wrappers of the regex value `regex`.
+    // Cost: as `regex_value_wrap_chain`.
+    fn wrap_chain_of_regex(&self, regex: &Value) -> Option<Vec<(u64, Value)>> {
+        Some(self.regex_value_wrap_chain(regex)?.2)
+    }
 
     /// The pattern of the lexical token `&name` in scope, instantiated with
     /// `args`, when the binding holds a token's captured Regex, with the
@@ -352,22 +352,6 @@ impl Interpreter {
             "__mutsu_token_method_wrapper_name".to_string(),
             Value::str(name.to_string()),
         );
-        if let TokenWrapTerminal::Search(at) = &terminal {
-            original_env.insert(
-                "__mutsu_token_method_wrapper_search".to_string(),
-                Value::int(*at as i64),
-            );
-        }
-        if let TokenWrapTerminal::Match { subject, regex } = &terminal {
-            original_env.insert(
-                "__mutsu_token_method_wrapper_match_subject".to_string(),
-                (*subject).clone(),
-            );
-            original_env.insert(
-                "__mutsu_token_method_wrapper_match_regex".to_string(),
-                (*regex).clone(),
-            );
-        }
         if let TokenWrapTerminal::Parse((method, parse_args, cp_position)) = terminal {
             original_env.insert(
                 "__mutsu_token_method_wrapper_parse_method".to_string(),
@@ -389,6 +373,21 @@ impl Interpreter {
                 },
             );
         }
+        self.run_token_wrap_chain(pkg, name, call_args, chain, original_env)
+    }
+
+    /// Call the outermost wrapper of `chain` with `call_args`. The innermost
+    /// `callsame` reaches a synthetic terminal whose `terminal_env` says what
+    /// it runs (`call_sub_value`).
+    // Cost: O(w), w = wrappers, plus their bodies.
+    pub(super) fn run_token_wrap_chain(
+        &mut self,
+        pkg: Symbol,
+        name: &str,
+        call_args: Vec<Value>,
+        chain: &[(u64, Value)],
+        terminal_env: crate::env::Env,
+    ) -> Result<Value, RuntimeError> {
         let original = Value::make_sub(
             pkg,
             Symbol::intern(name),
@@ -396,7 +395,7 @@ impl Interpreter {
             crate::value::empty_param_defs(),
             Vec::new(),
             false,
-            original_env,
+            terminal_env,
         );
         let original_id = original
             .as_sub()
@@ -418,9 +417,6 @@ impl Interpreter {
             arg_sources: None,
             dispatch_token: 0,
         });
-        // The variables named by the arguments of the method call under way are
-        // not those of the wrapper's.
-        self.dispatch.set_pending_call_arg_sources(None);
         let result = self.call_sub_value(outermost, call_args);
         self.dispatch.pop_wrap_dispatch_frame();
         result
@@ -937,10 +933,6 @@ impl Interpreter {
 /// twice. Any other token keeps `package`.
 // Cost: O(1) (one formatted key for a closure clone).
 pub(crate) fn token_wrap_package(target: &Value, package: &str) -> String {
-    // An anonymous regex: its chain is on the code object.
-    if matches!(target.view(), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) {
-        return format!("{package}::&{:x}", target.regex_which_id().unwrap_or(0));
-    }
     if let ValueView::Routine {
         captured_regex: Some(regex),
         ..

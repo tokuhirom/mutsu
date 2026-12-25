@@ -188,9 +188,6 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if let Some(done) = self.method_through_regex_wrappers(&target, "trans", args, 0) {
-            return done;
-        }
         let text = target.to_string_value();
 
         let mut rules: Vec<TransRule> = Vec::new();
@@ -265,8 +262,9 @@ impl Interpreter {
                 // A Seq/Slip key or value (e.g. from `"abc".comb`) is list-like;
                 // materialize it to an Array so the list-form dispatch below
                 // recognizes it instead of stringifying the whole sequence.
+                let key = self.regex_operand_after_wrappers(key.clone(), &text)?;
                 let key_norm = self.regex_routine_as_regex_value(
-                    normalize_trans_operand(key),
+                    normalize_trans_operand(&key),
                 );
                 let value_norm = normalize_trans_operand(value);
                 let key = &key_norm;

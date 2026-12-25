@@ -127,7 +127,7 @@ impl Interpreter {
         let pattern = positional
             .first()
             .ok_or_else(|| super::methods_signature_errors::builtin_method_no_match(&target, "subst", args))?;
-        let wrapped = self.wrapped_regex_argument("subst", std::slice::from_ref(pattern));
+        let wrapped = self.wrapped_regex_in(pattern);
         // A named regex/token passed as a value (`&Named`, or a hash slot holding
         // it) is a `Routine` with `is_regex`. Normalize it to a `Regex` value
         // built from its source so the regex-pattern branch below drives the
@@ -238,8 +238,8 @@ impl Interpreter {
                         me.subst_scan_matches(pat, text, from, pos_start, limit)
                     };
                     let matches = match &wrapped {
-                        Some((_, routine)) => {
-                            self.subst_through_wrappers(&target, routine, from, &pat, scan)?
+                        Some(regex) => {
+                            self.subst_through_wrappers(&target, regex, from, &pat, scan)?
                         }
                         None => scan(self, &pat, &text),
                     };
@@ -319,11 +319,11 @@ impl Interpreter {
                     self.publish_subst_capture_env(&match_var);
                     Ok(Value::str(result))
                 } else if let Some(captures) = match &wrapped {
-                    Some((_, routine)) => {
+                    Some(regex) => {
                         let first = |me: &mut Self, pat: &str, text: &str| {
                             me.regex_match_with_captures(pat, text).map(|found| vec![found])
                         };
-                        self.subst_through_wrappers(&target, routine, 0, &pat, first)?
+                        self.subst_through_wrappers(&target, regex, 0, &pat, first)?
                             .and_then(|found| found.into_iter().next())
                     }
                     None => self.regex_match_with_captures(&pat, &text),

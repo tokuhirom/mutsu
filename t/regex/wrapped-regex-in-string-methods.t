@@ -4,7 +4,7 @@ use Test;
 # A `.wrap`ped named regex given to a string method, or interpolated into
 # another pattern (#24271).
 
-plan 34;
+plan 37;
 
 my @log;
 sub log-of(&code) { @log = (); my $value = code(); ($value, @log.join(' ')) }
@@ -94,6 +94,14 @@ is $in-check, 'regex early { D }', 'CHECK reads a regex';
 {
     my rule nested { D }
     my $value = INIT { &nested.name };
+}
+
+{
+    my $r = /D/;
+    $r.wrap(-> |c { @log.push('w'); callsame });
+    is-deeply log-of({ ~('xD' ~~ / x <$r> /) }), ('xD', 'w'), '<$r> of an anonymous regex';
+    is-deeply log-of({ ~('xD' ~~ / x $r /) }), ('xD', 'w'), '$r of an anonymous regex';
+    is-deeply log-of({ ~('xD' ~~ / x <{ $r }> /) }), ('xD', 'w'), '<{ $r }> of an anonymous regex';
 }
 
 my regex plain { D }

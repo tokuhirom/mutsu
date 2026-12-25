@@ -74,9 +74,8 @@ impl Interpreter {
 
         match pattern.view() {
             // Plain (non-adverb) regex literal: `.subst(/pat/, ...)`.
-            // A wrapped regex runs its wrappers in the interpreter's `.subst`.
-            ValueView::Regex(_) if self.is_wrapped_regex(pattern) => None,
-            ValueView::Regex(_) => {
+            // A wrapped one runs its wrappers, in `dispatch_subst`.
+            ValueView::Regex(_) if !self.regex_value_is_wrapped(pattern) => {
                 // A regex `.subst` performs a real match, so clear any stale
                 // numeric/named capture vars from a previous match first (this
                 // path bypasses `exec_subst_op`, which does the same).

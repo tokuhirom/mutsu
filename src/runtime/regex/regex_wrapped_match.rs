@@ -1,396 +1,219 @@
-//! `$x ~~ &g` and `$x.match(&g)` of a named regex that carries a `.wrap`
-//! chain (#24241).
+//! Matching with a `.wrap`ped regex VALUE: `$str ~~ &g`, `.match(&g)`,
+//! `.subst($rx, ...)` after `&g.wrap(...)` / `$rx.wrap(...)`.
 //!
-//! Rakudo calls the regex as a routine on a fresh cursor, so its wrappers run
-//! like any other routine's. mutsu matches the pattern of the code object
-//! directly. Here the outermost wrapper is called with a cursor at the start
-//! of the subject; the terminal its `callsame` reaches is the ordinary match,
-//! which scans the subject, with the wrap check switched off for that one
-//! call. What the wrapper returns is the result of the match. The string
-//! methods that take a regex go the same way (`through_regex_wrappers`).
-
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+//! In rakudo each of these calls the regex, a routine, once with a cursor
+//! that has not started matching, so the wrapper runs once with that cursor
+//! as its only argument and its `callsame` scans for the first match. The
+//! further matches of a `:g` operation resume the cursor below the wrapper.
+//! A literal `<g>` in a pattern reaches the chain through
+//! `regex_token_method` instead.
 
 use super::super::*;
-use super::regex_helpers::CODE_ATOMS_INERT;
-use super::regex_token_method::{
-    TokenWrapTerminal, failed_cursor_as_nil, token_wrap_cursor, token_wrap_package,
-};
+use crate::runtime::code_do_attr::DO_BODY_HANDLE;
+use super::regex_cursor::{CURSOR_NOT_STARTED, cursor_failure, make_cursor_value};
 
-thread_local! {
-    /// Set by the terminal just before it re-enters the match, and consumed by
-    /// the first wrap check that match makes.
-    static MATCH_WRAP_BYPASS: Cell<bool> = const { Cell::new(false) };
-}
+/// The env entry of the synthetic terminal that holds the wrapped regex.
+const WRAPPED_VALUE: &str = "__mutsu_token_method_wrapper_value";
 
-/// What the innermost `callsame` runs for [`Interpreter::through_regex_wrappers`]:
-/// it answers the first match, or `Nil`.
-type WrappedSearch = Rc<dyn Fn(&mut Interpreter) -> Result<Value, RuntimeError>>;
+/// The package and the name of a wrapped regex, and its wrappers by handle.
+pub(super) type RegexWrapChain = (Symbol, String, Vec<(u64, Value)>);
 
-thread_local! {
-    /// The searches whose wrappers are running, innermost last.
-    static WRAPPED_SEARCHES: RefCell<Vec<WrappedSearch>> = const { RefCell::new(Vec::new()) };
-}
+/// A regex that matches nowhere: what a matching method goes on with after a
+/// wrapper answered that nothing matched.
+pub(super) const NEVER: &str = "<!>";
 
-/// The package and the name a regex is called under by its wrappers.
-// Cost: O(1).
-fn regex_routine_name(regex: &Value) -> Option<(Symbol, Symbol)> {
-    match regex.view() {
-        ValueView::Routine {
-            package,
-            name,
-            is_regex: true,
-            ..
-        } => Some((package, name)),
-        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
-            Some((crate::sym!("Regex"), crate::sym!("")))
-        }
-        _ => None,
-    }
-}
-
-/// `arg` with the wrapped regex `routine` in it (`wrapped_regex_in`) replaced.
-// Cost: O(e), e = elements of a list.
-fn with_first_regex_replaced(arg: &Value, routine: &Value, regex: Value) -> Value {
-    match arg.view() {
-        ValueView::Array(items, _) => {
-            let mut items = items.to_vec();
-            for item in items.iter_mut() {
-                let held = match item.view() {
-                    ValueView::ValuePair(key, _) => key.clone(),
-                    _ => item.clone(),
-                };
-                if held.without_regex_roles().same_binding(routine) {
-                    *item = with_first_regex_replaced(item, routine, regex);
-                    break;
-                }
-            }
-            Value::array(items)
-        }
-        ValueView::ValuePair(key, value) => Value::value_pair(
-            with_first_regex_replaced(key, routine, regex),
-            value.clone(),
-        ),
-        _ => regex,
-    }
+/// The `(package, name)` a wrap chain of the regex literal `value` is filed
+/// under. A literal has no name; its payload's address identifies it, and the
+/// chain holds the literal ([`Interpreter::wrap_regex_literal`]), so the address
+/// is not used again.
+// Cost: O(1), one formatted key.
+pub(crate) fn regex_literal_wrap_key(value: &Value) -> Option<(&'static str, String)> {
+    use crate::value::signature::RegexSignatureKey as Key;
+    let address = match value.regex_signature_cache_key()? {
+        Key::Plain(payload) => std::sync::Arc::as_ptr(&payload) as usize,
+        Key::Adverbs(payload) => std::sync::Arc::as_ptr(&payload) as usize,
+        Key::Closure(payload) => std::sync::Arc::as_ptr(&payload) as usize,
+    };
+    Some(("Regex", format!("/{address:x}/")))
 }
 
 impl Interpreter {
-    /// Match `subject` against the wrapped regex `regex` through its wrappers.
-    /// Leaves `$/` as the match does and answers the Match, or `Nil`. `None`
-    /// when `regex` has no wrapper, or is being matched by its own terminal.
-    // Cost: O(1) while no routine of the program is wrapped; else a registry
-    // probe, plus the wrappers and the match.
-    pub(in crate::runtime) fn match_through_wrappers(
+    /// `wrap`, `unwrap` and `is-wrapped` of a regex literal's value. The chain
+    /// holds the literal itself as its innermost entry, under the handle of a
+    /// routine's own body.
+    // Cost: O(w), w = wrappers of the literal.
+    pub(crate) fn wrap_regex_literal(
         &mut self,
-        subject: &Value,
-        regex: &Value,
+        target: &Value,
+        op: CodeOp,
+        args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
-        if !self.types.has_any_wrap_chains() || MATCH_WRAP_BYPASS.with(|flag| flag.replace(false)) {
-            return None;
+        let (package, name) = regex_literal_wrap_key(target)?;
+        if op == CodeOp::Wrap
+            && !args.is_empty()
+            && self.types.get_method_wrap_chain(package, &name, 0).is_none()
+        {
+            self.types
+                .registry_mut()
+                .bind_method_do_body(None, package, &name, 0, target.clone());
         }
-        let (package, name) = regex_routine_name(regex)?;
-        let chain = self.regex_wrap_chain(regex)?;
-        let text = self.regex_match_text(subject);
-        let called = self.call_wrapped_token_method_with_terminal(
-            package,
-            name.as_str(),
-            vec![token_wrap_cursor(&text, 0)],
-            &chain,
-            TokenWrapTerminal::Match { subject, regex },
-        );
-        Some(called.map(|answer| {
-            let answer = failed_cursor_as_nil(answer);
-            if answer.is_match_instance() {
-                self.env.assign_match_var(answer.clone());
-                answer
-            } else {
-                self.clear_match_state();
-                Value::NIL
-            }
-        }))
+        self.routine_handle_wrap(target, &name, package, op, args, true)
     }
 
-    /// The terminal of a wrapped match: the ordinary match of `subject`,
-    /// without a second look at the wrappers.
-    // Cost: as the match.
-    pub(in crate::runtime) fn run_wrapped_match_terminal(
-        &mut self,
-        subject: &Value,
-        regex: &Value,
-    ) -> Result<Value, RuntimeError> {
-        MATCH_WRAP_BYPASS.with(|flag| flag.set(true));
-        let mut err = None;
-        let matched = self.smart_match_into(subject, regex, &mut err);
-        // A match that failed before its wrap check must not leave the flag
-        // for an unrelated later one.
-        MATCH_WRAP_BYPASS.with(|flag| flag.set(false));
-        if let Some(err) = err {
-            return Err(err);
+    /// Forget the wrappers of the regex `name`, whose declaration is about to
+    /// be registered: each run of a block makes a new `my regex g`, which is
+    /// not the `&g` that an earlier run, or another block, wrapped.
+    // Cost: O(1) while no routine of this name is wrapped; else O(c), c =
+    // entries of the chain.
+    pub(crate) fn drop_wrappers_of_redeclared_regex(&mut self, name: &str) {
+        if self.types.registry().method_name_ever_wrapped(name) {
+            let package = self.current_package();
+            self.types.registry_mut().take_method_wrappers(&package, name);
         }
-        if !matched {
-            return Ok(Value::NIL);
-        }
-        Ok(self
-            .env
-            .get_sym(crate::symbol::wk::match_var())
-            .cloned()
-            .map_or(Value::NIL, Value::into_deref))
     }
 
-    /// The wrappers of a regex: a named one (`&g`) or an anonymous one
-    /// (`my $r = /…/`).
-    // Cost: one registry probe for a regex, O(1) for any other value.
-    pub(in crate::runtime) fn regex_wrap_chain(&self, regex: &Value) -> Option<Vec<(u64, Value)>> {
-        let (package, name) = regex_routine_name(regex)?;
-        let key = token_wrap_package(regex, package.as_str());
-        self.types
-            .get_method_wrap_chain(&key, name.as_str(), 0)
-            .filter(|chain| !chain.is_empty())
-    }
-
-    /// Run `search` below the wrappers of the named regex `routine`: rakudo's
-    /// string methods call the regex as a routine for the first match and go on
-    /// from the cursor it answered, so its wrappers run once per method call,
-    /// whatever the number of matches. `search` answers what the method needs
-    /// and the first match, which `callsame` answers; `pos` is where it starts.
-    /// `None` when the wrappers refuse the match.
-    // Cost: the wrappers and the search.
-    pub(in crate::runtime) fn through_regex_wrappers<T: 'static>(
-        &mut self,
-        subject: &Value,
-        routine: &Value,
-        pos: usize,
-        search: impl Fn(&mut Self) -> Result<(T, Value), RuntimeError> + 'static,
-    ) -> Result<Option<T>, RuntimeError> {
-        let (Some((package, name)), Some(chain)) =
-            (regex_routine_name(routine), self.regex_wrap_chain(routine))
-        else {
-            return Ok(Some(search(self)?.0));
-        };
-        let found: Rc<RefCell<Option<T>>> = Rc::default();
-        let search = Rc::new(search);
-        let depth = WRAPPED_SEARCHES.with(|running| {
-            let (found, search) = (Rc::clone(&found), Rc::clone(&search));
-            let mut running = running.borrow_mut();
-            running.push(Rc::new(move |me: &mut Self| {
-                let (answer, first) = search(me)?;
-                *found.borrow_mut() = Some(answer);
-                Ok(first)
-            }));
-            running.len()
-        });
-        let text = self.regex_match_text(subject);
-        let answer = self.call_wrapped_token_method_with_terminal(
-            package,
-            name.as_str(),
-            vec![token_wrap_cursor(&text, pos)],
-            &chain,
-            TokenWrapTerminal::Search(depth - 1),
-        );
-        WRAPPED_SEARCHES.with(|running| running.borrow_mut().truncate(depth - 1));
-        if !failed_cursor_as_nil(answer?).is_match_instance() {
-            return Ok(None);
-        }
-        let found = found.borrow_mut().take();
-        Ok(Some(match found {
-            Some(found) => found,
-            // The wrappers made a match without the regex.
-            None => search(self)?.0,
-        }))
-    }
-
-    /// The terminal of [`Self::through_regex_wrappers`].
-    // Cost: as the search.
-    pub(in crate::runtime) fn run_wrapped_search_terminal(
-        &mut self,
-        at: usize,
-    ) -> Result<Value, RuntimeError> {
-        let search = WRAPPED_SEARCHES.with(|running| running.borrow().get(at).cloned());
-        search.map_or(Ok(Value::NIL), |search| search(self))
-    }
-
-    /// `$subject.method(|$args)` when a pattern argument is a wrapped named
-    /// regex: the whole method call on the plain regex, below the wrappers
-    /// ([`Self::through_regex_wrappers`]), so a code block of the pattern runs
-    /// no more often than without a wrapper. `None` when no argument is a
-    /// wrapped regex.
-    // Cost: O(1) while no routine of the program is wrapped; else a registry
-    // probe per regex argument, plus the wrappers and the method call; one
-    // more match for a method that does not set `$/`.
-    pub(in crate::runtime) fn method_through_regex_wrappers(
-        &mut self,
-        subject: &Value,
-        method: &'static str,
-        args: &[Value],
-        pos: usize,
-    ) -> Option<Result<Value, RuntimeError>> {
-        let (at, routine) = self.wrapped_regex_argument(method, args)?;
-        let with = |regex: Value| {
-            let mut args = args.to_vec();
-            args[at] = with_first_regex_replaced(&args[at], &routine, regex);
-            args
-        };
-        let plain = self.regex_below_wrappers(&routine);
-        let refused = with(Value::regex("<!>".to_string()));
-        let args = with(plain.clone());
-        let (invocant, pattern) = (subject.clone(), plain);
-        let called = if method == "trans" {
-            // The replacement of a pair may be a block that reads `$/`, so the
-            // call itself runs in the caller's frame.
-            self.through_regex_wrappers(subject, &routine, pos, move |me| {
-                Ok(((), me.run_wrapped_match_terminal(&invocant, &pattern)?))
-            })
-            .and_then(|matched| {
-                let args = if matched.is_some() { args } else { refused };
-                self.call_method_with_values(subject.clone(), method, args)
-            })
-        } else {
-            self.through_regex_wrappers(subject, &routine, pos, move |me| {
-                let result = me.call_method_with_values(invocant.clone(), method, args.clone())?;
-                if method != "match" {
-                    // The code blocks of the pattern ran in the call.
-                    let inert = CODE_ATOMS_INERT.with(|flag| flag.replace(true));
-                    let first = me.run_wrapped_match_terminal(&invocant, &pattern);
-                    CODE_ATOMS_INERT.with(|flag| flag.set(inert));
-                    return Ok(((result, None), first?));
-                }
-                let slash = me
-                    .env
-                    .get_sym(crate::symbol::wk::match_var())
-                    .cloned()
-                    .map_or(Value::NIL, Value::into_deref);
-                let first = match slash.as_list_items() {
-                    Some(matches) => matches.first().cloned().unwrap_or(Value::NIL),
-                    None => slash,
-                };
-                Ok(((result, Some(me.save_match_state())), first))
-            })
-            .and_then(|done| match done {
-                Some((result, state)) => {
-                    if let Some(state) = state {
-                        self.restore_match_state(state);
-                    }
-                    Ok(result)
-                }
-                None => self.call_method_with_values(subject.clone(), method, refused),
-            })
-        };
-        Some(called)
-    }
-
-    /// The first of `args` that holds a wrapped named regex, with that regex.
-    // Cost: O(1) while no routine of the program is wrapped; else a registry
-    // probe per regex argument.
-    pub(in crate::runtime) fn wrapped_regex_argument(
-        &self,
-        method: &str,
-        args: &[Value],
-    ) -> Option<(usize, Value)> {
+    /// The package, name and wrappers of the regex `value`, when it is
+    /// wrapped.
+    // Cost: O(1) while no routine is wrapped; else one formatted key and one
+    // registry probe.
+    pub(super) fn regex_value_wrap_chain(&self, value: &Value) -> Option<RegexWrapChain> {
         if !self.types.has_any_wrap_chains() {
             return None;
         }
-        args.iter()
-            .enumerate()
-            .filter(|(_, arg)| !matches!(arg.view(), ValueView::Pair(..)))
-            // Every pair of `.trans` has a pattern; another method has one.
-            .take(if method == "trans" { args.len() } else { 1 })
-            .find_map(|(at, arg)| Some((at, self.wrapped_regex_in(arg)?)))
-    }
-
-    /// The regex without its wrappers: the `Regex` value a named regex refers
-    /// to, or a new code object of an anonymous one.
-    // Cost: O(1), or as `regex_routine_as_regex_value` for a reference that
-    // captured no value.
-    fn regex_below_wrappers(&self, routine: &Value) -> Value {
-        match routine.view() {
+        let (package, key, name) = match value.view() {
             ValueView::Routine {
-                captured_regex: Some(regex),
+                is_regex: true,
+                name,
+                package,
                 ..
-            } => (**regex).clone(),
+            } => (
+                package,
+                super::regex_token_method::token_wrap_package(value, package.as_str()),
+                name.resolve(),
+            ),
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
-                routine.fresh_regex_code_object()
+                let (package, name) = regex_literal_wrap_key(value)?;
+                (Symbol::intern(package), package.to_string(), name)
             }
-            _ => self.regex_routine_as_regex_value(routine.clone()),
-        }
+            _ => return None,
+        };
+        let mut chain = self.types.get_method_wrap_chain(&key, &name, 0)?;
+        chain.retain(|(handle, _)| *handle != DO_BODY_HANDLE);
+        (!chain.is_empty()).then_some((package, name, chain))
     }
 
-    /// The wrapped named regex `arg` holds: itself, an element of a list of
-    /// splitters, or the left side of a `.trans` pair.
-    // Cost: O(e) registry probes, e = elements of a list.
-    fn wrapped_regex_in(&self, arg: &Value) -> Option<Value> {
-        match arg.view() {
-            ValueView::Array(items, _) => items.iter().find_map(|item| self.wrapped_regex_in(item)),
-            ValueView::ValuePair(key, _) => self.wrapped_regex_in(key),
-            ValueView::Routine { is_regex: true, .. }
-            | ValueView::Regex(_)
-            | ValueView::RegexWithAdverbs(_)
-            | ValueView::Mixin(..) => {
-                let regex = arg.clone().without_regex_roles();
-                self.regex_wrap_chain(&regex).is_some().then_some(regex)
-            }
-            _ => None,
-        }
+    /// Whether the regex `value` has a wrapper.
+    // Cost: as `regex_value_wrap_chain`.
+    pub(crate) fn regex_value_is_wrapped(&self, value: &Value) -> bool {
+        self.regex_value_wrap_chain(value).is_some()
     }
 
-    /// The `Regex` value `$x`, `<$x>` or an array element interpolates into a
-    /// pattern for `value`. A wrapped named regex is a call of itself, which
-    /// runs the wrappers at each position it is tried at, as `<&g>` does.
-    // Cost: O(1) more than `regex_routine_as_regex_value` while no routine of
-    // the program is wrapped; else a registry probe.
-    pub(in crate::runtime) fn interpolated_regex_value(&self, value: Value) -> Value {
-        let value = value.without_regex_roles();
-        if self.types.has_any_wrap_chains() && self.regex_wrap_chain(&value).is_some() {
-            let mut scope = crate::value::ValueMap::default();
-            scope.insert("&__mutsu_wrapped_regex".to_string(), value);
-            return Value::regex_closure(
-                std::sync::Arc::new("<.&__mutsu_wrapped_regex>".to_string()),
-                Some(std::sync::Arc::new(scope)),
-                None,
-                None,
-                None,
-                None,
-            );
-        }
-        self.regex_routine_as_regex_value(value)
+    /// Call the wrappers of the regex `value` on `text`: the first match, or
+    /// what else the outermost wrapper answers. `None` when `value` is not
+    /// wrapped.
+    // Cost: O(1) while no routine is wrapped; else the wrappers' bodies, O(n)
+    // to hand them the n-char subject, and the match their `callsame` runs.
+    pub(in crate::runtime) fn match_wrapped_regex(
+        &mut self,
+        value: &Value,
+        text: &str,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (package, name, chain) = self.regex_value_wrap_chain(value)?;
+        let cursor = make_cursor_value("Match", text, CURSOR_NOT_STARTED, 0, false);
+        let mut terminal = crate::env::Env::new();
+        terminal.insert(WRAPPED_VALUE.to_string(), value.clone());
+        // The arguments of the operation (`.match($r)`) are not the wrapper's:
+        // its cursor must not be written back to `$r`.
+        let sources = self.dispatch.take_pending_call_arg_sources();
+        let answer = self.run_token_wrap_chain(package, &name, vec![cursor], &chain, terminal);
+        self.dispatch.set_pending_call_arg_sources(sources);
+        Some(answer)
     }
 
-    /// The matches of `.subst`'s pattern `pat` in `subject`, found by `scan`
-    /// below the wrappers of the named regex `routine` it came from. The
-    /// replacement runs after them, in the caller's frame, as a block of it
-    /// reads `$/`.
-    // Cost: the wrappers and the scan.
-    pub(in crate::runtime) fn subst_through_wrappers(
+    /// The text a regex match reads from `subject`, when some routine is
+    /// wrapped at all; `None` spares a program without wrappers the text.
+    // Cost: O(1) while no routine is wrapped; else O(n), n = chars.
+    pub(in crate::runtime) fn regex_match_text_if_wrapped(
         &mut self,
         subject: &Value,
-        routine: &Value,
-        pos: usize,
-        pat: &str,
-        scan: impl Fn(&mut Self, &str, &str) -> Option<Vec<RegexCaptures>> + 'static,
-    ) -> Result<Option<Vec<RegexCaptures>>, RuntimeError> {
-        let text = subject.to_string_value();
-        let pat = pat.to_string();
-        let found = self.through_regex_wrappers(subject, routine, pos, move |me| {
-            let found = scan(me, &pat, &text);
-            let first = found.as_ref().and_then(|found| found.first()).map(|first| {
-                Value::make_match_object_full(
-                    first.from as i64,
-                    first.to as i64,
-                    &first.positional,
-                    &first.named,
-                    first.target_or_new(&text),
-                )
-            });
-            Ok((found, first.unwrap_or(Value::NIL)))
-        })?;
-        Ok(found.flatten())
+    ) -> Option<String> {
+        self.types
+            .has_any_wrap_chains()
+            .then(|| self.regex_match_text(subject))
     }
 
-    /// Whether `regex` has wrappers.
-    // Cost: O(1) while no routine of the program is wrapped; else a registry
-    // probe.
-    pub(crate) fn is_wrapped_regex(&self, regex: &Value) -> bool {
-        self.types.has_any_wrap_chains() && self.regex_wrap_chain(regex).is_some()
+    /// Set the match variables from what the wrappers of a regex answered,
+    /// and answer it: the Match, or `Nil` for a failed one.
+    // Cost: O(c), c = captures of the match.
+    pub(in crate::runtime) fn publish_wrapped_match(&mut self, found: Value) -> Value {
+        self.reset_capture_env_vars();
+        if found.is_match_instance() && found.truthy() {
+            self.publish_match_object(&found);
+            return found;
+        }
+        self.env.assign_match_var(Value::NIL);
+        Value::NIL
+    }
+
+    /// The operand a matching method goes on with for the regex `value`: a
+    /// wrapped one runs its wrappers first, and one whose wrappers find no
+    /// match is replaced by a regex that matches nowhere. Any other value is
+    /// returned as it is.
+    ///
+    /// The method (`.trans`) then searches for itself, so a code block of the
+    /// pattern runs again for the match the wrappers already found, as in
+    /// rakudo.
+    // Cost: O(1) while no routine is wrapped; else `match_wrapped_regex`.
+    pub(in crate::runtime) fn regex_operand_after_wrappers(
+        &mut self,
+        value: Value,
+        text: &str,
+    ) -> Result<Value, RuntimeError> {
+        match self.match_wrapped_regex(&value, text) {
+            None => Ok(value),
+            Some(answer) => Ok(if self.eval_truthy_result(&answer?)? {
+                value
+            } else {
+                Value::regex(NEVER.to_string())
+            }),
+        }
+    }
+
+    /// The wrapped regex a synthetic terminal stands for.
+    // Cost: O(1).
+    pub(in crate::runtime) fn wrapped_regex_of_terminal(env: &crate::env::Env) -> Option<Value> {
+        env.get(WRAPPED_VALUE).cloned()
+    }
+
+    /// What the innermost `callsame` of a wrapped regex value does: match
+    /// `regex` at `cursor`, or from it on when it has not started.
+    // Cost: the match, plus O(n) to copy the n-char subject.
+    pub(in crate::runtime) fn run_wrapped_regex_terminal(
+        &mut self,
+        regex: &Value,
+        cursor: Option<&Value>,
+    ) -> Value {
+        let Some((orig, start, anchored)) =
+            cursor.and_then(super::regex_cursor::cursor_call_position)
+        else {
+            return Value::NIL;
+        };
+        // The routine's captured regex carries the scope its code blocks read.
+        let value = match regex.view() {
+            ValueView::Routine {
+                captured_regex: Some(captured),
+                ..
+            } => (**captured).clone(),
+            _ => self.regex_routine_as_regex_value(regex.clone()),
+        };
+        let pattern = match value.view() {
+            ValueView::Regex(pattern) => pattern.to_string(),
+            ValueView::RegexWithAdverbs(adverbs) => adverbs.pattern.to_string(),
+            _ => return cursor_failure("Match", &orig, start),
+        };
+        let scope = self.install_regex_closure_scope(&value);
+        let answer = self.run_regex_at_cursor(&pattern, &orig, start, anchored, "Match");
+        self.uninstall_regex_closure_scope(scope);
+        answer
     }
 }

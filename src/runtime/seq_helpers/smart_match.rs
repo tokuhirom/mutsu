@@ -768,7 +768,11 @@ impl Interpreter {
                     captured_regex,
                 },
             ) => {
-                if let Some(answer) = self.match_through_wrappers(left, right) {
+                let subject = self.regex_match_text_if_wrapped(left);
+                if let Some(answer) =
+                    subject.and_then(|text| self.match_wrapped_regex(right, &text))
+                {
+                    let answer = answer.map(|found| self.publish_wrapped_match(found));
                     return self.match_answer_truth(answer, err);
                 }
                 // A `&NAME` reference resolved at reference-creation time to a
@@ -1021,7 +1025,11 @@ impl Interpreter {
                 // the subject cache: the MatchTarget the engine builds for it
                 // is then shared by every `~~` on the same string instead of
                 // copying the subject per call (#9144).
-                if let Some(answer) = self.match_through_wrappers(left, right) {
+                let subject = self.regex_match_text_if_wrapped(left);
+                if let Some(answer) =
+                    subject.and_then(|text| self.match_wrapped_regex(right, &text))
+                {
+                    let answer = answer.map(|found| self.publish_wrapped_match(found));
                     return self.match_answer_truth(answer, err);
                 }
                 self.regex_single_match(left, right, true)
