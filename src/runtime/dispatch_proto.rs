@@ -329,6 +329,7 @@ impl Interpreter {
             def_file: None,
             invocation_id,
             callable_id: 0,
+            outer_id: 0,
             code: 0,
             fixtures: 0,
             unit_scoped: false,
