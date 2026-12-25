@@ -263,8 +263,8 @@ impl Interpreter {
         // a closure built from it captures up to its frame root
         // (`layered_capture`), and the callee chains its own frame over it
         // (#12882).
-        // TODO: compile to bytecode — remaining native receiver shapes (#21132).
-        // This also carries reflection and compile-time calls (ledger §C).
+        // CARRIER: reflection and once-per-declaration compiler/MOP calls, and
+        // the native receivers with no row (#20195). See ledger §C.
         crate::vm::vm_stats::record_method_fallback(method);
         crate::vm::vm_stats_slow_path_sites::record(std::panic::Location::caller(), method);
         self.loan_env_for(|i| i.call_method_mut_with_values(target_name, target, method, args))

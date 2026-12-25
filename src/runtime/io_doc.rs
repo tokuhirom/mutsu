@@ -18,15 +18,21 @@ impl Interpreter {
         // opcodes, but Pod::To::Text needs both `.WHY` identity and the
         // routine's real signature at that point.
         let mut declarator_entries: Vec<(usize, Value)> = Vec::new();
-        for dc in self.declarator_docs.doc_comment_list.iter() {
+        for (at, dc) in self.declarator_docs.doc_comment_list.iter().enumerate() {
             // The key first: it is what distinguishes the candidates of a
             // multi (`&mm/multi.0` vs `&mm/multi.1`) and one routine's `$a`
             // from another's. `wherefore_name` is the fallback for a
             // declaration whose key is simply its name.
             let wherefore = (!dc.is_anonymous)
                 .then(|| {
-                    declarants
-                        .get(&dc.key)
+                    dc.nth
+                        .and_then(|nth| {
+                            declarants.get(&super::run_pod_declarants::nth_key(
+                                &dc.wherefore_name,
+                                nth,
+                            ))
+                        })
+                        .or_else(|| declarants.get(&dc.key))
                         .or_else(|| declarants.get(&dc.wherefore_name))
                         .cloned()
                 })
@@ -77,6 +83,15 @@ impl Interpreter {
                 self.declarator_docs
                     .why_object_cache
                     .insert(object_id, pod_entry.clone());
+            }
+            // `.WHY` answers this very block.
+            self.declarator_docs
+                .why_cache
+                .insert(super::declarator_docs::listed_key(at), pod_entry.clone());
+            if !dc.is_anonymous {
+                self.declarator_docs
+                    .why_cache
+                    .insert(dc.key.clone(), pod_entry.clone());
             }
             declarator_entries.push((dc.start, pod_entry));
         }

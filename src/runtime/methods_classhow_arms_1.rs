@@ -473,9 +473,7 @@ impl Interpreter {
     pub(crate) fn mop_refinement(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let name = self.mop_receiver_owner(&args[0]);
             if name == "UInt" {
-                // TODO: compile to bytecode -- a builtin has no
-                // declaration site to build the callable from.
-                return self.eval_eval_string("-> $_ { $_ >= 0 }");
+                return Ok(uint_refinement());
             }
             let Some(def) = self.types.registry().subsets.get(&name).cloned() else {
                 let how = self.dispatch_how(&args[0], &[])?;
@@ -493,6 +491,34 @@ impl Interpreter {
                 .clone()
                 .unwrap_or_else(|| Value::package(crate::sym!("Mu"))))
     }
+}
+
+/// `UInt.^refinement`: the block `{ $_ >= 0 }`. A built-in subset has no
+/// declaration to take it from.
+// Cost: O(1) after the first call.
+fn uint_refinement() -> Value {
+    let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::Binary {
+        left: Box::new(crate::ast::Expr::Var("_".to_string())),
+        op: crate::token_kind::TokenKind::Gte,
+        right: Box::new(crate::ast::Expr::Literal(crate::ast::Literal::from(Value::int(0)))),
+        form: crate::ast::BinaryForm::Infix,
+    })];
+    let chunk = crate::runtime::synthesized_closure_code("refinement:UInt", &[], &[], &body);
+    let block = Value::make_sub_compiled(
+        crate::sym!(""),
+        Vec::<String>::new(),
+        Vec::<crate::ast::ParamDef>::new(),
+        body,
+        crate::env::Env::new(),
+        chunk,
+    );
+    let ValueView::Sub(data) = block.view() else {
+        return block;
+    };
+    let mut data = (**data).clone();
+    data.package = crate::sym!("GLOBAL");
+    data.is_bare_block = true;
+    Value::sub_value(crate::gc::Gc::new(data))
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -1,8 +1,8 @@
 # ADR-0137: AST analyses walk the AST through one typed visitor, never its serialized form
 
 - **Status**: Accepted (implemented: every read-only analysis walker is on the visitor; the
-  `check-ast-walkers` baseline lists only annotated code generation, spines and by-design
-  partial walks — see "Implementation status")
+  walkers left are code generation, spines and by-design partial walks, each with its reason in
+  an `ast-walkers: allow` comment — see "Implementation status")
 - **Date**: 2026-10-01
 - **Related**: [#10441](https://github.com/tokuhirom/mutsu/issues/10441),
   [ADR-0113](0113-frame-lexical-inner-subs.md) (frame-lexical proof),
@@ -61,8 +61,8 @@ a separate decision when the first rewriting pass wants one.
 
 - **Slice 1** (#10441): `src/ast_visit/`; the four serde-based analyses ported.
 - **Slice 2**: `scripts/check-ast-walkers.py` (`make check-ast-walkers`, part of `make checks`)
-  counts recursive `Stmt`/`Expr` walkers per file against `scripts/ast-walkers-baseline.txt`; the
-  count may only fall. Ported: `parser/whenever_scope.rs`, `runtime/eval_routine_magicals.rs`,
+  counted recursive `Stmt`/`Expr` walkers per file against a baseline file (a ban with reason
+  comments since 2026-12-25). Ported: `parser/whenever_scope.rs`, `runtime/eval_routine_magicals.rs`,
   `runtime/undeclared_routines.rs`, the gather search in `parser/sink_warn.rs` (267 → 259).
   `NameKind::Attribute` split out of `Decl` (an attribute does not declare a routine).
 - **Compiler/VM helpers** (#10468): the compile-time body scans (`let`/`temp` frame, `state`

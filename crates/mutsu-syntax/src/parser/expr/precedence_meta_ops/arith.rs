@@ -522,6 +522,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
 /// Autoincrement prefix: ++expr, --expr
 /// Binds tighter than ** (exponentiation) but looser than postfix.
 /// e.g. `++$i ** 2` parses as `(++$i) ** 2`.
+// ast-walkers: allow -- a recursive-descent parse function, not a walk of a tree
 fn autoincrement_expr(
     input: &str,
     base_parser: fn(&str) -> PResult<'_, Expr>,
