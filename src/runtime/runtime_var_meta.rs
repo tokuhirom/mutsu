@@ -1061,7 +1061,14 @@ impl Interpreter {
                 _ => {}
             }
         }
-        Some(self.call_method_with_values(value, method, args.to_vec()))
+        let result = self.call_method_with_values(value.clone(), method, args.to_vec());
+        Some(result.map_err(|err| {
+            if class_name == crate::sym!("Scalar") && err.is_method_not_found_for_receiver(method, &value) {
+                crate::runtime::did_you_mean::container_method_not_found(method, &value)
+            } else {
+                err
+            }
+        }))
     }
 }
 

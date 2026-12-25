@@ -7,6 +7,7 @@ use crate::opcode::{
     CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK, FrameLexicalRef, OpCode,
     RwArgCallee,
 };
+use crate::symbol::Symbol;
 
 /// The body features the light closure call does not provide. A read of `$_`
 /// is decided apart: it may be the closure's own parameter.
@@ -66,6 +67,24 @@ pub struct LightClosureShape {
     /// (`CompiledCode::derive_topic_param_code`), which the closure's
     /// signature does not name.
     pub topic_param: bool,
+    /// The body calls a routine by name. The name is resolved, and an
+    /// argument's container found, through the frame's env, so the light call
+    /// gives the body an env tier that reads the closure's capture ahead of
+    /// its callers.
+    pub named_calls: bool,
+    /// The captured variables the body hands to such a call as containers.
+    pub sourced_captures: Box<[Symbol]>,
+}
+
+/// A name whose call needs more of the frame than a routine lookup: a
+/// built-in, which may act on the frame that calls it (`fail`, `EVAL`,
+/// `callframe`), or a qualified or dynamic one.
+// Cost: O(|name|).
+fn plain_routine_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && !name.contains([':', '*'])
+        && !mutsu_syntax::builtin_functions::is_builtin_function(name)
+        && !mutsu_syntax::core_routine_names::is_core_routine(name)
 }
 
 impl LightClosureShape {
@@ -124,6 +143,8 @@ impl LightClosureShape {
         let mut bare_words = Vec::new();
         let mut code_var_upvalues = Vec::new();
         let mut param_method_sites = Vec::new();
+        let mut named_calls = false;
+        let mut sourced_captures = Vec::new();
         // The slots declared so far, those an op named while they were not,
         // and the furthest target of the forward jumps so far.
         let (mut declared, mut undeclared) = (0u64, 0u64);
@@ -199,6 +220,12 @@ impl LightClosureShape {
                     if slot_in(declared, *slot)
                         && names_slot(cc, *name_idx, *slot)
                         && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell)) => {}
+                // An argument that is a variable, with its container.
+                OpCode::WrapVarRef { slot, .. } if (*slot as usize) < cc.locals.len() => {}
+                OpCode::WrapVarRef { name_idx, slot, .. } if *slot == u32::MAX => {
+                    sourced_captures.push(cc.const_sym(*name_idx));
+                }
+                OpCode::Decont => {}
                 OpCode::CaptureVarCell
                     if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) => {}
                 OpCode::Jump(target)
@@ -220,8 +247,16 @@ impl LightClosureShape {
                     ..
                 } => {
                     if !(call_args_unsourced(cc, *arg_sources_idx) && lexical_call(*name_idx)) {
-                        return None;
+                        if !cc.const_sym(*name_idx).with_str(plain_routine_name) {
+                            return None;
+                        }
+                        named_calls = true;
                     }
+                }
+                OpCode::CallFuncNamed { name_idx, .. }
+                    if cc.const_sym(*name_idx).with_str(plain_routine_name) =>
+                {
+                    named_calls = true;
                 }
                 // `&name(...)` on the closure's captured binding: the callee is
                 // read by upvalue index, as a code value on the stack would be
@@ -251,12 +286,30 @@ impl LightClosureShape {
                 OpCode::IndexArgRef(mark) => match &mark.mark.callee {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    // The binding of the `CallOnCodeVar` that follows.
+                    RwArgCallee::CodeVar {
+                        upvalue: Some(index),
+                        name_idx,
+                        ..
+                    } => {
+                        upvalues.push(*index);
+                        code_var_upvalues.push((*index, *name_idx));
+                    }
                     _ => return None,
                 },
                 // `f(|$a)`: the same question, for the elements it slips.
                 OpCode::SlipArgCells(slip) => match &slip.mark.callee {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    // The binding of the `CallOnCodeVar` that follows.
+                    RwArgCallee::CodeVar {
+                        upvalue: Some(index),
+                        name_idx,
+                        ..
+                    } => {
+                        upvalues.push(*index);
+                        code_var_upvalues.push((*index, *name_idx));
+                    }
                     _ => return None,
                 },
                 OpCode::CallMethodMut {
@@ -280,6 +333,10 @@ impl LightClosureShape {
                 _ => return None,
             }
         }
+        // Only a by-name call looks for an argument's container.
+        if !named_calls && !sourced_captures.is_empty() {
+            return None;
+        }
         // The parameters are the leading slots, and a declared slot is read
         // only after its declaration.
         let params = if declared == 0 {
@@ -302,6 +359,8 @@ impl LightClosureShape {
             param_method_sites: param_method_sites.into_boxed_slice(),
             params,
             topic_param,
+            named_calls,
+            sourced_captures: sourced_captures.into_boxed_slice(),
         })
     }
 

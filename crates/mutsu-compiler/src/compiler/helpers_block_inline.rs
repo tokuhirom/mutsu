@@ -84,6 +84,9 @@ impl Compiler {
                 true
             }
             Stmt::Block(inner) | crate::ast::sequence!(inner) => {
+                if matches!(stmt, Stmt::Block(_)) && self.tail_block_wants_argument(inner) {
+                    return true;
+                }
                 // A tail block with ENTER/LEAVE/... phasers must run them through a
                 // real `BlockScope` rather than being inlined (which drops them).
                 // A genuine `{ ... }` is re-cloned on every run of the enclosing
@@ -419,6 +422,10 @@ impl Compiler {
                     Stmt::Expr(expr) => {
                         self.with_stmt_root(|c| c.compile_expr(expr));
                         // Don't emit Pop — leave value on stack as block's return value
+                        self.pop_dynamic_scope_lexical(saved);
+                        return;
+                    }
+                    Stmt::Block(inner) if self.tail_block_wants_argument(inner) => {
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
@@ -841,12 +848,12 @@ impl Compiler {
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
-                    Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
-                        // A statement-form I/O builtin (`say`/`put`/`print`/`note`)
-                        // in block-final position prints and returns True, so leave
-                        // True as the block's value (e.g. `do { say 1 }` is a Bool).
-                        self.compile_stmt(stmt);
-                        self.code.emit(OpCode::LoadOutputResult);
+                    Stmt::Say(_)
+                    | Stmt::Put(_)
+                    | Stmt::Print(_)
+                    | Stmt::Note(_)
+                    | Stmt::Take(..) => {
+                        self.compile_tail_builtin_value(stmt);
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }

@@ -703,27 +703,14 @@ pub fn find_bare_attribute_statement(code: &str) -> Option<String> {
     crate::regex_source_scan::bare_regex_code_attribute(code)
 }
 
-/// Whether `name` is a known regex inline adverb (`:i`, `:ignorecase`, ...).
+/// Whether `name` is an adverb a regex may hold (`:i`, `:ignorecase`, ...).
+/// `:g`, `:ii` and the like stand in front of the pattern only.
 /// Used by the parse-time validator to reject unknown modifiers like `:iabc`.
+// Cost: O(1).
 pub fn is_known_regex_adverb(name: &str) -> bool {
     matches!(
         name,
-        "i" | "ignorecase"
-            | "m"
-            | "ignoremark"
-            | "s"
-            | "sigspace"
-            | "r"
-            | "ratchet"
-            | "g"
-            | "global"
-            | "ii"
-            | "samecase"
-            | "ss"
-            | "samespace"
-            | "mm"
-            | "samemark"
-            | "dba"
+        "i" | "ignorecase" | "m" | "ignoremark" | "s" | "sigspace" | "r" | "ratchet" | "dba"
     )
 }
 
@@ -749,9 +736,9 @@ pub fn quantifier_context_error(tokens: &[RegexToken], anchor_start: bool) -> Ru
             | RegexAtom::EndOfString
             | RegexAtom::StartOfString => make_non_quantifiable_error(),
             RegexAtom::TildeMarker => make_solitary_quantifier_error(),
-            RegexAtom::CodeAssertion { .. }
-            | RegexAtom::VarDecl { .. }
-            | RegexAtom::ClosureInterpolation { .. } => make_non_quantifiable_error(),
+            RegexAtom::CodeAssertion { .. } | RegexAtom::VarDecl { .. } => {
+                make_non_quantifiable_error()
+            }
             // A real atom whose own quantifier was already consumed: a second
             // bare quantifier (e.g. `a+ +`) quantifies nothing.
             _ => make_solitary_quantifier_error(),

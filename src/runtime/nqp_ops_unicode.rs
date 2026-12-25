@@ -99,7 +99,7 @@ fn value_name_code(name: &str) -> Option<i64> {
             .map(|&(code, ..)| code)?,
         ValueOf::GeneralCategory(_) => PROP_GENERAL_CATEGORY,
         ValueOf::Script(_) => PROP_SCRIPT,
-        ValueOf::Block => PROP_BLOCK,
+        ValueOf::Block(_) => PROP_BLOCK,
     })
 }
 

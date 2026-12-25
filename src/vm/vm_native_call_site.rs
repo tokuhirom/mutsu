@@ -70,7 +70,6 @@ impl Interpreter {
                 .is_some()
             || self.dispatch.routine_name_ever_wrapped(name_sym)
             || self.module.export_amp_override_names.contains(&name_sym)
-            || self.class_lexical_method_callable(code, name_sym).is_some()
         {
             return None;
         }

@@ -43,7 +43,8 @@
 //! (`my $*X = $*X`) are exempt: rakudo lets that read the fresh `Any`.
 //!
 //! And it finds a `:=` to a parameter or a sigilless name (`rebind.rs`), and
-//! a name declared twice in one scope (`redeclared.rs`), and a number of the
+//! a name declared twice in one scope (`redeclared.rs`) or a type in one
+//! package (`redeclared_type.rs`), and a number of the
 //! wrong type for its variable (`literal_type.rs`).
 
 mod errors;
@@ -51,6 +52,7 @@ mod heredoc;
 mod literal_type;
 mod rebind;
 mod redeclared;
+mod redeclared_type;
 mod visit;
 
 pub use errors::{NO_BIND_TARGET, scope_diagnostic_error};
@@ -77,6 +79,10 @@ struct Scope {
     code_binds: std::collections::HashMap<String, i64>,
     /// What this scope declares, by symbol.
     symbols: std::collections::HashMap<String, redeclared::Declared>,
+    /// The types it declares, by the name as written.
+    types: std::collections::HashMap<String, redeclared_type::DeclaredType>,
+    /// The packages it declares with `my`.
+    own_packages: HashSet<String>,
     /// The numeric types, with their smileys, of the scalars it declares.
     numeric_types: std::collections::HashMap<String, (literal_type::NumericType, &'static str)>,
     /// The header of a `loop`: its variables are the enclosing scope's.
@@ -93,6 +99,8 @@ impl Scope {
             rebinds: std::collections::HashMap::new(),
             code_binds: std::collections::HashMap::new(),
             symbols: std::collections::HashMap::new(),
+            types: std::collections::HashMap::new(),
+            own_packages: HashSet::new(),
             numeric_types: std::collections::HashMap::new(),
             header: false,
         }
@@ -157,6 +165,8 @@ struct Ctx {
     watches: Vec<heredoc::Watch>,
     /// The variables declared again, in source order.
     worries: Vec<RedeclarationWorry>,
+    /// The types declared in packages.
+    package_types: redeclared_type::PackageTypes,
 }
 
 impl Ctx {
@@ -313,6 +323,7 @@ impl UnitScan {
             heredocs: Vec::new(),
             watches: Vec::new(),
             worries: Vec::new(),
+            package_types: Default::default(),
         };
         ctx.imply_unit_names();
         UnitScan(ctx)

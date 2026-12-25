@@ -1,7 +1,7 @@
 //! Addition and subtraction arithmetic operators.
 
 use super::is_complex;
-use super::range::{mixin_range_arith, mixin_range_arith_val, range_offset};
+use super::range::range_arith;
 use super::rat::{
     big_int_add, big_int_sub, is_fat_rat_like, make_fat_rat, needs_bigrat_path, rat_add_checked,
     rat_sub_checked, to_big_rat_parts,
@@ -53,16 +53,10 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     crate::runtime::require_numeric_candidate(&left)?;
     crate::runtime::require_numeric_candidate(&right)?;
     let (left, right) = numify_beside_temporal(left, right);
-    // Mixin-wrapped Range + Real (or Real + Mixin Range): perform Range arithmetic and re-wrap
-    if let Some(result) = mixin_range_arith(left.clone(), right.clone(), arith_add)
-        .or_else(|| mixin_range_arith(right.clone(), left.clone(), arith_add))
-    {
-        return result;
-    }
     // Range + Real (commutative): shift both bounds, preserving exclusivity.
     let add_endpoint = |a: Value, b: Value| arith_add(a, b).unwrap_or(Value::int(0));
-    if let Some(range) = range_offset(&left, &right, add_endpoint)
-        .or_else(|| range_offset(&right, &left, add_endpoint))
+    if let Some(range) = range_arith(&left, &right, &add_endpoint)
+        .or_else(|| range_arith(&right, &left, &add_endpoint))
     {
         return Ok(range);
     }
@@ -291,13 +285,9 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
     {
         return rebuild_date_like(&left, days - delta);
     }
-    // Mixin-wrapped Range - Real: perform Range arithmetic and re-wrap
-    if let Some(result) = mixin_range_arith_val(left.clone(), right.clone(), arith_sub) {
-        return result;
-    }
     // Range - Real: shift both bounds (only when the Range is on the left;
     // `Real - Range` numifies the Range, matching Raku).
-    if let Some(range) = range_offset(&left, &right, arith_sub) {
+    if let Some(range) = range_arith(&left, &right, &arith_sub) {
         return range;
     }
     let (l, r) = crate::runtime::coerce_numeric(left, right);

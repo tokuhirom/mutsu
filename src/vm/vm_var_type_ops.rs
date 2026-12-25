@@ -346,7 +346,6 @@ impl Interpreter {
                     // fresh one to remove (#13516).
                     self.save_lexical_type_binding_for_scope_exit(name);
                 }
-                self.set_env_with_main_alias_sym(name, Some(name_sym), init_val.clone());
                 // A declaration's SetVarDynamic directly precedes this op.
                 // Its slot is authoritative when an inner `my` shadows an
                 // outer variable with the same name: a by-name lookup would
@@ -363,6 +362,15 @@ impl Interpreter {
                             }) if *preceding_name == name_idx => Some(*slot as usize),
                             _ => None,
                         });
+                if declaration_slot
+                    .is_some_and(|slot| self.seed_pending_hoist_cell(slot, &init_val))
+                {
+                    // The cell a hoisted sub shares is the variable's home in
+                    // the slot and the env alike.
+                    *ip += 1;
+                    return Ok(());
+                }
+                self.set_env_with_main_alias_sym(name, Some(name_sym), init_val.clone());
                 if let Some(slot) = declaration_slot {
                     self.update_local_at_slot(code, slot, name, &init_val);
                 } else {
@@ -461,6 +469,16 @@ impl Interpreter {
         plain
     }
 
+    /// [`Self::type_decl_constraint_is_plain_builtin`] for a type name with no
+    /// constant of its own (a loop parameter's), unmemoized.
+    // Cost: O(|name|) plus three registry probes.
+    #[cfg(feature = "jit")]
+    pub(super) fn type_name_is_plain_builtin(&self, name: &str) -> bool {
+        !self.has_type_capture_binding(name)
+            && !self.types.package_type_aliases.contains_name(name)
+            && self.unshadowed_builtin_type_name(name)
+    }
+
     /// Record this name's PRE-declaration env-scoped constraint metadata
     /// (`__mutsu_type::<name>`) into the
     /// innermost branch/loop-body scope, so `pop_loop_local_scope` puts it back
@@ -531,6 +549,18 @@ impl Interpreter {
         if free_var_store
             && let Some(slot) = self.unit_lexical_slot(name, None)
             && let ValueView::ContainerRef(cell) = slot.view()
+        {
+            let constraint = crate::value::lookup_cell_constraint(&cell)
+                .filter(|c| c.element_of.is_none())
+                .map(|c| c.ty);
+            return (constraint, true);
+        }
+        // The same for a variable the running routine or closure closes over
+        // through its frame's link to the declaring activation.
+        if free_var_store
+            && self.env().frame_capture_holds(name_sym)
+            && let Some(ValueView::ContainerRef(cell)) =
+                self.env().get_sym(name_sym).map(Value::view)
         {
             let constraint = crate::value::lookup_cell_constraint(&cell)
                 .filter(|c| c.element_of.is_none())

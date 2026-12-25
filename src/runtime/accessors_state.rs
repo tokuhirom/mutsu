@@ -27,17 +27,15 @@ impl Interpreter {
                 if let Some(def) = self.resolve_proto_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                // Rakudo's proto is `(Mu, Mu $?, Mu $?, *%)`: arity 1, count 3,
-                // which `nodemap` refuses (`»{}` dies there).
-                if name.as_str() == "postcircumfix:<{ }>" {
-                    let defs: Vec<ParamDef> = (0..3)
-                        .map(|i| ParamDef {
-                            required: i == 0,
-                            optional_marker: i > 0,
-                            ..ParamDef::blank(format!("arg{i}"))
-                        })
+                // A core routine or operator answers with Rakudo's own
+                // signature; `params` has the positionals only, for the
+                // callers that count them.
+                if let Some(defs) = crate::builtins::rakudo_protos::core_param_defs(&name.resolve()) {
+                    let params = defs
+                        .iter()
+                        .filter(|pd| !pd.slurpy)
+                        .map(|pd| pd.name.clone())
                         .collect();
-                    let params = defs.iter().map(|pd| pd.name.clone()).collect();
                     return (params, defs);
                 }
                 // `pair(Mu \key, Mu \value)` behind the proto `(Mu, Mu, *%)`.
@@ -60,24 +58,8 @@ impl Interpreter {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());
                 }
-                // Well-known 0-arity terms, and slurpy (`*@args`) builtins whose
-                // required-positional arity is 0, should report no parameters
-                // (raku: `&warn.arity == 0`). Mustache's logger keys on
-                // `&warn.?arity == 2`, so a spurious arity of 1 sent it down the
-                // wrong (2-arg) branch.
-                if matches!(
-                    name.resolve().as_ref(),
-                    "rand"
-                        | "now"
-                        | "time"
-                        | "warn"
-                        | "note"
-                        | "say"
-                        | "print"
-                        | "put"
-                        | "die"
-                        | "fail"
-                ) {
+                // Terms, which take nothing.
+                if matches!(name.resolve().as_ref(), "rand" | "now" | "time") {
                     return (Vec::new(), Vec::new());
                 }
                 (vec!["arg0".to_string()], Vec::new())
@@ -1061,18 +1043,23 @@ impl Interpreter {
     ///   across threads.
     /// - Otherwise the innermost block/once scope (top-level / bare-block `once`).
     ///
+    /// Neither the method's name nor a sub's clone id tells the candidates of a
+    /// multi apart, so `candidate` (`CompiledCode::mark_once_sites`) joins both.
+    ///
     /// The `m`/`c`/`r` tag keeps the id spaces from colliding numerically, and
     /// `op_ip` is unique per `once` site within a single code object, so the key
     /// is collision-free. Unlike the old global compile-time counter it is
     /// deterministic across every recompilation of the same source.
-    pub(crate) fn once_scope_key(&self, op_ip: usize) -> String {
-        if let Some(frame) = self.routine_stack.last()
+    pub(crate) fn once_scope_key(&self, op_ip: usize, candidate: u64) -> String {
+        // A block in a method (`candidate` 0) is a clone of its own.
+        if candidate != 0
+            && let Some(frame) = self.routine_stack.last()
             && frame.is_method
         {
-            return format!("m{}::{}::{op_ip}", frame.package, frame.name);
+            return format!("m{}::{}::{op_ip}/{candidate:x}", frame.package, frame.name);
         }
         match self.env.callable_id() {
-            Some(id) if id >= 0 => format!("c{id}::{op_ip}"),
+            Some(id) if id >= 0 => format!("c{id}::{op_ip}/{candidate:x}"),
             _ => format!(
                 "r{}::{op_ip}",
                 self.control.once_scope_stack.last().copied().unwrap_or(0)

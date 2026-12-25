@@ -20,8 +20,7 @@ pub(super) fn eq_desc(a: StrOperand, b: StrOperand, kind: u8) -> i64 {
 /// built-in operators compare two plain `Str`s (`str_prim::str_eq`,
 /// `str_prim::str_order`): 1 when it holds, 0 otherwise. The typing pass
 /// admits only lanes and `Str` constants, and the entry checked that no user
-/// candidate of any of the six operators or `^find_method` could answer
-/// instead.
+/// candidate of any of the six operators could answer instead.
 ///
 /// # Safety
 /// `ctx` is the live `LoopCtx` of the run that calls it, whose `code` is the
@@ -112,14 +111,12 @@ pub(super) fn chars_call(code: &CompiledCode, op: &OpCode) -> Option<(u32, Optio
 impl Interpreter {
     /// Whether `eq` / `ne` / `lt` / `gt` / `le` / `ge` in a kernel answer as
     /// the built-in operators do on
-    /// two plain `Str`s: no user candidate of either and no user
-    /// `^find_method` (the operators coerce through `.Stringy`).
+    /// two plain `Str`s: no user candidate of either.
     // Cost: O(1).
     pub(super) fn strv_cmp_ok(&self) -> bool {
-        !crate::runtime::find_method_intercept::any_user_find_method()
-            && StrCmp::ALL
-                .iter()
-                .all(|cmp| !self.plain_infix_override(cmp.infix_name()))
+        StrCmp::ALL
+            .iter()
+            .all(|cmp| !self.plain_infix_override(cmp.infix_name()))
     }
 
     /// Whether the `.chars` call at `ip` reaches the built-in method on a

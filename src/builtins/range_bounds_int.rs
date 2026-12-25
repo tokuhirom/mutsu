@@ -16,6 +16,7 @@
 //!   *and* integral (`1..^5.0` is `(1, 4)` but `1..^5.5` is `(1, 5)`).
 
 use crate::builtins::arith::range::range_bounds;
+use crate::builtins::arith::{arith_add, arith_mul, arith_sub};
 use crate::value::{Value, ValueView};
 use num_traits::Zero;
 
@@ -78,7 +79,7 @@ fn endpoint_floor(v: &Value) -> Option<Value> {
         ValueView::Bool(b) => Some(Value::int(i64::from(b))),
         ValueView::Num(f) => {
             if f.is_finite() {
-                Some(Value::int(f.floor() as i64))
+                num_traits::FromPrimitive::from_f64(f.floor()).map(Value::from_bigint)
             } else {
                 None
             }
@@ -196,4 +197,75 @@ fn open_end_value(range_val: &Value, endpoint: &Value, is_start: bool) -> Value 
         }
     }
     endpoint.clone()
+}
+
+/// The ends of a Range as the values arithmetic on it uses: an open end is
+/// the infinity it stands for, an enum member its value.
+// Cost: O(1).
+pub(crate) fn arith_bounds(range_val: &Value) -> Option<(Value, Value, bool, bool)> {
+    let (start, end, excl_start, excl_end) = numeric_bounds(range_val)?;
+    Some((
+        open_end_value(range_val, &start, true),
+        open_end_value(range_val, &end, false),
+        excl_start,
+        excl_end,
+    ))
+}
+
+/// `Range.sum`, or `None` when the elements have to be added up.
+///
+/// From a rational start the elements are `first, first + 1, …`, so `n` of them
+/// sum to `n * first + n * (n - 1) / 2`. `Num` elements are added one by one:
+/// each step rounds.
+// Cost: O(b), b = size of the ends in bits.
+pub(crate) fn range_sum(range_val: &Value) -> Option<Value> {
+    let (start, end, excl_start, excl_end) = arith_bounds(range_val)?;
+    let infinity = |v: &Value, f: f64| matches!(v.view(), ValueView::Num(n) if n == f);
+    let ends_nowhere = infinity(&end, f64::INFINITY);
+    if infinity(&start, f64::NEG_INFINITY) {
+        let sum = if ends_nowhere {
+            f64::NAN
+        } else {
+            f64::NEG_INFINITY
+        };
+        return Some(Value::num(sum));
+    }
+    if ends_nowhere {
+        let is_finite = match start.view() {
+            ValueView::Num(n) => n.is_finite(),
+            _ => endpoint_floor(&start).is_some(),
+        };
+        return is_finite.then(|| Value::num(f64::INFINITY));
+    }
+    let (first, steps) = if let Some((from, to)) = range_int_bounds(range_val) {
+        let steps = arith_sub(to, from.clone());
+        (from, steps)
+    } else {
+        if !matches!(
+            start.view(),
+            ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..)
+        ) {
+            return None;
+        }
+        endpoint_floor(&end)?;
+        let first = if excl_start {
+            arith_add(start, Value::int(1)).ok()?
+        } else {
+            start
+        };
+        let span = arith_sub(end, first.clone());
+        let steps = endpoint_floor(&span)?;
+        let last_excluded = excl_end && endpoint_is_integral(&span);
+        (first, add_int(&steps, -i64::from(last_excluded)))
+    };
+    let count = add_int(&steps, 1).to_bigint();
+    if count <= num_bigint::BigInt::zero() {
+        return Some(Value::int(0));
+    }
+    let pairs = &count * (&count - 1) / 2;
+    arith_add(
+        arith_mul(first, Value::from_bigint(count)),
+        Value::from_bigint(pairs),
+    )
+    .ok()
 }

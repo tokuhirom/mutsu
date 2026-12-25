@@ -39,33 +39,23 @@ impl Interpreter {
     }
 }
 
-/// Build a `Uni` value from `.new` arguments as pure data: flatten each
-/// argument into a sequence of codepoints and collect them as a string.
-/// (Flattening now also covers `Range`s — `Uni.new(65..67)` -> "ABC" — which
-/// the old interpreter arm missed, leaving it to stringify the whole Range;
-/// the shared helper fixes that to match raku and the sibling `utf8` arm.)
+/// Build a `Uni` value from `.new` arguments as pure data: flatten the
+/// arguments as `*@codes` does, and collect the codepoints as a string.
+// Cost: O(n), n = codepoints.
 pub(crate) fn build_native_uni_value(args: &[Value]) -> Result<Value, RuntimeError> {
-    let mut flat_args: Vec<Value> = Vec::new();
-    for a in args {
-        match a.view() {
-            ValueView::Array(items, ..) => flat_args.extend(items.iter().cloned()),
-            ValueView::Seq(items) => {
-                flat_args.extend(items.iter().cloned());
-            }
-            ValueView::Slip(items) => {
-                flat_args.extend(items.iter().cloned());
-            }
-            ValueView::Range(start, end) => {
-                flat_args.extend((start..=end).map(Value::int));
-            }
-            ValueView::RangeExcl(start, end) => {
-                flat_args.extend((start..end).map(Value::int));
-            }
-            _ => flat_args.push(a.clone()),
-        }
+    if args
+        .iter()
+        .any(crate::runtime::Interpreter::is_lazy_for_coerce)
+    {
+        return Err(RuntimeError::from_exception_value(
+            crate::runtime::utils::cannot_lazy_exception(".elems", ""),
+        ));
     }
+    let mut flat_args: Vec<Value> = Vec::new();
+    crate::runtime::types::flatten_into_slurpy(args, &mut flat_args);
     let mut text = String::new();
     for a in &flat_args {
+        let a = &a.deref_container();
         let cp = match a.view() {
             ValueView::Int(i) => i,
             ValueView::Num(f) => f as i64,
@@ -75,7 +65,7 @@ pub(crate) fn build_native_uni_value(args: &[Value]) -> Result<Value, RuntimeErr
             _ => {
                 return Err(RuntimeError::new(format!(
                     "This type cannot unbox to a native integer: P6opaque, {}",
-                    crate::value::types::what_type_name(a)
+                    crate::runtime::value_type_name(a)
                 )));
             }
         };
@@ -260,7 +250,9 @@ pub(crate) fn build_native_pair_value(args: &[Value]) -> Result<Value, RuntimeEr
     // candidate and must throw X::Multi::NoMatch rather than silently
     // filling in Nil (roast APPENDICES/.../multi-no-match.t).
     let (key, value) = if positional.len() == 2 {
-        (positional[0].clone(), positional[1].clone())
+        // The positional candidate keeps the key without its container:
+        // `Pair.new($k, 5)` is `$k => 5`.
+        (positional[0].clone().deitemize_element(), positional[1].clone())
     } else if positional.is_empty() && named_key.is_some() && named_value.is_some() {
         (named_key.unwrap(), named_value.unwrap())
     } else {

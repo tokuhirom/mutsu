@@ -67,6 +67,10 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         let version = normalize_language_version(version_token);
         super::super::simple::set_current_language_version(&version);
         let (r, _) = ws(r)?;
+        // A version takes no import list.
+        if let Some(after) = r.strip_prefix(',') {
+            return Err(PError::fatal_infix_in_term_position(",", after));
+        }
         let _ = opt_char(r, ';');
         let (r, _) = opt_char(r, ';');
         // The statement keeps the version as written (`use v6` is `6`, not
@@ -115,7 +119,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     }
 
     if module == "fatal" {
-        super::super::simple::set_fatal_pragma();
+        super::super::simple::set_fatal_pragma(true);
     }
 
     // `use newline :lf|:cr|:crlf` uses a colonpair argument and must be preserved.
@@ -1038,6 +1042,9 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
     // (e.g. the empty-`<>` colonpair warning) for the rest of the current scope.
     if module == "worries" {
         crate::parser::stmt::simple::suppress_worries();
+    }
+    if module == "fatal" {
+        crate::parser::stmt::simple::set_fatal_pragma(false);
     }
     Ok((rest, Stmt::No { module, arg }))
 }

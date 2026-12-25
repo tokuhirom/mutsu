@@ -442,3 +442,13 @@ pub fn shorten_assignment_ro_gist(gist: &str) -> String {
     short.push_str("...");
     short
 }
+
+/// The message an `X::AdHoc` makes of its payload: `$!payload.Str`, which is
+/// empty for a type object and for `Nil` (`die Any`).
+// Cost: O(n), n = length of the text.
+pub fn adhoc_payload_text(payload: &Value) -> String {
+    if payload.is_nil() || matches!(payload.view(), ValueView::Package(_)) {
+        return String::new();
+    }
+    payload.to_string_value()
+}

@@ -59,11 +59,22 @@ impl Interpreter {
         // whose own deferred `use` imported a routine under its bare name
         // (#8646 shape 1) -- either way, bare-name lookup walks outwards from
         // the owner (`bare_name_packages`).
-        (self.has_class_scoped_subs(owner_class)
+        if self.has_class_scoped_subs(owner_class)
             || self.types.class_has_method_type_decls(owner_class)
             || self.lexicals.class_has_package_lexicals(owner_class)
             || crate::qualified::is_qualified(owner_sym)
-            || self.module.package_has_deferred_use_imports(owner_class))
-        .then_some(owner_sym)
+            || self.module.package_has_deferred_use_imports(owner_class)
+        {
+            return Some(owner_sym);
+        }
+        // The role body's subs that close over nothing of the composition have
+        // one registration, in the role's package. The method runs there, so
+        // that what its calls resolve to is remembered for the role's package
+        // and not for the unit's.
+        method_def
+            .role_origin
+            .as_deref()
+            .filter(|role| *role != owner_class && self.has_class_scoped_subs(role))
+            .map(Symbol::intern)
     }
 }

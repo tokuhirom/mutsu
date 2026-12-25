@@ -202,7 +202,8 @@ impl Compiler {
 
     /// The block-declared routines visible here, as
     /// [`Self::inherit_block_lexsubs`] hands them on.
-    // Cost: as `inherit_block_lexsubs`.
+    // Cost: O(e + b * r + n * s), as `inherit_block_lexsubs`, plus the scope
+    // frames `s` per name kept.
     pub(super) fn lexsubs_in_scope(&self) -> Vec<Symbol> {
         if self.enclosing_lexsubs.is_empty() && self.block_lexsub_decls.is_empty() {
             return Vec::new();
@@ -218,6 +219,10 @@ impl Compiler {
                 names.push(name);
             }
         }
+        // `my &g` of a nearer scope is what the name means here.
+        names.retain(|name| {
+            name.with_str(|n| self.amp_binding_state(n) != super::AmpBinding::Visible)
+        });
         names
     }
 
@@ -273,6 +278,21 @@ impl Compiler {
         // A set's order must not reach the compiled code.
         captures.sort_by_key(|(amp, _)| amp.as_str());
         captures
+    }
+
+    /// Whether `name` (with its `&`) is a routine's name rather than a code
+    /// variable in scope here, so that an assignment to it is refused. A
+    /// `my &k` of an enclosing frame or package body is an ordinary container.
+    // Cost: O(1), a few set probes.
+    pub(super) fn code_name_is_routine(&self, name: &str) -> bool {
+        name.starts_with('&')
+            && !name.contains("::")
+            && !self.local_map.contains_key(name)
+            && !self.enclosing_local_names.contains(name)
+            && !self.package_body_lexicals.contains(name)
+            && !self.class_body_static_code_vars.contains(name)
+            && !self.class_body_our_code_vars.contains(name)
+            && !name.starts_with("&!")
     }
 
     /// Whether a bare `name` read here names a routine an enclosing block

@@ -1,4 +1,5 @@
 use crate::ast::{Expr, Stmt};
+use crate::parser::expr::precedence::{non_list_associative_error, top_list_infix};
 use crate::parser::expr::{contains_whatever, expression, expression_no_sequence};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
@@ -26,10 +27,10 @@ pub fn try_parse_sequence_in_paren<'a>(
             if after_star.starts_with(')') || after_star.starts_with(',') || after_star.is_empty() {
                 (&rest[1..], Expr::Whatever)
             } else {
-                expression_no_sequence(rest)?
+                sequence_endpoint(rest, written)?
             }
         } else {
-            expression_no_sequence(rest)?
+            sequence_endpoint(rest, written)?
         };
         let (rest, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl)?;
         // There may be more comma items after the endpoint
@@ -103,6 +104,29 @@ pub fn try_parse_sequence_in_paren<'a>(
     Some(result)
 }
 
+/// The endpoint after the sequence operator `op`. Another list infix there
+/// (`1 ... 3 X 4`) has the same precedence and does not mix with it.
+// Cost: O(n), n = length of the endpoint.
+fn sequence_endpoint<'a>(input: &'a str, op: &str) -> PResult<'a, Expr> {
+    let (rest, endpoint) = expression_no_sequence(input)?;
+    match top_list_infix(input, &endpoint) {
+        Some(other) => Err(non_list_associative_error(op, &other)),
+        None => Ok((rest, endpoint)),
+    }
+}
+
+/// `Err` when the seed `expr`, read from `input`, is a list infix without
+/// parentheses in front of the sequence operator at `at`: `1 X 3 ... 4`.
+// Cost: O(n), n = length of the seed.
+pub(super) fn refuse_list_infix_seed(input: &str, expr: &Expr, at: &str) -> Result<(), PError> {
+    if let Some((.., written)) = sequence_prefix(at)
+        && let Some(other) = top_list_infix(input, expr)
+    {
+        return Err(non_list_associative_error(&other, written));
+    }
+    Ok(())
+}
+
 pub fn starts_with_sequence_op(input: &str) -> bool {
     sequence_prefix(input).is_some()
 }
@@ -152,6 +176,9 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
     // `f(@a = 1, 2 ... 9)`: a list assignment takes the whole sequence.
     if crate::parser::stmt::assign::list_assign_source(&first).is_some() {
         return crate::parser::stmt::assign::with_assigned_sequence(rest, first);
+    }
+    if let Err(refused) = ws(rest).and_then(|(at, _)| refuse_list_infix_seed(input, &first, at)) {
+        return Some(Err(refused));
     }
     let (built, chained) = sequence_from_first_seed(first, rest)?;
     // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
@@ -247,10 +274,10 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
         {
             (&rest[1..], Expr::Whatever)
         } else {
-            expression_no_sequence(rest)?
+            sequence_endpoint(rest, written)?
         }
     } else {
-        expression_no_sequence(rest)?
+        sequence_endpoint(rest, written)?
     };
     let (after, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl)?;
     rest = after;

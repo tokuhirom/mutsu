@@ -37,15 +37,12 @@ impl Interpreter {
         // started thread, an atomic or a by-name binding sends the read
         // through the name-keyed lanes, which a cell promoted without its env
         // mirror does not reach.
-        // An atomic variable is a fact of its name: the interpreter's own
-        // `GetLocal` asks the name-independent latch plus the name
-        // (`local_read_unspoiled_for`), and the JIT's inline read, which
-        // cannot ask a name, falls back to that path once any atomic exists.
+        // An atomic variable is a fact of its name, which `GetLocal` and the
+        // JIT's inline read ask (`crate::local_read_names`).
         // So one atomic elsewhere in the program (Cro's `cas` counters) does
         // not send every other variable down the by-name route.
         if slot == u32::MAX
-            || !crate::vm::vm_jit::local_read_unspoiled_by_any_name()
-            || crate::runtime::atomic_names::atomic_name_possible(source)
+            || crate::local_read_names::possible(source)
             || !self.lexicals.var_bindings.is_empty()
             || self.threads.shared_vars_dirty_any()
         {

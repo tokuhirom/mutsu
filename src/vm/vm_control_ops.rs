@@ -290,9 +290,11 @@ impl Interpreter {
         let res = match resume_ip {
             Some(at) => {
                 self.reenter_suspended_block(code, owned_slots);
-                self.run_range(code, at, body_end, compiled_fns)
+                self.as_resumable_construct(|vm| vm.run_range(code, at, body_end, compiled_fns))
             }
-            None => self.run_range(code, body_start, body_end, compiled_fns),
+            None => self.as_resumable_construct(|vm| {
+                vm.run_range(code, body_start, body_end, compiled_fns)
+            }),
         };
         let suspension = match &res {
             Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
@@ -480,6 +482,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         body_end: u32,
+        has_value: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -488,9 +491,14 @@ impl Interpreter {
         let stack_base = self.stack.len();
         let saved_when_matched = self.topic_state.when_matched();
         match self.run_range(code, body_start, body_end, compiled_fns) {
-            Err(e) if e.is_succeed() => {
-                // Statement position: drop whatever the aborted body had pushed.
+            Err(mut e) if e.is_succeed() => {
+                // Drop whatever the aborted body had pushed; the clause's value
+                // takes its place where the block's value is wanted.
                 self.stack.truncate(stack_base);
+                if has_value {
+                    let value = self.take_succeed_value(&mut e, code);
+                    self.stack.push(value.unwrap_or(Value::NIL));
+                }
                 // Reset the match flag too — an enclosing `given` breaks its body
                 // on it after every op, which would skip the rest of the given
                 // (the same reset `exec_do_block_expr_op` does).
@@ -628,6 +636,7 @@ impl Interpreter {
         #[cfg(feature = "jit")]
         let mut driver = super::vm_jit_while_driver::WhileDriver::new(
             release.is_none()
+                && !self.in_task_root_frame(code)
                 && !spec.collect
                 && !spec.isolate_topic
                 && code.state_locals.is_empty(),
@@ -737,10 +746,11 @@ impl Interpreter {
                     Some(r) => r,
                     None => {
                         self.async_state.lazy_take_boundary_defer = body_defer;
-                        let r = self.run_range(
+                        let start = body_entry.take().unwrap_or(body_start);
+                        let r = self.run_cond_loop_body(
                             code,
-                            body_entry.take().unwrap_or(body_start),
-                            loop_end,
+                            start..loop_end,
+                            spec.collect,
                             compiled_fns,
                         );
                         self.async_state.lazy_take_boundary_defer = true;
@@ -850,10 +860,7 @@ impl Interpreter {
                         }
                         break 'body_redo;
                     }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
-                    {
+                    Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                         // Gather coroutine suspend inside a `while`/`until` loop.
                         // Park a marker so the outer forcer keeps `*ip` on this
                         // loop opcode (it stays unchanged on this Err path),
