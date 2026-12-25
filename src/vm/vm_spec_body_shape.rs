@@ -35,6 +35,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::AttrIndex { .. }
         | SOp::LocalGet(_)
         | SOp::BareWord(_)
+        | SOp::HashVar(_)
         | SOp::Capture(_)
         | SOp::AttrElems(_)
         | SOp::LocalMeta(..) => (0, 1),

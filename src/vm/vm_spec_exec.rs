@@ -674,6 +674,7 @@ impl Interpreter {
                 self.spec_slip_refill(locals.get(usize::from(k))?, stack.peek(0)?)?;
                 stack.pop()?;
             }
+            SOp::HashVar(name_idx) => stack.push(self.spec_hash_var(body, name_idx)?)?,
             SOp::Concat => {
                 let right = self.spec_concat_operand(stack.peek(0)?)?;
                 // A plain left operand moves off the stack: a string nothing

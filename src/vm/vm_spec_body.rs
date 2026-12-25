@@ -821,6 +821,12 @@ impl SpecBody {
                 }
                 OpCode::Not => SOp::Not,
                 OpCode::Concat => SOp::Concat,
+                OpCode::GetHashVar(name_idx)
+                    if let Some(read) =
+                        super::vm_spec_free::hash_var_read(body, *name_idx, &target) =>
+                {
+                    read
+                }
                 OpCode::BoolCoerce => SOp::Truthy,
                 OpCode::Dup => SOp::Dup,
                 OpCode::Pop => SOp::Pop,
@@ -995,6 +1001,7 @@ impl SpecBody {
         super::vm_spec_body_finish::fuse_attr_index(&mut ops);
         let has_calls = ops_have_calls(&ops);
         let asks_names = super::vm_spec_body_finish::ops_ask_names(&ops);
+        let reads_package = ops.iter().any(|s| matches!(s, SOp::HashVar(_)));
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {
@@ -1037,6 +1044,7 @@ impl SpecBody {
             src_ip: src_ip.into_boxed_slice(),
             has_calls,
             asks_names,
+            reads_package,
             accessor_calls: AtomicBool::new(false),
             attr_code_memo: AtomicU64::new(0),
             #[cfg(feature = "jit")]
