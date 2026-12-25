@@ -15,7 +15,7 @@ use super::ident::{
     parse_ident_with_hyphens, parse_interpolation_qualified_ident_with_hyphens_or_empty,
     parse_qualified_ident_prefix_with_hyphens, parse_qualified_ident_with_hyphens,
 };
-use super::perl5::detect_perl5_scalar_var;
+use super::perl5::{detect_perl5_scalar_var, perl5_scalar_var_error};
 
 static ANON_STATE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -204,7 +204,7 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '$')?;
     // Detect Perl 5 special variables and throw X::Syntax::Perl5Var errors.
     if let Some(err) = detect_perl5_scalar_var(input) {
-        return Err(PError::fatal(err));
+        return Err(perl5_scalar_var_error(err, input));
     }
     // Handle $(stmt; expr) — statement block in scalar context
     // Try to parse as a statement list first (for cases like `$(let $a = 23; $a)`)
@@ -541,35 +541,64 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
     Ok((rest, crate::ast::scalar_var_expr(full_name)))
 }
 
-/// Parse `$(stmt; stmt; ... expr)` — statement block in scalar context.
-/// Returns DoBlock expression.
-pub fn parse_dollar_paren_block_pub(input: &str) -> PResult<'_, Expr> {
-    parse_dollar_paren_block(input)
+/// What a contextualizer's parentheses hold.
+pub struct StatementSequence {
+    /// The statements, each after the marker of its position.
+    pub stmts: Vec<crate::ast::Stmt>,
+    /// The `;` that end no statement.
+    empties: usize,
 }
 
-fn parse_dollar_paren_block(input: &str) -> PResult<'_, Expr> {
-    let (rest, _) = ws(input)?;
+impl StatementSequence {
+    /// Whether this is at most one statement and nothing else, as in
+    /// `$(1, 2)` and `$()`: what a parenthesized expression holds.
+    // Cost: O(s), s = statements.
+    pub fn is_plain(&self) -> bool {
+        let written = |s: &&crate::ast::Stmt| !matches!(s, crate::ast::Stmt::SetLine(..));
+        self.empties == 0 && self.stmts.iter().filter(written).count() < 2
+    }
+}
+
+/// The statements of a contextualizer, up to and over its `)`: `input` starts
+/// after the `(`. Each is preceded by its position, and in a `.AST` parse each
+/// `;` that ends no statement is one of its own (`Statement::Empty`).
+// Cost: O(n), n = length of the contents.
+pub fn statement_sequence(input: &str) -> PResult<'_, StatementSequence> {
+    use crate::ast::Stmt;
+    let (mut rest, _) = ws(input)?;
     let mut stmts = Vec::new();
-    // The statements that run, and whether a `;` stands for one that does not
-    // (`$(;1)`): either makes the contents a sequence, not an expression.
-    let mut written = 0;
-    let (mut rest, mut empties) = empty_statements(rest, false, &mut stmts)?;
+    let mut empties = 0;
+    // Whether the next `;` ends the statement before it.
+    let mut open = false;
     loop {
+        if let Some(after) = rest.strip_prefix(';') {
+            if !open {
+                empties += 1;
+            }
+            if !open && crate::ast::spelled::kept() {
+                stmts.push(Stmt::Expr(Expr::spelled(
+                    Expr::Literal(crate::ast::Literal::NIL),
+                    || crate::ast::spelled::Spelling::EmptyStatement,
+                )));
+            }
+            open = false;
+            rest = ws(after)?.0;
+            continue;
+        }
         if rest.starts_with(')') || rest.is_empty() {
             break;
         }
+        let statement_start = rest;
         let (r, stmt) = crate::parser::stmt::statement_pub(rest)?;
-        if crate::parser::primary::is_within_original_source(rest) {
-            stmts.push(crate::ast::Stmt::SetLine(
-                crate::parser::primary::current_line_number(rest),
-                crate::parser::primary::statement_span(rest, r),
+        if crate::parser::primary::is_within_original_source(statement_start) {
+            stmts.push(Stmt::SetLine(
+                crate::parser::primary::current_line_number(statement_start),
+                crate::parser::primary::statement_span(statement_start, r),
             ));
         }
         stmts.push(stmt);
-        written += 1;
         // The statement parser may swallow the line break after the statement,
         // so look at the text from the statement's start up to the next term.
-        let statement_start = rest;
         let (r, _) = ws(r)?;
         let consumed = statement_start[..statement_start.len() - r.len()].trim_end();
         let gap = &statement_start[consumed.len()..statement_start.len() - r.len()];
@@ -581,54 +610,35 @@ fn parse_dollar_paren_block(input: &str) -> PResult<'_, Expr> {
             && !consumed.contains(['\n', '\r'])
             && gap.contains(['\n', '\r'])
             && crate::parser::stmt::next_line_opens_with_plain_term(r)
-            && matches!(stmts.last(), Some(crate::ast::Stmt::Expr(_)))
+            && matches!(stmts.last(), Some(Stmt::Expr(_)))
         {
             return Err(PError::fatal(
                 "X::Syntax::Confused: Two terms in a row across lines (missing semicolon or comma?)"
                     .to_string(),
             ));
         }
-        let (r, empty) = empty_statements(r, !consumed.ends_with(';'), &mut stmts)?;
-        empties |= empty;
+        open = !consumed.ends_with(';');
         rest = r;
     }
-    if written < 2 && !(empties && written == 1) {
-        return Err(PError::expected("statement block with multiple statements"));
-    }
     let (rest, _) = parse_char(rest, ')')?;
-    // `$( ... )` is a statement-list CONTEXTUALIZER, not a block: raku scopes a
-    // `let`/`temp` inside it to the enclosing block, so `{ $(let $a = 23; $a);
-    // Mu }` still restores `$a` when the enclosing block fails (roast
-    // S04-blocks-and-statements/let.t, temp.t). `Expr::DoBlock` is reused here
-    // only to carry the statement list, which is exactly what
-    // `DoBlockOrigin::Desugar` marks.
-    Ok((rest, Expr::desugar_block(stmts)))
+    Ok((rest, StatementSequence { stmts, empties }))
 }
 
-/// Skip the `;`s at `input`, and say whether one of them stands for an empty
-/// statement: all do but the first when a statement before them is still open.
-/// A `.AST` parse keeps those as `Statement::Empty`.
-// Cost: O(n), n = length of the separators.
-fn empty_statements<'a>(
-    input: &'a str,
-    mut open: bool,
-    stmts: &mut Vec<crate::ast::Stmt>,
-) -> PResult<'a, bool> {
-    let mut rest = input;
-    let mut any = false;
-    while let Some(after) = rest.strip_prefix(';') {
-        if !std::mem::take(&mut open) {
-            any = true;
-            if crate::ast::spelled::kept() {
-                stmts.push(crate::ast::Stmt::Expr(Expr::spelled(
-                    Expr::Literal(crate::ast::Literal::NIL),
-                    || crate::ast::spelled::Spelling::EmptyStatement,
-                )));
-            }
-        }
-        rest = ws(after)?.0;
+/// `$(...)` read as a plain term (a string's `"$(1; 2)"`): the statements as
+/// one scope-transparent block when there are several. `$( ... )` is a
+/// statement-list CONTEXTUALIZER, not a block: raku scopes a `let`/`temp`
+/// inside it to the enclosing block, so `{ $(let $a = 23; $a); Mu }` still
+/// restores `$a` when the enclosing block fails (roast
+/// S04-blocks-and-statements/let.t, temp.t). `Expr::DoBlock` is reused here
+/// only to carry the statement list, which is what `DoBlockOrigin::Desugar`
+/// marks.
+// Cost: O(n), n = length of the contents.
+fn parse_dollar_paren_block(input: &str) -> PResult<'_, Expr> {
+    let (rest, sequence) = statement_sequence(input)?;
+    if sequence.is_plain() {
+        return Err(PError::expected("statement block with multiple statements"));
     }
-    Ok((rest, any))
+    Ok((rest, Expr::desugar_block(sequence.stmts)))
 }
 
 /// A compiler variable's folded literal, with its written name kept for a

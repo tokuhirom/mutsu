@@ -44,9 +44,28 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Option<Result<(), RuntimeError>> {
-        use crate::value::DispatchShape as S;
-        let name_idx = scalar_row_front_name(&code.ops[ip])?;
+        let row = self.scalar_row_front_row(code, ip, self.stack.last()?)?;
         let receiver = self.stack.last()?;
+        let value = match method_table::invoke_on_inert_scalar(row, receiver, &[])? {
+            Ok(value) => value,
+            // A warning settles, and an error reports, on the lane's path.
+            Err(_) => return None,
+        };
+        self.finish_scalar_row_front(code, value);
+        Some(Ok(()))
+    }
+
+    /// The row the site at `code.ops[ip]` remembers for the inert scalar
+    /// `receiver`, when the front may answer the call with it.
+    // Cost: O(1).
+    pub(super) fn scalar_row_front_row(
+        &self,
+        code: &CompiledCode,
+        ip: usize,
+        receiver: &Value,
+    ) -> Option<method_table::RowId> {
+        use crate::value::DispatchShape as S;
+        let name_idx = scalar_row_front_name(code.ops.get(ip)?)?;
         let shape = receiver.dispatch_shape()?;
         if !matches!(
             shape,
@@ -61,22 +80,15 @@ impl Interpreter {
         {
             return None;
         }
-        let generation = self.types.registry_write_generation();
-        let payload =
-            code.method_sites
-                .cached(code.constants.len(), name_idx as usize, generation)?;
+        let payload = code.method_sites.cached(
+            code.constants.len(),
+            name_idx as usize,
+            self.types.registry_write_generation(),
+        )?;
         if !payload_matches(payload, Receiver::instance(shape), 0) {
             return None;
         }
-        let row = payload_row(payload)?;
-        let receiver = self.stack.last()?;
-        let value = match method_table::invoke_on_inert_scalar(row, receiver, &[])? {
-            Ok(value) => value,
-            // A warning settles, and an error reports, on the lane's path.
-            Err(_) => return None,
-        };
-        self.finish_scalar_row_front(code, value);
-        Some(Ok(()))
+        payload_row(payload)
     }
 
     /// The answer to a 0-argument TRIR method call (`TrOp::MethodGen`) on an
