@@ -402,7 +402,10 @@ pub(super) fn try_dot_twigil_attr<'a>(
             is_our,
             is_my: !is_our && !is_state,
             is_default: None,
-            trait_order: is_type.iter().map(|_| crate::ast::attr_trait::AttrTrait::Type).collect(),
+            trait_order: is_type
+                .iter()
+                .map(|_| crate::ast::attr_trait::AttrTrait::Type)
+                .collect(),
             is_type,
             deprecated_message: None,
             is_built: None,

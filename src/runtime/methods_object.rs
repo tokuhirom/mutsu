@@ -1190,10 +1190,10 @@ impl Interpreter {
         let own_store = self.has_user_method_including_role(type_name, "STORE");
         if !own_store {
             let user_only = self.types.class_mro(type_name).iter().all(|name| {
-                *name == crate::sym!("Any")
-                    || *name == crate::sym!("Mu")
-                    || self.types.registry().classes.contains_key(name.as_str())
-                        && !crate::known_types::is_known_type_constraint(name.as_str())
+                matches!(
+                    name.as_str(),
+                    "Any" | "Mu" | "Positional" | "Associative" | "Iterable"
+                ) || !crate::known_types::is_known_type_constraint(name.as_str())
             });
             if !user_only || !self.types.registry().classes.contains_key(type_name) {
                 return None;
@@ -1212,7 +1212,7 @@ impl Interpreter {
             args.push(Value::pair("INITIALIZE".to_string(), Value::TRUE));
         }
         Some(
-            self.call_method_with_values(container.clone(), "STORE", args)
+            self.try_compiled_method_or_interpret(container.clone(), "STORE", args)
                 .map(|_| container),
         )
     }

@@ -60,7 +60,10 @@ pub(super) fn names_attribute_container(name: &str) -> bool {
 pub(super) fn attribute_container_type<'a>(first: &str, rest: &'a str) -> (String, &'a str) {
     let mut full = first.to_string();
     let mut tr = rest;
-    while let Some((r2, seg)) = tr.strip_prefix("::").and_then(|after| crate::parser::stmt::ident(after).ok()) {
+    while let Some((r2, seg)) = tr
+        .strip_prefix("::")
+        .and_then(|after| crate::parser::stmt::ident(after).ok())
+    {
         full.push_str("::");
         full.push_str(&seg);
         tr = r2;

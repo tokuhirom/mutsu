@@ -3,7 +3,7 @@ use Test;
 # `is TYPE` on an attribute: which names are types, and how the declared
 # container takes its values (#23748).
 
-plan 40;
+plan 43;
 
 {
     my class A {
@@ -108,6 +108,9 @@ throws-like 'class { has @.b is nosuch }', X::Comp::Trait::Unknown,
     is $stored, 2, 'a subclass of Array or Hash has its STORE called';
     is $a.l[1], 2, 'the Array subclass holds the elements';
     is $a.m<a>, 1, 'the Hash subclass holds the pairs';
+    my @l is L = 3, 4;
+    is @l.elems, 2, '`callsame` in the STORE of an Array subclass stores the elements';
+    is @l[1], 4, '... in order';
 }
 
 {
@@ -131,6 +134,8 @@ throws-like 'class { has @.b is nosuch }', X::Comp::Trait::Unknown,
     my class A { has $.b is Buf; has $.i is Int = 3 }
     is-deeply A.new.b, Buf, 'a scalar attribute whose container is a type starts as it';
     is-deeply A.new.i, Int, '... an initializer or not';
+    my class B { has $.b is buf8 }
+    is B.new.b.^name, 'Buf[uint8]', '`has $.b is buf8` names a type too';
 }
 
 # STORE of the buffers themselves.

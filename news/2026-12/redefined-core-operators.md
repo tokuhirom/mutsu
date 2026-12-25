@@ -21,3 +21,6 @@ operator (#23998):
 
 Also without any declaration, a statement modifier in `[ ]` takes the whole
 list before it: `[1, 2 for ^2]` is `[(1, 2), (1, 2)]`; it was `[1, (2, 2)]`.
+
+A hyper or a reduction over a routine variable (`@a >>[&f]>> @b`, `[[&f]] @a`)
+finds a `sub f` declared in an inner block.

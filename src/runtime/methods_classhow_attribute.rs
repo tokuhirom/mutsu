@@ -925,7 +925,11 @@ impl Interpreter {
     fn scalar_container_trait_type(&self, name: &str) -> Option<Value> {
         self.resolve_type_object(name).or_else(|| {
             crate::known_types::is_known_type_constraint(name)
-                .then(|| Value::package(Symbol::intern(name)))
+                .then(|| {
+                    let canonical = crate::known_types::buf_type_alias(name)
+                        .filter(|_| !name.starts_with("utf"));
+                    Value::package(Symbol::intern(canonical.unwrap_or(name)))
+                })
         })
     }
 }
