@@ -469,9 +469,18 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     // interpreter's mixin dispatch knows that name (#20654).
     if matches!(method, "Str" | "Stringy")
         && has_role()
-        && matches!(inner.as_ref().view(), ValueView::Package(_))
+        && matches!(
+            inner.as_ref().view(),
+            ValueView::Package(_) | ValueView::Nil
+        )
     {
         return Some(MixinStep::Decline);
+    }
+    // What `.WHY` answers without documentation says so.
+    if method == "gist"
+        && let Some(text) = crate::runtime::why_suggestion::suggestion_text(mixins)
+    {
+        return Some(MixinStep::Answer(Ok(text.clone())));
     }
     // A Set/Bag/Mix names its own type in `.raku` and `.gist`, so a `but`-mixed
     // one names the role with it (`Set+{R}.new("a")`, `Set+{R}(a)`); only the
@@ -515,7 +524,7 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     // A `but`-mixed type object has its own identity, keyed like the composed
     // class of its instances (`T.WHICH eq T.make(1).WHAT.WHICH`, #17206).
     if method == "WHICH"
-        && matches!(inner.view(), ValueView::Package(_))
+        && matches!(inner.view(), ValueView::Package(_) | ValueView::Nil)
         && crate::value::role_mixin_suffix(mixins).is_some()
     {
         return Some(MixinStep::Answer(Ok(

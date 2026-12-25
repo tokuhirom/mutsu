@@ -181,7 +181,7 @@ impl Interpreter {
         let caller_code_vars: Vec<String> = self
             .eval_scope_names()
             .iter()
-            .flatten()
+            .flat_map(|scope| &scope.names)
             .filter(|name| name.starts_with('&'))
             .cloned()
             .collect();

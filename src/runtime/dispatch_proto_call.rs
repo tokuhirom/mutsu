@@ -314,7 +314,13 @@ impl Interpreter {
                 }
                 return Ok(Value::junction(kind, results));
             }
-            if !self.has_multi_candidates(&proto_name) {
+            // A qualified call (`M::f("a")`) finds the package's candidates by
+            // their full key, which the bare-name probe does not read.
+            if !self.has_multi_candidates(&proto_name)
+                && self
+                    .collect_multi_candidate_signatures(&proto_name, args.len())
+                    .is_empty()
+            {
                 return Err(self.multi_no_candidates_error(&proto_name, &args));
             }
             return Err(self.multi_no_match_error(&proto_name, &args));
@@ -675,7 +681,9 @@ impl Interpreter {
 }
 
 /// `name(Type:D, ...)`: the call as an `X::Multi::NoMatch` message spells it.
+/// A routine is named without its package (`f` for `M::f`), as rakudo does.
 pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
+    let name = crate::qualified::last_segment(Symbol::intern(name)).as_str();
     let arg_types: Vec<String> = args
         .iter()
         .map(|a| {

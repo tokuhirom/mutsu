@@ -22,7 +22,7 @@ pub(super) fn word_logical_chain<'a>(
         if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
             parse_word_logical_op(r)
         {
-            let form = crate::parser::expr::operators::sequential_form(r);
+            let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
@@ -131,7 +131,7 @@ fn and_chain_seeded(
         if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
             parse_word_logical_op(r)
         {
-            let form = crate::parser::expr::operators::sequential_form(r);
+            let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
@@ -175,7 +175,7 @@ fn or_chain_continue(
         if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
             parse_word_logical_op(r)
         {
-            let form = crate::parser::expr::operators::sequential_form(r);
+            let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
@@ -240,7 +240,7 @@ fn word_and_chain<'a>(
         if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
             parse_word_logical_op(r)
         {
-            let form = crate::parser::expr::operators::sequential_form(r);
+            let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
