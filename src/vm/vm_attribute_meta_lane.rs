@@ -56,7 +56,7 @@ impl Interpreter {
         if !lane_method(method)
             || !plain_call
             || self.accessor_ref().get()
-            || self.types.registry().method_name_ever_wrapped(method)
+            || self.types.registry().method_sym_ever_wrapped(method_sym)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;

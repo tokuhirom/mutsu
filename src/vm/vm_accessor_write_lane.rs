@@ -114,7 +114,6 @@ impl Interpreter {
     ) -> Option<Result<(), RuntimeError>> {
         if code.const_sym(name_idx).as_str() != crate::lvalue_call::ASSIGN_METHOD
             || arity != 5
-            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -148,7 +147,9 @@ impl Interpreter {
         // Every declared accessor name was interned at its declaration.
         let method_sym = Symbol::lookup(method.as_str())?;
         let method = method_sym.as_str();
-        if !matches!(args[2].view(), ValueView::Array(items, ..) if items.is_empty()) {
+        if self.types.method_wrapped_on(class_name, method_sym)
+            || !matches!(args[2].view(), ValueView::Array(items, ..) if items.is_empty())
+        {
             return None;
         }
         // The builtin stores an rvalue: a variable's own (non-itemized) cell
