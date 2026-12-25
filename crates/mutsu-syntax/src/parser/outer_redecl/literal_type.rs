@@ -344,7 +344,10 @@ impl Ctx {
         }
     }
 
-    /// Judges the default of the attribute `stmt` declares.
+    /// Judges the initializer of the attribute `stmt` declares. The argument
+    /// of `is default(EXPR)`, which also stands in for an initializer that was
+    /// not written, is judged with the attribute instead
+    /// (`X::TypeCheck::Attribute::Default`).
     // Cost: O(1).
     pub(super) fn check_attribute_literal(&mut self, stmt: &Stmt) {
         if let Stmt::HasDecl {
@@ -355,6 +358,7 @@ impl Ctx {
             type_smiley: None,
             where_constraint: None,
             default: Some(default),
+            is_default: None,
             ..
         } = stmt
             && let Some(wanted) = self.numeric_type(constraint)

@@ -421,8 +421,7 @@ impl Interpreter {
             }
         }
         drop(registry);
-        // Sort by specificity (same as resolve_function_with_types)
-        self.sort_candidates_by_specificity(&mut candidates);
+        self.sort_deferral_chain(&mut candidates);
         // Walk sorted candidates: find all matching ones, skip duplicates,
         // and return everything after the current candidate.
         // Read fingerprints through the defs' memoized caches: a plan-derived

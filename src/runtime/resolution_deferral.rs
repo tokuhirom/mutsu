@@ -95,6 +95,8 @@ impl Interpreter {
     /// more-derived first), stably preserving each entry's incoming relative order (declaration
     /// order within one owner, or the already-ranked order of a merged-in ancestor block) as the
     /// final tie-break.
+    // Cost: O(c log c) plus `narrower_first`, c = the block's candidates; the
+    // expansion it is part of is memoized.
     fn rank_deferral_block(
         &mut self,
         mro_depth: &HashMap<Symbol, usize>,
@@ -116,6 +118,24 @@ impl Interpreter {
                 .cmp(&scored[a].0)
                 .then(scored[a].1.cmp(&scored[b].1))
         });
+        // The sums say nothing about roles (`Real` and `Numeric` have MROs of
+        // one length) and let one deep type outweigh two others: of a pair
+        // ordered by its declared types, the narrower one goes first. The
+        // declaring class counts as the first parameter's type.
+        let slots: Vec<_> = indexed
+            .iter()
+            .map(|&i| {
+                let (owner, def) = &block[i];
+                let params = super::resolution_method_rank::method_rank_params(def);
+                self.deferral_slots(&params).map(|mut slots| {
+                    slots.insert(0, (*owner, false));
+                    slots
+                })
+            })
+            .collect();
+        if let Some(order) = self.narrower_first(&slots) {
+            indexed = order.into_iter().map(|at| indexed[at]).collect();
+        }
         let reordered: Vec<(Symbol, MethodDef)> =
             indexed.into_iter().map(|i| block[i].clone()).collect();
         block.clone_from_slice(&reordered);

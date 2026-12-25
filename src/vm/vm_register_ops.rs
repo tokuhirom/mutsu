@@ -1160,6 +1160,18 @@ impl Interpreter {
             if code.captured_mutated_locals.contains(sym) || code.free_var_writes.contains(sym) {
                 continue;
             }
+            // And so must a variable whose container the closure hands out
+            // (`for ^3 { my $k = 5; @s.push: { $k } }`): its declaration
+            // boxed it, afresh for each iteration. A `:=` alias has no cell of
+            // its own, and goes on to the checks below.
+            if !code.scalar_bind_locals.contains(sym)
+                && code
+                    .needs_cell_ref_capture_slots
+                    .iter()
+                    .any(|slot| code.locals_sym.get(*slot as usize) == Some(sym))
+            {
+                continue;
+            }
             // So must an **rw for-loop parameter**: it aliases the source
             // element, so raku reads *through* it and a later write to the
             // element is visible (`for @a -> $x is rw, $y is rw { $c = -> { $x
@@ -1702,6 +1714,11 @@ impl Interpreter {
             return;
         };
         for sym in &cc.free_var_syms {
+            // A routine has a `$_` of its own, which a `given` in it rebinds:
+            // the closure's topic is the running frame's, never the mainline's.
+            if *sym == crate::symbol::wk::topic() {
+                continue;
+            }
             // The running sub's declaring activation binds it (#12692).
             if self.env().frame_capture_holds(*sym) {
                 continue;
@@ -2188,7 +2205,14 @@ impl Interpreter {
         // the per-capture cost ADR-0039 measured (`@o.shift xx $_`) is unchanged.
         let has_unvouched_param_container =
             !code.needs_cell_captured_containers.is_empty() && !code.param_local_slots.is_empty();
+        // (F) A parameter whose container a closure here hands out (`sub f($k is
+        // copy) { -> { $k } }`): a `my` in its place is boxed at its declaration
+        // (`needs_cell_ref_capture_slots`), which a parameter does not have.
+        // So is a loop's `-> $k is copy`.
+        let has_handed_out_param = !code.needs_cell_ref_capture_slots.is_empty()
+            && !(code.param_locals.is_empty() && code.for_loop_param_syms.is_empty());
         if !has_unvouched
+            && !has_handed_out_param
             && !has_unvouched_param_container
             && ((code.captured_mutated_locals.is_empty() && !has_mutated_instance_capture)
                 || (self.topic_state.loop_local_vars.is_empty()
@@ -2273,10 +2297,14 @@ impl Interpreter {
                     .is_some_and(|b| code.dup_named_locals.get(b).copied().unwrap_or(false));
             let is_instance_capture = baked_idx
                 .is_some_and(|idx| matches!(self.locals[idx].view(), ValueView::Instance { .. }));
-            if !captured_mutated && !unvouched_escaping {
+            let handed_out = has_handed_out_param
+                && (code.param_locals.contains(sym) || code.for_loop_param_syms.contains(sym))
+                && baked_idx
+                    .is_some_and(|b| code.needs_cell_ref_capture_slots.contains(&(b as u32)));
+            if !captured_mutated && !unvouched_escaping && !handed_out {
                 continue;
             }
-            if !is_loop_local && !unvouched_escaping {
+            if !is_loop_local && !unvouched_escaping && !handed_out {
                 // Non-loop escaping path (B), shadow path (C), or Instance
                 // element-store path (D) only.
                 if !needs_cell && !is_dup_shadow && !is_instance_capture {

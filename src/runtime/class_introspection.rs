@@ -546,6 +546,14 @@ pub(super) fn hardcoded_native_method(class_name: &str, method_name: &str) -> bo
                 | "proc"
                 | "IO"
                 | "path"
+                | "printf"
+                | "print-nl"
+                | "spurt"
+                | "WRITE"
+                | "t"
+                | "out-buffer"
+                | "nl-in"
+                | "nl-out"
         )
     {
         return true;

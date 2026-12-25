@@ -44,6 +44,17 @@ const FAILURE_THROWING_ROUTINES: &[&str] = &[
 ];
 
 impl Interpreter {
+    /// A numeric routine works on values: what `abs(f())` gets for the `$x`
+    /// that `f` answers is the variable's container (#24116).
+    // Cost: O(a), a = arguments.
+    pub(crate) fn read_cool_routine_args(name: &str, args: &mut [Value]) {
+        if args.iter().any(Value::is_container_ref) && FAILURE_THROWING_ROUTINES.contains(&name) {
+            for arg in args {
+                *arg = std::mem::replace(arg, Value::NIL).into_deref();
+            }
+        }
+    }
+
     /// `NAME($obj, ...)` for a user object with its own `NAME` method: the
     /// method answers, as `$obj.NAME(...)`. `None` leaves the routine to the
     /// native arms (every other receiver, every other routine).

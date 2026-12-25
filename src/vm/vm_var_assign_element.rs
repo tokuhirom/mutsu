@@ -876,10 +876,8 @@ impl Interpreter {
             match self.one_item_store_target(&target, &index)? {
                 OneItemStore::Item => {}
                 OneItemStore::Slice(0) => {
-                    self.stack.push(Value::array_with_kind(
-                        Value::array_arc(Vec::new()),
-                        crate::value::ArrayKind::List,
-                    ));
+                    self.stack
+                        .push(crate::vm::vm_one_item_subscript::empty_slice_value());
                     return Ok(());
                 }
                 // The slice holds the hash itself, which is no container.
