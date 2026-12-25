@@ -470,7 +470,7 @@ impl Interpreter {
             compiled_fns,
             body_plan,
             is_hoisted_shell,
-            false,
+            super::registration_class_site::ClassBodyRun::Registers,
             traits_ran_in_shell,
         )?;
         // `also is Parent` applies at its position in the BODY, so its parent

@@ -2,6 +2,7 @@
 use super::*;
 use crate::core_ext::CompiledClassDeclPlanRegistrationClassSiteExt;
 use crate::meta_ns::MetaNs;
+use crate::runtime::registration_class_site::ClassBodyRun;
 use crate::runtime::registration_sub::EnumSite;
 use crate::symbol::Symbol;
 
@@ -1065,7 +1066,12 @@ impl Interpreter {
                     {
                         self.types.registry_mut().bump_method_generation();
                     }
-                    self.reenter_class_decl(&storage_name, modifiers)?;
+                    let body_run = if body_runs {
+                        ClassBodyRun::ComposedAtParse
+                    } else {
+                        ClassBodyRun::Reentered
+                    };
+                    self.reenter_class_decl(&storage_name, modifiers, body_run)?;
                 }
                 Vec::new()
             } else {
