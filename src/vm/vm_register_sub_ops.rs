@@ -1137,6 +1137,23 @@ impl Interpreter {
                     if !crate::env::is_user_variable_key(&name) {
                         continue;
                     }
+                    // A variable of the code that called the `EVAL`. Of a
+                    // `&g`, the routine: a bare `g()` calls what it finds.
+                    if let Some(cell) = self.eval_caller_capture(code, sym, None) {
+                        let cell = if name.starts_with('&') {
+                            cell.deref_container()
+                        } else {
+                            cell
+                        };
+                        self.lexicals.unit_lexicals_write(|table| {
+                            table
+                                .entry(unit_key.clone())
+                                .or_default()
+                                .insert(name, cell);
+                        });
+                        captured_any = true;
+                        continue;
+                    }
                     // `our`/`state`/`dynamic`-declared names are excluded —
                     // `my_declared_sym` is populated only for plain `my`.
                     // An `our` declaration's lexical alias is a lexical of

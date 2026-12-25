@@ -81,6 +81,23 @@ impl Interpreter {
             let own = format!("{}::EXPORT::{rest}", self.current_package());
             return self.resolve_indirect_type_name(&own);
         }
+        if let Some(key) = self.pseudo_package_enum_key(name) {
+            return key;
+        }
+        if let Some(key) = name.strip_prefix("MY::")
+            && let Some(key) = self.enum_bare_value(key)
+        {
+            return key;
+        }
+        // `M::('x')` is no more the package's `our $x` than `M::x` is.
+        if crate::qualified::is_qualified_str(name)
+            && self.lexicals.is_our_scalar_key(name)
+            && !self.has_type(name)
+        {
+            return crate::qualified::split_qualified(crate::qualified::known_symbol(name))
+                .and_then(|(package, key)| self.package_enum_key(package.as_str(), key.as_str()))
+                .unwrap_or_else(|| Self::no_such_symbol_failure(name));
+        }
         // A leading `OUR` is the running package (`::('OUR')::A` is `A` at file
         // scope, `P::A` inside `package P`), as `$OUR::A::x` already is.
         if let Some(rest) = name.strip_prefix("OUR::")

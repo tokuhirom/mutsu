@@ -5737,6 +5737,14 @@ pub enum OpCode {
     /// `proto_decl_plans` or `token_decl_plans` (or a proto token). A class or
     /// role plan carrying the hoisted trait swallows its registration errors.
     RegisterDecl(u32),
+    /// Before the declaration of a type: push the env entry of the scalar
+    /// (`constants[i]`) the same package body declared under the type's name.
+    /// Stack: `[] → [entry]`.
+    PushScalarBesideType(u32),
+    /// After that declaration: put the entry back, which the type's short name
+    /// took over. Stack: `[entry] → []`, or `[entry, value] → [value]` for a
+    /// declaration that leaves a value (`enum`).
+    PopScalarBesideType { name_idx: u32, under_value: bool },
     /// Record the lexical capture of a `method` declared in a nested block of
     /// a package body (`Stmt::NestedMethodCapture`). Stack: `[closure] → []`.
     ///
