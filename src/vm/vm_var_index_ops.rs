@@ -977,7 +977,9 @@ impl Interpreter {
         index = self.fetch_proxy_operand(index)?;
         index = self.itemized_seq_subscript(index)?;
         if is_positional {
-            index = crate::vm::vm_positional_index_key::string_range_subscript(index);
+            index = self.complex_subscript(
+                crate::vm::vm_positional_index_key::string_range_subscript(index),
+            )?;
         }
         // A Failure used as the index (`@a[1 div 0]`) sinks here like any
         // other read of it; a handled one keys by its `.Str`

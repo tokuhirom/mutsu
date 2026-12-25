@@ -1824,7 +1824,10 @@ impl Interpreter {
                     dim.view(),
                     ValueView::Array(_, kind) if kind.is_itemized()
                 );
-                let dim = self.itemized_as_single_subscript(dim, is_positional)?;
+                let mut dim = self.itemized_as_single_subscript(dim, is_positional)?;
+                if is_positional {
+                    dim = self.complex_subscript(dim)?;
+                }
                 // One index, but the subscript is still a slice.
                 Ok(if itemized {
                     Value::array(vec![dim])

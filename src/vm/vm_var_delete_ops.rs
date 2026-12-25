@@ -341,7 +341,10 @@ impl Interpreter {
             .place_env_get(place, &var_name)
             .map(|v| matches!(v.deref_container().view(), ValueView::Hash(_)))
             .unwrap_or(false);
-        let idx = crate::vm::vm_positional_index_key::string_range_subscript(idx);
+        let mut idx = crate::vm::vm_positional_index_key::string_range_subscript(idx);
+        if !target_is_hash {
+            idx = self.complex_subscript(idx)?;
+        }
         let idx = match idx.view() {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if !target_is_hash => {
                 Value::int(items.len() as i64)
@@ -873,7 +876,10 @@ impl Interpreter {
         }
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
-        let idx = self.itemized_seq_subscript(idx)?;
+        let mut idx = self.itemized_seq_subscript(idx)?;
+        if kind == SubscriptKind::Positional {
+            idx = self.complex_subscript(idx)?;
+        }
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown

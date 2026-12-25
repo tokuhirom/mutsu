@@ -26,6 +26,14 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let _region = crate::profile::enter(crate::profile::Region::NativeBuiltin);
+        match self.method_counts(target, method_sym, args) {
+            Ok(None) => {}
+            Ok(Some(_)) | Err(_) if self.native_lever_a_user_override_sym(target, method_sym) => {}
+            // A decline leaves the call to the by-name path, which reads the
+            // counts itself.
+            Ok(Some(read)) => return self.try_native_method(target, method_sym, &read),
+            Err(e) => return Some(Err(e)),
+        }
         // Some interpreter rows inspect receiver state before a pure row of
         // the same owner can answer. A declined row leaves the ordinary table
         // lookup untouched; a user declaration still takes precedence.
@@ -381,6 +389,11 @@ impl Interpreter {
         }
         match self.list_subclass_args(name_sym.as_str(), args) {
             Ok(Some(lists)) => *args = lists,
+            Ok(None) => {}
+            Err(e) => return Some(Err(e)),
+        }
+        match self.function_counts(name_sym, args) {
+            Ok(Some(read)) => *args = read,
             Ok(None) => {}
             Err(e) => return Some(Err(e)),
         }

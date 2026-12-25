@@ -101,7 +101,7 @@ impl Interpreter {
         &mut self,
         index: Value,
     ) -> Result<Value, RuntimeError> {
-        let index = string_range_subscript(index);
+        let index = self.complex_subscript(string_range_subscript(index))?;
         let names_by_string = match index.view() {
             ValueView::Str(_) => true,
             ValueView::Array(items, _) => items.iter().any(is_str),

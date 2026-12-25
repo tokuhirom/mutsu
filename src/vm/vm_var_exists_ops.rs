@@ -62,7 +62,10 @@ impl Interpreter {
             self.seq_subscript_on_top()?;
         }
         if !is_zen && let Some(index) = self.stack.pop() {
-            let index = self.itemized_seq_subscript(index)?;
+            let mut index = self.itemized_seq_subscript(index)?;
+            if kind == SubscriptKind::Positional {
+                index = self.complex_subscript(index)?;
+            }
             self.stack.push(index);
         }
 
