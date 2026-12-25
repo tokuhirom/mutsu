@@ -41,6 +41,9 @@ sub f(Int $a, Str $b) {}; f(Cool, 1)
 multi f(Str() $a, Int $b) {}; f(1, "a")
 multi f(Str() $a) {}; multi f(Int $a, Int $b) {}; f(1, "a")
 multi f(Int $a, :$k!) {}; f(1)
+sub f($a) {}; f(Junction)
+sub f(Int $a) {}; f(Junction)
+multi f($a) {}; f(Junction)
 END
 
 plan @refused + @bound;
