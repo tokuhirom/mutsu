@@ -45,7 +45,11 @@ pub(crate) fn light_method_site(
         } => (name_idx, None),
         _ => return None,
     };
-    if !cc.const_sym(name_idx).with_str(plain_method_name) {
+    // `leave $code:` compares its target with the frame it finds by name.
+    if !cc
+        .const_sym(name_idx)
+        .with_str(|name| plain_method_name(name) && name != "leave")
+    {
         return None;
     }
     let Some((target_name_idx, target_slot)) = receiver else {
@@ -56,6 +60,9 @@ pub(crate) fn light_method_site(
         Some(slot) if (slot as usize) < cc.locals.len() => slot,
         Some(_) => return None,
         None if topic_param && target == crate::symbol::wk::topic() => 0,
+        None if target == crate::sym!("self") => {
+            return Some(LightMethodSite::Framed { captured: None });
+        }
         None => {
             return target
                 .with_str(captured_receiver_name)
@@ -167,6 +174,14 @@ pub(crate) fn captured_arg_sources(cc: &CompiledCode, ip: usize) -> Vec<Symbol> 
         ..
     }
     | OpCode::CallMethod {
+        arg_sources_idx: Some(idx),
+        ..
+    }
+    | OpCode::CallOnValue {
+        arg_sources_idx: Some(idx),
+        ..
+    }
+    | OpCode::CallOnCodeVar {
         arg_sources_idx: Some(idx),
         ..
     }) = cc.ops[ip]

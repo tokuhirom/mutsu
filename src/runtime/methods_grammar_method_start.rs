@@ -106,7 +106,7 @@ impl Interpreter {
         if !value.truthy() {
             // A genuine failed Match (e.g. the rule TOP delegated to did not
             // match) -- same outcome as a regex-shaped start rule failing.
-            self.env.insert("/".to_string(), Value::NIL);
+            self.env.assign_match_var(Value::NIL);
             return Ok(if is_full_parse {
                 self.parse_failure_for_pattern(package_name, text, None)
             } else {
@@ -116,7 +116,7 @@ impl Interpreter {
         // `.parse`/`.parsefile` require the start rule to consume the WHOLE
         // input, same as when the start rule is a regex.
         if is_full_parse && value.match_to().map(|to| to as usize) != Some(text.chars().count()) {
-            self.env.insert("/".to_string(), Value::NIL);
+            self.env.assign_match_var(Value::NIL);
             let best_end = value.match_to().unwrap_or(0).max(0) as usize;
             return Ok(self.make_parse_failure_value(text, best_end));
         }
@@ -135,7 +135,7 @@ impl Interpreter {
             value
         };
         self.reset_capture_env_vars();
-        self.env.insert("/".to_string(), value.clone());
+        self.env.assign_match_var(value.clone());
         Ok(value)
     }
 }

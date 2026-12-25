@@ -93,7 +93,10 @@ pub fn enum_decl(input: &str) -> PResult<'_, Stmt> {
     }
     if let Some(r) = rest.strip_prefix("::") {
         let (r, _) = ws(r)?;
-        if r.starts_with(['<', '(', '\u{ab}']) {
+        if r.starts_with(['<', '(', '\u{ab}'])
+            || keyword("is", r).is_some()
+            || keyword("does", r).is_some()
+        {
             return parse_anon_enum_body(r);
         }
     }
@@ -102,6 +105,18 @@ pub fn enum_decl(input: &str) -> PResult<'_, Stmt> {
 
 /// Parse anonymous enum body (after `enum` keyword with no name).
 fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
+    let (mut is_export, mut export_tags) = (false, Vec::new());
+    let (mut roles, mut custom_traits, mut complaint) = (Vec::new(), Vec::new(), None);
+    let mut spans = Box::<crate::ast::parsed::TypeDeclSpans>::default();
+    let input = parse_enum_trait_clauses(
+        input,
+        &mut is_export,
+        &mut export_tags,
+        &mut roles,
+        &mut custom_traits,
+        &mut complaint,
+        &mut spans.order,
+    )?;
     let (rest, variants, variant_form) = if input.starts_with("<<") || input.starts_with('\u{ab}') {
         let (rest, variants) = parse_double_angle_enum_variants(input)?;
         (rest, variants, quote_words_form(input, rest))
@@ -144,17 +159,17 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
     Ok((
         rest,
         Stmt::EnumDecl {
-            spans: Default::default(),
+            spans: Some(spans),
             name: Symbol::intern(""),
             variants,
             variant_form,
-            is_export: false,
-            export_tags: Vec::new(),
+            is_export,
+            export_tags,
             is_my: false,
             base_type: None,
-            roles: Vec::new(),
-            custom_traits: Vec::new(),
-            complaint: None,
+            roles,
+            custom_traits,
+            complaint,
             language_version: super::super::simple::current_language_version(),
             decl_id: crate::ast::next_class_decl_id(),
         },

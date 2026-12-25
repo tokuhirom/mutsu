@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::seq_helpers::match_aside::regex_is_part_of_match;
 
 /// What `~~` answers for the `$/` a regex match left: `$/` holds the list of a
 /// `:g` match as one item, the operator answers the list itself.
@@ -98,6 +99,21 @@ impl Interpreter {
         // What `f()` hands back for `$x` is the variable's container (#24116).
         let left = left.into_deref();
         let right = right.into_deref();
+        if regex_is_part_of_match(&left, &right) {
+            return self.match_aside(|vm| vm.smartmatch_threaded(left, right, rhs_is_match_regex));
+        }
+        self.smartmatch_threaded(left, right, rhs_is_match_regex)
+    }
+
+    /// [`Self::eval_smartmatch_with_junctions_ex`] of a `~~`, whose regexes set
+    /// the running scope's `$/`.
+    // Cost: one match per eigenstate of either side.
+    fn smartmatch_threaded(
+        &mut self,
+        left: Value,
+        right: Value,
+        rhs_is_match_regex: bool,
+    ) -> Result<Value, RuntimeError> {
         if matches!(left.view(), ValueView::Junction { .. })
             && let Some(answer) = self.junction_topic_match(&left, &right)?
         {
@@ -166,7 +182,7 @@ impl Interpreter {
         self.smart_match_op(left, right, rhs_is_match_regex)
     }
 
-    pub(super) fn smart_match_op(
+    pub(crate) fn smart_match_op(
         &mut self,
         left: Value,
         right: Value,
