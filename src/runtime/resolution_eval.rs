@@ -149,7 +149,15 @@ impl Interpreter {
             };
         }
         let current_package = self.current_package();
-        let (scope, enclosing_package) = if let Some(frame) = self.routine_stack.last() {
+        // A `.map`/`.grep` block pulled by a routine of another package runs in
+        // its own package without a frame: the innermost frame is not what an
+        // `EVAL` in the block is written in.
+        let frame = self.routine_stack.last().filter(|frame| {
+            !is_eval_unit
+                || self.eval.context_routine.is_some()
+                || frame.package == self.current_package_sym()
+        });
+        let (scope, enclosing_package) = if let Some(frame) = frame {
             (
                 format!("{}::&{}", frame.package, frame.name),
                 Some(if is_eval_unit && self.eval.context_routine.is_some() {
@@ -159,7 +167,7 @@ impl Interpreter {
                 }),
             )
         } else {
-            (current_package.clone(), None)
+            (current_package.clone(), is_eval_unit.then(|| current_package.clone()))
         };
         let distribution = self.module.current_distribution.clone().or_else(|| {
             self.module
