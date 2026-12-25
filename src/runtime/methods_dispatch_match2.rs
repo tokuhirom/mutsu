@@ -88,41 +88,6 @@ impl Interpreter {
         // `Reified` — the `call_method_with_values` guard's
         // `reify_or_consume_seq_target` already claimed that and would have
         // thrown `X::Seq::Consumed` if it was already spent).
-        if let ValueView::Seq(items) = target.view() {
-            let seq_id = items.identity();
-            if let Some(meta) = self.types.squish_iterator_meta.remove(&seq_id) {
-                for key in meta.revert_remove {
-                    self.env.remove(&key);
-                }
-                for (key, value) in meta.revert_values {
-                    // A `ContainerRef`-celled `@`/`%` lexical must be reverted
-                    // THROUGH its cell: the cell is the binding every alias (the
-                    // `:as`/`:with` closures included) resolves to, so replacing
-                    // the env entry with a plain container would both leave the
-                    // eager pass's pushes standing in the cell and detach every
-                    // alias from the name. See the snapshot's twin comment in
-                    // `unique_squish.rs`.
-                    if let Some(ValueView::ContainerRef(cell)) = self.env.get(&key).map(Value::view)
-                    {
-                        let cell = cell.clone();
-                        *cell.lock().unwrap_or_else(|e| e.into_inner()) = value;
-                    } else {
-                        self.env.insert(key, value);
-                    }
-                }
-                let mut attrs = HashMap::new();
-                attrs.insert("squish_source".to_string(), Value::array(meta.source_items));
-                attrs.insert("squish_as".to_string(), meta.as_func.unwrap_or(Value::NIL));
-                attrs.insert(
-                    "squish_with".to_string(),
-                    meta.with_func.unwrap_or(Value::NIL),
-                );
-                attrs.insert("squish_scan_index".to_string(), Value::int(0));
-                attrs.insert("squish_prev_key".to_string(), Value::NIL);
-                attrs.insert("squish_initialized".to_string(), Value::FALSE);
-                return Ok(Value::make_instance(crate::sym!("Iterator"), attrs));
-            }
-        }
         // Pure construction (no env / no re-entry): shared with the VM's native
         // `.iterator` dispatch via the single `builtins::iterator_construct` impl.
         Ok(crate::builtins::iterator_construct::build_iterator_instance(&target))
@@ -248,7 +213,7 @@ impl Interpreter {
             && let ValueView::Seq(body) = target.view()
             && let Some(n) = body.unread_known_count()
         {
-            return Some(Ok(Value::int(n as i64)));
+            return Some(Ok(n));
         }
         // .elems on a Seq caches it (makes it available for multiple calls)
         if let ValueView::Seq(items) = target.view() {

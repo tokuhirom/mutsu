@@ -1,8 +1,11 @@
 //! tr/// escape helpers and adverb parsing.
 
+use crate::parser::parse_result::PError;
+
 /// Process escape sequences in a tr/// from/to string.
 /// Handles \n, \t, \r, \x.., \o.., \\, etc.
-pub(super) fn process_trans_escapes(raw: &str) -> String {
+// Cost: O(n), n = length of the half.
+pub(super) fn process_trans_escapes(raw: &str) -> Result<String, PError> {
     let mut result = String::new();
     let mut rest = raw;
     while !rest.is_empty() {
@@ -11,7 +14,8 @@ pub(super) fn process_trans_escapes(raw: &str) -> String {
                 Ok(Some((remaining, _))) => {
                     rest = remaining;
                 }
-                Ok(None) | Err(_) => {
+                Err(error) => return Err(error),
+                Ok(None) => {
                     // Unknown escape: keep as-is
                     result.push('\\');
                     rest = &rest[1..];
@@ -23,7 +27,7 @@ pub(super) fn process_trans_escapes(raw: &str) -> String {
             rest = &rest[ch.len_utf8()..];
         }
     }
-    result
+    Ok(result)
 }
 
 /// The adverbs and the opening delimiter of a `tr` / `TR`.
