@@ -77,7 +77,10 @@ impl Interpreter {
         };
         // `.flat` on a gather flattens it as it is pulled (ADR-11678), and on
         // a `.map` / `.grep` nothing has read yet as well (#24307).
-        if name.raw == "flat" && (body.is_gather_source() || body.has_map_grep_stream_source()) {
+        if name.raw == "flat"
+            && (body.is_gather_source()
+                || (body.has_map_grep_stream_source() && !self.map_grep_is_silent(&body)))
+        {
             return None;
         }
         let target = target.clone();

@@ -667,6 +667,7 @@ pub(crate) mod vm_indirect_symbol_bind;
 mod vm_instance_native_owner_rows;
 mod vm_lazy_pipe_stage;
 mod vm_map_grep_pure;
+mod vm_map_grep_silent;
 pub(crate) mod vm_meta_ops;
 pub(crate) mod vm_method_array_slurpy;
 mod vm_method_attr_defaults;

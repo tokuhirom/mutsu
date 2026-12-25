@@ -64,9 +64,13 @@ impl Interpreter {
 
     /// A `.map` / `.grep` Seq nothing has read yet, as a pipe that runs its
     /// callback for one element at a time (#24307). The Seq is consumed.
-    /// `None` for every other body.
-    // Cost: O(1).
+    /// `None` for every other body, and for a callback nobody can see running
+    /// ([`Self::map_grep_is_silent`]).
+    // Cost: O(b), b = bytecode of the callback.
     pub(crate) fn map_grep_stream(&self, body: &crate::value::SeqBody) -> Option<Value> {
+        if !body.has_map_grep_stream_source() || self.map_grep_is_silent(body) {
+            return None;
+        }
         let fresh = Value::seq_body(body.take_map_grep_as_seq()?);
         Some(Value::lazy_list(crate::gc::Gc::new(
             crate::value::LazyList::new_stream_pipe(fresh),
@@ -193,7 +197,10 @@ impl Interpreter {
             let ValueView::Seq(body) = target.view() else {
                 return None;
             };
-            if body.is_hyper_stage() {
+            if body.is_hyper_stage()
+                || !body.has_map_grep_stream_source()
+                || self.map_grep_is_silent(&body)
+            {
                 return None;
             }
             let fresh = Value::seq_body(body.take_map_grep_as_seq()?);

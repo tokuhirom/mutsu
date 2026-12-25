@@ -3,7 +3,7 @@ use Test;
 # A list method on a `.map` or `.grep` nothing has read yet does not run the
 # block at the call: the block runs as the result is read (#24307).
 
-plan 60;
+plan 65;
 
 my $runs;
 sub source { $runs = 0; (1..5).map({ $runs++; $_ }) }
@@ -81,3 +81,18 @@ my %h = <a b>.map(*.uc).antipairs;
 is-deeply %h, {A => 0, B => 1}, 'a hash made from .antipairs';
 my @a = source.batch(2);
 is @a.elems, 3, 'an array made from .batch';
+
+# A block that only computes shows nothing of when it runs, and may run at once.
+is-deeply <b a b>.map(*.uc).unique.List, <B A>, 'a method call on the element';
+is-deeply (1..6).grep(* %% 2).kv.List, (0, 2, 1, 4, 2, 6), 'a grep';
+is-deeply <x1 y x2>.grep(/^x/).map({ .chars, 1 }).flat.List, (2, 1, 2, 1), 'a chain';
+
+# The same call reaches a method the program declares, which may do anything.
+{
+    my @log;
+    class Loud { has $.n; method uc { @log.push("uc $!n"); $!n } }
+    my $result = (1..3).map({ Loud.new(n => $_) }).List.map(*.uc).unique;
+    is @log.elems, 0, 'a user method named like a built-in one does not run at the call';
+    $result.head;
+    is @log.join(', '), 'uc 1', 'and runs for the element that is read';
+}
