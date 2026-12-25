@@ -35,6 +35,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         skip_constraint_recheck: bool,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        // `self` is the object, not the `$` container the call was made on.
+        let invocant = invocant.map(|value| value.with_instance_itemized(false));
         let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // A method has no surrounding block-scope opcode. Its own `my class`
@@ -1491,6 +1493,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         hints: MethodFastHints,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        // As in `call_compiled_method`.
+        let base = base.with_instance_itemized(false);
         let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let scopes_lexical_types = !cc.class_decl_plans.is_empty();

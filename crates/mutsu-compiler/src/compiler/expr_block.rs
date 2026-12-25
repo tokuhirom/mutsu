@@ -415,6 +415,21 @@ impl Compiler {
                 self.code.emit(OpCode::SetLocalRaw(slot));
                 self.code.emit(OpCode::GetLocal(slot));
             }
+            // `(my $x := my $y = 3)`: the statement form binds to the variable
+            // declared on the right; the expression is that variable.
+            Stmt::VarDecl {
+                name,
+                expr: Expr::DoStmt(source),
+                bind: Some(crate::ast::bind_decl::BindKind::Scalar),
+                marks,
+                ..
+            } if !marks.sigilless_decl
+                && !name.starts_with(['@', '%', '&'])
+                && matches!(source.as_ref(), Stmt::VarDecl { .. }) =>
+            {
+                self.compile_stmt(stmt);
+                self.emit_get_named_var(name);
+            }
             // `(our $x = 5)`, `our $c++`: the package variable is one cell,
             // which the statement form installs under the lexical name and the
             // package's; the expression is that variable (#23620).
@@ -1610,8 +1625,34 @@ impl Compiler {
             // regardless of expression nesting. Scope-isolating it (the generic
             // arm below) would confine the binding to the synthetic block,
             // leaving the outer `@x` undeclared (read as Nil).
+            // A name that hides an outer one gets a slot of its own here, in the
+            // enclosing scope: inlined, it would live in the group's own scope,
+            // and what follows would read the outer variable again.
+            Stmt::BindGroup(inner)
+                if let [Stmt::VarDecl { name, marks, .. }] = inner.as_slice()
+                    && !marks.sigilless_decl
+                    && !name.starts_with('&')
+                    && self.shadows_outer_local(name) =>
+            {
+                self.compile_stmt(stmt);
+                self.compile_expr(&crate::ast::temporize::variable_expr(name));
+            }
             Stmt::BindGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
+            }
+            // `(my $x += 1)`: the declaration is the enclosing scope's too, and
+            // the value is the variable it declares, which the assignment
+            // just wrote.
+            Stmt::DeclCompoundGroup(_) => {
+                self.compile_stmt(stmt);
+                match crate::ast::decl_compound_assign::declared(stmt) {
+                    Some(Stmt::VarDecl { name, .. }) => {
+                        self.compile_expr(&crate::ast::temporize::variable_expr(name));
+                    }
+                    _ => {
+                        self.code.emit(OpCode::LoadNil);
+                    }
+                }
             }
             // A scalar bind to a readonly RHS used in expression position
             // (`f(my $c := "lit")`): the synthetic block is
@@ -1662,7 +1703,6 @@ impl Compiler {
             | Stmt::MethodAssignGroup(inner)
             | Stmt::LoopCondDeclGroup(inner)
             | Stmt::AttributeDeclGroup(inner)
-            | Stmt::DeclCompoundGroup(inner)
             | Stmt::PackageHeaderGroup(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.

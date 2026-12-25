@@ -236,6 +236,9 @@ impl Compiler {
         if self.sigilless_locals.contains(name) {
             return None;
         }
+        if let Some(constant) = self.type_body_constant(name) {
+            return constant.value.as_ref();
+        }
         self.constant_values
             .get(name)
             .or_else(|| self.outer_constant_values.get(name))
@@ -337,6 +340,18 @@ impl Compiler {
         }
     }
 
+    /// The values of the constants code nested here can see. A sigilless
+    /// variable of this frame hides the constant of its name.
+    // Cost: O(n), n = the constants with a known value.
+    pub(super) fn visible_constant_values(&self) -> crate::value::ValueMap {
+        self.outer_constant_values
+            .iter()
+            .chain(self.constant_values.iter())
+            .filter(|(name, _)| !self.sigilless_locals.contains(name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    }
+
     /// Share this unit's fold state with a child (sub/closure body) compiler.
     /// The child also inherits the constants visible at its definition point, so
     /// a `constant DEBUG` read inside a sub body still inlines.
@@ -347,12 +362,7 @@ impl Compiler {
         // reason: a `use` compiled into a closure or sub body belongs to this
         // unit's BEGIN-time preload set (GH-8201).
         child.unit_use_ctx = Arc::clone(&self.unit_use_ctx);
-        child.outer_constant_values = self
-            .outer_constant_values
-            .iter()
-            .chain(self.constant_values.iter())
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
+        child.outer_constant_values = self.visible_constant_values();
         child.outer_type_aliases = self
             .outer_type_aliases
             .iter()

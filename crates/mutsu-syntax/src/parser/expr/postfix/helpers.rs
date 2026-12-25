@@ -267,10 +267,10 @@ pub(in crate::parser) fn reject_modified_non_identifier(
     rest: &str,
 ) -> Result<(), PError> {
     let Some(c) = rest.chars().next() else {
-        return Err(PError::malformed("postfix call"));
+        return Err(PError::malformed("postfix call", rest));
     };
     if c.is_whitespace() || c.is_ascii_digit() {
-        return Err(PError::malformed("postfix call"));
+        return Err(PError::malformed("postfix call", rest));
     }
     if c.is_alphabetic()
         || c == '_'

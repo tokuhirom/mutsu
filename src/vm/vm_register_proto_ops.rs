@@ -143,10 +143,9 @@ impl Interpreter {
                     && *t != "cached"
             }) {
                 if !has_trait_mod {
-                    return Err(RuntimeError::new(format!(
-                        "Can't use unknown trait 'is' -> '{}' in sub declaration.",
-                        trait_name
-                    )));
+                    return Err(crate::runtime::unknown_traits::unknown_trait_error(
+                        "is", trait_name, "sub",
+                    ));
                 }
                 // A proto is the live dispatcher, including candidates that
                 // are declared later. Its name handle uses the existing
