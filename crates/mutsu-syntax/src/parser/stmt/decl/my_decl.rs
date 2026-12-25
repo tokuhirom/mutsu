@@ -636,6 +636,37 @@ fn my_decl_hoisting<'a>(
     my_decl_assign_or_default(rest, state)
 }
 
+/// The element type and the key type that `is array[int]` on an `@` variable or
+/// `is Hash[Int, Str]` on a `%` variable declares, with the text after it;
+/// `after` starts behind the name. `None` for any other trait.
+// Cost: O(n), n = length of the bracketed text.
+fn typed_container_trait<'a>(
+    name: &str,
+    after: &'a str,
+    is_array: bool,
+    is_hash: bool,
+) -> Option<(&'a str, &'a str, Option<&'a str>)> {
+    let (parameters, rest) = after.strip_prefix('[')?.split_once(']')?;
+    let is_type = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|ch| ch.is_alphanumeric() || "_-:".contains(ch))
+    };
+    if is_array && name == "array" {
+        let of = parameters.trim();
+        return crate::native_types::is_native_array_element_type(of).then_some((rest, of, None));
+    }
+    if !is_hash || name != "Hash" {
+        return None;
+    }
+    let (of, key) = match parameters.split_once(',') {
+        Some((of, key)) => (of.trim(), Some(key.trim())),
+        None => (parameters.trim(), None),
+    };
+    (is_type(of) && key.is_none_or(is_type)).then_some((rest, of, key))
+}
+
 /// Parse variable traits (`is dynamic`, `is export`, `is Type`, etc.),
 /// `will leave { ... }`, `of Type`, and `where` constraint.
 /// Returns the rest of the input and the accumulated state.
@@ -785,6 +816,23 @@ fn parse_variable_traits<'a>(
             // type — parameterizes, as in `is Array[Int]`.
             let mut trait_name = trait_name;
             let mut bracket_arg: Option<Expr> = None;
+            // `my @a is array[int]` is `my int @a`, and `my %h is Hash[Int, Str]`
+            // is `my Int %h{Str}`; the trait stays for the RakuAST view.
+            if type_constraint.is_none()
+                && let Some((after, of, key)) =
+                    typed_container_trait(&trait_name, r2, is_array, is_hash)
+            {
+                let (after, _) = ws(after)?;
+                let written = r2[..r2.len() - after.len()].trim_end();
+                custom_traits.push((format!("{trait_name}{written}"), None));
+                marks.type_from_trait = true;
+                *type_constraint = Some(of.to_string());
+                if key.is_some() {
+                    *hash_key_constraint = key.map(str::to_string);
+                }
+                r = after;
+                continue;
+            }
             // The native `array` is a type all the same.
             let r2 = if r2.starts_with('[') && !is_uppercase_start && trait_name != "array" {
                 let (r3, arg) = crate::parser::primary::container::array_literal(r2)?;

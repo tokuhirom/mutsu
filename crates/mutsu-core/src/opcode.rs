@@ -1340,6 +1340,23 @@ pub enum CodeVarStore {
     Constant,
 }
 
+/// The parts of a list assignment to targets only the run time can size
+/// ([`OpCode::ListAssignStep`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ListAssignStep {
+    /// `[target, index] → [index, width]`: the subscript with its `*` and
+    /// Ranges settled for `target`, as a list, and how many elements it
+    /// selects.
+    Width { is_positional: bool },
+    /// `[list] → [list]`: the values, read before any target is written. A
+    /// lazy list stays as it is.
+    Snapshot,
+    /// `[list, width] → [rest, values]`: the values of a target of `width`
+    /// past the first `offset`, and what follows them.
+    Take { offset: u32 },
+}
+
 /// What [`OpCode::HeldCells`] makes of an Array.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub enum HeldCells {
@@ -3184,6 +3201,9 @@ pub enum OpCode {
     /// compiler emits as this op instead of a by-name call
     /// (`Interpreter::list_assign_rhs_value` is the one implementation).
     ListAssignRhs,
+    /// A step of a list assignment with a slice among its targets whose
+    /// width the source does not say (`(@a[@i], $b) = …`).
+    ListAssignStep(ListAssignStep),
     /// Mark a sunk `start` promise for Raku's deferred unhandled-exception
     /// diagnostic, then let the following `SinkPop` discard its value.
     MarkPromiseSink,
@@ -3687,7 +3707,11 @@ pub enum OpCode {
     /// (`c<callable id>`) or the once-scope id, so each closure clone runs its
     /// own `once`. An error in the body abandons the claim, so a later execution
     /// runs it again.
-    OnceExpr { body_end: u32 },
+    ///
+    /// `candidate` tells the candidates of a multi apart, which share the name
+    /// the scope is made from ([`CompiledCode::mark_once_sites`]); 0 in code
+    /// that is no routine body.
+    OnceExpr { body_end: u32, candidate: u64 },
     /// A block's `FIRST` phasers, compiled inline as `[ip+1, body_end)` at the
     /// block's entry: they run on the first call of each closure clone and are
     /// skipped ever after (rakudo's `p6takefirstflag`). The flag is the one a
@@ -6037,10 +6061,13 @@ pub enum OpCode {
     /// `OUTER::` key) for a variable the scope declares further down, so that
     /// `{ OUTER::<$x> = 5 }; my $x` stores into the variable (#23567). A `$`
     /// variable holds the type object `type_idx` names.
+    /// `name_idx`: the variable's own name, published too when a sub of the
+    /// scope can use the variable before its declaration runs.
     /// `rebinds`: a `$OUTER::x := ...` may name it, as in `BoxOuterRef`.
     ShareLaterDecl {
         key_idx: u32,
         type_idx: u32,
+        name_idx: Option<u32>,
         rebinds: bool,
     },
 
@@ -15500,15 +15527,41 @@ impl CompiledCode {
         if any_rewrite {
             self.fuse_upvalue_index_reads();
         }
-        for (op_pos, uv) in code_rewrites {
-            if let OpCode::CallOnCodeVar { upvalue, .. } = &mut self.ops[op_pos] {
-                *upvalue = Some(uv);
-            }
-        }
+        self.bind_code_var_calls(&code_rewrites);
         code_var_reads.sort_unstable();
         code_var_reads.dedup();
         self.code_var_upvalue_reads = code_var_reads;
         self.upvalue_syms = syms;
+    }
+
+    /// Give each `CallOnCodeVar` at `calls`' positions its upvalue index, and
+    /// the same index to the ops that ask that callee's signature about an
+    /// argument.
+    // Cost: O(n) when `calls` is not empty, plus O(m * c), n = ops, m = marks
+    // of a code variable, c = calls.
+    pub fn bind_code_var_calls(&mut self, calls: &[(usize, u32)]) {
+        if calls.is_empty() {
+            return;
+        }
+        let mut names = Vec::with_capacity(calls.len());
+        for &(op_pos, uv) in calls {
+            if let OpCode::CallOnCodeVar {
+                upvalue, name_idx, ..
+            } = &mut self.ops[op_pos]
+            {
+                *upvalue = Some(uv);
+                names.push((*name_idx, uv));
+            }
+        }
+        for op in &mut self.ops {
+            if let Some(RwArgCallee::CodeVar {
+                name_idx, upvalue, ..
+            }) = op.rw_arg_callee_mut()
+                && let Some((_, uv)) = names.iter().find(|(name, _)| name == name_idx)
+            {
+                *upvalue = Some(*uv);
+            }
+        }
     }
 
     /// Whether an op of this code reads the raw container of the captured
@@ -16120,6 +16173,21 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::RepeatLoop { cond_end, .. } => *cond_end = target,
             _ => panic!("patch_repeat_cond_end on non-RepeatLoop opcode"),
+        }
+    }
+
+    /// Put the identity of the routine candidate this code is the body of on
+    /// its `once` sites.
+    // Cost: O(n) in the ops of a body that holds a `once`, else O(1).
+    pub fn mark_once_sites(&mut self, candidate_of: impl FnOnce() -> u64) {
+        if !self.has_once {
+            return;
+        }
+        let id = candidate_of();
+        for op in &mut self.ops {
+            if let OpCode::OnceExpr { candidate, .. } = op {
+                *candidate = id;
+            }
         }
     }
 
@@ -17154,6 +17222,21 @@ pub struct IndexArgRefMark {
     pub is_positional: bool,
 }
 
+impl OpCode {
+    /// The callee of an op that asks a callee's signature about one argument.
+    // Cost: O(1).
+    fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
+        match self {
+            OpCode::MarkRwArgRefContextCallee(mark) | OpCode::RwArgCalleeBindsContainer(mark) => {
+                Some(&mut mark.callee)
+            }
+            OpCode::SlipArgCells(slip) => Some(&mut slip.mark.callee),
+            OpCode::IndexArgRef(index) => Some(&mut index.mark.callee),
+            _ => None,
+        }
+    }
+}
+
 /// Where [`RwArgCalleeMark`]'s callee comes from.
 #[derive(Clone, Debug, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -17165,8 +17248,13 @@ pub enum RwArgCallee {
     /// `$code(...)` / `$code.(...)` — the stack value *is* the code object.
     Code,
     /// `&g(...)` — nothing is pushed; the callee is the code variable this
-    /// constant names, resolved exactly as `CallOnCodeVar` resolves it.
-    CodeVar { name_idx: u32 },
+    /// constant names, resolved exactly as `CallOnCodeVar` resolves it:
+    /// `upvalue` and `local_slot` are that op's.
+    CodeVar {
+        name_idx: u32,
+        upvalue: Option<u32>,
+        local_slot: Option<u32>,
+    },
     /// `g(...)` — a named routine call (`CallFunc` / `CallFuncNamed`, or a
     /// user-defined operator's `CallFunc`-shaped dispatch); nothing is pushed
     /// for the callee. Answered over every registered candidate of the name,

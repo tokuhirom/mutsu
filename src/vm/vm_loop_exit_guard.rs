@@ -37,26 +37,24 @@ impl Interpreter {
         // A lazy-gather pull that suspended inside the body re-enters here:
         // continue where it stopped instead of replaying the body.
         let mut run_start = self
-            .async_state
-            .take_try_catch_gather_resume(code, guard_ip)
+            .clause_gather_resume(code, guard_ip)
             .unwrap_or(guard_ip + 1);
         let err = loop {
-            let err = match self.run_range(code, run_start, body_end, compiled_fns) {
+            let run = self
+                .as_resumable_construct(|vm| vm.run_range(code, run_start, body_end, compiled_fns));
+            let err = match run {
                 Ok(()) => {
                     *ip = end as usize;
                     return Ok(());
                 }
                 Err(e) => e,
             };
-            if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&err) {
+            if crate::vm::vm_try_catch_gather::is_suspension(&err) {
                 // A coroutine suspension, not an exit: the iteration goes on.
-                return Err(self.park_try_catch_gather_suspend(
-                    code,
-                    guard_ip,
-                    body_end,
-                    err,
-                    Vec::new(),
-                ));
+                let body_stack = self.suspended_body_stack(&err, code, stack_depth);
+                return Err(
+                    self.park_try_catch_gather_suspend(code, guard_ip, body_end, err, body_stack)
+                );
             }
             if !Self::is_inline_catchable(&err) || err.catch_inline_verdict().is_some() {
                 break err;
