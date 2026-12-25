@@ -281,10 +281,8 @@ impl Compiler {
     fn emit_bind_index_tag(&mut self) {
         let tmp = format!("__mutsu_bind_index_ref_{}", self.code.constants.len());
         let name_idx = self.code.add_constant(Value::str(tmp));
-        self.code.emit(OpCode::WrapVarRef {
-            name_idx,
-            slot: u32::MAX,
-        });
+        self.code
+            .emit(OpCode::wrap_var_ref(name_idx, crate::opcode::NOT_A_LOCAL));
     }
 
     /// Compile a subscript call argument as the element's container, for the
@@ -990,10 +988,8 @@ impl Compiler {
             // bind.
             let name_idx = self.code.add_constant(Value::str(name.clone()));
             self.code.emit(OpCode::GetCallTempRaw(name_idx));
-            self.code.emit(OpCode::WrapVarRef {
-                name_idx,
-                slot: u32::MAX,
-            });
+            self.code
+                .emit(OpCode::wrap_var_ref(name_idx, crate::opcode::NOT_A_LOCAL));
             return;
         }
         // A multi-dimensional subscript (`@a[0;1;2]`, `%h{"a";"b"}`) passed as a
@@ -1152,10 +1148,8 @@ impl Compiler {
             // as a bind so a copy lands in a fresh, assignable variable.
             let tmp = format!("__mutsu_bind_accessor_ref_{}", self.code.constants.len());
             let name_idx = self.code.add_constant(Value::str(tmp));
-            self.code.emit(OpCode::WrapVarRef {
-                name_idx,
-                slot: u32::MAX,
-            });
+            self.code
+                .emit(OpCode::wrap_var_ref(name_idx, crate::opcode::NOT_A_LOCAL));
         } else if is_call_arg && self.is_readonly_param_operand(arg) {
             // A readonly `$` parameter is a value, not a container: tagging it
             // would let an `is rw` parameter bind it and write into this frame

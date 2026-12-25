@@ -59,7 +59,11 @@ impl Interpreter {
         name: &str,
         sym: crate::symbol::Symbol,
     ) -> bool {
-        if self.package_lexical_mark_is_a_callers(name, sym) {
+        if self
+            .running_code()
+            .is_some_and(|code| code.writable_free_scalars.contains(&sym))
+            || self.package_lexical_mark_is_a_callers(name, sym)
+        {
             return true;
         }
         crate::value::readonly_binding_cells_possible()

@@ -3,6 +3,7 @@
 /// These functions detect Perl 5 special variables that are not valid in Raku
 /// and emit structured `X::Syntax::Perl5Var` error messages.
 use crate::parser::helpers::{is_raku_identifier_continue, is_raku_identifier_start};
+use crate::parser::parse_result::PError;
 
 /// Does `$sigil{...}` spell a Raku contextualizer rather than a Perl 5 deref?
 ///
@@ -47,6 +48,21 @@ pub fn brace_deref_text(at_brace: &str) -> &str {
     }
 }
 
+/// The refusal `message` of the Perl 5 variable at `input` (after its sigil).
+/// Rakudo has read the character after a `$$` when it refuses it.
+// Cost: O(l), l = length of the line.
+pub fn perl5_scalar_var_error(message: String, input: &str) -> PError {
+    let Some(after) = input.strip_prefix('$') else {
+        return PError::fatal(message);
+    };
+    let mut next = after.chars();
+    next.next();
+    let next = next.as_str();
+    // At the end of a line the position stays on that line.
+    let ends_line = next.lines().next().is_none_or(|l| l.trim().is_empty());
+    PError::fatal_at(message, if ends_line { after } else { next })
+}
+
 /// Detect Perl 5 special variables that are unsupported in Raku.
 /// Returns `Some(error_message)` if the input starts with a Perl 5 variable pattern,
 /// or `None` if it is a valid Raku variable.
@@ -76,17 +92,13 @@ pub fn detect_perl5_scalar_var(input: &str) -> Option<String> {
         );
     }
     // $$ — Perl 5 PID; in Raku use $*PID
-    // $$ is Perl 5's PID variable only when followed by whitespace or assignment.
-    // In all other contexts, $$ is a valid Raku construct (e.g., $$x is scalar deref,
-    // $$$$ in a signature means four anonymous scalar params).
+    // `$$x`, `$$<a>`, `$$(1)` and `$$::x` dereference or name a variable;
+    // before anything else `$$` is Perl 5's PID variable.
     if let Some(after) = input.strip_prefix('$') {
-        let is_perl5_pid = after.is_empty()
-            || after.starts_with(' ')
-            || after.starts_with('\t')
-            || after.starts_with('\n')
-            || after.starts_with('\r')
-            || after.starts_with('=')
-            || after.starts_with(';');
+        let is_perl5_pid = !after.starts_with(|c: char| {
+            matches!(c, '(' | '<' | '[' | '{' | ':' | '$' | '@' | '%' | '&' | '_')
+                || (c.is_alphanumeric() && !crate::parser::sink_warn::is_superscript(c))
+        });
         if is_perl5_pid {
             return Some(
                 "X::Syntax::Perl5Var: Unsupported use of $$ variable; in Raku please use $*PID"

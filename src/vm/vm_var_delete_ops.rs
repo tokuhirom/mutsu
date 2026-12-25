@@ -265,7 +265,8 @@ impl Interpreter {
                 .and_then(|s| self.locals.get(s as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
         {
-            self.refuse_positional_delete(&target)?;
+            let index = self.stack.last().cloned();
+            self.refuse_positional_delete(&target, index.as_ref())?;
         }
         if kind == SubscriptKind::Associative
             && let Some(target) = slot
@@ -937,7 +938,7 @@ impl Interpreter {
         if kind == SubscriptKind::Associative {
             self.refuse_keyless_delete(&target)?;
         } else if kind == SubscriptKind::Positional {
-            self.refuse_positional_delete(&target)?;
+            self.refuse_positional_delete(&target, Some(&idx))?;
         }
         let idx = if kind == SubscriptKind::Positional {
             crate::vm::vm_positional_index_key::positional_store_index(idx)?

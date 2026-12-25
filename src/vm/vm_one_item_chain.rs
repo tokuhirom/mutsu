@@ -7,7 +7,7 @@
 //! This file drops those subscripts and hands the shorter chain to the store
 //! of its length. It also turns a closing `*` into the positions it covers.
 
-use super::vm_one_item_subscript::OneItemStore;
+use super::vm_one_item_subscript::{OneItemStore, empty_slice_value};
 use super::*;
 
 /// What a subscript of a chain is applied to.
@@ -150,14 +150,18 @@ impl Interpreter {
                 match self.one_item_store_target(held, index)? {
                     OneItemStore::Item => {}
                     // `$x[0,][0]`: a List of the item, left to the store.
-                    OneItemStore::Slice(_) if level < last => return Ok(None),
+                    OneItemStore::Slice(_) | OneItemStore::Pairs if level < last => {
+                        return Ok(None);
+                    }
                     OneItemStore::Slice(1) => {
                         let first = crate::runtime::utils::value_to_list(&stored.into_deref());
                         stored = first.into_iter().next().unwrap_or(Value::NIL);
                     }
                     // `*` over an empty hash covers no place.
-                    OneItemStore::Slice(0) => return Ok(Some(ReducedChain::nothing(stored))),
-                    OneItemStore::Slice(_) => {
+                    OneItemStore::Slice(0) => {
+                        return Ok(Some(ReducedChain::nothing(empty_slice_value())));
+                    }
+                    OneItemStore::Slice(_) | OneItemStore::Pairs => {
                         return Err(RuntimeError::new("Cannot assign to an immutable value"));
                     }
                 }

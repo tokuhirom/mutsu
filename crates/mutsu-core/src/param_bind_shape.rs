@@ -169,7 +169,7 @@ pub struct LightDefParam {
     /// so the only thing the general binder does for it beyond an untyped
     /// parameter is record the `Mu` container constraint.
     mu_typed: bool,
-    /// Declared with a core scalar type (`Str $x`, `Int $x`, `Num $x`): the
+    /// Declared with a core scalar type (`Str $x`, `Int:D $x`, `Real $x`): the
     /// light binds take only an argument that is exactly a plain value of
     /// that type (`CoreNominal::admits`), which the general binder's type
     /// check would pass unchanged; anything else (a subclass, an allomorph,
@@ -226,32 +226,50 @@ pub enum CoreNominal {
     Str,
     Int,
     Num,
+    UInt,
+    Bool,
+    Rat,
+    Real,
+    Numeric,
 }
 
 impl CoreNominal {
-    /// The type a constraint spelling names, when it is one of these.
+    /// The type a constraint spelling names, when it is one of these, alone
+    /// or as `Int:D`: [`Self::admits`] takes defined values only, so the
+    /// smiley asks for nothing more.
     // Cost: O(1).
     fn of(spelling: &str) -> Option<Self> {
-        match spelling {
+        match spelling.strip_suffix(":D").unwrap_or(spelling) {
             "Str" => Some(Self::Str),
             "Int" => Some(Self::Int),
             "Num" => Some(Self::Num),
+            "UInt" => Some(Self::UInt),
+            "Bool" => Some(Self::Bool),
+            "Rat" => Some(Self::Rat),
+            "Real" => Some(Self::Real),
+            "Numeric" => Some(Self::Numeric),
             _ => None,
         }
     }
 
-    /// The constraint's spelling, as the general binder records it.
+    /// The type's name, without the constraint's smiley.
     // Cost: O(1).
     pub fn name(self) -> &'static str {
         match self {
             Self::Str => "Str",
             Self::Int => "Int",
             Self::Num => "Num",
+            Self::UInt => "UInt",
+            Self::Bool => "Bool",
+            Self::Rat => "Rat",
+            Self::Real => "Real",
+            Self::Numeric => "Numeric",
         }
     }
 
-    /// Whether `arg` is a plain value of exactly this type: one the type
-    /// check passes with nothing to coerce, autothread or report.
+    /// Whether `arg` is a plain value of exactly this type (for a role or a
+    /// subset, of a core type that has it): one the type check passes with
+    /// nothing to coerce, autothread or report.
     // Cost: O(1).
     pub fn admits(self, arg: &crate::value::Value) -> bool {
         use crate::value::ValueView;
@@ -262,6 +280,25 @@ impl CoreNominal {
             Self::Str => matches!(arg.view(), ValueView::Str(_)),
             Self::Int => matches!(arg.view(), ValueView::Int(_) | ValueView::BigInt(_)),
             Self::Num => matches!(arg.view(), ValueView::Num(_)),
+            Self::UInt => match arg.view() {
+                ValueView::Int(i) => i >= 0,
+                ValueView::BigInt(i) => i.sign() != num_bigint::Sign::Minus,
+                _ => false,
+            },
+            Self::Bool => matches!(arg.view(), ValueView::Bool(_)),
+            Self::Rat => matches!(arg.view(), ValueView::Rat(..)),
+            Self::Real => matches!(
+                arg.view(),
+                ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_) | ValueView::Rat(..)
+            ),
+            Self::Numeric => matches!(
+                arg.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Rat(..)
+                    | ValueView::Complex(..)
+            ),
         }
     }
 }
@@ -413,7 +450,8 @@ pub fn is_plain_scalar_param_name(name: &str) -> bool {
         Some(c) if c.is_alphabetic() || c == '_' => {}
         _ => return false,
     }
-    chars.all(|c| c.is_alphanumeric() || c == '_')
+    // (`$points-per-step`, `$isn't`.)
+    chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
         && name != "_"
         && name != "self"
         && !crate::ast::is_param_placeholder_name(name)

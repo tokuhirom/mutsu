@@ -397,6 +397,12 @@ impl Interpreter {
                 && subscript_is_positional == Some(true)
             {
                 target_is_coerced_list = true;
+                // A slice reads every place it names, unlike a lone index.
+                if index.is_range()
+                    || matches!(index.view(), ValueView::Array(_, kind) if !kind.is_itemized())
+                {
+                    self.require_uni_slice(codes, &index)?;
+                }
                 Value::real_array(
                     codes.text().chars().map(|c| Value::int(c as i64)).collect(),
                 )
@@ -433,7 +439,18 @@ impl Interpreter {
                 {
                     return Err(RuntimeError::out_of_range("Index", Value::int(at), "0..0"));
                 }
-                Value::real_array(vec![t.with_hash_itemized(false)])
+                // `*` names as many places as a hash has elements.
+                let places = match index.view() {
+                    ValueView::Whatever => self.keyed_elems(&t),
+                    _ => None,
+                };
+                match places {
+                    Some(0) => Value::real_array(Vec::new()),
+                    Some(2..) if !mode.contains("exists") && !mode.contains("delete") => {
+                        return Err(RuntimeError::out_of_range("Index", Value::int(1), "0..0"));
+                    }
+                    _ => Value::real_array(vec![t.with_hash_itemized(false)]),
+                }
             } else if let Some(view) = match_subscript_view(&t, subscript_is_positional)
                 && !args[2].to_string_value().contains("delete")
             {

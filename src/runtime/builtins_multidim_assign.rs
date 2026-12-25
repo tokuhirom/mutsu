@@ -38,16 +38,16 @@ impl Interpreter {
         {
             return None;
         }
-        use crate::vm::vm_one_item_subscript::OneItemStore;
+        use crate::vm::vm_one_item_subscript::{OneItemStore, empty_slice_value};
         Some(match self.one_item_store_target(held, index) {
             Ok(OneItemStore::Item) => self.assign_accessor_itself(call, value),
-            Ok(OneItemStore::Slice(0)) => Ok(value.clone()),
+            Ok(OneItemStore::Slice(0)) => Ok(empty_slice_value()),
             Ok(OneItemStore::Slice(1)) => {
                 let first = crate::runtime::utils::value_to_list(value);
                 let first = first.into_iter().next().unwrap_or(Value::NIL);
                 self.assign_accessor_itself(call, &first)
             }
-            Ok(OneItemStore::Slice(_)) => {
+            Ok(OneItemStore::Slice(_) | OneItemStore::Pairs) => {
                 Err(RuntimeError::new("Cannot assign to an immutable value"))
             }
             Err(err) => Err(err),
