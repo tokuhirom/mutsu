@@ -83,6 +83,12 @@ pub(crate) fn refuse_named_for_topic_block(
     }
 }
 
+/// Whether `$_` is the one parameter (`-> $_ { ... }`).
+// Cost: O(1).
+fn uses_topic_alone(params: &[String]) -> bool {
+    matches!(params, [name] if name == "_")
+}
+
 impl Interpreter {
     fn restore_forced_outer_scalar_params(
         &mut self,
@@ -1007,6 +1013,14 @@ impl Interpreter {
         if cc.pointy_alias_param
             && let Some(sym) = param_name_syms.params.first().copied()
         {
+            // The binder took a `$_` for the topic, which aliases its source.
+            if sym == crate::symbol::wk::topic()
+                && let Some(value) = self.env().get_sym(sym).cloned()
+                && !value.is_container_ref()
+            {
+                let item = Self::itemize_scalar_store_value(value);
+                self.env_mut().insert_sym(sym, item);
+            }
             // Pre-interned (#8302): `mark_readonly(&str)` interns the name on
             // every call, and a single-`$`-param pointy block is exactly the
             // shape a hot `.map`/`$block(...)` loop calls a hundred thousand
@@ -1035,7 +1049,8 @@ impl Interpreter {
                     .as_deref()
                     .is_some_and(crate::runtime::types::is_coercion_constraint)
         });
-        if topic_param_coerces {
+        let declares_topic = cc.pointy_alias_param && uses_topic_alone(&data.params);
+        if topic_param_coerces || declares_topic {
             // Bound by `bind_function_args_values` above.
         } else if !uses_positional
             && !data.params.is_empty()

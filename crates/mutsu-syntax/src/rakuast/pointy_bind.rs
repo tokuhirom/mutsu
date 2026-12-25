@@ -194,6 +194,12 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         let readonly = !pd.name.starts_with(['@', '%'])
             && !pd.sigilless
             && !pd.traits.iter().any(|t| t == "rw");
+        // A plain `$x` or `$_` holds an Array or a List as one item (#24172).
+        let topic = if holds_one_item(pd) {
+            Expr::Itemize(Box::new(topic))
+        } else {
+            topic
+        };
         let mut stmts = vec![Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 bound: true,
@@ -288,6 +294,15 @@ fn sigilless_term(sigilless: bool) -> TermMark {
     } else {
         TermMark::No
     }
+}
+
+/// Whether the parameter `pd` puts its argument in a read-only container of
+/// its own: a `$x` or `$_` with no trait.
+// Cost: O(t), t = traits of the parameter.
+pub(super) fn holds_one_item(pd: &ParamDef) -> bool {
+    is_fixed_param(pd)
+        && !pd.name.starts_with(['@', '%', '&'])
+        && !pd.traits.iter().any(|t| t == "raw")
 }
 
 /// Whether the parameter `pd` cannot be bound again: only `is rw` and

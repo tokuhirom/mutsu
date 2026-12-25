@@ -44,8 +44,10 @@ pub fn scalar_param_bind(pd: &ParamDef) -> ScalarParamBind {
         || has_trait("raw")
         || has_trait("rw")
         // The name half of `itemize_scalar_store`'s own guard, folded in so
-        // the precomputed mode answers the whole question.
-        || name_is_itemize_exempt(&pd.name)
+        // the precomputed mode answers the whole question. A `$_` that is
+        // written in a signature is a parameter as any other, not the topic
+        // that aliases its source (#24172).
+        || (pd.name != "_" && name_is_itemize_exempt(&pd.name))
     {
         return ScalarParamBind::Keep;
     }

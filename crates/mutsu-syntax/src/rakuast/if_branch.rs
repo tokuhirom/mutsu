@@ -148,7 +148,8 @@ fn expand_if_pointy(
             // establish and restore the scope — the same reason the `orwith`
             // arm below lowers through `given`.
             let source_binding = next_if_bind_tmp_name();
-            let source_expr = Expr::Var(source_binding.trim_start_matches('$').to_string());
+            // The parameter holds the value as one item (#24172).
+            let source_expr = Expr::Itemize(Box::new(binding_var_read(&source_binding)));
             return (
                 Some(source_binding),
                 vec![Stmt::Given {
@@ -293,7 +294,7 @@ fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stm
             // `else -> $_ { }` topicalizes through `given` for the same reason
             // as the then-branch form — see `lower_if_clause_binding`.
             return vec![Stmt::Given {
-                topic: binding_var_read(source_binding),
+                topic: Expr::Itemize(Box::new(binding_var_read(source_binding))),
                 body: else_clause.body,
                 is_statement_modifier: false,
                 with_kind: None,

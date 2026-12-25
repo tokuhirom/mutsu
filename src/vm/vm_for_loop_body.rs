@@ -1254,7 +1254,7 @@ impl Interpreter {
                     Some(name)
                         if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback =>
                     {
-                        Self::itemize_scalar_store(name, item)
+                        Self::itemize_loop_param(name, item)
                     }
                     // An `@`/`%`-sigil parameter binds a Positional/Associative, so
                     // when the element it binds is a shared `ContainerRef` cell —

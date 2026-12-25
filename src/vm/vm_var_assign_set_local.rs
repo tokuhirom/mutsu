@@ -2517,6 +2517,8 @@ impl Interpreter {
                 || crate::vm::vm_run_loop::is_identity_scalar_restore(&self.locals[idx], &v)
             {
                 v
+            } else if name == "_" && crate::vm::vm_run_loop::topic_holds_scalar(&self.locals[idx]) {
+                Self::itemize_scalar_store_value(v)
             } else {
                 Self::itemize_scalar_store(name, v)
             }

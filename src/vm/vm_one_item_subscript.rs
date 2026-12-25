@@ -14,10 +14,11 @@ use super::*;
 use crate::opcode::compound_store_sites::CompoundStore;
 
 /// What a positional store into a value that is one item addresses.
-pub(super) enum OneItemStore {
+pub(crate) enum OneItemStore {
     /// `$x[0]`, `$x[*-1]`: the item.
     Item,
-    /// `$x[0, 1]`, `$x[*]`: a slice of so many places.
+    /// `$x[0, 1]`, `$x[*]`: a slice of so many places. A `*` covers as many
+    /// as the item has elements: two for a hash of two keys.
     Slice(usize),
 }
 
@@ -26,7 +27,7 @@ impl Interpreter {
     /// Any place but the first is out of range.
     // Cost: O(1) for an `Int`; else `.elems` and one call per code index, plus
     // O(k), k = indices.
-    pub(super) fn one_item_store_target(
+    pub(crate) fn one_item_store_target(
         &mut self,
         target: &Value,
         index: &Value,
@@ -44,12 +45,12 @@ impl Interpreter {
             ))
         };
         let (position, what) = match index.view() {
-            ValueView::Whatever => return Ok(OneItemStore::Slice(1)),
+            ValueView::Whatever => {
+                let places = usize::try_from(self.one_item_elems(target)).unwrap_or_default();
+                return Ok(OneItemStore::Slice(places));
+            }
             ValueView::Sub(code) => {
-                let elems = match target.view() {
-                    ValueView::Hash(items) => items.len() as i64,
-                    _ => self.subscripted_elems(target),
-                };
+                let elems = self.one_item_elems(target);
                 (self.one_item_position(&code, elems)?, "Effective index")
             }
             _ => (index.clone(), "Index"),
@@ -64,6 +65,15 @@ impl Interpreter {
         match slice_position(&position).unwrap_or_else(|| crate::runtime::to_int(&position)) {
             0 => Ok(OneItemStore::Item),
             at => out_of_range(what, at),
+        }
+    }
+
+    /// The `.elems` a subscript of `target`, which is one item, goes by.
+    // Cost: O(1) for a core value; a call for an object with its own `elems`.
+    fn one_item_elems(&mut self, target: &Value) -> i64 {
+        match target.view() {
+            ValueView::Hash(items) => items.len() as i64,
+            _ => self.subscripted_elems(target),
         }
     }
 
