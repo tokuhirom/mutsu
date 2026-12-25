@@ -130,6 +130,13 @@ impl K {
         matches!(self, K::Int | K::Num)
     }
 
+    /// Whether a branch may test a value of this kind: its machine value says
+    /// whether it is true. A `Rat`'s does not (its denominator is never 0,
+    /// ADR-22521 D2), nor does that of a string piece, which is an index.
+    pub(super) fn condition(self) -> bool {
+        matches!(self, K::Int | K::Num | K::Bool)
+    }
+
     /// Whether this is an `Int` or a `Rat`, an operand of `Rat` arithmetic.
     pub(super) fn rational(self) -> bool {
         matches!(self, K::Int | K::Rat)

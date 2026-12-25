@@ -703,10 +703,7 @@ impl Walk<'_> {
                     }
                 }
                 OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
-                    // A `Rat`'s truthiness is not on its list (ADR-22521 D2).
-                    if stack.pop()? == K::Rat {
-                        return None;
-                    }
+                    stack.pop()?.condition().then_some(())?;
                     edge(&mut incoming, *t as usize, &stack)?;
                     self.edge_state(start, *t as usize);
                 }
@@ -870,6 +867,10 @@ impl Walk<'_> {
             || stack.iter().any(super::vm_loop_kernel_types::k_is_pending)
             || !(self.unassigned.iteration_may_end(start, end) || left)
         {
+            return None;
+        }
+        // The value a `while` condition leaves is branched on.
+        if leaves == 1 && !stack[0].condition() {
             return None;
         }
         // The stack every edge brings to the segment's end.

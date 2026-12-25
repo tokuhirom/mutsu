@@ -941,6 +941,10 @@ impl Interpreter {
     // Cost: O(n), n = numeric digits or string characters for a primitive;
     // otherwise the receiver's method dispatch and succ implementation.
     pub(crate) fn increment_value_smart(&mut self, val: &Value) -> Result<Value, RuntimeError> {
+        // An element made by `.item` steps from what the item holds.
+        if let ValueView::Scalar(inner) = val.view() {
+            return self.increment_value_smart(inner);
+        }
         if matches!(
             val.view(),
             ValueView::Array(..)
@@ -1124,6 +1128,10 @@ impl Interpreter {
     // Cost: O(n), n = numeric digits or string characters for a primitive;
     // otherwise the receiver's method dispatch and pred implementation.
     pub(crate) fn decrement_value_smart(&mut self, val: &Value) -> Result<Value, RuntimeError> {
+        // An element made by `.item` steps from what the item holds.
+        if let ValueView::Scalar(inner) = val.view() {
+            return self.decrement_value_smart(inner);
+        }
         if matches!(
             val.view(),
             ValueView::Array(..)
