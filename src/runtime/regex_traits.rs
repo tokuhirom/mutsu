@@ -18,7 +18,8 @@ impl Interpreter {
     /// Hand each user trait of a regex just registered in the current package
     /// to `trait_mod:<is>`. Rakudo does so once, while it compiles the
     /// declaration: a routine that is entered again, or a role composed into
-    /// a second grammar, does not run them again.
+    /// a second grammar, does not run them again. Such a registration gets the
+    /// roles the traits mixed into the first.
     // Cost: O(1) without traits; else O(b + t * c), b = size of the body,
     // t = traits, c = `trait_mod:<is>` candidates.
     pub(crate) fn apply_regex_is_traits(&mut self, decl: TraitedRegex<'_>) -> Result<(), RuntimeError> {
@@ -32,9 +33,7 @@ impl Interpreter {
         let mut hasher = rustc_hash::FxHasher::default();
         (owner.as_str(), decl.name, decl.source_line, self.current_unit).hash(&mut hasher);
         format!("{:?}", decl.body).hash(&mut hasher);
-        if !crate::runtime::cow_table_mut(&mut self.dispatch.traited_regexes_run).insert(hasher.finish()) {
-            return Ok(());
-        }
+        let declaration = hasher.finish();
         let regex = if crate::qualified::is_global_package(self.current_package_sym()) {
             self.resolve_code_var(decl.name)
         } else {
@@ -48,6 +47,19 @@ impl Interpreter {
                 Some(decl.param_defs),
             )
         };
+        let cell = self.declaration_cell_of(&regex);
+        if let Some(first) = self.dispatch.traited_regexes_run.get(&declaration) {
+            if let (Some(first), Some(cell)) = (first, &cell)
+                && !first.same(cell)
+                && let Some(roles) = first.get()
+            {
+                cell.set(roles);
+                cell.set_layers(first.layers());
+            }
+            return Ok(());
+        }
+        crate::runtime::cow_table_mut(&mut self.dispatch.traited_regexes_run)
+            .insert(declaration, cell);
         let saved_package = self.bind_trait_package(&package);
         let result = self.run_regex_is_traits(&regex, decl.traits);
         self.restore_trait_package(saved_package);

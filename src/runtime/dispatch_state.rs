@@ -349,8 +349,10 @@ pub(crate) struct DispatchState {
     /// (#24012). They may grow after a dispatcher captured them, as a family
     /// with a `proto` may.
     pub(crate) synonym_grown_families: std::sync::Arc<rustc_hash::FxHashSet<Symbol>>,
-    /// The regex declarations whose user traits ran (`regex_traits`).
-    pub(crate) traited_regexes_run: std::sync::Arc<rustc_hash::FxHashSet<u64>>,
+    /// The regex declarations whose user traits ran, each with the cell that
+    /// holds the roles they mixed in (`regex_traits`).
+    pub(crate) traited_regexes_run:
+        std::sync::Arc<rustc_hash::FxHashMap<u64, Option<crate::value::RoutineCell>>>,
     /// Derive-once cache: a declaration is parsed into a `FunctionDef` exactly
     /// once, then shared. Keyed by the routine's fully-qualified name
     /// (`package::name`), the value is `(declaration fingerprint, Arc<FunctionDef>)`.

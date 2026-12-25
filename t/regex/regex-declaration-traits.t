@@ -3,7 +3,7 @@ use Test;
 # The `is` traits of a `regex`, `token` or `rule` declaration go to
 # `trait_mod:<is>`, and one nothing takes is refused (#23411).
 
-plan 14;
+plan 18;
 
 # The handler runs while the program compiles, so everything is seen up front.
 my %seen;
@@ -55,3 +55,16 @@ for 'my regex r is zork { a }; say 1',
 
 is output('grammar G { token t is export is rw is pure { a } }; my rule r is DEPRECATED("x") { a }; say 1')[0],
     "1\n", 'the core routine traits are taken';
+
+# The traits run where the declaration stands among the BEGINs, in a nested
+# block too, and once.
+my $order = $handler ~ 'BEGIN say "b1"; ';
+is output($order ~ 'my token r is zork { a }; BEGIN say "b2"; say "run"')[0],
+    "b1\nRegex r\nb2\nrun\n", 'between two BEGINs of the unit';
+is output($handler ~ '{ BEGIN say "b1"; my token r is zork { a }; BEGIN say "b2"; say "run" }')[0],
+    "b1\nRegex r\nb2\nrun\n", 'between two BEGINs of a block';
+is output($handler ~ 'BEGIN { my token r is zork { a }; say "b" }; say "run"')[0],
+    "Regex r\nb\nrun\n", 'in a BEGIN';
+is output('role H { method hi { "hi" } }; multi trait_mod:<is>(Regex $r, :$zork!) { $r does H }; '
+        ~ '{ my token r is zork { a }; BEGIN say &r.hi; say &r.hi }')[0],
+    "hi\nhi\n", 'a role the trait mixes in is there in the BEGIN and after it';
