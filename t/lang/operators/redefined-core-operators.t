@@ -3,7 +3,7 @@ use Test;
 # A declaration of a core operator replaces it where the core one was read, at
 # its own level, and no other spelling of it (#23998).
 
-plan 57;
+plan 63;
 
 sub gives(Str $code, $expected, Str $what = $code) {
     is-deeply EVAL($code), $expected, $what;
@@ -77,6 +77,22 @@ gives 'sub infix:<!=>($a, $b) { "in" }; (3 ≠ 1, 3 != 1)', (True, 'in');
 gives 'sub infix:«<=»($a, $b) { "in" }; (3 ≤ 1, 3 <= 1)', (False, 'in');
 gives 'sub infix:«>=»($a, $b) { "in" }; (3 ≥ 1, 3 >= 1)', (True, 'in');
 gives 'sub infix:<≤>($a, $b) { "in" }; (3 ≤ 1, 3 <= 1)', ('in', False);
+
+# The other spelling is the core operator in full: `.Numeric`, threading, and
+# an error for an object that is no number.
+{
+    my $num = 'my class N { method Numeric { 7 } }; ';
+    gives $num ~ 'multi infix:<×>(N $a, N $b) { "in" }; (N.new × N.new, N.new * N.new, N.new × 2, N.new * 2)',
+        ('in', 49, 14, 14);
+    gives $num ~ 'multi infix:<÷>(N $a, N $b) { "in" }; (N.new ÷ N.new, N.new / N.new, N.new ÷ 2, N.new / 2)',
+        ('in', 1.0, 3.5, 3.5);
+    gives $num ~ 'multi infix:<−>(N $a, N $b) { "in" }; (N.new − N.new, N.new - N.new, N.new − 2, N.new - 2)',
+        ('in', 0, 5, 5);
+    gives 'multi infix:<÷>(Str $a, Str $b) { "in" }; ((2 | 4) / 2).raku', 'any(1.0, 2.0)';
+    gives 'multi infix:<×>(Str $a, Str $b) { "in" }; ("a" * 2) ~~ Failure', True;
+    dies-ok { EVAL 'my class O { }; multi infix:<×>(O $a, O $b) { "in" }; O.new * 2' },
+        '* over an object that is no number';
+}
 
 for 'my &infix:<~~> = sub ($a, $b) { 1 }', 'sub infix:<~~>($a, $b) { 1 }',
     'my &infix:<=> = sub ($a, $b) { 1 }', 'sub infix:<=>($a, $b) { 1 }',

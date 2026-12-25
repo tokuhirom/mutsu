@@ -132,33 +132,20 @@ impl Interpreter {
                 if let Some(result) = self.try_user_infix(&infix_name, &left_val, &right_val)? {
                     result
                 } else {
-                    // `core_unicode_arith_alias_infix` is always native, so it
-                    // needs plain values -- unwrap ONLY for this call, into
-                    // throwaway copies. `left_val`/`right_val` themselves stay
-                    // wrapped: `call_infix_fallback` below may still resolve a
-                    // PURELY custom `infix:<op>` sub by name (one
-                    // `try_user_infix` never sees, because that helper only
-                    // competes against a CORE-recognized operator) whose
+                    // `left_val`/`right_val` stay wrapped: the fallback may
+                    // still resolve a PURELY custom `infix:<op>` sub by name
+                    // (one `try_user_infix` never sees, because that helper
+                    // only competes against a CORE-recognized operator) whose
                     // parameter is declared `is rw` (French's
-                    // `&infix:<plus_égal>`), and that still needs the
-                    // `WrapVarRef` tag to bind the caller's container.
-                    let left_plain =
-                        crate::vm::vm_call_helpers::unwrap_var_ref_value(left_val.clone());
-                    let right_plain =
-                        crate::vm::vm_call_helpers::unwrap_var_ref_value(right_val.clone());
-                    if let Some(result) =
-                        self.core_unicode_arith_alias_infix(&name, &left_plain, &right_plain)?
-                    {
-                        result
-                    } else {
-                        self.call_infix_fallback(
-                            lookup_name,
-                            Some(&infix_name),
-                            call_args,
-                            code,
-                            compiled_fns,
-                        )?
-                    }
+                    // `&infix:<plus_égal>`), and that needs the `WrapVarRef`
+                    // tag to bind the caller's container.
+                    self.call_infix_fallback(
+                        lookup_name,
+                        Some(&infix_name),
+                        call_args,
+                        code,
+                        compiled_fns,
+                    )?
                 }
             } else {
                 // For multi-arg calls (list-associative flattened chains),
@@ -411,49 +398,6 @@ impl Interpreter {
         });
         *ip = rhs_end;
         Ok(())
-    }
-
-    /// The CORE candidate of `×` (U+00D7) / `÷` (U+00F7): the very arithmetic
-    /// `infix:<*>` / `infix:</>` performs, strict numeric coercion included.
-    ///
-    /// rakudo makes the Unicode spellings aliases of the ASCII routines
-    /// (`&infix:<×> === &infix:<*>`), so a user `multi infix:<×>` adds a
-    /// candidate in front of that shared core set rather than replacing it:
-    /// when the user candidate declines (a `where` clause that does not hold,
-    /// as in Math::Vector's 3-dimensions-only `×`), the core candidate runs and
-    /// an operand with no numeric coercion throws `Cannot resolve caller
-    /// Numeric(...)`. mutsu diverts `×` off `OpCode::Mul` as soon as any user
-    /// `infix:<×>` is declared (`parse_multiplicative_op`), so the generic
-    /// `call_infix_fallback` reduction answered for it instead — and that runs
-    /// the *lenient* `builtins::arith_*`, which read an object as 0 and turned
-    /// a `dies-ok` into a silent `Int`.
-    ///
-    /// `Some` means this was one of those two spellings and the core candidate
-    /// has answered (or thrown); `None` leaves every other operator to the
-    /// generic fallback.
-    fn core_unicode_arith_alias_infix(
-        &mut self,
-        name: &str,
-        left: &Value,
-        right: &Value,
-    ) -> Result<Option<Value>, RuntimeError> {
-        let multiply = match name {
-            "\u{00D7}" => true,
-            "\u{00F7}" => false,
-            _ => return Ok(None),
-        };
-        let op = if multiply { "*" } else { "/" };
-        let (l, r) =
-            match self.coerce_numeric_bridge_pair_strict(op, left.clone(), right.clone())? {
-                Ok(pair) => pair,
-                Err(failure) => return Ok(Some(failure)),
-            };
-        let result = if multiply {
-            crate::builtins::arith_mul(l, r)
-        } else {
-            crate::builtins::arith_div(l, r)?
-        };
-        Ok(Some(result))
     }
 }
 
