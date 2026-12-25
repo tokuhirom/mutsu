@@ -53,6 +53,9 @@ impl Compiler {
             return;
         }
         self.expr_depth += 1;
+        if !self.enclosing_lexsubs.is_empty() {
+            self.note_metaop_lexsubs(expr);
+        }
         if self.implicit_underscore || self.implicit_named_underscore {
             self.note_implicit_slurpy_read(expr);
         }

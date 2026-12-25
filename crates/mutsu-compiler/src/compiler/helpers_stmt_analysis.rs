@@ -559,7 +559,11 @@ impl Compiler {
         stmts
             .iter()
             .map(|stmt| {
-                let id = Self::eval_unit_set_id(Self::lexical_use_set_id(stmt)?);
+                let id = Self::eval_unit_set_id(
+                    // `Test` too: the closures that outlive the `EVAL` call it.
+                    Self::lexical_use_set_id(stmt)
+                        .or_else(|| Self::block_lexical_use_set_id(stmt))?,
+                );
                 let local = local_multis.get_or_insert_with(|| Self::block_multi_names(stmts));
                 Some(Self::with_block_multis(id, local))
             })
@@ -634,8 +638,14 @@ impl Compiler {
     pub(super) fn emit_lex_import_infix(&mut self, op: &str) {
         let name = Symbol::intern(&format!("infix:<{op}>"));
         // The `InfixFunc` op finds the binding of an operator that a block or
-        // an `EVAL` unit around this closure declares (`block_lexsubs.rs`).
-        if self.reads_enclosing_lexsub(name) {
+        // an `EVAL` unit around this closure declares (`block_lexsubs.rs`). A
+        // block that extends an imported family binds both in the import set.
+        if self.reads_enclosing_lexsub(name)
+            && !self
+                .lexical_import_chain
+                .iter()
+                .any(|id| Self::set_extends_family(*id, name))
+        {
             self.note_lexsub_ref(name);
             return;
         }

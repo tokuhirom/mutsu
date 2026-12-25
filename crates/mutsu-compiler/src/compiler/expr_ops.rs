@@ -1154,8 +1154,6 @@ impl Compiler {
         // all its operands.
         if modifier.is_none() {
             self.emit_lex_import_infix(name);
-        } else {
-            self.note_lexsub_code_var(&format!("infix:<{name}>"));
         }
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         // Unshared, so the routine-state scan can tell a `!` modifier from a

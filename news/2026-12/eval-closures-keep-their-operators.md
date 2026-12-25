@@ -2,7 +2,8 @@
 
 A closure that an `EVAL` returns calls the subs, operators and imported
 routines of that `EVAL` after it has ended, and a closure of a block does the
-same with an operator the block declares (#23952):
+same with an operator the block declares, also under a metaoperator such as
+`[§]` or `»§«` (#23952):
 
 ```raku
 my &k = EVAL 'sub infix:<§>($a, $b) { $a * 100 + $b }; -> { 1 § 2 }';

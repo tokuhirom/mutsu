@@ -56,7 +56,11 @@ impl Interpreter {
             }
             // The operator of a block or `EVAL` unit around this closure: the
             // closure's own binding of its routine (`plain_lexsub_name`).
-            if call_args.len() == 2
+            if (call_args.len() == 2
+                || !matches!(
+                    self.infix_associativity(&infix_name).as_deref(),
+                    Some("chain")
+                ))
                 && modifier.is_none()
                 && !code.lexsub_refs.is_empty()
                 && let Some(callable) =

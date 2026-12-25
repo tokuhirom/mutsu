@@ -677,9 +677,12 @@ impl Compiler {
             || self.in_closure_body
             || self.in_role_body);
         // A value-position block (`do { my sub h {...} }`) opens a nested
-        // declaration scope without setting `lexically_in_block` (#22076).
-        sub_compiler.code.declared_in_block =
-            self.lexically_in_block || self.in_closure_body || self.decl_scope_depth > 0;
+        // declaration scope without setting `lexically_in_block` (#22076). The
+        // scope of an `EVAL`'s unit ends like a block's.
+        sub_compiler.code.declared_in_block = self.lexically_in_block
+            || self.in_closure_body
+            || self.decl_scope_depth > 0
+            || self.in_eval_unit;
         // The import regions of the blocks the declaration sits in: the frame
         // does not hide what those blocks imported
         // (`hide_unit_names_from_frame`).

@@ -433,8 +433,10 @@ impl Interpreter {
         let back_edge = building.pop().and_then(|(_, cell)| cell);
         // A routine that reads nothing of this activation is the same routine
         // in every activation: its self-reference resolves by name as before.
-        // (A call that takes its routines out of the registry leaves no name.)
+        // (A call that takes its routines out of the registry leaves no name,
+        // and neither does the end of a block or an `EVAL`.)
         if cells.is_empty()
+            && !cf.code.declared_in_block
             && code.inner_routine_escape != crate::opcode::InnerRoutineEscape::Bound
             && siblings.iter().all(|(s, _)| *s == data.name)
         {

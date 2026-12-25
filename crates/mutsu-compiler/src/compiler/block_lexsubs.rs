@@ -34,7 +34,7 @@
 
 use super::Compiler;
 use super::frame_lexical_ast_scan::NamedApart;
-use crate::ast::Stmt;
+use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, contains_word};
 use crate::symbol::Symbol;
 
@@ -104,6 +104,14 @@ impl Compiler {
                 self.note_lexsub_ref(name);
             }
         }
+    }
+
+    /// [`Self::seed_enclosing_lexsubs`] for a compiler that compiled another
+    /// unit before, whose names it forgets.
+    // Cost: as `seed_enclosing_lexsubs`.
+    pub fn reseed_enclosing_lexsubs(&mut self, names: Vec<Symbol>) {
+        self.enclosing_lexsubs.clear();
+        self.seed_enclosing_lexsubs(names);
     }
 
     /// [`Self::seed_enclosing_lexsubs`] for an `EVAL`'s unit `body`: a routine
@@ -300,6 +308,54 @@ impl Compiler {
         let sym = Symbol::intern(name);
         if self.reads_enclosing_lexsub(sym) {
             self.note_lexsub_ref(sym);
+        }
+    }
+
+    /// Note the enclosing blocks' operators a metaoperator `expr` applies
+    /// (`[§]`, `X§`, `>>§`): the run time finds an operator by its spelling, so
+    /// the closure holds the binding. An operator the spelling merely contains
+    /// is held too, which costs an entry and changes nothing.
+    // Cost: O(1) for any other expression, else O(e * n), e = the enclosing
+    // routines, n = the spelling's length.
+    pub(super) fn note_metaop_lexsubs(&mut self, expr: &Expr) {
+        let (category, spelled) = match expr {
+            Expr::Reduction { op, .. } | Expr::HyperOp { op, .. } | Expr::MetaOp { op, .. } => {
+                ("infix", op.as_str())
+            }
+            Expr::InfixFunc {
+                name,
+                modifier: Some(_),
+                ..
+            } => ("infix", name.as_str()),
+            // `§«@a` is `__mutsu_hyper_prefix("§", @a)`.
+            Expr::Call { name, args, .. } if name.as_str() == "__mutsu_hyper_prefix" => {
+                match args.first() {
+                    Some(Expr::Literal(op)) => ("prefix", op.as_str().unwrap_or_default()),
+                    _ => return,
+                }
+            }
+            Expr::HyperMethodCall { name, .. } => match name.as_str().strip_prefix("postfix:<") {
+                Some(op) => ("postfix", op),
+                None => return,
+            },
+            _ => return,
+        };
+        let applied: Vec<Symbol> = self
+            .enclosing_lexsubs
+            .iter()
+            .copied()
+            .filter(|name| {
+                name.with_str(|name| {
+                    is_new_operator(name)
+                        && name
+                            .strip_prefix(category)
+                            .and_then(|rest| rest.strip_prefix(":<")?.strip_suffix('>'))
+                            .is_some_and(|own| spelled.contains(own))
+                })
+            })
+            .collect();
+        for name in applied {
+            self.note_lexsub_code_var(name.as_str());
         }
     }
 

@@ -4,7 +4,7 @@ use Test;
 # declared beside it, after that scope has ended (#23952).
 # Every expected value was checked against rakudo.
 
-plan 18;
+plan 28;
 
 is (EVAL 'sub ff($a) { $a * 100 }; -> { ff 2 }')(), 200, 'listop call of a sub of the EVAL';
 is (EVAL 'sub infix:<§>($a, $b) { $a * 100 + $b }; -> { 1 § 2 }')(), 102, 'infix of the EVAL';
@@ -49,4 +49,36 @@ lives-ok { (EVAL 'use Test; -> { is-deeply 1, 1, "called through the closure" }'
     my $d = f(5);
     f(6);
     is $d(), 107, 'infix of a sub, per activation';
+}
+
+{
+    # Metaoperators find the operator by its spelling when they run.
+    my %d;
+    {
+        sub infix:<§>($a, $b) { "($a,$b)" }
+        sub prefix:<¤>($a) { "<$a>" }
+        sub postfix:<¤>($a) { "[$a]" }
+        %d = reduce => -> { [§] 1, 2, 3 },
+             reverse => -> { 1 R§ 2 },
+             cross => -> { ((1, 2) X§ (3, 4)).join(' ') },
+             zip => -> { ((1, 2) Z§ (3, 4)).join(' ') },
+             hyper => -> { ((1, 2) »§« (3, 4)).join(' ') },
+             assign => -> { my $x = 1; $x §= 2; $x },
+             prefix => -> { (¤«(1, 2)).join(' ') },
+             postfix => -> { ((1, 2)»¤).join(' ') };
+    }
+    is %d<reduce>(), '((1,2),3)', 'reduction';
+    is %d<reverse>(), '(2,1)', 'R';
+    is %d<cross>(), '(1,3) (1,4) (2,3) (2,4)', 'X';
+    is %d<zip>(), '(1,3) (2,4)', 'Z';
+    is %d<hyper>(), '(1,3) (2,4)', 'hyper infix';
+    is %d<assign>(), '(1,2)', 'assignment';
+    is %d<prefix>(), '<1> <2>', 'hyper prefix';
+    is %d<postfix>(), '[1] [2]', 'hyper postfix';
+}
+{
+    my &k = EVAL 'sub ev($n) { $n ?? od($n - 1) !! "even" }; sub od($n) { $n ?? ev($n - 1) !! "odd" }; &ev';
+    is k(3) ~ k(4), 'oddeven', 'subs of the EVAL that call each other';
+    &k = EVAL 'sub h($n) { $n ?? h($n - 1) !! 42 }; &h';
+    is k(3), 42, 'a recursive sub of the EVAL';
 }
