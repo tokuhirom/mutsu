@@ -9635,6 +9635,10 @@ pub struct CompiledCode {
     /// Memo of [`Self::declares_inner_routines`]: a function of the ops
     /// alone, asked on every method call (`call_compiled_method_fast`).
     pub declares_inner_routines_memo: std::sync::OnceLock<bool>,
+    /// Memo of the chunk's plain `my` declarations as (op position, slot), in
+    /// op order: what a loop entry releases once a `DESTROY` exists
+    /// (`vm_loop_body_release`).
+    pub plain_decl_ops_memo: std::sync::OnceLock<Box<[(u32, u32)]>>,
     /// Memo of [`Self::body_name_tokens`] (`vm_role_binding_observers`).
     pub body_name_tokens: std::sync::OnceLock<Option<Box<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built enum-bare env keys (`enum_bare_key`) of
@@ -10706,6 +10710,7 @@ impl CompiledCode {
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
+            plain_decl_ops_memo: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
             free_enum_bare_keys: std::sync::OnceLock::new(),
             smartmatch_rhs_names: std::sync::OnceLock::new(),

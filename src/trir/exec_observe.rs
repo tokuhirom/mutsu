@@ -67,7 +67,7 @@ impl Interpreter {
             }
             TrOp::TruthyObj => {
                 let v = self.opop();
-                let t = self.eval_truthy(&v);
+                let t = self.eval_truthy_result(&v)?;
                 self.trir.ns.push(t as i64);
             }
             TrOp::ConcatBin => {

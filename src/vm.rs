@@ -354,6 +354,7 @@ mod vm_container_lane;
 mod vm_control_ops;
 mod vm_core_helpers;
 mod vm_data_io_ops;
+mod vm_lexsub_free_store;
 mod vm_set_upvalue;
 pub(crate) use vm_data_io_ops::{OutputKind, refuse_joined_junction};
 mod vm_array_share_mark;
@@ -460,6 +461,8 @@ mod vm_jit_call_count;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
+mod vm_jit_compound_step;
+#[cfg(feature = "jit")]
 mod vm_jit_concat_step;
 #[cfg(feature = "jit")]
 mod vm_jit_dump;
@@ -467,6 +470,8 @@ mod vm_jit_dump;
 mod vm_jit_element_step;
 #[cfg(feature = "jit")]
 mod vm_jit_engine;
+#[cfg(feature = "jit")]
+mod vm_jit_heat;
 #[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
