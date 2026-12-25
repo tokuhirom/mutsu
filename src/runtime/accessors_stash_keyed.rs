@@ -312,6 +312,9 @@ impl Interpreter {
         if self.lexicals.our_table().member_deleted(&package_name, key) {
             return Some(None);
         }
+        if let Some(value) = self.lexicals.our_table().literal_member(&package_name, key) {
+            return Some(Some(value.clone()));
+        }
         // The core stash's entries are decided by the key alone (#17698).
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
             return Some(self.core_stash_member(&package_name, key));
