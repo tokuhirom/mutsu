@@ -55,34 +55,11 @@ pub(crate) fn range_offset(
     ))
 }
 
+/// `Range * Real`: both endpoints multiplied as `*` multiplies them, so a Rat
+/// endpoint stays a Rat and a numeric string becomes its number.
+// Cost: O(1) (O(b) for big endpoints, b = size in bits).
 pub(crate) fn range_scale(range_val: &Value, factor: &Value) -> Option<Value> {
-    let n = match factor.view() {
-        ValueView::Int(i) => Some(i as f64),
-        ValueView::Num(f) => Some(f),
-        ValueView::Rat(n, d) if d != 0 => Some(crate::value::rat_to_f64(n, d)),
-        _ => None,
-    }?;
-    let (start, end, excl_start, excl_end) = range_bounds(range_val)?;
-    let scale_val = |v: Value| -> Value {
-        match v.view() {
-            ValueView::Int(i) => {
-                let result = i as f64 * n;
-                if result == result.floor() && result.abs() < i64::MAX as f64 {
-                    Value::int(result as i64)
-                } else {
-                    Value::num(result)
-                }
-            }
-            ValueView::Num(f) => Value::num(f * n),
-            ValueView::Rat(rn, rd) if rd != 0 => Value::num(rn as f64 / rd as f64 * n),
-            _ => Value::num(v.to_f64() * n),
-        }
-    };
-    let new_start = scale_val(start);
-    let new_end = scale_val(end);
-    Some(canonical_int_range(
-        new_start, new_end, excl_start, excl_end,
-    ))
+    range_offset(range_val, factor, crate::builtins::arith_mul)
 }
 
 /// Build a Range value, collapsing to the canonical integer-range variant

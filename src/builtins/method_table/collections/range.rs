@@ -58,9 +58,17 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("minmax", minmax),
     row!("Numeric", numeric),
     row!("list", list),
-    // `sum` and `reverse` are the one implementation every list-like shares.
+    // `sum` is the one implementation every list-like shares; `reverse` too,
+    // but for a string range.
     row!("sum", super::list_aggregate::sum),
-    row!("reverse", super::list::reverse),
+    MethodRow {
+        owner: "Range",
+        name: "reverse",
+        arity: 0,
+        handler: Handler::Interp(reverse),
+        flags: RowFlags::NONE,
+        named: &[],
+    },
     // `contains` and `index` stringify the range, as every `Cool` does.
     MethodRow {
         owner: "Range",
@@ -182,6 +190,53 @@ pub(crate) fn int_bounds(target: &Value, _args: &[Value]) -> Option<Result<Value
     )
 }
 
+/// `Range.reverse`. A string range is walked from its end, which is not its
+/// list turned round, and stays lazy when the walk is long or ends in an
+/// error (`("a".."zz").reverse` reaches `"aa".pred`).
+// Cost: O(e), e = elements; O(EAGER_REVERSE) for a string range.
+fn reverse(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    /// The most strings answered at once.
+    const EAGER_REVERSE: usize = 1000;
+    let string_ends = match target.view() {
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => match (start.view(), end.view()) {
+            (ValueView::Str(from), ValueView::Str(to)) => {
+                Some((from.to_string(), to.to_string(), excl_start, excl_end))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some((from, to, excl_start, excl_end)) = string_ends else {
+        return super::list::reverse(target, args);
+    };
+    let mut steps =
+        match crate::value::string_range::string_range_reversed(&from, &to, excl_start, excl_end) {
+            Ok(steps) => steps,
+            Err(_) => return Some(Err(RuntimeError::new("Decrement out of range"))),
+        };
+    let mut items = Vec::new();
+    while items.len() < EAGER_REVERSE {
+        match steps.next() {
+            Some(Ok(item)) => items.push(Value::str(item)),
+            None => return Some(Ok(Value::seq(items))),
+            Some(Err(_)) => break,
+        }
+    }
+    // The sequence operator walks the same strings on demand.
+    let first = items.swap_remove(0);
+    Some(interp.eval_sequence_values(first, Value::str(from), excl_start))
+}
+
 /// The two-argument candidate writes the bounds through the call site's
 /// argument sources. Its interpreter row shares the bound calculation with
 /// the zero-argument candidate.
@@ -217,10 +272,13 @@ pub(crate) fn rand(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             excl_start,
             excl_end,
         } => {
-            let (Some(mut from), Some(mut to)) = (
-                crate::runtime::to_float_value(start),
-                crate::runtime::to_float_value(end),
-            ) else {
+            // A string is no `Real`, a numeric one neither.
+            let real = |v: &Value| {
+                (!v.is_str_value())
+                    .then(|| crate::runtime::to_float_value(v))
+                    .flatten()
+            };
+            let (Some(mut from), Some(mut to)) = (real(start), real(end)) else {
                 return Some(Ok(non_numeric_failure()));
             };
             if from >= to {
@@ -287,7 +345,7 @@ fn non_numeric_failure() -> Value {
     let mut ex_attrs = std::collections::HashMap::new();
     ex_attrs.insert(
         "message".to_string(),
-        Value::str("Cannot get a random value from a non-numeric Range".to_string()),
+        Value::str("Can only get a random value on Real values, did you mean .pick?".to_string()),
     );
     let ex = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();

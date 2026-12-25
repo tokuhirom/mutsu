@@ -346,8 +346,11 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
                         Some(Ok(Value::rat_raw(num, den)))
                     }
                 } else {
-                    let total: i64 = items.iter().map(runtime::to_int).sum();
-                    Some(Ok(Value::int(total)))
+                    Some(
+                        items
+                            .into_iter()
+                            .try_fold(Value::int(0), crate::builtins::arith_add),
+                    )
                 }
             }
         }

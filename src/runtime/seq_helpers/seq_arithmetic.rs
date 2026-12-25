@@ -196,7 +196,8 @@ impl Interpreter {
         radix: u32,
     ) -> Result<String, RuntimeError> {
         if s.is_empty() || !(2..=10).contains(&radix) {
-            return Self::string_pred(s);
+            return crate::value::str_increment::string_pred_checked(s)
+                .ok_or_else(|| RuntimeError::new("Decrement out of range"));
         }
         let mut chars: Vec<char> = s.chars().collect();
         let mut borrow = true;
@@ -205,7 +206,8 @@ impl Interpreter {
                 break;
             }
             if !ch.is_ascii_digit() {
-                return Self::string_pred(s);
+                return crate::value::str_increment::string_pred_checked(s)
+                .ok_or_else(|| RuntimeError::new("Decrement out of range"));
             }
             let mut digit = (*ch as u8 - b'0') as u32;
             if digit == 0 {
@@ -218,62 +220,6 @@ impl Interpreter {
             }
         }
         if borrow {
-            return Err(RuntimeError::new("Decrement out of range"));
-        }
-        Ok(chars.into_iter().collect())
-    }
-
-    // Compute the predecessor of a string (decrement the last character).
-    // For multi-char alphabetic/digit strings, the leftmost character is never
-    // removed; underflow (e.g. "AA".pred) is an error.
-    pub(in crate::runtime) fn string_pred(s: &str) -> Result<String, RuntimeError> {
-        if s.is_empty() {
-            return Ok(String::new());
-        }
-        let mut chars: Vec<char> = s.chars().collect();
-        // For single-char strings, just decrement the codepoint
-        if chars.len() == 1 {
-            let ch = chars[0];
-            if let Some(prev) = char::from_u32(ch as u32 - 1) {
-                return Ok(prev.to_string());
-            }
-            return Ok(s.to_string());
-        }
-        // Multi-char: decrement from end with borrow
-        let mut borrow = true;
-        for ch in chars.iter_mut().rev() {
-            if !borrow {
-                break;
-            }
-            if ch.is_ascii_lowercase() {
-                if *ch == 'a' {
-                    *ch = 'z';
-                } else {
-                    *ch = (*ch as u8 - 1) as char;
-                    borrow = false;
-                }
-            } else if ch.is_ascii_uppercase() {
-                if *ch == 'A' {
-                    *ch = 'Z';
-                } else {
-                    *ch = (*ch as u8 - 1) as char;
-                    borrow = false;
-                }
-            } else if ch.is_ascii_digit() {
-                if *ch == '0' {
-                    *ch = '9';
-                } else {
-                    *ch = (*ch as u8 - 1) as char;
-                    borrow = false;
-                }
-            } else {
-                if let Some(prev) = char::from_u32(*ch as u32 - 1) {
-                    *ch = prev;
-                }
-                borrow = false;
-            }
-        }
-        if borrow && chars.len() > 1 {
             return Err(RuntimeError::new("Decrement out of range"));
         }
         Ok(chars.into_iter().collect())

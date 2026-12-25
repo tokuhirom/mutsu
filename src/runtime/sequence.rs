@@ -880,7 +880,7 @@ impl Interpreter {
             Ok(outcome) => outcome,
             // `"a".pred` fails only for a reader that gets that far: the
             // lazy continuation below meets it again.
-            Err(_) if string_steps => Default::default(),
+            Err(_) if is_string_seq => Default::default(),
             Err(e) => return Err(e),
         };
         // Tracks whether a closure generator signalled termination (`last`)

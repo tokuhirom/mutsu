@@ -218,7 +218,7 @@ impl Interpreter {
                 Ok(Value::num(re))
             } else {
                 Err(RuntimeError::new(
-                    "Cannot use <=> on Complex number with non-negligible imaginary part",
+                    "Cannot convert Complex to Real: Complex is not numerically orderable",
                 ))
             }
         } else {

@@ -758,6 +758,7 @@ mod str_body;
 pub mod str_increment;
 pub mod str_iter;
 pub mod str_numeric;
+pub mod string_range;
 pub mod supply_class;
 mod sync_cell;
 pub mod temporal_core;
