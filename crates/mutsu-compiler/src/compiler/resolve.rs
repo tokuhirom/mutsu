@@ -9,44 +9,68 @@ use super::*;
 use crate::opcode::ByNameReason;
 
 /// Why the variable `name`, spelled as the compiler stores it (no `$`), is
-/// looked up by name.
+/// looked up by name, if its spelling alone says so. `None` for a plain
+/// lexical: its scope decides.
 // Cost: O(n), n = length of the name.
-fn variable_reason(name: &str) -> ByNameReason {
+fn spelled_reason(name: &str) -> Option<ByNameReason> {
     if name.starts_with(crate::term_names::LEXICAL_TYPE_PREFIX) {
-        return ByNameReason::LexicalType;
+        return Some(ByNameReason::LexicalType);
     }
     if name.starts_with(crate::term_names::TERM_PREFIX) {
-        return ByNameReason::Term;
+        return Some(ByNameReason::Term);
     }
     if name.starts_with("__mutsu_") {
-        return ByNameReason::Temporary;
+        return Some(ByNameReason::Temporary);
     }
     if name.starts_with("__ANON_") {
-        return ByNameReason::SlotlessDeclaration;
+        return Some(ByNameReason::SlotlessDeclaration);
     }
     let bare = name.strip_prefix(['@', '%', '&']).unwrap_or(name);
     match bare.as_bytes().first() {
-        Some(b'*') if bare.len() > 1 => ByNameReason::Dynamic,
-        Some(b'?' | b'=') if bare.len() > 1 => ByNameReason::CompileTimeVariable,
-        Some(b'!' | b'.') if bare.len() > 1 => ByNameReason::Attribute,
-        _ if matches!(bare, "_" | "/" | "!") => ByNameReason::RoutineVariable,
-        _ => match bare.split_once("::") {
-            Some((first, _)) if crate::compile_shared::is_pseudo_package_name(first) => {
+        Some(b'*') if bare.len() > 1 => Some(ByNameReason::Dynamic),
+        Some(b'?' | b'=') if bare.len() > 1 => Some(ByNameReason::CompileTimeVariable),
+        Some(b'!' | b'.') if bare.len() > 1 => Some(ByNameReason::Attribute),
+        _ if matches!(bare, "_" | "/" | "!") => Some(ByNameReason::RoutineVariable),
+        _ => bare.split_once("::").map(|(first, _)| {
+            if crate::compile_shared::is_pseudo_package_name(first) {
                 ByNameReason::PseudoPackage
+            } else {
+                ByNameReason::PackageVariable
             }
-            Some(_) => ByNameReason::PackageVariable,
-            None => ByNameReason::FreeVariable,
-        },
+        }),
     }
 }
 
 impl Compiler {
+    /// Why the variable `name`, spelled as the compiler stores it, is looked up
+    /// by name.
+    // Cost: O(n + s), n = length of the name, s = scopes around this point.
+    fn variable_reason(&self, name: &str) -> ByNameReason {
+        spelled_reason(name).unwrap_or_else(|| self.lexical_reason(name))
+    }
+
+    /// Which scope declares the plain lexical `name`, for one that has no place.
+    // Cost: O(s), s = scopes around this point.
+    fn lexical_reason(&self, name: &str) -> ByNameReason {
+        if self.local_scopes.iter().any(|scope| scope.declares(name)) {
+            ByNameReason::SlotlessLexical
+        } else if self.enclosing_local_names.contains(name) {
+            ByNameReason::EnclosingLexical
+        } else if self.in_eval_lineage {
+            ByNameReason::OutsideEval
+        } else if self.detached_from_scopes {
+            ByNameReason::DetachedLexical
+        } else {
+            ByNameReason::Undeclared
+        }
+    }
+
     /// The reason of the name in constant `name_idx`.
     // Cost: O(n), n = length of the name.
     fn constant_name_reason(&self, name_idx: u32) -> ByNameReason {
         self.code.constants[name_idx as usize]
             .as_str()
-            .map_or(ByNameReason::FreeVariable, variable_reason)
+            .map_or(ByNameReason::Undeclared, |name| self.variable_reason(name))
     }
 
     /// Read the variable `name`, which has no slot, under the key the current
@@ -55,7 +79,7 @@ impl Compiler {
     pub(super) fn emit_variable_read_by_name(&mut self, name: &str) -> usize {
         // The reason is that of the name as written: a bare `$x` in package
         // `P` is keyed `P::x` without being a package variable.
-        let reason = variable_reason(name);
+        let reason = self.variable_reason(name);
         let name_idx = self
             .code
             .add_constant(Value::str(self.qualify_variable_name(name)));
@@ -65,7 +89,7 @@ impl Compiler {
     /// The store counterpart of [`Self::emit_variable_read_by_name`].
     // Cost: O(n), n = length of the name.
     pub(super) fn emit_variable_store_by_name(&mut self, name: &str) -> usize {
-        let reason = variable_reason(name);
+        let reason = self.variable_reason(name);
         let name_idx = self
             .code
             .add_constant(Value::str(self.qualify_variable_name(name)));
@@ -136,8 +160,12 @@ impl Compiler {
     // Cost: O(n), n = length of the name.
     pub(super) fn emit_publish_by_name(&mut self, name_idx: u32, constant: bool) -> usize {
         let reason = match self.constant_name_reason(name_idx) {
-            // The bare name of a package symbol, as opposed to a free variable.
-            ByNameReason::FreeVariable => ByNameReason::PackageVariable,
+            // The bare name of a package symbol, as opposed to a lexical.
+            ByNameReason::EnclosingLexical
+            | ByNameReason::SlotlessLexical
+            | ByNameReason::OutsideEval
+            | ByNameReason::DetachedLexical
+            | ByNameReason::Undeclared => ByNameReason::PackageVariable,
             reason => reason,
         };
         self.code.emit(OpCode::SetGlobalRaw {
