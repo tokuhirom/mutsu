@@ -16,9 +16,6 @@ impl Compiler {
         // it. The VarDecl compilation reads the mark and emits
         // MarkBindContext before SetLocal, making the VM preserve the
         // container type (e.g. List stays List).
-        let restore_pointy_given_topic = stmts
-            .iter()
-            .any(|s| matches!(s, Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic));
         // Collect the bound array variable name for skipping the
         // trailing Var statement that would force the LazyList via SinkPop.
         let mut bound_array_var: Option<String> = None;
@@ -47,9 +44,6 @@ impl Compiler {
                 continue;
             }
             self.compile_stmt_discarding_value(s);
-        }
-        if restore_pointy_given_topic {
-            self.code.emit(OpCode::ExitPointyTopic);
         }
     }
 

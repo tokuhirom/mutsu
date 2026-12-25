@@ -1,6 +1,6 @@
 //! A metaoperator over a routine that is a term, not a name: `1 R[&($code)] 2`.
 //!
-//! [`function_meta::named_routine`] declares the term under a name of its own
+//! [`named_routine`] declares the term under a name of its own
 //! in front of the right operand, and the [`Expr::MetaOp`] uses that name.
 //! Rakudo's `FunctionInfix` holds the term itself, so the view puts it back in
 //! place of the name and lowering names it again.

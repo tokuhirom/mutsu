@@ -218,6 +218,11 @@ impl Interpreter {
             return None;
         }
         let infix = crate::compiled_operator::infix_names(op).infix.as_str();
+        // A routine a block declares or imports stands in for the operator; a
+        // family of `multi` candidates joins the built-in ones.
+        if let Some(dispatcher) = self.lexical_operator_dispatcher(infix) {
+            return super::vm_lex_import_builtin_op::routine_replacing_core(dispatcher);
+        }
         if wrapped {
             let handle = self
                 .dispatch

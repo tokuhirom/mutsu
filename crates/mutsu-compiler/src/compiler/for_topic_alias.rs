@@ -55,6 +55,40 @@ pub fn topic_alias_unobservable(body: &[Stmt]) -> bool {
     true
 }
 
+/// Whether `body`, a block called with one argument, cannot observe whether its
+/// implicit topic is that argument's container or a copy of its value, but for
+/// what the methods it calls do: the allow-list above plus the method calls a
+/// named loop parameter admits, and no call of a routine. Whoever runs the
+/// body has to rule out a method that binds its invocant raw, and a read of
+/// the topic after a method that may have written the argument's variable.
+// Cost: O(n), n = AST nodes of the body.
+pub fn topic_methods_unobservable(body: &[Stmt]) -> bool {
+    struct Calls(bool);
+    impl<'ast> Visit<'ast> for Calls {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.0 |= matches!(expr, Expr::Call { .. });
+            walk_expr(self, expr);
+        }
+    }
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+        element_stores: false,
+        calls_for: Some("_"),
+        named_args: Vec::new(),
+        copied_pair: std::ptr::null(),
+    };
+    let mut calls = Calls(false);
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        calls.visit_stmt(stmt);
+        if !scan.ok || calls.0 {
+            return false;
+        }
+    }
+    true
+}
+
 /// Whether `body`, a `.map` callback that ends in a Pair (`{ $_[0] => $_ }`)
 /// whose value the reader copies and which it then drops
 /// (`MapGrepPlanSlot::pair_values_copied`), cannot observe whether its implicit
@@ -588,6 +622,20 @@ mod tests {
         assert!(!copied("for @a { $_++; a => $_ }"));
         assert!(!copied("for @a { f($_) => $_ }"));
         assert!(!unobservable("for @a { $_[0] => $_ }"));
+    }
+
+    #[test]
+    fn a_method_on_the_topic_is_admitted_for_a_call() {
+        let methods = |src: &str| topic_methods_unobservable(&body_of(src));
+        assert!(methods("for @a { .chars }"));
+        assert!(methods("for @a { $_.add($k, 1) + 1 }"));
+        assert!(methods("for @a { $_ + 1 }"));
+        assert!(!methods("for @a { .VAR }"));
+        assert!(!methods("for @a { .push(1) }"));
+        assert!(!methods("for @a { $o.add($_) }"));
+        assert!(!methods("for @a { f(.chars) }"));
+        assert!(!methods("for @a { $_ = 1; .chars }"));
+        assert!(!unobservable("for @a { .chars }"));
     }
 
     #[test]

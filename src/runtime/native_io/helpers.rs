@@ -41,6 +41,9 @@ pub(crate) fn io_path_missing_failure(path: &str, method: &str) -> Value {
     attrs.insert("message".to_string(), Value::str(message));
     attrs.insert("path".to_string(), Value::str(path.to_string()));
     attrs.insert("trying".to_string(), Value::str(method.to_string()));
+    for unset in ["os-error", "error-code"] {
+        attrs.insert(unset.to_string(), Value::package(crate::sym!("Any")));
+    }
     let ex = Value::make_instance(crate::sym!("X::IO::DoesNotExist"), attrs);
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);

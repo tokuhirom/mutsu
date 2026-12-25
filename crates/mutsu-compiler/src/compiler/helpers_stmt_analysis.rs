@@ -222,7 +222,7 @@ impl Compiler {
     /// list is unknown, or names it (ADR-22620 D1). A set no `use` statement
     /// noted (a block's own operator set) may bind anything.
     // Cost: O(1).
-    fn use_set_may_bind(&self, id: Symbol, name: Symbol) -> bool {
+    pub(super) fn use_set_may_bind(&self, id: Symbol, name: Symbol) -> bool {
         let table = use_set_exports().read().unwrap_or_else(|e| e.into_inner());
         match table.get(&id) {
             Some(Some(names)) => names.contains(&name) || Self::set_extends_family(id, name),
@@ -777,7 +777,9 @@ impl Compiler {
         if crate::compiled_operator::is_builtin_infix(op)
             && !crate::lexical_builtin_op::meta_runs_bound_dispatcher(op)
         {
-            if let Some(name) = crate::lexical_builtin_op::infix_of_meta(op) {
+            if let Some(name) = crate::lexical_builtin_op::infix_of_meta(op)
+                .or_else(|| crate::lexical_builtin_op::infix_under_metas(op))
+            {
                 self.emit_lex_import_builtin_named(&name);
             }
             return;
@@ -789,6 +791,9 @@ impl Compiler {
                 chain_idx,
                 name_idx,
             });
+        } else if let Some(name) = crate::lexical_builtin_op::infix_under_metas(op) {
+            // `[Z+]` applies the `+` in scope.
+            self.emit_lex_import_builtin_named(&name);
         }
     }
 

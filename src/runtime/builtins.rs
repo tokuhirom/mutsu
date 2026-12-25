@@ -324,6 +324,10 @@ impl Interpreter {
             "return-rw" => self.builtin_return_rw(&args),
             crate::lvalue_call::ASSIGN_METHOD => self.builtin_assign_method_lvalue(&args),
             "__mutsu_caller_stash_store" => self.builtin_caller_stash_store(&args),
+            "__mutsu_dynamic_entry" => Ok(self.builtin_dynamic_entry(&args)),
+            "__mutsu_dynamic_bind" => self.builtin_dynamic_bind(&args),
+            "__mutsu_entry_var_meta" => self.builtin_entry_var_meta(&args),
+            "__mutsu_caller_entry" => self.builtin_caller_entry(&args),
             "__mutsu_no_such_lexical" => self.builtin_no_such_lexical(&args),
             "__mutsu_temp_method_save" => self.builtin_temp_method_save(&args),
             "__mutsu_push_through_accessor" => self.builtin_push_through_accessor(&args),
@@ -350,10 +354,6 @@ impl Interpreter {
             "__mutsu_feed_append_whatever" => self.builtin_feed_append_whatever(&args),
             "__mutsu_coercion_type" => self.builtin_coercion_type(&args),
             "__mutsu_reverse_xx" => self.builtin_reverse_xx(&args),
-            // Cost: O(1).
-            "__mutsu_array_cells" => self.builtin_array_cells(args, false),
-            // Cost: O(n), n = elements of the array.
-            "__mutsu_array_cell_list" => self.builtin_array_cells(args, true),
             "__mutsu_reverse_andthen" => self.builtin_reverse_andthen(&args),
             "__mutsu_andthen_finalize" => self.builtin_andthen_finalize(&args),
             "__mutsu_metaop_shortcircuit" => self.builtin_metaop_shortcircuit(&args),
@@ -542,7 +542,6 @@ impl Interpreter {
                     _ => Ok(Value::NIL),
                 }
             }
-            "local" => Ok(Value::NIL),
             "VAR" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
             // A one-argument call compiles to the method call
             // (`compiler/mop_macro_call.rs`); any other reaches here.

@@ -133,13 +133,16 @@ pub fn parse_elsif_chain(
         break;
     }
 
+    if let Some(after) = keyword("elseif", rest) {
+        return Err(malformed_elsif_error().or_at(after));
+    }
     if let Some(r) = keyword("else", rest) {
         let (r, _) = ws(r)?;
         // `else if ...` is the C-style spelling of `elsif`; Raku rejects it with a
         // dedicated, helpful diagnostic (X::Syntax::Malformed::Elsif) rather than a
         // generic "expected '{'" parse error.
-        if keyword("if", r).is_some() {
-            return Err(malformed_elsif_error());
+        if let Some(after) = keyword("if", r) {
+            return Err(malformed_elsif_error().or_at(after));
         }
         // The `else` of an `orwith` topicalizes the last tested value.
         let (r, block) = if after_orwith {
