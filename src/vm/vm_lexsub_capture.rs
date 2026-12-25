@@ -513,6 +513,8 @@ impl Interpreter {
                 siblings.push((name, value.clone()));
                 continue;
             }
+            // Its declaration may still wait to be registered (ADR-21203).
+            self.materialize_pending_base(name);
             let mut sibling = self.resolve_code_var_unshadowed(name.as_str());
             // An open `use` between here and the declaration may bind the name
             // (`EVAL 'outside()'` in a block that imports what `outside`

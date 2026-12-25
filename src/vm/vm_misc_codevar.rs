@@ -3,13 +3,21 @@ use crate::compiler::Compiler;
 use crate::compiler::lex_scope::OuterResolution;
 
 impl Interpreter {
-    pub(super) fn exec_get_capture_var_op(&mut self, code: &CompiledCode, name_idx: u32) {
+    pub(super) fn exec_get_capture_var_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+    ) {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // A frame that binds its own `$/` (`-> $/ { "$<x>" }`, a
         // `method foo($/)`) reads the captures through it: the env's `<x>`
         // entry is whatever match ran last anywhere.
         if let Some(key) = name.strip_prefix('<').and_then(|s| s.strip_suffix('>'))
-            && let Some(local) = self.frame_local_match_var(code)
+            && let Some(local) = match slot {
+                Some(slot) => Some(self.locals[slot as usize].deref_container()),
+                None => self.frame_local_match_var(code),
+            }
             && local.is_match_instance()
         {
             let val = self.match_capture_at_key(local, key);

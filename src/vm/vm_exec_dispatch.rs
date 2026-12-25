@@ -6374,8 +6374,8 @@ impl Interpreter {
         match &code.ops[*ip] {
             // -- Variable access --
             // Cost: O(1) (an env probe per scope tier; `$<name>` adds one hash AT-KEY).
-            OpCode::GetCaptureVar(name_idx) => {
-                self.exec_get_capture_var_op(code, *name_idx);
+            OpCode::GetCaptureVar(name_idx, slot) => {
+                self.exec_get_capture_var_op(code, *name_idx, *slot);
                 *ip += 1;
             }
             // Cost: O(s + f) for a registered routine, s = visible env names that are not plain
