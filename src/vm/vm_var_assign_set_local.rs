@@ -1316,7 +1316,7 @@ impl Interpreter {
                     raw_popped = lazy_array;
                 } else if body.needs_touch() {
                     let body = std::sync::Arc::clone(&body);
-                    self.pull_seq_body(&body)?;
+                    self.pull_stored_seq(&raw_popped, &body)?;
                     // `body` is shared by `raw_popped` (both alias the same
                     // `Arc<SeqBody>`), so the in-place reify above already
                     // updated it — no rebuild needed.
@@ -2750,12 +2750,7 @@ impl Interpreter {
                 // require an initializer — only an explicit `:D` smiley on the
                 // declared type does. Skip when no initializer is required.
                 if self.constraint_requires_initializer(constraint) {
-                    // The constraint reached here already stored (the declaration
-                    // applied any `use variables` pragma), so `implicit` cannot be
-                    // recovered at this site — the TypeCheck opcode path reports it.
-                    return Err(RuntimeError::missing_initializer(
-                        constraint, "variable", None,
-                    ));
+                    return Err(RuntimeError::missing_initializer(constraint));
                 }
             }
             // A Nil ASSIGNED to a typed scalar resets it to its type object

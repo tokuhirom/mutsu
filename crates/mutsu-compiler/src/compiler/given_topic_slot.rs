@@ -266,8 +266,16 @@ impl<'ast> Visit<'ast> for SlotScan {
             Expr::CompoundAssign { target, .. } => !roots_at_topic(target),
             // `.EVAL` runs code that reads `$_` by name (a RakuAST
             // `TopicCall`, a string).
-            Expr::MethodCall { name, args, .. } => {
-                !refused_call(name.as_str()) && self.method_args_ok(args)
+            // `given Any { .push(5) }` is refused by the by-name topic's
+            // read-only mark, which a slot has none of.
+            Expr::MethodCall {
+                name, args, target, ..
+            } => {
+                !refused_call(name.as_str())
+                    && self.method_args_ok(args)
+                    && !(self.topic_readonly
+                        && is_topic(target)
+                        && crate::compile_shared::writes_undefined_receiver_binding(name.as_str()))
             }
             Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => {
                 !args.is_empty() && !refused_call(name.as_str()) && self.named_args_ok(args)

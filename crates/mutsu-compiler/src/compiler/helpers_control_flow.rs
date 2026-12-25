@@ -654,7 +654,7 @@ impl Compiler {
             self.compile_expr(&read_expr);
         } else {
             has_element_source_capture =
-                self.with_element_capture(then_branch, cond, |c| c.compile_expr(cond));
+                self.with_element_capture(then_branch, else_branch, cond, |c| c.compile_expr(cond));
         }
         if needs_cond_value {
             // Duplicate condition for @_ / the placeholder (bare if blocks

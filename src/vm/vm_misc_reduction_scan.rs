@@ -372,7 +372,6 @@ impl Interpreter {
         tc_idx: u32,
         var_name_idx: Option<u32>,
         has_explicit_initializer: bool,
-        smiley_from_pragma: bool,
         feeds_decl_store: bool,
     ) -> Result<(), RuntimeError> {
         self.exec_type_check_op_inner(
@@ -381,7 +380,6 @@ impl Interpreter {
             var_name_idx,
             TypeCheckMode::Assignment { feeds_decl_store },
             has_explicit_initializer,
-            smiley_from_pragma,
         )
     }
 
@@ -393,14 +391,7 @@ impl Interpreter {
         tc_idx: u32,
         var_name_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
-        self.exec_type_check_op_inner(
-            code,
-            tc_idx,
-            var_name_idx,
-            TypeCheckMode::Binding,
-            false,
-            false,
-        )
+        self.exec_type_check_op_inner(code, tc_idx, var_name_idx, TypeCheckMode::Binding, false)
     }
 
     /// Check a pointy parameter with the same error as a routine parameter.
@@ -411,13 +402,6 @@ impl Interpreter {
         tc_idx: u32,
         var_name_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
-        self.exec_type_check_op_inner(
-            code,
-            tc_idx,
-            var_name_idx,
-            TypeCheckMode::Parameter,
-            false,
-            false,
-        )
+        self.exec_type_check_op_inner(code, tc_idx, var_name_idx, TypeCheckMode::Parameter, false)
     }
 }

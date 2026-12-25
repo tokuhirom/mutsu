@@ -138,6 +138,10 @@ pub(super) fn collect_nested_group_vars<'a>(
                     _ => "",
                 };
                 let (r2, n) = crate::parser::stmt::lexical_var_name(r)?;
+                // `$b ($c, $d)` destructures the value of `$b` as well.
+                if ws(r2)?.0.starts_with('(') {
+                    return Err(PError::expected("`,` or `)` after a declared variable"));
+                }
                 vars.push(DestructureVar {
                     name: format!("{}{}", prefix, n),
                     is_slurpy: false,

@@ -191,7 +191,7 @@ impl Interpreter {
                 _ => None,
             };
             block.live = out.is_some();
-            return out;
+            return out.map(|result| result.map(|v| Self::light_item_value(&block.cc, v)));
         }
         let out = if items
             .iter()
@@ -202,7 +202,20 @@ impl Interpreter {
             self.try_call_closure_light(&block.data, &block.cc, items, &block.fns, true)
         };
         block.live = out.is_some();
-        out
+        out.map(|result| result.map(|v| Self::light_item_value(&block.cc, v)))
+    }
+
+    /// What an element's call hands the loop: the value. A body that ends in
+    /// an assignment to a captured variable (`{ $sum += $_ }`) answers the
+    /// variable itself, and every element's result would be that one variable.
+    // Cost: O(1) unless the call answered a container; O(k) then, k = the
+    // body's opcodes.
+    fn light_item_value(cc: &CompiledCode, value: Value) -> Value {
+        if value.is_container_ref() && cc.answers_stored_capture() {
+            value.deref_container()
+        } else {
+            value
+        }
     }
 
     /// One `.map` element (or group) through `block`, its value pushed on

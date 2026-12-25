@@ -103,7 +103,8 @@ impl Interpreter {
     }
 
     /// Evaluate a closure interpolation `<{ code }>` inside a regex.
-    /// Returns the regex pattern string to match against.
+    /// Returns the regex pattern string to match against, with the scope a
+    /// `Regex` value closed over.
     pub(super) fn eval_regex_closure_interpolation(
         &mut self,
         code: &str,
@@ -111,7 +112,7 @@ impl Interpreter {
         caps: &RegexCaptures,
         target: &str,
         matched_so_far: &str,
-    ) -> Option<String> {
+    ) -> Option<super::regex_code_interp::InterpolatedSource> {
         let mut env = self.regex_code_interp_env(code, caps, target);
         // Like a `{ … }` block, the code sees the match so far as `$/`.
         let visible_caps = caps.inline_capture_view();
@@ -146,16 +147,23 @@ impl Interpreter {
                 return None;
             }
         };
-        match val.view() {
-            ValueView::Regex(pat) => Some(pat.to_string()),
-            ValueView::RegexWithAdverbs(a) => Some(a.pattern.to_string()),
-            // A reference that holds its declaration's regex stands for it: a
-            // lexical rule has no name that is reachable from here.
+        // A reference that holds its declaration's regex stands for it: a
+        // lexical rule has no name that is reachable from here. The wrappers of
+        // an anonymous regex are on its code object.
+        let val = match val.view() {
+            ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
+                self.interpolated_regex_value(val)
+            }
             ValueView::Routine {
                 is_regex: true,
-                captured_regex: Some(regex),
+                captured_regex: Some(_),
                 ..
-            } => Self::regex_pattern_of_value(regex),
+            } => self.interpolated_regex_value(val),
+            _ => val,
+        };
+        let source = match val.view() {
+            ValueView::Regex(pat) => Some(pat.to_string()),
+            ValueView::RegexWithAdverbs(a) => Some(a.pattern.to_string()),
             ValueView::Routine {
                 is_regex: true,
                 name,
@@ -213,7 +221,8 @@ impl Interpreter {
                 let s = val.to_string_value();
                 Some(s)
             }
-        }
+        };
+        Some((source?, val.regex_closure_scope()))
     }
 
     /// Run one inline regex code atom — a `<?{ … }>` / `<!{ … }>` assertion or a

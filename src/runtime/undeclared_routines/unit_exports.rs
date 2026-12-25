@@ -8,7 +8,7 @@ use crate::ast_visit::{Visit, walk_stmt, walk_stmts};
 use crate::symbol::Symbol;
 
 /// The compiler's own call that exports a type; it names no `EXPORT` stash.
-const EXPORT_TYPE_CALL: &str = "__MUTSU_EXPORT_TYPE__";
+pub(crate) const EXPORT_TYPE_CALL: &str = "__MUTSU_EXPORT_TYPE__";
 
 /// Whether every name `import module` brings into the unit `stmts` is one of
 /// the unit's own `is export` declarations.

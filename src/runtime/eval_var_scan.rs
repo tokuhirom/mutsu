@@ -15,8 +15,8 @@
 //! is fine). The run-time env does not hold such a name yet, so the compiler
 //! records, for every chunk that calls `EVAL`, the names its enclosing static
 //! scopes declare (`CompiledCode::eval_scopes`, #10511), and the scan
-//! accepts those too. A placeholder's bare name (`$b` next to `$^b`) is left
-//! to the placeholder checks, which report rakudo's own message.
+//! accepts those too. A placeholder (`$^b`) declares its bare name in its block
+//! from where it is written (`placeholders.rs`).
 
 use super::*;
 use crate::ast::ParamDef;
@@ -25,14 +25,19 @@ use crate::regex_tree::RegexNode;
 
 mod adverb_names;
 mod forward;
+mod placeholders;
 mod suggest;
 mod type_vars;
 mod regex_vars;
 mod refs;
-use refs::{VarRefs, later_param_in_where};
+use refs::later_param_in_where;
 pub(super) use forward::first_var_used_before_unit_declares;
 use forward::ForwardUses;
+use placeholders::PlaceholderScopes;
 
+/// A variable used without a declaration: its sigil, its name and what may have
+/// been meant. A placeholder (`^a`) is one whose plain name its block has used
+/// already; the last field is then the kind of the block, `block` or `sub`.
 pub(super) type Undeclared = (&'static str, String, Vec<String>);
 
 /// The first variable used without a declaration in scope, as
@@ -43,20 +48,9 @@ pub(super) fn first_undeclared_var(
     interp: &Interpreter,
     stmts: &[Stmt],
 ) -> Option<(Undeclared, i64)> {
-    // A placeholder (`$^b`, `$:b`) declares its bare name in its block; a
-    // bare use of that name before the placeholder is the placeholder check's
-    // own error (`check_placeholder_*`, with rakudo's "Perhaps you forgot a
-    // 'sub'" message), not this scan's.
-    let mut refs = VarRefs::default();
-    walk_stmts(&mut refs, stmts);
-    let placeholder_names = refs
-        .names
-        .iter()
-        .filter_map(|n| n.strip_prefix(['^', ':']).map(str::to_string))
-        .collect();
     let mut scan = UndeclaredVars {
         interp,
-        placeholder_names,
+        placeholders: PlaceholderScopes::of(stmts),
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
         declared_types: Vec::new(),
@@ -82,7 +76,7 @@ pub(super) fn first_undeclared_var(
 pub(super) fn first_outer_bind(interp: &Interpreter, stmts: &[Stmt]) -> Option<String> {
     let mut scan = UndeclaredVars {
         interp,
-        placeholder_names: HashSet::new(),
+        placeholders: PlaceholderScopes::default(),
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
         declared_types: Vec::new(),
@@ -160,9 +154,8 @@ fn is_exempt(name: &str) -> bool {
 
 struct UndeclaredVars<'a> {
     interp: &'a Interpreter,
-    /// Bare names of the snippet's placeholder variables (see
-    /// `first_undeclared_var`).
-    placeholder_names: HashSet<String>,
+    /// The snippet's placeholder parameters, by block.
+    placeholders: PlaceholderScopes,
     /// The variables each package the snippet declares exports, which an
     /// `import` of it declares.
     package_exports: std::collections::HashMap<String, Vec<String>>,
@@ -275,7 +268,9 @@ impl UndeclaredVars<'_> {
         // `use strict` / `no strict` hold to the end of their block.
         let strict = self.strict;
         self.scopes.push(HashSet::new());
+        self.placeholders.open();
         f(self);
+        self.placeholders.close();
         self.scopes.pop();
         self.strict = strict;
     }
@@ -291,7 +286,11 @@ impl UndeclaredVars<'_> {
             _ => None,
         };
         if self.forward_ignores(found.as_ref()) {
+            self.note_outer_use(expr);
             return;
+        }
+        if found.is_none() {
+            self.note_outer_use(expr);
         }
         self.found = found;
     }
@@ -302,7 +301,6 @@ impl UndeclaredVars<'_> {
         }
         if is_exempt(name)
             || self.is_declared(name)
-            || self.placeholder_names.contains(name)
             || self.caller_scope_declares(name)
         {
             return None;
@@ -347,7 +345,6 @@ impl UndeclaredVars<'_> {
         if is_exempt(name)
             || self.is_declared(name)
             || self.is_declared(&sigiled)
-            || self.placeholder_names.contains(name)
             || self.caller_scope_declares(&sigiled)
         {
             return None;
@@ -389,7 +386,6 @@ impl UndeclaredVars<'_> {
             || (sigil != '&' && is_exempt(bare))
             || self.is_declared(&spelled)
             || self.is_declared(bare)
-            || self.placeholder_names.contains(bare)
         {
             return;
         }
@@ -450,7 +446,10 @@ impl UndeclaredVars<'_> {
             self.found = Some(r);
             return;
         }
-        self.in_scope(|v| v.judging(true, |v| walk_stmt(v, stmt)));
+        self.in_scope(|v| {
+            v.placeholders.enter_routine();
+            v.judging(true, |v| walk_stmt(v, stmt))
+        });
     }
 
     /// A class or role body's scope: its attributes (`has $.x` makes `$!x`
@@ -545,6 +544,8 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             }
             // A condition or loop header declares into the enclosing scope;
             // the bodies are scopes of their own.
+            // The binding of a placeholder's plain name the compiler added.
+            stmt if crate::ast::placeholder_names::is_plain_name_bind(stmt) => {}
             // A statement modifier opens no scope: `my $x = 1 for ^1; $x`.
             Stmt::If {
                 is_statement_modifier: true,
@@ -561,7 +562,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             | Stmt::Given {
                 is_statement_modifier: true,
                 ..
-            } => self.judging(true, |v| walk_stmt(v, stmt)),
+            } => self.judging(true, |v| v.modified(stmt)),
             Stmt::If {
                 cond,
                 then_branch,
@@ -713,7 +714,10 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             return;
         }
         match expr {
-            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => self.check_var(expr),
+            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => {
+                self.declare_placeholder(expr);
+                self.check_var(expr);
+            }
             // `require M <$x>` declares the variables its import list names.
             Expr::Call { name, args, .. } if *name == crate::sym!("require") => {
                 for var in require_imported_vars(args) {
@@ -759,7 +763,10 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             | Expr::DoBlock { .. }
             | Expr::Try { .. }
             | Expr::PhaserExpr { .. }
-            | Expr::Once { .. } => self.in_scope(|v| v.judging(true, |v| walk_expr(v, expr))),
+            | Expr::Once { .. } => self.in_scope(|v| {
+                v.placeholders.enter(expr);
+                v.judging(true, |v| walk_expr(v, expr))
+            }),
             // An assignment embedded in an expression declares nothing and
             // is judged as the expression it is part of.
             _ => self.judging(false, |v| walk_expr(v, expr)),
@@ -775,7 +782,9 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
-        if matches!(kind, NameKind::Param | NameKind::BlockParam) {
+        // A placeholder declares its name where it is written.
+        let placeholder = name.trim_start_matches(['@', '%', '&']).starts_with([':', '^']);
+        if matches!(kind, NameKind::Param | NameKind::BlockParam) && !placeholder {
             // A parameter spelled `$self` is reported by its bare name; its
             // uses name the reserved `$self` key (ADR-0061).
             if name == "self" {
