@@ -523,7 +523,27 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
                 Some(Ok(Value::seq(reversed)))
             }
         }
-        ValueView::GenericRange { end, .. } => {
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => {
+            if let (ValueView::Str(from), ValueView::Str(to)) = (start.view(), end.view()) {
+                let reversed = crate::value::string_range::string_range_reversed(
+                    &from, &to, excl_start, excl_end,
+                )
+                .and_then(|steps| {
+                    steps
+                        .take(crate::value::to_list::MAX_RANGE_EXPAND as usize)
+                        .map(|s| s.map(Value::str))
+                        .collect::<Result<Vec<_>, _>>()
+                });
+                return Some(match reversed {
+                    Ok(items) => Ok(Value::seq(items)),
+                    Err(_) => Err(RuntimeError::new("Decrement out of range")),
+                });
+            }
             // For example, 1 .. -Inf is empty and reverses to an empty list.
             let end_is_neg_inf = matches!(
                 end.as_ref().view(),

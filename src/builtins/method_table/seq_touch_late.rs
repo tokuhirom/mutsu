@@ -94,7 +94,7 @@ pub(super) fn list(
         body.mark_cache_requested();
         return Some(Ok(Value::seq_list_view(body)));
     }
-    Some(interp.reify_seq_body(body).map(|_| target.clone()))
+    Some(interp.pull_seq_body(body).map(|_| target.clone()))
 }
 
 /// `.iterator` builds its final result, an `Iterator`, here.

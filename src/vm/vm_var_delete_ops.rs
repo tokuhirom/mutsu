@@ -13,7 +13,7 @@ impl Interpreter {
             ValueView::Seq(body) => {
                 let body = std::sync::Arc::clone(&body);
                 if body.is_map_grep_source() || body.is_gather_source() {
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                 }
                 Ok(Some(Value::array_with_kind(
                     crate::value::Value::array_arc(body.to_vec()),
@@ -310,6 +310,12 @@ impl Interpreter {
         {
             *top = index;
         }
+        if kind == SubscriptKind::Associative
+            && let Some(top) = self.stack.last_mut()
+            && let Some(keys) = range_of_keys(top)
+        {
+            *top = keys;
+        }
         let place = self.store_place(code, slot, false, &var_name);
         let home = self.enter_delete_home(code, slot, &var_name, place)?;
         let place = home.place;
@@ -363,11 +369,13 @@ impl Interpreter {
         let target_is_array = self
             .place_env_get(place, &var_name)
             .is_some_and(|v| matches!(v.deref_container().view(), ValueView::Array(..)));
-        let idx = if target_is_array {
-            self.aggregate_index_to_int(idx)?
-        } else {
-            idx
-        };
+        let mut idx = crate::vm::vm_positional_index_key::string_range_subscript(idx);
+        if !target_is_hash {
+            idx = self.complex_subscript(idx)?;
+        }
+        if target_is_array {
+            idx = self.aggregate_index_to_int(idx)?;
+        }
         let idx = match idx.view() {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if !target_is_hash => {
                 Value::int(items.len() as i64)
@@ -723,7 +731,13 @@ impl Interpreter {
                 })
                 .collect();
             Value::array(converted)
-        } else if matches!(idx.view(), ValueView::Package(_)) {
+        } else if matches!(idx.view(), ValueView::Package(_))
+            && !matches!(
+                self.place_env_get(place, &var_name)
+                    .map(|v| v.descalarize().view()),
+                Some(ValueView::Hash(map)) if map.key_type.is_some()
+            )
+        {
             // A bare type object key coerces to "" (warning / user .Str) before
             // the delete, matching the store/read/exists paths.
             Value::str(self.coerce_type_object_hash_key(&idx)?)
@@ -894,7 +908,7 @@ impl Interpreter {
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
         let mut idx = self.itemized_seq_subscript(idx)?;
         if kind == SubscriptKind::Positional {
-            idx = self.aggregate_index_to_int(idx)?;
+            idx = self.converted_subscript(idx)?;
         }
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
@@ -918,6 +932,8 @@ impl Interpreter {
         }
         let idx = if kind == SubscriptKind::Positional {
             crate::vm::vm_positional_index_key::positional_store_index(idx)?
+        } else if let Some(keys) = range_of_keys(&idx) {
+            keys
         } else {
             idx
         };
@@ -1135,6 +1151,18 @@ impl Interpreter {
             _ => Value::NIL,
         })
     }
+}
+
+/// The keys a `{2..5}` subscript names. An endless range has no such list.
+// Cost: O(k), k = keys of the range.
+fn range_of_keys(idx: &Value) -> Option<Value> {
+    if !idx.is_range() || crate::builtins::methods_0arg::is_infinite_range(idx) {
+        return None;
+    }
+    Some(Value::array_with_kind(
+        Value::array_arc(crate::runtime::utils::value_to_list(idx)),
+        crate::value::ArrayKind::List,
+    ))
 }
 
 /// Whether the subscript `idx` is a position or a list of positions.

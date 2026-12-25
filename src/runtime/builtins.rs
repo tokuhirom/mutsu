@@ -462,6 +462,29 @@ impl Interpreter {
                 );
                 Ok(Value::NIL)
             }
+            // `push @a, |$x`: the arguments are the routine's name, `@a` and `$x`.
+            // Cost: O(1), or O(n) of the named arguments when it refuses.
+            "__mutsu_push_refuse_slipped_named" => {
+                let operand = args.get(2).map(Value::deref_container).unwrap_or(Value::NIL);
+                let named: Vec<Value> = match operand.view() {
+                    ValueView::Pair(..) | ValueView::ValuePair(..) => vec![operand.clone()],
+                    ValueView::Hash(map) => map
+                        .iter()
+                        .map(|(key, value)| Value::pair(key.to_string(), value.clone()))
+                        .collect(),
+                    ValueView::Capture { named, .. } => named
+                        .iter()
+                        .map(|(key, value)| Value::pair(key.to_string(), value.clone()))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                if named.is_empty() {
+                    return Ok(Value::NIL);
+                }
+                let mut call = args[..2].to_vec();
+                call.extend(named);
+                self.call_function("__mutsu_push_named_no_match", call)
+            }
             // Cost: O(a), a = arguments (one type name each).
             "__mutsu_push_named_no_match" => {
                 // The SUB forms of `push`/`unshift`/`append`/`prepend` take no named

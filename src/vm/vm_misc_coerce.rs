@@ -149,7 +149,7 @@ impl Interpreter {
             && body.needs_touch()
         {
             let body = std::sync::Arc::clone(&body);
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
             val
         } else {
             val

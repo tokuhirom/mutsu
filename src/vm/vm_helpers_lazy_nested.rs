@@ -53,7 +53,7 @@ impl Interpreter {
                             )?)
                 {
                     let body = std::sync::Arc::clone(&body);
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                 }
                 if seen.insert((0, body.identity())) {
                     for item in body.iter() {
