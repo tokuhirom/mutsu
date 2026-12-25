@@ -602,6 +602,7 @@ mod vm_pair_accessor_lane;
 mod vm_plain_value_element_store;
 mod vm_positional_subclass_producers;
 mod vm_refused_element;
+mod vm_topic_pair_value;
 mod vm_topic_read_gate;
 mod vm_var_delete_lean;
 mod vm_var_incdec_lean;
