@@ -438,7 +438,7 @@ impl Compiler {
         // (`compiled_routine_metadata`). The blocks after its first read see
         // its variable, as in an anonymous routine.
         if params.is_empty() && param_defs.is_empty() {
-            let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
+            let (positional, named) = crate::ast::implicit_args::auto_signature_uses(body);
             if positional && !outer_args.array {
                 sub_compiler.declare_param("@_");
                 sub_compiler.implicit_underscore = true;
@@ -762,11 +762,11 @@ impl Compiler {
             return_spec_capture_free,
             return_spec_cache: Default::default(),
             fingerprint,
-            // Named subs with no params and no param_defs that don't use @_/%_ have
-            // explicit empty signature :() and should reject any arguments.
+            // A routine without parameters that takes no implicit `*@_` / `*%_`
+            // has the signature `()` and rejects any argument.
             empty_sig: params.is_empty()
                 && param_defs.is_empty()
-                && !Self::body_writes_legacy_args(body),
+                && !Self::takes_implicit_slurpy(body, outer_args),
             is_rw,
             is_raw,
             is_hidden_from_backtrace,

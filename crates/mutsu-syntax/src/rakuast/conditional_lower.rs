@@ -11,6 +11,7 @@
 use super::if_branch::{
     ElseClause, IfChainClause, if_pointy_clause, lower_if_chain, unless_clause,
 };
+use super::loop_bind::collects;
 use super::with_branch::with_then_branch;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{
@@ -30,6 +31,10 @@ pub fn lower_parsed(
         ParsedStmt::Conditional(c) => lower(c),
         ParsedStmt::Given { topic, block } => {
             let body = match block.params {
+                BlockParams::Topic { def: Some(def), .. } if collects(&def) => {
+                    let (def, body) = super::loop_bind::collecting_topic(*def, block.body);
+                    super::pointy_bind::given_pointy_body(def, body)
+                }
                 BlockParams::Topic { def: Some(def), .. } => {
                     super::pointy_bind::given_pointy_body(*def, block.body)
                 }
@@ -331,19 +336,16 @@ type TopicParam = (Option<String>, Option<ParamDef>);
 /// value as rakudo's does.
 // Cost: O(p), p = size of the parameters (the body is moved).
 fn topic_parts(block: ParsedBlock) -> (TopicParam, Vec<Stmt>) {
-    // A slurpy parameter collects the tested value, which only the signature
-    // binder does.
-    let collects = |def: &ParamDef| def.slurpy || def.double_slurpy || def.onearg;
     match block.params {
         BlockParams::None => ((None, None), block.body),
-        BlockParams::Topic { def: Some(def), .. } if collects(&def) => (
-            (None, None),
-            super::loop_bind::call_pointy(vec![*def], block.body, Expr::Var("_".to_string())),
-        ),
+        BlockParams::Topic { def: Some(def), .. } if collects(&def) => {
+            collecting_topic_parts(*def, block.body)
+        }
         BlockParams::Topic { name, def } => ((name, def.map(|def| *def)), block.body),
         BlockParams::List(mut defs) => match defs.len() {
             0 => ((None, None), block.body),
-            1 if !collects(&defs[0]) => {
+            1 if collects(&defs[0]) => collecting_topic_parts(defs.remove(0), block.body),
+            1 => {
                 let def = defs.pop();
                 ((def.as_ref().map(|def| def.name.clone()), def), block.body)
             }
@@ -353,6 +355,12 @@ fn topic_parts(block: ParsedBlock) -> (TopicParam, Vec<Stmt>) {
             ),
         },
     }
+}
+
+// Cost: O(1) (the parts are moved).
+fn collecting_topic_parts(def: ParamDef, body: Vec<Stmt>) -> (TopicParam, Vec<Stmt>) {
+    let (def, body) = super::loop_bind::collecting_topic(def, body);
+    ((Some(def.name.clone()), Some(def)), body)
 }
 
 /// `loop` keeps its header; `repeat` holds its pointy parameter in the loop's
@@ -377,8 +385,9 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
         BlockParams::Topic { name, def } => (name, def.map(|def| *def)),
         _ => (None, None),
     };
+    let collecting = def.as_ref().is_some_and(collects);
     let (param, body) = super::loop_bind::repeat_pointy_body(param, def, l.block.body);
-    let (init, step) = super::loop_bind::repeat_param_clause(param);
+    let (init, step) = super::loop_bind::repeat_param_clause(param, collecting);
     let cond = l.condition.map(|cond| {
         if until {
             Expr::Unary {

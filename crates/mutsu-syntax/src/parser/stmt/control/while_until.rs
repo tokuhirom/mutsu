@@ -52,7 +52,7 @@ fn finish_loop(
 ) -> PResult<'_, Stmt> {
     if block.is_pointy()
         && let Some(err) =
-            crate::parser::stmt::sub::placeholder_overrides_signature_error(&block.body, &[])
+            crate::parser::stmt::sub::placeholder_overrides_pointy_error(&block.body, &[])
     {
         return Err(err);
     }

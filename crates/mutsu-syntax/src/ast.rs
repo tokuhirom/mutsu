@@ -4254,6 +4254,7 @@ pub use signature_decl::{
     scope_statements,
 };
 pub mod attr_twigils;
+pub mod block_slurpies;
 pub mod regex_placeholders;
 pub mod result_decont;
 mod scope_members;

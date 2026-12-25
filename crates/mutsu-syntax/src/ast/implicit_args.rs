@@ -2,39 +2,47 @@
 
 use super::Stmt;
 
-/// Scan a signature-less routine body for a bare `@_`/`%_` read, returning
-/// `(uses_positional, uses_named)`. Used to decide whether to synthesize the
-/// implicit `*@_`/`*%_` slurpies a signature-less sub/method body needs.
+/// Whether a signature-less routine or block with the body `stmts` takes the
+/// implicit `*@_` / `*%_`, as `(positional, named)`.
 ///
-/// The walk (ADR-0137 visitor) reaches every position of the body, blocks
-/// and closures included, but not a nested routine or package declaration,
-/// which has `@_`/`%_` of its own.
-// Cost: O(n), n = size of `stmts` outside nested routine declarations.
+/// The slurpy belongs to the innermost block that can take a signature, so
+/// only the reads directly in the body count: `sub f { for 1 { say @_ } }`
+/// declares no parameter.
+// Cost: O(n), n = size of the body's own placeholder scope.
 pub fn auto_signature_uses(stmts: &[Stmt]) -> (bool, bool) {
-    #[derive(Default)]
-    struct ImplicitArgsScan {
-        positional: bool,
-        named: bool,
+    let reads = super::collect_unattached_placeholders(stmts);
+    let takes = |name: &str| reads.iter().any(|ph| ph == name);
+    (takes("@_"), takes("%_"))
+}
+
+/// Whether `my @_` / `my %_` (`name`) stands directly in `stmts`.
+// Cost: O(n), n = number of statements.
+pub fn declares_args(stmts: &[Stmt], name: &str) -> bool {
+    stmts
+        .iter()
+        .any(|stmt| matches!(stmt.peel_parsed(), Stmt::VarDecl { name: own, .. } if own == name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uses(src: &str) -> (bool, bool) {
+        auto_signature_uses(&crate::parser::parse_program(src).expect("parse").0)
     }
-    impl<'ast> crate::ast_visit::Visit<'ast> for ImplicitArgsScan {
-        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-            // A nested routine, package or captured nested method binds its
-            // own `@_`/`%_`.
-            if !crate::ast::scope_scan::is_scope_declaration(stmt)
-                && !matches!(stmt, Stmt::NestedMethodCapture { .. })
-            {
-                crate::ast_visit::walk_stmt(self, stmt);
-            }
-        }
-        fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
-            match kind {
-                crate::ast_visit::NameKind::ArrayVar if name == "_" => self.positional = true,
-                crate::ast_visit::NameKind::HashVar if name == "_" => self.named = true,
-                _ => {}
-            }
-        }
+
+    #[test]
+    fn a_read_counts_for_the_innermost_block() {
+        assert_eq!(uses("say @_[0]"), (true, false));
+        assert_eq!(uses("say %_<k> if @_"), (true, true));
+        assert_eq!(uses("@_ = 1, 2"), (true, false));
+        assert_eq!(uses("if 1 { say @_[0] }"), (false, false));
+        assert_eq!(uses("for @_ { say %_<k> }"), (true, false));
+        assert_eq!(uses("my &c = { @_ }; sub g { @_ }"), (false, false));
     }
-    let mut scan = ImplicitArgsScan::default();
-    crate::ast_visit::walk_stmts(&mut scan, stmts);
-    (scan.positional, scan.named)
+
+    #[test]
+    fn a_string_spelling_is_not_a_use() {
+        assert_eq!(uses(r#"say "@_ %_"; say <$_ @_ %_>"#), (false, false));
+    }
 }

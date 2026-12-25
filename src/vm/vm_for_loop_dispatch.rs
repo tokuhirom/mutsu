@@ -248,7 +248,13 @@ impl Interpreter {
 
         // Fast path for integer range iteration: avoid materializing the entire range.
         // Applies when the range is simple (arity 1, not threaded, no writeback, no collect).
-        if !spec.threaded && !spec.collect && !spec.do_writeback && spec.arity <= 1 && !spec.kv_mode
+        // A lone slurpy (`-> *@x`) goes through the signature binder instead.
+        if !spec.threaded
+            && !spec.collect
+            && !spec.do_writeback
+            && spec.arity <= 1
+            && spec.multi_param_names.is_empty()
+            && !spec.kv_mode
         {
             let int_range = match iterable.view() {
                 ValueView::Range(a, b) => Some((a, b, true)), // a..b (inclusive)

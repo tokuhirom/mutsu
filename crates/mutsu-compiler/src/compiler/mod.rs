@@ -4675,9 +4675,11 @@ impl Compiler {
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
-            } else if name == "/" {
-                // `$/` needs no declaration: after the block the name is the
-                // routine's own again, which has no slot here.
+            } else if matches!(name.as_str(), "/" | "@_" | "%_") {
+                // These need no declaration, so no undeclared-variable check
+                // speaks for them: after the scope `$/` is the routine's own
+                // again, which has no slot here, and a block that reads `@_`
+                // or `%_` takes it as its own slurpy.
                 self.local_map.remove(&name);
             }
         }
