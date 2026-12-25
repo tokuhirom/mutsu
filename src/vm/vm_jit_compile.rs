@@ -1188,7 +1188,7 @@ fn build_in(
                     )?;
                     check_status(&mut b, status);
                     fused_next = true;
-                } else if matches!(op, OpCode::GetBareWord(_)) {
+                } else if matches!(op, OpCode::GetBareWord(..)) {
                     // A bare word: its site memo's hit without the
                     // interpreter dispatch, else the generic op.
                     let opidx = b.ins().iconst(types::I32, i as i64);

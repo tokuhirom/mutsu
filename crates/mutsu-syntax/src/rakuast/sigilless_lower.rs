@@ -53,6 +53,17 @@ fn binds_into_package_stash(expr: &Expr) -> bool {
     )
 }
 
+/// Whether `expr` is an element assignment, `@a[0] = v` or `@a[0;1] = v`, which
+/// yields the element's container.
+// Cost: O(1).
+fn assigns_to_element(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::IndexAssign { value, .. } | Expr::MultiDimIndexAssign { value, .. }
+            if !matches!(value.as_ref(), Expr::IndexBindValue(_))
+    )
+}
+
 // ast-walkers: allow -- a lowering: builds the bind of a sigilless declaration
 pub(super) fn build_sigilless_bind_stmt(
     name: String,
@@ -62,6 +73,16 @@ pub(super) fn build_sigilless_bind_stmt(
     is_our: bool,
     is_value_term: &dyn Fn(&str) -> bool,
 ) -> Stmt {
+    // `my \foo = (my $x = 3)`: the parentheses change nothing.
+    let expr = match expr {
+        Expr::Grouped(inner)
+            if matches!(inner.as_ref(), Expr::DoStmt(stmt)
+                if matches!(stmt.as_ref(), Stmt::VarDecl { .. })) =>
+        {
+            *inner
+        }
+        other => other,
+    };
     // `my \foo = my $x = 3` / `my \foo = my $ = -3`: the RHS declaration
     // evaluates to its new Scalar container, and `foo` binds THAT (raku: `foo
     // = 5` writes `$x`). Split it into the inner declaration followed by an
@@ -123,7 +144,9 @@ pub(super) fn build_sigilless_bind_stmt(
                     | Expr::Index { .. }
                     | Expr::MultiDimIndex { .. }
                     | Expr::MethodCall { .. }
+                    | Expr::CompoundAssign { .. }
             ) || binds_into_package_stash(inner)
+                || assigns_to_element(inner)
         }
         Expr::Ternary {
             then_expr,

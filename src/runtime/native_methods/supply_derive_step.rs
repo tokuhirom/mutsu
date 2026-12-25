@@ -374,6 +374,9 @@ impl Interpreter {
                 Ok(vec![value])
             }
             StepState::MinMax { by, min, max } => {
+                // The endpoints of the range are values, not the elements'
+                // containers.
+                let value = value.deref_container().into_descalarized();
                 // rakudo: `val.throw` for a Failure.
                 if let Some(err) = crate::runtime::builtins_collection_extrema::failure_exception_from_value(&value) {
                     return Err(RuntimeError::from_exception_value(err));

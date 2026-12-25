@@ -4212,7 +4212,7 @@ pub use placeholder_kind::{ArgSupply, is_blockless_prefix, start_block_body};
 pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
-    collect_where_assign_placeholders, implicit_placeholder_signature,
+    collect_where_assign_placeholders, implicit_placeholder_signature, placeholder_params,
 };
 pub use scope_members::{scope_members, scope_members_mut};
 pub use tail::{TailSkip, is_nil_valued_tail_phaser, last_value_stmt, last_value_stmt_index};
@@ -4576,59 +4576,7 @@ pub fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
             doc: Default::default(),
         }
     } else {
-        let mut params = placeholders.clone();
-        let mut param_defs: Vec<ParamDef> = placeholders
-            .iter()
-            .map(|name| {
-                // Named placeholders use `:` twigil: $:f, @:f, %:f
-                let is_named = name.contains(':');
-                ParamDef {
-                    implicit_invocant: Default::default(),
-                    does_target: Default::default(),
-                    elems_exposed: Default::default(),
-                    elems_slipped: Default::default(),
-                    target: Default::default(),
-                    spans: Default::default(),
-                    trait_host: Default::default(),
-                    type_capture: None,
-                    type_capture_smiley: None,
-                    name: name.clone(),
-                    default: None,
-                    multi_invocant: true,
-                    required: is_named,
-                    named: is_named,
-                    named_alias: false,
-                    slurpy: false,
-                    sigilless: false,
-                    type_constraint: None,
-                    literal_value: None,
-                    sub_signature: None,
-                    where_constraint: None,
-                    traits: Vec::new(),
-                    double_slurpy: false,
-                    onearg: false,
-                    optional_marker: false,
-                    outer_sub_signature: None,
-                    code_signature: None,
-                    is_invocant: false,
-                    shape_constraints: None,
-                    block_param: false,
-                    code: Default::default(),
-                    trait_args: Vec::new(),
-                }
-            })
-            .collect();
-        let read = [
-            body_reads_args_array(&stmts).then_some("@_"),
-            body_reads_args_hash(&stmts).then_some("%_"),
-        ];
-        for name in read.into_iter().flatten() {
-            params.push(name.to_string());
-            param_defs.push(legacy_slurpy_param(name));
-        }
-        if read.iter().any(Option::is_some) {
-            slurpy_elems::mark_exposed_slurpies(&mut param_defs, &stmts);
-        }
+        let (params, param_defs) = placeholders::placeholder_param_defs(placeholders, &stmts);
         Expr::AnonSubParams {
             params,
             param_defs,
