@@ -199,7 +199,7 @@ impl Interpreter {
         let Some(code) = winner.dispatchee().cloned() else {
             return Ok(None);
         };
-        self.sort_candidates_by_specificity(&mut ordered);
+        self.sort_deferral_chain(&mut ordered);
         // The chain is filtered lazily, as the by-name dispatch's is: the
         // `callsame`/`nextsame` walk tests each candidate against the
         // (possibly new) arguments when it reaches it. Testing them here
