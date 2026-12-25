@@ -49,10 +49,29 @@ A detached OS thread sleeps 300 ms, then:
 2. makes the copy read and execute only;
 3. moves it over the original addresses with one `mremap(MREMAP_MAYMOVE | MREMAP_FIXED)` (1.7 ms).
 
-The bytes and the addresses are the same before and after, so return addresses, function pointers
-and unwind tables stay valid. The kernel replaces the mapping under its address-space lock: a
-thread that fetches code meanwhile waits in its page fault and then finds the new page. There is
-no moment at which the range is unmapped, and no page is writable and executable at once.
+The range is cut to whole 2 MiB pages of the *running* addresses: its start is the segment's start
+rounded up, its end the segment's end rounded down. Position-independent executables load at a
+random 4 KiB page, so the offset within a 2 MiB page differs from run to run, but nothing has to
+line up with the file. The new pages are anonymous copies of bytes, not mappings of the file, so no
+linker option is needed. Up to 2 MiB at each end stays on 4 KiB pages. If less than one whole
+2 MiB page is left, there is nothing to move.
+
+#### Why other threads may run in the range meanwhile
+
+- The bytes and the addresses are the same before and after. Return addresses, function pointers
+  and unwind tables stay valid, and an instruction already decoded from the old page is the
+  instruction in the new one.
+- `mremap` holds the process's mapping lock for writing from before the old range is unmapped until
+  the new one is in place. A thread that fetches code in between takes a page fault, waits for that
+  lock, and then finds the new page. It never sees the gap. (Read in Linux 6.18 `mm/mremap.c`:
+  `do_mremap` to `move_vma`; the lock is only dropped early for a shrink. 5.10 has the same shape.)
+- The helper's own code, and the return address it goes back to after the call, may lie inside the
+  range. The same argument covers them: the call returns after the new pages are in place. The
+  kernel does the replacing, so no user code has to stay reachable while the range is unmapped.
+- No page is writable and executable at once.
+
+The experiment ran four threads that call builtins and throw exceptions across the move, 40 times
+with different delays: 40 correct results.
 
 A program that ends within 0.3 s pays for starting one thread and nothing else. Doing the move at
 startup instead costs 35 ms on each run, which rules it out.
@@ -65,28 +84,60 @@ best, because PGO decides which functions come first.
 
 ### D3. When it does nothing
 
-- not Linux on x86_64 (aarch64 can follow once it is measured there), or a wasm or library build:
-  only the `mutsu` binary's `main` starts the thread, because a host program's text is not ours;
+- Not Linux on x86_64 (aarch64 can follow once it is measured there), or a wasm or library build:
+  only the `mutsu` binary's `main` starts the thread, because a host program's text is not ours.
 - `/sys/kernel/mm/transparent_hugepage/enabled` is `never`: small pages would cost memory for
-  nothing;
-- available memory (`MemAvailable`, and the cgroup limit when there is one) is under 512 MiB;
-- `MUTSU_HUGE_TEXT=off`;
-- any call fails, for example under a policy that forbids executable anonymous memory. The copy is
-  unmapped and the program goes on with the pages it had. A failed `mremap` needs care: the
-  implementation has to establish from the kernel's documentation and source which failures can
-  come after the old mapping is gone, and rule them out before the call.
+  nothing.
+- Less than 2 GiB of memory is available: the smaller of `MemAvailable` and what is left under every
+  cgroup limit from the process's own cgroup up to the visible root (v2 `memory.max` and
+  `memory.current`, v1 `memory.limit_in_bytes` and `memory.usage_in_bytes`). `MemAvailable` alone is
+  the host's value inside a container. A limit set above the visible root cannot be seen.
+- `/proc/sys/vm/overcommit_memory` is `2` (see D4).
+- `MUTSU_HUGE_TEXT=off`.
+- Mapping the copy or making it executable fails. SELinux without `execmem`, systemd's
+  `MemoryDenyWriteExecute=` and `prctl(PR_SET_MDWE)` refuse the `mprotect` that turns the written
+  copy into code. That is step 2, before the text is touched: the copy is unmapped and the program
+  goes on with its old pages. Checked with `PR_SET_MDWE`: `mprotect` returns `EACCES`, and the
+  program finishes normally.
+
+### D4. When the last step fails
+
+`mremap` with `MREMAP_FIXED` unmaps the target before it moves the copy there. A failure in between
+leaves a hole where the code was, and the process crashes. It cannot be repaired from user space:
+another thread may fetch from the hole first. What can fail, from the 6.18 source:
+
+| cause | when | handling |
+| --- | --- | --- |
+| bad arguments, overlap, sealed copy, too many mappings, a kill while waiting for the lock | before the unmap | the call fails, the old text is intact |
+| splitting the old mapping (`do_munmap` itself fails) | before anything is unmapped | same |
+| strict overcommit accounting (`vrm_calc_charge`) | after | excluded: D3 skips when `overcommit_memory` is `2` |
+| KSM un-merging interrupted by a signal (only with `PR_SET_MEMORY_MERGE`) | after | excluded: the helper blocks all signals, and skips when `prctl(PR_GET_MEMORY_MERGE)` is on |
+| the kernel cannot allocate its own small objects: the mapping record, page-table pages | after | **remains** |
+
+The remaining case needs a few pages at the moment of the call. Such small kernel allocations
+reclaim memory and invoke the OOM killer before they fail, so they fail in practice only when the
+process is already being killed, or when a cgroup has reached its limit and the OOM killer is
+switched off or finds nothing to kill. The 2 GiB condition, checked again right before the call,
+keeps us far from that. What is left is a limit hidden above the visible root, or a neighbour that
+uses up 2 GiB between the check and the call. A process in that state is about to be killed anyway,
+but the risk is not zero, and accepting it is part of accepting this ADR.
+
+When the call does fail, no message can be promised, because the code that would print it may be
+in the hole.
 
 ## 3. Consequences
 
 - **Memory.** A process that runs longer than 0.3 s has up to 32 MiB more resident memory, private
-  to it. Many mutsu processes side by side no longer share that part of the text. This is the main
-  cost.
+  to it. This is the main cost. A parent that starts many mutsu children pays it once per child
+  that lives longer than 0.3 s: 100 of them take 3.2 GiB that they shared before. The 2 GiB condition
+  bounds this: once the children have used the memory up to that point, later ones keep the shared
+  pages. A machine or container with less than 2 GiB free never pays, and never gains.
 - **Tools.** `perf record` started with the program still names the functions (checked: 96% of the
   samples resolve to the binary, as before). A profiler attached after the move sees anonymous
   memory and loses the names; `MUTSU_HUGE_TEXT=off` is for that case and for gdb.
 - **`fork`.** A child inherits the mapping copy-on-write. Nobody writes to it.
 - **Unsafe code.** One small module with four system calls. It needs a `// SAFETY:` argument for
-  replacing the mapping of code that is running.
+  replacing the mapping of code that is running (D1, D4).
 - The time that remains on 1D-integrals is not explained by this. The specializing tier's work
   goes on independently.
 
@@ -97,12 +148,16 @@ best, because PGO decides which functions come first.
 - **Remap at startup.** Costs 35 ms per run (6 ms becomes about 40).
 - **BOLT (ADR-22730 D3).** Attacks the same waits by packing hot code. Still open, needs a machine
   with 32 GB. The two combine: packed code needs fewer huge pages.
+- **`mmap` a huge-page `memfd` over the text.** Shares the copy between threads only, like this one,
+  and depends on the separate shmem huge-page settings. Not tried.
 - **Do nothing.** Leaves 4 to 9% on three of the benchmarks that lose to rakupp.
 
 ## 5. Checks
 
 - A test runs a program for more than 0.3 s with threads calling into many builtins and throwing
   exceptions across the move, and compares its output with `MUTSU_HUGE_TEXT=off`.
+- A test forbids W-to-X with `prctl(PR_SET_MDWE)` and checks that the program runs on.
+- A test covers the cgroup and `MemAvailable` arithmetic on fixture files, v1 and v2.
 - A test reads `/proc/self/smaps` after the move and skips when huge pages are not available.
 - The Anton programs and the startup time are measured again with a current PGO build, interleaved,
   with peak memory in the same table.
