@@ -384,18 +384,18 @@ fn expr_captures(expr: &Expr) -> Vec<String> {
     }
 }
 
-/// The refusal of a `+` parameter that cannot take a list.
+/// The refusal of a `+` or `**` parameter that cannot take a list.
 // Cost: O(1).
-fn onearg_sigil_error(param: &ParamDef) -> Option<RuntimeError> {
-    crate::ast::param_display::refused_onearg_sigil(param).map(|sigil| {
+fn quantifier_error(param: &ParamDef) -> Option<RuntimeError> {
+    crate::ast::param_display::refused_quantifier(param).map(|(quantifier, sigil)| {
         RuntimeError::new(format!(
-            "Parameter + quantifier not applicable to sigil '{sigil}'"
+            "Parameter {quantifier} quantifier not applicable to sigil '{sigil}'"
         ))
     })
 }
 
 /// Rejects `class C is T {}` where `T` is a type capture in scope, and a `+`
-/// parameter whose sigil cannot take a list.
+/// or `**` parameter whose sigil cannot take a list.
 #[derive(Default)]
 pub(super) struct CaptureInheritance {
     captures: Captures,
@@ -455,7 +455,7 @@ impl<'ast> Visit<'ast> for CaptureInheritance {
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
         if self.error.is_none() {
-            self.error = onearg_sigil_error(param);
+            self.error = quantifier_error(param);
         }
         walk_param(self, param);
     }
@@ -887,7 +887,6 @@ impl<'a> TypeArgs<'a> {
                 }
                 self.check(Some(tc));
             }
-            // A class with a parent or a role may get its parameters from it.
             Stmt::ClassDecl {
                 parents,
                 does_parents,
@@ -896,7 +895,16 @@ impl<'a> TypeArgs<'a> {
                 ..
             } => {
                 self.check_composed(does_parents.iter().chain(hidden_parents), body);
-                if parents.is_empty() && does_parents.is_empty() {
+                // A class with a role, or with a parent that takes parameters
+                // (`is Array`), may get them from it.
+                if does_parents.is_empty()
+                    && parents.iter().all(|parent| {
+                        self.plain_classes.contains(parent)
+                            || matches!(parent.as_str(), "List" | "Map" | "Any" | "Cool" | "Seq")
+                                && !self.visible.contains(parent)
+                                && !self.pending.contains(parent)
+                    })
+                {
                     let mut own = TypeDecls {
                         harvest: None,
                         out: DeclaredTypes::default(),
