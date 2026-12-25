@@ -121,12 +121,22 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
     if let Some(mut r) = r.strip_prefix('(') {
         let (r2, _) = ws(r)?;
         // Preferred path: parse using the full parameter list parser.
-        if let Ok((r3, (param_defs, return_type))) =
-            crate::parser::stmt::parse_param_list_with_return_pub(r2)
-            && let Ok((r3, _)) = ws(r3)
-            && let Ok((r3, _)) = parse_char(r3, ')')
-        {
-            return Ok((r3, signature_literal_expr(param_defs, return_type)));
+        match crate::parser::stmt::parse_param_list_with_return_pub(r2) {
+            Ok((r3, (param_defs, return_type))) => {
+                let (r3, _) = ws(r3)?;
+                if let Some(after) = r3.strip_prefix(')') {
+                    return Ok((after, signature_literal_expr(param_defs, return_type)));
+                }
+                // `:($x = 1 X 5)`
+                if !param_defs.is_empty() && !r3.is_empty() {
+                    return Err(PError::fatal_at(
+                        "X::Syntax::Malformed: Malformed parameter".to_string(),
+                        r3,
+                    ));
+                }
+            }
+            Err(err) if err.is_fatal() => return Err(err),
+            Err(_) => {}
         }
 
         // Fallback path: permissive parsing for legacy forms like :(:$a = True)

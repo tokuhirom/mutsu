@@ -106,6 +106,33 @@ impl Interpreter {
         .then(|| self.bound_call_result(slot))
     }
 
+    /// Copy the `$/` a method left in the env into the frame's `my $/`, whose
+    /// slot is `slot`. A container that is shared (`$x := $/`) keeps its
+    /// identity and takes the value.
+    // Cost: O(1).
+    pub(super) fn read_back_match_var(&mut self, slot: u32) {
+        let match_var = crate::symbol::wk::match_var();
+        // An action method's `$/` parameter is not written.
+        if self.lexicals.is_readonly_sym(match_var) {
+            return;
+        }
+        let Some(matched) = self.env().get_sym(match_var).cloned() else {
+            return;
+        };
+        let slot = slot as usize;
+        match self.locals.get(slot).map(Value::view) {
+            Some(ValueView::ContainerRef(cell)) => {
+                if !matched.is_container_ref() {
+                    cell.store(matched);
+                    let shared = self.locals[slot].clone();
+                    self.env_mut().insert_sym(match_var, shared);
+                }
+            }
+            Some(_) => self.locals[slot] = matched,
+            None => {}
+        }
+    }
+
     /// The end of every `~~`: write the match variables (and anything a
     /// regex code block wrote by name) through to the caller's slots, unless
     /// the match was side-effect free. `side_effect_free_rhs` is a plain

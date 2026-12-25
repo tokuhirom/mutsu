@@ -5435,6 +5435,11 @@ pub enum OpCode {
     /// was handled. Anything else stays on the stack untouched. Stack:
     /// `[result] -> [result]`.
     FatalizeCallResult,
+    /// After a call of a method that sets the caller's `$/` (`.match`,
+    /// `.subst-mutate`, `Grammar.parse`, ...) in a frame that declares its own
+    /// `my $/`: copies the match the method left by name into that local.
+    /// Stack: untouched. The operand is the local's slot.
+    ReadBackMatchVar(u32),
     /// In a fatal scope, records in a fresh local slot whether the subscript
     /// index on top of the stack selects several elements, for the
     /// [`Self::FatalizeSlice`] after the subscript. Only for an index whose

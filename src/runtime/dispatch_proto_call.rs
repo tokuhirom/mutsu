@@ -657,7 +657,7 @@ impl Interpreter {
         }
         candidates.sort_by_key(|(_, def)| def.decl_order);
         for (_, def) in candidates {
-            let sig_str = format!("    {}", Self::build_signature_string(&def.param_defs));
+            let sig_str = format!("    {}", Self::build_signature_string(&def.param_defs, def.return_type.as_deref()));
             if seen_sigs.insert(sig_str.clone()) {
                 sig_lines.push(sig_str);
             }

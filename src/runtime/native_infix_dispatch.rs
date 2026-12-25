@@ -565,7 +565,7 @@ impl Interpreter {
             super::value_type_name(&infix_dispatch_probe(left)),
             super::value_type_name(&infix_dispatch_probe(right))
         );
-        let user_sig = Self::build_signature_string(&def.param_defs);
+        let user_sig = Self::build_signature_string(&def.param_defs, def.return_type.as_deref());
         let header = format!("infix:<{}>({})", op, arg_types);
         let message = format!(
             "Ambiguous call to '{}'; these signatures all match:\n  ({} $a, {} $b) from SETTING::src/core.c\n  {}",

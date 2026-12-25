@@ -80,10 +80,27 @@ impl Compiler {
         if fatalize && !matches!(self.code.ops.last(), Some(OpCode::FatalizeCallResult)) {
             self.code.emit(OpCode::FatalizeCallResult);
         }
+        self.emit_match_var_read_back(expr);
         // The operand exemption this expression recorded ends with it.
         self.fatalize_exempt
             .truncate(exempt_mark.min(self.fatalize_exempt.len()));
         self.expr_depth -= 1;
+    }
+
+    /// `my $/; "foo".match(/o/); say $/`: the methods that set the caller's
+    /// `$/` leave it by name, so a frame with its own `$/` reads it back.
+    // Cost: O(1).
+    fn emit_match_var_read_back(&mut self, expr: &Expr) {
+        let Expr::MethodCall { name, .. } = expr else {
+            return;
+        };
+        if matches!(
+            name.as_str(),
+            "match" | "subst" | "subst-mutate" | "parse" | "subparse" | "parsefile"
+        ) && let Some(&slot) = self.local_map.get("/")
+        {
+            self.code.emit(OpCode::ReadBackMatchVar(slot));
+        }
     }
 
     fn compile_expr_inner(&mut self, expr: &Expr) {

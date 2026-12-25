@@ -506,6 +506,7 @@ impl OpCode {
             | OpCode::PushBlockFrame
             | OpCode::PopBlockFrame
             | OpCode::FatalizeCallResult
+            | OpCode::ReadBackMatchVar(..)
             | OpCode::NoteSliceIndex(..)
             | OpCode::FatalizeSlice(..)
             | OpCode::Die { .. }

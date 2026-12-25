@@ -83,7 +83,7 @@ pub(super) fn refutation_error(
             .collect(),
         Rules::Only | Rules::Multi => candidates
             .iter()
-            .map(|params| Interpreter::build_signature_string(params))
+            .map(|params| Interpreter::build_signature_string(params, None))
             .collect(),
     };
     let call = format!("Calling {name}({})", arg_types.join(", "));

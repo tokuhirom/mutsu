@@ -392,7 +392,9 @@ impl Interpreter {
         // slurpy). See `is_lazy_pipe_source` / `make_lazy_pipe`.
         if Self::is_lazy_pipe_source(&target)
             && let Some(func) = args.first().cloned()
-            && let Some(pipe) = crate::runtime::methods_collection::make_lazy_pipe(target.clone(), func, false)
+            && let group = self.routine_group(&func)
+            && let Some(pipe) =
+                crate::runtime::methods_collection::make_lazy_pipe(target.clone(), func, false, group)
         {
             return Ok(pipe);
         }

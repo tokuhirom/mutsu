@@ -104,8 +104,11 @@ impl RegexParser<'_> {
             // correctly, so when the atom or the separator carries a capture
             // (and sigspace is off — the spaced expansion still inserts `<ws>`
             // the native path lacks), defer to it. Mirrors the bare-`%` path.
+            // An interpolated separator is no text to glue to the atom.
             let sep_has_capture = sep.is_some_and(|s| {
-                Self::atom_contains_capture(s) || Self::atom_contains_named_capture(s)
+                Self::atom_contains_capture(s)
+                    || Self::atom_contains_named_capture(s)
+                    || s.starts_with(['$', '@'])
             });
             if sep_mode.is_some() && !sigspace && (atom_has_capture || sep_has_capture) {
                 return pattern.to_string();
@@ -179,7 +182,9 @@ impl RegexParser<'_> {
             // `%` takes only a single atom as separator; split off the remainder.
             let (sep_atom, sep_rest) = Self::split_first_atom(full_sep);
             let sep = Some(sep_atom.as_str());
-            if sep_atom.trim_start().starts_with('[') {
+            // So is an interpolated one (`a+ % $sep`): glued to the atom's text,
+            // `$sep` and `a` would read as the variable `$sepa`.
+            if sep_atom.trim_start().starts_with(['[', '$', '@']) {
                 return pattern.to_string();
             }
             // When the quantified atom or the separator contains a capture, the

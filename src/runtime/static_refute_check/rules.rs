@@ -1,0 +1,285 @@
+//! The rules by which rakudo's optimizer decides that a call never binds.
+//!
+//! An `only` sub's parameters are walked from left to right. The first one
+//! that refuses its argument refutes the call; the first one the optimizer
+//! does not judge (a coercion, `:D`/`:U`, `is rw`, a default, `&f`, a native
+//! type, a slurpy) leaves the whole call to the binder, whatever comes after
+//! it. A multi is refuted when every candidate is, each judged as a whole.
+
+use std::collections::HashSet;
+
+use crate::ast::ParamDef;
+use crate::value::{Value, ValueView};
+
+use super::Interpreter;
+
+/// Which of rakudo's static checks judges a callee: an `only` sub's, a
+/// multi's, which tries every candidate as the dispatcher would, or a core
+/// routine's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rules {
+    Only,
+    Multi,
+    /// A core routine's `proto`, by the number of positionals alone.
+    Core,
+}
+
+/// What a parameter's nominal type says about a static argument.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    /// It takes the argument, or its type is not known here.
+    Fits,
+    /// It can never take it.
+    Never,
+    /// A type object of a supertype (`f(Cool)` for `Int $x`) may stand for a
+    /// value that binds: the binder decides the call (#10944).
+    Unsure,
+}
+
+/// `*@a`, `+@a` and `|c` take any number of positionals.
+fn takes_many(param: &ParamDef) -> bool {
+    param.slurpy || param.onearg
+}
+
+/// Whether `param` takes named arguments only (`*%h`; `double_slurpy` is
+/// `**@a`).
+fn slurps_named(param: &ParamDef) -> bool {
+    param.slurpy && param.name.starts_with('%')
+}
+
+fn is_optional(param: &ParamDef) -> bool {
+    param.optional_marker || param.default.is_some()
+}
+
+/// The type `ty` without its smiley, when it has one.
+fn without_smiley(ty: &str) -> Option<&str> {
+    [":D", ":U", ":_"]
+        .iter()
+        .find_map(|smiley| ty.strip_suffix(smiley))
+}
+
+/// `Str(Int)` as its target and its source (`Any` for `Str()`).
+fn coercion(ty: &str) -> Option<(&str, &str)> {
+    let (target, source) = ty.strip_suffix(')')?.split_once('(')?;
+    Some((target, if source.is_empty() { "Any" } else { source }))
+}
+
+/// Whether rakudo's optimizer stops at `param` of an `only` sub and leaves
+/// the call to the binder.
+// Cost: O(t + c), t = length of the type name, c = `captures`.
+fn stops_the_judgement(param: &ParamDef, captures: &[&str]) -> bool {
+    takes_many(param)
+        || param.is_invocant
+        || param.default.is_some()
+        || param.name.starts_with('&')
+        || param.traits.iter().any(|t| t == "rw")
+        || param.type_constraint.as_deref().is_some_and(|ty| {
+            without_smiley(ty).is_some() || coercion(ty).is_some() || captures.contains(&ty)
+        })
+}
+
+impl Interpreter {
+    /// Whether `args` can never bind to the parameters of an `only` sub.
+    // Cost: O(p * (a + t)), p = parameters, a = arguments, t = one type match.
+    pub(super) fn only_refutes(
+        &mut self,
+        params: &[ParamDef],
+        args: &[Value],
+        user_types: &HashSet<String>,
+    ) -> bool {
+        // A routine written without a signature takes what its body uses
+        // (`@_`, `%_`, placeholders), which its parameter list does not show.
+        if params.is_empty() {
+            return false;
+        }
+        let mut left = args.iter();
+        let mut optional_named = false;
+        let mut captures: Vec<&str> = Vec::new();
+        for param in params {
+            if slurps_named(param) {
+                continue;
+            }
+            if param.named {
+                if param.required {
+                    return true;
+                }
+                optional_named = true;
+                continue;
+            }
+            if stops_the_judgement(param, &captures) {
+                return false;
+            }
+            captures.extend(param.type_capture.as_deref());
+            let Some(arg) = left.next() else {
+                if is_optional(param) {
+                    continue;
+                }
+                return true;
+            };
+            match self.static_fit(param, arg, user_types) {
+                Fit::Never => return true,
+                Fit::Unsure => return false,
+                // A native parameter unboxes its argument at run time.
+                Fit::Fits if is_native(param) => return false,
+                Fit::Fits => {}
+            }
+        }
+        // Too many positionals. With an optional named parameter rakudo
+        // leaves them to the binder (`sub f($n, :$a) {}; f(1, 2)`).
+        left.next().is_some() && !optional_named
+    }
+
+    /// Whether `args` can never bind to any of a multi's `candidates`.
+    // Cost: O(c * p * t), c = candidates, p = parameters, t = one type match.
+    pub(super) fn multi_refutes(
+        &mut self,
+        candidates: &[&[ParamDef]],
+        args: &[Value],
+        user_types: &HashSet<String>,
+    ) -> bool {
+        if candidates.iter().any(|params| params.is_empty()) {
+            return false;
+        }
+        let of_arity: Vec<&[ParamDef]> = candidates
+            .iter()
+            .copied()
+            .filter(|params| takes_count(params, args.len()))
+            .collect();
+        if of_arity.is_empty() {
+            return true;
+        }
+        // One `Str()` anywhere leaves every call some candidate has the arity
+        // for to the dispatcher.
+        let coerces_any = |param: &ParamDef| {
+            param
+                .type_constraint
+                .as_deref()
+                .and_then(coercion)
+                .is_some_and(|(_, source)| source == "Any")
+        };
+        if candidates.iter().any(|params| params.iter().any(coerces_any)) {
+            return false;
+        }
+        of_arity.iter().all(|params| {
+            let mut never = false;
+            for (param, arg) in params.iter().filter(|p| is_fixed(p)).zip(args) {
+                match self.static_fit(param, arg, user_types) {
+                    Fit::Never => never = true,
+                    Fit::Unsure => return false,
+                    Fit::Fits => {}
+                }
+            }
+            never
+        })
+    }
+
+    /// Whether the nominal type of `param` takes the static argument `arg`.
+    // Cost: O(t), one type match.
+    fn static_fit(&mut self, param: &ParamDef, arg: &Value, user_types: &HashSet<String>) -> Fit {
+        let declared = param.type_constraint.as_deref();
+        let ty = match (param.name.chars().next(), declared, &param.literal_value) {
+            // The type of an `Int @a` is its elements'.
+            (Some('@'), ..) => "Positional",
+            (Some('%'), ..) => "Associative",
+            (Some('&'), ..) => "Callable",
+            (_, Some(ty), _) => without_smiley(ty).unwrap_or(ty),
+            (_, None, Some(literal)) => {
+                let literal = Value::from(literal.clone());
+                return self.fit(crate::runtime::value_type_name(&literal), arg);
+            }
+            (_, None, None) => "Any",
+        };
+        if let Some((target, source)) = coercion(ty) {
+            if !judgeable(target, user_types) || !judgeable(source, user_types) {
+                return Fit::Fits;
+            }
+            return match self.fit(target, arg) {
+                Fit::Never => self.fit(source, arg),
+                fit => fit,
+            };
+        }
+        if crate::native_types::is_native_type_name(ty) {
+            return native_fit(ty, arg);
+        }
+        if !judgeable(ty, user_types) {
+            return Fit::Fits;
+        }
+        // A type object of a parametric type is the binder's (`f(Array)`).
+        if ty.contains('[') && matches!(arg.view(), ValueView::Package(_)) {
+            return Fit::Unsure;
+        }
+        self.fit(ty, arg)
+    }
+
+    /// Whether the type `ty` takes the static argument `arg`.
+    // Cost: O(t), one type match.
+    fn fit(&mut self, ty: &str, arg: &Value) -> Fit {
+        if self.type_matches_value(ty, arg) {
+            return Fit::Fits;
+        }
+        if let ValueView::Package(name) = arg.view() {
+            let param_type = Value::package(crate::symbol::Symbol::intern(ty));
+            if self.type_matches_value(name.as_str(), &param_type) {
+                return Fit::Unsure;
+            }
+        }
+        Fit::Never
+    }
+}
+
+fn is_native(param: &ParamDef) -> bool {
+    param
+        .type_constraint
+        .as_deref()
+        .is_some_and(crate::native_types::is_native_type_name)
+}
+
+fn is_fixed(param: &ParamDef) -> bool {
+    !param.named && !takes_many(param)
+}
+
+/// Whether a multi candidate with `params` has the arity for `count`
+/// positionals.
+// Cost: O(p), p = parameters.
+fn takes_count(params: &[ParamDef], count: usize) -> bool {
+    let fixed = params.iter().filter(|p| is_fixed(p));
+    let required = fixed.clone().filter(|p| !is_optional(p)).count();
+    let many = params
+        .iter()
+        .any(|p| !p.named && takes_many(p) && !slurps_named(p));
+    count >= required && (many || count <= fixed.count())
+}
+
+/// Whether `ty` is a core type the pass can judge an argument by: no type the
+/// unit declares itself, whose values only the binder knows.
+// Cost: O(t), t = length of the type name.
+fn judgeable(ty: &str, user_types: &HashSet<String>) -> bool {
+    let base = ty.split('[').next().unwrap_or(ty);
+    !ty.contains(['(', '{'])
+        && !user_types.contains(base)
+        && crate::known_types::is_known_type_constraint(base)
+}
+
+/// Whether the native type `ty` takes `arg`: rakudo refutes an integer or a
+/// string literal of another kind and leaves the rest to the binder.
+// Cost: O(t), t = length of the type name.
+fn native_fit(ty: &str, arg: &Value) -> Fit {
+    let given = match arg.view() {
+        ValueView::Int(_) => "int",
+        ValueView::Str(_) => "str",
+        _ => return Fit::Fits,
+    };
+    let wanted = match ty {
+        "str" => "str",
+        _ if ty.starts_with("num") => "num",
+        _ if ty.starts_with(['i', 'u']) || ty == "byte" => "int",
+        _ => return Fit::Fits,
+    };
+    // An integer literal for a `num` is refuted or not depending on what
+    // follows it; the binder refuses it in any case.
+    if given == wanted || (given, wanted) == ("int", "num") {
+        Fit::Fits
+    } else {
+        Fit::Never
+    }
+}

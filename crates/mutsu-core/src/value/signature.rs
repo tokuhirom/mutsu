@@ -762,13 +762,19 @@ fn qualified_literal_as_shown(p: &ParamDef) -> Option<ParamDef> {
     Some(shown)
 }
 
+/// Whether `p` is a capture parameter (`|c`, `|`).
+// Cost: O(1).
+pub fn is_capture_param(p: &ParamDef) -> bool {
+    p.slurpy && !p.onearg && (p.name == "_capture" || p.sigilless)
+}
+
 /// Convert a ParamDef (from the parser) to a SigParam (for runtime).
 pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
     if let Some(shown) = qualified_literal_as_shown(p) {
         return param_def_to_sig_param(&shown);
     }
     // `+values` is sigilless and slurpy as `|c` is, but binds a list.
-    let is_capture = p.slurpy && !p.onearg && (p.name == "_capture" || p.sigilless);
+    let is_capture = is_capture_param(p);
     let is_implicit_topic = p.block_param && p.name == "$_";
 
     let (sigil, name) = crate::ast::param_display::sigil_and_name(p);
@@ -781,8 +787,16 @@ pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
     // extract named_names for introspection.
     let named_names = collect_named_names(p, &name, is_capture);
 
+    // `Str()` is the type `Str(Any)`.
+    let type_constraint = p
+        .type_constraint
+        .as_deref()
+        .map(|ty| match ty.strip_suffix("()") {
+            Some(target) => format!("{target}(Any)"),
+            None => ty.to_string(),
+        });
     // Infer type from literal value if no explicit type constraint
-    let type_constraint = p.type_constraint.clone().or_else(|| {
+    let type_constraint = type_constraint.or_else(|| {
         p.literal_value.as_ref().map(|lit| match lit.view() {
             crate::ast::LitView::Int(_) | crate::ast::LitView::BigInt(_) => "Int".to_string(),
             crate::ast::LitView::Num(_) => "Num".to_string(),
