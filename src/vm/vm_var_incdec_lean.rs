@@ -71,7 +71,7 @@ impl Interpreter {
         if slot >= self.locals.len() || !code.is_private_aggregate_attr_slot(slot) {
             return false;
         }
-        if self.named_container_may_be_shared() {
+        if self.attr_container_may_be_shared() {
             return false;
         }
         self.lean_hash_incdec_admitted(code, slot, name_idx, increment, return_new)
