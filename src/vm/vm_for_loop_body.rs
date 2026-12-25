@@ -1031,28 +1031,8 @@ impl Interpreter {
                     }
                 }
                 if let Some(ref name) = param_name {
-                    // A coercion type (`-> Int() $o`) coerces the item as a
-                    // signature parameter does, rather than only checking it.
-                    if let Some(tc) = spec.param_type_constraint.as_deref()
-                        && let Some((target, source)) =
-                            crate::runtime::types::parse_coercion_type(tc)
-                    {
-                        let display = for_param_display_name(name);
-                        match self.bind_coercion_param_value(&display, tc, target, source, item) {
-                            Ok(coerced) => item = coerced,
-                            Err(
-                                crate::runtime::types::CoercionBindError::TypeCheck(e)
-                                | crate::runtime::types::CoercionBindError::Coerce(e)
-                                | crate::runtime::types::CoercionBindError::Impossible(e),
-                            ) => {
-                                return Err(e);
-                            }
-                        }
-                    } else if let Some(tc) = spec.param_type_constraint.as_deref()
-                        && !self.type_matches_value(tc, &item)
-                    {
-                        let display = for_param_display_name(name);
-                        return Err(self.typecheck_binding_parameter_failure(&display, tc, &item));
+                    if let Some(tc) = spec.param_type_constraint.as_deref() {
+                        item = self.bind_typed_loop_item(name, tc, item)?;
                     }
                 } else if !spec.multi_param_type_constraints.is_empty()
                     && let ValueView::Array(chunk, ..) = item.view()
@@ -2140,7 +2120,7 @@ impl Interpreter {
 /// (sigil-stripped for scalars, sigil-kept for `@`/`%`/`&`) appears as in
 /// a `X::TypeCheck::Binding::Parameter` message, matching how routine
 /// parameter binding errors display a parameter name elsewhere.
-fn for_param_display_name(name: &str) -> String {
+pub(super) fn for_param_display_name(name: &str) -> String {
     if name.starts_with(['@', '%', '&']) {
         name.to_string()
     } else {

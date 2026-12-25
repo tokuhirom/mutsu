@@ -419,7 +419,7 @@ fn inject_rw_trait(params: &mut [crate::ast::ParamDef]) {
 /// * `{ my $x = 1; * + 1 }` and `{ * + 1; 2 }` — fine, more than one statement;
 /// * `-> $x { * + 1 }`, `sub { * + 1 }`, `if 1 { * + 1 }` — fine, those are not
 ///   bare `{ }` terms and never reach this parser.
-pub fn double_closure_error(stmts: &[crate::ast::Stmt]) -> Option<PError> {
+pub fn double_closure_error(stmts: &[crate::ast::Stmt], at: &str) -> Option<PError> {
     let mut body = stmts.iter().filter(|s| !is_line_marker(s));
     let only = body.next()?;
     if body.next().is_some() {
@@ -443,6 +443,7 @@ pub fn double_closure_error(stmts: &[crate::ast::Stmt]) -> Option<PError> {
         PError::malformed(
             "double closure; WhateverCode is already a closure without curlies, \
              so either remove the curlies or use valid parameter syntax instead of *",
+            at,
         )
     })
 }

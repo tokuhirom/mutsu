@@ -121,7 +121,9 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         } => {
             let method = name.as_str();
             let args_fit = match method {
-                "map" | "flatmap" => matches!(args.as_slice(), [block] if denotes_block(block)),
+                "map" | "flatmap" | "duckmap" => {
+                    matches!(args.as_slice(), [block] if denotes_block(block))
+                }
                 // `.sort(&by)` hands out copies.
                 "sort" => args.is_empty(),
                 _ => true,
@@ -160,7 +162,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             // A `.map` block that computes its value hands out no container,
             // whatever it was given.
             let new_args = match (method, args.as_slice()) {
-                ("map" | "flatmap", [block]) => Some(vec![container_block(block)?]),
+                ("map" | "flatmap" | "duckmap", [block]) => Some(vec![container_block(block)?]),
                 _ => None,
             };
             if new_target.is_none() && new_args.is_none() {
@@ -213,6 +215,24 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             is_positional: true,
             spelling: *spelling,
         }),
+        // `values(@a)[0] = 3` is `@a.values[0] = 3`, and `list(@a)` is `@a`.
+        Expr::Call { name, args, .. }
+            if let [list @ (Expr::ArrayVar(_) | Expr::HashVar(_))] = args.as_slice()
+                && matches!(name.as_str(), "values" | "pairs" | "kv" | "list") =>
+        {
+            if name.as_str() == "list" {
+                return matches!(list, Expr::ArrayVar(_)).then(|| list.clone());
+            }
+            let call = Expr::MethodCall {
+                target: Box::new(list.clone()),
+                name: *name,
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            };
+            Some(link_source(&call, link).unwrap_or(call))
+        }
         // A user's routine of the same name is an `Expr::UserRoutineCall`.
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
@@ -322,7 +342,7 @@ fn held_source(
     } = &mut call
     {
         **target = held;
-        if let ("map" | "flatmap", [block]) = (method, args) {
+        if let ("map" | "flatmap" | "duckmap", [block]) = (method, args) {
             // A block that computes its value hands out no container.
             *new_args = vec![container_block(block)?];
         }
@@ -433,7 +453,12 @@ pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
 /// variable copies the values. A binding keeps them whatever the sigil.
 // Cost: O(n), n = AST nodes of `value`.
 pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<Expr> {
-    if !bind && name.starts_with(['@', '%', '&']) {
+    // An array copies the items, but the Lists `.rotor` cut stay the same
+    // Lists of the elements' containers.
+    if !bind
+        && name.starts_with(['@', '%', '&'])
+        && !(name.starts_with('@') && answers_cut_lists(value))
+    {
         return None;
     }
     if bind {
@@ -449,9 +474,48 @@ pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<
     }
 }
 
-/// The subscript `element` with its target rewritten by [`containers_source`].
+/// Whether `method` answers one item of its invocant, as it is.
+// Cost: O(1).
+fn picks_item(method: &str) -> bool {
+    matches!(method, "head" | "tail" | "first")
+}
+
+/// The invocant of the assignment `invocant.method = value`, handing out
+/// containers when `method` answers one of its items: `@a.skip(1).head = 9`.
+// Cost: O(n), n = AST nodes of `invocant`.
+pub(super) fn picked_from(invocant: &Expr, method: &Expr) -> Option<Expr> {
+    let Expr::Literal(method) = method else {
+        return None;
+    };
+    method
+        .as_str()
+        .filter(|method| picks_item(method))
+        .and_then(|_| containers_source(invocant))
+}
+
+/// The subscript or the pick (`LIST.head`) `element` with its target rewritten
+/// by [`containers_source`].
 // Cost: O(n), n = AST nodes of `element`.
 pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
+    if let Expr::MethodCall {
+        target,
+        name,
+        args,
+        modifier: None,
+        quoted: false,
+        sugar,
+    } = element
+        && picks_item(name.as_str())
+    {
+        return Some(Expr::MethodCall {
+            target: Box::new(containers_source(target)?),
+            name: *name,
+            args: args.clone(),
+            modifier: None,
+            quoted: false,
+            sugar: *sugar,
+        });
+    }
     let Expr::Index {
         target,
         index,
@@ -505,6 +569,7 @@ fn takes_values(method: &str) -> bool {
         method,
         "map"
             | "flatmap"
+            | "duckmap"
             | "unique"
             | "squish"
             | "rotate"
@@ -532,6 +597,49 @@ pub(super) fn cuts_lists(expr: &Expr) -> bool {
         }
     }
     false
+}
+
+/// The call `.map(BLOCK)` over Lists `.rotor` or `.batch` cut, reading
+/// containers, when the block writes the items of a List it is given:
+/// `@a.rotor(2).map({ .[0]++ })`.
+// Cost: O(n), n = AST nodes of the call.
+pub(super) fn cut_lists_written_by(target: &Expr, args: &[Expr]) -> Option<Expr> {
+    let [block] = args else {
+        return None;
+    };
+    let writes = match block {
+        Expr::AnonSub {
+            is_block: true,
+            body,
+            ..
+        } => writes_element_of(body, "_"),
+        Expr::AnonSubParams {
+            param_defs, body, ..
+        } => param_defs.iter().any(|def| {
+            writes_element_of(body, def.name.trim_start_matches('@')) || has_writable_part(def)
+        }),
+        _ => false,
+    };
+    (writes && cuts_lists(target))
+        .then(|| containers_source(target))
+        .flatten()
+}
+
+/// Whether the parameter `def` takes its value apart into a writable part.
+// Cost: O(p), p = the parts.
+pub(super) fn has_writable_part(def: &ParamDef) -> bool {
+    def.sub_signature.as_ref().is_some_and(|parts| {
+        parts
+            .iter()
+            .any(|part| part.traits.iter().any(|t| t == "rw" || t == "raw"))
+    })
+}
+
+/// Whether the last method of the chain `expr` cuts its items into Lists.
+// Cost: O(1).
+fn answers_cut_lists(expr: &Expr) -> bool {
+    matches!(expr.peel_parens(), Expr::MethodCall { name, .. }
+        if matches!(name.as_str(), "rotor" | "batch"))
 }
 
 /// Whether `body` steps or assigns an element of the variable `name`, given

@@ -454,7 +454,12 @@ impl Interpreter {
     pub(super) fn builtin_hash(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let mut flat_values = Vec::new();
         for arg in args {
-            flat_values.extend(Self::value_to_list(arg));
+            // A list object in a `$` is one key, filed under its text.
+            let list = arg.list_subclass_storage().filter(|_| arg.instance_is_itemized());
+            flat_values.extend(match list {
+                Some(list) => vec![Self::itemize_value(list)],
+                None => Self::value_to_list(arg),
+            });
         }
         // `hash(+@list)` flattens the plain Lists among the elements
         // (`hash((1, 2) Z (3, 4))`); itemized lists and Arrays stay whole.

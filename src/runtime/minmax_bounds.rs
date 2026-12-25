@@ -77,10 +77,13 @@ fn widen(
     let value = value.descalarize();
     let range = match range_bounds(value) {
         Some(range) => Some(range),
-        None => match value.as_list_items() {
-            Some(items) => Some(bounds_of(items.iter(), order)?.unwrap_or_else(no_bounds)),
-            None => None,
-        },
+        None => {
+            let storage = value.list_subclass_storage();
+            match storage.as_ref().unwrap_or(value).as_list_items() {
+                Some(items) => Some(bounds_of(items.iter(), order)?.unwrap_or_else(no_bounds)),
+                None => None,
+            }
+        }
     };
     let Some(range) = range else {
         if is_undefined_operand(value) {
