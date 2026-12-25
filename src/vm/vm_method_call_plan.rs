@@ -44,9 +44,7 @@
 //!   never answers for a plain value. A named argument with a scalar value is
 //!   keyed by its name and its value's type. The receiver must be an
 //!   ordinary instance (a user class's, or a runtime mixin type's the lane
-//!   admits: `plain_method_lane_mixin_eligible`), whose only per-instance
-//!   gate input, sigilless-alias metadata on the attribute cell, is
-//!   re-checked on every replay; or such a class's type object
+//!   admits: `plain_method_lane_mixin_eligible`), or such a class's type object
 //!   (`vm_method_call_plan_type_object`), which has no attribute cell and
 //!   whose lane key carries `type_object_marker`.
 //! * **Both gates replay it**: the early lane, and the late gate a call the
@@ -60,7 +58,6 @@
 //! *Threads*).
 
 use super::*;
-use crate::vm::vm_method_call_attrs::CallAttrs;
 
 /// The replayable outcome of one lane key's dispatch tail.
 #[derive(Debug)]
@@ -113,6 +110,10 @@ pub(crate) struct MethodCallPlan {
     /// (`MethodDef::has_light_array_slurpy`), its ordinary positional parameter
     /// count: a replay checks the arguments past those.
     pub(crate) array_slurpy: Option<usize>,
+    /// Only its `*@x` keeps the plan off the lean frame: the callee looks at
+    /// nothing of its caller, so a compiled body may make the call
+    /// (`spec_call`).
+    pub(crate) lean_but_slurpy: bool,
     /// The lean frame binds every parameter without reading where its
     /// argument came from (`lean_reads_no_arg_sources`): the site skips
     /// building the per-call argument-source list.
@@ -430,17 +431,14 @@ impl Interpreter {
             return None;
         }
         let cc = def.compiled_code.as_ref()?;
-        let attrs = attributes
-            .as_ref()
-            .map_or(CallAttrs::Empty, CallAttrs::Cell);
         // A guarded plan's guard runs the winner's `where` clauses on every
         // replay, as the dispatch does before trusting them.
         let gate = if where_guard.is_some() {
-            self.method_fast_gate_with::<true>(def, cc, owner.as_str(), target, attrs, args)
+            self.method_fast_gate_with::<true>(def, cc, owner.as_str(), target, args)
         } else {
-            self.method_fast_gate(def, cc, owner.as_str(), target, attrs, args)
+            self.method_fast_gate(def, cc, owner.as_str(), target, args)
         };
-        if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
+        if !gate.fast || gate.has_rw_params {
             return None;
         }
         let receiver = match target.view() {
@@ -564,6 +562,18 @@ impl Interpreter {
         } else {
             Default::default()
         };
+        let lean_but_slurpy = !lean
+            && where_guard.is_none()
+            && def.has_light_array_slurpy()
+            && super::vm_method_lean_frame::lean_frame_eligible_with(
+                self,
+                def,
+                cc,
+                owner,
+                receiver,
+                gate.can_skip_merge || gate.merge_is_name_carry_only,
+                super::vm_method_lean_frame::LeanShapes::SlurpyMethod,
+            );
         Some(std::sync::Arc::new(MethodCallPlan {
             owner,
             def: std::sync::Arc::clone(def),
@@ -580,6 +590,7 @@ impl Interpreter {
                 .attr_default_classes(owner.as_str(), receiver.as_str()),
             container_params: def.has_container_params(),
             private,
+            lean_but_slurpy,
             named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
             array_slurpy: def.has_light_array_slurpy().then(|| {
                 def.param_defs
@@ -587,7 +598,7 @@ impl Interpreter {
                     .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named)
                     .count()
             }),
-            arg_sources_unread: lean
+            arg_sources_unread: (lean || lean_but_slurpy)
                 && !def.has_container_params()
                 && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
             kernel,

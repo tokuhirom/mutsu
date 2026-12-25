@@ -375,8 +375,8 @@ impl Interpreter {
             return None;
         }
         // The per-call checks `run_method_call_plan` makes before its kernel
-        // that a self-call does not already satisfy: the receiver (and so its
-        // alias metadata) and the slot-frame entry state are the caller's.
+        // that a self-call does not already satisfy: the receiver
+        // and the slot-frame entry state are the caller's.
         if !plan.lean
             || plan.private
             || plan.container_params

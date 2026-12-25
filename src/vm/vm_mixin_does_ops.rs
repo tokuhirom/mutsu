@@ -284,6 +284,9 @@ impl Interpreter {
             {
                 return Err(does_type_object_error("does", tn));
             }
+            if members.len() != 1 || !self.is_role_application(&members[0]) {
+                refuse_does_on_immutable(&left)?;
+            }
             self.refuse_type_members(&left, left_type_object.as_deref(), "does", &members)?;
             return loan_env!(self, eval_does_values_list_mutating(left, &members));
         }
@@ -294,6 +297,9 @@ impl Interpreter {
                 return Err(does_type_object_error("does", tn));
             }
             return loan_env!(self, eval_does_values_mutating(left, right));
+        }
+        if !matches!(right.view(), ValueView::Package(_)) {
+            refuse_does_on_immutable(&left)?;
         }
         // When the RHS is an enum value, `does` acts as a mixin (like `but`).
         if matches!(right.view(), ValueView::Enum { .. }) {
@@ -521,6 +527,28 @@ pub(crate) fn apply_value_mixin(left: Value, right: Value, group: Option<i64>) -
     }
 }
 
+/// `does` with anything but one role on an `Int` or a `Str`: rakudo has a
+/// candidate of the operator that sends the program to `but`.
+// Cost: O(d), d = nested mixins, and the message when it refuses.
+fn refuse_does_on_immutable(left: &Value) -> Result<(), RuntimeError> {
+    let mut value = left.clone();
+    loop {
+        value = match value.view() {
+            ValueView::Mixin(inner, _) => inner.as_ref().clone(),
+            ValueView::Enum { value, .. } => value.to_value(),
+            _ => break,
+        };
+    }
+    let named = match value.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => "an Int",
+        ValueView::Str(_) => "a Str",
+        _ => return Ok(()),
+    };
+    Err(RuntimeError::new(format!(
+        "Cannot use 'does' operator on {named}, did you mean 'but'?"
+    )))
+}
+
 /// `does`/`but` used with a type object as the invocant is illegal —
 /// there is no instance to mix into (`Bool does role {...}`,
 /// `(my $x) does Int`).
@@ -547,7 +575,7 @@ fn mixin_not_composable_error(target: &Value, rolish: &Value) -> RuntimeError {
     // Raku names the offending type by its bare name (`B`), not the type
     // object's gist (`(B)`), so use the type name for a Package/type object.
     let mixin_type = match rolish.view() {
-        ValueView::Package(name) => name.resolve(),
+        ValueView::Package(_) => crate::value::types::what_type_name(rolish),
         _ => rolish.to_string_value(),
     };
     let into_type = crate::runtime::utils::value_type_name(target);

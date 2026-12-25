@@ -766,12 +766,10 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             || r2.starts_with('@')
             || r2.starts_with('%')
             || r2.starts_with('&')
-            || (r2.starts_with('*')
-                && r2.len() > 1
-                && (r2.as_bytes()[1] == b'$'
-                    || r2.as_bytes()[1] == b'@'
-                    || r2.as_bytes()[1] == b'%'
-                    || r2.as_bytes()[1] == b'&'))
+            || r2
+                .strip_prefix("**")
+                .or_else(|| r2.strip_prefix(['*', '+']))
+                .is_some_and(|r| r.starts_with(['$', '@', '%', '&']))
             || r2.starts_with(':')
             || r2.starts_with('|')
             || r2
@@ -897,7 +895,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // e.g. `Array **@AoA`
     if rest.starts_with("**")
         && rest.len() > 2
-        && (rest.as_bytes()[2] == b'@' || rest.as_bytes()[2] == b'%')
+        && matches!(rest.as_bytes()[2], b'@' | b'%' | b'$' | b'&')
     {
         slurpy = true;
         double_slurpy = true;
@@ -1443,6 +1441,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             match slurpy_sigil {
                 Some('%') => format!("%{}", name),
                 Some('@') => format!("@{}", name),
+                Some('&') => format!("&{}", name),
                 _ => name,
             }
         } else {
@@ -1485,6 +1484,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             match slurpy_sigil {
                 Some('%') => format!("%{}", name),
                 Some('@') => format!("@{}", name),
+                Some('&') => format!("&{}", name),
                 _ => name,
             }
         } else {
@@ -1585,6 +1585,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         match slurpy_sigil {
             Some('%') => format!("%{}", name),
             Some('@') => format!("@{}", name),
+            Some('&') => format!("&{}", name),
             _ => name,
         }
     } else if param_sigil == Some(b'@') {

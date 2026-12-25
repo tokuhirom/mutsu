@@ -2,6 +2,7 @@ use super::regex_parse::*;
 use super::regex_parse_grapheme::merge_grapheme_literal_tokens;
 use super::regex_parser::RegexParser;
 use super::*;
+use crate::char_escape::{CharEscapeError, EscapeHome};
 use crate::regex_syntax::code_interp::{code_interp_close, dq_code_interp_atom};
 
 pub use crate::regex_syntax::assertion_scan::scan_angle_assertion_consumed;
@@ -2547,285 +2548,21 @@ impl RegexParser<'_> {
                                 negated: true,
                                 items: vec![ClassItem::Char('\u{000C}')],
                             }),
-                            'x' => {
-                                // \x[HEX] or \xHH hex escape in regex
-                                if chars.peek() == Some(&'[') {
-                                    // `\x[21,21]`: a comma-separated list is a run
-                                    // of codepoints, one atom as a quoted string is.
-                                    let Some(codepoints) =
-                                        super::regex_parse_escape::bracketed_codepoints(
-                                            &mut chars, 16,
-                                        )
-                                    else {
-                                        continue;
-                                    };
-                                    super::regex_parse_escape::codepoint_escape_atom(
-                                        super::regex_parse::regex_single_quote_atom(
-                                            codepoints.into_iter().collect(),
-                                            ignore_case,
-                                        ),
-                                        ignore_case,
-                                        ignore_mark,
-                                    )
-                                } else if chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                                    // \x followed by hex digits without brackets
-                                    let mut hex = String::new();
-                                    while chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                                        hex.push(chars.next().unwrap());
+                            'x' | 'X' | 'o' | 'O' | 'c' | 'C' => {
+                                match super::regex_parse_escape::take_escape_atom(
+                                    &mut chars,
+                                    esc,
+                                    ignore_case,
+                                    ignore_mark,
+                                ) {
+                                    Ok(atom) => atom,
+                                    Err(error) => {
+                                        super::regex_parse_escape::report_escape(
+                                            &error,
+                                            EscapeHome::Regex,
+                                        );
+                                        return None;
                                     }
-                                    if let Some(c) =
-                                        u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
-                                    {
-                                        super::regex_parse_escape::codepoint_escape_atom(
-                                            RegexAtom::Literal(c),
-                                            ignore_case,
-                                            ignore_mark,
-                                        )
-                                    } else {
-                                        continue;
-                                    }
-                                } else {
-                                    RegexAtom::Literal('x')
-                                }
-                            }
-                            'o' => {
-                                // \o[OCT] or \o### octal escape in regex
-                                if chars.peek() == Some(&'[') {
-                                    // `\o[41,41]`: a comma-separated list is a run
-                                    // of codepoints, one atom as a quoted string is.
-                                    let Some(codepoints) =
-                                        super::regex_parse_escape::bracketed_codepoints(
-                                            &mut chars, 8,
-                                        )
-                                    else {
-                                        continue;
-                                    };
-                                    super::regex_parse_escape::codepoint_escape_atom(
-                                        super::regex_parse::regex_single_quote_atom(
-                                            codepoints.into_iter().collect(),
-                                            ignore_case,
-                                        ),
-                                        ignore_case,
-                                        ignore_mark,
-                                    )
-                                } else if chars.peek().is_some_and(|c| ('0'..='7').contains(c)) {
-                                    // \o followed by octal digits without brackets
-                                    let mut oct = String::new();
-                                    while chars.peek().is_some_and(|c| ('0'..='7').contains(c)) {
-                                        oct.push(chars.next().unwrap());
-                                    }
-                                    if let Some(c) =
-                                        u32::from_str_radix(&oct, 8).ok().and_then(char::from_u32)
-                                    {
-                                        super::regex_parse_escape::codepoint_escape_atom(
-                                            RegexAtom::Literal(c),
-                                            ignore_case,
-                                            ignore_mark,
-                                        )
-                                    } else {
-                                        continue;
-                                    }
-                                } else {
-                                    RegexAtom::Literal('o')
-                                }
-                            }
-                            'O' => {
-                                // \O[OCT] or \O### matches any char NOT the given octal char
-                                if chars.peek() == Some(&'[') {
-                                    chars.next(); // skip '['
-                                    let mut oct = String::new();
-                                    while let Some(&ch) = chars.peek() {
-                                        if ch == ']' {
-                                            chars.next();
-                                            break;
-                                        }
-                                        oct.push(ch);
-                                        chars.next();
-                                    }
-                                    if let Some(c) =
-                                        u32::from_str_radix(&oct, 8).ok().and_then(char::from_u32)
-                                    {
-                                        super::regex_parse_escape::codepoint_escape_atom(
-                                            RegexAtom::CharClass(CharClass {
-                                                negated: true,
-                                                items: vec![ClassItem::Char(c)],
-                                            }),
-                                            ignore_case,
-                                            ignore_mark,
-                                        )
-                                    } else {
-                                        continue;
-                                    }
-                                } else if chars.peek().is_some_and(|c| ('0'..='7').contains(c)) {
-                                    let mut oct = String::new();
-                                    while chars.peek().is_some_and(|c| ('0'..='7').contains(c)) {
-                                        oct.push(chars.next().unwrap());
-                                    }
-                                    if let Some(c) =
-                                        u32::from_str_radix(&oct, 8).ok().and_then(char::from_u32)
-                                    {
-                                        super::regex_parse_escape::codepoint_escape_atom(
-                                            RegexAtom::CharClass(CharClass {
-                                                negated: true,
-                                                items: vec![ClassItem::Char(c)],
-                                            }),
-                                            ignore_case,
-                                            ignore_mark,
-                                        )
-                                    } else {
-                                        continue;
-                                    }
-                                } else {
-                                    RegexAtom::Literal('O')
-                                }
-                            }
-                            'c' => {
-                                // \c[NAME] or \c[NAME1, NAME2] named character escape in regex
-                                if chars.peek() == Some(&'[') {
-                                    chars.next(); // skip '['
-                                    let mut name = String::new();
-                                    while let Some(&ch) = chars.peek() {
-                                        if ch == ']' {
-                                            chars.next();
-                                            break;
-                                        }
-                                        name.push(ch);
-                                        chars.next();
-                                    }
-                                    // Handle comma-separated names
-                                    let parts: Vec<&str> =
-                                        name.split(',').map(|s| s.trim()).collect();
-                                    let mut resolved: Vec<char> = Vec::new();
-                                    for part in &parts {
-                                        if let Some(c) = Self::class_c_name_char(part) {
-                                            resolved.push(c);
-                                        }
-                                    }
-                                    if resolved.is_empty() {
-                                        continue;
-                                    }
-                                    // A comma-separated list is a run of
-                                    // codepoints, one atom as `\x[…]` is.
-                                    super::regex_parse_escape::codepoint_escape_atom(
-                                        super::regex_parse::regex_single_quote_atom(
-                                            resolved.into_iter().collect(),
-                                            ignore_case,
-                                        ),
-                                        ignore_case,
-                                        ignore_mark,
-                                    )
-                                } else if chars.peek().is_some_and(char::is_ascii_digit) {
-                                    // `\c65`: a decimal codepoint without brackets.
-                                    let mut digits = String::new();
-                                    while let Some(digit) = chars.next_if(char::is_ascii_digit) {
-                                        digits.push(digit);
-                                    }
-                                    let Some(c) = Self::class_c_name_char(&digits) else {
-                                        continue;
-                                    };
-                                    super::regex_parse_escape::codepoint_escape_atom(
-                                        RegexAtom::Literal(c),
-                                        ignore_case,
-                                        ignore_mark,
-                                    )
-                                } else {
-                                    RegexAtom::Literal('c')
-                                }
-                            }
-                            'C' => {
-                                // \C[NAME] matches any char that is NOT the named char
-                                if chars.peek() == Some(&'[') {
-                                    chars.next();
-                                    let mut name = String::new();
-                                    while let Some(&ch) = chars.peek() {
-                                        if ch == ']' {
-                                            chars.next();
-                                            break;
-                                        }
-                                        name.push(ch);
-                                        chars.next();
-                                    }
-                                    if let Some(c) = Self::class_c_name_char(name.trim()) {
-                                        super::regex_parse_escape::codepoint_escape_atom(
-                                            RegexAtom::CharClass(CharClass {
-                                                negated: true,
-                                                items: vec![ClassItem::Char(c)],
-                                            }),
-                                            ignore_case,
-                                            ignore_mark,
-                                        )
-                                    } else {
-                                        continue;
-                                    }
-                                } else if chars.peek().is_some_and(char::is_ascii_digit) {
-                                    // `\C65`: a decimal codepoint without brackets.
-                                    let mut digits = String::new();
-                                    while let Some(digit) = chars.next_if(char::is_ascii_digit) {
-                                        digits.push(digit);
-                                    }
-                                    let Some(c) = Self::class_c_name_char(&digits) else {
-                                        continue;
-                                    };
-                                    super::regex_parse_escape::codepoint_escape_atom(
-                                        RegexAtom::CharClass(CharClass {
-                                            negated: true,
-                                            items: vec![ClassItem::Char(c)],
-                                        }),
-                                        ignore_case,
-                                        ignore_mark,
-                                    )
-                                } else {
-                                    RegexAtom::Literal('C')
-                                }
-                            }
-                            'X' => {
-                                // \X[HEX] or \XHH matches any char that is NOT the given hex char
-                                if chars.peek() == Some(&'[') {
-                                    chars.next();
-                                    let mut hex = String::new();
-                                    while let Some(&ch) = chars.peek() {
-                                        if ch == ']' {
-                                            chars.next();
-                                            break;
-                                        }
-                                        hex.push(ch);
-                                        chars.next();
-                                    }
-                                    if let Some(c) =
-                                        u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
-                                    {
-                                        super::regex_parse_escape::codepoint_escape_atom(
-                                            RegexAtom::CharClass(CharClass {
-                                                negated: true,
-                                                items: vec![ClassItem::Char(c)],
-                                            }),
-                                            ignore_case,
-                                            ignore_mark,
-                                        )
-                                    } else {
-                                        continue;
-                                    }
-                                } else if chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                                    let mut hex = String::new();
-                                    while chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                                        hex.push(chars.next().unwrap());
-                                    }
-                                    if let Some(c) =
-                                        u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
-                                    {
-                                        super::regex_parse_escape::codepoint_escape_atom(
-                                            RegexAtom::CharClass(CharClass {
-                                                negated: true,
-                                                items: vec![ClassItem::Char(c)],
-                                            }),
-                                            ignore_case,
-                                            ignore_mark,
-                                        )
-                                    } else {
-                                        continue;
-                                    }
-                                } else {
-                                    RegexAtom::Literal('X')
                                 }
                             }
                             'Q' => {
@@ -2902,14 +2639,23 @@ impl RegexParser<'_> {
                                 RegexAtom::Literal(ws)
                             }
                             other => {
-                                // Validate mode: an unknown *alphabetic* backslash escape
-                                // is invalid metasyntax (e.g. `\a`, `\q`). Non-alphabetic
+                                // Validate mode: an unknown *alphanumeric* backslash
+                                // escape is invalid metasyntax (e.g. `\a`, `\1`). Other
                                 // escapes are always valid (escaping a metacharacter).
-                                if mode == RegexParseMode::Validate && other.is_ascii_alphabetic() {
-                                    PENDING_REGEX_ERROR.with(|e| {
-                                        *e.borrow_mut() =
-                                            Some(make_backslash_unrecognized_error(other));
-                                    });
+                                let error = match other {
+                                    '1'..='9' => Some(CharEscapeError::Capture(other)),
+                                    _ if other.is_ascii_alphabetic() => {
+                                        Some(CharEscapeError::Sequence(other))
+                                    }
+                                    _ => None,
+                                };
+                                if let Some(error) = error
+                                    && mode == RegexParseMode::Validate
+                                {
+                                    super::regex_parse_escape::report_escape(
+                                        &error,
+                                        EscapeHome::Regex,
+                                    );
                                     return None;
                                 }
                                 RegexAtom::Literal(other)
@@ -3031,69 +2777,18 @@ impl RegexParser<'_> {
                                         Some('a') => literal.push('\u{0007}'), // bell
                                         Some('e') => literal.push('\u{001B}'), // escape (ESC)
                                         Some('0') => literal.push('\0'),
-                                        Some('c') | Some('C') => {
-                                            // \c[NAME] or \c[NAME1, NAME2] inside double-quoted regex string
-                                            if chars.peek() == Some(&'[') {
-                                                chars.next(); // skip '['
-                                                let mut name = String::new();
-                                                while let Some(&ch) = chars.peek() {
-                                                    if ch == ']' {
-                                                        chars.next();
-                                                        break;
-                                                    }
-                                                    name.push(ch);
-                                                    chars.next();
+                                        Some(letter @ ('x' | 'o' | 'c')) => {
+                                            match super::regex_parse_escape::take_text(
+                                                &mut chars, letter,
+                                            ) {
+                                                Ok(text) => literal.push_str(&text),
+                                                Err(error) => {
+                                                    super::regex_parse_escape::report_escape(
+                                                        &error,
+                                                        EscapeHome::Quote,
+                                                    );
+                                                    return None;
                                                 }
-                                                let parts: Vec<&str> =
-                                                    name.split(',').map(|s| s.trim()).collect();
-                                                for part in &parts {
-                                                    if let Some(resolved_char) =
-                                                        Self::class_c_name_char(part)
-                                                    {
-                                                        literal.push(resolved_char);
-                                                    }
-                                                }
-                                            } else {
-                                                literal.push('c');
-                                            }
-                                        }
-                                        Some('x') => {
-                                            // \x[HEX] or bracketless \xHH inside a double-quoted
-                                            // regex string (e.g. `token SP { "\x20" }`).
-                                            if chars.peek() == Some(&'[') {
-                                                chars.next(); // skip '['
-                                                let mut hex = String::new();
-                                                while let Some(&ch) = chars.peek() {
-                                                    if ch == ']' {
-                                                        chars.next();
-                                                        break;
-                                                    }
-                                                    hex.push(ch);
-                                                    chars.next();
-                                                }
-                                                if let Ok(cp) = u32::from_str_radix(hex.trim(), 16)
-                                                    && let Some(ch) = char::from_u32(cp)
-                                                {
-                                                    literal.push(ch);
-                                                }
-                                            } else if chars
-                                                .peek()
-                                                .is_some_and(|c| c.is_ascii_hexdigit())
-                                            {
-                                                let mut hex = String::new();
-                                                while chars
-                                                    .peek()
-                                                    .is_some_and(|c| c.is_ascii_hexdigit())
-                                                {
-                                                    hex.push(chars.next().unwrap());
-                                                }
-                                                if let Ok(cp) = u32::from_str_radix(&hex, 16)
-                                                    && let Some(ch) = char::from_u32(cp)
-                                                {
-                                                    literal.push(ch);
-                                                }
-                                            } else {
-                                                literal.push('x');
                                             }
                                         }
                                         Some(other) => literal.push(other),

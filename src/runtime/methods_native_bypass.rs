@@ -549,8 +549,10 @@ impl Interpreter {
                         )
                     }
                     _ => {
+                        // A hash held by an element is one item.
+                        let item = v.clone().with_hash_itemized(true);
                         let value_repr = self
-                            .call_method_with_values(v.clone(), "raku", vec![])
+                            .call_method_with_values(item, "raku", vec![])
                             .map(|r| r.to_string_value())
                             .unwrap_or_else(|_| format!("{:?}", v));
                         format!("{} => {}", self.object_hash_key_raku(&typed), value_repr)

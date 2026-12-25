@@ -85,7 +85,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         },
     );
@@ -145,7 +144,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         }
     });
@@ -225,7 +223,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         },
     );
@@ -295,7 +292,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         },
     );
@@ -329,7 +325,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         );
@@ -348,7 +343,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         },
     );
@@ -372,7 +366,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         );
@@ -398,7 +391,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         },
     );
@@ -416,7 +408,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         },
     );
@@ -434,7 +425,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         },
     );
@@ -452,7 +442,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         },
     );
@@ -593,7 +582,6 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         );

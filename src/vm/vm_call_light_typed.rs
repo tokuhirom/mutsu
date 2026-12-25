@@ -92,15 +92,21 @@ impl Interpreter {
                 site,
             );
         };
+        // The caller vouches that no dispatch has run the `where` clauses
+        // (`is_light_call_eligible`): the prologue below runs them.
+        let runs_wheres = super::vm_frame_needs::routine_frame_needs(cf)
+            .any_of(crate::opcode::frame_needs::FrameNeeds::PARAM_WHERE);
         // The specializing tier's body, when the routine has one (ADR-23196
         // C3). A run it stopped continues in the frame below.
         let mut spec_resume = None;
-        if let Some(done) = self.try_named_sub_spec(
-            cf,
-            (plan, args, named_spec),
-            (compiled_fns, func_name_sym),
-            &mut spec_resume,
-        ) {
+        if !runs_wheres
+            && let Some(done) = self.try_named_sub_spec(
+                cf,
+                (plan, args, named_spec),
+                (compiled_fns, func_name_sym),
+                &mut spec_resume,
+            )
+        {
             return done;
         }
         let saved_unit = self.enter_compilation_unit(cf);
@@ -236,6 +242,7 @@ impl Interpreter {
         // parameters bound before it by name, so a plan with one mirrors
         // every parameter into the env, as the general binder binds them.
         let write_all_params = cf.code.mirrors_all_params()
+            || (runs_wheres && cf.positional_prologue().named_call_where_reads)
             || plan
                 .params
                 .iter()
@@ -798,6 +805,19 @@ impl Interpreter {
             self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
             self.current_unit = saved_unit;
             self.pop_light_call_caller_frame(pushed_caller_frame);
+            // The clause of an earlier parameter comes first: nothing of the
+            // user's has run yet, so the general binder starts over.
+            if runs_wheres {
+                let pkg_sym = self.current_package_sym();
+                return self.call_compiled_function_named(
+                    cf,
+                    Self::args_with_named_pairs(args, named_spec),
+                    compiled_fns,
+                    pkg_sym,
+                    func_name_sym,
+                    site,
+                );
+            }
             return Err(e);
         }
         // The binding is done: the call site's `static_arg_types` must not
@@ -907,6 +927,7 @@ impl Interpreter {
             for (i, sym) in cf.code.locals_sym.iter().enumerate() {
                 if self.locals[i].is_nil()
                     && !cf.code.is_fresh_local(i)
+                    && !crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
                     && let Some(val) = self.env().get_sym(*sym)
                 {
                     self.locals[i] = val.clone();
@@ -970,6 +991,7 @@ impl Interpreter {
         if cf.code.is_routine {
             self.topic_state.set_when_matched(false);
         }
+        let light_steps = self.enter_light_steps(cf, func_name_sym);
         // Execute the function body.
         //
         // Panic-unwind safety (mirrors `call_compiled_function_positional_light`
@@ -986,6 +1008,8 @@ impl Interpreter {
         // `news/2026-08/light-call-state-leak-on-panic-unwind.md`.
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let entry_call_depth = self.call_frames.len();
+        // Set when the prologue failed: the call's error is a binding error.
+        let mut failed_bind = false;
         let body_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ADR-19820 §5: a routine a parkable frame calls may join the chain
             // of parkable frames (`vm_task_park`); a resumed one continues where
@@ -996,12 +1020,19 @@ impl Interpreter {
             let (mut ip, is_task_root) =
                 self.task_frame_start(&cf.code, task_claim, saved_stack_depth);
             let mut result = Ok(());
-            // The deferred named defaults run in the finished frame, before
-            // the body (a resumed frame restored their values with its locals).
-            if !deferred_defaults.is_empty()
+            // The deferred named defaults and the `where` clauses run in the
+            // finished frame, before the body (a resumed frame restored their
+            // values with its locals).
+            if (runs_wheres || !deferred_defaults.is_empty())
                 && !resumed
-                && let Err(e) = self.run_light_named_default_prologue(cf, plan, &deferred_defaults)
+                && let Err(e) = self.run_light_named_prologue(
+                    cf,
+                    plan,
+                    (args, named_spec),
+                    (&deferred_defaults, runs_wheres),
+                )
             {
+                failed_bind = runs_wheres;
                 result = Err(e);
                 ip = cf.code.ops.len();
             }
@@ -1121,6 +1152,7 @@ impl Interpreter {
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
                 self.pop_light_call_caller_frame(pushed_caller_frame);
+                self.unwind_light_steps(light_steps);
                 if cf.code.is_routine {
                     self.topic_state.set_when_matched(saved_when_matched);
                 }
@@ -1167,6 +1199,7 @@ impl Interpreter {
         // above (explicit return / fail / error / natural fall-through)
         // reaches this point, there is no early `return` between push and
         // here.
+        self.leave_light_steps(cf, light_steps);
         self.pop_routine();
         self.pop_light_call_caller_frame(pushed_caller_frame);
 
@@ -1249,6 +1282,14 @@ impl Interpreter {
                     Ok(ret_val)
                 }
             }
+            Err(e) if failed_bind => Err(self.enhance_binding_error_at_site(
+                e,
+                site,
+                cf.package_sym(),
+                func_name,
+                &cf.param_defs,
+                &Self::args_with_named_pairs(args, named_spec),
+            )),
             Err(e) => Err(e),
         }
     }
