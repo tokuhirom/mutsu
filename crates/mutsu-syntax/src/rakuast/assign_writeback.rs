@@ -4,7 +4,7 @@
 //! `lvalue_call` attach the typed form consumed by the compiler.
 
 use super::assign_target::assign_to_target_expr;
-use crate::ast::Expr;
+use crate::ast::{DoBlockOrigin, Expr, Stmt};
 use crate::parser::wrap_finished_expr;
 use crate::symbol::Symbol;
 
@@ -64,7 +64,7 @@ fn method_lvalue_assign_expr_with_intent(
     // instead of dispatching a `.item` method-lvalue, which has no writable slot
     // and threw X::Assignment::RO.
     if method_name == "item" && method_args.is_empty() {
-        return assign_to_target_expr(target, value);
+        return assign_to_last_statement(target, value);
     }
     // A Slip RHS is the value assigned to the accessor, not an interpolation
     // into this generated helper call. Group it so the call compiler preserves
@@ -85,6 +85,25 @@ fn method_lvalue_assign_expr_with_intent(
         value,
         preserve_hash_entries,
     )
+}
+
+/// The assignment to what `$(EXPR)` holds: to the value of the last statement
+/// where it holds several (`$(5; $a) = 2`), the others running before it.
+// Cost: O(n), n = size of the target and value.
+fn assign_to_last_statement(target: Expr, value: Expr) -> Expr {
+    match target {
+        Expr::DoBlock {
+            mut body,
+            label: None,
+            origin: DoBlockOrigin::Desugar,
+        } if matches!(body.last(), Some(Stmt::Expr(_))) => {
+            if let Some(Stmt::Expr(last)) = body.pop() {
+                body.push(Stmt::Expr(assign_to_target_expr(last, value)));
+            }
+            Expr::desugar_block(body)
+        }
+        target => assign_to_target_expr(target, value),
+    }
 }
 
 /// The writeback call itself, for a caller that has already prepared `value`

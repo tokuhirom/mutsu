@@ -48,11 +48,11 @@ pub use paren::paren_expr;
 pub(in crate::parser) use paren::{
     adverb_not_allowed_error, colonpair_run_item, looks_like_colonpair_start,
 };
+pub use sigil_context::{context_statements, context_statements_expr};
 pub(super) use sigil_context::{
     hash_context_paren_expr, item_parens, itemized_brace_expr, itemized_bracket_expr,
-    itemized_context_paren_expr, itemized_paren_expr, list_context_paren_expr,
+    itemized_paren_expr, list_context_paren_expr, stacked_contextualizer,
 };
-pub use sigil_context::{item_statements_expr, item_statements_parts};
 
 // pub re-exports — visible throughout the crate
 pub use crate::rakuast::list_infix::lift_list_infix_in_arg_list;
