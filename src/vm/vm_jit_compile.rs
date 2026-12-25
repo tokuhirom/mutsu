@@ -202,15 +202,18 @@ pub(super) fn build(
     arms: &SiteArms,
     driver: Option<Driver>,
 ) -> Option<*const u8> {
-    build_tier(
-        code,
-        start,
-        end,
-        targets,
-        arms,
-        driver,
-        tier_for(end - start),
-    )
+    // Around a statement that a shim runs (`vm_jit_compound_step`) the code is
+    // mostly calls of shims, which the speed tier's optimizer cannot improve;
+    // the statement's own body compiles in its own right once it is hot.
+    let runs_statements = code.ops[start..end]
+        .iter()
+        .any(|op| super::vm_jit_compound_step::compound_end(op).is_some());
+    let tier = if runs_statements {
+        super::vm_jit_engine::Tier::Fast
+    } else {
+        tier_for(end - start)
+    };
+    build_tier(code, start, end, targets, arms, driver, tier)
 }
 
 /// [`build`] in an explicit tier.
