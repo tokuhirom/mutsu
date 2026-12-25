@@ -56,10 +56,13 @@ impl Interpreter {
             return self.call_infix_routine(canonical, &[left.clone(), right.clone()]);
         }
         // A smartmatch (`&infix:<~~>`, `[~~]`, `Z~~`) threads by its matcher's
-        // rules and answers a `Bool`, not a junction of them (#23210).
-        if matches!(canonical, "~~" | "!~~") {
-            let matched = self.try_smart_match(left, right)?;
-            return Ok(Value::truth(matched != (canonical == "!~~")));
+        // rules and answers a `Bool`, not a junction of them (#23210). A regex
+        // answers its `Match`, as the plain infix does.
+        if canonical == "~~" {
+            return self.match_element_value(left, right);
+        }
+        if canonical == "!~~" {
+            return Ok(Value::truth(!self.try_match_element(left, right)?));
         }
         // Thread junctions through arithmetic/comparison reduction ops
         if matches!(left.view(), ValueView::Junction { .. })
@@ -824,7 +827,7 @@ impl Interpreter {
                 return Ok(false);
             }
             let topic = self.quiet_topic_for_regex_match(item.clone());
-            return self.try_smart_match(&topic, pred);
+            return self.try_match_element(&topic, pred);
         }
         self.eval_predicate_truthy(pred)
     }
@@ -843,7 +846,7 @@ impl Interpreter {
         item: &Value,
     ) -> Result<bool, RuntimeError> {
         if Self::is_regex_like_value(pred) {
-            return self.try_smart_match(item, pred);
+            return self.try_match_element(item, pred);
         }
         self.eval_predicate_truthy(pred)
     }

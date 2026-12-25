@@ -84,7 +84,7 @@ impl Interpreter {
                     // `a R, b` is the two-element list `b, a`.
                     Value::array(vec![right, left])
                 } else if op == "~~" {
-                    Value::truth(self.vm_try_smart_match(&right, &left)?)
+                    self.smart_match_value(&right, &left)?
                 } else if matches!(op, ".." | "..^" | "^.." | "^..^") {
                     // `a R.. b` == `b .. a`: build the range with operands
                     // reversed. Reuse the dedicated range builders (which pop
@@ -131,7 +131,7 @@ impl Interpreter {
                                 Vec::with_capacity(left_list.len() * right_list.len());
                             for l in &left_list {
                                 for r in &right_list {
-                                    results.push(Value::truth(self.vm_try_smart_match(l, r)?));
+                                    results.push(self.match_element_value(l, r)?);
                                 }
                             }
                             Value::seq(results)
