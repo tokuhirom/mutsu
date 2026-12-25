@@ -32,6 +32,13 @@ run 2
     ｢my @s; react { whenever (supply { emit 1; emit 2 }).start({ $_ * 2 }) { whenever $_ { @s.push: $_ } } }; say @s.sort｣
         => ｢(2 4)
 ｣,
+    # The source is done long before the blocks are: it must not end the inner `whenever`s.
+    ｢my @s; react { whenever (supply { emit 1; emit 2 }).start({ sleep .05 * $_; $_ * 2 }) { whenever $_ { @s.push: $_ } } }; say @s｣
+        => ｢[2 4]
+｣,
+    ｢my @s; react { whenever (supply { emit 1; emit 2 }).start({ sleep .05 * $_; $_ * 2 }) { LAST @s.push("L"); whenever $_ { @s.push: $_; LAST @s.push("l") } } }; say @s｣
+        => ｢[L 2 l 4 l]
+｣,
     ｢say Supply.from-list(1,2,3).head(*).list; say Supply.from-list(1,2,3).tail(*).list｣
         => ｢(1 2 3)
 (1 2 3)
