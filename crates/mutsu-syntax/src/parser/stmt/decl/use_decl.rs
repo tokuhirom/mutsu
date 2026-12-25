@@ -115,7 +115,7 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     }
 
     if module == "fatal" {
-        super::super::simple::set_fatal_pragma();
+        super::super::simple::set_fatal_pragma(true);
     }
 
     // `use newline :lf|:cr|:crlf` uses a colonpair argument and must be preserved.
@@ -1038,6 +1038,9 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
     // (e.g. the empty-`<>` colonpair warning) for the rest of the current scope.
     if module == "worries" {
         crate::parser::stmt::simple::suppress_worries();
+    }
+    if module == "fatal" {
+        crate::parser::stmt::simple::set_fatal_pragma(false);
     }
     Ok((rest, Stmt::No { module, arg }))
 }

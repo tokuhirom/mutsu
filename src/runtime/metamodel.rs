@@ -608,6 +608,20 @@ impl Interpreter {
         class_name: &str,
         is_rw: bool,
     ) -> Result<(), RuntimeError> {
+        self.types
+            .classes_adding_declared_methods
+            .push(Symbol::intern(class_name));
+        let driven = self.drive_declared_how_methods(class_name, is_rw);
+        self.types.classes_adding_declared_methods.pop();
+        driven
+    }
+
+    // Cost: O(m), m = the declared methods, plus the overrides' own cost.
+    fn drive_declared_how_methods(
+        &mut self,
+        class_name: &str,
+        is_rw: bool,
+    ) -> Result<(), RuntimeError> {
         let Some(how_val) = self.types.registry().class_how_values.get(class_name).cloned() else {
             return Ok(());
         };

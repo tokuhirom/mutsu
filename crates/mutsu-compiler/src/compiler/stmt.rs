@@ -4286,6 +4286,9 @@ impl Compiler {
 
             // ADR-0048 Phase 2: `react {}` does not take a signature in raku.
             Stmt::React { body, .. } if self.emit_block_placeholder_die(body) => {}
+            Stmt::React { body, .. } if crate::ast::react_close::has_close(body) => {
+                self.compile_stmt(&crate::ast::react_close::expand(body));
+            }
             // --- React: event loop scope ---
             Stmt::React { body, .. } => {
                 let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });

@@ -288,7 +288,7 @@ pub(super) fn var_decl(name: String, expr: Expr, marks: VarMarks, bind: Option<B
 
 /// A name no program can spell.
 // Cost: O(1).
-fn fresh_name(what: &str) -> String {
+pub(super) fn fresh_name(what: &str) -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     format!("__mutsu_phaser_{what}_{id}")
@@ -296,7 +296,7 @@ fn fresh_name(what: &str) -> String {
 
 /// Whether `stmt` names the variable `name` (in `VarDecl` spelling).
 // Cost: O(n), n = size of `stmt`.
-fn mentions(stmt: &Stmt, name: &str) -> bool {
+pub(super) fn mentions(stmt: &Stmt, name: &str) -> bool {
     struct Find<'a>(&'a str, bool);
     impl Visit<'_> for Find<'_> {
         fn visit_name(&mut self, name: &str, kind: NameKind) {
