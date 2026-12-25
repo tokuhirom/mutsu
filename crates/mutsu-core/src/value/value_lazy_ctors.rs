@@ -75,7 +75,7 @@ impl LazyList {
         let made = self.lazy_pipe.is_some()
             || self.compiled_code.is_some()
             || self.sequence_spec.is_some()
-            || self.cache.lock().unwrap().is_some();
+            || !self.cache.lock().is_ok_and(|cache| cache.is_none());
         self.elems_count.as_ref().filter(|_| !made)
     }
 
