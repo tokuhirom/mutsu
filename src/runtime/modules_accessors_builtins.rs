@@ -104,6 +104,7 @@ mod builtins_operators_fallback;
 pub(crate) mod type_invocation;
 mod failure_subclass;
 mod method_defer_lazy_where;
+mod method_defer_parent_multis;
 mod reified_kind;
 pub(crate) mod fallback_prefailed;
 mod builtins_operators_infix;

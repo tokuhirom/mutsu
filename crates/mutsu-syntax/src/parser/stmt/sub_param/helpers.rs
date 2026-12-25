@@ -359,6 +359,7 @@ pub fn constant_literal(name: &str) -> Option<crate::ast::Literal> {
     }
     let value = match name {
         "Inf" => f64::INFINITY,
+        "NaN" => f64::NAN,
         "pi" | "\u{03C0}" => std::f64::consts::PI,
         "tau" | "\u{03C4}" => std::f64::consts::TAU,
         "e" | "\u{1D452}" => std::f64::consts::E,

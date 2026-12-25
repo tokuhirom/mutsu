@@ -3471,7 +3471,11 @@ impl Interpreter {
             OpCode::FlattenSlurpy => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let mut items = Vec::new();
-                crate::vm::vm_value_helpers::flatten_value_for_slurpy(&val, &mut items);
+                if crate::runtime::utils::value_is_itemized_container(&val) {
+                    items.push(val);
+                } else {
+                    crate::vm::vm_value_helpers::flatten_value_for_slurpy(&val, &mut items);
+                }
                 self.stack.push(Value::real_array(items));
                 *ip += 1;
             }

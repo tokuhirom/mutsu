@@ -432,10 +432,11 @@ impl TrChunk {
         use std::sync::OnceLock;
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| {
-            !matches!(
-                std::env::var("MUTSU_TRIR").as_deref(),
-                Ok("off") | Ok("0") | Ok("false")
-            )
+            !crate::opcode::frame_needs::full_frames()
+                && !matches!(
+                    std::env::var("MUTSU_TRIR").as_deref(),
+                    Ok("off") | Ok("0") | Ok("false")
+                )
         })
     }
 }

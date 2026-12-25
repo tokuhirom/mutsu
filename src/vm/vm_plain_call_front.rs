@@ -40,7 +40,8 @@ pub(super) struct PlainStamp {
 fn plain_call_front_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
-        !matches!(std::env::var("MUTSU_PLAIN_CALL").ok().as_deref(), Some(v)
+        !crate::opcode::frame_needs::full_frames()
+            && !matches!(std::env::var("MUTSU_PLAIN_CALL").ok().as_deref(), Some(v)
             if v == "0" || v.eq_ignore_ascii_case("off"))
     })
 }

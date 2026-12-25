@@ -261,10 +261,23 @@ impl Interpreter {
                             _ => None,
                         });
                 let sigil = attr_name_raw.chars().next().unwrap_or('$');
+                // A typed scalar starts as the type object, as a declared one
+                // does; a native one starts at zero without a default.
+                let seed = type_constraint
+                    .as_deref()
+                    .filter(|tc| {
+                        sigil == '$'
+                            && *tc != "Mu"
+                            && crate::runtime::methods_object::native_scalar_default(tc).is_none()
+                    })
+                    .map(|tc| {
+                        crate::opcode::DeclTraitArg::Literal(Value::package(Symbol::intern(tc)))
+                    });
                 let attribute = ClassAttributeDef {
                     name: bare_name.clone(),
                     is_public: has_accessor,
-                    default: None,
+                    default_is_seed: seed.is_some(),
+                    default: seed,
                     captured_env: None,
                     captured_unit: None,
                     role_param_bindings: None,
@@ -277,7 +290,6 @@ impl Interpreter {
                     declared_shape: None,
                     source_line: None,
                     source_file: None,
-                    default_is_seed: false,
                     default_is_trait: false,
                 };
                 if let Some((group, role_id)) = role_target {

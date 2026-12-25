@@ -296,33 +296,31 @@ impl Interpreter {
     }
 
     /// Handle :exists:kv/:exists:p with dynamic :$delete on multidim index.
-    /// Args: [var_name_str, negated_bool, delete_flag, adverb_name, dim0, dim1, ...]
+    /// Args: [target, negated_bool, delete_flag, adverb_name, dim0, dim1, ...]
     pub(super) fn builtin_multidim_exists_adverb_dyn(
         &mut self,
-        args: &mut [Value],
+        args: &[Value],
     ) -> Result<Value, RuntimeError> {
         if args.len() < 5 {
             return Err(RuntimeError::new(
                 "__mutsu_multidim_exists_adverb_dyn requires 5+ args",
             ));
         }
-        let var_name = args[0].to_string_value();
         let negated = args[1].truthy();
         let do_delete = args[2].truthy();
         let adverb = args[3].to_string_value();
         let raw_indices = args[4..].to_vec();
 
         // First get value (need to read before potentially deleting)
-        let target_val = self.env.get(&var_name).cloned().unwrap_or(Value::NIL);
+        let target_val = args[0].deref_container();
         let indices = self.resolve_multidim_indices(&target_val, &raw_indices)?;
 
         // Multi-result mode for Whatever/list indices
         if has_multi_indices(&indices) {
             let mut leaves = Vec::new();
             multidim_collect_leaves(&target_val, &indices, &[], &mut leaves);
-            if do_delete && let Some(t) = self.env.get_mut(&var_name) {
-                multidim_delete(t, &indices);
-                self.writeback_multidim_var_to_local(&var_name);
+            if do_delete {
+                multidim_delete(&mut target_val.clone(), &indices);
             }
             let mut out = Vec::new();
             for (path, value, is_hole) in leaves {
@@ -357,9 +355,8 @@ impl Interpreter {
 
         let (value, is_hole) = multidim_index_with_hole(&target_val, &indices);
         // Then delete if requested
-        if do_delete && let Some(target) = self.env.get_mut(&var_name) {
-            multidim_delete(target, &indices);
-            self.writeback_multidim_var_to_local(&var_name);
+        if do_delete {
+            multidim_delete(&mut target_val.clone(), &indices);
         }
 
         // Canonical hole predicate (ADR-0049 §1.6/§4 slice 5) -- see
