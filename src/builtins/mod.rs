@@ -17,7 +17,6 @@ pub(crate) mod lazy_slip;
 pub(crate) mod map_hash_coerce;
 pub(crate) mod math_prim;
 pub(crate) mod method_introspection;
-mod method_snapshot_index_gen;
 pub(crate) mod method_table;
 pub(crate) mod methods_0arg;
 mod methods_narg;
@@ -43,26 +42,13 @@ pub(crate) mod stream_decoder;
 pub(crate) mod string_pos;
 pub(crate) mod substr;
 pub(crate) mod transliterate;
-pub(crate) mod unicode;
-pub(crate) mod unicode_blocks;
-// The general-category table and NFC live in `crate::ucd`, below the parser
-// (issue #10779); these keep the old paths.
-pub(crate) use crate::ucd::gc as unicode_gc;
-pub(crate) use crate::ucd::normalize::nfc;
-// Test-only: the generators and verifiers for the tables below. Declared with
-// the `#[path]` form so `check-panic-surface` excludes them -- their
-// `expect`/`panic!` calls are test scaffolding, where failing loudly is the
-// correct behaviour, and should not consume the production panic budget.
-pub(crate) use crate::ucd::unicode_name;
-pub(crate) mod unicode_prop_class;
-pub(crate) mod unicode_script;
-mod unicode_script_data;
-#[cfg(test)]
-#[path = "unicode_script_gen.rs"]
-mod unicode_script_gen;
-pub(crate) mod uniprop;
-mod uniprop_tables;
+// The Unicode properties need no interpreter and live in `mutsu-core`; these
+// keep the old paths.
 use crate::value::{RuntimeError, Value, ValueView};
+pub(crate) use mutsu_core::builtins::{
+    method_snapshot_index_gen, nfc, unicode, unicode_blocks, unicode_gc, unicode_name,
+    unicode_prop_class, uniprop,
+};
 use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero};
 

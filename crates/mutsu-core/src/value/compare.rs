@@ -177,6 +177,13 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
         }
         return al.len().cmp(&bl.len()) as i32;
     }
+    // An object of a list class is ordered by its elements too.
+    if a.is_iterable_instance() || b.is_iterable_instance() {
+        let (al, bl) = (a.list_subclass_storage(), b.list_subclass_storage());
+        if al.is_some() || bl.is_some() {
+            return compare_values(al.as_ref().unwrap_or(a), bl.as_ref().unwrap_or(b));
+        }
+    }
     // An undefined value compares as `.Stringy`, which is `""`.
     let undefined = |v: &Value| v.is_package_value() || v.is_nil();
     if undefined(a) || undefined(b) {

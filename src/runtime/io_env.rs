@@ -418,11 +418,15 @@ impl Interpreter {
             if crate::runtime::handle_io::handle_id_from_value(&handle).is_some() {
                 return self.write_to_handle_value(&handle, text, newline);
             }
-            let payload = if newline {
-                format!("{}\n", text)
-            } else {
-                text.to_string()
-            };
+            let mut payload = text.to_string();
+            if newline {
+                // `say` and `put` end the text with the handle's own `nl-out`.
+                match self.call_method_with_values(handle.clone(), "nl-out", Vec::new()) {
+                    Ok(nl) => payload.push_str(&nl.to_string_value()),
+                    Err(e) if e.is_method_not_found() => payload.push('\n'),
+                    Err(e) => return Err(e),
+                }
+            }
             // A user `$*OUT`/`$*ERR` handle's `print` method can mutate a
             // captured-outer caller lexical (the classic output-capture idiom:
             // `my $out; my $*OUT = class { method print(*@a) { $out ~= @a.join } }`).

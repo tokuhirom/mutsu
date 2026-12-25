@@ -253,7 +253,7 @@ impl Interpreter {
         // so a closure escaping the branch still reaches the routine (#21848).
         let routine_snapshot = facts
             .declares_routines
-            .then(|| self.snapshot_routine_registry());
+            .then(|| self.open_routine_region(code, *ip, resume_ip.is_some()));
         if routine_snapshot.is_some() {
             self.push_block_scope_depth();
         }
@@ -288,9 +288,10 @@ impl Interpreter {
             .block_declared_vars
             .push(crate::runtime::NameSet::default());
         let res = match resume_ip {
-            Some(at) => self
-                .reenter_suspended_block(code, body_start, at, owned_slots, compiled_fns)
-                .and_then(|()| self.run_range(code, at, body_end, compiled_fns)),
+            Some(at) => {
+                self.reenter_suspended_block(code, owned_slots);
+                self.run_range(code, at, body_end, compiled_fns)
+            }
             None => self.run_range(code, body_start, body_end, compiled_fns),
         };
         let suspension = match &res {
@@ -403,7 +404,7 @@ impl Interpreter {
         self.pop_loop_local_scope(code);
         if let Some(snapshot) = routine_snapshot {
             self.pop_block_scope_depth();
-            self.restore_routine_registry(snapshot);
+            self.close_routine_region(code, *ip, snapshot, suspension.is_some());
         }
         // A branch is its own lexical scope: a `my $x` declared inside it that
         // does NOT shadow an outer binding must not leak out (Raku semantics).

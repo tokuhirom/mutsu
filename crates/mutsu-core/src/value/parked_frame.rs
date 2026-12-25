@@ -1,0 +1,114 @@
+//! A suspended call frame, as a value: what a `start` task parked on an
+//! `await` (ADR-19820) and a lazy `gather` suspended in a routine it called
+//! (#23779) save for each frame of the chain, and rebuild it from.
+
+use super::{ForLoopResumeState, InlineGivenScope, Value};
+use crate::env::Env;
+
+/// The run-time readonly verdicts of the executing frame's sigilless
+/// parameter slots (ADR-19693 D2/D3).
+///
+/// A sigilless parameter (`\v`) bound to a value is a readonly term; bound to
+/// a container it writes through. Which one is known only when the binder
+/// runs, so the verdict is a fact of the frame, not of the code. It lives
+/// here, beside the frame's slot window: `Locals::push_frame` saves the
+/// caller's record in the `CallerFrame` handle and starts the callee with
+/// none, and `Locals::pop_frame` puts the caller's back. Every frame kind
+/// that opens a slot window therefore saves and restores it with its record,
+/// and a reader can never see a verdict of a frame that is not executing.
+///
+/// `code` names the body (`CompiledCode`) whose slot numbers the bits use; a
+/// reader running another body at the same base gets no answer. Slots past
+/// [`SlotVerdicts::CAPACITY`] keep their env marker instead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlotVerdicts {
+    /// The address of the `CompiledCode` the bits describe (0: no record).
+    pub code: usize,
+    /// Bit `i` set: slot `i`'s verdict is recorded here.
+    pub known: u64,
+    /// Bit `i` set: slot `i` is bound readonly (a subset of `known`).
+    pub readonly: u64,
+}
+
+impl SlotVerdicts {
+    /// How many slots one record covers.
+    pub const CAPACITY: usize = 64;
+
+    /// The verdict of slot `slot` of the body at `code` (`Some(true)`
+    /// readonly, `Some(false)` writable), if this record keeps it.
+    // Cost: O(1).
+    #[inline]
+    pub fn slot(&self, code: usize, slot: usize) -> Option<bool> {
+        if self.known == 0 || self.code != code || slot >= Self::CAPACITY {
+            return None;
+        }
+        let bit = 1u64 << slot;
+        (self.known & bit != 0).then_some(self.readonly & bit != 0)
+    }
+
+    /// Record slot `slot`'s verdict for the body at `code`, or `false` when
+    /// the slot is past [`Self::CAPACITY`] or the record describes another
+    /// body.
+    // Cost: O(1).
+    #[inline]
+    pub fn record(&mut self, code: usize, slot: usize, readonly: bool) -> bool {
+        if slot >= Self::CAPACITY || (self.known != 0 && self.code != code) {
+            return false;
+        }
+        self.code = code;
+        let bit = 1u64 << slot;
+        self.known |= bit;
+        if readonly {
+            self.readonly |= bit;
+        } else {
+            self.readonly &= !bit;
+        }
+        true
+    }
+}
+
+/// Who a parkable frame belongs to: a closure (by its block's id; the root
+/// is one) or a compiled routine (by its code, which a re-dispatch of the
+/// same call with the same arguments picks again).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FrameKey {
+    Closure(u64),
+    Routine(usize),
+}
+
+/// A parked frame.
+#[derive(Clone, Debug)]
+pub struct ParkedFrame {
+    /// Whose frame this is; the frame entered on resume must be the same.
+    pub key: FrameKey,
+    /// The address of the `CompiledCode` it ran.
+    pub code: usize,
+    /// The op to continue at: the `await` or call op, re-run on resume, or
+    /// the outermost loop/`try` op the park unwound through, re-entered with
+    /// [`Self::loop_resume`].
+    pub ip: usize,
+    pub locals: Vec<Value>,
+    /// The id of the frame's routine invocation, which a resume runs on under:
+    /// a bare `$` and the variables a nested sub captured are kept by it.
+    pub invocation_id: u64,
+    pub verdicts: SlotVerdicts,
+    pub stack: Vec<Value>,
+    /// Given scopes owned by this frame at the suspension point.
+    pub inline_given_scopes: Vec<InlineGivenScope>,
+    pub env: Env,
+    /// The resume records of the loops and `try` regions the park unwound
+    /// through (the records a lazy `gather` suspends with, ADR-19820 §2).
+    pub loop_resume: Option<ForLoopResumeState>,
+    /// The routine tables of the regions the frame was in.
+    pub registries: Vec<SuspendedRegistry>,
+}
+
+/// The routine tables a region that declares a `sub` had when it suspended.
+#[derive(Clone, Debug)]
+pub struct SuspendedRegistry {
+    /// The code object (its ops' address) and the op of the region.
+    pub code: usize,
+    pub ip: usize,
+    /// The interpreter's registry snapshot, which this crate cannot name.
+    pub tables: std::sync::Arc<dyn std::any::Any + Send + Sync>,
+}

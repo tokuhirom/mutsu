@@ -12,6 +12,11 @@
 //! The predicate is a whitelist: every op of the body must be one that reads
 //! no name, and the chunk must carry none of the flags that reach a name
 //! another way. An op outside the list makes the body capture as before.
+//!
+//! `-> $x { $x + $i }` is one step away: it also reads `$i`, but only through
+//! its upvalue array ([`OpCode::GetUpvalue`]). Of the snapshot, such a body can
+//! observe the bindings of those variables and nothing else, so its env needs
+//! to hold just them ([`CompiledCode::upvalue_only_closure`], #23858).
 
 use super::{CompiledCode, OpCode};
 use crate::value::ValueView;
@@ -31,29 +36,83 @@ impl CompiledCode {
             .get_or_init(|| self.compute_capture_free_closure())
     }
 
-    // Cost: O(o + f), o = ops, f = free variables and locals.
+    /// The body reads its creator's variables, and reads each of them only
+    /// through its upvalue array, or as the topic `$_` (see the module doc).
+    /// False for a body that reads nothing of its creator. Memoized per chunk.
+    // Cost: O(1) after the first call, which is O(o + f * u), o = ops, f = free
+    // variables, u = upvalues.
+    pub fn upvalue_only_closure(&self) -> bool {
+        *self
+            .upvalue_only_closure_memo
+            .get_or_init(|| self.compute_upvalue_only_closure())
+    }
+
+    // Cost: O(o + f * u), o = ops, f = free variables, u = upvalues.
+    fn compute_upvalue_only_closure(&self) -> bool {
+        let topic = crate::symbol::wk::topic();
+        (self.reads_outer_topic() || !self.upvalue_syms.is_empty())
+            && self.free_var_syms.iter().all(|sym| {
+                *sym == topic
+                    || (sym.flags() & crate::symbol::flags::PLAIN_USER_LEXICAL != 0
+                        && self.upvalue_syms.contains(sym))
+            })
+            && self.names_nothing_by_flag()
+            && self.ops.iter().all(|op| match op {
+                OpCode::GetGlobal(name_idx, _) => self.const_sym(*name_idx) == topic,
+                OpCode::GetUpvalue { .. }
+                | OpCode::IndexUpvalue { .. }
+                | OpCode::KeyUpvalue { .. }
+                | OpCode::KeyUpvalueAt { .. }
+                | OpCode::GetLocalDeferred(_)
+                | OpCode::Index { .. }
+                | OpCode::IndexTailElem { .. }
+                | OpCode::StringConcat(_)
+                | OpCode::StrEqLocalConst { .. }
+                | OpCode::StrCmpLocals { .. } => true,
+                // An argument's source name is looked up in the frame
+                // (`is rw` writeback), which reaches the capture.
+                OpCode::CallMethod {
+                    arg_sources_idx: Some(_),
+                    ..
+                }
+                | OpCode::CallMethodMut {
+                    arg_sources_idx: Some(_),
+                    ..
+                } => false,
+                op => self.op_reads_no_name(op),
+            })
+    }
+
+    /// A block that reads a topic it does not declare shares its creator's
+    /// (`Interpreter::topic_container_cell`).
+    // Cost: O(l), l = locals.
+    pub fn reads_outer_topic(&self) -> bool {
+        self.reads_topic && !self.locals_sym.contains(&crate::symbol::wk::topic())
+    }
+
+    // Cost: O(o + l), o = ops, l = locals.
     fn compute_capture_free_closure(&self) -> bool {
-        if self.is_routine
+        self.free_var_syms.is_empty()
+            && self.upvalue_syms.is_empty()
+            && !self.reads_outer_topic()
+            && self.names_nothing_by_flag()
+            && self.ops.iter().all(|op| self.op_reads_no_name(op))
+    }
+
+    /// No flag of the chunk says that it reaches a name by a route its ops do
+    /// not show.
+    // Cost: O(1).
+    fn names_nothing_by_flag(&self) -> bool {
+        !(self.is_routine
             || self.needs_reflective_capture
             || self.static_name_lookup
             || self.uses_routine_state
             || self.reads_routine_magical
             || self.is_supply_block_body
             || !self.closure_compiled_codes.is_empty()
-            || !self.free_var_syms.is_empty()
-            || !self.upvalue_syms.is_empty()
             || !self.lexsub_refs.is_empty()
             || !self.state_locals.is_empty()
-            || !self.outer_ref_names.is_empty()
-        {
-            return false;
-        }
-        // A block that reads a topic it does not declare shares its
-        // creator's (`Interpreter::topic_container_cell`).
-        if self.reads_topic && !self.locals_sym.contains(&crate::symbol::wk::topic()) {
-            return false;
-        }
-        self.ops.iter().all(|op| self.op_reads_no_name(op))
+            || !self.outer_ref_names.is_empty())
     }
 
     // Cost: O(1).

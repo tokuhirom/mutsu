@@ -19,8 +19,8 @@ Every program declares the name once outside the scope (`outer`) and once inside
 One fixture file holds all scopes of one declaration: the program, what Rakudo
 prints, and the labels of the lines mutsu still gets wrong. The tests
 `t/vm/scope/scope-shapes-*.t` fail when a line differs that is not listed, and
-also when a listed line is right: whoever fixes a line re-cuts the list with
-`known`, which must only ever remove labels.
+report a listed line that is right: `known` re-cuts the list, and must only ever
+remove labels.
 """
 import pathlib
 import re

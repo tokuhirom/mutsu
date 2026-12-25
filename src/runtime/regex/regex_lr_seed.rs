@@ -492,7 +492,7 @@ impl Interpreter {
                 options,
             );
         }
-        self.push_routine_with_location(
+        self.push_regex_routine(
             frame_pkg,
             Symbol::intern(rule_name),
             self.current_source_line(),

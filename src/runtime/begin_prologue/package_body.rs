@@ -100,11 +100,13 @@ pub(super) fn split_package_decl(stmt: Stmt) -> (Stmt, Option<Stmt>) {
                     .into_iter()
                     .collect();
             our_names.sort();
+            let constants = crate::compiler::Compiler::package_body_our_constants(body);
             let runtime = Stmt::PackageRuntimeBody {
                 name,
                 body: runtime,
                 lexicals,
                 our_names,
+                constants,
                 decl,
             };
             (stmt, Some(runtime))
