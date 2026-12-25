@@ -706,6 +706,7 @@ impl Interpreter {
             let sig_info = crate::value::signature::param_defs_to_sig_info(
                 &full_param_defs,
                 return_type.clone(),
+                crate::value::signature::SigHome::Routine,
             );
             // Thread an owner key so a parameter's own `#=`/`#|` doc comment
             // is reachable through `.signature.params[N].WHY` -- mirrors

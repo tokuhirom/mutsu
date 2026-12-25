@@ -572,7 +572,15 @@ impl Interpreter {
                 ValueView::Str(s) => Some(s.to_string()),
                 _ => None,
             });
-        let mut info = param_defs_to_sig_info(&param_defs, return_type);
+        let mut info = param_defs_to_sig_info(&param_defs, return_type, data.signature_home());
+        // Names without declarations are placeholders (`sub { $^a + $:b }`),
+        // which take any `Mu` in a routine too.
+        if data.param_defs.is_empty() && !data.params.is_empty() {
+            for param in &mut info.params {
+                param.untyped_is_mu = true;
+            }
+            info.params.sort_by_key(|param| param.named);
+        }
         for param in &mut info.params {
             param.resolved_value_constraint =
                 param.type_constraint.as_deref().and_then(captured_constraint);

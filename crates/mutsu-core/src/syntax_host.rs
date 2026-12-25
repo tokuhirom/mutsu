@@ -25,7 +25,11 @@ static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHo
         )
     },
     make_signature: |params: &[ParamDef], return_type| {
-        let sig_info = crate::value::signature::param_defs_to_sig_info(params, return_type);
+        let sig_info = crate::value::signature::param_defs_to_sig_info(
+            params,
+            return_type,
+            crate::value::signature::SigHome::Block,
+        );
         HostValue::new(crate::value::signature::make_signature_value(
             sig_info, None,
         ))
@@ -69,7 +73,11 @@ fn signature_params(source: SignatureSource<'_>) -> Option<Vec<SignatureParam>> 
     let built;
     let literal = match source {
         SignatureSource::Params(defs, return_type) => {
-            let info = crate::value::signature::param_defs_to_sig_info(defs, return_type.cloned());
+            let info = crate::value::signature::param_defs_to_sig_info(
+                defs,
+                return_type.cloned(),
+                crate::value::signature::SigHome::Block,
+            );
             built = crate::value::signature::make_signature_value(info, None);
             &built
         }
