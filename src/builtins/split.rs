@@ -556,17 +556,26 @@ pub(crate) fn apply_split_opts(
 /// Get the list of string splitters from a value (single string or array of strings).
 /// Returns None if the splitter is a regex or contains regexes.
 fn get_string_splitters(splitter: &Value) -> Option<Vec<String>> {
+    // A `Mixin` may be a regex with roles, a `Routine` a named regex.
+    let not_plain = |value: &Value| {
+        matches!(
+            value.view(),
+            ValueView::Regex(_)
+                | ValueView::RegexWithAdverbs(..)
+                | ValueView::Sub(..)
+                | ValueView::Mixin(..)
+                | ValueView::Routine { is_regex: true, .. }
+        )
+    };
     match splitter.view() {
-        ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) | ValueView::Sub(..) => None,
+        _ if not_plain(splitter) => None,
         ValueView::Array(items, _) => {
             let mut strings = Vec::new();
             for item in items.iter() {
-                match item.view() {
-                    ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) | ValueView::Sub(..) => {
-                        return None;
-                    }
-                    _ => strings.push(item.to_string_value()),
+                if not_plain(item) {
+                    return None;
                 }
+                strings.push(item.to_string_value());
             }
             Some(strings)
         }

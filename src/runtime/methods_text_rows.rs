@@ -190,31 +190,37 @@ impl Interpreter {
         if let Some(done) = self.method_through_regex_wrappers(&target, "split", &args, 0) {
             return done;
         }
-        // A named regex passed as a value (`.split(&Named)`) is a `Routine`;
-        // split with its regex source, as `.subst` and `.match` do.
         let mut args = args;
         if let Some(first) = args.first_mut() {
-            *first = match first.view() {
-                // A list of splitters may hold regexes among its strings.
-                ValueView::Array(items, _)
-                    if items.iter().any(|item| {
-                        matches!(
-                            item.view(),
-                            ValueView::Mixin(..) | ValueView::Routine { is_regex: true, .. }
-                        )
-                    }) =>
-                {
-                    Value::array(
-                        items
-                            .iter()
-                            .map(|item| self.regex_routine_as_regex_value(item.clone()))
-                            .collect(),
-                    )
-                }
-                _ => self.regex_routine_as_regex_value(first.clone()),
-            };
+            *first = self.splitter_regexes(first);
         }
         let splitter = args.first().cloned();
         self.with_regex_closure_scope(splitter, |me| me.handle_split_method(target, args))
+    }
+
+    /// The splitter `splitter` with a named regex, passed as a value
+    /// (`.split(&Named)`) and so a `Routine`, as its regex: alone or in a list
+    /// of splitters, as `.subst` and `.match` take it.
+    // Cost: O(s), s = splitters of a list.
+    pub(super) fn splitter_regexes(&mut self, splitter: &Value) -> Value {
+        match splitter.view() {
+            // A list of splitters may hold regexes among its strings.
+            ValueView::Array(items, _)
+                if items.iter().any(|item| {
+                    matches!(
+                        item.view(),
+                        ValueView::Mixin(..) | ValueView::Routine { is_regex: true, .. }
+                    )
+                }) =>
+            {
+                Value::array(
+                    items
+                        .iter()
+                        .map(|item| self.regex_routine_as_regex_value(item.clone()))
+                        .collect(),
+                )
+            }
+            _ => self.regex_routine_as_regex_value(splitter.clone()),
+        }
     }
 }

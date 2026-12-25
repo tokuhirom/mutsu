@@ -65,7 +65,11 @@ impl Ctx {
     /// enclosing scope's.
     // Cost: O(1).
     fn declare_symbol(&mut self, symbol: String, now: Declared) -> Option<Declared> {
-        let scope: &mut Scope = self.scopes.iter_mut().rev().find(|s| !s.header)?;
+        let scope: &mut Scope = self
+            .scopes
+            .iter_mut()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header)?;
         scope.symbols.insert(symbol, now)
     }
 
@@ -87,6 +91,9 @@ impl Ctx {
     // Cost: O(1).
     pub(super) fn imply_routine_names(&mut self) {
         self.imply(&ROUTINE_NAMES);
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.kind = super::ScopeKind::Sub;
+        }
     }
 
     /// The innermost scope is a block that takes its topic as `$_`.
@@ -265,7 +272,11 @@ impl Ctx {
         let earlier = if is_my {
             self.declare_symbol(symbol, now)
         } else {
-            let scope = self.scopes.iter().rev().find(|s| !s.header);
+            let scope = self
+                .scopes
+                .iter()
+                .rev()
+                .find(|s| s.kind != super::ScopeKind::Header);
             scope.and_then(|scope| scope.symbols.get(&symbol).copied())
         };
         let joins = family && matches!(earlier, Some(Declared::Routine { family: true, .. }));

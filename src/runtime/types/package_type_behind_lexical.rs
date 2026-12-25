@@ -75,7 +75,7 @@ impl Interpreter {
     /// spelling is the member of another `A`.
     // Cost: O(1) while `A` was only ever bound to its own type, else O(n), n =
     // length of `name`, plus hashed probes.
-    fn member_of_lexical_type(&self, name: &str) -> Option<Symbol> {
+    pub(in crate::runtime) fn member_of_lexical_type(&self, name: &str) -> Option<Symbol> {
         let own = Symbol::intern(name);
         let head = crate::qualified::outermost_package(own).filter(|head| *head != own)?;
         // Nothing ever bound `A` to a type but its own, so to no lexical one.

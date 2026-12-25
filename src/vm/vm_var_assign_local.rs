@@ -32,7 +32,7 @@ impl Interpreter {
             return Ok(lazy_array);
         }
         let body = std::sync::Arc::clone(&body);
-        self.pull_seq_body(&body)?;
+        self.pull_stored_seq(&raw, &body)?;
         Ok(raw)
     }
 
