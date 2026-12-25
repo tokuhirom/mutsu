@@ -3721,8 +3721,9 @@ impl Interpreter {
                 self.item_arg_container().set(binds);
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1), plus a capture per routine the code declares in the scope.
             OpCode::EvalSite(scope) => {
+                self.bind_eval_site_lexsubs(code, *scope);
                 self.eval.site = Some((std::ptr::from_ref(code) as usize, *scope));
                 *ip += 1;
             }
@@ -5306,6 +5307,7 @@ impl Interpreter {
                 bare_args,
                 upvalue,
                 local_slot,
+                static_arg_types,
             } => {
                 self.sync_source_line(code, *ip);
                 self.arm_task_root_call(code);
@@ -5314,7 +5316,10 @@ impl Interpreter {
                     *name_idx,
                     *arity,
                     *arg_sources_idx,
-                    *bare_args,
+                    super::vm_call_func_ops::CodeVarSite {
+                        bare_args: *bare_args,
+                        static_arg_types: *static_arg_types,
+                    },
                     match (upvalue, local_slot) {
                         (Some(index), _) => {
                             super::vm_call_func_ops::CodeVarBinding::Upvalue(*index)

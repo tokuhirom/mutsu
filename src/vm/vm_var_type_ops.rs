@@ -555,6 +555,18 @@ impl Interpreter {
                 .map(|c| c.ty);
             return (constraint, true);
         }
+        // The same for a variable the running routine or closure closes over
+        // through its frame's link to the declaring activation.
+        if free_var_store
+            && self.env().frame_capture_holds(name_sym)
+            && let Some(ValueView::ContainerRef(cell)) =
+                self.env().get_sym(name_sym).map(Value::view)
+        {
+            let constraint = crate::value::lookup_cell_constraint(&cell)
+                .filter(|c| c.element_of.is_none())
+                .map(|c| c.ty);
+            return (constraint, true);
+        }
         if free_var_store && let Some(constraint) = self.class_body_static_store_type(name) {
             return (constraint, true);
         }

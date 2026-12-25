@@ -1,7 +1,7 @@
 //! `OpCode::LexImportCall`: a bareword call lexically inside a block that
 //! `use`s a module calls the routine the import bound (ADR-8751 stage 1).
 
-use super::vm_call_func_ops::CodeVarBinding;
+use super::vm_call_func_ops::{CodeVarBinding, CodeVarSite};
 use super::*;
 use crate::value::FunctionDefHostExt;
 
@@ -170,6 +170,13 @@ impl Interpreter {
             CodeVarBinding::Bound(value) => Some((value.clone(), key.world)),
             _ => None,
         });
+        // A trait family's dispatcher has no built-in fallback: a call none of
+        // the imported candidates accepts is the by-name call's, which
+        // reaches CORE's candidates.
+        let trait_args = (matches!(binding, CodeVarBinding::Bound(_))
+            && name.with_str(crate::runtime::lexical_imports::is_trait_mod_family))
+        .then(|| self.stack[self.stack.len() - arity as usize..].to_vec());
+        let base = self.stack.len();
         self.caches.imported_multi.recorded = false;
         self.caches.imported_multi.armed = armed;
         let result = self.exec_call_on_code_var_op(
@@ -177,12 +184,22 @@ impl Interpreter {
             name_idx,
             arity,
             arg_sources_idx,
-            bare_args,
+            CodeVarSite {
+                bare_args,
+                ..CodeVarSite::default()
+            },
             binding,
             compiled_fns,
         );
         if let Some((value, world)) = settle {
             self.settle_imported_multi_arm(&value, world);
+        }
+        if let Some(args) = trait_args
+            && matches!(&result, Err(e) if Self::is_trait_mod_no_candidate(e))
+        {
+            self.stack.truncate(base - arity as usize);
+            self.stack.extend(args);
+            return Ok(false);
         }
         result.inspect_err(|e| self.record_call_resume_point(code, call_ip, e))?;
         Ok(true)
@@ -348,8 +365,16 @@ impl Interpreter {
                 CodeVarBinding::Routine(def)
             }
         };
-        self.exec_call_on_code_var_op(code, name_idx, arity, None, false, binding, compiled_fns)
-            .inspect_err(|e| self.record_call_resume_point(code, call_ip, e))?;
+        self.exec_call_on_code_var_op(
+            code,
+            name_idx,
+            arity,
+            None,
+            CodeVarSite::default(),
+            binding,
+            compiled_fns,
+        )
+        .inspect_err(|e| self.record_call_resume_point(code, call_ip, e))?;
         Ok(true)
     }
 

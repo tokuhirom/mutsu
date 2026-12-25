@@ -1239,6 +1239,7 @@ mod type_redeclaration;
 mod will_complain;
 pub use core_named_types::make_core_named_types_lexical;
 pub use hoist_nested_types::{is_plain_value, nested_type_decls};
+pub use method_sub_forms::is_method_sub_form_mark;
 pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
@@ -1412,6 +1413,12 @@ pub struct Compiler {
     /// name in this closure body reaches through its binding, not by name
     /// (`block_lexsubs.rs`). Empty outside closure bodies.
     enclosing_lexsubs: Vec<Symbol>,
+    /// The routines of this routine body its closures read as bindings
+    /// though they are registered (`note_registered_lexsubs`).
+    registered_lexsubs: Vec<Symbol>,
+    /// The routines the type body whose methods are being compiled declares
+    /// (`body_routine_names`).
+    type_body_routine_names: Vec<Symbol>,
     /// The lexical types (`my class`/`my role`) each active block scope of
     /// this compilation declares, as `(local_scopes depth, name)`; see
     /// `block_lexical_types.rs` (#17711).
@@ -2674,6 +2681,8 @@ impl Compiler {
             unit_block_lexical_types: Default::default(),
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
+            registered_lexsubs: Vec::new(),
+            type_body_routine_names: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
             enclosing_lexical_types: Vec::new(),
@@ -4903,6 +4912,17 @@ impl Compiler {
                     .note_declared_constraint_text(&name, tc_idx, true, false);
             } else {
                 self.code.note_declared_local(&name);
+                let below_any = pd
+                    .type_constraint
+                    .as_deref()
+                    .is_some_and(|tc| !matches!(tc.split(':').next(), Some("Any" | "Mu")));
+                if below_any
+                    && !pd.traits.iter().any(|t| t == "copy")
+                    && let Some(&slot) = self.local_map.get(name.as_ref() as &str)
+                    && let Some(desc) = self.code.binding_descs.get_mut(slot as usize)
+                {
+                    desc.flags.note_typed_readonly_param();
+                }
             }
         } else {
             self.note_declared_local(&name);

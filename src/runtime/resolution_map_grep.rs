@@ -1869,6 +1869,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
             compiler.seed_fatalize_calls(origin.fatalize_calls);
             compiler.seed_amp_shadowed_calls_from(origin);
             compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
+            compiler.seed_enclosing_lexsubs(origin.lexsub_refs.iter().copied());
             compiler.seed_enclosing_terms_from(origin);
             compiler.seed_enclosing_variables_from(origin);
             compiler.seed_lexical_import_chain_from(origin);

@@ -508,7 +508,7 @@ impl Interpreter {
 /// (`Unknown function`), while never restoring for a Seq-returning body
 /// only re-leaks the same declaration the un-scoped method-dispatch path
 /// leaked unconditionally before this check existed at all.
-pub(super) fn return_value_escapes_routine(v: &Value) -> bool {
+fn return_value_escapes_routine(v: &Value) -> bool {
     match v.view() {
         ValueView::Sub(data)
             if data
@@ -525,6 +525,32 @@ pub(super) fn return_value_escapes_routine(v: &Value) -> bool {
         | ValueView::Seq(_)
         | ValueView::LazyList(_) => true,
         _ => false,
+    }
+}
+
+impl Interpreter {
+    /// Whether the routines the body `code` declared stay registered after a
+    /// call of it that answered `result`: something that outlives the call
+    /// still resolves them by name. `created_before` is `closures_created` as
+    /// the call began.
+    // Cost: O(1).
+    pub(super) fn inner_routines_escaped(
+        &self,
+        code: &CompiledCode,
+        created_before: u64,
+        result: &Result<Value, RuntimeError>,
+    ) -> bool {
+        use crate::opcode::InnerRoutineEscape;
+        match code.inner_routine_escape {
+            InnerRoutineEscape::Bound => return false,
+            InnerRoutineEscape::Returned => {}
+            InnerRoutineEscape::Captured => {
+                if self.closures_created != created_before {
+                    return true;
+                }
+            }
+        }
+        matches!(result, Ok(v) if return_value_escapes_routine(v))
     }
 }
 
