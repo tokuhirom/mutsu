@@ -205,6 +205,22 @@ impl Interpreter {
     }
 
     fn expand_container(&mut self, value: &Value, active: &mut Vec<usize>, depth: usize) -> Value {
+        // A list that is read on demand (`$supply.list`) is a List: pull it,
+        // and render its elements.
+        if let ValueView::LazyList(ll) = value.view()
+            && ll.in_list_context()
+            && !ll.renders_lazy_placeholder()
+            && let Ok(items) = self.force_lazy_list(&ll)
+        {
+            let list = Value::array(items);
+            let list = match list.view() {
+                ValueView::Array(data, _) if ll.itemized => {
+                    Value::array_with_kind(data.clone(), crate::value::ArrayKind::ItemList)
+                }
+                _ => list,
+            };
+            return self.expand_raku_leaves(&list, active, depth);
+        }
         if needs_raku_dispatch(value) {
             // A `$`-held Array/Hash subclass shows its container.
             if raku_scalar_itemized(value)

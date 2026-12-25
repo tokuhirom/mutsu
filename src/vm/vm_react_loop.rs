@@ -183,6 +183,9 @@ impl Interpreter {
                 .pending_react_subscriptions
                 .split_off(already_pending);
             crate::runtime::react_setup::release_pending_subscriptions(&dropped, &waker);
+            if matches!(built, Ok(true)) {
+                self.close_dropped_subscriptions(&dropped)?;
+            }
         }
         let finished = built?;
         // Any `whenever <Promise>` nested inside a `supply { }` body was

@@ -236,6 +236,30 @@ impl Ctx {
         }
     }
 
+    /// Checks the method `name` declared with `my` or `our` against a routine
+    /// or a `&` variable its scope has already. A lexical one (`is_my`) is then
+    /// recorded, a stub (`my method f {...}`) is not.
+    // Cost: O(|name|).
+    pub(super) fn check_redeclared_method(&mut self, name: &str, family: bool, is_my: bool) {
+        let Some(symbol) = symbol(&format!("&{name}"), false) else {
+            return;
+        };
+        let now = Declared::Routine { family };
+        let earlier = if is_my {
+            self.declare_symbol(symbol, now)
+        } else {
+            let scope = self.scopes.iter().rev().find(|s| !s.header);
+            scope.and_then(|scope| scope.symbols.get(&symbol).copied())
+        };
+        let joins = family && earlier == Some(Declared::Routine { family: true });
+        if earlier.is_some() && !joins && !self.repeats_declaration && self.found.is_none() {
+            self.found = Some(ScopeDiagnostic::RedeclaredMethod(
+                name.to_string(),
+                self.line,
+            ));
+        }
+    }
+
     /// Checks the lexical routine `name` against a `&` variable or parameter
     /// its scope has already, and records it. Two routines of one name are
     /// refused where they are installed.

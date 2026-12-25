@@ -245,6 +245,9 @@ impl Interpreter {
             }
             _ => return None,
         };
+        if let Some(answer) = self.supply_head_tail_of_whatever(target, op, &args) {
+            return Some(answer);
+        }
         // A combinator that needs every value first (`sort`, `reverse`, ...)
         // over a live source is a per-tap recipe that collects (ADR-18443).
         if op.collects_all() && Self::stage_is_live_recipe(&attributes.as_map()) {
@@ -264,6 +267,27 @@ impl Interpreter {
             && let Some(recipe) = self.per_value_recipe(target, op.name(), &args)
         {
             return Some(recipe);
+        }
+        // A `Supply.interval` ticks for each consumer, this channel included.
+        if op == SupplyOp::Channel
+            && attributes
+                .as_map()
+                .get("supply_id")
+                .and_then(Value::as_int)
+                .is_some_and(|id| crate::runtime::native_methods::interval_timer::is_interval(id as u64))
+        {
+            return Some(self.supply_tap_into_channel(target).map(Value::channel));
+        }
+        if op == SupplyOp::Migrate {
+            return Some(Ok(Self::make_migrate_supply(target.clone())));
+        }
+        // Over an on-demand source or an event channel the same stage taps it
+        // per tap of its own; nothing has been emitted yet to fold over.
+        if matches!(op, SupplyOp::Skip | SupplyOp::Min | SupplyOp::Max)
+            && Self::source_is_tapped_per_tap(&attributes.as_map())
+            && let Some(stage) = self.per_value_recipe(target, op.name(), &args)
+        {
+            return Some(stage.map(Self::unmark_live_recipe));
         }
         // With no other supply there is nothing to combine: the invocant
         // itself is the answer.

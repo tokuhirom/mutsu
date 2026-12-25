@@ -191,17 +191,6 @@ impl Interpreter {
                     self.cue_scheduler_interval(scheduler, sid as u64, interval, delay)?;
                 }
 
-                // For a `migrate` Supply, also subscribe the outer migrate tap
-                // on the master supply-of-supplies so that emitted inner supplies
-                // switch the forwarded source (the user tap above was registered
-                // on the migrate output supplier `supplier_id`).
-                if let (Some(ValueView::Int(master_sid)), Some(ValueView::Int(ds_sid))) = (
-                    attrs.get("migrate_source").map(Value::view),
-                    attrs.get("supplier_id").map(Value::view),
-                ) {
-                    register_supplier_migrate_tap(master_sid as u64, ds_sid as u64);
-                }
-
                 // Build a Tap handle referencing the registered subscription so
                 // `.close` can stop it later.
                 let mut tap_handle_attrs = if let Some(ValueView::Int(supplier_id)) =
@@ -400,6 +389,10 @@ impl Interpreter {
                 // without completing: `done` then waits on its emitter.
                 let mut producer_done_supplier: Option<u64> = None;
                 let mut done_group_marker: Option<Value> = None;
+                // Leaves the group for the opening of a block whose cold
+                // `whenever`s opened a live source, once the tap has what the
+                // block emitted so far.
+                let mut opened_marker: Option<Value> = None;
                 // Every subscription this tap creates upstream, so closing the
                 // returned Tap tears the whole chain down (raku: closing a tap
                 // closes the supply block, which closes its `whenever`
@@ -549,7 +542,7 @@ impl Interpreter {
                     // pipeline at tap time (Cro::HTTP::Middleware::Conditional's
                     // `LAST $connection-state.early-responses.done` closed the
                     // early-response Supplier before the first request arrived).
-                    let whenever_supplier_count = emitted
+                    let mut whenever_supplier_count = emitted
                         .iter()
                         .filter(|item| {
                             if let ValueView::Array(arr, ..) = item.view()
@@ -581,6 +574,11 @@ impl Interpreter {
                         })
                         .count();
 
+                    // The `whenever`s of the block are all cold, but the body of
+                    // one may open a live source (`whenever 1, 2 { whenever
+                    // $promise { … } }`), and the block then ends with that
+                    // source: its opening counts as a member of the group.
+                    let mut opening_member = false;
                     if is_block_body && !shared_on_demand && whenever_supplier_count == 0 {
                         // Its `whenever`s, if any, were cold and are finished:
                         // that end, like a body `done`, tears down first.
@@ -592,9 +590,10 @@ impl Interpreter {
                                             if crate::value::supply_class::is_supply_class(class_name)))
                         });
                         block_ended = Some(body_ran_done || had_whenever);
+                        opening_member = had_whenever && !body_ran_done;
                     }
                     let mut done_group_id: Option<u64> = None;
-                    if whenever_supplier_count > 0 {
+                    if whenever_supplier_count > 0 || opening_member {
                         // A shared block always needs its done group: its
                         // completion is the shared supplier's `done`, which
                         // every joined consumer waits on — even when the tap
@@ -619,7 +618,7 @@ impl Interpreter {
                             None => close_marker,
                         };
                         let group_id =
-                            create_whenever_done_group(whenever_supplier_count, group_done);
+                            create_whenever_done_group(whenever_supplier_count.max(1), group_done);
                         done_group_id = Some(group_id);
                         done_group_marker = Some(crate::runtime::native_supply_methods::make_whenever_done_group_marker(group_id));
                     }
@@ -643,6 +642,8 @@ impl Interpreter {
                     // would reach nothing: count it, and complete like a body
                     // `done` (#18472).
                     let emitter_done_calls_before = supplier_done_call_count(emitter_supplier_id);
+                    // What a nested `whenever` receives waits until every source is open.
+                    let setup_queue = crate::runtime::supply_setup_queue::SetupQueue::open(emitter_supplier_id);
                     for item in emitted {
                         if supply_completed
                             && matches!(item.view(), ValueView::Array(arr, ..)
@@ -1248,6 +1249,12 @@ impl Interpreter {
                             plain_values.push(item.clone());
                         }
                     }
+                    if !supply_completed {
+                        let nested = self.run_setup_queue(setup_queue)?;
+                        if !outer_tap_registered {
+                            plain_values.extend(nested);
+                        }
+                    }
                     // Every rewritten `whenever <Promise>` source now has its
                     // body registered as a tap on its stand-in supplier, so the
                     // promises can be armed without racing the registration.
@@ -1262,6 +1269,20 @@ impl Interpreter {
                     let whenever_ran_done =
                         supplier_done_call_count(emitter_supplier_id) > emitter_done_calls_before;
                     let body_done = body_done || whenever_ran_done;
+                    if opening_member && let Some(gid) = done_group_id {
+                        if body_done
+                            || supply_completed
+                            || crate::runtime::native_methods::whenever_done_group_is_at_last(gid)
+                        {
+                            // No live source was opened: the block ends here.
+                            crate::runtime::native_methods::whenever_done_group_discard(gid);
+                            done_group_marker = None;
+                        } else {
+                            whenever_supplier_count = 1;
+                            block_ended = None;
+                            opened_marker = done_group_marker.clone();
+                        }
+                    }
                     // A `done` that terminates the whole supply (an explicit
                     // `done` in the block body, or a `done` inside a whenever
                     // body) fires the block's close callbacks (its CLOSE
@@ -1685,6 +1706,9 @@ impl Interpreter {
                         // so done can fire immediately in that case.
                         self.invoke_done_callback(done_fn)?;
                     }
+                }
+                if let Some(marker) = opened_marker {
+                    self.invoke_done_callback(marker)?;
                 }
                 if let Some(cid) = close_supplier_id
                     && block_ended == Some(false)

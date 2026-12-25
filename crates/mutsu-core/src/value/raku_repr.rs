@@ -86,6 +86,7 @@ pub fn raku_leaf_is_iterable(v: &Value) -> bool {
             attributes.contains_key(crate::symbol::wk::array_storage())
                 || attributes.contains_key(crate::symbol::wk::hash_storage())
         }
+        ValueView::LazyList(_) => true,
         _ => false,
     }
 }
@@ -138,6 +139,8 @@ pub fn needs_raku_dispatch(v: &Value) -> bool {
         // `[pp]`), which only method dispatch reaches (#21323). A CORE type
         // object keeps the pure rendering (`[Int].raku`).
         ValueView::Package(name) => !is_core_type_name(name.as_str()),
+        // Its elements are not there until something pulls them (`$supply.list`).
+        ValueView::LazyList(_) => true,
         _ => false,
     }
 }

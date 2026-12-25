@@ -1,5 +1,6 @@
 use super::*;
 use crate::value::AttrMap;
+use crate::runtime::methods_supply_rows::SupplyOp;
 
 impl Interpreter {
     /// Supply.merge(...) as a class method
@@ -354,6 +355,66 @@ impl Interpreter {
         Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
+    /// `head` and `tail` with a limit that is not a count: `*` and `Inf` keep
+    /// everything, so they answer the supply itself, and `*-N` leaves out N
+    /// values. `None` for a plain count.
+    // Cost: O(1), O(v) for `head(*-N)` over a static supply of v values.
+    pub(super) fn supply_head_tail_of_whatever(
+        &mut self,
+        target: &Value,
+        op: SupplyOp,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(op, SupplyOp::Head | SupplyOp::Tail) {
+            return None;
+        }
+        let limit = args.first()?;
+        match limit.view() {
+            ValueView::Whatever => return Some(Ok(target.clone())),
+            ValueView::Num(n) if n == f64::INFINITY => return Some(Ok(target.clone())),
+            ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => {}
+            _ => return None,
+        }
+        let lose = match self.call_sub_value(limit.clone(), vec![Value::int(0)]) {
+            Ok(n) => -(n.to_f64() as i64),
+            Err(err) => return Some(Err(err)),
+        };
+        if lose <= 0 {
+            return Some(Ok(target.clone()));
+        }
+        if op == SupplyOp::Tail {
+            return self.supply_call(target, SupplyOp::Skip, vec![Value::int(lose)]);
+        }
+        let ValueView::Instance { attributes, .. } = target.view() else {
+            return None;
+        };
+        let attributes = attributes.as_map();
+        if Self::stage_is_live_recipe(&attributes) {
+            return Some(Ok(Self::make_on_demand_buffer_supply(
+                target.clone(),
+                "head-lose",
+                Value::int(lose),
+            )));
+        }
+        if Self::source_is_tapped_per_tap(&attributes) {
+            return Some(Ok(Self::make_on_demand_stage(
+                target.clone(),
+                "head-lose",
+                Value::int(lose),
+            )));
+        }
+        let mut values = match attributes.get("values").map(Value::view) {
+            Some(ValueView::Array(items, ..)) => items.to_vec(),
+            _ => Vec::new(),
+        };
+        values.truncate(values.len().saturating_sub(lose as usize));
+        let mut attrs = HashMap::new();
+        attrs.insert("values".to_string(), Value::array(values));
+        attrs.insert("taps".to_string(), Value::array(Vec::new()));
+        attrs.insert("live".to_string(), Value::FALSE);
+        Some(Ok(Value::make_instance(crate::sym!("Supply"), attrs)))
+    }
+
     /// Handle Supply.elems method
     pub(super) fn dispatch_supply_elems(
         &mut self,
@@ -441,10 +502,7 @@ impl Interpreter {
         // A `head(N)` stage over a channel-backed source (`Supply.interval`)
         // keeps its limit in `head_limit` and only counts at tap time, so a
         // transform stacked on it taps that stage instead of snapshotting it.
-        if attributes.contains_key("on_demand_callback")
-            || Self::is_channel_backed_source(attributes)
-            || attributes.contains_key("head_limit")
-        {
+        if Self::source_is_tapped_per_tap(attributes) {
             return Ok(Self::make_on_demand_derived_supply(
                 target.clone(),
                 crate::runtime::native_methods::TransformMode::Map,
@@ -625,84 +683,6 @@ impl Interpreter {
         reduce_attrs.insert("taps".to_string(), Value::array(Vec::new()));
         reduce_attrs.insert("live".to_string(), Value::FALSE);
         Ok(Value::make_instance(crate::sym!("Supply"), reduce_attrs))
-    }
-
-    /// Handle a `Migrate` emit action: the master supply-of-supplies emitted a
-    /// value. It must be a Supply; switch the forwarded inner supply to it. If
-    /// it is not a Supply, throw X::Supply::Migrate::Needs (propagated to the
-    /// `emit` caller).
-    pub(in crate::runtime) fn handle_supply_migrate(
-        &mut self,
-        value: Value,
-        master_supplier_id: u64,
-        downstream_supplier_id: u64,
-        tap_index: usize,
-    ) -> Result<(), RuntimeError> {
-        if let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-            && crate::value::supply_class::is_supply_class(class_name)
-        {
-            let attrs = attributes.as_map();
-            let release_old = |this: &mut Self| -> Result<(), RuntimeError> {
-                if let Some(old) = crate::runtime::native_methods::migrate_current_inner(
-                    master_supplier_id,
-                    tap_index,
-                ) {
-                    this.migrate_release_inner(old)?;
-                }
-                Ok(())
-            };
-            if let Some(ValueView::Int(inner_sid)) = attrs.get("supplier_id").map(Value::view) {
-                drop(attrs);
-                release_old(self)?;
-                crate::runtime::native_methods::migrate_switch_inner(
-                    master_supplier_id,
-                    tap_index,
-                    inner_sid as u64,
-                    downstream_supplier_id,
-                );
-            } else if attrs.contains_key("on_demand_callback")
-                || attrs.contains_key("supply_id")
-                || Self::is_channel_backed_source(&attrs)
-            {
-                // An inner supply that delivers only once tapped
-                // (`Supply.interval`, a `supply { }` block, a live recipe) is
-                // tapped into a supplier of its own, which the migration
-                // forwards like any live one -- forwarding first, so what the
-                // supply emits while being tapped is not lost. Switching away
-                // closes that tap.
-                drop(attrs);
-                release_old(self)?;
-                let sid = crate::runtime::native_methods::next_supplier_id();
-                crate::runtime::native_methods::migrate_switch_inner(
-                    master_supplier_id,
-                    tap_index,
-                    sid,
-                    downstream_supplier_id,
-                );
-                let tap = self.tap_supply_into(&value, sid)?;
-                crate::runtime::supply_live_recipe::migrate_own_inner(sid, tap);
-            } else {
-                // A cold (non-live) supply: forward its already-known values now.
-                let vals = self.supply_list_values(&attributes.as_map(), true)?;
-                for v in vals {
-                    self.handle_supply_forward(downstream_supplier_id, v)?;
-                }
-            }
-            return Ok(());
-        }
-        let mut ex_attrs = HashMap::new();
-        ex_attrs.insert(
-            "message".to_string(),
-            Value::str(".migrate needs Supplies to be emitted".to_string()),
-        );
-        let ex = Value::make_instance(crate::sym!("X::Supply::Migrate::Needs"), ex_attrs);
-        let mut err = RuntimeError::new(".migrate needs Supplies to be emitted");
-        err.exception = Some(Box::new(ex));
-        Err(err)
     }
 
     /// Handle a `grep`/`map`/`do` transform tap emission on a live supply: run

@@ -552,6 +552,7 @@ impl Interpreter {
             // (it would be wrong for `has $.a = 42` — Nil should give (Any), not 42).
         }
         if decl.is_alias {
+            crate::vm::vm_method_call_attrs::note_alias_meta_written();
             cx.class_def.alias_attributes.insert(crate::runtime::alias_attribute_var(
                 &attr_name_str,
                 decl.sigil,

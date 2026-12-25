@@ -365,8 +365,8 @@ impl Interpreter {
         //
         // A capture frame is the exception: a `whenever` written in a
         // `whenever` body that is being replayed over a cold source taps its
-        // source here and now, so what it emits is captured in order with the
-        // body's own emits. Registering it would leave its marker among the
+        // source here and now, and its body runs when the block's sources are
+        // all open (`supply_setup_queue`). Registering it would leave its marker among the
         // captured values, where the tap took it for an emitted value (#12985).
         let in_capture = self
             .async_state
@@ -542,9 +542,14 @@ impl Interpreter {
             );
             let (callback, end_marker) =
                 super::whenever_end::stamp_whenever_end(&callback, whenever_id, last_cbs, markers);
-            let mut tap_args = vec![callback, Value::pair("done".to_string(), end_marker)];
+            use super::supply_setup_queue::{SetupEventKind, queued_while_opening};
+            let queued = |kind, callback| queued_while_opening(parent_emitter_id, kind, callback);
+            let mut tap_args = vec![
+                queued(SetupEventKind::Emit, callback),
+                Value::pair("done".to_string(), queued(SetupEventKind::Done, end_marker)),
+            ];
             if let Some(quit_cb) = quit_callbacks.first().cloned() {
-                tap_args.push(Value::pair("quit".to_string(), quit_cb));
+                tap_args.push(Value::pair("quit".to_string(), queued(SetupEventKind::Quit, quit_cb)));
             }
             let updated = self.call_method_with_values(supply_val.clone(), "tap", tap_args)?;
             if let Some(sid) = parent_emitter_id {
@@ -628,8 +633,12 @@ impl Interpreter {
                     } else if let Some(quit_cb) = quit_cb {
                         let _ = thread_interp.call_sub_value(quit_cb, vec![result]);
                     }
-                    // One-shot source complete: leave the enclosing done group.
-                    if let Some(marker) = marker {
+                    // One-shot source complete: leave the enclosing done group,
+                    // which completes nothing once the block is closed.
+                    if let Some(marker) = marker
+                        && !emitter_supplier_id
+                            .is_some_and(crate::runtime::native_methods::supplier_block_is_closed)
+                    {
                         let _ = thread_interp.invoke_done_callback(marker);
                     }
                 }),

@@ -791,36 +791,13 @@ both	S16-filehandles/one-engine	one that was there before has the age that its t
 both	S16-unfiled/rebindstdhandles	once $*OUT is bound back, a lexical one is seen by what is called, as before
 both	S16-unfiled/rebindstdhandles	what is noted or warned goes where $*ERR is bound
 both	S16-unfiled/rebindstdhandles	what is printed goes where $*OUT is bound, and to the old place once it is bound back
-#23525	S17-channel/channel	a closed channel lists what is in it
-#23525	S17-channel/channel	a react that is done leaves the other values in the channel
-#23525	S17-channel/workers	a failed channel: the value first, then X::AdHoc with the payload, and Nil from poll
-#23525	S17-promise/crowds	a vow is kept or broken once: after that X::Promise::Resolved with the promise, and nothing changes
-#23525	S17-promise/crowds	broken with a value or with none: X::AdHoc with that payload, by cause and by result
-#23525	S17-scheduler/scheduler	what cue does on the current thread, all in order
-#23525	S17-supply/convert	Channel receives the values in order
-#23525	S17-supply/head-tail	head and tail of * and Inf are everything
-#23525	S17-supply/head-tail	head(*-n) leaves out the last n
 both	S17-supply/head-tail	tail is tail(1)
-#23525	S17-supply/head-tail	tail(*-n) leaves out the first n
 both	S17-supply/head-tail	tail(n) is the list tail
 both	S17-supply/limits	throttle with a limit of 0 holds everything until the control supply gives a limit
 both	S17-supply/live	rotor wants to be told a size
-#23525	S17-supply/live	what has nothing to do gives back the very supply
 both	S17-supply/map	first(:end) is the last value
 both	S17-supply/map	first(test, :end) is the last that passes
-#23525	S17-supply/min-max	minmax emits the range so far whenever it grows
-#23525	S17-supply/min-max	the last minmax is that of the list
-#23525	S17-supply/sort	grab(f) emits f of all the values
-#23525	S17-supply/start	each tap of an interval counts from 0
-#23525	S17-supply/start	interval counts from 0
-#23525	S17-supply/start	start(f) does not wait for the values before
-#23525	S17-supply/start	start(f).migrate follows the newest
 both	S17-supply/start	throttle of nothing is done
-#23525	S17-supply/start	throttle(1, f) keeps the order
-#23525	S17-supply/start	throttle(n, f) runs at most n at once
-#23525	S17-supply/start	throttle(n, f) runs f once for every value
-#23525	S17-supply/start	throttle(n, seconds) loses nothing and keeps the order
-#23525	S17-supply/whenever	a source made by on-demand is closed when it is done, however often a whenever taps it
 #23531	S19-command-line/main-arguments	-- ends the options, and is not an argument itself
 #23531	S19-command-line/main-arguments	a second -- is an argument
 #23531	S19-command-line/main-arguments	a value is everything after the first =

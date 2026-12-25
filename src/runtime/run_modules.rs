@@ -489,6 +489,7 @@ impl Interpreter {
         crate::runtime::run_prelude_hash_ordered::inject_hash_ordered_prelude(&code, &mut stmts);
         crate::runtime::run_prelude::inject_x_wrapper_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_tappable::inject_tappable_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_scheduler::inject_scheduler_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_awaitable_handle::inject_awaitable_handle_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_x_comp::inject_x_comp_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_precomp::inject_precomp_api_prelude(&code, &mut stmts);

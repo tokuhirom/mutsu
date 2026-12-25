@@ -33,6 +33,7 @@ impl Interpreter {
         if name.as_bytes().get(1) == Some(&b'!') {
             self.refuse_type_object_attribute(code.const_sym(name_idx))?;
         }
+        self.refuse_type_object_alias(name)?;
         // Phase 3 Stage 2b: array attributes (`@!a`/`@.a`) read straight
         // from `self`'s shared cell so a mutation in a nested method frame
         // is visible here.
@@ -250,6 +251,7 @@ impl Interpreter {
         if name.as_bytes().get(1) == Some(&b'!') {
             self.refuse_type_object_attribute(code.const_sym(name_idx))?;
         }
+        self.refuse_type_object_alias(name)?;
         // %?RESOURCES — build from the current package's distribution context
         if name == "%?RESOURCES" {
             let resources = self

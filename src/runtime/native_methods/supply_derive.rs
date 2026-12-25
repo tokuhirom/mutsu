@@ -125,6 +125,13 @@ impl Interpreter {
         make_on_demand_derived_supply_named(source, mode_name(mode), callable)
     }
 
+    /// The derived on-demand Supply for the stage `mode` with `params` over
+    /// `source`, which is on-demand or backed by an event channel.
+    // Cost: O(1).
+    pub(in crate::runtime) fn make_on_demand_stage(source: Value, mode: &str, params: Value) -> Value {
+        make_on_demand_derived_supply_named(source, mode, params)
+    }
+
     /// The derived on-demand Supply for `source.head(count)`, where `source`
     /// is an on-demand supply: it taps the source per tap of its own, passes
     /// the first `count` values on, then signals done.
@@ -174,6 +181,27 @@ impl Interpreter {
         super::supplier_id_from_attrs(attributes).is_some()
             && !seeded
             && !attributes.contains_key("shared_on_demand")
+    }
+
+    /// Whether a stage over `attributes` must tap that source once per tap of
+    /// its own: it is on-demand, or it reads an event channel (also through a
+    /// `head(N)`, which keeps its limit in `head_limit` until it is tapped).
+    // Cost: O(1).
+    pub(in crate::runtime) fn source_is_tapped_per_tap(attributes: &AttrMap) -> bool {
+        attributes.contains_key("on_demand_callback")
+            || attributes.contains_key("head_limit")
+            || Self::is_channel_backed_source(attributes)
+    }
+
+    /// `stage` without the live-recipe mark: its source is not live.
+    // Cost: O(a), a = the Supply's attributes.
+    pub(in crate::runtime) fn unmark_live_recipe(stage: Value) -> Value {
+        let ValueView::Instance { attributes, .. } = stage.view() else {
+            return stage;
+        };
+        let mut attrs = attributes.to_map();
+        attrs.remove(Self::LIVE_RECIPE_KEY);
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
     /// `derived` (a derived on-demand Supply) marked as a live recipe.

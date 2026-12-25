@@ -299,6 +299,13 @@ impl PError {
         Self::fatal_with_exception(message, Box::new(exception))
     }
 
+    /// [`Self::comp_adhoc`] with the failure position; `input` is the
+    /// unconsumed rest there.
+    pub fn comp_adhoc_at(message: String, input: &str) -> Self {
+        let exception = Self::adhoc_exception(&message);
+        Self::fatal_with_exception_at(message, Box::new(exception), input)
+    }
+
     fn adhoc_exception(message: &str) -> crate::ast::compile_error::CompileError {
         use crate::ast::compile_error::{CompileError, ErrAttr};
         let text = || ErrAttr::str(message.to_string());

@@ -292,8 +292,13 @@ impl Interpreter {
         // `pending_tap_closes`, rather than firing them on an async body's
         // worker thread (see `native_supply_mut_methods` tap on-demand path).
         self.async_state.react_active += 1;
+        let is_react = matches!(policy, SupplyDrivePolicy::React);
         let result = self.drive_react_subscriptions_inner(react_subs, policy, waker, sink_regs);
         self.async_state.react_active -= 1;
+        if is_react && self.async_state.react_active == 0 && result.is_ok() {
+            let dropped = std::mem::take(&mut self.async_state.pending_react_subscriptions);
+            self.close_dropped_subscriptions(&dropped)?;
+        }
         // Fire any close callbacks whose emitter completed but was not drained
         // in-loop (e.g. the final tap's emitter finishing as the react ended).
         let _ = self.fire_ready_tap_closes();

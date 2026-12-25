@@ -200,7 +200,11 @@ impl Interpreter {
         }
 
         // Only the full binder below reads the attributes as a map (#8880).
-        let attributes = attributes.materialize();
+        let type_object_aliases = attributes.type_object_aliases(self, owner_class);
+        let attributes = match type_object_aliases {
+            Some(aliases) => std::borrow::Cow::Owned(aliases),
+            None => attributes.materialize(),
+        };
         let attributes: &AttrMap = &attributes;
         self.push_call_frame();
         // See `call_compiled_function_named_inner`: an END registered inside

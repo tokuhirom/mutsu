@@ -178,14 +178,6 @@ impl VisitMut for Ctx {
                 param_defs,
                 multi: family,
                 ..
-            }
-            | Stmt::MethodDecl {
-                name,
-                is_my: true,
-                params,
-                param_defs,
-                multi: family,
-                ..
             } => {
                 let (name, family) = (name.resolve(), *family);
                 self.note_routine(&name);
@@ -216,8 +208,26 @@ impl VisitMut for Ctx {
                 });
             }
             Stmt::MethodDecl {
-                params, param_defs, ..
+                name,
+                name_expr,
+                is_my,
+                is_our,
+                params,
+                param_defs,
+                multi: family,
+                body,
+                ..
             } => {
+                let name = name.resolve();
+                if *is_my {
+                    self.note_routine(&name);
+                }
+                if (*is_my || *is_our)
+                    && name_expr.is_none()
+                    && !crate::ast::stub::is_stub_body(body)
+                {
+                    self.check_redeclared_method(&name, *family, *is_my);
+                }
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(seeds, |c| {

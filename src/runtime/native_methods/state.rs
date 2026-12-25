@@ -303,7 +303,14 @@ pub(crate) fn supply_channel_is_exclusive(supply_id: u64) -> bool {
 }
 
 /// The name is historical: it once handed over the sole receiver.
+///
+/// A `Supply.interval` ticks from 0 for each consumer, so subscribing to one
+/// starts a timer of its own ([`super::interval_timer::subscribe_interval`]).
 pub(crate) fn take_supply_channel(supply_id: u64) -> Option<super::supply_channel::SupplyReceiver> {
+    if let Some(ticks) = super::interval_timer::subscribe_interval(supply_id) {
+        mark_supply_live_tapped(supply_id);
+        return Some(ticks);
+    }
     let subscribed = supply_channel_map().lock().ok().and_then(|mut map| {
         // A source whose consumers *compete* rather than each seeing every
         // value (an `IO::Socket::Async` connection's read Supply) keeps the old
