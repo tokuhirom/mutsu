@@ -1,4 +1,4 @@
-//! The rows of the built-in `X::` exception classes in the static class
+//! The rows of the built-in `X::` and `CX::` exception classes in the static class
 //! catalogue (ADR-19206 slice 1, `builtin_class_catalogue`).
 //!
 //! One row per class: `name<TAB>parent<TAB>does,does,...` and a newline, sorted
@@ -30,6 +30,16 @@
 //! does not report as real `Exception` subtypes; they are kept unchanged.
 
 pub(super) const X_CLASS_ROWS: &str = concat!(
+    "CX::Done\tException\tX::Control\n",
+    "CX::Emit\tException\tX::Control\n",
+    "CX::Last\tException\tX::Control\n",
+    "CX::Next\tException\tX::Control\n",
+    "CX::Proceed\tException\tX::Control\n",
+    "CX::Redo\tException\tX::Control\n",
+    "CX::Return\tException\tX::Control\n",
+    "CX::Succeed\tException\tX::Control\n",
+    "CX::Take\tException\tX::Control\n",
+    "CX::Warn\tException\tX::Control\n",
     "X::Adverb\tException\t\n",
     "X::Anon::Augment\tException\tX::Comp\n",
     "X::Anon::Multi\tException\tX::Comp\n",

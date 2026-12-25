@@ -2004,117 +2004,59 @@ impl Compiler {
         }
     }
 
-    /// Check for placeholder variable conflicts in a block/sub body.
-    /// Returns a Value to die with if a conflict is found.
-    /// `decl_kind` is Some("sub") for named subs, None for blocks.
+    /// The `X::Redeclaration` of a placeholder after its plain name is
+    /// declared, or the `X::Undeclared` of a scalar `$name` that `body` uses before its
+    /// placeholder `$^name` (one of `params`), or whose placeholder only a
+    /// block inside `body` has (`{ for 1 { $^b }; say $b }`).
+    ///
+    /// The parser and the scan for undeclared variables refuse all of them
+    /// ahead of the run; this is for a unit they do not judge.
+    // Cost: O(p * n), p = placeholders in `body`, n = size of `body`.
     pub(super) fn check_placeholder_conflicts(
         &self,
         params: &[String],
         body: &[Stmt],
-        decl_kind: Option<&str>,
     ) -> Option<Value> {
         use crate::ast::has_var_decl;
         use crate::placeholder_order::{
             bare_name_shadowed_by_nested_placeholder, bare_precedes_placeholder,
         };
-        for param in params {
-            if let Some(err) = Self::placeholder_redeclaration(param, body) {
-                return Some(err);
-            }
-            let bare_name = if let Some(b) = param.strip_prefix("&^") {
-                b
-            } else if let Some(b) = param.strip_prefix('^') {
-                b
-            } else {
-                continue;
-            };
-            // Check if bare var precedes placeholder in the body
-            if bare_precedes_placeholder(body, bare_name) {
-                // If outer scope has this variable → X::Placeholder::NonPlaceholder
-                if self.local_map.contains_key(bare_name) {
-                    let decl = decl_kind.unwrap_or("block");
-                    let message = format!(
-                        "'${}' has already been used as a non-placeholder in the surrounding {}, \
-                         so you will confuse the reader if you suddenly declare $^{} here",
-                        bare_name, decl, bare_name
-                    );
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert(
-                        "variable_name".to_string(),
-                        Value::str(format!("${}", bare_name)),
-                    );
-                    attrs.insert(
-                        "placeholder".to_string(),
-                        Value::str(format!("$^{}", bare_name)),
-                    );
-                    attrs.insert("decl".to_string(), Value::str(decl.to_string()));
-                    attrs.insert("message".to_string(), Value::str(message));
-                    return Some(Value::make_instance(
-                        Symbol::intern("X::Placeholder::NonPlaceholder"),
-                        attrs,
-                    ));
-                } else {
-                    // No outer declaration → X::Undeclared. Verified against
-                    // `raku`: a bare `$name` preceding its own `$^name` does
-                    // NOT get a "Did you mean" suggestion (the placeholder is
-                    // not a candidate the suggestion mechanism considers) —
-                    // it falls to the same default message as the
-                    // nested-placeholder-shadow case below.
-                    let symbol = format!("${}", bare_name);
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert("name".to_string(), Value::str(symbol.clone()));
-                    attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
-                    attrs.insert("post".to_string(), Value::str(symbol.clone()));
-                    attrs.insert("highexpect".to_string(), Value::array(vec![]));
-                    attrs.insert("suggestions".to_string(), Value::array(vec![]));
-                    attrs.insert(
-                        "message".to_string(),
-                        Value::str(format!(
-                            "Variable '{}' is not declared. Perhaps you forgot a 'sub' if this was\nintended to be part of a signature?",
-                            symbol
-                        )),
-                    );
-                    return Some(Value::make_instance(Symbol::intern("X::Undeclared"), attrs));
-                }
-            }
+        let redeclared = params
+            .iter()
+            .find_map(|param| Self::placeholder_redeclaration(param, body));
+        if redeclared.is_some() {
+            return redeclared;
         }
-        // A bare `$name` used in THIS block's own scope, where `$^name` is
-        // declared only by a block STRICTLY NESTED inside this one (a nested
-        // `if`/`for`/`given` BLOCK body, `whenever`, or closure) — e.g.
-        // `{ for 1 { $^b }; say $b }`. The inner block owns that placeholder;
-        // it does not make `$b` this block's parameter, so `$b` here was
-        // simply never declared — the same generic X::Undeclared rakudo
-        // raises for any undeclared bare variable (unrelated to the nested
-        // `$^name`, which is why the message does not mention it).
-        if let Some(bare_name) = bare_name_shadowed_by_nested_placeholder(body, params)
-            && !has_var_decl(body, &bare_name)
-            && !self.local_map.contains_key(bare_name.as_str())
-            // `bare_name` may also be legitimately declared as THIS block's own
-            // (non-placeholder) signature parameter, e.g. `-> $b, $i { ... }`
-            // where a totally separate nested closure happens to use `$^b` —
-            // that inner closure's placeholder does not conflict with the
-            // outer pointy block's own `$b` (see
-            // `t/placeholder-nested-block-scope.t`'s "bitwise placeholder
-            // blocks, slipped arguments" case).
-            && !params.iter().any(|p| p == &bare_name)
-        {
-            let symbol = format!("${}", bare_name);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("name".to_string(), Value::str(symbol.clone()));
-            attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
-            attrs.insert("post".to_string(), Value::str(symbol.clone()));
-            attrs.insert("highexpect".to_string(), Value::array(vec![]));
-            attrs.insert("suggestions".to_string(), Value::array(vec![]));
-            attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
-                    "Variable '{}' is not declared. Perhaps you forgot a 'sub' if this was\nintended to be part of a signature?",
-                    symbol
-                )),
-            );
-            return Some(Value::make_instance(Symbol::intern("X::Undeclared"), attrs));
+        let undeclared = |name: &str| {
+            !self.local_map.contains_key(name)
+                && !has_var_decl(body, name)
+                && !params.iter().any(|param| param == name)
+        };
+        let name = params
+            .iter()
+            .filter_map(|param| param.strip_prefix('^'))
+            .find(|name| undeclared(name) && bare_precedes_placeholder(body, name))
+            .map(str::to_string)
+            .or_else(|| {
+                bare_name_shadowed_by_nested_placeholder(body, params)
+                    .filter(|name| undeclared(name))
+            })?;
+        let symbol = Value::str(format!("${name}"));
+        let mut attrs = std::collections::HashMap::new();
+        attrs.insert(
+            "message".to_string(),
+            Value::str(crate::value::exception_message::undeclared_message(
+                "Variable",
+                &format!("${name}"),
+                &[],
+            )),
+        );
+        for attr in ["name", "symbol", "post"] {
+            attrs.insert(attr.to_string(), symbol.clone());
         }
-        None
+        attrs.insert("highexpect".to_string(), Value::array(vec![]));
+        attrs.insert("suggestions".to_string(), Value::array(vec![]));
+        Some(Value::make_instance(Symbol::intern("X::Undeclared"), attrs))
     }
 
     /// Whether `arg` declares a native scalar and initializes it.

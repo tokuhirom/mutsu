@@ -28,6 +28,7 @@
 use std::collections::HashSet;
 
 use super::{Interpreter, RuntimeError};
+use super::registration_role_arguments::RoleArguments;
 use crate::opcode::DeclTraitArg;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
@@ -780,7 +781,7 @@ impl Interpreter {
                 class: Some(Value::package(own_class)),
                 role: own_role,
             });
-        let result = self.eval_decl_trait_arg_with_captured_env(arg, captured_env);
+        let result = self.eval_decl_trait_arg_with_captured_env(arg, captured_env, role);
         self.pop_routine();
         self.current_unit = saved_unit;
         self.types.constructing_class = saved_constructing;
@@ -815,12 +816,15 @@ impl Interpreter {
     /// O(1) instead of O(captured scope) env writes per evaluation (#13018).
     /// What the expression writes by name lands in the tier and is merged
     /// back afterwards, except a write to a role-only name: as before, that
-    /// stays scoped to this evaluation.
-    // Cost: O(w), w = names the expression writes by name.
+    /// stays scoped to this evaluation. `role` holds the arguments of the role
+    /// the attribute came from, which are nearer than the captured scope.
+    // Cost: O(w + f * b), w = names the expression writes by name, f = those it
+    // captures, b = the role's arguments.
     pub(crate) fn eval_decl_trait_arg_with_captured_env(
         &mut self,
         arg: &DeclTraitArg,
         captured_env: Option<&crate::env_capture_view::CapturedScope>,
+        role: Option<&RoleArguments>,
     ) -> Result<Value, RuntimeError> {
         let Some(captured) = captured_env else {
             return self.eval_decl_trait_arg(arg);
@@ -832,10 +836,10 @@ impl Interpreter {
             // TODO: this rare path still inserts the captured names one by
             // one; it goes away once the default is compiled as a closure
             // over the role body's scope (ADR-12529 static link).
-            BlockEnvSave::Whole(_) => return self.eval_decl_trait_arg_inserting_scope(arg, captured),
+            BlockEnvSave::Whole(_) => return self.eval_decl_trait_arg_inserting_scope(arg, captured, role),
         };
         self.env_mut().set_capture_fallback(captured.clone());
-        let cells = captured_lexical_cells(arg, captured);
+        let cells = captured_lexical_cells(arg, captured, role);
         for (key, cell) in &cells {
             self.env_mut().insert_sym(*key, cell.clone());
         }
@@ -871,6 +875,7 @@ impl Interpreter {
         &mut self,
         arg: &DeclTraitArg,
         captured: &crate::env_capture_view::CapturedScope,
+        role: Option<&RoleArguments>,
     ) -> Result<Value, RuntimeError> {
         let mut inserted = Vec::new();
         for (key, value) in captured.iter() {
@@ -880,7 +885,7 @@ impl Interpreter {
             }
         }
         let mut shadowed = Vec::new();
-        for (key, cell) in captured_lexical_cells(arg, captured) {
+        for (key, cell) in captured_lexical_cells(arg, captured, role) {
             shadowed.push((key, self.env.get_sym(key).cloned()));
             self.env.insert_sym(key, cell);
         }
@@ -911,7 +916,7 @@ impl Interpreter {
         if let Some(unit) = captured_unit {
             self.current_unit = unit;
         }
-        let result = self.eval_decl_trait_arg_with_captured_env(arg, captured_env);
+        let result = self.eval_decl_trait_arg_with_captured_env(arg, captured_env, None);
         self.current_unit = saved_unit;
         result
     }
@@ -939,14 +944,20 @@ fn attr_slot_still_seed(cur: &Value, seed: &Value) -> bool {
 /// ahead of the running scope -- a default's `$x` is the `$x` of the scope
 /// the declaration was written in, whatever the constructing frame calls
 /// `$x` (#13340). A name captured as a plain value is left out: a copy is
-/// not the binding, so it keeps resolving the way it did before.
-// Cost: O(f), f = free variables of the expression's chunk.
+/// not the binding, so it keeps resolving the way it did before. The
+/// arguments `role` of the role the attribute came from are nearer than that
+/// scope: they are returned in place of the cells of their names.
+// Cost: O(f * b), f = free variables of the expression's chunk, b = `role`.
 fn captured_lexical_cells(
     arg: &DeclTraitArg,
     captured: &crate::env_capture_view::CapturedScope,
+    role: Option<&RoleArguments>,
 ) -> Vec<(Symbol, Value)> {
     let DeclTraitArg::Compiled(chunk) = arg else {
         return Vec::new();
+    };
+    let binds = |key: &Symbol| {
+        role.is_some_and(|args| args.iter().any(|(name, _)| key.with_str(|k| k == name)))
     };
     let mut cells: Vec<(Symbol, Value)> = chunk
         .code
@@ -972,6 +983,12 @@ fn captured_lexical_cells(
         if let Some(value) = captured.get(&key) {
             cells.push((key, value.clone()));
         }
+    }
+    cells.retain(|(key, _)| !binds(key));
+    // Beside the cells: a closure of the default takes what this scope holds
+    // before what is around it.
+    for (name, value) in role.into_iter().flat_map(|args| args.iter()) {
+        cells.push((Symbol::intern(name), value.clone()));
     }
     cells
 }

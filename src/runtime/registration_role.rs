@@ -552,7 +552,8 @@ impl crate::runtime::type_state::TypeState {
     /// entry that both captures a type and names a variable binds two names
     /// (`T` and `$x`); the resolved candidate lists only the capture's name,
     /// so the variable's binding is recovered here, keyed by its storage name
-    /// (the spelling the role body reads from the env).
+    /// (the spelling the role body reads from the env). So is that of an `@x`
+    /// or `%x`, which the candidate lists without the sigil.
     // Cost: O(c + p) scanning the base role's candidates and their parameters,
     // c = candidates, p = parameters of the matched candidate.
     pub(crate) fn role_capture_variable_bindings(
@@ -575,7 +576,8 @@ impl crate::runtime::type_state::TypeState {
         let mut out = Vec::new();
         for (i, pd) in candidate.type_param_defs.iter().enumerate() {
             let Some(value) = values.get(i) else { break };
-            if pd.captured_type_name().is_none() || pd.is_bare_type_capture() {
+            let captures = pd.captured_type_name().is_some() && !pd.is_bare_type_capture();
+            if !captures && !pd.name.starts_with(['@', '%']) {
                 continue;
             }
             let key = pd.storage_name().into_owned();

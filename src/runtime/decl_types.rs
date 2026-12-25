@@ -404,6 +404,15 @@ thread_local! {
     static EMPTY_MULTI_CANDIDATES: super::MultiCandidateList = Arc::new(Vec::new());
 }
 
+/// A class-level attribute a role declares, kept until a class composes it.
+#[derive(Clone)]
+pub(crate) struct RoleClassLevelAttr {
+    pub(crate) sigil: char,
+    pub(crate) scalar: super::class_scoped_accessor::ClassLevelScalar,
+    /// The written initializer.
+    pub(crate) initializer: Option<crate::opcode::DeclTraitArg>,
+}
+
 impl MultiRemaining {
     /// A chain with nowhere to defer to: still a dispatcher (so `nextsame` is
     /// legal and Nil-valued), just with no next candidate.

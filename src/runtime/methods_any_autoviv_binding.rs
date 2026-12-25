@@ -32,6 +32,12 @@ impl Interpreter {
         } else {
             fresh.item()
         };
+        // An alias of a typed variable (`-> \x { x.push(1) }` called with `my Int
+        // $a`) stores through that variable's container, whose type decides.
+        let aliased = self.env().get(name).cloned();
+        if let Some(ValueView::ContainerRef(cell)) = aliased.as_ref().map(Value::view) {
+            self.coerce_container_cell_store(&cell, vivified.clone())?;
+        }
         // A writable loop parameter such as `for @rows <-> $row` names a
         // `ContainerRef` cell for the source element. Replacing the env
         // binding here detaches the vivified array from that element, so later

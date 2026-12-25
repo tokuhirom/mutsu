@@ -16,6 +16,7 @@ mod ops_bits;
 mod ops_compare;
 mod ops_reduction;
 mod ops_set;
+pub(crate) use ops_set::apply_set_equality;
 pub(crate) mod our_scoped_restore;
 mod output_sink;
 pub(crate) mod phasers;

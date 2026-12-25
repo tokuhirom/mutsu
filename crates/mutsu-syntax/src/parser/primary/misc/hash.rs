@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::Expr;
 use crate::parser::expr::{expression, expression_no_feed};
 use crate::parser::helpers::split_angle_words;
-use crate::parser::parse_result::{PError, PResult, parse_char};
+use crate::parser::parse_result::{MISSING_BLOCK, PError, PResult, parse_char};
 use crate::parser::primary::string::{double_quoted_string, single_quoted_string};
 
 /// Parse hash literal body: key => val, :name(val), ... }
@@ -34,6 +34,10 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
             return Ok((r, None));
         }
         after_value = false;
+        // The unit ends inside the braces.
+        if r.is_empty() {
+            return Err(PError::fatal_at(MISSING_BLOCK.to_string(), r));
+        }
         if positional && !r.starts_with('}') {
             let written = r;
             let (r, item) = expression_no_feed(r)?;

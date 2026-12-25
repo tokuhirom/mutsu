@@ -176,7 +176,8 @@ impl Walker<'_> {
         // scope, so a body that does that gets every one it can see. A body
         // that calls a routine it does not know cannot say which ones it
         // needs: that routine may evaluate a string it is given where it was
-        // called from.
+        // called from (`throws-like`). One the unit's top level declares
+        // evaluates it in its own scope.
         // A type an inner scope declares is only supplied when the body names it
         // ([`super::decls`]), so it is subject to the same rule.
         let routines_in_scope = self
@@ -239,6 +240,7 @@ impl Walker<'_> {
                 if !selected
                     && routines_in_scope
                     && !is_core_routine(*callee)
+                    && !self.unit_names.contains(&format!("&{name}"))
                     && !self.frames.iter().any(|f| f.declared.contains(callee))
                     && !evaluates
                     && !(scope.is_none() && uncalled.contains(callee))

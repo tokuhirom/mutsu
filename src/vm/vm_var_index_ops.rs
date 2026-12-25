@@ -48,6 +48,32 @@ impl Interpreter {
         Some(Value::array(keys.iter().map(value_of).collect()))
     }
 
+    /// The position that the code object on top of the stack answers for the
+    /// array under it (`@a[*-1]`, `@a[-> $n { ... }]`), in its place. The code
+    /// runs once, and what it throws, or a Failure it returns, propagates. A
+    /// position no array has leaves the code for the read that refuses it.
+    // Cost: O(1) plus one call of the code object, when there is one.
+    fn array_position_on_top(&mut self) -> Result<(), RuntimeError> {
+        let [.., target, index] = self.stack.as_slice() else {
+            return Ok(());
+        };
+        let ValueView::Sub(data) = index.view() else {
+            return Ok(());
+        };
+        let resolved = target.deref_container();
+        let ValueView::Array(items, _) = resolved.view() else {
+            return Ok(());
+        };
+        let (data, len) = (data.clone(), items.len() as i64);
+        let position = self.call_subscript_code_checked(&data, len)?;
+        crate::vm::vm_var_ops::throw_if_failure(&position)?;
+        let names_no_element = matches!(position.view(), ValueView::Int(at) if at < 0);
+        if !names_no_element && let Some(top) = self.stack.last_mut() {
+            *top = position;
+        }
+        Ok(())
+    }
+
     /// A from-the-end subscript (`*-1`, `*-0`, `* div 2`) resolved against the
     /// array it addresses, for the CONTAINER-producing index paths (`:=` bind,
     /// `return-rw`, an `is rw` routine's subscript tail).
@@ -281,6 +307,9 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        if self.take_one_item_container(is_positional, true)? {
+            return Ok(());
+        }
         // A lazy-tailed array reifies what the subscript reads first
         // (ADR-19760), as on the general index path.
         if is_positional && let Some(at) = self.stack.len().checked_sub(2) {
@@ -366,6 +395,14 @@ impl Interpreter {
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
         self.seq_subscript_on_top()?;
+        if !is_positional {
+            self.aggregate_key_on_top();
+        } else {
+            self.array_position_on_top()?;
+        }
+        if self.take_one_item_container(is_positional, terminal)? {
+            return Ok(());
+        }
         // A Slip's elements are bound as a List's are (#23277).
         if terminal && raw_list_elem {
             self.slip_target_as_list(1);
@@ -481,6 +518,7 @@ impl Interpreter {
                 return Ok(());
             }
             if !matches!(resolved.view(), ValueView::Array(..))
+                || (raw_list_elem && starts_below_zero(&index))
                 || (is_positional
                     && self.dispatch.lexical_postcircumfix_in_scope()
                     && !matches!(
@@ -660,6 +698,24 @@ impl Interpreter {
                     } else {
                         self.stack.push(Value::NIL);
                     }
+                } else if raw_list_elem
+                    && let ValueView::Array(items, kind) = resolved.view()
+                    && kind.is_immutable_list()
+                    && let Some(indices) = self.bind_slice_positions(&index, &resolved)
+                {
+                    // A slice of a List holds what the List does: a container
+                    // only where the List has one.
+                    let elements: Vec<Value> = indices
+                        .into_iter()
+                        .map(|idx| items.get(idx).cloned().unwrap_or(Value::NIL))
+                        .collect();
+                    let containers = elements.iter().all(Value::is_container_ref);
+                    let slice = Value::array(elements);
+                    self.stack.push(if containers {
+                        slice.with_bound_slice_flag()
+                    } else {
+                        slice
+                    });
                 } else if let Some(indices) = self.bind_slice_positions(&index, &resolved) {
                     // Bound array SLICE (`@slice := @array[1,2]`): promote each
                     // indexed element to a shared cell (same mechanism as the
@@ -970,6 +1026,10 @@ impl Interpreter {
             if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
                 self.stack[at].descalarize(),
             ) {
+                crate::runtime::methods_hyper_seq_rows::note_hyper_read(
+                    self.stack[at].descalarize(),
+                    "cache",
+                )?;
                 self.stack[at] = list;
             }
         }
@@ -1067,6 +1127,9 @@ impl Interpreter {
         // A plain `gather` index (`@a[gather { take 1; take 2 }]`) holds only an
         // empty seed until it is pulled (ADR-11678): run it the same way.
         self.reify_gather_seq(&index)?;
+        if is_positional && matches!(index.view(), ValueView::Seq(_)) {
+            index = self.object_subscript(index)?;
+        }
         // A Range with an endpoint object doing `Real` lists through the
         // object's `.Bridge`, as the subscripted target (`(^$obj)[1]`) and as
         // a slice index (`@a[^$obj]`) (#20925).
@@ -1394,7 +1457,10 @@ impl Interpreter {
         // See todo/deep/user-postcircumfix-index-not-dispatched-for-instances.md.
         if matches!(
             target.view(),
-            ValueView::Instance { .. } | ValueView::Mixin(..) | ValueView::Array(..)
+            ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+                | ValueView::Array(..)
+                | ValueView::Hash(_)
         ) && !core_subscript_call
             // A typed array can carry a user-defined postcircumfix overload
             // (`DataSlice @rows, Whatever`) that turns `rows[*]` into a new
@@ -1455,6 +1521,16 @@ impl Interpreter {
                 self.stack.push(result);
                 return Ok(());
             }
+        }
+        // An object used as a positional subscript is its `Int`, in a program
+        // whose own `postcircumfix:<[ ]>` was asked first just above.
+        if is_positional
+            && matches!(
+                target.view(),
+                ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
+            )
+        {
+            index = self.object_subscript(index)?;
         }
         // A key subscript of a value with no keys fails, whatever the key
         // (`vm_keyless_subscript`): it never addresses an element.
@@ -4597,7 +4673,22 @@ fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
             if !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_)) {
                 return None;
             }
-            hash.hash_slot_ref(&Value::hash_key_encode(&key), true)
+            let slot = hash.hash_slot_ref(&Value::hash_key_encode(&key), true)?;
+            // The container of a missing entry, as an array's slice holds one.
+            Some(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
+                slot.into_container_ref()
+            } else {
+                slot
+            })
         })
         .collect()
+}
+
+/// Whether `index` is a Range from a negative position, which a slice refuses.
+// Cost: O(1).
+fn starts_below_zero(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Range(from, to) | ValueView::RangeExcl(from, to) => from < 0 && from <= to,
+        _ => false,
+    }
 }

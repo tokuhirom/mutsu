@@ -42,6 +42,7 @@ mod reflective_names;
 mod regex_code_writes;
 pub mod spec_profile;
 mod state_slot_flags;
+mod stored_capture_tail;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
 use compile_latches::CompileLatch;
@@ -3869,6 +3870,15 @@ pub enum OpCode {
     /// callable keeps the routine-lvalue rules of
     /// `Interpreter::assign_callable_lvalue_with_values`.
     AssignCallOnValue,
+    /// Run the call an assignment writes through before the value is
+    /// evaluated, as Raku does: `a() = b()` calls `a` first, and never `b`
+    /// when `a` dies. Sits between the call's operands and the value of a
+    /// `crate::lvalue_call` assignment.
+    /// Stack: `[routine, args] → [mark, answer]`, for a method
+    /// `[invocant, method, args] → [Nil, mark, answer]`. The assignment that
+    /// follows finds the mark and only stores
+    /// (`Interpreter::run_assigned_method` says when the operands stay).
+    RunAssignedCall(crate::lvalue_call::LvalueCallForm),
     /// Call a computed callee: `$f(1)`, `$f.(1)`, `{ ... }(7)`, `%h<k>()`.
     /// Stack: `[callee, a1, …, an] → [result]` (`n` = `arity`).
     ///
@@ -8673,6 +8683,11 @@ pub struct CompiledCode {
     /// declaration: as `ParamCode::written_type`, for the return type
     /// (#23111). `None` for every other chunk.
     pub return_written_type: Option<String>,
+    /// The type a bare word of this chunk names where it is written, by the
+    /// index of the word's constant, for a type the unit declares in a package:
+    /// `R` in `unit module M; class R { }` is `M::R`, whatever `R` the program
+    /// around the running call declares (#24231).
+    pub package_type_words: Vec<(u32, String)>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -10830,6 +10845,7 @@ impl CompiledCode {
             lexically_in_routine: false,
             method_fatal_pragma: false,
             return_written_type: None,
+            package_type_words: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,
@@ -16783,11 +16799,16 @@ impl CompiledCode {
         // this code interns is a complete, conservative detector. A source
         // literal that merely *contains* `%_` trips it too; that is a harmless
         // false positive.
-        if !self.may_observe_named_slurpy
-            && let ValueView::Str(s) = value.view()
-            && crate::ascii_scan::has_ascii(&s, "%_")
-        {
-            self.may_observe_named_slurpy = true;
+        // A regex literal holds the source of its code blocks (`/ a { %_ } /`).
+        if !self.may_observe_named_slurpy {
+            self.may_observe_named_slurpy = match value.view() {
+                ValueView::Str(s) => crate::ascii_scan::has_ascii(&s, "%_"),
+                ValueView::Regex(p) => crate::ascii_scan::has_ascii(p.as_str(), "%_"),
+                ValueView::RegexWithAdverbs(a) => {
+                    crate::ascii_scan::has_ascii(a.pattern.as_str(), "%_")
+                }
+                _ => false,
+            };
         }
         if !compile_latches::dispatcher_settled()
             && let ValueView::Str(s) = value.view()
@@ -16823,6 +16844,32 @@ impl CompiledCode {
         self.push_const_sym(&value);
         self.constants.push(value);
         idx
+    }
+
+    /// The constant of the bare word `name` that names the package's type
+    /// `registered` ([`Self::package_type_words`]).
+    // Cost: O(w), w = such words of the chunk.
+    pub fn add_package_type_word(&mut self, name: &str, registered: &str) -> u32 {
+        let known = self
+            .package_type_words
+            .iter()
+            .find(|(_, own)| own == registered);
+        if let Some((idx, _)) = known {
+            return *idx;
+        }
+        let idx = self.add_unshared_constant(Value::str(name.to_string()));
+        self.package_type_words.push((idx, registered.to_string()));
+        idx
+    }
+
+    /// The package's type the bare word of the constant `name_idx` names.
+    // Cost: O(w), w = such words of the chunk.
+    pub fn package_type_word(&self, name_idx: u32) -> Option<&str> {
+        let (_, registered) = self
+            .package_type_words
+            .iter()
+            .find(|(idx, _)| *idx == name_idx)?;
+        Some(registered)
     }
 
     /// Extend `const_syms` for a constant about to be appended, so the table
@@ -17261,10 +17308,15 @@ impl CompiledCode {
             panic!("add_role_decl_plan expects RoleDecl");
         };
         let (own_attribute_names, body_used_modules, body_declared_types) = role_body_prescan(body);
-        let method_outer_lexical_slots = outer_lexical_slots_unshadowed(
-            method_outer_lexical_slots,
-            &class_declared_static_names(body),
+        // The role's parameters are nearer than the variables around it.
+        let mut own_names = class_declared_static_names(body);
+        own_names.extend(
+            type_param_defs
+                .iter()
+                .map(|pd| Symbol::intern(&pd.storage_name())),
         );
+        let method_outer_lexical_slots =
+            outer_lexical_slots_unshadowed(method_outer_lexical_slots, &own_names);
         let mut method_decls = compile_method_decls(body);
         // ADR-0019 D3-8a: see `add_class_decl_plan`'s identical comment.
         debug_assert_eq!(method_decls.len(), method_compiled_keys.len());

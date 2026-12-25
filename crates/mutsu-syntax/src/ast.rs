@@ -430,7 +430,7 @@ impl ParamDef {
 /// argument while `:h(:$hi)` accepted it.
 pub fn named_param_external_key(name: &str) -> &str {
     name.trim_start_matches(|c: char| "$@%&:".contains(c))
-        .trim_start_matches(['!', '.'])
+        .trim_start_matches(['!', '.', '*'])
 }
 
 /// The execution names of an anonymous `$` / `@` / `%` parameter.
@@ -1447,6 +1447,9 @@ impl RoutineDeclarator {
 /// expression position evaluates to (`my $t := multi foo(...) { ... }`): the
 /// closure built from it is that candidate, so it answers `.multi` True and
 /// `.dispatcher` with the multi it joined.
+/// Marks the copy of a lexical type's declaration that runs ahead of its scope,
+/// for the user's traits: the declaration in place keeps the type it made.
+pub const DECLARED_EARLY_MARKER: &str = "__declared_early";
 pub const MULTI_CANDIDATE_VALUE_MARKER: &str = "__multi_candidate_value";
 /// Which registration a declaration plan is built for, as the compiler knows
 /// it when it lowers the declaration: the plan carries the answer, the
@@ -1539,6 +1542,11 @@ pub enum BinaryForm {
     /// operand into a `WhateverCode` (`(1 S.. *)(3)` is `1..3`), which the
     /// bare range does not.
     Sequential,
+    /// The comparison under the `!` of a negated link that continues a chain
+    /// with a set relation in it (`1 ∈ (1, 2) !== 3`). It tells the link from
+    /// the negation of the whole chain, which `unless` builds
+    /// ([`crate::chain_compare::set_relations`]).
+    NegatedLink,
 }
 
 /// The brackets of an associative [`Expr::Index`] (see its `spelling` field).
@@ -4254,6 +4262,8 @@ mod virtual_call;
 pub use body_local_names::collect_all_my_decl_names;
 pub use lvalue::{LvaluePeel, LvalueRoot, decl_target_var_name};
 pub use placeholder_kind::{ArgSupply, is_blockless_prefix, is_loop_param_scope, start_block_body};
+#[doc(hidden)]
+pub use placeholder_kind::{PlaceholderBodyKind, placeholder_body_kind_expr};
 #[doc(hidden)]
 pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{

@@ -451,6 +451,11 @@ fn other_kind(interp: &mut Interpreter, target: &Value, op: CodeOp, args: Vec<Va
         _ if super::code_regex::is_regex(target) && op == CodeOp::Assuming => {
             Some(interp.regex_assuming(target, args))
         }
+        _ if super::code_regex::is_regex(target)
+            && matches!(op, CodeOp::Wrap | CodeOp::Unwrap | CodeOp::IsWrapped) =>
+        {
+            interp.wrap_regex_literal(target, op, args)
+        }
         _ if super::code_regex::is_regex(target) && op == CodeOp::Cando => {
             Some(Ok(super::code_regex::cando(target, &args)))
         }

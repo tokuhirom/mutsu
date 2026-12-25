@@ -164,6 +164,18 @@ impl Interpreter {
         Ok(Value::truth(result))
     }
 
+    /// The core `(==)`, once no declared candidate of it took the operands.
+    // Cost: O(e), e = elements of both operands.
+    pub(crate) fn set_equality_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, RuntimeError> {
+        self.run_unread_set_operands(&left, &right)?;
+        let (left, right) = self.walk_set_operands(left, right)?;
+        crate::runtime::apply_set_equality(&left, &right)
+    }
+
     /// The two operands of a set operator as the program wrote them: popped,
     /// with a pending `.map`/`.grep` Seq run, but not yet read as element
     /// lists. A user override of the operator (ADR-0071) takes these.
@@ -171,15 +183,27 @@ impl Interpreter {
     pub(super) fn pop_set_operands_unwalked(&mut self) -> Result<(Value, Value), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        for v in [&left, &right] {
+        self.run_unread_set_operands(&left, &right)?;
+        Ok((left, right))
+    }
+
+    /// Pull each operand that is a Seq nothing has read yet: a set operator
+    /// reads the elements through pure code, which cannot run the Seq's source.
+    // Cost: O(e) once per such operand, e = its elements; O(1) otherwise.
+    pub(crate) fn run_unread_set_operands(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
+        for v in [left, right] {
             if let ValueView::Seq(body) = v.view()
                 && body.needs_touch()
             {
                 let body = std::sync::Arc::clone(&body);
-                self.pull_seq_body(&body)?;
+                self.pull_seq_values(&body)?;
             }
         }
-        Ok((left, right))
+        Ok(())
     }
 
     /// [`Self::pop_set_operands_unwalked`]'s operands

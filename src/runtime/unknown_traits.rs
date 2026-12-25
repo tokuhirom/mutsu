@@ -38,6 +38,16 @@ const ROUTINE_TRAITS: &[&str] = &[
     "deep",
 ];
 
+/// The `is` traits rakudo's setting takes on an enum or a subset, or refuses
+/// for another reason than being unknown.
+const ENUM_AND_SUBSET_TRAITS: &[&str] = &[
+    "rw",
+    "hidden",
+    "export",
+    "DEPRECATED",
+    "implementation-detail",
+];
+
 /// The `is` traits NativeCall takes on a routine.
 const NATIVE_TRAITS: &[&str] = &["native", "symbol", "nativeconv", "encoded", "mangled"];
 
@@ -257,6 +267,20 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                 for (name, _) in custom_traits {
                     if !crate::parser::is_supported_variable_trait(name) && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, " variable"));
+                    }
+                }
+            }
+            // An unknown trait of a type is taken for a parent.
+            Stmt::EnumDecl {
+                name, custom_traits, ..
+            }
+            | Stmt::SubsetDecl {
+                name, custom_traits, ..
+            } => {
+                for (parent, _) in custom_traits {
+                    if !ENUM_AND_SUBSET_TRAITS.contains(&parent.as_str()) && self.is_unknown(parent)
+                    {
+                        self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
                     }
                 }
             }

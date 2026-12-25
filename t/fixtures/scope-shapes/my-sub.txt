@@ -471,7 +471,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-outside
 === method
 my @later;
 my sub v { 'outer' }
@@ -519,7 +518,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-outside
 === class body
 my @later;
 my sub v { 'outer' }
@@ -776,7 +774,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === map
 my @later;
 my sub v { 'outer' }

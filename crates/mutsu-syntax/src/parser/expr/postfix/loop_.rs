@@ -78,6 +78,14 @@ pub fn without_pending_prefix<T>(f: impl FnOnce() -> T) -> T {
     with_pending_prefix_level(None, f)
 }
 
+/// Whether `r`, what follows a method's name, starts with a colon that brings
+/// arguments (`.m: 1`, `.m :key`), and not `::` or a bind (`$o.m := 3`, which
+/// names no container).
+// Cost: O(1).
+fn starts_colon_args(r: &str) -> bool {
+    r.starts_with(':') && !r.starts_with("::") && !r.starts_with(":=")
+}
+
 /// `lazy(...)`: a parenthesis right after a prefix word makes it a call of a
 /// routine of that name, which only a declaration of the user's provides
 /// (#23324).
@@ -1289,6 +1297,20 @@ fn postfix_expr_loop_from<'a>(
                     return Err(illegal_decimal_point_error().or_at(after_dot_raw));
                 }
             }
+            // `1.2.3`, `$x.5`: a method name starts with no digit. The `_` of
+            // `10_.0` is no term.
+            if after_dot_raw.starts_with(|c: char| c.is_ascii_digit())
+                && !matches!(&expr, Expr::BareWord(word) if word == "_")
+            {
+                return Err(if pending_dotty {
+                    PError::malformed(
+                        "postfix call (only basic method calls that exclusively use a dot can be detached)",
+                        after_dot_raw,
+                    )
+                } else {
+                    PError::malformed("postfix call", after_dot_raw)
+                });
+            }
             if after_dot_raw.starts_with(' ') || after_dot_raw.starts_with('\t') {
                 if dot_target_is_integer_literal && !pending_dotty {
                     return Err(illegal_decimal_point_error().or_at(after_dot_raw));
@@ -1427,7 +1449,7 @@ fn postfix_expr_loop_from<'a>(
                     continue;
                 }
                 let (r2, _) = ws(r)?;
-                if r2.starts_with(':') && !r2.starts_with("::") {
+                if starts_colon_args(r2) {
                     let r3 = &r2[1..];
                     let (r3, _) = ws(r3)?;
                     let (r3, first_arg) = expression(r3)?;
@@ -1652,7 +1674,7 @@ fn postfix_expr_loop_from<'a>(
                 let has_space_before_colon =
                     r.starts_with(' ') || r.starts_with('\t') || r.starts_with('\n');
                 let (r2, _) = ws(r)?;
-                if r2.starts_with(':') && !r2.starts_with("::") {
+                if starts_colon_args(r2) {
                     // A sequence operator (`...`/`…`) is looser than comma, so a
                     // colon-arg list `.m: a, b ... limit` is ONE sequence argument
                     // (seed `a, b`). Absorb the whole comma level, matching the
@@ -1981,7 +2003,7 @@ fn postfix_expr_loop_from<'a>(
                 }
                 // Check for colon-arg syntax: !method: arg, arg2
                 let (r2, _) = ws(r)?;
-                if r2.starts_with(':') && !r2.starts_with("::") {
+                if starts_colon_args(r2) {
                     let r3 = &r2[1..];
                     let (r3, _) = ws(r3)?;
                     let (r3, first_arg) = listop_arg_expr_list_infix(r3)?;
@@ -3147,7 +3169,7 @@ fn postfix_expr_loop_from<'a>(
                 let has_space_before_colon =
                     r.starts_with(' ') || r.starts_with('\t') || r.starts_with('\n');
                 let (r_cln, _) = ws(r)?;
-                if r_cln.starts_with(':') && !r_cln.starts_with("::") {
+                if starts_colon_args(r_cln) {
                     let (r3, first_arg) = if has_space_before_colon {
                         colonpair_expr(r_cln)?
                     } else {
