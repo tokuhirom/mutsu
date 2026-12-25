@@ -35,9 +35,16 @@ impl Interpreter {
         let result = if !spec.body_declares_routines {
             self.exec_for_loop_op_inner(code, spec, ip, compiled_fns)
         } else {
-            let snapshot = self.snapshot_routine_registry();
+            let loop_ip = *ip;
+            let site = (code.ops.as_ptr() as usize, loop_ip);
+            let parked_here = |vm: &Self| {
+                let state = vm.async_state.gather_for_loop_resume.as_ref();
+                state.is_some_and(|state| state.resume_op_site() == site)
+            };
+            let snapshot = self.open_routine_region(code, loop_ip, parked_here(self));
             let result = self.exec_for_loop_op_inner(code, spec, ip, compiled_fns);
-            self.restore_routine_registry(snapshot);
+            let suspended = result.is_err() && parked_here(self);
+            self.close_routine_region(code, loop_ip, snapshot, suspended);
             result
         };
         for (name, kind) in saved_readonly {

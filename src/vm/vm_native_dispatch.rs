@@ -384,6 +384,9 @@ impl Interpreter {
             Ok(None) => {}
             Err(e) => return Some(Err(e)),
         }
+        if let Some(result) = self.core_routine_as_method(name_sym.as_str(), args) {
+            return Some(result);
+        }
         let args: &[Value] = args;
         // Atomic var/element RMW markers (`__mutsu_atomic_*` / `__mutsu_cas_*`) for the
         // `⚛`-operators. Dispatch them here directly so they don't fall through to the
