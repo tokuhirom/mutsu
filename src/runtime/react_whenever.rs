@@ -556,18 +556,20 @@ impl Interpreter {
         // Without this the enclosing supply looked finished as soon as its
         // static sources were done and fired `done` while the nested pipeline
         // was still live (Cro::Connector.establish).
-        let group_marker = self
-            .env
-            .get(Self::WHENEVER_DONE_GROUP_ENV_KEY)
-            .and_then(|v| match v.view() {
-                ValueView::Int(gid) => Some(gid as u64),
-                _ => None,
-            })
-            .filter(|gid| crate::runtime::native_methods::whenever_done_group_increment(*gid))
-            .map(crate::runtime::native_supply_methods::make_whenever_done_group_marker);
         // The enclosing block records the subscription as its child, so
         // closing (or completing) the block closes it too (#12864).
         let parent_emitter_id = own_emitter.as_ref().and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
+        let group_id = match parent_emitter_id {
+            Some(emitter_id) => crate::runtime::native_methods::block_done_group(emitter_id),
+            None => self
+                .env
+                .get(Self::WHENEVER_DONE_GROUP_ENV_KEY)
+                .and_then(|v| v.as_int())
+                .map(|gid| gid as u64),
+        };
+        let group_marker = group_id
+            .filter(|gid| crate::runtime::native_methods::whenever_done_group_increment(*gid))
+            .map(crate::runtime::native_supply_methods::make_whenever_done_group_marker);
         if let ValueView::Instance { class_name, .. } = supply_val.view()
             && crate::value::supply_class::is_supply_class(class_name)
         {

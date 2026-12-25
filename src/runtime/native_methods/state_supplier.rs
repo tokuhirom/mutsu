@@ -1779,6 +1779,8 @@ pub(in crate::runtime) fn register_supplier_close_callback(supplier_id: u64, clo
 struct WheneverDoneGroup {
     remaining: std::sync::atomic::AtomicUsize,
     done_cb: Value,
+    /// The supplier of the emitter of the block whose `whenever`s it counts.
+    emitter_id: u64,
 }
 
 type WheneverDoneGroupMap = std::sync::Mutex<HashMap<u64, std::sync::Arc<WheneverDoneGroup>>>;
@@ -1795,17 +1797,46 @@ fn next_whenever_done_group_id() -> u64 {
 }
 
 /// Create a new whenever-done group with the given number of active
-/// whenevers and a done callback. Returns the group ID.
-pub(in crate::runtime) fn create_whenever_done_group(count: usize, done_cb: Value) -> u64 {
+/// whenevers and a done callback, for the block of `emitter_id`. Returns the
+/// group ID.
+pub(in crate::runtime) fn create_whenever_done_group(count: usize, done_cb: Value, emitter_id: u64) -> u64 {
     let id = next_whenever_done_group_id();
     let group = std::sync::Arc::new(WheneverDoneGroup {
         remaining: std::sync::atomic::AtomicUsize::new(count),
         done_cb,
+        emitter_id,
     });
     if let Ok(mut map) = whenever_done_group_map().lock() {
         map.insert(id, group);
     }
+    if let Ok(mut blocks) = block_done_groups().lock() {
+        blocks.insert(emitter_id, id);
+    }
     id
+}
+
+/// The group that counts the `whenever`s of the supply block of `emitter_id`.
+/// A block's emitter identifies it: the names a handler sees may be those of
+/// another block, whose handler is running further out.
+fn block_done_groups() -> &'static std::sync::Mutex<HashMap<u64, u64>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<u64, u64>>> = OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// The group of the block of `emitter_id`, while it is not complete.
+// Cost: O(1).
+pub(in crate::runtime) fn block_done_group(emitter_id: u64) -> Option<u64> {
+    block_done_groups().lock().ok()?.get(&emitter_id).copied()
+}
+
+/// The group is gone: its block has none.
+// Cost: O(1).
+fn forget_block_done_group(group: &WheneverDoneGroup, group_id: u64) {
+    if let Ok(mut blocks) = block_done_groups().lock()
+        && blocks.get(&group.emitter_id) == Some(&group_id)
+    {
+        blocks.remove(&group.emitter_id);
+    }
 }
 
 /// Increment the active count for a whenever-done group: a whenever body
@@ -1838,6 +1869,7 @@ pub(in crate::runtime) fn whenever_done_group_decrement(group_id: u64) -> Option
         if prev <= 1 {
             // All whenevers done — remove the group and return the callback
             let group = map.remove(&group_id).unwrap();
+            forget_block_done_group(&group, group_id);
             return Some(group.done_cb.clone());
         }
     }
@@ -1848,8 +1880,10 @@ pub(in crate::runtime) fn whenever_done_group_decrement(group_id: u64) -> Option
 /// finishes later completes nothing.
 // Cost: O(1).
 pub(in crate::runtime) fn whenever_done_group_discard(group_id: u64) {
-    if let Ok(mut map) = whenever_done_group_map().lock() {
-        map.remove(&group_id);
+    if let Ok(mut map) = whenever_done_group_map().lock()
+        && let Some(group) = map.remove(&group_id)
+    {
+        forget_block_done_group(&group, group_id);
     }
 }
 
