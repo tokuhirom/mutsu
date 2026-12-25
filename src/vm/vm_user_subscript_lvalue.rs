@@ -263,7 +263,8 @@ impl Interpreter {
     // Cost: O(s) with s = open operator scopes, plus one cell lock for a cell.
     #[inline(never)]
     pub(super) fn user_subscripts_reject_slot(&self, slot: usize) -> bool {
-        self.locals[slot].with_deref(|held| self.plain_list_skips_user_subscript(held) == Some(true))
+        self.locals[slot]
+            .with_deref(|held| self.plain_list_skips_user_subscript(held) == Some(true))
     }
 
     /// Read-only half of [`Self::lexical_family_rejects_list`].
