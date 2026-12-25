@@ -6,7 +6,8 @@ my %arguments;
 multi trait_mod:<is>(Attribute $attribute, :$index!) {
     %arguments{$attribute.name} = $index;
 }
-sub next-index() { state $calls = 0; ++$calls }
+my $calls;
+sub next-index() { ++$calls }
 
 class BracketTraits {
     has $.empty is index[];
@@ -28,7 +29,7 @@ is-deeply %arguments{'$!many'}, [2, 3, 4], 'all bracketed values survive';
 is-deeply %arguments{'$!nested'}, [[5], [6, 7]], 'nested arrays retain their shape';
 is-deeply %arguments{'$!quoted'}, [']', '[', 'a]b'], 'quoted brackets do not end the argument';
 is-deeply %arguments{'$!expression'}, [11], 'expressions execute inside bracket arguments';
-is next-index(), 2, 'the trait expression executes once';
+is $calls, 1, 'the trait expression executes once';
 isa-ok %arguments{'$!paren'}, List, 'parenthesized multiple values remain a List';
 is-deeply %arguments{'$!paren'}.List, (8, 9), 'parenthesized values retain their order';
 isa-ok %arguments{'$!paren-array'}, Array, 'an explicitly parenthesized array remains an Array';
