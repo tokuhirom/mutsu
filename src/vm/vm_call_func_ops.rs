@@ -1278,6 +1278,14 @@ impl Interpreter {
         {
             return result;
         }
+        // An `is native` routine this site already reached the same way
+        // (`vm_native_routine_site.rs`, #22471).
+        if !call_has_named
+            && !call_has_slip
+            && let Some(result) = self.try_native_routine_site(code, name_idx, arity)
+        {
+            return result;
+        }
         // A built-in routine this site already reached through the whole
         // ladder below (#18028).
         if !skip_name_caches
@@ -1803,7 +1811,11 @@ impl Interpreter {
         if let Some(sub_val) = self.wrapped_sub_for_call_mut(&name) {
             let mut args = args;
             self.box_rw_args_for_callable(code, &sub_val, &mut args, &arg_sources);
-            let result = self.vm_call_sub_value(sub_val, args)?;
+            let generation = self.types.registry_write_generation();
+            let result = self.vm_call_sub_value(sub_val.clone(), args)?;
+            if !call_has_named && !call_has_slip {
+                self.note_native_routine_site(code, name_idx, sub_val, generation);
+            }
             // Slice F (multi-frame coherence): a wrapper closure (`&f.wrap(-> {
             // $seen = True; callsame })`) mutates a captured caller lexical by name.
             // The closure dispatch recorded it precisely (`pending_*_writeback`);

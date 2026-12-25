@@ -256,6 +256,7 @@ mod vm_method_site_lane;
 mod vm_method_site_receiver;
 mod vm_method_site_static;
 mod vm_native_call_site;
+pub(crate) mod vm_native_routine_site;
 mod vm_qualified_method_lane;
 pub(crate) use vm_qualified_method_lane::QualifiedMethodMemo;
 mod vm_seq_consumer_lane;
