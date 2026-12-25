@@ -12,6 +12,7 @@ pub(crate) mod cloexec_pipe;
 mod code_frame;
 pub(crate) use code_frame::{CodeFrame, LazyRoutineCode};
 pub(crate) mod array_type_trait;
+pub(crate) mod implementation_detail_types;
 pub(crate) mod call_capture;
 mod carray_ref;
 mod carray_view;

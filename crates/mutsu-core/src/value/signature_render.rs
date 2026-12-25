@@ -225,7 +225,8 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
     }
     for t in &p.traits {
         // A sigilless parameter is raw by construction, and says no `is raw`.
-        if p.sigilless && t == "raw" {
+        // `is readonly` is what a parameter is anyway.
+        if p.sigilless && t == "raw" || t == "readonly" {
             continue;
         }
         out.push_str(" is ");

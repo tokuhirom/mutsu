@@ -405,7 +405,7 @@ impl Interpreter {
         if name == "raku"
             && n == 0
             && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
+            && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
         {
             self.trir.os.push(Value::str(rendered));
             return Ok(());

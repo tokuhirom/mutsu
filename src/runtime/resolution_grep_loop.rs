@@ -314,7 +314,7 @@ impl Interpreter {
                     };
                     let keep = match chunk {
                         [item] => self.grep_predicate_verdict(&pred, item)?,
-                        _ => self.eval_predicate_truthy(&pred),
+                        _ => self.eval_predicate_truthy(&pred)?,
                     };
                     if keep {
                         result.push(match chunk {
@@ -358,7 +358,7 @@ impl Interpreter {
                     let keep = if arity == 1 {
                         self.grep_predicate_verdict(&pred, &chunk[0])?
                     } else {
-                        self.eval_predicate_truthy(&pred)
+                        self.eval_predicate_truthy(&pred)?
                     };
                     if keep {
                         if arity == 1 {
@@ -524,7 +524,7 @@ impl Interpreter {
                         let (pred, last) = called?;
                         let keep = match pred {
                             Some(pred) if arity == 1 => vm.grep_predicate_verdict(&pred, &first)?,
-                            Some(pred) => vm.eval_predicate_truthy(&pred),
+                            Some(pred) => vm.eval_predicate_truthy(&pred)?,
                             None => false,
                         };
                         if keep {
@@ -558,7 +558,9 @@ impl Interpreter {
                                 if let Some(&p) = plan.param_syms.get(assumed_count)
                                     && !topic_env_free
                                 {
-                                    vm.env_mut().insert_sym_noting(p, first.clone());
+                                    let bound =
+                                        vm.loop_param_value(&data, assumed_count, first.clone());
+                                    vm.env_mut().insert_sym_noting(p, bound);
                                 }
                                 if topic_unobservable {
                                     // Nothing can write the topic back: the
@@ -598,17 +600,11 @@ impl Interpreter {
                                     plan.param_syms.iter().skip(assumed_count).enumerate()
                                 {
                                     if idx < chunk.len() {
-                                        let copies = data
-                                            .param_defs
-                                            .get(assumed_count + idx)
-                                            .is_some_and(|pd| {
-                                                pd.traits.iter().any(|t| t == "copy")
-                                            });
-                                        let val = if copies {
-                                            chunk[idx].deref_container()
-                                        } else {
-                                            chunk[idx].clone()
-                                        };
+                                        let val = vm.loop_param_value(
+                                            &data,
+                                            assumed_count + idx,
+                                            chunk[idx].clone(),
+                                        );
                                         vm.env_mut().insert_sym_noting(p, val);
                                     }
                                 }
@@ -688,7 +684,7 @@ impl Interpreter {
                                 let keep = if arity == 1 {
                                     vm.grep_predicate_verdict(&pred, &updated_item)?
                                 } else {
-                                    vm.eval_predicate_truthy(&pred)
+                                    vm.eval_predicate_truthy(&pred)?
                                 };
                                 if keep {
                                     if arity == 1 {
@@ -738,7 +734,7 @@ impl Interpreter {
                                 let keep = if arity == 1 {
                                     vm.grep_predicate_verdict(&pred, &updated_item)?
                                 } else {
-                                    vm.eval_predicate_truthy(&pred)
+                                    vm.eval_predicate_truthy(&pred)?
                                 };
                                 if keep {
                                     if arity == 1 {
@@ -801,7 +797,7 @@ impl Interpreter {
                         return Err(RuntimeError::too_few_elements(arity, chunk.len()));
                     }
                     let verdict = self.vm_call_on_value(pattern.clone(), chunk.clone(), None)?;
-                    if self.eval_predicate_truthy(&verdict) {
+                    if self.eval_predicate_truthy(&verdict)? {
                         result.push(Value::array(chunk));
                     }
                 }

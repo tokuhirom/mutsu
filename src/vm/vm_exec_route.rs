@@ -433,8 +433,10 @@ impl Interpreter {
             | OpCode::NeedModule(..)
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
+            | OpCode::PopScalarBesideType { .. }
             | OpCode::PreloadModule(..)
             | OpCode::ProtectRegion { .. }
+            | OpCode::PushScalarBesideType(..)
             | OpCode::RegisterDecl(..)
             | OpCode::RegisterEnum(..)
             | OpCode::RegisterEnumShell { .. }

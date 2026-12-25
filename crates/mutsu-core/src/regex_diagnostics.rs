@@ -35,7 +35,7 @@ pub fn make_non_quantifiable_error() -> RuntimeError {
 /// A *single leading* empty alternation branch is allowed for alignment
 /// (`/ | a /`), so callers pass `allow_leading_empty` accordingly.
 pub fn make_null_regex_error() -> RuntimeError {
-    let msg = "Null regex not allowed";
+    let msg = "Null regex not allowed. Please use .comb if you wanted to produce a\nsequence of characters from a string.";
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.to_string()));
     let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::NullRegex"), attrs);

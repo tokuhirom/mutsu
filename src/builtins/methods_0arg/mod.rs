@@ -68,8 +68,11 @@ pub(crate) fn native_method_0arg_cascade(
         Some(Step::Itself) => {
             if let ValueView::Scalar(inner) = target.view() {
                 // An itemized lazy sequence renders the prefix it pulls,
-                // which only the interpreter can.
-                if matches!(inner.view(), ValueView::LazyList(_)) {
+                // which only the interpreter can,
+                // as it alone can call the `.raku` of an instance.
+                if matches!(inner.view(), ValueView::LazyList(_))
+                    || crate::runtime::container_needs_raku_dispatch(target)
+                {
                     return None;
                 }
                 return Some(Ok(Value::str(raku_repr::raku_value(target))));

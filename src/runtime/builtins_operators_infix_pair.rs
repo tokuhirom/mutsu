@@ -338,8 +338,7 @@ impl Interpreter {
                 // (`coerce_numeric_bridge_pair_strict`); the generic comparators
                 // (cmp/before/after/min/max) compare them as strings.
                 if crate::runtime::builtins_operators_infix::infix_is_strictly_numeric(op)
-                    && let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&lhs)
-                        .or_else(|| crate::runtime::utils::str_numeric_operand_failure(&rhs))
+                    && let Some(failure) = crate::runtime::utils::operand_pair_failure(&lhs, &rhs)
                 {
                     acc = failure;
                     break 'pair;

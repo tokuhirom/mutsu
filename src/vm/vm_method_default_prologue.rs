@@ -70,7 +70,7 @@ impl Interpreter {
                     crate::vm::vm_stats::record_param_default_prologue();
                     match self.take_matched_default(pd, true) {
                         Some(value) => value,
-                        None => self.eval_param_default_scoped(pd, default_expr)?,
+                        None => self.eval_deferred_default(pd, default_expr)?,
                     }
                 }
             };

@@ -69,7 +69,12 @@ impl Interpreter {
         if !matches!(val.view(), ValueView::Instance { .. }) {
             // A `Sub`, or a container holding an object: the pure container
             // rules with each dispatch-needing leaf rendered by its own `.raku`.
-            return utils::short_repr_of_raku(&self.raku_element_repr(val));
+            // One that dies leaves the pure text: the message must name the
+            // type mismatch, not that.
+            return match self.raku_element_repr(val) {
+                Ok(text) => utils::short_repr_of_raku(&text),
+                Err(_) => utils::value_short_repr(val),
+            };
         }
         // A `raku` the program declared wins; only a class without one gets the
         // built-in attribute dump. A user method that dies still yields the

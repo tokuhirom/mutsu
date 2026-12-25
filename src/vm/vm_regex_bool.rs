@@ -15,7 +15,7 @@
 //! [`Interpreter::regex_bool`], so they cannot disagree about which topic wins.
 
 use crate::runtime::Interpreter;
-use crate::value::{Value, ValueView};
+use crate::value::{RuntimeError, Value, ValueView};
 
 impl Interpreter {
     /// Whether `val` is a regex value whose truthiness is a match against a
@@ -33,21 +33,21 @@ impl Interpreter {
     /// undefined *implicit* topic silently, as a bare `/regex/` does (see
     /// `quiet_topic_for_regex_match`).
     // Cost: O(m), m = one regex match against the topic.
-    pub(crate) fn regex_bool(&mut self, regex: &Value, quiet: bool) -> bool {
+    pub(crate) fn regex_bool(&mut self, regex: &Value, quiet: bool) -> Result<bool, RuntimeError> {
         let topic = regex
             .regex_captured_topic()
             .or_else(|| self.env().get("_").cloned())
             .map(|t| t.deref_container())
             .unwrap_or(Value::NIL);
         if quiet && self.implicit_topic_is_undefined(&topic) {
-            return false;
+            return Ok(false);
         }
         let topic = if quiet {
             self.quiet_topic_for_regex_match(topic)
         } else {
             topic
         };
-        self.vm_smart_match(&topic, regex)
+        self.vm_try_smart_match(&topic, regex)
     }
 
     /// The current frame's `$_` container, for a regex literal to capture

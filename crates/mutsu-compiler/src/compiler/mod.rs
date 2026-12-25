@@ -1181,6 +1181,7 @@ mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
 mod str_eq_local_const;
+mod type_beside_scalar;
 mod with_defined;
 mod with_topic_alias;
 pub use helpers_method_body::method_body_key;
@@ -1869,6 +1870,9 @@ pub struct Compiler {
     /// What the class body being compiled declares at its own level
     /// (`my_over_our.rs`).
     class_body_names: Option<my_over_our::ClassBodyNames>,
+    /// The names a class body around this code declares both as a type and
+    /// as a scalar (`type_beside_scalar.rs`).
+    types_beside_scalars: std::collections::HashSet<String>,
     /// ADR-0037 §2.3: set only for an EVAL unit whose `context => $ctx` named
     /// a routine that had already exited the dynamic call stack when the
     /// `EVAL` ran (decided once, at EVAL entry, by `builtin_eval`). Only
@@ -2806,6 +2810,7 @@ impl Compiler {
             my_over_our: Default::default(),
             our_over_my: Default::default(),
             class_body_names: None,
+            types_beside_scalars: Default::default(),
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
