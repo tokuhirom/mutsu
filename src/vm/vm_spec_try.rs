@@ -31,11 +31,13 @@ pub(super) struct SpecTry {
     catch: usize,
     pub(super) end: usize,
     /// The values below the region's own.
-    depth: usize,
+    pub(super) depth: usize,
     /// The run's `my` that holds `$!`.
     error: u8,
     /// `my $x = try ...`: a Failure the region ends with becomes `Nil`.
     decay: bool,
+    /// A `do` block, which catches nothing (`vm_spec_do`).
+    is_do: bool,
     /// The compiled op at `end`.
     pub(super) end_pc: u16,
 }
@@ -55,8 +57,36 @@ pub(super) fn error_local(declared: &mut Vec<u32>) -> Option<u8> {
     u8::try_from(k).ok()
 }
 
+/// An op a region may hold: no other compound op, and no `return`.
+// Cost: O(1).
+pub(super) fn simple_region_op(op: &OpCode) -> bool {
+    !matches!(
+        op,
+        OpCode::TryCatch { .. }
+            | OpCode::DoBlockExpr { .. }
+            | OpCode::Return
+            | OpCode::ForLoop(_)
+            | OpCode::WhileLoop { .. }
+            | OpCode::CStyleLoop { .. }
+            | OpCode::DoGivenExpr { .. }
+            | OpCode::Given { .. }
+    )
+}
+
+/// Report a stop at op `pc` of a region under `MUTSU_SPEC_TIER=why`.
+// Cost: O(1).
+pub(super) fn report_stop(run: &SpecRun<'_>, pc: usize) {
+    if super::vm_spec_tier::spec_tier_why() {
+        eprintln!(
+            "[mutsu spec-tier] stopped in a region at op {pc} of {}: {:?}",
+            run.target.owner,
+            run.spec.ops.get(pc)
+        );
+    }
+}
+
 /// How a region's ops ended, when not by an error.
-enum TryEnd {
+pub(super) enum TryEnd {
     /// Its value is on top of the stack.
     Done,
     /// Op `pc` cannot run here; `drain`: it ran, and a frame goes on after it.
@@ -86,21 +116,9 @@ impl SpecTry {
             return None;
         };
         let (catch, end) = (*catch_start as usize, *body_end as usize);
-        let simple = |op: &OpCode| {
-            !matches!(
-                op,
-                OpCode::TryCatch { .. }
-                    | OpCode::Return
-                    | OpCode::ForLoop(_)
-                    | OpCode::WhileLoop { .. }
-                    | OpCode::CStyleLoop { .. }
-                    | OpCode::DoGivenExpr { .. }
-                    | OpCode::Given { .. }
-            )
-        };
         (*control_start == *body_end
             && matches!(body.ops.get(catch..end)?, [OpCode::LoadNil])
-            && body.ops.get(at + 1..catch)?.iter().all(simple))
+            && body.ops.get(at + 1..catch)?.iter().all(simple_region_op))
         .then_some(Self {
             at,
             catch,
@@ -108,8 +126,31 @@ impl SpecTry {
             depth,
             error,
             decay: *decay_failure,
+            is_do: false,
             end_pc: 0,
         })
+    }
+
+    /// The region of a `do` block: `at` its `DoBlockExpr`, `end` the op after
+    /// it (`vm_spec_do::do_shape`).
+    // Cost: O(1).
+    pub(super) fn block(at: usize, end: usize, depth: usize) -> Self {
+        Self {
+            at,
+            catch: end,
+            end,
+            depth,
+            error: 0,
+            decay: false,
+            is_do: true,
+            end_pc: 0,
+        }
+    }
+
+    /// Sets `$!`.
+    // Cost: O(1).
+    pub(super) fn catches(&self) -> bool {
+        !self.is_do
     }
 
     /// Body op `ip` is one of the region's own.
@@ -176,32 +217,30 @@ impl Interpreter {
         if !self.async_state.task_park.active.is_empty() {
             return None;
         }
+        if region.is_do {
+            return self.spec_do(run, (region, pc), (stack, locals), stores, effected, lr);
+        }
         let state = self.open_try_region(true, true);
         self.control.catch_handler_seq += 1;
         let token = self.control.catch_handler_seq;
         self.push_catch_handler_entry(token, None, None);
         let saved_when = self.topic_state.when_matched();
         let ended = self.run_guarded_against_panic(|vm| {
-            vm.spec_try_ops(
+            vm.spec_region_ops(
                 run,
                 (pc + 1, usize::from(region.end_pc)),
                 (&mut *stack, &mut *locals),
                 stores,
                 effected,
                 lr,
+                true,
             )
         });
         self.control.catch_handlers.pop();
         let (value, error) = match ended {
             Ok(TryEnd::Stop { pc, drain }) => {
                 self.close_try_region(state, true);
-                if super::vm_spec_tier::spec_tier_why() {
-                    eprintln!(
-                        "[mutsu spec-tier] stopped in a try at op {pc} of {}: {:?}",
-                        run.target.owner,
-                        run.spec.ops.get(pc)
-                    );
-                }
+                report_stop(run, pc);
                 return (*effected).then_some(Step::StopIn { pc, drain });
             }
             Ok(TryEnd::Done) => {
@@ -256,9 +295,11 @@ impl Interpreter {
         Some(e)
     }
 
-    /// The region's ops `from..to`.
+    /// The region's ops `from..to`; `in_try` for a `try`, where a Failure that
+    /// is assigned or sunk throws.
     // Cost: O(n) plus the calls made, n = ops.
-    fn spec_try_ops(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn spec_region_ops(
         &mut self,
         run: &SpecRun<'_>,
         (from, to): (usize, usize),
@@ -266,6 +307,7 @@ impl Interpreter {
         stores: &mut SpecStores,
         effected: &mut bool,
         lr: &mut LoopRun,
+        in_try: bool,
     ) -> Result<TryEnd, RuntimeError> {
         let mut pc = from;
         while pc < to {
@@ -277,7 +319,8 @@ impl Interpreter {
             if (*effected
                 && super::vm_spec_tier::spec_stress()
                 && !matches!(op, SOp::Nip | SOp::Jump(_)))
-                || (takes_failure(op)
+                || (in_try
+                    && takes_failure(op)
                     && stack
                         .peek(0)
                         .is_some_and(crate::value::failure_class::is_failure_value))
@@ -302,7 +345,7 @@ impl Interpreter {
             }
         }
         // A `try` evaluates its value: a Proxy's FETCH may die in it.
-        if let Some(top) = stack.peek(0).filter(|v| v.is_proxy_value()) {
+        if in_try && let Some(top) = stack.peek(0).filter(|v| v.is_proxy_value()) {
             let top = top.clone();
             self.auto_fetch_proxy(&top)?;
         }
