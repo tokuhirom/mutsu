@@ -406,15 +406,14 @@ impl Interpreter {
     ///
     /// A type-object key renders by its name (`(P) => 1`), even when its class
     /// declares `raku`/`perl`, as rakudo's `Pair.raku` does.
-    fn object_hash_key_raku(&mut self, typed: &Value) -> String {
+    fn object_hash_key_raku(&mut self, typed: &Value) -> Result<String, RuntimeError> {
         let inner = if matches!(typed.view(), ValueView::Package(_)) {
             crate::builtins::methods_0arg::raku_repr::raku_value(typed)
         } else {
-            self.call_method_with_values(typed.clone(), "raku", vec![])
-                .map(|r| r.to_string_value())
-                .unwrap_or_else(|_| crate::builtins::methods_0arg::raku_repr::raku_value(typed))
+            self.call_method_with_values(typed.clone(), "raku", vec![])?
+                .to_string_value()
         };
-        match typed.view() {
+        Ok(match typed.view() {
             ValueView::Package(_)
             | ValueView::ParametricRole { .. }
             | ValueView::Pair(..)
@@ -422,7 +421,7 @@ impl Interpreter {
                 format!("({})", inner)
             }
             _ => inner,
-        }
+        })
     }
 
     /// Dispatch .raku/.perl on constrained Hash.
@@ -493,30 +492,28 @@ impl Interpreter {
                     // turned a later `%h.raku` from `1 => "a"` into `1 => a`.
                     let v = &map[*k].deref_container();
                     let typed = map.typed_key(k);
-                    match typed.view() {
+                    Ok(match typed.view() {
                         ValueView::Str(s)
                             if crate::builtins::methods_0arg::raku_repr::is_adverbial_pair_key(
                                 &s,
                             ) =>
                         {
                             let repr = self
-                                .call_method_with_values(v.clone(), "raku", vec![])
-                                .map(|r| r.to_string_value())
-                                .unwrap_or_else(|_| format!("{:?}", v));
+                                .call_method_with_values(v.clone(), "raku", vec![])?
+                                .to_string_value();
                             crate::builtins::methods_0arg::raku_repr::raku_hash_value_repr(
                                 &s, v, &repr,
                             )
                         }
                         _ => {
                             let repr = self
-                                .call_method_with_values(v.clone(), "raku", vec![])
-                                .map(|r| r.to_string_value())
-                                .unwrap_or_else(|_| format!("{:?}", v));
-                            format!("{} => {}", self.object_hash_key_raku(&typed), repr)
+                                .call_method_with_values(v.clone(), "raku", vec![])?
+                                .to_string_value();
+                            format!("{} => {}", self.object_hash_key_raku(&typed)?, repr)
                         }
-                    }
+                    })
                 })
-                .collect();
+                .collect::<Result<_, RuntimeError>>()?;
             return Ok(Value::str(itemize_wrap(
                 crate::builtins::methods_0arg::raku_repr::raku_map_new(&parts),
             )));
@@ -534,14 +531,13 @@ impl Interpreter {
                 // every other key (a non-Str key, or a Str needing quotes) becomes
                 // `key => value` with the key rendered via `.raku`.
                 let typed = map.typed_key(k);
-                match typed.view() {
+                Ok(match typed.view() {
                     ValueView::Str(s)
                         if crate::builtins::methods_0arg::raku_repr::is_adverbial_pair_key(&s) =>
                     {
                         let value_repr = self
-                            .call_method_with_values(v.clone(), "raku", vec![])
-                            .map(|r| r.to_string_value())
-                            .unwrap_or_else(|_| format!("{:?}", v));
+                            .call_method_with_values(v.clone(), "raku", vec![])?
+                            .to_string_value();
                         crate::builtins::methods_0arg::raku_repr::raku_hash_value_repr(
                             &s,
                             v,
@@ -552,14 +548,13 @@ impl Interpreter {
                         // A hash held by an element is one item.
                         let item = v.clone().with_hash_itemized(true);
                         let value_repr = self
-                            .call_method_with_values(item, "raku", vec![])
-                            .map(|r| r.to_string_value())
-                            .unwrap_or_else(|_| format!("{:?}", v));
-                        format!("{} => {}", self.object_hash_key_raku(&typed), value_repr)
+                            .call_method_with_values(item, "raku", vec![])?
+                            .to_string_value();
+                        format!("{} => {}", self.object_hash_key_raku(&typed)?, value_repr)
                     }
-                }
+                })
             })
-            .collect();
+            .collect::<Result<_, RuntimeError>>()?;
         let key_suffix = crate::value::shaped_hash::raku_key_suffix(
             info.key_type.as_deref(),
             map.declared_type.as_deref(),

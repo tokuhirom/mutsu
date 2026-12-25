@@ -88,7 +88,8 @@ macro_rules! raku_twin {
                 ) -> Option<Result<Value, RuntimeError>> {
                     interp
                         .raku_repr_with_dispatch(target)
-                        .map(|text| Ok(Value::str(text)))
+                        .transpose()
+                        .map(|text| text.map(Value::str))
                 }
                 handler
             }),
