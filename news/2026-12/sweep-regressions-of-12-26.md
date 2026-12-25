@@ -14,5 +14,8 @@
   splits its elements. It took the Array as one item.
 - A shaped array takes rows that something holds a reference to (`$l[*]`,
   `my $row := @a[0]`).
-- A variable bound with `:=` in the body of a loop keeps its value when a `take`
-  in that loop pauses a lazy `gather`.
+- A variable bound with `:=` in the body of a loop, or in a block inside one,
+  keeps its value when a `take` pauses a lazy `gather`.
+- A debug build stopped with an internal error at `our &alias = &routine` in a
+  module read from the precompilation cache, when `routine` calls another
+  routine of that module (Math::Trig).
