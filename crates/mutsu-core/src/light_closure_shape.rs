@@ -4,8 +4,8 @@
 
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
-    ByNameReason, CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
-    FrameLexicalRef, OpCode, RwArgCallee,
+    CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK, FrameLexicalRef, OpCode,
+    RwArgCallee,
 };
 use crate::symbol::Symbol;
 
@@ -227,28 +227,30 @@ impl LightClosureShape {
                 // A captured `$` variable read by its name: the value the body
                 // ends with, whose container is handed out, or one the body
                 // also writes.
-                OpCode::GetGlobal(name_idx, ByNameReason::EnclosingLexical)
-                    if cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
+                OpCode::GetGlobal(name_idx, _)
+                    if op.names_enclosing_lexical()
+                        && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
                 {
                     named_captures.push(cc.const_sym(*name_idx));
                 }
                 // A store to one, which its shared cell takes.
-                OpCode::SetGlobal(name_idx, ByNameReason::EnclosingLexical)
+                OpCode::SetGlobal(name_idx, _)
                 | OpCode::CheckReadOnlyModify(name_idx)
                 | OpCode::AtomicCompoundVar { name_idx, .. }
                 | OpCode::PostIncrement(name_idx, None)
                 | OpCode::PostDecrement(name_idx, None)
                 | OpCode::PreIncrement(name_idx, None)
                 | OpCode::PreDecrement(name_idx, None)
-                    if cc.const_sym(*name_idx).with_str(plain_scalar_name)
+                    if (op.names_enclosing_lexical() || !matches!(op, OpCode::SetGlobal(..)))
+                        && cc.const_sym(*name_idx).with_str(plain_scalar_name)
                         && !cc.locals_sym.contains(&cc.const_sym(*name_idx)) =>
                 {
                     written_captures.push(cc.const_sym(*name_idx));
                 }
                 OpCode::CheckReadOnly(name_idx)
                     if matches!(cc.ops.get(ip + 1),
-                        Some(OpCode::SetGlobal(stored, ByNameReason::EnclosingLexical))
-                            if stored == name_idx) => {}
+                        Some(next @ OpCode::SetGlobal(stored, _))
+                            if stored == name_idx && next.names_enclosing_lexical()) => {}
                 // Names the source of the store that follows, for an array's
                 // sake; the store reads no variable by it.
                 OpCode::MarkArrayShareSource(_)
