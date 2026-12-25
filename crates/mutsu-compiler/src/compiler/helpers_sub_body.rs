@@ -1030,6 +1030,7 @@ impl Compiler {
     /// Whether `expr`, in the tail of an `rw_tail` body, is compiled as a
     /// container: always for an `is rw` routine, only for a subscript-shaped
     /// tail when `rw_tail_elems_only` (a `.map` block, #16919).
+    // ast-walkers: allow -- it follows only the tail position, not a subtree.
     pub(super) fn rw_tail_shape_is_container(&self, expr: &Expr) -> bool {
         if self.rw_tail_block {
             // Only a single-element subscript: a slice / range / closure index
