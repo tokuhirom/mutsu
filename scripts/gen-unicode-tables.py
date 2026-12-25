@@ -6,10 +6,10 @@ Usage: scripts/gen-unicode-tables.py [VERSION] [UCD_DIR]
 Fetches the files of the given Unicode VERSION (default 18.0.0), or reads them
 from UCD_DIR, and rewrites in place:
 
-- src/builtins/unicode_blocks.rs: the ranges, names and value names (the code
+- crates/mutsu-core/src/builtins/unicode_blocks.rs: the ranges, names and value names (the code
   around them is kept);
-- src/builtins/uniprop/age_table.rs: the names and ranges of `Age`;
-- src/builtins/uniprop/value_aliases.rs: the names of the property values;
+- crates/mutsu-core/src/builtins/uniprop/age_table.rs: the names and ranges of `Age`;
+- crates/mutsu-core/src/builtins/uniprop/value_aliases.rs: the names of the property values;
 - crates/mutsu-syntax/src/ucd/numval_table.rs: adds the values of the letters and
   other numbers VERSION added;
 - crates/mutsu-syntax/src/ucd/data/NewNames-VERSION.txt: the names of the
@@ -69,7 +69,7 @@ def packed(strings):
 
 
 def blocks():
-    path = ROOT / "src/builtins/unicode_blocks.rs"
+    path = ROOT / "crates/mutsu-core/src/builtins/unicode_blocks.rs"
     src = path.read_text(encoding="utf-8")
     aliases = {}
     for prop, names in entries(fetch("PropertyValueAliases.txt")):
@@ -97,7 +97,7 @@ def blocks():
 
 
 def ages():
-    path = ROOT / "src/builtins/uniprop/age_table.rs"
+    path = ROOT / "crates/mutsu-core/src/builtins/uniprop/age_table.rs"
     src = path.read_text(encoding="utf-8")
     age = ["Unassigned"] * 0x110000
     for r, (name, *_) in entries(fetch("DerivedAge.txt")):
@@ -190,7 +190,7 @@ def value_aliases():
             lines.append(f"        &[{quoted}],")
         lines.append("    ]),")
     lines.append("];")
-    path = ROOT / "src/builtins/uniprop/value_aliases.rs"
+    path = ROOT / "crates/mutsu-core/src/builtins/uniprop/value_aliases.rs"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

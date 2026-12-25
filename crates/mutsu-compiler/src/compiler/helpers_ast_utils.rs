@@ -28,6 +28,14 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
 }
 
 impl Compiler {
+    /// The sigilless variables (`my \v`) `stmts` declares at its own top level.
+    // Cost: O(n), n = the statements.
+    pub(super) fn sigilless_predecls(stmts: &[Stmt]) -> Vec<String> {
+        let mut sigilless = SigillessPredecls::default();
+        sigilless.visit_stmts(stmts);
+        sigilless.names.into_iter().map(str::to_string).collect()
+    }
+
     /// Whether a `VarDecl`'s RHS is the *parser-synthesized* default for its
     /// sigil rather than a user-written initializer: `Literal(Nil)` for
     /// `$`/`&`, an empty `Literal(Array)` for `@`, and an empty `Expr::Hash`
@@ -56,7 +64,8 @@ impl Compiler {
     /// one: its value is already the container on the stack, and its
     /// synthesized name holds only the bare value (#18349).
     pub(super) fn is_dostmt_vardecl(expr: &Expr) -> bool {
-        matches!(expr, Expr::DoStmt(s) if matches!(s.as_ref(),
+        matches!(expr, Expr::DoStmt(s) if matches!(
+            crate::ast::decl_compound_assign::declared(s).unwrap_or(s),
             Stmt::VarDecl { anonymous, name, .. }
                 if !*anonymous || name.starts_with(['@', '%', '&'])))
     }
@@ -200,10 +209,14 @@ impl Compiler {
     }
 
     /// Extract the variable name from a DoStmt(VarDecl { .. }) expression,
-    /// used for `++state $` patterns.
+    /// used for `++state $` patterns. A `constant` declares no variable to step.
     pub(super) fn extract_vardecl_name(expr: &Expr) -> Option<String> {
         if let Expr::DoStmt(stmt) = expr
-            && let Stmt::VarDecl { name, .. } = stmt.as_ref()
+            && let Stmt::VarDecl {
+                name,
+                constant: None,
+                ..
+            } = stmt.as_ref()
         {
             Some(name.clone())
         } else {

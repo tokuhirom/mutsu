@@ -1599,7 +1599,7 @@ impl Interpreter {
         }
     }
 
-    fn inject_mainline_lexical_captures(&self, cc: &CompiledCode, env: &mut Env) {
+    pub(super) fn inject_mainline_lexical_captures(&self, cc: &CompiledCode, env: &mut Env) {
         self.inject_lexsub_alias_captures(cc, env);
         let Some(bucket) = self.active_unit_lexical_bucket() else {
             return;
@@ -1729,12 +1729,13 @@ impl Interpreter {
                 // method's captured env ahead of that slot copy. Otherwise an
                 // inner closure would snapshot the slot as non-cell and later
                 // resolve the same name through its caller chain.
-                let capture_view = self.env().capture_view();
-                let inherited_cell = code
+                let capture_view = code
                     .free_var_syms
                     .contains(sym)
-                    .then(|| capture_view.get(sym))
-                    .flatten()
+                    .then(|| self.env().capture_view());
+                let inherited_cell = capture_view
+                    .as_ref()
+                    .and_then(|view| view.get(sym))
                     .filter(|value| value.is_container_ref());
                 // Resolve the creating frame's current binding: an inherited
                 // captured cell, then own local slot, then the enclosing env.
@@ -1760,11 +1761,13 @@ impl Interpreter {
                     // The creating closure froze this container itself (a
                     // fixed binding of an enclosing frame, below): hand it on.
                     return Some(val.clone());
-                } else if sym.with_str(|s| s.starts_with('&'))
+                } else if sym
+                    .with_str(|s| s.starts_with('&') || crate::term_names::is_lexical_type_key(s))
                     && let Some(j) = code.upvalue_syms.iter().position(|s| s == sym)
                     && let Some(Some(val)) = self.upvalues.get(j)
                 {
-                    // The creating closure captured this `&name` itself: hand
+                    // The creating closure captured this `&name` or type
+                    // itself: hand
                     // its binding on (see `compute_upvalues`'s transit
                     // upvalues). It is frozen below on the same terms.
                     return Some(val.clone());
@@ -1818,6 +1821,11 @@ impl Interpreter {
                     // runs, and nothing writes it after.
                     || (!resolved.is_nil()
                         && sym.with_str(crate::anon_names::is_begin_value_slot))
+                    // The binding of a lexical type (`my class A`): its
+                    // declaration is the only store. The look-up by name would
+                    // find a same-named type of the unit first (ADR-23781).
+                    || (!resolved.is_nil()
+                        && sym.with_str(crate::term_names::is_lexical_type_key))
                 {
                     Some(resolved)
                 } else {

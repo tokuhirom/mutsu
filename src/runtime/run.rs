@@ -741,7 +741,9 @@ impl Interpreter {
         let dynamics_in_order =
             crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(&stmts);
         // So are the types its declarations name.
-        let undeclared_types = self.check_mainline_undeclared_types(&stmts);
+        let undeclared_types = self
+            .check_mainline_undeclared_types(&stmts)
+            .and_then(|()| self.check_mainline_unknown_traits(&stmts));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees

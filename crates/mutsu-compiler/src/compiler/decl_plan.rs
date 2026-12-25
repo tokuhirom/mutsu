@@ -40,12 +40,8 @@ impl Compiler {
         // A constant visible at the declaration is known to its chunks, as it
         // is to a sub body (`inherit_fold_ctx`): a hoisted registration runs
         // a chunk before the mainline has stored the constant (#21992).
-        chunk_compiler.outer_constant_values = self
-            .outer_constant_values
-            .iter()
-            .chain(self.constant_values.iter())
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
+        chunk_compiler.outer_constant_values = self.visible_constant_values();
+        chunk_compiler.type_body_constants = std::sync::Arc::clone(&self.type_body_constants);
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_closure_body = self.in_closure_body;
@@ -176,6 +172,7 @@ impl Compiler {
         self.inherit_my_over_our(&mut chunk_compiler);
         chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
+        chunk_compiler.seed_enclosing_sigilless(&package_body_lexicals.sigilless);
         chunk_compiler
             .type_aliases
             .extend(class_body_type_aliases.clone());
@@ -365,6 +362,13 @@ impl Compiler {
         };
         let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
         let trait_args = self.compile_decl_trait_args(custom_traits);
+        let saved_constants = self.enter_type_body_constants(
+            body,
+            name_expr
+                .is_none()
+                .then(|| self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
+                .as_deref(),
+        );
         let attr_decls = self.compile_class_attr_decls(body);
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
@@ -438,6 +442,7 @@ impl Compiler {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
         self.class_body_our_code_vars = saved_our_code_vars;
+        self.type_body_constants = saved_constants;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
         let plan_idx = self.code.add_class_decl_plan(
             stmt,
@@ -526,6 +531,7 @@ impl Compiler {
             })
             .collect();
         let body_lexicals = self.package_chunk_lexicals(body);
+        let callable_writes = super::late_writes::unit_writes(body).captured;
         let class_body_type_aliases = body
             .iter()
             .filter_map(|stmt| match stmt {
@@ -635,14 +641,23 @@ impl Compiler {
             // A body `my` a method writes or rebinds is declared in a shared
             // cell, as a named sub's outer write is: a method called while the
             // body still runs then writes the body's variable through it, not
-            // a copy in its own frame.
+            // a copy in its own frame. So is a scalar that a closure or a sub
+            // of another statement writes: this chunk does not contain it.
             let (writes, rebinds) = method_writes;
             let declared: Vec<Symbol> = crate::ast::scope_members(std::slice::from_ref(raw))
                 .filter_map(|stmt| match stmt {
-                    Stmt::VarDecl { name, .. } => Some(Symbol::intern(name)),
+                    Stmt::VarDecl { name, is_our, .. } => Some((name, *is_our)),
                     _ => None,
                 })
-                .filter(|sym| writes.contains(sym) || rebinds.contains(sym))
+                .filter_map(|(name, is_our)| {
+                    let sym = Symbol::intern(name);
+                    let shared = writes.contains(&sym)
+                        || rebinds.contains(&sym)
+                        || !is_our
+                            && !name.starts_with(['@', '%', '&'])
+                            && callable_writes.contains(name);
+                    shared.then_some(sym)
+                })
                 .collect();
             for sym in declared.iter().filter(|sym| rebinds.contains(sym)) {
                 chunk_compiler.code.note_rebound_name(&sym.resolve());
@@ -1063,7 +1078,9 @@ impl Compiler {
             panic!("add_role_decl_plan expects RoleDecl");
         };
         let trait_args = self.compile_decl_trait_args(custom_traits);
+        let saved_constants = self.enter_type_body_constants(body, None);
         let attr_decls = self.compile_role_attr_decls(body);
+        self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
         let parent_ops = self.compile_role_parent_ops(body);
@@ -1217,6 +1234,7 @@ impl Compiler {
         PackageChunkLexicals {
             names: body_lexicals,
             ours,
+            sigilless: Self::sigilless_predecls(body),
         }
     }
 
@@ -1443,4 +1461,6 @@ impl Compiler {
 pub(super) struct PackageChunkLexicals {
     pub(super) names: std::collections::HashSet<String>,
     pub(super) ours: std::collections::HashSet<String>,
+    /// The body's own sigilless variables (`my \v`).
+    pub(super) sigilless: Vec<String>,
 }

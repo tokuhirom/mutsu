@@ -75,12 +75,14 @@ impl Compiler {
     /// declaration's value is that variable's Scalar container: a plain,
     /// named, non-constant, non-native `$` scalar assigned (not bound) by `my`. A
     /// statement list `(my $s = 0; $s = 5; 1)` holds `$s` itself, so the
-    /// later write shows through the first element (#18230).
+    /// later write shows through the first element (#18230). `my $x += v` is
+    /// that variable's container as well.
+    // Cost: O(t), t = custom traits of the declaration.
     pub(super) fn scalar_decl_container_name<'e>(&self, expr: &'e Expr) -> Option<&'e str> {
         let Expr::DoStmt(stmt) = expr else {
             return None;
         };
-        match stmt.as_ref() {
+        match crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) {
             Stmt::VarDecl {
                 name,
                 anonymous: false,
@@ -777,11 +779,12 @@ impl Compiler {
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
             && let Expr::DoStmt(stmt) = call.callable
+            // `(my $x += 1) = 2` declares and assigns, then assigns again.
             && let Stmt::VarDecl {
                 name: var_name,
                 is_state,
                 ..
-            } = stmt.as_ref()
+            } = crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt)
         {
             let is_state = *is_state;
             // 1. Compile the VarDecl (handles state init)
