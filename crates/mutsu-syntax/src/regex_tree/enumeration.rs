@@ -391,7 +391,13 @@ impl Parser {
         if let Some(&letter) = self.chars.get(self.pos + 1)
             && (letter.is_alphanumeric() || letter == '_')
             && BackslashClass::from_letter(letter).is_none()
-            && !matches!(letter, 'x' | 'X' | 'o' | 'O' | 'c' | 'C')
+            && match letter {
+                'c' | 'C' => false,
+                'x' | 'X' | 'o' | 'O' => {
+                    !crate::char_escape::has_number(letter, self.chars.get(self.pos + 2).copied())
+                }
+                _ => true,
+            }
         {
             self.pos += 2;
             return Some(EnumerationElement::Character(letter));
