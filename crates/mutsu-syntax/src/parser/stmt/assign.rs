@@ -176,7 +176,8 @@ pub use op::{
 };
 pub use paren::{looks_like_parenthesized_assignment, parenthesized_assign_expr};
 pub use reversed_meta::{
-    is_reversed_list_assign, parse_reversed_assign_meta, reversed_plain_list_assign,
+    assign_sign_len, is_reversed_list_assign, parse_reversed_assign_meta,
+    reversed_plain_list_assign,
 };
 pub use set_compound::parse_set_compound_assign_op;
 pub(in crate::parser::stmt) use sink::with_block_argument;
