@@ -346,43 +346,15 @@ pub fn try_interpolate_var<'a>(
             }
             let var_rest = &rest[1..];
             let (var_rest, var_name) = parse_var_name_from_str(var_rest);
-            // `$?LINE`/`$?TABSTOP` are compile-time constants substituted at their
-            // source position, exactly as the non-interpolated scalar-var parser
-            // does. Without this the interpolation produced a runtime `Var("?LINE")`
-            // that resolves to the empty string (`"line $?LINE"` -> `"line "`).
-            if var_name == "?LINE" {
-                let line = crate::parser::primary::current_line_number(rest);
-                parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(crate::ast::Literal::int(line)),
-                    "$?LINE",
-                ));
-                return Some(var_rest);
-            }
-            if var_name == "?TABSTOP" {
-                parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(crate::ast::Literal::int(8)),
-                    "$?TABSTOP",
-                ));
-                return Some(var_rest);
-            }
-            if var_name == "?FILE"
-                && let Some(file) = crate::parser::stmt::simple::parser_source_file()
-            {
-                parts.push(crate::parser::primary::var::compiler_var(
-                    Expr::Literal(literal_str(crate::module_display_files::display_owned(
-                        file,
-                    ))),
-                    "$?FILE",
-                ));
-                return Some(var_rest);
-            }
-            // An interpolated `$self` is the user lexical, not the `self` term —
-            // it takes the reserved key like every other `$`-sigiled `self`
-            // (ADR-0061).
-            let (expr, var_rest) = parse_postcircumfix_index(
-                var_rest,
-                Expr::source_identifier(crate::ast::scalar_var_expr(var_name), rest),
-            );
+            // A variable the parser knows the value of (`$?LINE`) is its value
+            // here as it is outside a string. An interpolated `$self` is the
+            // user lexical, not the `self` term — it takes the reserved key
+            // like every other `$`-sigiled `self` (ADR-0061).
+            let variable =
+                crate::parser::primary::var::folded(&var_name, rest).unwrap_or_else(|| {
+                    Expr::source_identifier(crate::ast::scalar_var_expr(var_name), rest)
+                });
+            let (expr, var_rest) = parse_postcircumfix_index(var_rest, variable);
             // Handle postcircumfix call interpolation: "$var()" / "$var(args)"
             let (expr, var_rest) = try_parse_interp_call(var_rest, expr);
             // Handle method call interpolation: "$var.method()" or "$var.method"
@@ -592,7 +564,7 @@ pub fn try_interpolate_var<'a>(
         {
             return Some(result);
         }
-        if (next.is_alphabetic() || next == '_')
+        if (next.is_alphabetic() || next == '_' || next == '?')
             && let Some(result) = super::interp_code_call::try_code_call_interp(
                 rest,
                 parts,

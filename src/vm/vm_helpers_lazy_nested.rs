@@ -171,6 +171,11 @@ impl Interpreter {
             ValueView::Pair(_, inner) => {
                 self.reify_nested_map_grep_for_read_inner(inner, true, seen)?;
             }
+            ValueView::Capture { positional, named } => {
+                for item in positional.iter().chain(named.values()) {
+                    self.reify_nested_map_grep_for_read_inner(item, true, seen)?;
+                }
+            }
             ValueView::ValuePair(key, inner) => {
                 self.reify_nested_map_grep_for_read_inner(key, true, seen)?;
                 self.reify_nested_map_grep_for_read_inner(inner, true, seen)?;

@@ -57,6 +57,13 @@ pub(super) fn skip_body<'a>(
                 let at = &remaining[indent.len()..];
                 return Err(pod_begin_with_directive_error(at, directive, kind));
             }
+            Some(("row" | "column" | "cell", _) | ("begin" | "for", "cell"))
+                if open.iter().all(|(kind, _)| *kind != "table") =>
+            {
+                if let Some(error) = outside_table_error(&remaining[indent.len()..]) {
+                    return Err(error);
+                }
+            }
             Some((directive, kind)) if !header_is_whole(remaining, directive, kind, indent) => {
                 return Err(misplaced_end_error(construct, target));
             }
@@ -69,6 +76,23 @@ pub(super) fn skip_body<'a>(
         return Ok(("", ""));
     }
     Err(misplaced_end_error(construct, target))
+}
+
+/// The error of a part of a table (`=row`, `=column`, `=cell`, `=begin cell`,
+/// `=for cell`) that opens `construct` where no table is open, as rakudo words
+/// it; `None` when another directive does.
+// Cost: O(l), l = length of the line.
+pub(super) fn outside_table_error(construct: &str) -> Option<PError> {
+    let line = construct.lines().next()?;
+    let part = match parse_pod_directive_line(line)? {
+        (part @ ("row" | "column" | "cell"), _) => &line[..1 + part.len()],
+        ("begin" | "for", "cell") => &line[..line.find("cell")? + "cell".len()],
+        _ => return None,
+    };
+    Some(PError::fatal_at(
+        format!("{part} outside of table"),
+        construct,
+    ))
 }
 
 /// Whether the header of the `directive` that opens `lines`, its block named

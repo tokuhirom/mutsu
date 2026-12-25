@@ -73,6 +73,7 @@ fn topic_dotty_assign_is_statement(after_op: &str) -> bool {
 pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
     // Topic mutating method call: .=method(args)
     // This assigns the result back to $_, equivalent to $_ = $_.method(args)
+    crate::parser::helpers::refuse_dotty_infix(input)?;
     if let Some(stripped) = input.strip_prefix(".=")
         && topic_dotty_assign_is_statement(stripped)
     {

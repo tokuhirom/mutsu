@@ -1,7 +1,9 @@
 pub mod container;
 // Re-exported so other parser subtrees (e.g. crate::parser::expr postfix
 // parsing) can build the same X::Comp::FailGoal for unterminated brackets.
-pub(in crate::parser) use container::sequence_from_first_seed;
+pub(in crate::parser) use container::{
+    Operands, sequence_from_first_seed, try_parse_sequence_list,
+};
 pub use container::{fail_goal_error, fail_goal_error_at};
 pub use container::{lift_list_infix_in_arg_list, try_parse_sequence_arg_list};
 pub use container::{spelled_subscript_index_expr, word_list_end};
@@ -614,6 +616,19 @@ pub(in crate::parser) fn bracket_before(input: &str) -> Option<crate::parser::un
 }
 
 /// Compute the 1-based line number of `input` within the original source.
+/// The text of the unit being parsed (`$?SOURCE`); `None` in a copy of a part
+/// of it, which does not know the rest.
+// Cost: O(n), n = length of the text.
+pub(in crate::parser) fn unit_text() -> Option<String> {
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        match (origin.span_base, &origin.text) {
+            (SpanBase::Unit, Some(text)) => Some(text.to_string()),
+            _ => None,
+        }
+    })
+}
+
 pub(in crate::parser) fn current_line_number(input: &str) -> i64 {
     ORIGINAL_SOURCE.with(|s| {
         let origin = s.borrow();
@@ -1061,10 +1076,12 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         // `,` is the same story: no term begins with the comma infix, so an
         // empty slot in a list or an argument list (`(1, , 3)`, `f(1, , 3)`,
         // `my @a = 1, , 2`) is rakudo's `X::Syntax::InfixInTermPosition` too,
-        // not a generic "Confused".
-        for op in ["=>", ","] {
+        // not a generic "Confused". Nor does one begin with an `=`, so the
+        // longest infix spelled there is the one to name.
+        for op in ["===", "=:=", "=~=", "==>", "==", "=>", "=", ","] {
             if input.starts_with(op) {
                 best_error.offer(PError::infix_in_term_position(op, input), input_len);
+                break;
             }
         }
         // A slang's own `term` / `value` / `number` productions compete ahead of

@@ -275,7 +275,10 @@ impl Interpreter {
                     kernel_retry = Some(retry);
                     at
                 }
-                ListKernelRun::Declined => 0,
+                ListKernelRun::Declined { retry } => {
+                    kernel_retry = retry;
+                    0
+                }
             }
         } else {
             resume_index

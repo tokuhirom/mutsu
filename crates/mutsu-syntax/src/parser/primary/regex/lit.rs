@@ -1062,6 +1062,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
         return crate::parser::expr::postfix_expr_continue(input, Expr::Var("_".to_string()));
     }
     // .=method — mutating topic method call: $_ = $_.method(args)
+    crate::parser::helpers::refuse_dotty_infix(input)?;
     if let Some(stripped) = r.strip_prefix('=') {
         let (r, _) = ws(stripped)?;
         // `.="$name"()`, `.=&f`, `.=[1]`: every call that is no plain method

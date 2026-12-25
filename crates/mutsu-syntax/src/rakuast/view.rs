@@ -2293,34 +2293,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 super::user_postfix::view_spelled(names, &spelled.expr)
             }
             Spelling::PrefixCall => super::user_prefix::view_prefix_call(names, &spelled.expr),
-            Spelling::NegatedInfix => {
-                let Expr::Unary {
-                    op: crate::token_kind::TokenKind::Bang,
-                    expr,
-                    word: false,
-                } = &spelled.expr
-                else {
-                    return Err(unsupported(
-                        "negated infix spelling without a negated operator",
-                    ));
-                };
-                let Expr::Binary {
-                    left, op, right, ..
-                } = expr.as_ref()
-                else {
-                    return Err(unsupported(
-                        "negated infix spelling without a binary operator",
-                    ));
-                };
-                super::meta_infix::view_node(
-                    names,
-                    "!",
-                    &token_kind_to_op_name(op),
-                    left,
-                    right,
-                    &spelled.expr,
-                )
-            }
+            Spelling::NegatedInfix => super::meta_infix::view_negated(names, &spelled.expr),
             Spelling::FunctionInfix => super::function_infix::view_spelled(names, &spelled.expr),
             Spelling::NegatedSetInfix(written) => {
                 let Some((left, _, right)) = negated_set_operands(&spelled.expr) else {
