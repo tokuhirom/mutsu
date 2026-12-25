@@ -1,5 +1,6 @@
 use v6;
 use Test;
+use MONKEY-SEE-NO-EVAL;
 
 plan 5;
 
@@ -16,10 +17,11 @@ class A {
 # self!meth inside the class is fine.
 is A.new.reveal, 42, 'self!private works inside the class';
 
-# Unqualified external private call -> X::Method::Private::Unqualified.
+# Unqualified external private call -> X::Method::Private::Unqualified, while
+# the program is compiled.
 {
     my $a = A.new;
-    throws-like { $a!secret }, X::Method::Private::Unqualified,
+    throws-like q[ $a!secret ], X::Method::Private::Unqualified,
         'unqualified external private call is X::Method::Private::Unqualified';
 }
 
@@ -31,7 +33,7 @@ throws-like q[ class B { method !s { 1 } }; my $b = B.new; $b!s ],
 # A qualified call to a class that does not trust the caller is Permission.
 {
     my $a = A.new;
-    throws-like { $a!A::secret }, X::Method::Private::Permission,
+    throws-like q[ $a!A::secret ], X::Method::Private::Permission,
         'qualified untrusted private call is X::Method::Private::Permission';
 }
 
@@ -39,6 +41,6 @@ throws-like q[ class B { method !s { 1 } }; my $b = B.new; $b!s ],
 {
     my $a = A.new;
     my $ex;
-    try { $a!secret; CATCH { default { $ex = $_ } } }
+    try { EVAL q[ $a!secret ]; CATCH { default { $ex = $_ } } }
     is $ex.method, 'secret', 'the exception names the private method';
 }

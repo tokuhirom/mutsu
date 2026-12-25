@@ -394,6 +394,15 @@ impl Interpreter {
             self.stack.push(elem);
             return Ok(());
         }
+        if terminal
+            && let [.., target, index] = self.stack.as_slice()
+            && let Some(elem) = Self::captured_element_reference(target, index, is_positional)
+        {
+            let n = self.stack.len();
+            self.stack.truncate(n - 2);
+            self.stack.push(elem);
+            return Ok(());
+        }
         // A `Buf` or a mutable QuantHash has no element cells (#23213). A Pair's
         // value and a named argument (`raw_list_elem` unset) read the value.
         if terminal
