@@ -572,6 +572,9 @@ impl Interpreter {
                 return None;
             }
         }
+        if shape.written_params != 0 && !self.light_copies_take_stores(cc, shape, &bind) {
+            return None;
+        }
         let admitted = match bind {
             // `closure_light_def_bind`'s argument gate, less its source-name
             // half for a plain parameter: a source hands a plain parameter
@@ -584,6 +587,9 @@ impl Interpreter {
             // pointy block does.
             LightBind::Def(params) => {
                 params.iter().zip(args).all(|(p, a)| {
+                    if p.copy() && a.unwrap_varref().is_nil() {
+                        return false;
+                    }
                     if let Some(sigil) = p.aggregate() {
                         return self.light_call_takes_aggregate(p, sigil, a);
                     }
@@ -627,6 +633,30 @@ impl Interpreter {
             returns,
             needs_names,
         })
+    }
+
+    /// Whether each parameter the body stores into is an `is copy` one whose
+    /// name nothing in the process keeps something under, so that the store
+    /// stays in the slot, as a declared `my`'s does.
+    // Cost: O(p) expected, p = the closure's parameters.
+    fn light_copies_take_stores(
+        &self,
+        cc: &CompiledCode,
+        shape: &LightClosureShape,
+        bind: &LightBind<'_>,
+    ) -> bool {
+        let LightBind::Def(params) = bind else {
+            return false;
+        };
+        (0..params.len())
+            .filter(|i| shape.written_params & (1u64 << i) != 0)
+            .all(|i| {
+                params[i].copy()
+                    && self.env_free_name_checks(cc, &cc.locals[i], i, (false, false))
+                    && !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(
+                        params[i].sym(),
+                    )
+            })
     }
 
     /// Whether every frame-lexical call of the light body resolves without a
@@ -718,6 +748,7 @@ impl Interpreter {
         // bytecode JIT, which runs the whole body in this frame for less than
         // the tier's own entry costs.
         let tiered = !shape.routine
+            && shape.written_params == 0
             && !shape.uses_capture_env()
             && (shape.declares(cc)
                 || !shape.lexical_calls.is_empty()
@@ -749,7 +780,11 @@ impl Interpreter {
         let uses_capture_env = shape.uses_capture_env() || admitted.needs_names;
         // A routine owns its `$_`, `$/` and `$!`, which a callee can ask for.
         let owner = shape.routine && cc.has_calls;
-        let declares = shape.declares(cc) || shape.boxes_slots || uses_capture_env || owner;
+        let declares = shape.declares(cc)
+            || shape.written_params != 0
+            || shape.boxes_slots
+            || uses_capture_env
+            || owner;
         let _mark_context_guard =
             declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
         let caller_env = declares.then(|| {
@@ -774,6 +809,13 @@ impl Interpreter {
         if uses_capture_env {
             self.lexicals
                 .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
+        }
+        if shape.written_params != 0 {
+            for slot in (0..params).filter(|i| shape.written_params & (1u64 << i) != 0) {
+                if let Some(sym) = cc.local_sym(slot) {
+                    self.lexicals.unmark_readonly_sym(sym);
+                }
+            }
         }
 
         let saved_line = self.cur_source_line;
@@ -951,7 +993,7 @@ impl Interpreter {
             return false;
         };
         if ip + 2 != code.ops.len()
-            || slot < shape.params as usize
+            || (slot < shape.params as usize && shape.written_params & (1u64 << slot) == 0)
             || code.local_sym(slot) != Some(sym)
             || !self
                 .locals
