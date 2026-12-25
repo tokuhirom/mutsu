@@ -136,6 +136,12 @@ impl Interpreter {
             }
         }
 
+        // A parameter whose type may refuse or coerce an `Int` item.
+        let checked_param = param_name
+            .as_deref()
+            .zip(spec.param_type_constraint.as_deref())
+            .filter(|(_, tc)| !takes_every_int(tc));
+
         // Check if we can skip the per-iteration env insert. When the loop
         // has a local slot for the parameter AND the body doesn't reference
         // the parameter from the env (closures, etc.), we can use just the
@@ -206,6 +212,7 @@ impl Interpreter {
             !self.in_task_root_frame(code)
                 && spec.param_slot_only
                 && !spec.is_rw
+                && checked_param.is_none()
                 && param_name.is_some()
                 && code.state_locals.is_empty()
                 && release.is_none()
@@ -266,7 +273,25 @@ impl Interpreter {
                 }
             }
             crate::alloc_scope_named!(_sc_for_bind, "op:ForLoop:iter-bind");
-            let item = Value::int(i);
+            let item = match checked_param {
+                Some((name, tc)) => match self.bind_typed_loop_item(name, tc, Value::int(i)) {
+                    Ok(item) => item,
+                    Err(e) => {
+                        if !spec.is_rw
+                            && let Some(ref name) = param_name
+                        {
+                            self.lexicals.unmark_readonly(name);
+                        }
+                        if !was_topic_readonly {
+                            self.lexicals.unmark_readonly("_");
+                        }
+                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                        self.pop_loop_local_scope(code);
+                        return Err(e);
+                    }
+                },
+                None => Value::int(i),
+            };
             self.topic_state.topic_source_var = None;
 
             // `rebind_sym`: from the second iteration on, the key is already
@@ -540,4 +565,15 @@ fn range_kernel_shape(
         var,
         list: super::vm_loop_kernel_types::ListKind::No,
     })
+}
+
+/// Whether the declared type `tc` takes every machine-sized `Int` as it is.
+// Cost: O(1).
+fn takes_every_int(tc: &str) -> bool {
+    matches!(
+        tc.strip_suffix(":D")
+            .or(tc.strip_suffix(":_"))
+            .unwrap_or(tc),
+        "Int" | "int" | "int64" | "Any" | "Mu" | "Cool" | "Real" | "Numeric"
+    )
 }

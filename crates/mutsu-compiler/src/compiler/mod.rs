@@ -1643,6 +1643,11 @@ pub struct Compiler {
     /// body's own declaration of the name gives a shared cell
     /// (`compile_class_body_plan`).
     pub type_body_method_writes: Option<(Vec<Symbol>, Vec<Symbol>)>,
+    /// The sigilless `constant`s a class, role or package body around this
+    /// code declares in another chunk, as spelled. This chunk must not take an
+    /// outer constant of the same name for one of them
+    /// (`Compiler::type_body_constant`).
+    pub type_body_constants: std::sync::Arc<HashMap<String, package_runtime_body::BodyConstant>>,
     /// The `my` lexicals a class or package body declares at its top level,
     /// in `VarDecl` naming (`x`, `@a`). A class-body statement compiles in a
     /// chunk of its own, and the run-time part of a body the BEGIN prologue
@@ -2695,6 +2700,7 @@ impl Compiler {
             class_body_static_code_vars: HashSet::new(),
             class_body_our_code_vars: HashSet::new(),
             type_body_method_writes: None,
+            type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
@@ -3617,6 +3623,10 @@ impl Compiler {
             if self.enclosing_local_names.contains(&key) && declared_here() {
                 return AmpBinding::ShadowedByRoutine;
             }
+            // A `my &name` another statement of the class body declares.
+            if self.class_body_static_code_vars.contains(&key) && !declared_here() {
+                return AmpBinding::Visible;
+            }
             return AmpBinding::None;
         }
         // A routine a nearer scope declares (`my &h = ...; { sub h {...}; h() }`)
@@ -3917,6 +3927,7 @@ impl Compiler {
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
         sub.in_eval_lineage |= self.in_eval_lineage;
+        sub.type_body_constants = self.visible_type_body_constants();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);

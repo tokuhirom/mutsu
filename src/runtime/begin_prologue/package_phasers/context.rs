@@ -7,6 +7,7 @@ pub(in crate::runtime::begin_prologue) struct Enclosing {
     pub(super) decl: PackageRuntimeDecl,
     pub(super) lexicals: Vec<String>,
     pub(super) our_names: Vec<String>,
+    pub(super) constants: Vec<String>,
 }
 
 impl Enclosing {
@@ -55,6 +56,7 @@ impl Enclosing {
                 decl,
                 lexicals,
                 our_names,
+                constants: crate::compiler::Compiler::package_body_our_constants(body),
             },
             body,
         ))
@@ -73,6 +75,7 @@ impl Enclosing {
             body,
             lexicals: self.lexicals.clone(),
             our_names: self.our_names.clone(),
+            constants: self.constants.clone(),
             decl: self.decl,
         }]
     }

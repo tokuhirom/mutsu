@@ -338,10 +338,10 @@ impl Interpreter {
         sources_any: bool,
     ) -> Option<LightAdmission<'p>> {
         // A light frame can't join a `start` task's chain of parkable frames
-        // (`claim_task_root`), so an `await` below it would hold the thread.
+        // (`claim_task_root`), so an `await` below it would hold the thread,
+        // and a `take` below it could not suspend the pull.
         if !self.async_state.task_park.active.is_empty()
-            && crate::runtime::start_task::frame_can_replay(&data.param_defs, cc)
-            && self.code_reaches_await(cc)
+            && self.may_join_chain(&data.param_defs, cc, cc)
         {
             return None;
         }

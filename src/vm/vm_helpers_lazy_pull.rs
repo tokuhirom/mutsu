@@ -238,6 +238,7 @@ impl Interpreter {
                 *self.env_mut() = coro.env.clone();
                 self.inherit_puller_dynamics(&puller);
                 self.async_state.gather_for_loop_resume = coro.for_loop_resume.clone();
+                self.async_state.suspended_registries = coro.registries.clone();
                 has_prior_state = true;
             } else {
                 // Fresh start (scoped overlay over the gather's captured env; see
@@ -334,6 +335,8 @@ impl Interpreter {
         let saved_lazy_take_boundary_defer =
             std::mem::replace(&mut self.async_state.lazy_take_boundary_defer, false);
 
+        let saved_chain = self.open_gather_chain(list, &cc, entry_given_depth);
+
         // Run the compiled code
         let run_fns = fns.as_ref();
         let mut run_result = Ok(());
@@ -360,6 +363,18 @@ impl Interpreter {
                     }
                     ip += 1;
                     continue;
+                }
+                // Suspended in a routine the body called: `ip` is the call
+                // op (or the loop or `try` around it), run again on resume.
+                Err(e) if Self::is_await_park(&e) => {
+                    self.async_state.gather_take_return = None;
+                    self.stack = self
+                        .async_state
+                        .task_park
+                        .parked_stack
+                        .take()
+                        .unwrap_or_default();
+                    break;
                 }
                 Err(e)
                     if e.message == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
@@ -393,6 +408,8 @@ impl Interpreter {
         }
 
         drop(gather_last_guard);
+        let parked_calls =
+            std::mem::replace(&mut self.async_state.task_park, saved_chain).parked_frames;
         // If we exited the loop normally (ip >= cc.ops.len()), body is finished
         if run_result.is_ok() && ip >= cc.ops.len() {
             body_finished = true;
@@ -447,6 +464,8 @@ impl Interpreter {
                 for_loop_resume,
                 state_scope_id: gather_scope_id,
                 running_collector: None,
+                parked_calls,
+                registries: std::mem::take(&mut self.async_state.suspended_registries),
             };
             if let Some(ref coro_mutex) = list.coroutine {
                 *coro_mutex.lock().unwrap() = coro_state;
