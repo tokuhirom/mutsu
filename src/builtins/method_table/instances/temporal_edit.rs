@@ -48,6 +48,34 @@ const fn clone_row(
     }
 }
 
+/// `clone`, the clone of an object, with the overrides of the attributes its
+/// class adds to `Date` or `DateTime` (`$day.clone(:note<b>)`). The fields of
+/// the date are already set.
+// Cost: O(n), n = named arguments.
+fn override_own_attributes(clone: Value, named: &[Value]) -> Value {
+    const FIELDS: &[&str] = &[
+        "year",
+        "month",
+        "day",
+        "hour",
+        "minute",
+        "second",
+        "timezone",
+        "formatter",
+    ];
+    if let ValueView::Instance { attributes, .. } = clone.view() {
+        for arg in named {
+            if let ValueView::Pair(key, value) = arg.view()
+                && !FIELDS.contains(&key.as_str())
+                && attributes.contains_key(key.as_str())
+            {
+                attributes.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    clone
+}
+
 /// `Date.clone(*%overrides)`; a subclass keeps its class and attributes.
 // Cost: O(a + n), a = attributes of the instance, n = named arguments.
 fn date_clone_row(
@@ -70,7 +98,8 @@ fn date_clone_row(
     let formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
     Some(
         date_clone(year, month, day, formatter, named.pairs())
-            .map(|v| rebless_date_result(v, class_name, &attributes)),
+            .map(|v| rebless_date_result(v, class_name, &attributes))
+            .map(|v| override_own_attributes(v, named.pairs())),
     )
 }
 
@@ -96,7 +125,8 @@ fn datetime_clone_row(
     let formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
     Some(
         datetime_clone(parts, formatter, named.pairs())
-            .map(|v| rebless_datetime_result(v, class_name, &attributes)),
+            .map(|v| rebless_datetime_result(v, class_name, &attributes))
+            .map(|v| override_own_attributes(v, named.pairs())),
     )
 }
 
@@ -272,7 +302,7 @@ fn date_truncated_to(
         }
         "day" => Ok(temporal::make_date(year, month, day)),
         _ => Err(RuntimeError::new(format!(
-            "Unknown truncation unit '{}'",
+            "Cannot truncate Date object to '{}'",
             unit
         ))),
     }
@@ -302,7 +332,7 @@ fn datetime_truncated_to(
         "second" => ((year, month, day), hour, minute, second.floor()),
         _ => {
             return Err(RuntimeError::new(format!(
-                "Unknown truncation unit '{}'",
+                "Cannot truncate DateTime object to '{}'",
                 unit
             )));
         }

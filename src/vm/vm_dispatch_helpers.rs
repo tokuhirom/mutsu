@@ -214,7 +214,7 @@ impl Interpreter {
                 && (crate::builtins::arith::is_temporal_operand(left)
                     || crate::builtins::arith::is_temporal_operand(right))
             {
-                return Interpreter::apply_reduction_op(normalized_op, left, right);
+                return self.temporal_add_sub(normalized_op, left.clone(), right.clone());
             }
             if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
                 .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))

@@ -128,3 +128,23 @@ pub(crate) fn complex_not_real_error(
     )));
     err
 }
+
+/// What `<=>` dies with on a `Complex` whose imaginary part counts.
+// Cost: O(1).
+pub(crate) fn complex_not_orderable_error() -> RuntimeError {
+    let message = "Cannot convert Complex to Real: Complex is not numerically orderable";
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.to_string()));
+    attrs.insert("target".to_string(), Value::package(crate::sym!("Real")));
+    attrs.insert(
+        "reason".to_string(),
+        Value::str("Complex is not numerically orderable".to_string()),
+    );
+    attrs.insert("source".to_string(), Value::str("Complex".to_string()));
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Numeric::Real"),
+        attrs,
+    )));
+    err
+}

@@ -536,6 +536,7 @@ impl Interpreter {
                 }
                 _ => (l, r),
             };
+            let (l, r) = crate::vm::vm_comparison_order_ops::moments_as_numbers(l, r);
             let (l, r) = (deref_allomorph_numeric(l), deref_allomorph_numeric(r));
             // A digit string compares at its exact value, not as an f64.
             let l = numeric_comparison_operand(&l)?.unwrap_or(l);
@@ -919,12 +920,7 @@ pub(super) fn numeric_comparison_operand(v: &Value) -> Result<Option<Value>, Run
     }
     crate::runtime::str_numeric::parse_raku_str_to_numeric(t)
         .map(Some)
-        .ok_or_else(|| {
-            RuntimeError::new(format!(
-                "X::Str::Numeric: Cannot convert string '{}' to a number",
-                t
-            ))
-        })
+        .ok_or_else(|| crate::builtins::methods_0arg::str_numeric_error(t))
 }
 
 pub(super) fn numeric_spaceship_ordering(

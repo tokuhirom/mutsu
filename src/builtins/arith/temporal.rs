@@ -1,26 +1,19 @@
 //! Date, Instant, and Duration arithmetic helpers.
 
 use super::rat::to_big_rat_parts;
+use crate::value::temporal_core;
 use crate::value::temporal_second::{
     DateTimeParts, datetime_to_tai_nanos, seconds_of_nanos, tai_nanos_to_datetime,
 };
 use crate::value::{Value, ValueView, make_big_rat_arith};
 use num_traits::{FromPrimitive, Zero};
 
-/// A Date-shaped instance always carries `year`/`month`/`day`/`days` (see
-/// `make_date_with_formatter`); DateTime carries `year`/`month`/`day` too but
-/// never `days` (it stores `epoch` instead), so checking for `days` already
-/// distinguishes the two. Duck-typed on attributes rather than on the literal
-/// class name `"Date"` so a `class Foo is Date` subclass instance (e.g. from
-/// a `Date::YearDay`-style module that calls `self.Date::new(...)` from its
-/// own constructor) is recognized as a Date arithmetic operand too, matching
-/// Rakudo.
+/// Whether `value` is a `Date` or an instance of a class descending from it.
+// Cost: O(1).
 fn is_date_like(value: &Value) -> bool {
     match value.view() {
         ValueView::Mixin(inner, _) => is_date_like(inner),
-        ValueView::Instance { attributes, .. } => {
-            attributes.contains_key("days") && attributes.contains_key("year")
-        }
+        ValueView::Instance { attributes, .. } => temporal_core::is_date(&attributes.as_map()),
         _ => false,
     }
 }
@@ -41,17 +34,14 @@ pub(crate) fn is_temporal_operand(value: &Value) -> bool {
         }
 }
 
+/// The days since 1970-01-01 of a `Date`; `None` for any other value.
+// Cost: O(1).
 pub(crate) fn instance_days(value: &Value) -> Option<i64> {
     match value.view() {
+        ValueView::Mixin(inner, _) => instance_days(inner),
         ValueView::Instance { attributes, .. } if is_date_like(value) => {
-            match attributes
-                .as_map()
-                .get(crate::sym!("days"))
-                .map(Value::view)
-            {
-                Some(ValueView::Int(days)) => Some(days),
-                _ => None,
-            }
+            let (year, month, day) = temporal_core::date_attrs(&attributes.as_map());
+            Some(temporal_core::civil_to_epoch_days(year, month, day))
         }
         _ => None,
     }
@@ -60,10 +50,14 @@ pub(crate) fn instance_days(value: &Value) -> Option<i64> {
 /// Build a new Date-shaped instance for an arithmetic result: clones
 /// `original`'s full attribute set (preserving any custom subclass
 /// attributes, e.g. a `Date::YearDay`-style formatter) and overwrites
-/// `year`/`month`/`day`/`days` with the recomputed date, keeping `original`'s
-/// own class name. Mirrors Rakudo's `Date::infix:<+>`/`infix:<->`, which are
+/// `year`/`month`/`day` with the recomputed date, keeping `original`'s own
+/// class and the roles mixed into it. Mirrors Rakudo's `Date::infix:<+>`/`infix:<->`, which are
 /// `self.clone(:days(...))` — a clone, not a fresh plain `Date`.
 pub(crate) fn rebuild_date_like(original: &Value, new_days: i64) -> Value {
+    if let ValueView::Mixin(inner, mixins) = original.view() {
+        let rebuilt = rebuild_date_like(inner, new_days);
+        return Value::mixin_with_state(rebuilt, (**mixins).clone());
+    }
     let class_name = match original.view() {
         ValueView::Instance { class_name, .. } => class_name,
         _ => crate::sym!("Date"),
@@ -76,7 +70,7 @@ pub(crate) fn rebuild_date_like(original: &Value, new_days: i64) -> Value {
     attrs.insert("year", Value::int(y));
     attrs.insert("month", Value::int(m));
     attrs.insert("day", Value::int(d));
-    attrs.insert("days", Value::int(new_days));
+    attrs.insert(temporal_core::DATE_MARK, Value::TRUE);
     Value::make_instance(class_name, attrs)
 }
 
@@ -149,13 +143,7 @@ pub(crate) fn instance_datetime_parts(value: &Value) -> Option<DateTimeParts> {
     match value.view() {
         ValueView::Mixin(inner, _) => instance_datetime_parts(inner),
         ValueView::Instance { attributes, .. }
-            if attributes.contains_key("year")
-                && attributes.contains_key("month")
-                && attributes.contains_key("day")
-                && attributes.contains_key("hour")
-                && attributes.contains_key("minute")
-                && attributes.contains_key("second")
-                && attributes.contains_key("timezone") =>
+            if temporal_core::is_datetime(&attributes.as_map()) =>
         {
             Some(crate::builtins::methods_0arg::temporal::datetime_attrs(
                 &(attributes).as_map(),
@@ -178,7 +166,6 @@ pub(super) fn shift_datetime(original: &Value, parts: &DateTimeParts, nanos: i12
 /// DateTime arithmetic is defined in terms of cloning the receiver, so a
 /// `DateTime` subclass (for example `Interval`) must remain that subclass.
 fn rebuild_datetime_like(original: &Value, parts: DateTimeParts) -> Value {
-    let epoch_secs = crate::value::temporal_core::datetime_to_posix(&parts);
     let (year, month, day, hour, minute, second, timezone) = parts;
     let mixin_state = match original.view() {
         ValueView::Mixin(_, mixins) => Some(mixins.clone()),
@@ -203,7 +190,7 @@ fn rebuild_datetime_like(original: &Value, parts: DateTimeParts) -> Value {
     attrs.insert("minute", Value::int(minute));
     attrs.insert("second", second.value().clone());
     attrs.insert("timezone", Value::int(timezone));
-    attrs.insert("epoch", Value::num(epoch_secs));
+    attrs.insert(temporal_core::DATETIME_MARK, Value::TRUE);
     // Rakudo builds the sum from the Instant (`self.new($instant, :timezone)`),
     // which does not pass the formatter along: `~($dt + $dur)` is ISO.
     attrs.remove("formatter");
@@ -268,8 +255,8 @@ pub(crate) fn posix_to_tai(posix: &Value, prefer_leap_second: bool) -> Value {
 // Cost: O(L), L = leap-second table entries.
 pub(crate) fn tai_from_posix(posix: &Value, prefer_leap_second: bool) -> Value {
     let f = crate::runtime::to_float_value(posix).unwrap_or(0.0);
-    let mut leap = crate::value::temporal_core::leap_seconds_at(f.floor() as i64);
-    if prefer_leap_second && crate::value::temporal_core::follows_leap_second(f.floor() as i64) {
+    let mut leap = temporal_core::leap_seconds_at(f.floor() as i64);
+    if prefer_leap_second && temporal_core::follows_leap_second(f.floor() as i64) {
         leap -= 1;
     }
     if let ValueView::Int(i) = posix.view()
@@ -295,36 +282,82 @@ pub(crate) fn value_add(a: Value, b: Value) -> Value {
     )
 }
 
-/// The operands of `+` / `-` with the one beside an Instant or a Duration
-/// numified first when it is not a number (`Instant + "0.5"`, `$d + True`):
-/// rakudo numifies it and keeps the temporal type, where the plain numeric
-/// fallback would have answered a Rat (#20562). Any other pair is returned
-/// unchanged. A DateTime beside a number is its Instant (`$dt + 1.25`).
+/// Whether `value` is an `Int` to rakudo's operator candidates: a `Bool`, an
+/// `IntStr`, an enum of Ints and an object of an `Int` subclass are.
+// Cost: O(1).
+fn is_int_operand(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Bool(_) | ValueView::Int(_) => true,
+        ValueView::Enum { value, .. } => matches!(value.to_value().view(), ValueView::Int(_)),
+        ValueView::Mixin(inner, _) => is_int_operand(inner),
+        ValueView::Instance { attributes, .. } => {
+            crate::value::numeric_payload::numeric_payload_of(&attributes)
+                .is_some_and(|payload| matches!(payload.view(), ValueView::Int(_)))
+        }
+        _ => false,
+    }
+}
+
+/// The temporal operand `moment` as it stands beside `other`, which is about
+/// to be numified: a `Date` is moved only by what is an `Int` before that
+/// (`$date + 1`), and is its day count beside anything else (`$date + (1, 2)`).
+// Cost: O(1).
+pub(crate) fn beside_operand(moment: Value, other: &Value) -> Value {
+    if instance_days(&moment).is_some() && !is_int_operand(other) {
+        return crate::runtime::coerce_to_numeric(moment);
+    }
+    moment
+}
+
+/// The operands of `+` / `-` as the candidate rakudo picks for them sees them,
+/// when one is a `Date`, a `DateTime`, an `Instant` or a `Duration`:
+///
+/// - `Date` beside an `Int` (a `Bool`, an `IntStr`) moves by days, and two
+///   `Date`s subtract as days: both stay as they are.
+/// - Beside anything else a `Date` is its day count and a `DateTime` its
+///   `Instant` (`$date + 1.5`, `$date + "1"`, `$dt - $date`).
+/// - A `DateTime` beside a `Duration` or another `DateTime` has a candidate of
+///   its own.
+/// - A string, a `Bool` or an allomorph is a number.
+///
+/// Any other pair is returned unchanged.
 // Cost: O(n), n = length of a Str operand to numify; O(1) otherwise.
 pub(super) fn numify_beside_temporal(left: Value, right: Value) -> (Value, Value) {
-    let temporal =
-        |v: &Value| instance_instant_raw(v).is_some() || instance_duration_raw_value(v).is_some();
-    let plain = |v: &Value| matches!(v.view(), ValueView::Str(_) | ValueView::Bool(_));
-    if temporal(&left) && plain(&right) {
-        let right = crate::runtime::coerce_to_numeric(right);
+    if !is_temporal_operand(&left) && !is_temporal_operand(&right) {
         return (left, right);
     }
-    if temporal(&right) && plain(&left) {
-        let left = crate::runtime::coerce_to_numeric(left);
-        return (left, right);
-    }
-    let number = |v: &Value| !matches!(v.view(), ValueView::Instance { .. }) && v.is_numeric();
-    if number(&right)
-        && let Some(parts) = instance_datetime_parts(&left)
-    {
-        return (instant_of(&parts), right);
-    }
-    if number(&left)
-        && let Some(parts) = instance_datetime_parts(&right)
-    {
-        return (left, instant_of(&parts));
-    }
-    (left, right)
+    let is_date = |v: &Value| instance_days(v).is_some();
+    let moves_by_days =
+        (is_date(&left) && is_int_operand(&right)) || (is_date(&right) && is_int_operand(&left));
+    let both_dates = is_date(&left) && is_date(&right);
+    let is_datetime = |v: &Value| instance_datetime_parts(v).is_some();
+    let own_datetime_candidate = (is_datetime(&left) || is_datetime(&right))
+        && [&left, &right]
+            .iter()
+            .all(|v| is_datetime(v) || is_duration(v));
+    let operand = |v: Value| {
+        if is_date(&v) {
+            if moves_by_days || both_dates {
+                return v;
+            }
+            return crate::runtime::coerce_to_numeric(v);
+        }
+        if let Some(parts) = instance_datetime_parts(&v) {
+            return if own_datetime_candidate {
+                v
+            } else {
+                instant_of(&parts)
+            };
+        }
+        match v.view() {
+            ValueView::Str(_) | ValueView::Bool(_) => crate::runtime::coerce_to_numeric(v),
+            ValueView::Mixin(inner, _) if !is_temporal_operand(inner) => {
+                crate::runtime::coerce_to_numeric(v)
+            }
+            _ => v,
+        }
+    };
+    (operand(left), operand(right))
 }
 
 /// The `Instant` a `DateTime`'s fields name.
