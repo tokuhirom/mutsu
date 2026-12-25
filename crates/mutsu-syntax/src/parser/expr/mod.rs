@@ -61,8 +61,8 @@ use precedence::ternary;
 // out of the parser per ADR-0033) also calls them.
 use whatever::fat_arrow_curries;
 pub use whatever::{
-    contains_whatever, contains_xx_with_bare_whatever, curries_as_operand, is_frozen_whatever,
-    is_whatever, is_whatever_operand, operator_call_operands, prime_before_non_currying,
+    contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever, is_whatever,
+    is_whatever_operand, operator_call_operands, prime_before_non_currying,
     should_wrap_whatevercode,
 };
 
@@ -392,7 +392,19 @@ pub(in crate::parser) fn expression_no_word_logical(input: &str) -> PResult<'_, 
 /// argument of a parenthesized argument list, rakudo's `EXPR('e=')` (#18628).
 // Cost: O(n), n = length of the expression.
 pub(in crate::parser) fn arglist_item_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, mut expr) = precedence::list_infix_top(input, operators::ExprMode::Full)?;
+    arglist_item_in_mode(input, operators::ExprMode::Full)
+}
+
+/// [`arglist_item_expr`] that stops before a sequence operator: an operand of
+/// a sequence that is an argument, which `and` and its like are looser than
+/// (`f 1, 2 ... 5 and g`).
+// Cost: O(n), n = length of the expression.
+pub(in crate::parser) fn arglist_sequence_operand(input: &str) -> PResult<'_, Expr> {
+    arglist_item_in_mode(input, operators::ExprMode::NoSequence)
+}
+
+fn arglist_item_in_mode(input: &str, mode: operators::ExprMode) -> PResult<'_, Expr> {
+    let (rest, mut expr) = precedence::list_infix_top(input, mode)?;
     let (r, _) = ws(rest)?;
     if r.starts_with("=>") && !r.starts_with("==>") {
         let r = &r[2..];

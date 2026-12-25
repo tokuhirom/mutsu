@@ -18,7 +18,7 @@
 
 use super::frame_lexical_routines::{scan_chunk, visit_code};
 use super::*;
-use crate::opcode::CompiledCode;
+use crate::opcode::{CompiledCode, InnerRoutineEscape};
 use crate::value::ValueView;
 use std::collections::HashSet;
 
@@ -57,7 +57,7 @@ fn closures_mention(code: &CompiledCode, names: &HashSet<Symbol>) -> bool {
 }
 
 impl Compiler {
-    /// Set [`CompiledCode::closures_name_inner_routines`] on this routine
+    /// Set [`CompiledCode::inner_routine_escape`] on this routine
     /// body's chunk. Runs once the body and the routines it declares are
     /// compiled, after the frame-lexical pass (whose routines never enter the
     /// registry).
@@ -78,11 +78,15 @@ impl Compiler {
             .map(|plan| plan.name)
             .collect();
         if names.is_empty() && !declares_subset {
-            self.code.closures_name_inner_routines = false;
+            self.code.inner_routine_escape = InnerRoutineEscape::Returned;
+            return;
+        }
+        if !declares_subset && self.inner_routines_are_bound(&names) {
+            self.code.inner_routine_escape = InnerRoutineEscape::Bound;
             return;
         }
         if declares_subset || closures_mention(&self.code, &names) {
-            self.code.closures_name_inner_routines = true;
+            self.code.inner_routine_escape = InnerRoutineEscape::Captured;
             return;
         }
         // A closure made by a routine the body declares can name a sibling
@@ -93,10 +97,27 @@ impl Compiler {
             .iter()
             .flat_map(|plan| plan.compiled_routine_keys.iter().copied())
             .collect();
-        self.code.closures_name_inner_routines = owned.iter().any(|key| {
+        let captured = owned.iter().any(|key| {
             self.compiled_functions
                 .get(key)
                 .is_some_and(|cf| closures_mention(&cf.code, &names))
         });
+        self.code.inner_routine_escape = if captured {
+            InnerRoutineEscape::Captured
+        } else {
+            InnerRoutineEscape::Returned
+        };
+    }
+
+    /// Whether everything that can outlive a call of this body reaches the
+    /// registered routines `names` through their bindings
+    /// (`note_registered_lexsubs`): its closures were compiled that way, and
+    /// a `&name` read binds the siblings the routine calls.
+    // Cost: O(n * r), n = `names`, r = the routines noted.
+    fn inner_routines_are_bound(&self, names: &HashSet<Symbol>) -> bool {
+        self.code.token_decl_plans.is_empty()
+            && names
+                .iter()
+                .all(|name| self.registered_lexsubs.contains(name))
     }
 }

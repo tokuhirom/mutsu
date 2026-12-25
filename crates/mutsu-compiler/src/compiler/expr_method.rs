@@ -348,9 +348,7 @@ impl Compiler {
                 let arg_esc = esc
                     && (Self::is_closure_literal_arg(value)
                         || matches!(mname.as_str(), "then" | "tap" | "act" | "start"));
-                self.with_escape(arg_esc, |s| {
-                    s.with_suppress_pair_capture(false, |s| s.compile_expr(value))
-                });
+                self.with_escape(arg_esc, |s| s.compile_expr(value));
                 let wrap = match (kind, value) {
                     (super::method_named_args::MethodNamedValue::LazyVar, Expr::Var(name)) => {
                         Some(self.named_value_wrap(name))

@@ -129,6 +129,25 @@ impl Compiler {
         }
     }
 
+    /// Whether `arg` is a block run in place, or `do STATEMENT`, whose value is
+    /// what its last statement answers.
+    // Cost: O(1).
+    pub(super) fn is_block_argument(arg: &Expr) -> bool {
+        Self::is_bind_container_block(arg)
+            && !matches!(arg, Expr::Grouped(_) | Expr::PhaserExpr { .. })
+            && !matches!(
+                arg,
+                Expr::DoBlock {
+                    origin: crate::ast::DoBlockOrigin::Desugar,
+                    ..
+                }
+            )
+            && !matches!(arg, Expr::DoStmt(stmt) if !matches!(
+                stmt.as_ref(),
+                Stmt::Expr(_) | Stmt::Assign { .. } | Stmt::If { .. } | Stmt::Given { .. }
+            ))
+    }
+
     /// Compile `arg` (see [`Self::is_bind_container_block`]) as the source of
     /// a scalar bind. A `do`/`if`/`with` block yields the *container* of its
     /// tail expression, exactly as an `is raw` routine's tail does, so the
@@ -148,6 +167,21 @@ impl Compiler {
                 self.bind_target_direct = true;
                 self.suppress_multidim_bind_ref_arg = suppress_multidim_bind_ref;
                 self.compile_call_arg_with_escape(inner, escaping);
+                true
+            }
+            // `do $z`, `do $z = 3`: the statement's own container.
+            Expr::DoStmt(stmt)
+                if matches!(
+                    stmt.as_ref(),
+                    Stmt::Assign {
+                        op: AssignOp::Assign,
+                        ..
+                    }
+                ) || matches!(stmt.as_ref(), Stmt::Expr(e) if self.names_tail_container(e)) =>
+            {
+                self.rw_tail_branch = true;
+                self.compile_tail_stmt_value(stmt);
+                self.rw_tail_branch = false;
                 true
             }
             Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Try { .. } | Expr::PhaserExpr { .. } => {

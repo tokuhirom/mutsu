@@ -216,6 +216,41 @@ pub(crate) fn registration_identity(def: &FunctionDef) -> u64 {
 
 impl Interpreter {
 
+    /// Whether the installed `existing` is the declaration `new_def` itself,
+    /// and whether it is the one the hoist pass installed before the
+    /// `constant`/`use` binding a type alias in its signature had run: this
+    /// in-sequence registration resolved the alias (#11555), so it replaces
+    /// the hoisted def rather than redeclaring it.
+    ///
+    /// The same declaration is one compilation unit's: an identical `sub` in an
+    /// `EVAL` or in the tree a CHECK phaser rewrote (#17644) is a new routine
+    /// over that unit's own scope.
+    // Cost: O(1) once both bodies' facts are memoized, plus O(p) alias
+    // lookups, p = the parameters.
+    fn hoisted_twin_of(
+        &self,
+        existing: &FunctionDef,
+        new_def: &FunctionDef,
+        multi: bool,
+        restarting_unit: bool,
+    ) -> (bool, bool) {
+        let same_decl = existing.package == new_def.package
+            && existing.name == new_def.name
+            && existing.source_file == new_def.source_file
+            && !restarting_unit
+            && registration_identity(existing) == registration_identity(new_def);
+        let refines_aliases = same_decl
+            && !multi
+            && (existing
+                .return_type
+                .as_deref()
+                .is_some_and(|rt| self.declared_type_alias_target(rt).is_some())
+                || self
+                    .canonical_signature_param_types(&existing.param_defs)
+                    .is_some());
+        (same_decl, refines_aliases)
+    }
+
     /// Re-register the routine at `fq_sym` as a new clone when a run-time
     /// wrap is on the current one, or a `&name` value of it was handed out ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
     // Cost: O(1) when unwrapped; one `FunctionDef` clone and an install
@@ -1658,7 +1693,18 @@ impl Interpreter {
                 // A `my &x` placeholder is a Callable type object, not the sub's
                 // own earlier install: `my &x; sub x {}` is a redeclaration even
                 // though the hoisted run of `sub x {}` already recorded its site.
-                && !(matches!(existing.view(), ValueView::Sub(..)) && same_site_reexecution())
+                // Nor is the hoisted twin, bound here for an `EVAL` of the
+                // scope that may have declared a `sub x` of its own.
+                && !(matches!(existing.view(), ValueView::Sub(..))
+                    && (same_site_reexecution()
+                        || self
+                            .types
+                            .routines()
+                            .functions
+                            .get(&single_key_sym)
+                            .is_some_and(|installed| {
+                                self.hoisted_twin_of(installed, &new_def, multi, restarting_unit).0
+                            })))
             {
                 return Err(RuntimeError::redeclaration_routine(name));
             }
@@ -1669,27 +1715,8 @@ impl Interpreter {
         let existing = self.types.routines().functions.get(&single_key_sym).cloned();
         let mut redeclares_hoisted_twin = false;
         if let Some(existing) = existing {
-            // The same declaration is one compilation unit's: an identical
-            // `sub` in an `EVAL` or in the tree a CHECK phaser rewrote
-            // (#17644) is a new routine over that unit's own scope.
-            let same_decl = existing.package == new_def.package
-                && existing.name == new_def.name
-                && existing.source_file == new_def.source_file
-                && !restarting_unit
-                && registration_identity(&existing) == registration_identity(&new_def);
-            // The hoist pass installed this same declaration before the
-            // `constant`/`use` binding a type alias in its signature had run;
-            // this in-sequence registration resolved the alias (#11555). It
-            // replaces the hoisted def rather than redeclaring it.
-            let refines_aliases = same_decl
-                && !multi
-                && (existing
-                    .return_type
-                    .as_deref()
-                    .is_some_and(|rt| self.declared_type_alias_target(rt).is_some())
-                    || self
-                        .canonical_signature_param_types(&existing.param_defs)
-                        .is_some());
+            let (same_decl, refines_aliases) =
+                self.hoisted_twin_of(&existing, &new_def, multi, restarting_unit);
             redeclares_hoisted_twin = refines_aliases;
             // The installed def carries the alias-resolved return type (the
             // in-sequence pass rewrites `--> Pointer` to the type the constant

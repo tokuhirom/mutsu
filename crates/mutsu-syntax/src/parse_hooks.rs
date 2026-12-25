@@ -166,3 +166,30 @@ pub fn signature_params(source: SignatureSource<'_>) -> Option<Vec<SignaturePara
 pub fn missing_param_value(param: &ParamDef) -> Option<HostValue> {
     HOOKS.get().map(|h| (h.missing_param_value)(param))
 }
+
+/// The message of `X::Method::NotFound` for the private method `method` that a
+/// class named `typename` does not have, given its private methods and its
+/// public ones, each with the class that declares it.
+pub type PrivateMissMessage = fn(&str, &str, &[String], &[(String, String)]) -> String;
+
+static PRIVATE_MISS_MESSAGE: std::sync::OnceLock<PrivateMissMessage> = std::sync::OnceLock::new();
+
+/// Install the runtime's wording, which knows the built-in methods. The first
+/// install wins.
+// Cost: O(1).
+pub fn install_private_miss_message(message: PrivateMissMessage) {
+    let _ = PRIVATE_MISS_MESSAGE.set(message);
+}
+
+/// [`PrivateMissMessage`]; `None` with no runtime.
+// Cost: the runtime's search for similar names.
+pub fn private_miss_message(
+    method: &str,
+    typename: &str,
+    private: &[String],
+    public: &[(String, String)],
+) -> Option<String> {
+    PRIVATE_MISS_MESSAGE
+        .get()
+        .map(|message| message(method, typename, private, public))
+}

@@ -44,6 +44,7 @@
 //! takes the untyped entry.
 
 use super::vm_closure_light_def_bind::{light_def_arg_is_object, light_def_arg_is_plain_value};
+use super::vm_closure_light_spread::SpreadArgs;
 use super::vm_spec_closure::ClosureSpec;
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
@@ -221,31 +222,7 @@ impl Interpreter {
         // was until the call is admitted. A spread item the slip marked as a
         // named argument (a Pair) declines.
         let spread = if kinds.slip {
-            // A slipped slice carries its elements' own cells for an `is rw`
-            // parameter (#19780). Readonly binds take the values; an
-            // `is rw` / `is raw` parameter declines below, so the general
-            // call binds it to the cell.
-            let args: Vec<Value> = crate::vm::vm_call_helpers::spread_slip_args(
-                code,
-                arg_sources_idx,
-                &self.stack[start..],
-            )
-            .into_iter()
-            .map(|a| {
-                if a.is_container_ref() {
-                    a.deref_container()
-                } else {
-                    a
-                }
-            })
-            .collect();
-            if args
-                .iter()
-                .any(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-            {
-                return None;
-            }
-            Some(args)
+            Some(SpreadArgs::of(code, arg_sources_idx, &self.stack[start..])?)
         } else {
             None
         };
@@ -278,6 +255,7 @@ impl Interpreter {
             })?,
         };
         self.stack.truncate(keep);
+        drop(spread);
         // The closure entry's own unit switch (`call_compiled_closure_with_topic`)
         // and `use fatal` scope (`call_compiled_closure_at`).
         let unit = self.io.unit_of_source_sym(data.source_file);
@@ -502,7 +480,8 @@ impl Interpreter {
             // pointy block does.
             LightBind::Def(params) => {
                 params.iter().zip(args).all(|(p, a)| {
-                    p.nominal().is_none_or(|n| n.admits(a))
+                    p.nominal()
+                        .is_none_or(|n| self.light_nominal_admits(n.name(), n.admits(a)))
                         && (light_def_arg_is_plain_value(a)
                             || (!p.implicit_any() && light_def_arg_is_object(a)))
                 }) && !(sources_any

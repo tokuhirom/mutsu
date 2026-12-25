@@ -32,6 +32,12 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // The handle of a pipe has no path: the type object, as in rakudo.
+        if matches!(target_val.view(), ValueView::Instance { class_name, .. }
+            if class_name == crate::sym!("IO::Pipe"))
+        {
+            return Ok(Value::package(crate::sym!("IO::Path")));
+        }
         let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
         // For standard handles ($*IN, $*OUT, $*ERR), return IO::Special
         if let Some(id) = crate::runtime::handle_io::handle_id_from_value(target_val)
@@ -285,11 +291,10 @@ impl Interpreter {
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
         // A handle that was never opened (`IO::Handle.new(:path(...))`, a
-        // `Distribution::Path.content`) has nothing to close: True, as in rakudo.
-        Ok(Value::truth(
-            self.with_handle_mut_opt(target_val, |state| state.close())?
-                .unwrap_or(true),
-        ))
+        // `Distribution::Path.content`) or is closed already has nothing to
+        // close: True, as in rakudo.
+        self.with_handle_mut_opt(target_val, |state| state.close())?;
+        Ok(Value::TRUE)
     }
 
     // Cost: TODO
@@ -428,6 +433,14 @@ impl Interpreter {
             return Ok(self.unopened_handle_encoding(target_val, args.first()));
         }
         if let Some(arg) = args.first() {
+            // A closed handle keeps the encoding for its next `.open`, which
+            // reads it from the attributes.
+            if self
+                .with_handle_mut_opt(target_val, |state| Ok(!state.is_opened()))?
+                .unwrap_or(false)
+            {
+                self.unopened_handle_encoding(target_val, Some(arg));
+            }
             // Nil means switch to binary mode (no encoding)
             if arg.is_nil() {
                 self.set_handle_encoding(target_val, Some("bin".to_string()))?;

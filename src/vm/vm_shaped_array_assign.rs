@@ -14,8 +14,8 @@ use crate::value::shaped_array::{
 impl Interpreter {
     /// The array `current` becomes when the shaped array `assigned` is
     /// assigned to it. `None` when `assigned` has no shape, or the assignment
-    /// is not decided by it (a jagged target, a one-dimensional source for a
-    /// plain target).
+    /// is not decided by it (a jagged target). A target without a shape
+    /// takes the elements alone.
     // Cost: O(d) unless `assigned` is shaped, d = dimensions; else O(E) type
     // checks, E = elements.
     pub(crate) fn assign_from_shaped(
@@ -38,7 +38,13 @@ impl Interpreter {
             let shape = shaped_array_shape(&current)?;
             Some((current, shape))
         }) else {
-            return Ok(shaped_array_iteration_leaves(&source).map(Value::real_array));
+            let items = shaped_array_iteration_leaves(&source).or_else(|| match source.view() {
+                ValueView::Array(items, kind) => Some(items.items_with_default(kind).to_vec()),
+                _ => None,
+            });
+            return Ok(items.map(|items| {
+                Value::real_array(items.iter().map(Value::deref_container).collect())
+            }));
         };
         if target_shape != source_shape {
             return Err(RuntimeError::array_shape_mismatch(

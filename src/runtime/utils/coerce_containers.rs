@@ -431,7 +431,8 @@ where
 {
     let total_items = items.len();
     let last_item = items.last().cloned();
-    let mut map = ValueMap::default();
+    // Sized once for a list of Pairs, instead of rehashing as it grows.
+    let mut map: ValueMap = crate::value::user_key_map::with_capacity(total_items);
     let mut original_keys: ValueMap = ValueMap::default();
     // An itemized Pair (`$(:a(1))`) or a Pair held in a `:=` element cell (e.g.
     // a classify bucket element) still counts as a hash initializer pair; an
@@ -444,10 +445,13 @@ where
         .into_iter()
         .map(crate::builtins::map_hash_coerce::into_contained_pair)
         .map(|v| crate::builtins::map_hash_coerce::stash_symbols(&v).unwrap_or(v));
-    while let Some(item) = iter.next() {
+    while let Some(mut item) = iter.next() {
+        // A Pair the list alone held gives its value away.
+        let moved = item.take_sole_pair_value();
         match item.view() {
             ValueView::Pair(key, boxed_val) => {
-                map.insert(key.clone(), hash_stored_value_or(boxed_val.clone(), nil_value));
+                let value = moved.unwrap_or_else(|| boxed_val.clone());
+                map.insert(key.clone(), hash_stored_value_or(value, nil_value));
             }
             // A bare (non-itemized) hash in list context flattens into its
             // key=>value pairs (`%m = (%h,)` / `%(%h,)`). A hash sourced from a
@@ -481,13 +485,15 @@ where
                 if record_original {
                     original_keys.insert(str_key.clone(), key.clone());
                 }
-                map.insert(str_key, hash_stored_value_or(boxed_val.clone(), nil_value));
+                let value = moved.unwrap_or_else(|| boxed_val.clone());
+                map.insert(str_key, hash_stored_value_or(value, nil_value));
             }
             // A Junction key (`"a"|"b" => 1`) is not itself a key: it threads,
             // storing the value under each of its members (`%h<a> == %h<b> == 1`),
             // matching Rakudo. Every other non-Str key stringifies as usual.
             ValueView::ValuePair(key, boxed_val) => {
-                let boxed_val = hash_stored_value_or(boxed_val.clone(), nil_value);
+                let value = moved.unwrap_or_else(|| boxed_val.clone());
+                let boxed_val = hash_stored_value_or(value, nil_value);
                 for kk in hash_pair_keys(key) {
                     let (str_key, record_original) = encode_key(&kk)?;
                     if record_original {
@@ -510,6 +516,10 @@ where
                 map.insert(str_key, hash_stored_value_or(value, nil_value));
             }
         }
+    }
+    // Many items for few keys (`@words.map(* => 1)`): give the room back.
+    if map.len() < map.capacity() / 4 {
+        map.shrink_to_fit();
     }
     Ok(set_hash_original_keys(Value::hash(map), original_keys))
 }

@@ -4,6 +4,7 @@ mod borrow_call_sites;
 mod by_name_reason;
 mod capture_free_closure;
 pub mod compound_store_sites;
+mod container_use;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod frame_needs;
@@ -489,6 +490,11 @@ pub enum FailedSource {
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct ForLoopSpec {
+    /// Entering the loop enters a new clone of its block, so the body's `state`
+    /// variables and `once`s start afresh. Not for a statement modifier over a
+    /// statement that is no block (`(state $x = 0)++ for ^3`): they belong to
+    /// the block around the loop.
+    pub fresh_state: bool,
     pub param_idx: Option<u32>,
     pub param_local: Option<u32>,
     /// Local slot the frame holds for the TOPIC (`_`), when it has one — a
@@ -936,6 +942,11 @@ pub const NOT_A_LOCAL: u32 = u32::MAX;
 /// the match must keep reading live (the prefix-only name scan in
 /// `CompiledCode::regex_interpolated_var_names` exists for that reason).
 pub const OUTER_STORE_ONLY: u32 = u32::MAX - 1;
+
+/// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: `&name` is a
+/// routine declared in the scopes around the literal, whose binding the regex's
+/// code calls (`Compiler::regex_code_routine_captures`).
+pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 
 /// How a `when` clause's matcher was *written* at the call site.
 ///
@@ -1814,7 +1825,17 @@ pub enum OpCode {
     /// when it emits that consumer, so the copy never outlives its declaration.
     /// A `Seq` both of them read keeps its elements; `hash` (a `%` variable)
     /// says whether the store iterates an itemized one.
-    StashVarDeclInit { keep_raw: bool, hash: bool },
+    ///
+    /// `trait_name_idx` is the constant naming the first type-named trait. When
+    /// a user class or role ties a `%` variable, its `STORE` alone reads the
+    /// initializer, so the store gets an empty hash (`[v] → [v, {}]`): a list
+    /// that is no list of pairs (`my %b is MyBag = <a a b>`) must not be
+    /// coerced to a Hash first.
+    StashVarDeclInit {
+        keep_raw: bool,
+        hash: bool,
+        trait_name_idx: u32,
+    },
     /// Register a variable's declared type constraint. Stack: `[] → []`.
     ///
     /// Emitted before the store of a typed declaration that is not scoped to
@@ -2168,6 +2189,10 @@ pub enum OpCode {
     /// elements stay reachable (`for |@a { $_++ }`, `(|@a, 5)`): rakudo slips
     /// the containers (#23155).
     ArrayElementCells(u32),
+    /// `MakeSlip` for a `|EXPR` in a capture literal (`\(|@a)`, `\(|%h)`): an
+    /// Array slips its elements' containers, and a Hash named arguments that
+    /// are its entries' containers (#23611).
+    CaptureSlipCells,
     /// Before the `MakeSlip`/`MakeSlipAt` of a `|EXPR` argument: when the
     /// callee binds some positional parameter to the caller's container
     /// (`is rw`, `is raw`, `\x`, `|c`), an Array operand becomes the List of
@@ -2360,6 +2385,13 @@ pub enum OpCode {
     /// constant-pool index of the bare attribute name.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length.
     PublicRwAttrContainerRef(u32),
+    /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
+    /// replaces the assigned value below it with the attribute's cell when `w`
+    /// is a generated `is rw` accessor. The method is not called again, so the
+    /// value stays for a method the class wrote. Operand: the constant-pool
+    /// index of the accessor's name.
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    AssignedAccessorContainer(u32),
     /// Follows the plain [`Self::GetLocal`] read of a `$!attr`/`$.attr`
     /// positional call argument, honoring a pending [`Self::MarkRwArgRefContext`]
     /// / [`Self::MarkRwArgRefContextCallee`] the same way [`Self::AttrContainerRef`]
@@ -3763,6 +3795,16 @@ pub enum OpCode {
     /// the scope is made from ([`CompiledCode::mark_once_sites`]); 0 in code
     /// that is no routine body.
     OnceExpr { body_end: u32, candidate: u64 },
+    /// `once { ... }` in a block compiled inline into the chunk around it (a loop
+    /// body, a branch, a bare block). The block is cloned each time it is
+    /// entered, so its `once` runs again then; the clone lives in this frame, so
+    /// the remembered value does too, in local `slot`: `Nil` until the body has
+    /// run, a one-element array of the value after. Entering the block clears it
+    /// (`reset_state_locals_in_range`). Stack: `[] → [value]`.
+    ///
+    /// The compiler makes it of an `OnceExpr` when the block around it is done
+    /// (`Compiler::scope_once_sites`).
+    BlockOnceExpr { body_end: u32, slot: u32 },
     /// A block's `FIRST` phasers, compiled inline as `[ip+1, body_end)` at the
     /// block's entry: they run on the first call of each closure clone and are
     /// skipped ever after (rakudo's `p6takefirstflag`). The flag is the one a
@@ -3864,6 +3906,10 @@ pub enum OpCode {
         /// slot's binding, read by index instead of through the by-name env
         /// walk; an unset slot falls back to the by-name resolution.
         local_slot: Option<u32>,
+        /// What a call written as `name(...)` knows of its arguments, as
+        /// `CallFunc`'s: the name is a declared routine the call reaches
+        /// through its binding. `NONE` for a written `&name(...)`.
+        static_arg_types: StaticArgTypes,
     },
     /// Third field: true when this is a bare block `{ }`, false for `sub { }`.
     MakeAnonSub(u32, Option<u32>, bool),
@@ -6691,6 +6737,31 @@ pub struct FrameLexicalRef {
     pub fingerprint: u64,
 }
 
+/// When a call keeps the registry entries of the routines its body declares
+/// ([`CompiledCode::inner_routine_escape`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum InnerRoutineEscape {
+    /// Never: the code that can outlive the call holds their bindings.
+    Bound,
+    /// When the call returns a code object or a lazy list.
+    Returned,
+    /// Then, and when the call made a closure: one of them names a routine.
+    Captured,
+}
+
+/// What an `EVAL` call sees of the scopes it is written in
+/// ([`CompiledCode::eval_scopes`]).
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct EvalScope {
+    /// The variables those scopes declare, sorted.
+    pub names: Vec<String>,
+    /// The routines the blocks and routine bodies among them declare, which
+    /// the code of the unit reaches through their `&name` bindings.
+    pub routines: Vec<Symbol>,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct CompiledRoutineMetadata {
@@ -9020,10 +9091,9 @@ pub struct CompiledCode {
     /// carrier paths that compile a closure's AST instead of running its
     /// chunk) inherits the same call table (ADR-0113).
     pub lexical_subtree: bool,
-    /// Whether a closure made while this routine body runs can name one of
-    /// the routines the body registers, so the call must keep them registered
-    /// when it made a closure (`compiler::inner_routine_escape`, #20997).
-    pub closures_name_inner_routines: bool,
+    /// When a call of this routine body keeps the routines the body registers
+    /// (`compiler::inner_routine_escape`, #20997).
+    pub inner_routine_escape: InnerRoutineEscape,
     /// Full free-variable set (reads AND writes) of each directly-nested
     /// *registered routine*'s finalized `CompiledCode`
     /// (`CompiledFunction::code.free_var_syms`) — one entry per nested
@@ -9347,7 +9417,7 @@ pub struct CompiledCode {
     /// consults it; the run-time env only knows names already declared.
     /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
     /// the chunk calls `EVAL`.
-    pub eval_scopes: Vec<Vec<String>>,
+    pub eval_scopes: Vec<EvalScope>,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -9701,6 +9771,8 @@ pub struct CompiledCode {
     /// function of the body alone, so each `.map` over a fresh closure of the
     /// same block reads it instead of walking the body again.
     pub native_rw_map_body: std::sync::OnceLock<Option<bool>>,
+    /// See [`Self::hands_on_containers`].
+    pub hands_on_containers: std::sync::OnceLock<bool>,
     /// Memo of [`Self::capture_hidden_set`].
     pub capture_hidden_set: std::sync::OnceLock<Option<Arc<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built list of the env keys a closure capture probes by name
@@ -9784,6 +9856,8 @@ pub struct LocalSlotIndex {
     /// Whether any slot is a [`CompiledCode::readonly_term_slot`]: `false`
     /// answers [`CompiledCode::names_readonly_term`] without a name probe.
     any_readonly_term: bool,
+    /// [`CompiledCode::self_slot`].
+    self_slot: Option<u32>,
 }
 
 /// A plain user variable name (as opposed to an internal `__mutsu_*` key, a
@@ -10715,7 +10789,7 @@ impl CompiledCode {
             deferred_root_syms: Vec::new(),
             var_reflected_slots: Vec::new(),
             lexical_subtree: false,
-            closures_name_inner_routines: false,
+            inner_routine_escape: InnerRoutineEscape::Returned,
             nested_routine_free_reads: Vec::new(),
             bounded_lazy_decl_plans: Vec::new(),
             lazy_body_env_sync_slots: Vec::new(),
@@ -10790,6 +10864,7 @@ impl CompiledCode {
             take_reach: std::sync::OnceLock::new(),
             callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
+            hands_on_containers: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
@@ -11566,6 +11641,10 @@ impl CompiledCode {
                     .or_default()
                     .push(*slot);
             }
+            let self_sym = crate::symbol::wk::self_();
+            index.self_slot = [self_sym, crate::term_names::term_key_sym(self_sym)]
+                .iter()
+                .find_map(|sym| index.by_sym.get(sym)?.first().copied());
             index.any_readonly_term =
                 (0..self.locals.len()).any(|idx| self.readonly_term_slot(idx));
             index
@@ -11628,6 +11707,13 @@ impl CompiledCode {
             .get(&sym)
             .map(Vec::as_slice)
             .unwrap_or(&[])
+    }
+
+    /// The slot of the `self` parameter, else of the term `self` that a method
+    /// naming its invocant binds (`compile_shared::body_with_self`).
+    // Cost: O(1) amortized (the O(L) index is built on first use).
+    pub fn self_slot(&self) -> Option<u32> {
+        self.local_slot_index().self_slot
     }
 
     /// Every local slot whose `:=` alias env key is `alias`, in slot order.
@@ -14619,6 +14705,22 @@ impl CompiledCode {
                 }
             }
         }
+        // The code variables a regex literal's code calls (`{ v() }` under a
+        // `my &v`) are named by the capture list only.
+        for op in &self.ops {
+            if let OpCode::LoadRegexClosure { captures, .. } = op {
+                for (sym, slot) in captures.iter() {
+                    if *slot == LEXSUB_BINDING || !sym.with_str(|s| s.starts_with('&')) {
+                        continue;
+                    }
+                    if sym.with_str(|s| own.contains(s)) {
+                        regex_captured_own.insert(*sym);
+                    } else {
+                        free.insert(*sym);
+                    }
+                }
+            }
+        }
         // Rebinds of a free variable (#9307): our own by-name `:=` targets that
         // are not ours, plus every nested closure's, bubble up to the chunk
         // that declares the name, which records the name's slots as rebound
@@ -14898,6 +15000,34 @@ impl CompiledCode {
                     needs_cell_free.insert(*sym);
                 }
             }
+            // A named sub this closure declares writes the variable: no op of
+            // the closure itself shows the write, so the scan above never saw
+            // it. Without a cell the closure captures a snapshot, and the sub
+            // writes only that (`gather { my sub f { $i = 5 }; f() }`,
+            // #23982). An `@`/`%` shares its container already.
+            for sym in &nested.needs_cell_named_sub_free {
+                if sym.with_str(|s| s.starts_with(['@', '%', '&', '\\'])) {
+                    continue;
+                }
+                if !sym.with_str(|s| own.contains(s)) {
+                    needs_cell_free.insert(*sym);
+                    continue;
+                }
+                // Our same-named local declared after the closure is another
+                // variable (see `declared_at_emit` above).
+                let slot = nested
+                    .free_var_syms
+                    .iter()
+                    .position(|free| free == sym)
+                    .and_then(|i| nested.free_var_parent_slots.get(i));
+                if !matches!(slot, Some(None)) {
+                    captured_mutated.insert(*sym);
+                    needs_cell.insert(*sym);
+                    if let Some(Some(slot)) = slot {
+                        needs_cell_slots.insert(*slot);
+                    }
+                }
+            }
         }
         // Escaping-our-sub cell requirements bubbled up from nested scopes (an
         // `our sub` declared inside a nested block whose captured lexical we own).
@@ -14936,6 +15066,27 @@ impl CompiledCode {
                     ncns.insert(*sym);
                 } else {
                     ncns_free.insert(*sym);
+                }
+            }
+        }
+        // A closure hands on what the named subs in it write of ours: they write
+        // through the closure's capture, which may run after this frame moved on
+        // or below a caller with a variable of the same name (#23982).
+        for nested in &self.closure_compiled_codes {
+            for sym in &nested.needs_cell_named_sub_free {
+                if !sym.with_str(|s| own.contains(s)) {
+                    ncns_free.insert(*sym);
+                    continue;
+                }
+                // Our local of that name may be a later sibling's declaration.
+                let declared_at_emit = nested
+                    .free_var_syms
+                    .iter()
+                    .position(|free| free == sym)
+                    .and_then(|i| nested.free_var_parent_slots.get(i))
+                    .is_none_or(Option::is_some);
+                if declared_at_emit {
+                    ncns.insert(*sym);
                 }
             }
         }
@@ -15640,8 +15791,8 @@ impl CompiledCode {
     /// the routine itself: it then creates those closures with its own
     /// activation's binding, while an enclosing closure hands the binding on
     /// through its upvalue array.
-    // Cost: O(c * r * p), c = nested closures, r = their refs, p = this
-    // body's routine declarations.
+    // Cost: O(o + c * r * p), o = this body's ops, c = nested closures and
+    // regex literals, r = their refs, p = this body's routine declarations.
     fn inherit_child_lexsub_refs(&mut self) {
         let mut inherited: Vec<Symbol> = Vec::new();
         for child in &self.closure_compiled_codes {
@@ -15651,6 +15802,25 @@ impl CompiledCode {
                     && !self.sub_decl_plans.iter().any(|p| p.name == *name)
                 {
                     inherited.push(*name);
+                }
+            }
+        }
+        // A regex literal holds the bindings its code calls: a routine of a
+        // scope around this body is handed on to it like to a closure.
+        for op in &self.ops {
+            let OpCode::LoadRegexClosure { captures, .. } = op else {
+                continue;
+            };
+            for (amp, slot) in captures.iter() {
+                if *slot != LEXSUB_BINDING {
+                    continue;
+                }
+                let name = amp.with_str(|n| Symbol::intern(n.trim_start_matches('&')));
+                if !self.lexsub_refs.contains(&name)
+                    && !inherited.contains(&name)
+                    && !self.sub_decl_plans.iter().any(|p| p.name == name)
+                {
+                    inherited.push(name);
                 }
             }
         }
@@ -16264,6 +16434,7 @@ impl CompiledCode {
             OpCode::PackageScope { body_end, .. } => *body_end = target,
             OpCode::DoBlockExpr { body_end, .. } => *body_end = target,
             OpCode::OnceExpr { body_end, .. } => *body_end = target,
+            OpCode::BlockOnceExpr { body_end, .. } => *body_end = target,
             OpCode::FirstPhaser { body_end } => *body_end = target,
             OpCode::BeginOnceExpr { body_end, .. } => *body_end = target,
             OpCode::DoGivenExpr { body_end, .. } => *body_end = target,
@@ -17289,7 +17460,7 @@ pub struct IndexArgRefMark {
 impl OpCode {
     /// The callee of an op that asks a callee's signature about one argument.
     // Cost: O(1).
-    fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
+    pub fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
         match self {
             OpCode::MarkRwArgRefContextCallee(mark) | OpCode::RwArgCalleeBindsContainer(mark) => {
                 Some(&mut mark.callee)
