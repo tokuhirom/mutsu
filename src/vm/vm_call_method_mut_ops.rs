@@ -1366,6 +1366,11 @@ impl Interpreter {
         // Convert HyperSeq/RaceSeq to List for remaining method dispatch
         self.run_hyper_stage_for(&target, method)?;
         let target = crate::builtins::method_table::hyper_seq_invocant(target, method)?;
+        let args = if skip_native {
+            args
+        } else {
+            self.counts_read_ahead(&target, method_sym, args)?
+        };
 
         // For .* and .+ modifiers, skip the single-dispatch call and go
         // directly to the all-methods-in-MRO path to avoid double execution.

@@ -33,6 +33,29 @@ pub(super) struct ParentValidation {
     pub(super) deferred_body_parents: Vec<String>,
 }
 
+/// `X::Composition::NotComposable`: `composer`, named in a `does` of the type
+/// `target`, is no role.
+// Cost: O(n), n = length of the names.
+pub(crate) fn not_composable_error(composer: &str, target: &str) -> RuntimeError {
+    let msg = format!(
+        "{} is not composable, so {target} cannot compose it",
+        crate::value::user_facing_type_name(composer)
+    );
+    let mut attrs = HashMap::new();
+    attrs.insert("target-name".to_string(), Value::str(target.to_string()));
+    attrs.insert(
+        "composer".to_string(),
+        Value::package(crate::symbol::Symbol::intern(composer)),
+    );
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Composition::NotComposable"),
+        attrs,
+    )));
+    err
+}
+
 impl Interpreter {
 
 
@@ -348,27 +371,7 @@ impl Interpreter {
                 && BUILTIN_TYPES.contains(&resolved_parent)
                 && is_non_composable_builtin(resolved_parent)
             {
-                // `name` is already the demangled, user-facing name (see the
-                // shadowing at the top of this function) — safe to use
-                // directly in the message and `target-name` attribute.
-                let msg = format!(
-                    "{} is not composable, so {} cannot compose it",
-                    resolved_parent, name
-                );
-                let mut attrs = HashMap::new();
-                attrs.insert("target-name".to_string(), Value::str(name.to_string()));
-                attrs.insert(
-                    "composer".to_string(),
-                    Value::package(crate::symbol::Symbol::intern(resolved_parent)),
-                );
-                attrs.insert("message".to_string(), Value::str(msg.clone()));
-                let ex = Value::make_instance(
-                    crate::sym!("X::Composition::NotComposable"),
-                    attrs,
-                );
-                let mut err = RuntimeError::new(msg.to_string());
-                err.exception = Some(Box::new(ex));
-                return Err(err);
+                return Err(not_composable_error(resolved_parent, &name));
             }
             // Check that `does` targets are actually roles, not classes
             if does_parents.contains(parent)
@@ -376,24 +379,7 @@ impl Interpreter {
                 && !self.types.registry().roles.contains_key(resolved_parent)
                 && !BUILTIN_TYPES.contains(&resolved_parent)
             {
-                let msg = format!(
-                    "{} is not composable, so {} cannot compose it",
-                    crate::value::user_facing_type_name(resolved_parent), name
-                );
-                let mut attrs = HashMap::new();
-                attrs.insert("target-name".to_string(), Value::str(name.to_string()));
-                attrs.insert(
-                    "composer".to_string(),
-                    Value::package(crate::symbol::Symbol::intern(resolved_parent)),
-                );
-                attrs.insert("message".to_string(), Value::str(msg.clone()));
-                let ex = Value::make_instance(
-                    crate::sym!("X::Composition::NotComposable"),
-                    attrs,
-                );
-                let mut err = RuntimeError::new(msg.to_string());
-                err.exception = Some(Box::new(ex));
-                return Err(err);
+                return Err(not_composable_error(resolved_parent, &name));
             }
             // Check if parent is a stub (not yet composed)
             if self.types.registry().class_stubs.contains(resolved_parent) {

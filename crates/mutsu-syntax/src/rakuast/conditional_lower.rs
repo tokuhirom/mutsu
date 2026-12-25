@@ -328,6 +328,18 @@ fn value_branch(source: &Expr, tmp: &Expr, block: ParsedBlock) -> Result<Vec<Stm
         return Ok(block.body);
     }
     let block = with_placeholder_params(block);
+    let named_only = match &block.params {
+        BlockParams::List(defs) => super::loop_bind::takes_no_positional(defs),
+        BlockParams::Topic { def: Some(def), .. } => {
+            super::loop_bind::takes_no_positional(std::slice::from_ref(def))
+        }
+        _ => false,
+    };
+    if named_only {
+        let (defs, body) = block_parts(block)?;
+        let defs = defs.unwrap_or_default();
+        return Ok(super::loop_bind::call_pointy(defs, body, Vec::new()));
+    }
     let ((name, def), body) = topic_parts(block);
     with_then_branch(source, tmp, &name, &def, body)
 }
@@ -393,12 +405,27 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
     }
     let until = l.kind == LoopKind::RepeatUntil;
     let block = with_placeholder_params(l.block);
-    let (param, def) = match block.params {
-        BlockParams::Topic { name, def } => (name, def.map(|def| *def)),
-        _ => (None, None),
+    let (param, collecting, body) = match block.params {
+        BlockParams::Topic { def: Some(def), .. }
+            if def.named || def.name.starts_with('%') && collects(&def) =>
+        {
+            let (param, body) = super::loop_bind::repeat_call(vec![*def], block.body);
+            (param, false, body)
+        }
+        BlockParams::List(defs)
+            if defs.len() > 1 || super::loop_bind::takes_no_positional(&defs) =>
+        {
+            let (param, body) = super::loop_bind::repeat_call(defs, block.body);
+            (param, false, body)
+        }
+        BlockParams::Topic { name, def } => {
+            let def = def.map(|def| *def);
+            let collecting = def.as_ref().is_some_and(collects);
+            let (param, body) = super::loop_bind::repeat_pointy_body(name, def, block.body);
+            (param, collecting, body)
+        }
+        _ => (None, false, block.body),
     };
-    let collecting = def.as_ref().is_some_and(collects);
-    let (param, body) = super::loop_bind::repeat_pointy_body(param, def, block.body);
     let (init, step) = super::loop_bind::repeat_param_clause(param, collecting);
     let cond = l.condition.map(|cond| {
         if until {

@@ -612,6 +612,7 @@ impl Interpreter {
             IoHandleMode::Read
         };
         let mut state = IoHandleState {
+            given_nl_in: None,
             target: IoHandleTarget::File,
             mode,
             path: Some(crate::runtime::io_env::stringify_path(display_path.unwrap_or(path))),

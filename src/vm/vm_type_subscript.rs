@@ -125,9 +125,11 @@ impl Interpreter {
     fn bare_word_is_call(&mut self, code: &CompiledCode, name_idx: u32, ty: Symbol) -> bool {
         let word = code.const_sym(name_idx);
         let bare = crate::type_smiley::strip_type_smiley(word.as_str());
+        // The env probe first: an imported type (`CArray`) is bound there by
+        // its short name, and `has_type` walks the term stores before it.
         ty != word
-            && !self.has_type(bare)
             && !self.env().contains_key(bare)
+            && !self.has_type(bare)
             && (self.env().contains_key(&format!("&{bare}"))
                 || self.has_function(bare)
                 || self.has_multi_function(bare))

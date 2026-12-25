@@ -145,6 +145,11 @@ impl Compiler {
         {
             return BarewordTerm::Binding;
         }
+        if let Some(Some(registered)) = self.class_body_type(name)
+            && registered.contains('\u{0}')
+        {
+            return BarewordTerm::Known(Value::package(crate::symbol::Symbol::intern(registered)));
+        }
         match self.enclosing_declared_type_at_site(name) {
             Some(registered) => {
                 BarewordTerm::Known(Value::package(crate::symbol::Symbol::intern(&registered)))

@@ -66,7 +66,10 @@ impl Interpreter {
                 _ => vec![call.value.to_string_value().into_bytes()],
             };
             self.io.io_handles()
-                .with_mut(id, |state| state.line_separators = new_seps);
+                .with_mut(id, |state| {
+                    state.line_separators = new_seps;
+                    state.given_nl_in = Some(call.value.deref_container().item());
+                });
             return Some(Ok(call.value.clone()));
         }
         self.types.lvalue_user_handle_attr(call, "nl-in")
