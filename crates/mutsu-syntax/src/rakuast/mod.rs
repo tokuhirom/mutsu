@@ -69,6 +69,7 @@ pub mod nested_methods;
 pub mod nf_quote;
 mod package_trait_origins;
 mod parsed_view;
+mod placeholder_block;
 pub mod pod_blocks;
 pub mod pod_entities;
 pub mod pod_nested;
