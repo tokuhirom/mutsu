@@ -88,13 +88,14 @@ subtest 'a Buf is the list of its numbers' => {
 }
 
 subtest 'reverse and values of one value' => {
-    plan 7;
+    plan 8;
     my enum Letter <a b c>;
     is-deeply Int.reverse.List, (Int,), 'type object';
     is-deeply b.reverse.List, (b,), 'enum value';
     is (sub {}).reverse.elems, 1, 'code';
     is Nil.reverse.elems, 1, 'Nil';
     throws-like { List.reverse }, X::Parameter::InvalidConcreteness;
+    throws-like { Supply.reverse }, X::Parameter::InvalidConcreteness;
     is-deeply 5.values, (5,), 'values is a List';
     is-deeply Date.new(2020, 1, 1).values, (Date.new(2020, 1, 1),), 'of a Date too';
 }

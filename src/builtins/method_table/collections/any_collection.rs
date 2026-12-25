@@ -269,7 +269,7 @@ pub(crate) fn antipairs(target: &Value, _args: &[Value]) -> Result<Value, Runtim
 /// `Any.reverse`: a scalar reverses to its one-element Seq, a hash to its
 /// pairs reversed, and anything else to its list reversed (`List.reverse`'s
 /// handler). A type object, `Nil`, an enum value and a code object are lists of
-/// themselves; `List` and `Range` declare a `reverse` for instances alone.
+/// themselves; `List`, `Range` and `Supply` declare a `reverse` for instances alone.
 // Cost: O(1) for a scalar; O(e) otherwise, e = elements.
 pub(crate) fn reverse(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if scalar_like(target) {
@@ -283,7 +283,10 @@ pub(crate) fn reverse(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
     match target.view() {
         ValueView::Package(name) if name != crate::sym!("Mu") => {
             let name = name.resolve();
-            if matches!(name.as_str(), "List" | "Array" | "Slip" | "Range") {
+            if matches!(
+                name.as_str(),
+                "List" | "Array" | "Slip" | "Range" | "Supply"
+            ) {
                 return Some(Err(RuntimeError::parameter_invalid_concreteness(
                     &name, &name, "reverse", "self", true, true,
                 )));
