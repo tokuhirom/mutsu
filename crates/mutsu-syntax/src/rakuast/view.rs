@@ -4037,12 +4037,9 @@ fn method_literal_class(declarator: crate::ast::RoutineDeclarator) -> Option<Rak
 }
 
 /// `method ($a) { … }` -> a nameless `Method` (or `Submethod`) over the
-/// written parameters. The parser prepends a synthetic receiver
-/// (`parser::anon_method_expr`); it drops out unless the invocant was declared
-/// (`method (Foo:D: $a)`, `method ($self: )`): the parser then folds the
-/// declaration into the receiver's type and a `my $self := self` binding in the
-/// body, which come back as rakudo's leading `invocant` parameter
-/// (`parser::folded_invocant`).
+/// written parameters. The receiver the parser puts first is the declared
+/// invocant (`method ($self: )`), or a synthetic one, which drops out unless a
+/// nameless invocant left its type or default in it (`method (Foo:D: $a)`).
 // Cost: O(n), n = size of the literal.
 fn method_literal_node(
     names: &NameScope,
@@ -4055,17 +4052,21 @@ fn method_literal_node(
     let [receiver, rest @ ..] = param_defs else {
         return Err(unsupported("method literal without a receiver"));
     };
-    let Some(folded) = crate::parser::folded_invocant(receiver, body) else {
+    if crate::parser::names_receiver(receiver) {
+        let mut node = anon_routine_node(names, param_defs, body, returns)?;
+        node.class = class;
+        return Ok(node);
+    }
+    if !crate::parser::is_synthetic_receiver(receiver) {
         return Err(unsupported("method literal with an unrecognized receiver"));
-    };
-    let mut node = anon_routine_node(names, rest, folded.body, returns)?;
+    }
+    let mut node = anon_routine_node(names, rest, body, returns)?;
     node.class = class;
-    if folded.type_constraint.is_some() || folded.alias.is_some() || folded.default.is_some() {
+    if receiver.type_constraint.is_some() || receiver.default.is_some() {
         let invocant = declared_invocant_parameter(
             names,
-            folded.type_constraint,
-            folded.alias.as_ref(),
-            folded.default,
+            receiver.type_constraint.as_deref(),
+            receiver.default.as_ref(),
         )?;
         add_leading_parameter(&mut node, invocant);
     }
@@ -4080,7 +4081,6 @@ fn method_literal_node(
 fn declared_invocant_parameter(
     names: &NameScope,
     type_constraint: Option<&str>,
-    alias: Option<&(String, bool)>,
     default: Option<&Expr>,
 ) -> Result<RakuAstNode, ParseFailure> {
     let type_node = match type_constraint {
@@ -4094,29 +4094,6 @@ fn declared_invocant_parameter(
             value: RakuAstFieldValue::Node(Item::truth(true)),
         },
     ];
-    if let Some((name, sigilless)) = alias {
-        let target = if *sigilless {
-            RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::ParameterTargetTerm,
-                fields: vec![node_field(None, name_from_identifier(name))],
-            }
-        } else {
-            // The parser names the anonymous `$:` invocant like any anonymous
-            // scalar parameter.
-            let spelled = if name == ANONYMOUS_SCALAR_PARAM {
-                "$".to_string()
-            } else {
-                format!("${name}")
-            };
-            RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::ParameterTargetVar,
-                fields: vec![leaf_field(Some("name"), Item::str(spelled))],
-            }
-        };
-        fields.push(node_field(Some("target"), target));
-    }
     if let Some(default) = default {
         fields.push(node_field(Some("default"), view_expr(names, default)?));
     } else {

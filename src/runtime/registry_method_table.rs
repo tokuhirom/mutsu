@@ -216,6 +216,12 @@ impl Registry {
             // The per-name gate is raised before the general flag, so a reader
             // that sees the flag never sees an empty name set.
             crate::runtime::raw_invocant::note_raw_invocant_method_name(name);
+            // `$x!p` calls the method under the name `!p`.
+            if defs.iter().any(|def| def.is_private) {
+                crate::runtime::raw_invocant::note_raw_invocant_method_name(Symbol::intern(
+                    &format!("!{name}"),
+                ));
+            }
         }
         if !self.any_raw_invocant_method && declares_raw {
             self.any_raw_invocant_method = true;

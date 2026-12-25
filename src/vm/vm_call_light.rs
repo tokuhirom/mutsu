@@ -938,14 +938,10 @@ impl Interpreter {
                     val
                 } else {
                     let mut val = crate::runtime::types::unwrap_varref_value(val);
-                    // `f(|@a)` hands every element's container to a routine
-                    // that binds one; the other parameters take the value.
-                    if (cf.has_copy_positional_param
-                        || cf.has_rw_positional_param
-                        || cf.has_sigilless_positional_param)
-                        && val.is_container_ref()
-                        && cf.param_defs[param_idx].binds_scalar_value()
-                    {
+                    // `f(|@a)` hands over the container of an element that is
+                    // bound to one (`@a[0] := $v`), and every element's to a
+                    // routine that binds one; this parameter takes the value.
+                    if val.is_container_ref() && cf.param_defs[param_idx].binds_scalar_value() {
                         val = val.into_deref();
                     }
                     // Whether this parameter itemizes its bound value depends

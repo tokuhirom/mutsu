@@ -257,7 +257,7 @@ pub fn named_routine(routine: Expr, right: Expr) -> (String, Expr) {
 /// right operand it stands in front of; `None` when `op` names a routine of
 /// the program.
 // Cost: O(k), k = length of `op`.
-pub(super) fn declared_routine<'e>(op: &str, right: &'e Expr) -> Option<(&'e Expr, &'e Expr)> {
+pub fn declared_routine<'e>(op: &str, right: &'e Expr) -> Option<(&'e Expr, &'e Expr)> {
     let routine = routine_infix(op)?.name;
     let Expr::DoBlock { body, .. } = right else {
         return None;

@@ -1656,6 +1656,9 @@ impl Interpreter {
                     // too; aggregate/callable/sigilless params bind raw. The
                     // topic name "_" is excluded inside the helper.
                     let value = if !param.starts_with(['@', '%', '&', '\\']) {
+                        // A slipped element may arrive as its container
+                        // (`f(|@a)`); a read-only parameter takes its value.
+                        let value = if param == "_" { value } else { value.into_deref() };
                         Self::itemize_scalar_store(param, value)
                     } else if param.starts_with('%') {
                         // A `%`-sigil placeholder (`%^o`) decontainerizes on
@@ -3609,7 +3612,11 @@ impl Interpreter {
                     // A sigilless `\p` is implicitly raw in Raku, so it takes the
                     // same container-aliasing path as `is raw` — see
                     // [`ParamDef::binds_caller_container`].
-                    let is_raw = pd.binds_caller_container() && !is_rw;
+                    // So is an invocant bound here, as an argument: a method
+                    // called as a code value.
+                    let is_raw = !is_rw
+                        && (pd.binds_caller_container()
+                            || crate::runtime::raw_invocant::param_is_raw_invocant(pd));
                     // Caller source name a scalar `is rw`/`is raw` param should
                     // alias through a shared cell (set below when eligible).
                     let mut rw_shared_cell_key: Option<String> = None;

@@ -1618,20 +1618,17 @@ impl Compiler {
             } => {
                 self.compile_expr_method_generic(target, name, args, modifier, *quoted);
             }
-            // `$x.&{ ... }` calls the block with `$x`, as `$x.&f` calls `&f`:
-            // its topic is `$x`'s own container.
+            // `$x.&(EXPR)`, `$x.$code` and `$x.&{ ... }` call the code with
+            // `$x`'s own container, as `$x.&f` calls `&f`.
             Expr::DynamicMethodCall {
                 target,
                 name_expr,
                 args,
-                modifier: None,
+                modifier: None | Some('?'),
                 quoted: false,
-            } if matches!(
-                name_expr.peel_parens(),
-                Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. }
-            ) =>
-            {
-                let args = std::iter::once(target.as_ref()).chain(args).cloned();
+            } if Self::calls_code_on_receiver(target, name_expr) => {
+                let args =
+                    std::iter::once(Self::receiver_as_argument(target)).chain(args.iter().cloned());
                 self.compile_expr(&Expr::CallOn {
                     target: name_expr.clone(),
                     args: args.collect(),

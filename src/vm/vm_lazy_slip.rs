@@ -154,8 +154,27 @@ impl Interpreter {
             .map(Some)
     }
 
+    /// Reify all of the lazy-tailed array `array` when its tail can be seen to
+    /// end, so that it is an eager array from then on, as in Rakudo once a
+    /// consumer has read it to its end. Any other value is left as it is.
+    // Cost: O(1) for a value without a lazy tail; otherwise O(n) to copy the n
+    // reified elements, plus `reify_ending_lazy_list`.
+    pub(crate) fn reify_ending_lazy_array(&mut self, array: &Value) -> Result<(), RuntimeError> {
+        let Some(view) = Self::lazy_array_view(array) else {
+            return Ok(());
+        };
+        let ValueView::LazyList(list) = view.view() else {
+            return Ok(());
+        };
+        if let Some(elems) = self.reify_ending_lazy_list(&list)? {
+            self.reify_array_to(array, elems.len() + 1)?;
+        }
+        Ok(())
+    }
+
     /// The elements of `ll` when it can be seen to end: a pipe whose source
-    /// chain bottoms out in a finite source is forced, and a gather is pulled
+    /// chain bottoms out in a finite source is forced, `lazy 1, 2` gives the
+    /// elements it holds, and a gather is pulled
     /// up to `MAP_RESULT_GATHER_FORCE_CAP` elements and answered when its body
     /// finished. `None` for anything else.
     // Cost: O(n) for n elements produced, n bounded by the cap for a gather.
@@ -163,6 +182,10 @@ impl Interpreter {
         &mut self,
         ll: &crate::value::LazyList,
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        // `lazy 1, 2`: the elements are there.
+        if ll.is_cache_only() {
+            return self.force_lazy_list_vm(ll).map(Some);
+        }
         // A gather streamed through a pipe (a gather's own lazy-tail Slip, a
         // `.lazy` gather) may never end: it gets the bounded pull below.
         if pipe_over_gather(ll) {
