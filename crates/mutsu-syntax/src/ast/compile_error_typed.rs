@@ -90,7 +90,10 @@ impl CompileError {
     /// Raku spelling in `.old` / `.replacement`.
     // Cost: O(n), n = length of the two spellings.
     pub fn obsolete(old: &str, replacement: &str) -> Self {
-        let msg = format!("Unsupported use of {old}. In Raku please use: {replacement}.");
+        let msg = crate::word_wrap::naive_word_wrap(
+            &format!("Unsupported use of {old}. In Raku please use: {replacement}."),
+            72,
+        );
         let mut attrs = ErrAttrs::new();
         attrs.insert("old", ErrAttr::str_from(old));
         attrs.insert("replacement", ErrAttr::str_from(replacement));

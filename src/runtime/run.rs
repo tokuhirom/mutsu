@@ -846,7 +846,10 @@ impl Interpreter {
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
         let forward_vars = Self::check_scope_variables(&body_main, false)
-            .and_then(|()| self.check_routine_forward_vars(&body_main));
+            .and_then(|()| self.check_routine_forward_vars(&body_main))
+            .map_err(|err| {
+                super::system_eval_vars::place_undeclared_variable(err, Some(&preprocessed))
+            });
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         // The plain declarations an ENTER may assign go ahead of it, but stay
         // behind the types of the prologue, which may type them.

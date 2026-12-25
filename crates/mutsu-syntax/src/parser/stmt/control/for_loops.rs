@@ -18,7 +18,7 @@ pub fn foreach_stmt(input: &str) -> PResult<'_, Stmt> {
     if rest.starts_with('(') || rest.starts_with(';') || rest.trim_start().is_empty() {
         return Err(PError::expected("foreach (obsolete) check"));
     }
-    Err(PError::obsolete("'foreach'", "'for'"))
+    Err(PError::obsolete_at("'foreach'", "'for'", rest))
 }
 
 /// Given input starting at `(`, return true if its matching `)` group contains
@@ -157,9 +157,10 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
     // C-style `for (init; test; incr) { }` is obsolete — Raku uses `loop`.
     // Detected by a top-level `;` inside the parenthesized iterable.
     if rest.starts_with('(') && paren_has_toplevel_semicolon(rest) && is_c_style_for_header(rest) {
-        return Err(PError::obsolete(
+        return Err(PError::obsolete_at(
             "C-style \"for (;;)\" loop",
             "\"loop (;;)\"",
+            rest,
         ));
     }
     let header = rest;

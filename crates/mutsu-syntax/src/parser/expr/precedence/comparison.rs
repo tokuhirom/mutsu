@@ -220,7 +220,11 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             || after.starts_with("m/")
             || after.starts_with("m ")
         {
-            return Err(PError::obsolete_at("=~ to do pattern matching", "~~", r));
+            return Err(PError::obsolete_at(
+                "=~ to do pattern matching",
+                "~~",
+                after,
+            ));
         }
     }
     if r.starts_with("!~") && !r.starts_with("!~~") {
@@ -233,9 +237,31 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             return Err(PError::obsolete_at(
                 "!~ to do negated pattern matching",
                 "!~~",
-                r,
+                after,
             ));
         }
+    }
+    // `5 ! == 3`: the operator follows the `!` directly.
+    if let Some(after) = r.strip_prefix('!')
+        && (after.is_empty() || after.starts_with(char::is_whitespace) || after.starts_with(';'))
+        && crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r).is_none()
+    {
+        return Err(PError::comp_adhoc_at(
+            "Negation metaoperator not followed by valid infix".to_string(),
+            after,
+        ));
+    }
+    // `1 ? 2 : 3`: a `:` later in the statement makes it C's conditional.
+    if let Some(after) = r.strip_prefix('?')
+        && !after.starts_with('?')
+        && after.split(';').next().is_some_and(|s| s.contains(':'))
+        && crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r).is_none()
+    {
+        return Err(PError::obsolete_at(
+            "? and : for the ternary conditional operator",
+            "?? and !!",
+            after,
+        ));
     }
     // `5 !+ 3`: only an operator that answers a Bool can be negated.
     if let Some((op, kind)) = r.strip_prefix('!').and_then(not_iffy_operator) {

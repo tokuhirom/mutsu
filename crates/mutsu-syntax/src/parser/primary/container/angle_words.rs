@@ -143,10 +143,18 @@ fn parse_quote_word_list<'a>(
     // A bare *empty* `<>` is the obsolete Perl diamond. `< >` (with whitespace)
     // is a legal empty `List`, so only the truly-empty form errors.
     if reject_lt_operators && content.is_empty() {
-        return Err(crate::parser::parse_result::PError::obsolete(
+        return Err(crate::parser::parse_result::PError::obsolete_at(
             "<>",
             "lines() to read input, ('') to represent a null string or () to \
              represent an empty list",
+            input,
+        ));
+    }
+    if reject_lt_operators && content == "STDIN" {
+        return Err(crate::parser::parse_result::PError::obsolete_at(
+            "<STDIN>",
+            "$*IN.lines (or add whitespace to suppress warning)",
+            &input[..],
         ));
     }
     if quoted_words {
