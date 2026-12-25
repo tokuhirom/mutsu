@@ -298,8 +298,9 @@ scripts/dev stop <id>
   are bans; `crates/mutsu-syntax/src/parser/` and `src/compiler/` are exempt.
 - **An AST analysis implements `crate::ast_visit::Visit`** ([ADR-0137](docs/adr/0137-typed-ast-visitor-for-analyses.md)),
   never a private recursive `match` over `Stmt`/`Expr` (whose `_ =>` silently skips variants) and
-  never a `serde_json` dump of the tree. `make check-ast-walkers` is a shrinking ratchet over
-  `scripts/ast-walkers-baseline.txt`.
+  never a `serde_json` dump of the tree. `make check-ast-walkers` is a ban;
+  code generation, a lowering or a walk along one path says so in
+  `// ast-walkers: allow -- <reason>` above the function.
 - **The lower layers do not name the upper ones.** The AST, parser, `Value`, `opcode`, `Env`,
   the GC and the name/key leaf modules (`symbol`, `qualified`, `meta_ns`, `str_scan`,
   `type_id`) never reference `crate::runtime` / `vm` / `compiler` / `builtins` / `trir` or
@@ -574,7 +575,7 @@ release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pa
   profiling agent (`perf-tuning` skill).
 - **A queue request is a standing instruction.** "Work the `tier:N` tickets and open the PRs",
   "drain the queue" and the like are complete; the mechanics are settled and **never asked back**:
-  one issue per PR; selection is the named filter in queue order (`docs/issue-workflow.md`, "Which
+  small fixes of one area go into one PR, larger work gets its own; selection is the named filter in queue order (`docs/issue-workflow.md`, "Which
   issue comes next"), skipping claimed issues (a missing `tier:*` is workable); claim and release every issue; every fix has a regression test, a `news/`
   entry and `Closes #NNNN`; open the PR, enable auto-merge, watch CI, fix forward ("PR を出して" *is*
   the permission); go straight on to the next issue after each verified merge, with no ticket-count cap

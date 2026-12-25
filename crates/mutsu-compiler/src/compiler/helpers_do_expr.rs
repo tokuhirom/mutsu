@@ -358,6 +358,7 @@ impl Compiler {
             .collect()
     }
 
+    // ast-walkers: allow -- a shape gate over the nesting of `if` branches only
     pub(super) fn do_if_branch_supported(stmts: &[Stmt]) -> bool {
         // A phaser branch compiles as a value-pushing phaser block scope
         // (`compile_if_branch`), unless a CATCH/CONTROL makes it a statement

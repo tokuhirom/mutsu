@@ -718,6 +718,7 @@ impl Interpreter {
                 .first()
                 .is_some_and(|pd| pd.name == "self" && pd.is_implicit_invocant() && pd.default.is_some());
             if defaulted {
+                // frame-fixtures: allow -- the binder left the default there for this to take
                 self.env.remove_sym(crate::symbol::wk::self_())
             } else {
                 None

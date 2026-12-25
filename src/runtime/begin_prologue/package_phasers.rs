@@ -85,6 +85,7 @@ struct Mover<'a> {
 }
 
 impl Mover<'_> {
+    // ast-walkers: allow -- a transform: moves phasers out of a type body and its nested types
     fn take_from_decl(&mut self, stmt: &mut Stmt) {
         match stmt {
             // An exported type is the declaration plus its export marker.
@@ -135,6 +136,7 @@ impl Mover<'_> {
         }
     }
 
+    // ast-walkers: allow -- a transform: moves phasers out of a type body and its nested types
     fn package_body(
         &mut self,
         name: crate::symbol::Symbol,

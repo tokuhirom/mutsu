@@ -209,6 +209,7 @@ pub fn static_default_type(expr: &Expr) -> Option<String> {
     }
 }
 
+// ast-walkers: allow -- a constant evaluator of a signed literal
 pub fn literal_value_from_expr(expr: &Expr) -> Option<crate::ast::Literal> {
     match expr {
         Expr::Literal(v) => Some(v.clone()),

@@ -100,9 +100,7 @@ impl Interpreter {
         let base = wrapper_mixin_base(target, wrapper)?;
         // Rakudo's `callsame()`. The peeled value no longer carries this
         // role, so this cannot recurse back into the same wrapper.
-        // TODO: compile to bytecode -- `callsame` into the base exception's
-        // `gist` goes through the slow method path.
-        let inner = match self.call_method_with_values(base, "gist", vec![]) {
+        let inner = match self.try_compiled_method_or_interpret(base, "gist", vec![]) {
             Ok(v) => v.to_string_value(),
             Err(e) => return Some(Err(e)),
         };

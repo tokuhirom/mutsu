@@ -177,6 +177,60 @@ impl Interpreter {
         Some(unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) })
     }
 
+    /// A compiler for code nothing compiled owns, set up for the package and
+    /// routine running now.
+    // Cost: O(1), plus `carrier_package_context` and, for an EVAL unit, its
+    // frame walk.
+    fn carrier_compiler(&self, is_eval_unit: bool) -> crate::compiler::Compiler {
+        let mut compiler = crate::compiler::Compiler::new();
+        compiler.static_class_hidden = self.current_class_is_hidden();
+        // For an EVAL'd compilation unit's mainline the question is whether a
+        // *routine* lexically encloses the `EVAL` call — and a mainline
+        // `{ ... }` block, a `for` body and a closure all push a `RoutineFrame`
+        // too (`is_block: true`), so `!routine_stack.is_empty()` answers a
+        // different one. Counting a block frame made an `EVAL` run from inside
+        // such a block compile its snippet as "inside a routine", and a
+        // `return` in the snippet's own pointy block then did a *non-local*
+        // return — out of whatever sub later called that block — instead of
+        // throwing `X::ControlFlow::Return`
+        // (`roast/S04-statements/return.t` test 15). Both flags feed the same
+        // decision (`compile_closure_body_of_kind` ORs them into a
+        // nested block's own), so both ask the same question.
+        //
+        // For unowned fragments the live frame also answers their activation
+        // scope. Owned closure bodies run their definition-site bytecode, so
+        // there is no second, competing routineness to carry here.
+        let ambient = self.carrier_ambient_routineness(is_eval_unit);
+        compiler.is_routine = ambient;
+        compiler.lexically_in_routine = ambient;
+        let package = self.carrier_package_context(is_eval_unit);
+        compiler.enclosing_package = package.enclosing_package;
+        compiler.set_current_package(package.scope);
+        compiler.current_distribution = package.distribution;
+        compiler
+    }
+
+    /// The compiled signature-time expressions of `pd`. A parameter a
+    /// declaration compiled carries them already; one built at run time
+    /// (introspection, `.assuming`) has them compiled here on the first
+    /// request, once for all its clones.
+    // Cost: O(1) once compiled; O(e) the first time, e = the size of the
+    // parameter's expressions.
+    pub(crate) fn param_chunks<'p>(
+        &self,
+        pd: &'p crate::ast::ParamDef,
+    ) -> Option<&'p crate::param_code::ParamChunks> {
+        use crate::param_code::ParamCode;
+        if let Some(chunks) = pd.code.chunks() {
+            return Some(chunks);
+        }
+        let _unit_file =
+            crate::unit_source_file::UnitSourceFileGuard::enter(self.current_source_file_sym());
+        let mut compiler = self.carrier_compiler(false);
+        compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
+        compiler.runtime_param_chunks(pd)
+    }
+
     /// Compile a block, marking EVAL's mainline with its own activation scope.
     pub(crate) fn compile_block_value_opts(
         &self,
@@ -188,8 +242,7 @@ impl Interpreter {
         // the ADR-0106 note at the compile below).
         let _unit_file =
             crate::unit_source_file::UnitSourceFileGuard::enter(self.current_source_file_sym());
-        let mut compiler = crate::compiler::Compiler::new();
-        compiler.static_class_hidden = self.current_class_is_hidden();
+        let mut compiler = self.carrier_compiler(is_eval_unit);
         let mut eval_routine_names: Vec<crate::symbol::Symbol> = Vec::new();
         if is_eval_unit {
             compiler.mark_as_eval_unit();
@@ -238,25 +291,6 @@ impl Interpreter {
             // operator candidates (`builtin_op_fallback_depth`).
             compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
         }
-        // For an EVAL'd compilation unit's mainline the question is whether a
-        // *routine* lexically encloses the `EVAL` call — and a mainline
-        // `{ ... }` block, a `for` body and a closure all push a `RoutineFrame`
-        // too (`is_block: true`), so `!routine_stack.is_empty()` answers a
-        // different one. Counting a block frame made an `EVAL` run from inside
-        // such a block compile its snippet as "inside a routine", and a
-        // `return` in the snippet's own pointy block then did a *non-local*
-        // return — out of whatever sub later called that block — instead of
-        // throwing `X::ControlFlow::Return`
-        // (`roast/S04-statements/return.t` test 15). Both flags feed the same
-        // decision (`compile_closure_body_of_kind` ORs them into a
-        // nested block's own), so both ask the same question.
-        //
-        // For unowned fragments the live frame also answers their activation
-        // scope. Owned closure bodies run their definition-site bytecode, so
-        // there is no second, competing routineness to carry here.
-        let ambient = self.carrier_ambient_routineness(is_eval_unit);
-        compiler.is_routine = ambient;
-        compiler.lexically_in_routine = ambient;
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`
         // — see the field's doc comment on `Compiler`.
         compiler.eval_context_dead_routine = is_eval_unit
@@ -268,10 +302,6 @@ impl Interpreter {
             // never a caller's `my &name` (#10997).
             compiler.lexical_scope_known = true;
         }
-        let package = self.carrier_package_context(is_eval_unit);
-        compiler.enclosing_package = package.enclosing_package;
-        compiler.set_current_package(package.scope);
-        compiler.current_distribution = package.distribution;
         // ADR-0106 Slice 0: stamp the chunks this compile produces with the unit
         // they belong to. `?FILE` already names it in every case: the script or
         // module for an ordinary closure/sub body recompiled here, and the
@@ -426,29 +456,21 @@ impl Interpreter {
         )
     }
 
-    /// `eval_block_value`, additionally recording the block's compile-time
-    /// `free_var_writes` for the caller-slot writeback (retain-on-miss list).
-    ///
-    /// A carrier that runs user code by name — a `where` clause, notably — can
-    /// mutate a caller lexical (`where { $t ~= 'a' }`). The write reaches `env`,
-    /// but the owning caller *slot* is only refreshed if the name is recorded.
-    /// The compiler already knows exactly which free variables the block writes,
-    /// so record those and nothing else. (Diffing `env` before/after is not a
-    /// usable substitute: `Env::iter` walks only this tier's overlay, and a
-    /// nested call can flatten the parent chain into it mid-block, which makes
-    /// every inherited lexical look brand-new — see PLAN 8.22.)
-    pub(crate) fn eval_block_value_recording_writes(
-        &mut self,
-        body: &[Stmt],
-    ) -> Result<Value, RuntimeError> {
-        self.eval_block_value_inner(body, CarrierBody::Unowned, true, None, None, None)
-    }
-
     /// Run a chunk the compiler built from a signature expression (ADR-0133)
     /// with `eval_block_value`'s carrier semantics — topic restore, block
     /// scope, lexical registry/code-env undo, `let` restore — and without
-    /// compiling anything. `record_free_var_writes` is
-    /// [`Interpreter::eval_block_value_recording_writes`]'s flag.
+    /// compiling anything.
+    ///
+    /// `record_free_var_writes` records the chunk's compile-time
+    /// `free_var_writes` for the caller-slot writeback (retain-on-miss list).
+    /// Code that runs by name — a `where` clause, notably — can mutate a
+    /// caller lexical (`where { $t ~= 'a' }`). The write reaches `env`, but
+    /// the owning caller *slot* is only refreshed if the name is recorded.
+    /// The compiler already knows exactly which free variables the chunk
+    /// writes, so record those and nothing else. (Diffing `env` before/after is
+    /// not a usable substitute: `Env::iter` walks only this tier's overlay, and
+    /// a nested call can flatten the parent chain into it mid-block, which
+    /// makes every inherited lexical look brand-new — see PLAN 8.22.)
     pub(crate) fn eval_precompiled_block_value(
         &mut self,
         chunk: &crate::opcode::CompiledDeclExpr,

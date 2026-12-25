@@ -64,6 +64,7 @@ impl OpCode {
             | OpCode::DerefContainer
             | OpCode::Itemize
             | OpCode::ItemizeArg
+            | OpCode::ItemArgContainer(..)
             | OpCode::Not
             | OpCode::Concat
             | OpCode::NumEq
@@ -458,6 +459,7 @@ impl OpCode {
             | OpCode::CheckReadOnly(..)
             | OpCode::CheckReadOnlyModify(..)
             | OpCode::SigillessAggregateStore { .. }
+            | OpCode::BoundAggregateStore { .. }
             | OpCode::AssignThroughLocal(..)
             | OpCode::LocalHoldsContainer(..)
             | OpCode::StepThroughLocal { .. }
