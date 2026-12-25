@@ -162,9 +162,10 @@ impl Interpreter {
             // preceding `do { when ... }` escapes it). The `when_matched`
             // flag is reset too — an enclosing `given` breaks its body on it
             // after every op, which would skip the rest of the given.
-            Err(e) if e.is_succeed() => {
+            Err(mut e) if e.is_succeed() => {
                 self.stack.truncate(stack_base);
-                self.stack.push(e.return_value.unwrap_or(Value::NIL));
+                let value = self.take_succeed_value(&mut e, code);
+                self.stack.push(value.unwrap_or(Value::NIL));
                 loan_env!(self, topic_state.set_when_matched(saved_when_matched));
                 Ok(())
             }

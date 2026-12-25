@@ -63,7 +63,7 @@ impl Interpreter {
             );
         }
         let message = payload
-            .map(Value::to_string_value)
+            .map(crate::value::exception_message::adhoc_payload_text)
             .unwrap_or_else(|| "Unexplained error".to_string());
         if method == "gist"
             && let Some(backtrace) = attrs.get("backtrace")
@@ -186,10 +186,16 @@ impl Interpreter {
             .then(|| attributes.as_map().get(crate::sym!("payload")).cloned())
             .flatten();
         if let Some(payload) = adhoc_payload {
-            let text = self.render_str_value(&payload);
-            if !text.is_empty() {
-                return Some(text);
-            }
+            // A type object has no text (`die Any`), unless its class gives it
+            // one (`die F` where F has a `method Str`).
+            let text = match payload.view() {
+                ValueView::Package(class) if !self.has_user_method(class.as_str(), "Str") => {
+                    String::new()
+                }
+                _ if payload.is_nil() => String::new(),
+                _ => self.render_str_value(&payload),
+            };
+            return Some(text);
         }
         {
             let map = attributes.as_map();

@@ -86,7 +86,7 @@ impl Interpreter {
             return Ok(want == have);
         }
 
-        self.refuse_mu_numeric_topic(&topic_snapshot, cond_val)?;
+        self.refuse_mu_topic(&topic_snapshot, cond_val)?;
         // `when *` always matches. `*` is the Whatever value; a `Num` Inf
         // (`when Inf`) is an ordinary number and smartmatches numerically:
         // `given 25.0 { when Inf { ... } }` took the branch (Avro).

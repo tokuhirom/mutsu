@@ -308,6 +308,22 @@ impl Interpreter {
         foreign_unit: bool,
         route: &mut super::vm_bareword_site::BarewordRoute,
     ) -> Result<(), RuntimeError> {
+        // `self` reaches here only from a block nested in a method (the method
+        // body itself reads its `self` slot). It is the invocant the block
+        // closed over, held under the env's `self` key — the innermost lexical
+        // `self`, which in Raku outranks a file- or package-scope
+        // `constant self` exactly as any inner lexical does. Answering it here
+        // first also keeps the type, term and package-chain probes below off a
+        // name every closure in a method reads. Without an invocant in scope it falls through to the
+        // ordinary resolution (a `constant self`, or the undeclared error).
+        if name_sym == crate::symbol::wk::self_()
+            && let Some(v) = self
+                .exported_sub_latest_self()
+                .or_else(|| self.frame_invocant())
+        {
+            self.stack.push(v);
+            return Ok(());
+        }
         // A bareword is a lookup of its name (ADR-21203).
         self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
             name_sym,
@@ -384,23 +400,6 @@ impl Interpreter {
         if let Some(op) = name.strip_prefix("nqp::") {
             let result = self.dispatch_nqp_op(op, &[])?;
             self.stack.push(result);
-            return Ok(());
-        }
-        // `self` reaches here only from a block nested in a method (the method
-        // body itself reads its `self` slot). It is the invocant the block
-        // closed over, held under the env's `self` key — the innermost lexical
-        // `self`, which in Raku outranks a file- or package-scope
-        // `constant self` exactly as any inner lexical does. Answering it here
-        // also keeps the term-namespace and package-chain probes below (a
-        // `format!` per enclosing package) off a name every closure in a
-        // method reads. Without an invocant in scope it falls through to the
-        // ordinary resolution (a `constant self`, or the undeclared error).
-        if name == "self"
-            && let Some(v) = self
-                .exported_sub_latest_self()
-                .or_else(|| self.frame_invocant())
-        {
-            self.stack.push(v);
             return Ok(());
         }
         // A sigilless `_` lives under its term key `\_` (ADR-12441); the env

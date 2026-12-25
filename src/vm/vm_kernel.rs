@@ -194,14 +194,14 @@ impl Interpreter {
         if let Some(self_name) = info.self_name
             && (self_name != name_sym
                 || cf.package_sym() != cur_pkg_sym
-                || crate::parser::static_outer_latch::static_outer_observed()
+                || cf.code.may_declare_static_view_routine()
                 || self
                     .env()
                     .frame_activation_binds_routine(self_name.as_str()))
         {
             return None;
         }
-        if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+        if super::vm_jit::user_infix_declared()
             || self.dispatch.compiled_bodies_miss_a_wrap()
             // The callee, which a recursive kernel calls again by itself.
             || self.dispatch.routine_name_ever_wrapped(name_sym)

@@ -132,9 +132,8 @@ impl Interpreter {
             return None;
         }
         // World-wide sets and latches outside the epoch.
-        if crate::parser::static_outer_latch::static_outer_observed()
-            || !self.lexicals.amp_param_shadowed_names.is_empty()
-            || !self.module.export_amp_override_names.is_empty()
+        if code.may_declare_static_view_routine()
+            || self.name_caches_skipped(name_sym)
             || (!self.dispatch.empty_sig_proto_names.is_empty()
                 && self.dispatch.empty_sig_proto_names.contains(&name_sym))
         {
@@ -207,7 +206,7 @@ impl Interpreter {
         };
         let info = *info;
         if info.arity as usize != arity
-            || crate::vm::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || crate::vm::vm_jit::user_infix_declared()
             // A wrap of the callee, or a scope routine prototype, moves the
             // wrap tables' generation, which the verdict's world stamp holds.
             || crate::runtime::wrap_tables::inlined_routine_rewrapped()

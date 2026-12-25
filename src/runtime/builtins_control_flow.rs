@@ -22,101 +22,6 @@ pub(crate) fn global_exit_requested() -> Option<i64> {
 }
 
 impl Interpreter {
-    pub(super) fn runtime_error_from_die_value(
-        &mut self,
-        value: &Value,
-        default_message: &str,
-        is_fail: bool,
-    ) -> RuntimeError {
-        if value.is_nil() {
-            let mut err = RuntimeError::new(default_message.to_string());
-            if is_fail {
-                err.control = Some(crate::value::Control::Fail);
-            }
-            return err;
-        }
-
-        // `die $failure` re-throws the exception the Failure already carries
-        // (raku: `open(...) or die $fh`), not a fresh X::AdHoc wrapping the
-        // Failure itself -- which would stringify as the type repr
-        // `Failure()` instead of the wrapped exception's message.
-        let unwrapped;
-        let value = if let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = value.view()
-            && crate::value::failure_class::is_failure_class(class_name)
-            && let Some(exc) = attributes.as_map().get(crate::sym!("exception")).cloned()
-        {
-            unwrapped = exc;
-            &unwrapped
-        } else {
-            value
-        };
-
-        let msg = if let ValueView::Instance { attributes, .. } = value.view() {
-            attributes
-                .as_map()
-                .get(crate::sym!("message"))
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|| {
-                    // Try calling the user-defined .Str method
-                    self.call_method_with_values(value.clone(), "Str", vec![])
-                        .map(|v| v.to_string_value())
-                        .unwrap_or_else(|_| value.to_string_value())
-                })
-        } else if let ValueView::Array(items, _) = value.view() {
-            // Multi-arg die: concatenate .Str of each element
-            let mut parts = Vec::new();
-            for item in items.iter() {
-                let s = self
-                    .call_method_with_values(item.clone(), "Str", vec![])
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_else(|_| item.to_string_value());
-                parts.push(s);
-            }
-            parts.join("")
-        } else {
-            value.to_string_value()
-        };
-
-        let mut err = RuntimeError::new(msg.to_string());
-        if is_fail {
-            err.control = Some(crate::value::Control::Fail);
-        }
-        if let ValueView::Instance { class_name, .. } = value.view() {
-            let cn = class_name.resolve();
-            let is_exception = !value.is_match_instance()
-                && (value.instance_is_exception_by_name()
-                    || self.types.mro_readonly(&cn).iter().any(|p| {
-                        p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")
-                    }));
-            if is_exception {
-                err.exception = Some(Box::new(value.clone()));
-            } else {
-                // Non-exception instance: wrap in X::AdHoc with payload
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("payload".to_string(), value.clone());
-                attrs.insert("message".to_string(), Value::str(msg));
-                err.exception = Some(Box::new(Value::make_instance(
-                    crate::sym!("X::AdHoc"),
-                    attrs,
-                )));
-            }
-        } else {
-            // Non-instance value (Str, Int, etc.): wrap in X::AdHoc with payload
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("payload".to_string(), value.clone());
-            attrs.insert("message".to_string(), Value::str(msg));
-            err.exception = Some(Box::new(Value::make_instance(
-                crate::sym!("X::AdHoc"),
-                attrs,
-            )));
-        }
-        err
-    }
-
     /// The payload of `die LIST` with ONE list argument (`die <x y>`,
     /// `die @a`, `die (1, 2)`): an `X::AdHoc` whose payload is the list and
     /// whose message is the list's `.Str` (`x y`). Several arguments
@@ -131,9 +36,13 @@ impl Interpreter {
         }
         let mut parts = Vec::with_capacity(items.len());
         for item in items.iter() {
-            let s = self.call_method_with_values(item.clone(), "Str", vec![])
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|_| item.to_string_value());
+            let s = if item.is_nil() || matches!(item.view(), ValueView::Package(_)) {
+                self.type_object_text(item)
+            } else {
+                self.call_method_with_values(item.clone(), "Str", vec![])
+                    .map(|v| v.to_string_value())
+                    .unwrap_or_else(|_| item.to_string_value())
+            };
             parts.push(s);
         }
         let mut attrs = std::collections::HashMap::new();
@@ -158,17 +67,11 @@ impl Interpreter {
         } else {
             args
         };
-        // Check if we have actual arguments (not just an empty array from die())
-        let has_real_args = match args.first().map(Value::view) {
-            Some(ValueView::Array(items, _)) if items.is_empty() => false,
-            Some(_) => true,
-            None => false,
-        };
-        let err = if has_real_args {
-            self.types.forget_earlier_throw_site(&args[0]);
-            self.runtime_error_from_die_value(args.first().unwrap(), "Died", false)
+        let err = if let Some(value) = args.first() {
+            self.types.forget_earlier_throw_site(value);
+            self.runtime_error_from_exception_value(value.clone(), false)
         } else if let Some(current) = self.env.get("!").map(Value::deref_container).filter(|c| !c.is_nil()) {
-            self.runtime_error_from_die_value(&current, "Died", false)
+            self.runtime_error_from_exception_value(current, false)
         } else {
             // die() with no args and $! not set: X::AdHoc with "Died" message
             let mut attrs = std::collections::HashMap::new();
@@ -206,14 +109,14 @@ impl Interpreter {
                 && crate::value::failure_class::is_failure_class(class_name)
                 && let Some(exc) = attributes.as_map().get(crate::sym!("exception")).cloned()
             {
-                return Err(self.runtime_error_from_die_value(&exc, "Failed", true));
+                return Err(self.runtime_error_from_exception_value(exc, true));
             }
-            return Err(self.runtime_error_from_die_value(&v, "Failed", true));
+            return Err(self.runtime_error_from_exception_value(v, true));
         }
         if let Some(current) = self.env.get("!").map(Value::deref_container)
             && !current.is_nil()
         {
-            return Err(self.runtime_error_from_die_value(&current, "Failed", true));
+            return Err(self.runtime_error_from_exception_value(current, true));
         }
         let mut err = RuntimeError::new("Failed");
         err.control = Some(crate::value::Control::Fail);
@@ -225,7 +128,10 @@ impl Interpreter {
     /// driven one (or a CONTROL handler) further out.
     // Cost: O(1) amortized (one push onto the gather's buffer).
     pub(super) fn builtin_take_value(&mut self, value: Value) -> Result<Value, RuntimeError> {
-        if self.async_state.gather_items_len() > 0 {
+        if self.offer_take(&value)? {
+            return Ok(value);
+        }
+        if self.async_state.taking_gather().is_some() {
             if let Err(e) = self.take_value(value.clone()) {
                 // A bounded lazy pull suspends here: the resumed expression
                 // continues with what this call returns (#19830).
@@ -464,7 +370,10 @@ impl Interpreter {
     pub(super) fn builtin_warn(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let mut message = String::new();
         for arg in args {
-            message.push_str(&arg.to_string_value());
+            message.push_str(&match arg.view() {
+                ValueView::Package(_) => self.type_object_text(arg),
+                _ => arg.to_string_value().to_string(),
+            });
         }
         if message.is_empty() {
             message = "Warning: something's wrong".to_string();
@@ -604,14 +513,14 @@ impl Interpreter {
         // its direct caller rather than throwing immediately.  At the top
         // level (or when sunk outside a sub boundary) the Failure propagates
         // as an exception, matching rakudo's behaviour.
-        Err(self.runtime_error_from_die_value(&ex, crate::ast::stub::DEFAULT_MESSAGE, true))
+        Err(self.runtime_error_from_exception_value(ex, true))
     }
 
     /// `!!!`: unlike `...`, the stub dies at once instead of failing.
     // Cost: O(m), m = length of the message.
     pub(super) fn builtin_stub_fatal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let ex = make_stub_exception(stub_message(args));
-        Err(self.runtime_error_from_die_value(&ex, crate::ast::stub::DEFAULT_MESSAGE, false))
+        Err(self.runtime_error_from_exception_value(ex, false))
     }
 
     /// Compile-target for constructs the parser recognizes as an undeclared

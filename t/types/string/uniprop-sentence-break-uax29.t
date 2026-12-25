@@ -25,7 +25,7 @@ is "\x200D".uniprop('Sentence_Break'), 'Extend', 'ZWJ is Extend';
 
 # Format
 is "\xAD".uniprop('Sentence_Break'), 'Format', 'soft hyphen is Format';
-is "\x0600".uniprop('Sentence_Break'), 'Format', 'ARABIC NUMBER SIGN is Format';
+is "\x0600".uniprop('Sentence_Break'), 'Numeric', 'ARABIC NUMBER SIGN is Numeric';
 
 # Numeric / Upper / Lower / OLetter
 is '5'.uniprop('Sentence_Break'), 'Numeric', 'digit is Numeric';

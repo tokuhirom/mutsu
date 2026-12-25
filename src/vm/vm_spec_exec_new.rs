@@ -51,7 +51,7 @@ impl Interpreter {
         // The early form's gates (`try_ctor_early_lane`).
         if self.caches.ctor_lane.is_empty()
             || self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_on(class)
             || self
                 .types
                 .method_wrapped_on(class, crate::symbol::wk::new_method())

@@ -203,7 +203,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
                 // declaration says the name reads from its slot and is not a
                 // `$`-scalar (#11898).
                 term: if pd.sigilless {
-                    TermMark::Readonly
+                    TermMark::Bound
                 } else {
                     TermMark::No
                 },

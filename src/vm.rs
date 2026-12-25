@@ -356,6 +356,7 @@ mod vm_container_lane;
 mod vm_control_ops;
 mod vm_core_helpers;
 mod vm_data_io_ops;
+mod vm_lexsub_free_store;
 mod vm_set_upvalue;
 pub(crate) use vm_data_io_ops::{OutputKind, refuse_joined_junction};
 mod vm_array_share_mark;
@@ -462,6 +463,8 @@ mod vm_jit_call_count;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
+mod vm_jit_compound_step;
+#[cfg(feature = "jit")]
 mod vm_jit_concat_step;
 #[cfg(feature = "jit")]
 mod vm_jit_dump;
@@ -469,6 +472,8 @@ mod vm_jit_dump;
 mod vm_jit_element_step;
 #[cfg(feature = "jit")]
 mod vm_jit_engine;
+#[cfg(feature = "jit")]
+mod vm_jit_heat;
 #[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
@@ -978,11 +983,10 @@ pub(crate) struct ControlHandlerEntry {
     /// recorded verdict instead of running the handler again (#9469). Nested
     /// active regions always carry increasing tokens, innermost largest.
     pub token: u64,
-    /// Whether this handler has an arm that can match a `CX::Take` (see
-    /// `OpCode::TryCatch::control_handles_take`). Read by `exec_take_op` to
-    /// decide whether a `take` inside a `gather` must raise the control
-    /// exception instead of appending to the gather buffer directly.
-    pub handles_take: bool,
+    /// What this handler does with a `CX::Take` and a `CX::Emit` (see
+    /// `OpCode::TryCatch::control_offers`): one that has an arm for it runs at
+    /// the raise site (`Interpreter::offer_control_signal`).
+    pub offers: crate::opcode::ControlOffers,
     /// The lexical scope that installed this handler, including its live slot
     /// coordinates and the bindings visible there.
     pub installing_scope: HandlerInstallScope,

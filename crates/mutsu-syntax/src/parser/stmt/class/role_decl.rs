@@ -148,8 +148,16 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
     if normalized_content == content
         && let Ok((params_start, _)) = ws(&r[1..])
         && let Ok((after_params, param_defs)) = parse_param_list(params_start)
-        && let Ok((rest, _)) = parse_char(after_params, ']')
+        && let Ok((after_params, _)) = ws(after_params)
+        // `::T = 42` is read below.
+        && !after_params.starts_with('=')
     {
+        let Ok((rest, _)) = parse_char(after_params, ']') else {
+            return Err(PError::fatal_at(
+                "X::Syntax::Malformed: Malformed parameter".to_string(),
+                after_params,
+            ));
+        };
         for pd in &param_defs {
             if pd.target == crate::ast::ParamTarget::TypeOnly
                 && let Some(tc) = pd.type_constraint.as_deref()

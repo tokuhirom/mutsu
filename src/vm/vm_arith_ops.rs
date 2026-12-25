@@ -247,8 +247,7 @@ impl Interpreter {
     // Cost: O(1), as `user_infix_override`.
     #[inline]
     pub(crate) fn plain_infix_override(&self, canon: &str) -> bool {
-        super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) != 0
-            && self.user_infix_override(canon)
+        super::vm_jit::user_infix_declared() && self.user_infix_override(canon)
     }
 
     #[inline(never)]
