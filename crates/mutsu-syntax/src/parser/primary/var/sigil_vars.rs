@@ -623,6 +623,21 @@ fn bare_code_sigil_ends(after: &str) -> bool {
             && crate::parser::stmt::modifier::is_stmt_modifier_keyword(next))
 }
 
+/// The sigiled term a `.` calls (`$n.&(* + 1)`, `$n.$name`). The second group
+/// [`code_var`] puts around `&(* + 1)` ends the closure for the infix that may
+/// follow a term; a callee has no such infix, and shows as it is written.
+// Cost: that of the term.
+pub(in crate::parser) fn callee_term(input: &str) -> PResult<'_, Expr> {
+    let (rest, callee) = crate::parser::primary::primary(input)?;
+    let callee = match callee {
+        Expr::Grouped(inner) if input.starts_with("&(") && matches!(*inner, Expr::Grouped(_)) => {
+            *inner
+        }
+        callee => callee,
+    };
+    Ok((rest, callee))
+}
+
 /// Parse a &code variable reference.
 /// Handles `&foo`, twigil forms `&?BLOCK`, operator references like `&infix:<+>`,
 /// package-qualified code refs like `&SETTING::OUTER::name`, and indirect package

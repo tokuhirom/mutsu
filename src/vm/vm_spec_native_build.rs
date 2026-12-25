@@ -106,6 +106,12 @@ fn leaders(spec: &SpecBody, body: &CompiledCode) -> Vec<bool> {
                 mark(usize::from(end));
                 mark(i + 1);
             }
+            SOp::Try(t) => {
+                if let Some(region) = spec.tries.get(usize::from(t)) {
+                    mark(usize::from(region.end_pc));
+                }
+                mark(i + 1);
+            }
             SOp::ForNext { body, .. } => {
                 mark(usize::from(body));
                 mark(i + 1);
