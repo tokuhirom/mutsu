@@ -1119,6 +1119,7 @@ mod dd_call;
 mod decl_plan;
 mod decl_reset;
 mod destructure_lane;
+mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
 mod expr;
@@ -1160,6 +1161,7 @@ mod helpers_dynamic;
 mod helpers_method_body;
 mod inner_routine_escape;
 mod junction_arg;
+mod list_assign_slices;
 mod list_item_cells;
 mod literal_index_assign;
 mod loop_condition_decls;
@@ -1189,11 +1191,13 @@ mod lazy_body_env_sync;
 mod lazy_body_reads;
 mod loop_last_state;
 mod phaser_import_scope;
+mod used_ahead;
 pub use mutsu_core::lex_scope;
 mod bind_local_scalar;
 mod caller_stash_store;
 mod lexical_stash;
 mod lexsub_aliases;
+mod method_sub_forms;
 mod method_values;
 mod mixin_rhs;
 mod module_unit_sets;
@@ -1232,6 +1236,7 @@ mod type_redeclaration;
 mod will_complain;
 pub use core_named_types::make_core_named_types_lexical;
 pub use hoist_nested_types::{is_plain_value, nested_type_decls};
+pub use method_sub_forms::is_method_sub_form_mark;
 pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
@@ -2166,7 +2171,8 @@ pub struct Compiler {
     with_tmp_sources: std::collections::HashMap<String, String>,
     /// The scalar names the compilation unit rebinds with `:=` anywhere
     /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
-    /// by its nested compilers). A `my $x := <value>` declaration is readonly
+    /// by its nested compilers, each of which scans its own body when the unit
+    /// as a whole cannot tell). A `my $x := <value>` declaration is readonly
     /// as a call argument only while nothing rebinds `$x` (ADR-19693 D2).
     rebound_scalars: std::sync::Arc<rebound_scalars::ReboundScalars>,
     /// The variables the unit's routines and closures write without declaring

@@ -195,6 +195,25 @@ pub fn rakudo_declares_infix(op: &str) -> bool {
     RAKUDO_CORE_INFIX_NAMES.binary_search(&op).is_ok()
 }
 
+/// Whether a user routine named `name` (`infix:<...>`) may answer for an
+/// operator the compiler emits its own op for: a core operator, one of its
+/// Unicode or meta spellings (`×`, `Z+`), or its negated or assigning form
+/// (`!eq`, `+=`). `false` proves that no compiled operator reaches the routine
+/// (`infix:<+++>`, `infix:<foo>`): only a call by that new name does.
+// Cost: O(log k + m), k = the core infix names, m = the bytes of `name`.
+pub fn infix_routine_may_answer_core_op(name: &str) -> bool {
+    let Some(op) = name
+        .strip_prefix("infix:<")
+        .and_then(|rest| rest.strip_suffix('>'))
+    else {
+        return true;
+    };
+    let core = |op: &str| rakudo_declares_infix(op) || crate::op_names::is_builtin_infix(op);
+    let negated = op.strip_prefix('!').unwrap_or(op);
+    let assigned = negated.strip_suffix('=').unwrap_or(negated);
+    core(op) || core(negated) || core(assigned)
+}
+
 /// The longest symbolic (non-word) operator rakudo declares as an infix that
 /// `input` starts with (`<=>` before `<=`, `=~=` before `=~`). The plain `=`
 /// and the atomic `⚛` assignments are not metaoperator bases and never match.
@@ -260,6 +279,33 @@ mod tests {
             "+", "-", "*", "~", "cmp", "minmax", "min", "max", "X", "Z", "eqv", "but",
         ] {
             assert!(rakudo_declares_infix(op), "rakudo declares infix:<{op}>");
+        }
+    }
+
+    #[test]
+    fn only_a_new_operator_name_leaves_the_core_operators_alone() {
+        for name in [
+            "infix:<+>",
+            "infix:<×>",
+            "infix:<+=>",
+            "infix:<!eq>",
+            "infix:<Z+>",
+            "infix:<eq>",
+            "infix:<=>",
+            "infix:<<=>",
+            "infix:<cmp>",
+            "infix:«+»",
+        ] {
+            assert!(infix_routine_may_answer_core_op(name), "{name}");
+        }
+        for name in [
+            "infix:<+++>",
+            "infix:<foo>",
+            "infix:<plus>",
+            "infix:<~~~>",
+            "infix:<=+=>",
+        ] {
+            assert!(!infix_routine_may_answer_core_op(name), "{name}");
         }
     }
 

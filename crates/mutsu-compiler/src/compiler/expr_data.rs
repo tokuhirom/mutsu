@@ -65,7 +65,7 @@ impl Compiler {
             // declaration runs before the markers its own store would consume,
             // to be bound as the variable it declares (#23236).
             let expr = if scalar_target {
-                expr.peel_parens()
+                Self::container_behind_item(expr).unwrap_or_else(|| expr.peel_parens())
             } else {
                 expr
             };
@@ -656,7 +656,10 @@ impl Compiler {
     /// same `once` under the same key, which (with the shared `once_values`
     /// store) is what makes `once` fire once across threads.
     pub(super) fn compile_expr_once(&mut self, body: &[Stmt]) {
-        let once_idx = self.code.emit(OpCode::OnceExpr { body_end: 0 });
+        let once_idx = self.code.emit(OpCode::OnceExpr {
+            body_end: 0,
+            candidate: 0,
+        });
         self.compile_block_inline(body);
         self.code.patch_body_end(once_idx);
     }

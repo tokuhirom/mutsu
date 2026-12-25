@@ -1842,6 +1842,15 @@ impl Interpreter {
             })
             .collect()
         });
+        // The number of positionals is settled before any of them is bound: no
+        // type check, coercion or `where` clause runs for a call whose count
+        // cannot fit (#23833).
+        if let Some(err) = surplus_positional_error(param_defs, &plain_args, bind_self_lexical) {
+            return Err(err);
+        }
+        if lacks_required_positional(param_defs, args) {
+            return Err(missing_positional_error(param_defs, args, bind_self_lexical));
+        }
         let mut positional_idx = 0usize;
         for (param_idx, pd) in param_defs.iter().enumerate() {
             let storage_name = pd.storage_name();
@@ -4943,47 +4952,7 @@ impl Interpreter {
                     }
                 } else if !pd.optional_marker && !pd.name.is_empty() {
                     // Positional parameter with no default and no `?` marker is required.
-                    // Count required and total positional params for the error message.
-                    let total_positional = param_defs
-                        .iter()
-                        .filter(|p| {
-                            !p.named
-                                && !p.slurpy
-                                && !p.double_slurpy
-                                && !p.onearg
-                                && !p.name.starts_with(':')
-                        })
-                        .count();
-                    let positional_arg_count = args
-                        .iter()
-                        .filter(|a| {
-                            !is_pair_arg(a)
-                        })
-                        .count();
-                    // A method's count includes its invocant (#14565).
-                    let invocant = usize::from(bind_self_lexical);
-                    let required = param_defs
-                        .iter()
-                        .filter(|p| {
-                            !p.named
-                                && !p.slurpy
-                                && !p.double_slurpy
-                                && !p.onearg
-                                && !p.name.starts_with(':')
-                                && p.default.is_none()
-                                && !p.optional_marker
-                        })
-                        .count();
-                    // A positional slurpy lifts the upper bound.
-                    let max = (!param_defs.iter().any(|p| {
-                        p.onearg || (p.slurpy && (!p.name.starts_with('%') || p.sigilless))
-                    }))
-                    .then_some(total_positional + invocant);
-                    return Err(RuntimeError::new(super::arity_message::too_few_positionals(
-                        required + invocant,
-                        max,
-                        positional_arg_count + invocant,
-                    )));
+                    return Err(missing_positional_error(param_defs, args, bind_self_lexical));
                 } else if pd.optional_marker || !pd.name.is_empty() {
                     // Optional parameters use typed empties/type objects when omitted.
                     let value = self.omitted_optional_param_value(pd);
@@ -5051,10 +5020,6 @@ impl Interpreter {
                 // Note: ValuePair is a positional pair (e.g. from parenthesized (:a(3))),
                 // so it's NOT treated as a named argument.
             }
-        }
-        // Check for extra positional arguments when no array/capture slurpy is present
-        if let Some(err) = surplus_positional_error(param_defs, &plain_args, bind_self_lexical) {
-            return Err(err);
         }
         // Mark parameters as readonly unless they have `is rw`, `is copy`, or `is raw` traits.
         // Sigilless params (\x) are always writable (they are raw aliases).
@@ -5280,6 +5245,57 @@ fn is_parameter_type_error(err: &RuntimeError) -> bool {
     })
 }
 
+/// Whether `pd` takes one positional argument, which the call must pass.
+// Cost: O(1).
+fn takes_required_positional(pd: &ParamDef) -> bool {
+    takes_one_positional(pd) && pd.default.is_none() && !pd.optional_marker
+}
+
+/// Whether `pd` takes at most one positional argument.
+// Cost: O(1).
+fn takes_one_positional(pd: &ParamDef) -> bool {
+    !pd.named && !pd.slurpy && !pd.double_slurpy && !pd.onearg && !pd.name.starts_with(':')
+}
+
+/// Whether `args` end before the last required positional parameter.
+// Cost: O(p + a), p = parameters, a = arguments.
+fn lacks_required_positional(param_defs: &[ParamDef], args: &[Value]) -> bool {
+    let needed = param_defs
+        .iter()
+        .filter(|pd| takes_one_positional(pd))
+        .enumerate()
+        .filter(|(_, pd)| {
+            takes_required_positional(pd) && !pd.name.is_empty() && !pd.is_capture_subsignature()
+        })
+        .last()
+        .map_or(0, |(i, _)| i + 1);
+    needed > 0 && args.iter().filter(|a| !is_pair_arg(a)).count() < needed
+}
+
+/// The "Too few positionals" error for a call whose `args` do not reach every
+/// required positional parameter.
+// Cost: O(p + a), p = parameters, a = arguments.
+fn missing_positional_error(
+    param_defs: &[ParamDef],
+    args: &[Value],
+    is_method: bool,
+) -> RuntimeError {
+    // A method's count includes its invocant (#14565).
+    let invocant = usize::from(is_method);
+    let total = param_defs.iter().filter(|p| takes_one_positional(p)).count();
+    let required = param_defs.iter().filter(|p| takes_required_positional(p)).count();
+    let got = args.iter().filter(|a| !is_pair_arg(a)).count();
+    // A positional slurpy lifts the upper bound.
+    let unbounded = param_defs
+        .iter()
+        .any(|p| p.onearg || (p.slurpy && (!p.name.starts_with('%') || p.sigilless)));
+    RuntimeError::new(super::arity_message::too_few_positionals(
+        required + invocant,
+        (!unbounded).then_some(total + invocant),
+        got + invocant,
+    ))
+}
+
 /// The "Too many positionals" error for a call that passes more positional
 /// arguments than the signature takes, when no slurpy or positional
 /// sub-signature can absorb them.
@@ -5292,10 +5308,10 @@ fn surplus_positional_error(
     let has_array_slurpy = param_defs
         .iter()
         .any(|pd| pd.onearg || (pd.slurpy && (!pd.name.starts_with('%') || pd.sigilless)));
-    let has_positional_sub_sig = param_defs
+    let has_capture_sub_sig = param_defs
         .iter()
-        .any(|pd| !pd.named && pd.sub_signature.is_some());
-    if has_array_slurpy || has_positional_sub_sig {
+        .any(|pd| !pd.named && pd.is_capture_subsignature());
+    if has_array_slurpy || has_capture_sub_sig {
         return None;
     }
     let positional_param_count = param_defs

@@ -428,8 +428,18 @@ impl Interpreter {
                 }
                 // Non-array inner (e.g. Hash): generic clone-and-write-back.
                 let val = val_slot.take().expect("push value present");
+                // An object keeps its place: what its `push` returns is only the
+                // value of the call.
+                let is_object = matches!(
+                    inner.view(),
+                    ValueView::Instance { .. }
+                        | ValueView::Mixin(..)
+                        | ValueView::CustomTypeInstance(..)
+                );
                 let result = self.try_compiled_method_or_interpret(inner, "push", vec![val])?;
-                cell.store(result.clone());
+                if !is_object {
+                    cell.store(result.clone());
+                }
                 self.stack.push(result);
                 return Ok(());
             }

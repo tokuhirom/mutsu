@@ -123,37 +123,6 @@ impl Interpreter {
         };
     }
 
-    /// The sub form of a class body's `my method NAME`, when a bare call of
-    /// `NAME` inside a method of that class means it. `None` unless the
-    /// reserved env key exists (a `my method` was registered and this frame's
-    /// closure chain carries it), no nearer lexical `&NAME` slot shadows it, and
-    /// the name is not a multi or proto family.
-    // Cost: O(1) -- one memoized key, one flag-word read, plus one env probe
-    // once a `my method` of that name was ever registered.
-    #[inline]
-    pub(super) fn class_lexical_method_callable(
-        &mut self,
-        code: &CompiledCode,
-        name_sym: Symbol,
-    ) -> Option<Value> {
-        if self.in_lvalue_assignment || crate::qualified::is_qualified(name_sym) {
-            return None;
-        }
-        let key = dispatch_key::class_lexical_method_sym(name_sym);
-        if !crate::symbol::maybe_env_key(key) {
-            return None;
-        }
-        if !code
-            .local_slots_of(dispatch_key::amp_sym(name_sym))
-            .is_empty()
-            || self.has_multi_candidates_cached_sym(name_sym)
-        {
-            return None;
-        }
-        let sub = self.env().get_sym(key).cloned()?;
-        matches!(sub.view(), ValueView::Sub(_)).then_some(sub)
-    }
-
     pub(crate) fn env_callable_is_lexical_override(val: &Value, name: &str) -> bool {
         if let ValueView::Sub(sub) = val.view() {
             let stored = sub.name.as_str();
@@ -631,7 +600,7 @@ impl Interpreter {
             || crate::qualified::is_qualified(name_sym)
             || IncrementOp::from_routine_name(name_str).is_some()
             || self.dispatch.empty_sig_proto_names.contains(&name_sym)
-            || crate::parser::static_outer_latch::static_outer_observed()
+            || code.may_declare_static_view_routine()
             || self.env().frame_activation_binds_routine(name_str)
             || self.name_caches_skipped(name_sym))
     }
@@ -641,7 +610,7 @@ impl Interpreter {
     /// hit (the door kernels and TRIR take) if it ran now, with the name and
     /// package it resolves under. `None` when any probe ahead of that hit could
     /// claim the call (a frame-lexical routine, a frame-activation binding, the
-    /// static-outer latch, a dispatcher builtin, an `nqp::` op or atomic helper,
+    /// a static view this code declares, a dispatcher builtin, an `nqp::` op or atomic helper,
     /// a qualified name, an increment operator, an empty-signature proto, the
     /// cache bypass list), when it has a named or slipped argument, or when
     /// the cache holds no body for it (ADR-19288: a loop kernel calls a sub
@@ -1171,12 +1140,11 @@ impl Interpreter {
                 compiled_fns,
             ));
         }
-        // Under the static-outer latch, a routine this very code declares
-        // below its unit's top level runs as its code object of this
-        // activation, linked to the declaring scope (ADR-12529 A1 (b)).
-        if crate::parser::static_outer_latch::static_outer_observed()
-            && let Some(done) =
-                self.try_static_view_call(code, name_idx, arity, arg_sources_idx, compiled_fns)
+        // A routine this very code declares below its unit's top level, with
+        // a static view, runs as its code object of this activation, linked
+        // to the declaring scope (ADR-12529 A1 (b)).
+        if let Some(done) =
+            self.try_static_view_call(code, name_idx, arity, arg_sources_idx, compiled_fns)
         {
             return Some(done);
         }
@@ -2479,6 +2447,7 @@ impl Interpreter {
                 Some((data, cf)) => {
                     // The routine runs under its declaring method's record.
                     let fixtures_mark = data.fixtures.clone().map(|f| self.push_scoped_fixtures(f));
+                    self.rearm_task_root_call_as_routine();
                     let result = self.call_compiled_function_named_in(
                         &cf,
                         args,
@@ -2654,9 +2623,9 @@ impl Interpreter {
             // The multi winner this resolves on the way, so the multi branch
             // below does not resolve the identical call a second time (#7573).
             let mut multi_def_memo: Option<Arc<crate::ast::FunctionDef>> = None;
-            // The error the memoised resolution raised, raised once below in
-            // place of resolving the call again (#20035).
-            let mut multi_def_failed: Option<RuntimeError> = None;
+            // How the memoised resolution ended without a winner, so that the
+            // call is not resolved again below (#20035).
+            let mut multi_def_failed: Option<crate::runtime::fallback_prefailed::NoWinner> = None;
             // A lexical block called from the tail of an `is rw` routine must
             // retain the container it returns.  Do not let the ordinary
             // function cache turn that indirect call into a positional-light
@@ -2671,26 +2640,6 @@ impl Interpreter {
                             ValueView::Sub(data) if data.returns_container()
                         )
                     });
-            // A class body's `my method NAME` called in its sub form from a
-            // sibling method (`NAME(self, $x)`): the registry holds the sub
-            // form but never resolves it by the short name from here, so the
-            // call used to climb the whole ladder (six full resolutions) down
-            // to the interpreter terminal's last-resort lookup of this very
-            // reserved key. A lexical beats a same-named package routine, so
-            // ask the key first. Gated by the key's env flag word, so a
-            // program with no `my method` pays one load.
-            if !lexical_rw_callable
-                && let Some(callable) = self.class_lexical_method_callable(code, name_sym)
-            {
-                let result = self.call_lexical_callable_with_sources(
-                    callable,
-                    args,
-                    &arg_sources.as_deref().cloned(),
-                    Some(compiled_fns),
-                );
-                self.dispatch.set_pending_call_arg_sources(None);
-                return result;
-            }
             let compiled = if !self.has_proto_cached_sym(name, name_sym) && !lexical_rw_callable {
                 self.find_compiled_function_memo(
                     compiled_fns,
@@ -3153,8 +3102,8 @@ impl Interpreter {
                             // above, and only ever memoised when that answer is
                             // a pure function of the argument type keys.
                             memoised @ Some(_) => memoised,
-                            // The memoised resolution raised: the fallback
-                            // below raises it, without resolving again.
+                            // The memoised resolution found no winner: the
+                            // fallback below says so, without resolving again.
                             None if multi_def_failed.is_some() => None,
                             None => loan_env!(self, resolve_function_multi_cached(name, &args)).ok().flatten(),
                         }
@@ -3201,7 +3150,9 @@ impl Interpreter {
                         let result = result?;
                         loan_env!(self, maybe_fetch_rw_proxy(result, true))
                     }
-                } else if loan_env!(self, user_function_matches_call(name, &args, site))? {
+                } else if multi_def_failed.is_none()
+                    && loan_env!(self, user_function_matches_call(name, &args, site))?
+                {
                     // A user-defined sub shadows a same-named builtin (③ PR-2). When
                     // the resolved def is a plain single candidate that is
                     // OTF-compilable, run it as compiled bytecode — but resolve it
@@ -3351,7 +3302,7 @@ impl Interpreter {
                     // (mutsu#10520).
                     self.dispatch
                         .set_pending_call_arg_sources_shared(arg_sources);
-                    let result = self.compile_and_call_function_def_named::<true>(
+                    let result = self.compile_and_call_function_def_named::<false>(
                         &def,
                         args,
                         compiled_fns,
@@ -3665,7 +3616,25 @@ impl Interpreter {
         }
         // A dispatch error is handed to the caller, which raises it.
         let def = match self.resolve_proto_candidate_with_types(name, args, site) {
-            Ok(def) => def?,
+            Ok(Some(def)) => def,
+            // Every candidate was tried: the interpreter path would only try
+            // them all again (#23833), but for a Junction it threads, a core
+            // routine of the name, and a proto of another package (a role's,
+            // called from a class that composes it), whose candidates are
+            // looked up from there.
+            Ok(None) => {
+                if proto_matches
+                    && proto.package == self.current_package_sym()
+                    && !args
+                        .iter()
+                        .any(crate::runtime::class_dispatch::holds_junction)
+                    && self.has_multi_candidates(name)
+                    && !Self::is_builtin_routine_name(name)
+                {
+                    *failed = Some(self.multi_no_match_error(name, args));
+                }
+                return None;
+            }
             Err(e) => {
                 *failed = Some(e);
                 return None;

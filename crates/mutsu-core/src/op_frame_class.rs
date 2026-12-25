@@ -369,6 +369,7 @@ impl OpCode {
             | OpCode::CallDefined
             | OpCode::XorXor
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::MarkPromiseSink
             | OpCode::StartPrefix
             | OpCode::SinkPop(..)

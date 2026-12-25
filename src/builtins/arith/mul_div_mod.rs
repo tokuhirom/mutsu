@@ -1,7 +1,7 @@
 //! Multiplication, division, and modulo arithmetic operators.
 
 use super::is_complex;
-use super::range::{mixin_range_arith, mixin_range_arith_val, range_divide, range_scale};
+use super::range::range_arith;
 use super::rat::{
     as_bigint, big_int_mul, float_mod_floor, is_fat_rat_like, make_fat_rat, needs_bigrat_path,
     plain_rat_pair, rat_mul_checked, real_to_rat, to_big_rat_parts,
@@ -29,14 +29,10 @@ pub(crate) fn arith_mul(left: Value, right: Value) -> Value {
     if let Some((an, ad, bn, bd)) = plain_rat_pair(&left, &right) {
         return rat_mul_checked(an, ad, bn, bd);
     }
-    // Mixin-wrapped Range * Real: perform Range arithmetic and re-wrap
-    if let Some(result) = mixin_range_arith_val(left.clone(), right.clone(), arith_mul)
-        .or_else(|| mixin_range_arith_val(right.clone(), left.clone(), arith_mul))
-    {
-        return result;
-    }
     // Range * Numeric: scale both bounds, preserving exclusivity
-    if let Some(range) = range_scale(&left, &right).or_else(|| range_scale(&right, &left)) {
+    if let Some(range) =
+        range_arith(&left, &right, &arith_mul).or_else(|| range_arith(&right, &left, &arith_mul))
+    {
         return range;
     }
     let (l, r) = crate::runtime::coerce_numeric(left, right);
@@ -118,12 +114,11 @@ pub(crate) fn arith_mul(left: Value, right: Value) -> Value {
 
 pub(crate) fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError> {
     let (left, right) = (left.into_deref(), right.into_deref());
-    // Mixin-wrapped Range / Real: perform Range arithmetic and re-wrap
-    if let Some(result) = mixin_range_arith(left.clone(), right.clone(), arith_div) {
-        return result;
-    }
     // Range / Numeric: scale both bounds down
-    if let Some(range) = range_divide(&left, &right) {
+    let div_endpoint = |a: Value, b: Value| {
+        arith_div(a, b).unwrap_or_else(|_| RuntimeError::divide_by_zero_failure(None, None))
+    };
+    if let Some(range) = range_arith(&left, &right, &div_endpoint) {
         return Ok(range);
     }
     let (l, r) = crate::runtime::coerce_numeric(left, right);

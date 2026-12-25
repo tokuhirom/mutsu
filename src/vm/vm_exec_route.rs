@@ -214,6 +214,7 @@ impl Interpreter {
             | OpCode::DecontBelow(..)
             | OpCode::Dup
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::ListToSeq
             | OpCode::MarkPromiseSink
             | OpCode::MopMacro(..)
