@@ -416,6 +416,9 @@ impl Interpreter {
                 && !unit.inner_names.iter().any(|inner| inner == name)
                 && crate::runtime::pragma_strict::is_no_strict_auto_name(name)
         };
+        // Read before the parse is suspended: the analysis and the run ask it
+        // while it is.
+        let unit_names = crate::parser::unit_names();
         // `$Pkg::x` of a plain `our $x` of a package the unit finished ahead
         // of the `BEGIN` (ADR-20414 B1): the package's stash entry, which the
         // run reaches by name as the unit does. Outside a package body, where
@@ -423,8 +426,8 @@ impl Interpreter {
         // it declares lexically.
         let package_our = |name: &str| {
             parsing_packages.is_empty()
-                && crate::parser::unit_package_our_var(name)
-                    .is_some_and(|package| !inner_symbol(&package))
+                && unit_names.package_our_var(name)
+                    .is_some_and(|package| !inner_symbol(package))
         };
         // A plain `our` variable of a block, routine or package body around
         // the program's `BEGIN` (ADR-20414 B1): its stash entry, by name.
@@ -475,6 +478,7 @@ impl Interpreter {
             package_sub: &package_sub,
             package_var: &package_var,
             package_our: &package_our,
+            unit_names: &unit_names,
             scope_our: &scope_our,
             scope_declares_var: &scope_declares_var,
             global_scope_sub: &|name: &str| {
@@ -945,7 +949,7 @@ impl Interpreter {
                 if !nested
                     && is_unit_own_parse()
                     && !name.starts_with(['@', '%'])
-                    && crate::parser::unit_our_var(name)
+                    && unit_names.our_var(name)
                 {
                     self.env.insert(format!("GLOBAL::{name}"), start.clone());
                 }
@@ -978,7 +982,7 @@ impl Interpreter {
                 if !nested
                     && is_unit_own_parse()
                     && name.starts_with(['@', '%'])
-                    && crate::parser::unit_our_var(name)
+                    && unit_names.our_var(name)
                 {
                     let alias = format!("{}GLOBAL::{}", &name[..1], &name[1..]);
                     stash_aliases.push((alias.clone(), self.env.insert(alias, start.clone())));
@@ -1328,7 +1332,7 @@ impl Interpreter {
             // when its declaration runs.)
             // A constant is the unit's (or its scope's) to declare: nothing
             // is left for it.
-            if (!nested && is_unit_own_parse() && crate::parser::unit_constant(&name))
+            if (!nested && is_unit_own_parse() && unit_names.constant(&name))
                 || (program_nested
                     && matches!(scope_var(&name), Some(crate::parser::ScopeVarReach::Constant(_))))
             {
@@ -1345,7 +1349,7 @@ impl Interpreter {
             if !nested
                 && is_unit_own_parse()
                 && !name.starts_with(['@', '%'])
-                && crate::parser::unit_our_var(&name)
+                && unit_names.our_var(&name)
             {
                 let value = self.env.get(&name).cloned().unwrap_or(Value::NIL);
                 self.publish_parse_time_our_var(&name, &value);

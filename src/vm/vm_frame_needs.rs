@@ -113,6 +113,14 @@ fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> Fra
         .with_if(!bindable, FrameNeeds::PARAM_NOT_POSITIONAL_LIGHT)
         .with_if(pd.where_constraint.is_some(), FrameNeeds::PARAM_WHERE)
         .with_if(
+            pd.where_constraint.is_some()
+                && !crate::opcode::positional_prologue::positional_where_deferrable(
+                    &cf.param_defs,
+                    i,
+                ),
+            FrameNeeds::PARAM_WHERE_GENERAL,
+        )
+        .with_if(
             pd.where_constraint.is_some() && pd.where_is_regex_match(),
             FrameNeeds::PARAM_WHERE_MATCH,
         );

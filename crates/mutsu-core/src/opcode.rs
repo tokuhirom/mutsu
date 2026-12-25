@@ -11,6 +11,7 @@ pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
+pub mod positional_prologue;
 pub mod subscript_target_sites;
 mod topic_param_code;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
@@ -3587,6 +3588,17 @@ pub enum OpCode {
     /// `ip+1 .. body_end` and absorbs a succeed signal, resetting the
     /// `when_matched` flag so an enclosing `given` does not break out of its body.
     SucceedBarrier { body_end: u32 },
+    /// `RECV.protect: { BODY }` with the block's code in place (ADR-15530).
+    /// Stack: `[receiver]`. When the receiver is a plain lock, pops it, runs
+    /// `ip+1 .. body_end` holding the lock, and continues at `end` with the
+    /// block's value on the stack. For anything else it continues at
+    /// `body_end`, where the ordinary method call is compiled; the receiver
+    /// stays on the stack for it when `keep_receiver` is set.
+    ProtectRegion {
+        body_end: u32,
+        end: u32,
+        keep_receiver: bool,
+    },
     /// Drop the `state` variables initialized in `ip+1 .. body_end` from the
     /// state store, so their declarations re-run their initializers.
     ///
@@ -6321,6 +6333,24 @@ pub struct CompiledDeclExpr {
 }
 
 impl CompiledDeclExpr {
+    /// Whether the chunk is an expression that declares nothing and assigns
+    /// no variable: the scope a carrier block opens around it would have
+    /// nothing to undo.
+    // Cost: O(1).
+    #[inline]
+    pub fn opens_no_scope(&self) -> bool {
+        let code = &*self.code;
+        code.locals.is_empty()
+            && code.stmt_pool.is_empty()
+            && code.sub_decl_plans.is_empty()
+            && code.my_declared_sym.is_empty()
+            && code.state_locals.is_empty()
+            && code.free_var_writes.is_empty()
+            && code.free_var_container_writes.is_empty()
+            && !code.needs_reflective_capture
+            && self.fns.is_empty()
+    }
+
     /// The CORE term keyword (`True`, `False`, `Nil`, ...) this chunk is, and
     /// the constant it folds to, when the whole chunk is that one
     /// `OpCode::GetShadowableTerm`: what a compunit that imported through a
@@ -9528,6 +9558,8 @@ pub struct CompiledCode {
     /// Lazily-built: whether the body reads nothing through its captured env
     /// ([`Self::capture_free_closure`], #22833).
     pub capture_free_closure_memo: std::sync::OnceLock<bool>,
+    /// Memo of [`Self::upvalue_only_closure`] (#23858).
+    pub upvalue_only_closure_memo: std::sync::OnceLock<bool>,
     /// The inline map/grep plans shared by every closure of a capture-free
     /// body (#22833), by `crate::map_grep_plan_data::shared_plan_index`.
     pub shared_inline_plans: crate::map_grep_plan_data::SharedInlinePlans,
@@ -9550,6 +9582,11 @@ pub struct CompiledCode {
     /// it calls (ADR-19820 §5.5, `Interpreter::code_reaches_await`); settled
     /// once final.
     pub task_park_reach: std::sync::OnceLock<bool>,
+    /// Whether a frame running this code can reach a `take` of the `gather`
+    /// around it (`runtime::task_park_reach`), and whether a routine it calls
+    /// can. Memoized; never serialized.
+    pub take_reach: std::sync::OnceLock<bool>,
+    pub callee_take_reach: std::sync::OnceLock<bool>,
     /// Memo of the native rw map's body classification for a block with
     /// this code (`vm_native_map::native_rw_map_block_shape`): `None` when the
     /// body escapes the native loop, else whether it writes its topic. A
@@ -10623,12 +10660,15 @@ impl CompiledCode {
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),
             capture_free_closure_memo: std::sync::OnceLock::new(),
+            upvalue_only_closure_memo: std::sync::OnceLock::new(),
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
+            take_reach: std::sync::OnceLock::new(),
+            callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
@@ -10876,27 +10916,6 @@ impl CompiledCode {
         }
     }
 
-    /// The shared body of the closure declaration at `stmt_pool[idx]`, built
-    /// once per slot. `Stmt::SubDecl`/`Stmt::Block` bodies live in the pool and
-    /// are never mutated through the `SubData` that carries them, so every
-    /// closure created from this slot can share one `Arc` instead of deep-cloning
-    /// the `Vec<Stmt>`. That clone was O(body size) on a path that runs once per
-    /// `.map({...})` CALL: ~5.9us per creation for a 29-statement block.
-    ///
-    /// `extract` yields the body for the two closure-declaring statement kinds;
-    /// any other pool entry (never asked for here) shares an empty body.
-    /// Whether `body` is the shared body of a closure literal of this chunk
-    /// (one [`Self::closure_body_arc`] handed out), i.e. whether a code object
-    /// with that body was written inside this chunk's source.
-    // Cost: O(p), p = `stmt_pool` slots.
-    pub fn owns_closure_body(&self, body: &std::sync::Arc<Vec<Stmt>>) -> bool {
-        self.stmt_pool_bodies.get().is_some_and(|slots| {
-            slots
-                .iter()
-                .any(|slot| slot.get().is_some_and(|b| std::sync::Arc::ptr_eq(b, body)))
-        })
-    }
-
     /// The decoded argument-source descriptor at `constants[idx]`, built once
     /// per slot by `decode` (`None` when the constant is no descriptor).
     // Cost: O(1) after the first call for a slot; O(a) for it, a = arguments.
@@ -10948,6 +10967,15 @@ impl CompiledCode {
         })
     }
 
+    /// The shared body of the closure declaration at `stmt_pool[idx]`, built
+    /// once per slot. `Stmt::SubDecl`/`Stmt::Block` bodies live in the pool and
+    /// are never mutated through the `SubData` that carries them, so every
+    /// closure created from this slot can share one `Arc` instead of deep-cloning
+    /// the `Vec<Stmt>`. That clone was O(body size) on a path that runs once per
+    /// `.map({...})` CALL: ~5.9us per creation for a 29-statement block.
+    ///
+    /// `extract` yields the body for the two closure-declaring statement kinds;
+    /// any other pool entry (never asked for here) shares an empty body.
     pub fn closure_body_arc(&self, idx: usize) -> std::sync::Arc<Vec<Stmt>> {
         let extract = |i: usize| -> std::sync::Arc<Vec<Stmt>> {
             match self.stmt_pool.get(i) {
@@ -15222,7 +15250,9 @@ impl CompiledCode {
                     // could capture it runs: a plain read-only outer lexical,
                     // though its internal name is not a user's.
                     (crate::env::is_user_lexical_or_term_key(s)
-                        || crate::anon_names::is_begin_value_slot(s))
+                        || crate::anon_names::is_begin_value_slot(s)
+                        // The binding of an enclosing scope's `my class A`.
+                        || crate::term_names::is_lexical_type_key(s))
                         && !s.starts_with('&')
                         && !own.contains(s)
                         // `%$h` / `@$a` read through `GetHashVar("%h")`, which
@@ -15392,7 +15422,16 @@ impl CompiledCode {
                 }
             }
         }
-        let mut handed_on: Vec<Symbol> = eligible_code.iter().copied().collect();
+        // So does a lexical type of an enclosing scope.
+        let mut handed_on: Vec<Symbol> = eligible_code
+            .iter()
+            .chain(
+                eligible
+                    .iter()
+                    .filter(|sym| sym.with_str(crate::term_names::is_lexical_type_key)),
+            )
+            .copied()
+            .collect();
         handed_on.sort_by_cached_key(|sym| sym.with_str(str::to_owned));
         for sym in &handed_on {
             if !index_of.contains_key(sym)
@@ -15957,6 +15996,28 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::SucceedBarrier { body_end } => *body_end = target,
             _ => panic!("patch_succeed_barrier_body_end on non-SucceedBarrier opcode"),
+        }
+    }
+
+    /// Set where the in-place body of the `ProtectRegion` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_protect_region_body_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { body_end, .. }) = op {
+            *body_end = target;
+        }
+    }
+
+    /// Set where the ordinary call of the `ProtectRegion` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_protect_region_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { end, .. }) = op {
+            *end = target;
         }
     }
 
@@ -17743,6 +17804,8 @@ pub struct CompiledFunction {
     /// function of its compiled shape alone. Read through the VM's
     /// `routine_frame_needs`. Not serialized.
     pub frame_needs_memo: frame_needs::FrameNeedsMemo,
+    /// Memoized [`Self::positional_prologue`]. Not serialized.
+    pub positional_prologue_memo: positional_prologue::PositionalPrologueMemo,
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub source_file: Option<String>,
@@ -17898,17 +17961,19 @@ pub struct CompiledFunction {
     /// omitted value is a compile-time constant — a literal default (`''`, `1`,
     /// `Nil`) or the type object a bare `?` binds. `None` for a mandatory
     /// parameter, and also for an optional one whose default is an arbitrary
-    /// expression (which only the general binder can evaluate).
+    /// expression ([`Self::positional_prologue`] or the general binder
+    /// evaluates it).
     ///
     /// [`Self::light_required_positionals`] is what distinguishes those two
     /// `None` cases; consult it, not this vector, to decide eligibility.
     pub param_const_fills: Vec<Option<Value>>,
     /// How many leading positional parameters a light call MUST be given,
-    /// with every parameter past that point fillable from `param_const_fills`.
+    /// with every parameter past that point fillable from `param_const_fills`
+    /// or evaluated in the prologue ([`Self::positional_prologue`]).
     ///
-    /// `None` when the signature cannot be served that way — a non-constant
-    /// default, an optional parameter whose omitted value is not a constant, or
-    /// a mandatory parameter sitting after an optional one. The light paths then
+    /// `None` when the signature cannot be served that way — a default the
+    /// prologue does not take, or a mandatory parameter sitting after an
+    /// optional one. The light paths then
     /// stay off the routine entirely, exactly as they did before defaults were
     /// admitted at all.
     pub light_required_positionals: Option<usize>,
@@ -18714,6 +18779,7 @@ mod compiled_fns_identity {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
             frame_needs_memo: Default::default(),
+            positional_prologue_memo: Default::default(),
             source_file: None,
             params: Default::default(),
             param_defs: Default::default(),

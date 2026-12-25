@@ -470,7 +470,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-after the scope
 === method
 my @later;
 my class V { method m { 'outer' } }
@@ -518,7 +517,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-after the scope
 === class body
 my @later;
 my class V { method m { 'outer' } }
@@ -664,11 +662,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-closure
-nested closure
-string in closure
-named sub
-after the scope
 === module body, role in the unit
 my @later;
 my class V { method m { 'outer' } }
@@ -705,11 +698,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-closure
-nested closure
-string in closure
-named sub
-after the scope
 === sub in a module
 my @later;
 my class V { method m { 'outer' } }
@@ -746,9 +734,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-direct
-string
-after the scope
 === EVAL
 my @later;
 my class V { method m { 'outer' } }

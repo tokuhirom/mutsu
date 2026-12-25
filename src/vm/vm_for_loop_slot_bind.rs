@@ -108,6 +108,33 @@ impl Interpreter {
         Ok(item)
     }
 
+    /// The value a loop parameter `name` declared with the type `tc` binds for
+    /// `item`: a coercion type (`-> Int() $o`) coerces the item as a signature
+    /// parameter does, any other type refuses an item it does not match.
+    // Cost: O(1) for a nominal type; a subset or a coercion runs its code.
+    pub(super) fn bind_typed_loop_item(
+        &mut self,
+        name: &str,
+        tc: &str,
+        item: Value,
+    ) -> Result<Value, RuntimeError> {
+        use crate::runtime::types::CoercionBindError;
+        let display = super::vm_for_loop_body::for_param_display_name(name);
+        if let Some((target, source)) = crate::runtime::types::parse_coercion_type(tc) {
+            return self
+                .bind_coercion_param_value(&display, tc, target, source, item)
+                .map_err(|e| match e {
+                    CoercionBindError::TypeCheck(e)
+                    | CoercionBindError::Coerce(e)
+                    | CoercionBindError::Impossible(e) => e,
+                });
+        }
+        if self.type_matches_value(tc, &item) {
+            return Ok(item);
+        }
+        Err(self.typecheck_binding_parameter_failure(&display, tc, &item))
+    }
+
     /// Bind one iteration's item where `sink` puts it: a slot-bound
     /// multi-parameter loop's batch (`LoopItemSink::ChunkSlots`) element by
     /// element into the parameters' slots, anything else through

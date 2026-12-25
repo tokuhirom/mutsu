@@ -132,6 +132,9 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
             .into_iter()
             .map(|c| Value::int(c as i64))
             .collect(),
+        // An object of a list or hash class in a `$` container is one item, as
+        // an itemized Array is.
+        ValueView::Instance { .. } if val.instance_is_itemized() => vec![val.clone()],
         ValueView::Instance {
             class_name,
             attributes,

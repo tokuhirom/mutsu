@@ -68,6 +68,7 @@ impl Interpreter {
             stack: self.stack[frame_base..].to_vec(),
             frame_base,
             kind,
+            routine: None,
         })
     }
 
@@ -105,6 +106,7 @@ impl Interpreter {
             stack: Vec::new(),
             frame_base,
             kind,
+            routine: None,
         });
     }
 
@@ -127,6 +129,9 @@ impl Interpreter {
     fn arm_call_func_cold(&mut self, code: &CompiledCode, ip: usize) {
         let op = &code.ops[ip];
         if is_await_call(code, op) {
+            if self.async_state.task_park.gather {
+                return;
+            }
             // A resume restores this snapshot, not the owed record (ADR-20111).
             if let Some(frame_base) = self.armable_frame_base(code) {
                 self.pay_owed_args_from(frame_base);
@@ -145,6 +150,9 @@ impl Interpreter {
             .is_none_or(crate::builtin_functions::is_builtin_function);
         if !builtin {
             self.arm_call(code, CallKind::Routine);
+            if let Some(call) = &mut self.async_state.task_park.armed_call {
+                call.routine = Some(code.const_sym(*name_idx));
+            }
         }
     }
 
@@ -266,21 +274,30 @@ impl Interpreter {
             return;
         };
         let loop_resume = self.async_state.gather_for_loop_resume.take();
-        let given_base = self
+        self.keep_frame_routines(code);
+        let registries = std::mem::take(&mut self.async_state.suspended_registries);
+        let (given_base, routine_frames) = self
             .async_state
             .task_park
             .active
             .last()
-            .map_or(0, |frame| frame.given_base);
+            .map_or((0, 0), |frame| (frame.given_base, frame.routine_frames));
+        let invocation_id = routine_frames
+            .checked_sub(1)
+            .and_then(|own| self.routine_stack().get(own))
+            .map_or(0, |frame| frame.invocation_id);
         let frame = ParkedFrame {
             key,
+            code: std::ptr::from_ref(code) as usize,
             ip,
             locals: self.locals.to_vec(),
+            invocation_id,
             verdicts: *self.locals.verdicts(),
             stack,
             inline_given_scopes: self.topic_state.inline_given_scopes[given_base..].to_vec(),
             env: self.env().clone(),
             loop_resume,
+            registries,
         };
         self.async_state.task_park.parked_frames.push(frame);
     }

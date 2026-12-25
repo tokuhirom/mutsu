@@ -80,6 +80,14 @@ impl Interpreter {
     }
 
 
+    /// Whether a string pair of this name is the callsite-line marker
+    /// ([`Self::is_callsite_line_marker`]).
+    // Cost: O(1) unless the lengths agree.
+    #[inline]
+    pub(crate) fn is_callsite_line_key(name: &str) -> bool {
+        name == TEST_CALLSITE_LINE_KEY
+    }
+
     // Cost: O(1). The tag probe comes first: every closure call scans its
     // arguments with this, and a `view()` of a lazy Match argument (a subst
     // replacement block's `$/`) would materialize it.

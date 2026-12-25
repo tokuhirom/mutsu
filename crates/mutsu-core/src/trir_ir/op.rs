@@ -133,6 +133,9 @@ pub enum TrOp {
     LoadObj(u16),
     /// Pop into boxed slot `n`.
     StoreObj(u16),
+    /// Pop a boxed value, push it as a `$` variable holds it: an Array, List
+    /// or Hash as one item (`my $l = (1, 2, 3)`).
+    ItemizeObj,
     /// Pop the int bank, push it boxed.
     BoxI,
     /// Pop the num bank, push it boxed as a `Num`.

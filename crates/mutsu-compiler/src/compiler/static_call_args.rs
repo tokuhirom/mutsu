@@ -27,8 +27,21 @@ impl Compiler {
     ///
     /// Known gap: the parser folds `pi`/`e`/`tau` into numeric literals, so
     /// `f(pi)` is treated as static here where rakudo checks it at run time.
-    pub(super) fn static_arg_types(&mut self, args: &[Expr]) -> crate::opcode::StaticArgTypes {
-        self.static_types_of_args(args)
+    ///
+    /// A callee named through its package (`M::f("a")`) is looked up at run
+    /// time, so nothing refuses that call before its bind does.
+    // Cost: O(n), n = arguments.
+    pub(super) fn static_arg_types(
+        &mut self,
+        callee: Symbol,
+        args: &[Expr],
+    ) -> crate::opcode::StaticArgTypes {
+        let types = if crate::qualified::is_qualified(callee) {
+            crate::opcode::StaticArgTypes::NONE
+        } else {
+            self.static_types_of_args(args)
+        };
+        types
             .with_bare_args(self.bare_args(args))
             .with_type_name_arg(self.sole_arg_names_a_type(args))
     }

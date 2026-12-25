@@ -485,6 +485,22 @@ impl Compiler {
                     self.emit_outer_var_access(bare.to_string(), depth);
                     return;
                 }
+                // A constant of the class body around this code hides an outer
+                // one, whose binding a look-up of the bare name would find.
+                if let Some(constant) = self.type_body_constant(name) {
+                    if let Some(value) = &constant.value {
+                        let value = value.clone();
+                        let idx = self.code.add_constant(value);
+                        self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
+                    if let Some(qualified) = &constant.qualified {
+                        let qualified = Value::str(qualified.clone());
+                        let name_idx = self.code.add_constant(qualified);
+                        self.emit_bare_word(name_idx);
+                        return;
+                    }
+                }
                 // `nqp::const::*` names are compile-time integer constants
                 // (binary read/write size/endian flags — see nqp_forms.rs).
                 if let Some(n) = super::nqp_forms::nqp_const_value(name) {
@@ -882,6 +898,12 @@ impl Compiler {
                             .or_else(|| {
                                 c.scalar_decl_container_name(alias_elem).map(str::to_string)
                             })
+                            // `($n = 3, 1)`: an assignment is its target too.
+                            .or_else(|| {
+                                Self::assigned_scalar_name(alias_elem)
+                                    .filter(|_| !c.leaves_native_value(alias_elem))
+                                    .map(str::to_string)
+                            })
                             && !c.suppress_list_var_alias
                         {
                             c.emit_wrap_var_ref(&name);
@@ -1128,6 +1150,15 @@ impl Compiler {
                 self.compile_expr(&source);
             }
             Expr::LvalueCall { form, args } => {
+                if *form == crate::lvalue_call::LvalueCallForm::AssignMethod
+                    && let [invocant, method, rest @ ..] = args.as_slice()
+                    && let Some(cells) = super::list_item_cells::picked_from(invocant, method)
+                {
+                    let mut args = vec![cells, method.clone()];
+                    args.extend_from_slice(rest);
+                    self.compile_expr_call(&Symbol::intern(form.name()), &args);
+                    return;
+                }
                 self.compile_expr_call(&Symbol::intern(form.name()), args);
             }
             // A contextualizer is the `.item` / `.list` / `.hash` call rakudo
@@ -1156,6 +1187,40 @@ impl Compiler {
                     modifier: None,
                     quoted: false,
                     sugar: kind.method() == "list",
+                });
+            }
+            // `$lock.protect: { ... }`: the block runs in place (ADR-15530).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if !self.in_protect_fallback
+                && self.is_value_only(expr)
+                && *name == crate::sym!("protect")
+                && let Some(body) = protect_region::in_place_body(args) =>
+            {
+                self.compile_protect_region(expr, target, &args[0], body);
+            }
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar,
+            } if matches!(name.as_str(), "map" | "flatmap")
+                && let Some(cells) = super::list_item_cells::cut_lists_written_by(target, args) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(cells),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
                 });
             }
             // The Slip of an array holds the element containers (#23277).

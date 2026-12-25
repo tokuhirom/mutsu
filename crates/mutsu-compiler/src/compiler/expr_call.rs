@@ -75,12 +75,14 @@ impl Compiler {
     /// declaration's value is that variable's Scalar container: a plain,
     /// named, non-constant, non-native `$` scalar assigned (not bound) by `my`. A
     /// statement list `(my $s = 0; $s = 5; 1)` holds `$s` itself, so the
-    /// later write shows through the first element (#18230).
+    /// later write shows through the first element (#18230). `my $x += v` is
+    /// that variable's container as well.
+    // Cost: O(t), t = custom traits of the declaration.
     pub(super) fn scalar_decl_container_name<'e>(&self, expr: &'e Expr) -> Option<&'e str> {
         let Expr::DoStmt(stmt) = expr else {
             return None;
         };
-        match stmt.as_ref() {
+        match crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) {
             Stmt::VarDecl {
                 name,
                 anonymous: false,
@@ -581,7 +583,7 @@ impl Compiler {
             }
             let arg_sources_idx = self.add_arg_sources_constant(args);
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
-            let static_arg_types = self.static_arg_types(args);
+            let static_arg_types = self.static_arg_types(*name, args);
             self.code.emit(OpCode::CallFunc {
                 name_idx,
                 arity: args.len() as u32,
@@ -777,11 +779,12 @@ impl Compiler {
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
             && let Expr::DoStmt(stmt) = call.callable
+            // `(my $x += 1) = 2` declares and assigns, then assigns again.
             && let Stmt::VarDecl {
                 name: var_name,
                 is_state,
                 ..
-            } = stmt.as_ref()
+            } = crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt)
         {
             let is_state = *is_state;
             // 1. Compile the VarDecl (handles state init)
@@ -2089,7 +2092,7 @@ impl Compiler {
                 self.compile_call_arg(arg);
             }
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
-            let static_arg_types = self.static_arg_types(&rewritten_args);
+            let static_arg_types = self.static_arg_types(*name, &rewritten_args);
             self.code.emit(OpCode::CallFunc {
                 name_idx,
                 arity,
@@ -2251,7 +2254,7 @@ impl Compiler {
                     let operands: Vec<&Expr> = args.iter().collect();
                     self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
                     let name_idx = self.code.add_constant(Value::str(name.resolve()));
-                    let static_arg_types = self.static_arg_types(args);
+                    let static_arg_types = self.static_arg_types(*name, args);
                     self.code.emit(OpCode::CallFunc {
                         name_idx,
                         arity,
@@ -2429,7 +2432,7 @@ impl Compiler {
                 let operands: Vec<&Expr> = args.iter().collect();
                 self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
-                let static_arg_types = self.static_arg_types(args);
+                let static_arg_types = self.static_arg_types(*name, args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
                     arity,
@@ -2516,7 +2519,7 @@ impl Compiler {
                 } else {
                     self.register_late_import_fallback(*name);
                 }
-                let static_arg_types = self.static_arg_types(args);
+                let static_arg_types = self.static_arg_types(*name, args);
                 self.note_coercer_argument(*name, args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
@@ -2724,7 +2727,7 @@ impl Compiler {
                     self.code.emit(OpCode::LexImportCall { chain_idx });
                 }
                 if named_entries.is_empty() {
-                    let static_arg_types = self.static_arg_types(args);
+                    let static_arg_types = self.static_arg_types(*name, args);
                     self.note_coercer_argument(*name, args);
                     self.note_numifying_call(name.as_str(), args);
                     self.code.emit(OpCode::CallFunc {
@@ -2744,7 +2747,7 @@ impl Compiler {
                     let spec_idx = self
                         .code
                         .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries));
-                    let static_arg_types = self.static_arg_types(args);
+                    let static_arg_types = self.static_arg_types(*name, args);
                     self.code.emit(OpCode::CallFuncNamed {
                         name_idx,
                         arity,
