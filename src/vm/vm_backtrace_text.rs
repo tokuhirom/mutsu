@@ -178,12 +178,19 @@ impl BacktraceCapture {
     pub(super) fn shown_frames(&self, stack: &[RoutineFrame]) -> ShownFrames {
         let mut shown = vec![Shown::Nothing; stack.len()];
         let mut unit_is_shown = false;
+        // Whether the code that called an `EVAL` is next (see `EvalLine`).
+        let mut called_eval = false;
         let mut end = stack.len();
         while end > 0 {
             let i = end - 1;
             let frame = &stack[i];
             end = i;
+            let after_eval = called_eval;
             if self.is_thread_block(i, frame) {
+                shown[i] = Shown::Block;
+            } else if after_eval && frame.is_block && frame.callable_id != 0 {
+                // It stands for the `EVAL`'s mainline, not for the code around
+                // itself, so the routine that called it is listed too.
                 shown[i] = Shown::Block;
             } else if frame.is_block && frame.callable_id != 0 {
                 shown[i] = match self.outer_of(i, stack) {
@@ -208,7 +215,10 @@ impl BacktraceCapture {
                 };
             } else if !is_left_out_of_text(frame) {
                 shown[i] = Shown::Itself;
+                called_eval = is_eval_unit(frame) && !after_eval;
+                continue;
             }
+            called_eval &= shown[i] == Shown::Nothing;
         }
         ShownFrames {
             shown,
