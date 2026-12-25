@@ -7232,8 +7232,13 @@ impl Interpreter {
             // Cost: O(1) (two registry set removals).
             OpCode::ClearPackageStub { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
-                self.types.registry_mut().package_stubs.remove(&name);
-                self.types.registry_mut().reported_stub_errors.remove(&name);
+                let my_stub = crate::value::my_package_stub_name(&name);
+                let mut registry = self.types.registry_mut();
+                for name in [&name, &my_stub] {
+                    registry.package_stubs.remove(name);
+                    registry.reported_stub_errors.remove(name);
+                }
+                drop(registry);
                 *ip += 1;
             }
 

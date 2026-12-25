@@ -4277,7 +4277,7 @@ impl Compiler {
                     self.code.emit(OpCode::SetCurrentPackage { name_idx });
                 } else if is_stub_body {
                     // Stub package — register name but don't execute the body
-                    let name_idx = self.code.add_constant(Value::str(qualified_name));
+                    let name_idx = self.code.add_constant(Value::str(qualified_name.clone()));
                     self.code.emit(OpCode::RegisterPackage { name_idx });
                     self.code.emit(OpCode::SetPackageKind {
                         name_idx,
@@ -4285,7 +4285,15 @@ impl Compiler {
                         declare_ancestors: true,
                     });
                     self.emit_package_traits(Some(name_idx), custom_traits, None);
-                    self.code.emit(OpCode::RegisterPackageStub { name_idx });
+                    // The definition of a `my` stub is stored under a name of
+                    // its own, so the stub is told from an `our` one too.
+                    let stub_idx = if *is_my {
+                        let stub = crate::value::my_package_stub_name(&qualified_name);
+                        self.code.add_constant(Value::str(stub))
+                    } else {
+                        name_idx
+                    };
+                    self.code.emit(OpCode::RegisterPackageStub { name_idx: stub_idx });
                 } else {
                     // A `my package` is stored under its declaration's own name
                     // (`Name\0<decl_id>`), as a `my class` is: two declarations of
