@@ -3,7 +3,7 @@ use Test;
 # An `EVAL` that a class, role or module body runs reads and writes the
 # variables around the declaration.
 
-plan 8;
+plan 9;
 
 my @list = 5;
 class InClass { my $own = 3; EVAL q[@list.push($own)] }
@@ -41,4 +41,7 @@ is in-routine(), [1, 2], 'a class of a routine';
     my $s = 1;
     EVAL 'my role P { $s = 5 }; my class Q does P { }';
     is $s, 5, 'a role body in an `EVAL` writes the variable of its caller';
+
+    EVAL 'my role WithBegin { sub six { 6 }; BEGIN $s = six() }';
+    is $s, 6, 'so does its `BEGIN` that calls a routine of the role';
 }
