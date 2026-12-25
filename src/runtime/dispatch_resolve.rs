@@ -508,13 +508,16 @@ impl Interpreter {
             return Ok(Some(def));
         }
         crate::vm::vm_stats::record_function_full_resolve(name);
-        // `X::f(...)` where `X` is a lexical class (`my class X { our sub f }`)
-        // names the sub registered under the class's mangled storage name
+        // `X::f(...)` where `X` is a lexical class or package (`my class X {
+        // our sub f }`) names the sub registered under the class's mangled storage name
         // (#16653).
         if name.as_bytes().contains(&b':')
             && let Some((pkg, short)) =
                 crate::qualified::split_qualified(crate::qualified::known_symbol(name))
-            && let Some(storage) = self.resolve_lexical_type_key(pkg.as_str())
+            && let Some(storage) = self
+                .lexical_package_storage(pkg)
+                .map(|storage| storage.as_str().to_string())
+                .or_else(|| self.resolve_lexical_type_key(pkg.as_str()))
             && storage != pkg.as_str()
         {
             let mangled = crate::qualified::qualified_text(&storage, short.as_str());

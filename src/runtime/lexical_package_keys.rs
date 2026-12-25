@@ -39,7 +39,7 @@ impl Interpreter {
     /// The storage name (`tmp\0<id>`) of the lexical package `head` is bound
     /// to in the running scope, when it is one.
     // Cost: O(1) expected, one env probe.
-    fn lexical_package_storage(&self, head: Symbol) -> Option<Symbol> {
+    pub(crate) fn lexical_package_storage(&self, head: Symbol) -> Option<Symbol> {
         // The env binding only: the package-chain fallback of
         // `lexical_type_binding_sym` reads `our` variables, which ask here.
         let env = self.env();
