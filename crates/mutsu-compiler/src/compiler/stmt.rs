@@ -1917,7 +1917,14 @@ impl Compiler {
                         && !name.starts_with('%')
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                     {
-                        default_trait_expr.unwrap_or(expr)
+                        // A computed default is evaluated once, by the trait,
+                        // which replaces the `Nil` stored here (#23939). A `&`
+                        // variable does not hold a `Nil` the trait could find.
+                        default_trait_expr
+                            .filter(|default| {
+                                matches!(default, Expr::Literal(_)) || name.starts_with('&')
+                            })
+                            .unwrap_or(expr)
                     } else if name.starts_with('&')
                         && !has_explicit_initializer
                         && !scalar_bind_decont
@@ -3549,7 +3556,7 @@ impl Compiler {
                 // none: the block runs as an `if` branch's does.
                 if !rw_branch
                     && *with_kind == Some(crate::ast::GivenWithKind::BlockTopic)
-                    && matches!(topic, Expr::Var(name) if crate::with_desugar::is_tmp_name(name))
+                    && matches!(topic, Expr::Var(_))
                     && self.compile_topicless_with_block(body, element_tagged)
                 {
                     return;

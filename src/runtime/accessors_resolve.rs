@@ -1058,7 +1058,11 @@ impl Interpreter {
                 && !self.has_proto_token(lookup_name)
                 && let Some(regex_value) = self.extract_token_regex_value(lookup_name)
             {
-                Value::routine_token_capture(package, name, std::sync::Arc::new(regex_value))
+                self.regex_with_declared_roles(Value::routine_token_capture(
+                    package,
+                    name,
+                    std::sync::Arc::new(regex_value),
+                ))
             } else if !is_regex_ref && let Some(proto) = self.resolve_proto_function(lookup_name) {
                 // A routine proto with no candidates yet (`my proto f(Int)
                 // {*}` as a value, CompUnit::Util's `push-unit-multi`) is a

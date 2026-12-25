@@ -106,7 +106,7 @@ pub(super) fn list(
             }
         }));
     }
-    Some(interp.reify_seq_body(body).map(|_| target.clone()))
+    Some(interp.pull_seq_body(body).map(|_| target.clone()))
 }
 
 /// `.iterator` builds its final result, an `Iterator`, here.

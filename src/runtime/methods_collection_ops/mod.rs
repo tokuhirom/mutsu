@@ -245,7 +245,12 @@ pub(crate) fn current_thread_value() -> Value {
             .get_or_insert_with(|| {
                 let mut attrs = std::collections::HashMap::new();
                 attrs.insert("id".to_string(), Value::int(current_mutsu_thread_id()));
-                attrs.insert("name".to_string(), Value::str_from("<anon>"));
+                let name = if is_initial_thread() {
+                    "Initial thread"
+                } else {
+                    "<anon>"
+                };
+                attrs.insert("name".to_string(), Value::str_from(name));
                 attrs.insert("is_initial".to_string(), Value::truth(is_initial_thread()));
                 Value::make_instance(crate::sym!("Thread"), attrs)
             })

@@ -56,7 +56,7 @@ impl Interpreter {
                             // instead of stealing it.
                             if let ValueView::Seq(body) = v.view() {
                                 let body = std::sync::Arc::clone(&body);
-                                self.reify_seq_body(&body)?;
+                                self.pull_seq_body(&body)?;
                             }
                             // A generator that returns a container it keeps mutating
                             // (`state @row`) hands back the SAME array every step. The
@@ -164,11 +164,12 @@ impl Interpreter {
                             if let ValueView::Str(s) = last.view() {
                                 if let Some(radix) = g.digit_string_radix {
                                     Value::str(Self::digit_string_pred_radix(&s, radix)?)
-                                } else if g.string_steps {
+                                } else {
                                     // Past the endpoint there is no next term to
                                     // ask for, so `"a".pred` is only reached by a
                                     // sequence that goes on below it.
-                                    if let Some(EndpointKind::Value(ep)) = &g.endpoint_kind
+                                    if g.string_steps
+                                        && let Some(EndpointKind::Value(ep)) = &g.endpoint_kind
                                         && let ValueView::Str(ep) = ep.view()
                                         && *s < *ep
                                     {
@@ -180,8 +181,6 @@ impl Interpreter {
                                             return Err(RuntimeError::new("Decrement out of range"));
                                         }
                                     }
-                                } else {
-                                    Value::str(Self::string_pred(&s)?)
                                 }
                             } else {
                                 break;
@@ -345,17 +344,13 @@ impl Interpreter {
                                 (item.view(), ep.view())
                                 && let SeqMode::Arithmetic(step) = &g.mode
                             {
-                                // With two or more seeds an ascending sequence
-                                // ends where its strings outgrow the endpoint, and
-                                // a descending one after its first term below it.
-                                if g.string_steps
-                                    && *step > 0.0
+                                // An ascending sequence ends where its strings
+                                // pass or outgrow the endpoint; a descending one
+                                // of two or more seeds after its first term below
+                                // it.
+                                if *step > 0.0
                                     && (*ns > *es || ns.chars().count() > es.chars().count())
                                 {
-                                    should_break = true;
-                                    continue;
-                                }
-                                if !g.string_steps && *step > 0.0 && *ns > *es {
                                     should_break = true;
                                     continue;
                                 }

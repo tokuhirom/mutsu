@@ -188,10 +188,14 @@ impl Interpreter {
             ) => *idx,
             // No argument names a source: the frame's call passes none
             // either.
-            Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }) => return plan.lean,
+            Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }) => {
+                return plan.lean || plan.lean_but_slurpy;
+            }
             _ => return false,
         };
-        plan.lean && !plan.container_params && arg_sources_plain_locals(body, idx)
+        (plan.lean || plan.lean_but_slurpy)
+            && !plan.container_params
+            && arg_sources_plain_locals(body, idx)
     }
 
     /// The fresh Array `my @x = v` stores in the body's `my` `k`, as the
@@ -227,14 +231,21 @@ impl Interpreter {
         // `env_free_array_decl_slot`'s checks but the frame's own: this
         // declaration has no frame.
         let bits = run.body.env_free_decl_static(slot);
-        if bits & crate::opcode::ENV_FREE_DECL_ARRAY == 0
+        if bits & (crate::opcode::ENV_FREE_DECL_ARRAY | crate::opcode::ENV_FREE_DECL_CELLED) == 0
             || !self.env_free_name_checks(
                 run.body,
                 name,
                 slot,
                 (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
             )
-            || (crate::symbol::maybe_env_key(sym) && self.env().contains_key_sym(sym))
+            || (crate::symbol::maybe_env_key(sym)
+                && if bits & crate::opcode::ENV_FREE_DECL_ARRAY_SYNCED != 0 {
+                    self.env()
+                        .get_for(name, Some(sym))
+                        .is_some_and(Value::is_container_ref)
+                } else {
+                    self.env().contains_key_sym(sym)
+                })
         {
             return None;
         }

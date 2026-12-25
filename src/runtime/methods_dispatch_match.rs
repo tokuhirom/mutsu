@@ -340,6 +340,10 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        let mut args = args;
+        if let Some(first) = args.first_mut() {
+            *first = std::mem::replace(first, Value::NIL).without_regex_roles();
+        }
         let as_str = crate::runtime::match_as_str::match_wants_str(&args);
         // A `Systemic` object is matched as its name (`$*KERNEL.match(/l/)`).
         let target = match target.view() {
@@ -371,11 +375,13 @@ impl Interpreter {
         // comb with its regex source, as `.subst` and `.match` do.
         let named_regex: Vec<Value>;
         let args: &[Value] = if let Some(i) = args.iter().position(|a| {
-            matches!(a.view(), ValueView::Routine { is_regex: true, .. })
-        }) && let Some(p) = self.named_regex_routine_pattern(&args[i])
-        {
+            matches!(
+                a.view(),
+                ValueView::Routine { is_regex: true, .. } | ValueView::Mixin(..)
+            )
+        }) {
             let mut owned = args.to_vec();
-            owned[i] = Value::regex(p);
+            owned[i] = self.regex_routine_as_regex_value(args[i].clone());
             named_regex = owned;
             &named_regex
         } else {

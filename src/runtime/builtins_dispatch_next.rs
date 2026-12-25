@@ -1963,7 +1963,7 @@ impl Interpreter {
             data.compiled_code = Some(code.clone());
             data.compiled_fns = Some(def.compiled_fns.clone().unwrap_or_default());
         }
-        data.source_file.clone_from(&def.source_file);
+        data.source_file = def.source_file.as_deref().map(Symbol::intern);
         // An `is raw` candidate hands back its container through the callee
         // too (`my \r := nextcallee()(self, |c)`), as through a direct call.
         data.is_raw = def.is_raw;

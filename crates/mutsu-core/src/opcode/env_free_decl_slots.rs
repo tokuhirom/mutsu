@@ -34,6 +34,12 @@ pub const ENV_FREE_DECL_ARRAY_SYNCED: u8 = 16;
 pub const ENV_FREE_DECL_HASH: u8 = 32;
 /// [`ENV_FREE_DECL_ARRAY_SYNCED`] for [`ENV_FREE_DECL_HASH`].
 pub const ENV_FREE_DECL_HASH_SYNCED: u8 = 64;
+/// A plain `@`/`%` lexical that every check of [`ENV_FREE_DECL_ARRAY`] /
+/// [`ENV_FREE_DECL_HASH`] admits but one: a closure captures it, so its
+/// declaration puts it in a cell (`needs_cell_captured_containers`). Never
+/// set with those bits. Only a reader that makes no closure itself, and
+/// boxes the slot before anything else runs the chunk, may serve it.
+pub const ENV_FREE_DECL_CELLED: u8 = 128;
 
 impl CompiledCode {
     /// The memoized static facts of slot `idx` for a non-`:=`-scalar
@@ -99,11 +105,17 @@ impl CompiledCode {
         };
         if self.needs_cell_named_sub.contains(&sym)
             || self.needs_cell_ref_capture_slots.contains(&(idx as u32))
-            || self.needs_cell_captured_containers.contains(&sym)
             || self.needs_cell_escaping_our_sub.contains(&sym)
             || self.self_capture_decl_locals.contains(&sym)
         {
             return bits;
+        }
+        if self.needs_cell_captured_containers.contains(&sym) {
+            return if (array || hash) && !self.rebound_slots.contains(&(idx as u32)) {
+                bits | ENV_FREE_DECL_CELLED
+            } else {
+                bits
+            };
         }
         bits | if array {
             ENV_FREE_DECL_ARRAY

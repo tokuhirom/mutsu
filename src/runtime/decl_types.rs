@@ -696,6 +696,12 @@ impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {
         self.types.registry().subsets.get(name).map(|s| s.base.clone())
     }
 
+    // Cost: O(|name|) for the key, then O(1) env and registry probes.
+    fn enum_param(&self, name: &str) -> Option<Value> {
+        self.enum_param_value(name)
+            .filter(|_| !self.has_type_direct(name))
+    }
+
     // Cost: O(1) expected, one cache hash probe.
     fn parameterized_type(&self, constraint: &str) -> Option<Value> {
         self.caches.cached_meta_parameterized_type(constraint)
