@@ -11,6 +11,13 @@ use super::*;
 /// plan registers a `Method`, not a `Sub`.
 const METHOD_SUB_FORM: &str = "__method_sub_form";
 
+/// Whether the trait `name` of a routine declaration is that mark, and no
+/// trait of the program's.
+// Cost: O(1).
+pub fn is_method_sub_form_mark(name: &str) -> bool {
+    name == METHOD_SUB_FORM
+}
+
 /// The routine declaration of a type body's `my`/`our` method. `None` for
 /// every other statement, and for a declaration Raku installs no short name
 /// for: a multi candidate, a computed name, a private method.
