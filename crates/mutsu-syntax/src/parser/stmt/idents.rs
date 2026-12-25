@@ -181,6 +181,30 @@ pub fn lexical_var_name(input: &str) -> PResult<'_, String> {
     Ok((rest, name))
 }
 
+/// Where the symbol of `infix:<...>` ends: the `>` that closes the bracket,
+/// past nested `<...>` and characters escaped with a backslash.
+// Cost: O(l), l = the symbol's length.
+fn operator_symbol_end(after_open: &str) -> Option<usize> {
+    let mut depth = 1u32;
+    let mut chars = after_open.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '>' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            '<' => depth += 1,
+            '\\' => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Parse a variable name ($x, @arr, %hash) and return just the name part.
 pub fn var_name(input: &str) -> PResult<'_, String> {
     if input.starts_with('$')
@@ -232,9 +256,10 @@ pub fn var_name(input: &str) -> PResult<'_, String> {
                         return Ok((&after_open[end + 2..], format!("{op_kind}:<{symbol}>")));
                     }
                     if let Some(after_open) = after_colon.strip_prefix('<')
-                        && let Some(end) = after_open.find('>')
+                        && let Some(end) = operator_symbol_end(after_open)
                     {
-                        let symbol = &after_open[..end];
+                        let symbol =
+                            crate::parser::stmt::sub::unescape_operator_symbol(&after_open[..end]);
                         return Ok((&after_open[end + 1..], format!("{op_kind}:<{symbol}>")));
                     }
                 }

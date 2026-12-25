@@ -80,6 +80,8 @@ fn widen(
         None => {
             let storage = value.list_subclass_storage();
             match storage.as_ref().unwrap_or(value).as_list_items() {
+                // A `Seq` is no `Positional`: it is one value, and no endpoint.
+                Some(_) if crate::runtime::value_type_name(value) == "Seq" => None,
                 Some(items) => Some(bounds_of(items.iter(), order)?.unwrap_or_else(no_bounds)),
                 None => None,
             }
@@ -154,6 +156,17 @@ pub(crate) fn minmax_by<'a>(
         excludes_lo,
         excludes_hi,
     } = bounds_of(values, by)?.unwrap_or_else(no_bounds);
+    // A Hash or a Set is an endpoint as it is, unless it stands above a number.
+    let is_whole = |v: &Value| v.is_quanthash() || matches!(v.view(), ValueView::Hash(_));
+    if is_whole(&lo) || (is_whole(&hi) && !lo.is_numeric()) {
+        let bare = |v: Value| v.with_hash_itemized(false);
+        return Ok(Value::generic_range(
+            bare(lo),
+            bare(hi),
+            excludes_lo,
+            excludes_hi,
+        ));
+    }
     crate::vm::vm_misc_typed_range::range_of_endpoints(
         endpoint(lo)?,
         endpoint(hi)?,

@@ -1068,7 +1068,8 @@ impl Compiler {
             }
             Expr::CallOn { target, args }
                 if args.len() == 2
-                    && matches!(target.as_ref(), Expr::CodeVar(n) if n == "infix:<=:=>") =>
+                    && matches!(target.as_ref(), Expr::CodeVar(n) if n == "infix:<=:=>")
+                    && self.lexical_infix_named("=:=").is_none() =>
             {
                 self.compile_expr(&Expr::Binary {
                     left: Box::new(args[0].clone()),
@@ -1871,6 +1872,12 @@ impl Compiler {
                 self.code.emit(OpCode::DeitemizeZen);
             }
             // Reduction ([+] @arr)
+            Expr::Reduction { op, expr } if let Some(op) = self.lexical_meta_operator(op) => {
+                self.compile_expr(&Expr::Reduction {
+                    op,
+                    expr: expr.clone(),
+                });
+            }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {
                 // For short-circuit operators with a literal argument list, compile

@@ -2,6 +2,7 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
+use super::regex::regex_grammar_cursor::{RuleEntry, RuleSelf};
 
 /// One live grammar-rule dynamic-variable frame. The marker is kept alive
 /// until the caller has copied the final values into the rule's capture data.
@@ -116,6 +117,7 @@ impl Interpreter {
         &mut self,
         rule_name: &str,
         sym: Option<&str>,
+        entry: RuleEntry<'_>,
     ) -> Option<GrammarDynvarFrame> {
         if super::regex::regex_helpers::LTM_DECLARATIVE_MODE.with(std::cell::Cell::get)
             || super::regex::regex_helpers::CODE_ATOMS_INERT.with(std::cell::Cell::get)
@@ -125,7 +127,7 @@ impl Interpreter {
         // A start rule named with its candidate (`routine-declarator:sym<pattern>`,
         // the slang host's subparse, #16888) enters that candidate's own.
         let decls = self.grammar_rule_dynvar_decls_for(rule_name, sym)?;
-        self.enter_grammar_dynvar_decls(&decls)
+        self.enter_grammar_dynvar_decls(&decls, entry)
     }
 
     /// Enter the proto candidate `name:sym<sym>`'s own declarations; the
@@ -135,6 +137,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         sym: Option<&str>,
+        entry: RuleEntry<'_>,
     ) -> Option<GrammarDynvarFrame> {
         if super::regex::regex_helpers::LTM_DECLARATIVE_MODE.with(std::cell::Cell::get)
             || super::regex::regex_helpers::CODE_ATOMS_INERT.with(std::cell::Cell::get)
@@ -142,12 +145,21 @@ impl Interpreter {
             return None;
         }
         let decls = self.regex_state.grammar_candidate_dynvar_decls(name, sym)?;
-        self.enter_grammar_dynvar_decls(&decls)
+        self.enter_grammar_dynvar_decls(&decls, entry)
     }
 
     /// Install one frame of declarations (see [`Self::enter_grammar_rule_dynvars`]).
     // Cost: O(d), d = the declarations, plus their initializers.
-    fn enter_grammar_dynvar_decls(&mut self, decls: &[String]) -> Option<GrammarDynvarFrame> {
+    fn enter_grammar_dynvar_decls(
+        &mut self,
+        decls: &[String],
+        entry: RuleEntry<'_>,
+    ) -> Option<GrammarDynvarFrame> {
+        let needs_self = decls
+            .iter()
+            .any(|decl| super::regex::regex_code_atom::code_needs_self(decl));
+        let self_mark =
+            self.enter_rule_self(needs_self, entry.rule_self, entry.chars, entry.pkg);
         let mut keys = Vec::new();
         let mut saved = Vec::new();
         for decl in decls {
@@ -205,6 +217,9 @@ impl Interpreter {
             {
                 let _ = self.eval_block_value_cached(&stmts, id);
             }
+        }
+        if let Some(mark) = self_mark {
+            self.end_scoped_fixtures(mark);
         }
         if keys.is_empty() {
             return None;
@@ -823,7 +838,15 @@ impl Interpreter {
             let mut partial_match: Option<RegexCaptures> = None;
             let mut matched: Option<(RegexCaptures, Option<String>)> = None;
             for (pattern, sym) in candidates {
-                let candidate_dynvars = self.enter_grammar_rule_dynvars(&start_rule, sym.as_deref());
+                let candidate_dynvars = self.enter_grammar_rule_dynvars(
+                    &start_rule,
+                    sym.as_deref(),
+                    RuleEntry {
+                        rule_self: RuleSelf::Start(invocant.clone()),
+                        chars: &[],
+                        pkg: Symbol::intern(package_name),
+                    },
+                );
                 let mut candidate_partial = None;
                 let captures = if method.is_full()
                     && start_pos.is_none()

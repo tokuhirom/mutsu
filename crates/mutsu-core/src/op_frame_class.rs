@@ -252,6 +252,7 @@ impl OpCode {
             | OpCode::StrBitNeg
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
+            | OpCode::SlipPositionals
             | OpCode::MakeListSlip(..)
             | OpCode::ArrayElementCells(..)
             | OpCode::SlipArgCells(..)

@@ -63,6 +63,14 @@ impl Interpreter {
         }
         if !is_zen && let Some(index) = self.stack.pop() {
             let index = self.itemized_seq_subscript(index)?;
+            let index = crate::vm::vm_positional_index_key::slip_subscript(index);
+            let index = match kind {
+                SubscriptKind::Positional => self.aggregate_index_to_int(index)?,
+                SubscriptKind::Associative => {
+                    crate::vm::vm_positional_index_key::hash_key_slice(index)
+                }
+                SubscriptKind::Unknown => index,
+            };
             self.stack.push(index);
         }
 

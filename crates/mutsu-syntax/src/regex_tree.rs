@@ -1888,6 +1888,24 @@ impl Parser {
         })
     }
 
+    /// `atom` with the backtracking control that follows it, if any. Whitespace
+    /// may precede the control; rakudo then wraps the atom in `WithWhitespace`
+    /// inside the modified atom.
+    // Cost: O(w), w = the whitespace after the atom.
+    fn backtrack_modified(&mut self, atom: RegexNode) -> RegexNode {
+        let before = self.pos;
+        self.skip_whitespace();
+        let whitespace = self.pos != before;
+        let Some(backtrack) = self.parse_atom_backtrack() else {
+            self.pos = before;
+            return atom;
+        };
+        RegexNode::Extension(RegexExtension::BacktrackModified {
+            atom: Box::new(spaced(atom, whitespace)),
+            backtrack,
+        })
+    }
+
     /// `:`, `:!` or `:?` written right after an atom: its own backtracking
     /// control. A modifier that could instead start something else (`a:i`, the
     /// cut `a::`) is not taken.
