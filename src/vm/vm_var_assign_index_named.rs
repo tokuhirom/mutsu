@@ -4467,6 +4467,14 @@ impl Interpreter {
             })
             .flatten();
         drop(row_structure);
+        // A Capture's element takes the store itself (`@a[0][0] = 7` over a
+        // `\($x)`).
+        if let Some(stored) = row.as_ref().and_then(|row| {
+            self.store_into_captured_element(row, outer_idx.clone(), outer_positional, &raw_val)
+        }) {
+            self.stack.push(stored?);
+            return Ok(());
+        }
         // `%h<a>[0] = v` over a defined scalar element: index 0 is the
         // element's own container, so this is the single-level `%h<a> = v`,
         // with that store's type check (#23396); any other index is out of
@@ -5378,7 +5386,7 @@ impl Interpreter {
     /// [`Self::fresh_typed_element`], or a plain container for an element
     /// without such a type.
     // Cost: O(|ty|).
-    fn fresh_element_container(ty: Option<&str>, positional: bool) -> Value {
+    pub(super) fn fresh_element_container(ty: Option<&str>, positional: bool) -> Value {
         ty.and_then(|ty| Self::fresh_typed_element(ty, positional))
             .unwrap_or_else(|| Self::fresh_autoviv_container(positional))
     }
@@ -5975,7 +5983,7 @@ impl Interpreter {
         // enum value (`@a[B][9] := v`) or Bool must become the `Int` it names
         // first: `"B"` addressed no element and the store fell through to the
         // next level's key, binding `@a[9]` instead of `@a[1][9]`.
-        let indices: Vec<String> = indices_val
+        let mut indices: Vec<String> = indices_val
             .iter()
             .zip(
                 positional_flags
@@ -5992,6 +6000,9 @@ impl Interpreter {
                 }
             })
             .collect();
+        let path_root = self.place_env_get_sym(place, var_sym).cloned();
+        let key_objects =
+            self.object_hash_path_keys(path_root, &indices_val, &positional_flags, &mut indices)?;
         let val = raw_val_for_junction;
         // A `[0]` tail over a defined scalar collapses onto the level that
         // reached it (#18960).
@@ -6319,7 +6330,12 @@ impl Interpreter {
                                     && crate::runtime::quanthash_elem_ref::is_mutable_quanthash(
                                         &arr[i].deref_container(),
                                     );
+                                // A Capture is asked for the argument at the
+                                // next level.
+                                let holds_capture =
+                                    matches!(arr[i].view(), ValueView::Capture { .. });
                                 if !quanthash_takes_store
+                                    && !holds_capture
                                     && let Some(err) = subscript_descent_refusal_at(
                                         &arr[i],
                                         next_positional,
@@ -6348,6 +6364,7 @@ impl Interpreter {
                                         | ValueView::ContainerRef(..)
                                 ) && !crate::vm::vm_storage_backed_instance::is_storage_backed_instance(&arr[i])
                                     && !pair_holds_next
+                                    && !holds_capture
                                     && !quanthash_takes_store;
                                 if needs_viv {
                                     binding_creates_path = true;
@@ -6375,6 +6392,11 @@ arr.store_element(
                         let hash = crate::value::gc_data_mut(hash_arc);
                         if !hash.contains_key(key.as_str()) {
                             binding_creates_path = true;
+                            super::vm_object_hash_path::record_key_object(
+                                hash,
+                                key,
+                                key_objects[level].as_ref(),
+                            );
                             let element_type = hash.value_type.clone();
 hash.insert(
                                 key.clone(),
@@ -6488,6 +6510,24 @@ hash.insert(
                     }
                 }
             } else {
+                let holder = unsafe { (*current).clone() };
+                if is_bind_value
+                    && let Some(err) =
+                        super::vm_capture_element_store::capture_bind_error(&holder, is_positional)
+                {
+                    return Err(err);
+                }
+                if !is_bind_value
+                    && let Some(stored) = self.store_into_captured_element(
+                        &holder,
+                        indices_val[level].clone(),
+                        is_positional,
+                        &val_unitemized,
+                    )
+                {
+                    stored?;
+                    continue;
+                }
                 // Final level through an object that serves the subscript
                 // protocol itself (`.data<a><b>[1] = v` where the walk reached a
                 // role-mixed JSON item): its `ASSIGN-POS`/`ASSIGN-KEY`, else the
@@ -6615,6 +6655,11 @@ hash.insert(
                     } else if cur
                         .with_hash_mut(|hash_arc| {
                             let hash = crate::value::gc_data_mut(hash_arc);
+                            super::vm_object_hash_path::record_key_object(
+                                hash,
+                                key,
+                                key_objects[level].as_ref(),
+                            );
                             if is_bind_value {
                                 hash.insert(key.clone(), leaf_val.clone());
                             } else {
@@ -6889,6 +6934,18 @@ hash.insert(
             let bound = self.bind_stash_key(Some(code), &stash, &key, val, source)?;
             self.stack.push(bound);
             return Ok(());
+        }
+
+        // An element bound to a bare value refuses the store, as in the named op.
+        if !was_bind {
+            let held = if is_positional {
+                Self::readonly_bound_array_element(&target, &idx)
+            } else {
+                Self::readonly_bound_hash_entry(&target, &idx)
+            };
+            if held.is_some() {
+                return Err(RuntimeError::immutable_value());
+            }
         }
 
         // An element that IS a `Proxy` (`@bound[1] := item(...)`) mediates its

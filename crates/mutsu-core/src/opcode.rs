@@ -4,6 +4,7 @@ mod borrow_call_sites;
 mod by_name_reason;
 mod capture_free_closure;
 pub mod compound_store_sites;
+mod container_use;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod frame_needs;
@@ -1819,7 +1820,17 @@ pub enum OpCode {
     /// when it emits that consumer, so the copy never outlives its declaration.
     /// A `Seq` both of them read keeps its elements; `hash` (a `%` variable)
     /// says whether the store iterates an itemized one.
-    StashVarDeclInit { keep_raw: bool, hash: bool },
+    ///
+    /// `trait_name_idx` is the constant naming the first type-named trait. When
+    /// a user class or role ties a `%` variable, its `STORE` alone reads the
+    /// initializer, so the store gets an empty hash (`[v] → [v, {}]`): a list
+    /// that is no list of pairs (`my %b is MyBag = <a a b>`) must not be
+    /// coerced to a Hash first.
+    StashVarDeclInit {
+        keep_raw: bool,
+        hash: bool,
+        trait_name_idx: u32,
+    },
     /// Register a variable's declared type constraint. Stack: `[] → []`.
     ///
     /// Emitted before the store of a typed declaration that is not scoped to
@@ -2173,6 +2184,10 @@ pub enum OpCode {
     /// elements stay reachable (`for |@a { $_++ }`, `(|@a, 5)`): rakudo slips
     /// the containers (#23155).
     ArrayElementCells(u32),
+    /// `MakeSlip` for a `|EXPR` in a capture literal (`\(|@a)`, `\(|%h)`): an
+    /// Array slips its elements' containers, and a Hash named arguments that
+    /// are its entries' containers (#23611).
+    CaptureSlipCells,
     /// Before the `MakeSlip`/`MakeSlipAt` of a `|EXPR` argument: when the
     /// callee binds some positional parameter to the caller's container
     /// (`is rw`, `is raw`, `\x`, `|c`), an Array operand becomes the List of
@@ -2365,6 +2380,13 @@ pub enum OpCode {
     /// constant-pool index of the bare attribute name.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length.
     PublicRwAttrContainerRef(u32),
+    /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
+    /// replaces the assigned value below it with the attribute's cell when `w`
+    /// is a generated `is rw` accessor. The method is not called again, so the
+    /// value stays for a method the class wrote. Operand: the constant-pool
+    /// index of the accessor's name.
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    AssignedAccessorContainer(u32),
     /// Follows the plain [`Self::GetLocal`] read of a `$!attr`/`$.attr`
     /// positional call argument, honoring a pending [`Self::MarkRwArgRefContext`]
     /// / [`Self::MarkRwArgRefContextCallee`] the same way [`Self::AttrContainerRef`]
@@ -9710,6 +9732,8 @@ pub struct CompiledCode {
     /// function of the body alone, so each `.map` over a fresh closure of the
     /// same block reads it instead of walking the body again.
     pub native_rw_map_body: std::sync::OnceLock<Option<bool>>,
+    /// See [`Self::hands_on_containers`].
+    pub hands_on_containers: std::sync::OnceLock<bool>,
     /// Memo of [`Self::capture_hidden_set`].
     pub capture_hidden_set: std::sync::OnceLock<Option<Arc<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built list of the env keys a closure capture probes by name
@@ -10799,6 +10823,7 @@ impl CompiledCode {
             take_reach: std::sync::OnceLock::new(),
             callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
+            hands_on_containers: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
@@ -14948,6 +14973,27 @@ impl CompiledCode {
                 }
             }
         }
+        // A closure hands on what the named subs in it write of ours: they write
+        // through the closure's capture, which may run after this frame moved on
+        // or below a caller with a variable of the same name (#23982).
+        for nested in &self.closure_compiled_codes {
+            for sym in &nested.needs_cell_named_sub_free {
+                if !sym.with_str(|s| own.contains(s)) {
+                    ncns_free.insert(*sym);
+                    continue;
+                }
+                // Our local of that name may be a later sibling's declaration.
+                let declared_at_emit = nested
+                    .free_var_syms
+                    .iter()
+                    .position(|free| free == sym)
+                    .and_then(|i| nested.free_var_parent_slots.get(i))
+                    .is_none_or(Option::is_some);
+                if declared_at_emit {
+                    ncns.insert(*sym);
+                }
+            }
+        }
         self.needs_cell_named_sub = sorted_by_name(ncns);
         self.needs_cell_named_sub_free = sorted_by_name(ncns_free);
         // Escaping-our-sub decl-site boxing: a local that a directly-nested
@@ -17299,7 +17345,7 @@ pub struct IndexArgRefMark {
 impl OpCode {
     /// The callee of an op that asks a callee's signature about one argument.
     // Cost: O(1).
-    fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
+    pub fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
         match self {
             OpCode::MarkRwArgRefContextCallee(mark) | OpCode::RwArgCalleeBindsContainer(mark) => {
                 Some(&mut mark.callee)

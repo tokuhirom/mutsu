@@ -1615,7 +1615,9 @@ impl Interpreter {
                     // own). Internal/anonymous names (`@__ANON_ARRAY__`,
                     // `@__mutsu_*`) are excluded: they are fresh per use and
                     // must not inherit a stale slot's type.
-                    let old = self.get_env_with_main_alias(&name).unwrap_or(Value::NIL);
+                    let old = self.get_env_with_main_alias(&name);
+                    val = self.decay_nil_elements_for_store_into(&name, old.as_ref(), val)?;
+                    let old = old.unwrap_or(Value::NIL);
                     val = self.array_container_writethrough_value(None, &name, val, &old)?;
                 }
                 // `@!a = @e` / `%!h = %e` has copy semantics: the attribute gets
@@ -2227,6 +2229,7 @@ impl Interpreter {
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
                             self.topic_state.topic_owner = None;
+                            self.topic_state.topic_element = None;
                             self.topic_state.topic_container_source = None;
                         }
                         *ip += 1;
@@ -2916,12 +2919,14 @@ impl Interpreter {
                         self.topic_state.given_topic_rebound = true;
                         self.topic_state.topic_source_var = None;
                         self.topic_state.topic_owner = None;
+                        self.topic_state.topic_element = None;
                         self.topic_state.topic_container_source = None;
                     } else if is_rebind {
                         // The topic of a `for` that names its source: the
                         // rebound `$_` is no longer that container.
                         self.topic_state.topic_source_var = None;
                         self.topic_state.topic_owner = None;
+                        self.topic_state.topic_element = None;
                         self.topic_state.topic_container_source = None;
                     } else {
                         self.write_topic_to_source_var(code, &val);
@@ -3212,6 +3217,11 @@ impl Interpreter {
             // Cost: O(e), e = elements of the Array (each one promoted to a cell the first time).
             OpCode::ArrayElementCells(depth) => {
                 self.exec_array_element_cells_op(*depth as usize);
+                *ip += 1;
+            }
+            // Cost: O(e), e = elements of the slipped Array or Hash.
+            OpCode::CaptureSlipCells => {
+                self.exec_capture_slip_cells_op()?;
                 *ip += 1;
             }
             // Cost: the callee lookup of `MarkRwArgRefContextCallee`, plus O(e) as
@@ -3597,6 +3607,11 @@ impl Interpreter {
                 self.exec_public_rw_attr_container_ref_op(code, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+            OpCode::AssignedAccessorContainer(name_idx) => {
+                self.exec_assigned_accessor_container_op(code, *name_idx);
+                *ip += 1;
+            }
             // Cost: O(1) (attribute map probes).
             OpCode::ResolveAttrRwCandidate(name_idx) => {
                 self.exec_resolve_attr_rw_candidate_op(code, *name_idx);
@@ -3743,7 +3758,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1); a Seq held elsewhere too costs its pull.
-            OpCode::StashVarDeclInit { keep_raw, hash } => {
+            OpCode::StashVarDeclInit {
+                keep_raw,
+                hash,
+                trait_name_idx,
+            } => {
                 self.trait_init_context().set(true);
                 if *keep_raw {
                     self.keep_stack_top_seq_for_stores(if *hash { '%' } else { '@' })?;
@@ -3751,7 +3770,16 @@ impl Interpreter {
                 // The copy goes below the value the next store pops, for the
                 // `ApplyVarTrait { raw_init: true }` the compiler emitted.
                 if *keep_raw && let Some(top) = self.stack.last().cloned() {
-                    self.stack.push(top);
+                    let tied = *hash
+                        && self.trait_ties_hash(crate::vm::vm_value_helpers::const_str(
+                            code,
+                            *trait_name_idx,
+                        ));
+                    self.stack.push(if tied {
+                        Value::hash(crate::value::ValueMap::default())
+                    } else {
+                        top
+                    });
                 }
                 *ip += 1;
             }

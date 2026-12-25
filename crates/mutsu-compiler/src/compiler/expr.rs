@@ -973,9 +973,14 @@ impl Compiler {
                             c.mint_named_pair = true;
                         } else if c.compile_kept_container(item) {
                             continue;
+                        } else if matches!(item, Expr::Index { .. } | Expr::MultiDimIndex { .. }) {
+                            // `\(@a[0])` captures the element's container.
+                            c.compile_element_reference(item);
+                            continue;
                         }
                         c.note_slip_argument(item);
                         c.compile_expr(item);
+                        c.mark_capture_slip(item);
                         // A plain scalar variable positional (`\($a)`) captures the
                         // variable's *container*, so `$c[0]` aliases `$a` and
                         // `$c[0]++` writes through. Tag it with its source name via

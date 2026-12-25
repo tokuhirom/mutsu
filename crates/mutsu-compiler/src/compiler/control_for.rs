@@ -603,7 +603,14 @@ impl Compiler {
             let cells = (writes_items || writes_cut_list)
                 .then(|| super::list_item_cells::containers_source(&normalized_iterable))
                 .flatten();
-            self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
+            // `for do { $x } { $_++ }`: the variable the block answers.
+            let through_block = writes_items
+                && cells.is_none()
+                && Self::is_block_argument(iterable.peel_parens())
+                && self.compile_bind_through_block(iterable.peel_parens(), true, false);
+            if !through_block {
+                self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
+            }
             if writes_items {
                 if let Some(op @ OpCode::MakeArray(_)) = self.code.ops.last_mut()
                     && let OpCode::MakeArray(n) = *op

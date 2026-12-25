@@ -1040,10 +1040,18 @@ impl Compiler {
                 ),
                 // `{ %cache{$k} //= compute() }`: the element it assigned to.
                 Expr::CompoundAssign { target, .. } => match target.peel_parens() {
-                    Expr::Var(name) => Self::is_plain_lexical_name(name),
+                    Expr::Var(name) => {
+                        Self::is_plain_lexical_name(name)
+                            || Self::rw_tail_attribute_name(name).is_some()
+                    }
+                    Expr::MethodCall { .. } => true,
                     _ => Self::assigns_to_variable_element(expr),
                 },
-                _ => Self::assigns_to_variable_element(expr),
+                _ => {
+                    Self::assigns_to_variable_element(expr)
+                        || Self::assigns_to_container(expr)
+                        || matches!(expr, Expr::Try { .. })
+                }
             };
         }
         !self.rw_tail_elems_only
@@ -1141,6 +1149,8 @@ impl Compiler {
         name: &str,
         global_fallback: bool,
     ) {
+        // The statement is the tail of a bind's source.
+        let bind_source = std::mem::take(&mut self.rw_tail_branch);
         // A declaration is read back under its storage key — a sigil-less
         // constant's is its term key (#9962).
         let storage = crate::term_names::stmt_decl_storage_name(stmt).or_else(|| {
@@ -1182,10 +1192,15 @@ impl Compiler {
             }
         ) && (name == "__ANON_STATE#"
             || crate::ast::anon_state::is_scalar(name));
-        // A Block hands out the container of the variable it assigned to; one
-        // it declared itself is out of reach, and stays a value.
-        if self.rw_tail
-            && (!self.rw_tail_block || matches!(stmt, Stmt::Assign { .. }))
+        let hands_out_container = self.rw_tail || bind_source;
+        if hands_out_container
+            && matches!(stmt, Stmt::Assign { .. })
+            && let Some(attribute) = Self::rw_tail_attribute_name(name)
+        {
+            // `method m is raw { $!x = 4 }`: the attribute's own container.
+            let idx = self.code.add_constant(Value::str(attribute));
+            self.code.emit(OpCode::AttrContainerRef(idx));
+        } else if hands_out_container
             && !is_bind_decl
             && (Self::is_plain_lexical_name(name) || anonymous_scalar)
         {
@@ -1207,10 +1222,8 @@ impl Compiler {
         binding_var: &Option<String>,
         is_statement_modifier: bool,
     ) {
-        let saved = std::mem::replace(
-            &mut self.rw_tail_branch,
-            self.rw_tail && !self.rw_tail_block,
-        );
+        let hands_out = self.rw_tail || self.rw_tail_branch;
+        let saved = std::mem::replace(&mut self.rw_tail_branch, hands_out);
         self.compile_if_value(
             cond,
             then_branch,
@@ -1226,8 +1239,7 @@ impl Compiler {
             self.compile_expr_do_stmt(stmt);
             return;
         }
-        self.rw_tail_branch =
-            is_tail && self.rw_tail && !self.rw_tail_block && matches!(stmt, Stmt::Given { .. });
+        self.rw_tail_branch = is_tail && self.rw_tail && matches!(stmt, Stmt::Given { .. });
         self.compile_stmt(stmt);
         self.rw_tail_branch = false;
     }

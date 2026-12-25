@@ -22,6 +22,8 @@ fn sorted_named(named: &ValueMap) -> Vec<(&String, &Value)> {
 pub fn capture_raku(positional: &[Value], named: &ValueMap) -> String {
     let mut parts = Vec::new();
     for v in positional {
+        // An argument may be held as its container.
+        let v = &v.deref_container();
         match v.view() {
             ValueView::Pair(k, val) => {
                 parts.push(format!(
@@ -43,7 +45,7 @@ pub fn capture_raku(positional: &[Value], named: &ValueMap) -> String {
     let mut named_keys: Vec<&String> = named.keys().collect();
     named_keys.sort();
     for k in named_keys {
-        let v = &named[k];
+        let v = &named[k].deref_container();
         // No colonpair spells a name that is no identifier (`k-5`, or none).
         if !crate::value::raku_repr::is_adverbial_pair_key(k) {
             parts.push(format!(

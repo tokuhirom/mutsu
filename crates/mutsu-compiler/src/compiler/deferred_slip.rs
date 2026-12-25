@@ -205,6 +205,20 @@ impl Compiler {
         }
     }
 
+    /// The item `item` of a capture literal was just compiled: a `|EXPR` hands
+    /// over its elements' containers.
+    // Cost: O(1).
+    pub(super) fn mark_capture_slip(&mut self, item: &Expr) {
+        if slip_operand(item).is_some()
+            && let [.., OpCode::MakeSlip] = self.code.ops.as_slice()
+        {
+            // `op_lines` runs parallel to `ops`.
+            self.code.ops.pop();
+            self.code.op_lines.pop();
+            self.code.emit(OpCode::CaptureSlipCells);
+        }
+    }
+
     /// `rhs` is about to be compiled as the value an `@`/`%` variable copies.
     // Cost: O(1).
     pub(super) fn note_copied_list(&mut self, name: &str, is_bind: bool, rhs: &Expr) {

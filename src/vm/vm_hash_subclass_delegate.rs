@@ -132,9 +132,16 @@ impl Interpreter {
         // `Hash` value has no native `STORE` method of its own to delegate
         // to — see the module doc comment).
         if method == "STORE" {
+            // A Seq nothing has read yet holds no elements to copy.
+            if let Some(ValueView::Seq(body)) = args.first().map(Value::view)
+                && let Err(err) = self.reify_seq_body(&body)
+            {
+                return Some(Err(err));
+            }
             let items = args.first().map(crate::runtime::utils::value_to_list);
             let mut map = ValueMap::default();
             if let Some(items) = items {
+                let count = items.len();
                 let mut iter = items.into_iter();
                 while let Some(item) = iter.next() {
                     match item.view() {
@@ -146,9 +153,15 @@ impl Interpreter {
                         }
                         // A flat (non-Pair) kv list: consecutive key/value pairs.
                         _ => {
-                            let key = item.to_string_value();
-                            let value = iter.next().unwrap_or(Value::NIL);
-                            map.insert(key, value);
+                            let Some(value) = iter.next() else {
+                                return Some(Err(
+                                    crate::builtins::map_hash_coerce::odd_number_error(
+                                        count,
+                                        Some(&item),
+                                    ),
+                                ));
+                            };
+                            map.insert(item.to_string_value(), value);
                         }
                     }
                 }
