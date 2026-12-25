@@ -1062,10 +1062,9 @@ impl Interpreter {
             if role_lexical_package.is_none() || !params.is_empty() {
                 self.register_role_body_subs_per_composer(
                     cx.name,
-                    home,
                     cx.class_body_plan,
                     (base_role_name, role),
-                    &declared,
+                    (home, &declared),
                     &params,
                     role_lexical_package.is_none() || has_value_params,
                 )?;
