@@ -216,6 +216,21 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
+        // The inner operator was interned by the compiler, so `as_str` is the
+        // interner's own `&'static str` and this allocates nothing. Its shape
+        // is decoded ONCE here: `hyper_op_pair` recurses per element (and per
+        // nested Hash/Pair/list level), and each of those used to re-derive it.
+        let op_shape = if assigning {
+            crate::compiled_operator::InfixShape::lower_assigning(op.as_str())
+        } else {
+            crate::compiled_operator::InfixShape::lower(op.as_str())
+        };
+        if let Some(result) =
+            self.hyper_numeric_lists(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)
+        {
+            self.stack.push(result);
+            return Ok(());
+        }
         // An object that is `Positional` but not `Iterable` (a NativeCall `CArray`)
         // ties rakudo's three `Hyper` candidates against any other listy operand
         // (`X::Multi::Ambiguous`); against a plain scalar it expands as its `.list`.
@@ -265,16 +280,6 @@ impl Interpreter {
         let right_iterable = self.hyper_operand_is_iterable(&right);
         let left = self.hyper_iterable_instance_operand(left, right_iterable)?;
         let right = self.hyper_iterable_instance_operand(right, left_iterable)?;
-        // The inner operator was interned by the compiler, so `as_str` is the
-        // interner's own `&'static str` and this allocates nothing. Its shape
-        // is decoded ONCE here: `hyper_op_pair` recurses per element (and per
-        // nested Hash/Pair/list level), and each of those used to re-derive it.
-        let op = op.as_str();
-        let op_shape = if assigning {
-            crate::compiled_operator::InfixShape::lower_assigning(op)
-        } else {
-            crate::compiled_operator::InfixShape::lower(op)
-        };
         // X::HyperOp::Infinite: when the result length is determined by an
         // infinite/lazy operand, the hyper op cannot produce a finite result.
         // Checked once at the top level (nested elements are already realized).
@@ -416,6 +421,9 @@ impl Interpreter {
             &deitemize_hyper_operand(left),
             &deitemize_hyper_operand(right),
         );
+        if let Some(result) = self.hyper_numeric_lists(op, left, right, dwim_left, dwim_right) {
+            return Ok(result);
+        }
         // A Junction of lists or hashes: the operator works on each of them.
         for (side, junction) in [left, right].into_iter().enumerate() {
             if let ValueView::Junction { kind, values } = junction.view()
