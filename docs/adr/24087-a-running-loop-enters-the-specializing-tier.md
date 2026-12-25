@@ -64,7 +64,7 @@ While the loop runs, the frame's slot keeps the old value of a copied variable. 
 | another thread (`start`) | its block is a closure too |
 | a callee that asks by name (`CALLER::`, `callframe().my`, `EVAL`) | in a frame that such a construct can name, and for an `is dynamic` variable, the declaration fast path is refused, and the loop with it |
 | `$_`, `$/`, `$!`, dynamic variables | they are not plain scalars by name, so they are never copied |
-| the garbage collector | it finds garbage by trial deletion on reference counts, not from a list of roots. The copy holds a count, so its value stays alive |
+| the garbage collector | it finds garbage by trial deletion on reference counts, not from a list of roots. The copy holds a count, so its value stays alive. This follows from the design of the collector; the test only runs the loop with frequent collections |
 
 ### D3. The values are back in the frame before anything outside the loop runs
 
@@ -103,7 +103,9 @@ iterations. It is compiled again when a type or routine is registered later, at 
 ### D6. Suspension stays in the frame
 
 A loop does not enter while a lazy `gather` waits for its next `take`, or while a task that can park
-is running on the thread. Both resume a frame at an op, and a specialized run has no such frame.
+is running on the thread. A task that can park is a `start` block (or another block the thread pool
+runs) that gives its worker thread back when it reaches an `await`, and goes on later, perhaps on
+another worker. Both cases resume a frame at an op, and a specialized run has no such frame.
 
 ### D7. No new switch
 
