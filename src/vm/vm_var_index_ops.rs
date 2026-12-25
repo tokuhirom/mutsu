@@ -1482,9 +1482,8 @@ impl Interpreter {
         // those), reify only that bounded prefix — `words($fh, :close)[1,
         // 2]` must leave the handle open (`:close` only auto-closes on a read
         // that actually hits EOF), which a full reify would defeat. Every
-        // other shape (a plain `Seq.new($iterator)`, or a subscript this
-        // helper can't bound) falls back to reifying the whole source, same
-        // as any other consumer.
+        // other shape (a subscript this helper can't bound) falls back to
+        // reifying the whole source, same as any other consumer.
         // A `Str.comb` / `.lines` / `.words` Seq takes the same bounded path:
         // `$str.comb[0]` cuts one grapheme, not the whole string.
         let mut prefix_pulled = false;

@@ -231,6 +231,10 @@ fn gist_item_into(v: &Value, out: &mut String) {
             let (open, close) = super::gist_array_brackets(kind);
             gist_items_into(inner.iter(), open, close, gist_item_into, out);
         }
+        // An unread `Seq` over a lazy iterator is not pulled to be shown.
+        ValueView::Seq(body) if body.gists_as_lazy_placeholder() => {
+            out.push_str(&crate::value::lazy_list_placeholder("gist", false))
+        }
         ValueView::Seq(inner) => gist_items_into(inner.iter(), "(", ")", gist_item_into, out),
         ValueView::Slip(inner) => gist_items_into(inner.iter(), "(", ")", gist_item_into, out),
         _ => out.push_str(&gist_item_node(v)),

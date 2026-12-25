@@ -50,6 +50,9 @@ pub fn coerce_to_numeric(val: Value) -> Value {
                 crate::value::container_lock::ContainerStructGuard::acquire_for(None, &val);
             Value::int(items.len() as i64)
         }
+        ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
+            Value::int(body.to_vec().len() as i64)
+        }
         ValueView::Set(items, _) => Value::int(items.len() as i64),
         ValueView::Bag(items, _) => Value::from_bigint(items.values().sum::<BigInt>()),
         ValueView::Mix(items, _) => {
