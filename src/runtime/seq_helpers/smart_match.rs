@@ -1501,6 +1501,8 @@ impl Interpreter {
                     return self.type_matches_value(&full_name, left_value);
                 }
                 if matches!(rhs_base.as_str(), "Array" | "Positional" | "Hash" | "Associative")
+                    && !(matches!(rhs_base.as_str(), "Array" | "Hash")
+                        && self.is_parameterized_user_container(left_value))
                     && let Some(container) = self.typed_container_behind(left_value)
                 {
                     return self.smart_match_inner(&container, right, err);

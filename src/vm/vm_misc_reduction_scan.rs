@@ -172,9 +172,11 @@ impl Interpreter {
         base_op: &str,
         negate: bool,
         list_value: &Value,
+        callable: Option<Value>,
     ) -> Result<(), RuntimeError> {
         let spec = crate::value::ScanSpec {
             op: base_op.to_string(),
+            callable,
             negate,
             source: crate::runtime::unbounded_range::pipe_source(list_value.clone()),
             accumulator: None,

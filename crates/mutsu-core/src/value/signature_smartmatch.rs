@@ -16,195 +16,230 @@ pub fn signature_smartmatch(s1: &SigInfo, s2: &SigInfo) -> bool {
 /// [`signature_smartmatch`] with a registry-aware fallback for user types, so
 /// `:(Derived $) ~~ :(Base $)` holds when `Derived` is a user class inheriting
 /// (or doing) `Base` — Rakudo's `Parameter.ACCEPTS` is `$!type.ACCEPTS(other.type)`.
-// Cost: O(p * c), p = parameter count, c = cost of one `user_type` query.
+///
+/// The steps are those of rakudo's `Signature.ACCEPTS`: the leading positional
+/// parameters of both are compared in pairs, then every other parameter of `s2`
+/// needs a counterpart in `s1`, a slurpy or a capture, and what `s1` has left
+/// over must be optional.
+// Cost: O(p * (n + c)), p = parameter count, n = named parameters of `s1`,
+// c = cost of one `user_type` query.
 pub fn signature_smartmatch_with(
     s1: &SigInfo,
     s2: &SigInfo,
     user_type: &mut UserTypeCheck<'_>,
 ) -> bool {
-    if (s1.return_type.is_some() || s2.return_type.is_some()) && s1.return_type != s2.return_type {
+    if s1.return_type != s2.return_type {
         return false;
     }
-
-    // Slurpy hash (*%_) belongs to the named space even without the : prefix
-    let is_named_space = |p: &&SigParam| p.named || (p.slurpy && p.sigil == '%');
-    let s1_positional: Vec<&SigParam> = s1.params.iter().filter(|p| !is_named_space(p)).collect();
-    let s1_named: Vec<&SigParam> = s1.params.iter().filter(|p| is_named_space(p)).collect();
-    let s2_positional: Vec<&SigParam> = s2.params.iter().filter(|p| !is_named_space(p)).collect();
-    let s2_named: Vec<&SigParam> = s2.params.iter().filter(|p| is_named_space(p)).collect();
-
-    if s1_positional.iter().any(|p| p.is_capture) {
-        return true;
+    let takes = &s2.params;
+    let mut paired = 0;
+    let mut positionals = Vec::new();
+    let mut nameds: Vec<(&str, usize)> = Vec::new();
+    let (mut any_positional, mut any_named) = (false, false);
+    for (index, p1) in s1.params.iter().enumerate() {
+        match ParamKind::of(p1) {
+            ParamKind::Capture => (any_positional, any_named) = (true, true),
+            ParamKind::SlurpyPositional => any_positional = true,
+            ParamKind::SlurpyNamed => any_named = true,
+            ParamKind::Named => {
+                nameds.extend(names_of(p1).into_iter().map(|name| (name, index)));
+            }
+            ParamKind::Positional => match takes.get(paired) {
+                Some(p2) if ParamKind::of(p2) == ParamKind::Positional => {
+                    if !param_accepts(p1, p2, user_type) {
+                        return false;
+                    }
+                    paired += 1;
+                }
+                _ => positionals.push(p1),
+            },
+        }
     }
+    let mut positionals = positionals.into_iter();
+    // Which parameter of `s2` each named one of `s1` was matched by.
+    let mut matched: Vec<(usize, usize)> = Vec::new();
+    for (at, p2) in takes.iter().enumerate().skip(paired) {
+        let accepted = match ParamKind::of(p2) {
+            ParamKind::Capture => any_positional && any_named,
+            ParamKind::SlurpyPositional => any_positional,
+            ParamKind::SlurpyNamed => any_named,
+            ParamKind::Positional => match positionals.next() {
+                Some(p1) => param_accepts(p1, p2, user_type),
+                None => any_positional,
+            },
+            ParamKind::Named if nameds.is_empty() => any_named,
+            ParamKind::Named => {
+                let mut found = false;
+                for name in names_of(p2) {
+                    let Some(slot) = nameds.iter().position(|(known, _)| *known == name) else {
+                        continue;
+                    };
+                    let (_, index) = nameds.remove(slot);
+                    if !param_accepts(&s1.params[index], p2, user_type)
+                        || matched.iter().any(|&(i, by)| i == index && by != at)
+                    {
+                        return false;
+                    }
+                    matched.push((index, at));
+                    found = true;
+                }
+                found || (is_omittable(p2) && is_untyped(p2))
+            }
+        };
+        if !accepted {
+            return false;
+        }
+    }
+    positionals.all(is_omittable)
+        && nameds.iter().all(|&(_, index)| {
+            let p1 = &s1.params[index];
+            is_omittable(p1) && is_untyped(p1)
+        })
+}
 
-    let s1_has_slurpy_hash = s1_named.iter().any(|p| p.slurpy);
-    let s1_has_slurpy_array = s1_positional.iter().any(|p| p.slurpy);
+/// What part of a call a parameter takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParamKind {
+    Positional,
+    Named,
+    SlurpyPositional,
+    SlurpyNamed,
+    Capture,
+}
 
-    let s1_pos_required: Vec<&&SigParam> = s1_positional
-        .iter()
-        .filter(|p| !p.slurpy && !p.is_optional())
-        .collect();
-    let s1_pos_all: Vec<&&SigParam> = s1_positional.iter().filter(|p| !p.slurpy).collect();
-    let s2_pos_required: Vec<&&SigParam> = s2_positional
-        .iter()
-        .filter(|p| !p.slurpy && !p.is_optional())
-        .collect();
-    let s2_pos_all: Vec<&&SigParam> = s2_positional.iter().filter(|p| !p.slurpy).collect();
+impl ParamKind {
+    // Cost: O(1).
+    fn of(p: &SigParam) -> Self {
+        // A slurpy hash (`*%_`) takes nameds even without the `:` prefix.
+        match () {
+            _ if p.is_capture => Self::Capture,
+            _ if p.slurpy && (p.named || p.sigil == '%') => Self::SlurpyNamed,
+            _ if p.slurpy => Self::SlurpyPositional,
+            _ if p.named => Self::Named,
+            _ => Self::Positional,
+        }
+    }
+}
 
-    if s2_positional.iter().any(|p| p.is_capture) && !s1_positional.iter().any(|p| p.is_capture) {
+/// The names a named parameter answers to.
+// Cost: O(n), n = its names.
+fn names_of(p: &SigParam) -> Vec<&str> {
+    if p.named_names.is_empty() {
+        vec![p.name.as_str()]
+    } else {
+        p.named_names.iter().map(String::as_str).collect()
+    }
+}
+
+/// Whether a call may leave the parameter out.
+// Cost: O(1).
+fn is_omittable(p: &SigParam) -> bool {
+    if p.named {
+        !p.required
+    } else {
+        p.is_optional()
+    }
+}
+
+/// Whether the parameter takes any `Mu`.
+// Cost: O(1).
+fn is_untyped(p: &SigParam) -> bool {
+    p.type_constraint.is_none()
+        && p.untyped_is_mu
+        && !matches!(p.sigil, '@' | '%' | '&')
+        && inner_signature(p).is_none()
+        && p.code_signature.is_none()
+        && p.where_constraint.is_none()
+}
+
+/// Whether `p1` takes everything `p2` does, as rakudo's `Parameter.ACCEPTS`.
+// Cost: O(n + s + c), n = names, s = the sub-signatures, c = cost of one
+// `user_type` query.
+fn param_accepts(p1: &SigParam, p2: &SigParam, user_type: &mut UserTypeCheck<'_>) -> bool {
+    if !param_type_accepts(p1, p2, user_type) {
         return false;
     }
-
-    if s2_positional.iter().any(|p| p.slurpy && p.sigil == '@')
-        && !s1_has_slurpy_array
-        && !s1_positional.iter().any(|p| p.is_capture)
-    {
+    let is_rw = |p: &SigParam| p.traits.iter().any(|t| t == "rw");
+    if (is_rw(p1) && !is_rw(p2)) || (is_omittable(p2) && !is_omittable(p1)) {
         return false;
     }
-
-    if !s1_has_slurpy_array {
-        if s2_pos_required.len() > s1_pos_all.len() {
-            return false;
-        }
-        if s1_pos_required.len() > s2_pos_required.len() {
-            return false;
-        }
-        if s2_pos_all.len() > s1_pos_all.len() {
+    if p1.named {
+        let known = names_of(p1);
+        if names_of(p2).iter().any(|name| !known.contains(name)) {
             return false;
         }
     }
+    if let Some(inner1) = inner_signature(p1) {
+        let Some(inner2) = inner_signature(p2) else {
+            return false;
+        };
+        let info = |params: &[SigParam]| SigInfo {
+            params: params.to_vec(),
+            ..SigInfo::default()
+        };
+        if !signature_smartmatch_with(&info(inner1), &info(inner2), user_type) {
+            return false;
+        }
+    }
+    if let Some(code1) = &p1.code_signature {
+        let accepted = p2
+            .code_signature
+            .as_ref()
+            .is_some_and(|code2| signature_smartmatch_with(code1, code2, user_type));
+        if !accepted {
+            return false;
+        }
+    }
+    // A `where` is decided at run time, so nothing is known to pass it; a
+    // literal is passed by the same literal.
+    if p1.where_constraint.is_some() {
+        return false;
+    }
+    match (&p1.literal_value, &p2.literal_value) {
+        (Some(lit1), Some(lit2)) => lit1.eqv(lit2),
+        (Some(_), None) => false,
+        (None, _) => true,
+    }
+}
 
-    let check_count = s1_pos_all.len().min(s2_pos_all.len());
-    for i in 0..check_count {
-        let p1 = s1_pos_all[i];
-        let p2 = s2_pos_all[i];
-        if !type_accepts(
+/// The signature that takes the argument of `p` apart: `($a, $b)` in
+/// `$x ($a, $b)`, and in `:x($y) ($a, $b)`, where `($y)` is only a name.
+// Cost: O(1).
+fn inner_signature(p: &SigParam) -> Option<&[SigParam]> {
+    let own = if p.named_alias {
+        &None
+    } else {
+        &p.sub_signature
+    };
+    own.as_deref().or(p.outer_sub_signature.as_deref())
+}
+
+/// The type part of [`param_accepts`]. The sigils `@`, `%` and `&` stand for a
+/// role of their own, whose element type the declared one is.
+// Cost: O(c), c = cost of one `user_type` query.
+fn param_type_accepts(p1: &SigParam, p2: &SigParam, user_type: &mut UserTypeCheck<'_>) -> bool {
+    let role = |p: &SigParam| match p.sigil {
+        '@' => Some("Positional"),
+        '%' => Some("Associative"),
+        '&' => Some("Callable"),
+        _ => None,
+    };
+    fn declared(p: &SigParam) -> Option<&str> {
+        let untyped = if p.untyped_is_mu { None } else { Some("Any") };
+        p.type_constraint.as_deref().or(untyped)
+    }
+    match (role(p1), role(p2)) {
+        (Some(role1), Some(role2)) if role1 == role2 => type_accepts(
             p1.type_constraint.as_deref(),
             p2.type_constraint.as_deref(),
             user_type,
-        ) {
-            return false;
+        ),
+        (Some(role1), role2) => {
+            p1.type_constraint.is_none()
+                && type_accepts(Some(role1), role2.or(declared(p2)), user_type)
         }
-        if let (Some(sub1), Some(sub2)) = (&p1.sub_signature, &p2.sub_signature) {
-            let sub_info1 = SigInfo {
-                params: sub1.clone(),
-                ..SigInfo::default()
-            };
-            let sub_info2 = SigInfo {
-                params: sub2.clone(),
-                ..SigInfo::default()
-            };
-            if !signature_smartmatch_with(&sub_info1, &sub_info2, user_type) {
-                return false;
-            }
-        }
-        if p1.sub_signature.is_some() && p2.sub_signature.is_none() {
-            return false;
-        }
-        if let (Some(cs1), Some(cs2)) = (&p1.code_signature, &p2.code_signature)
-            && !signature_smartmatch_with(cs1, cs2, user_type)
-        {
-            return false;
-        }
-        if p1.sigil == '@' && p2.sigil == '$' {
-            return false;
-        }
-        // Compare literal values: if s1 (RHS/accepting) has a literal,
-        // s2 (LHS/topic) must have the same literal value.
-        if let Some(ref lit1) = p1.literal_value {
-            match &p2.literal_value {
-                Some(lit2) => {
-                    if !lit1.eqv(lit2) {
-                        return false;
-                    }
-                }
-                None => {
-                    // s1 has a literal but s2 doesn't — s2 is more general,
-                    // so s1 does not accept s2
-                    return false;
-                }
-            }
-        }
+        (None, role2) => type_accepts(declared(p1), role2.or(declared(p2)), user_type),
     }
-
-    for i in 0..check_count {
-        let p1 = s1_pos_all[i];
-        let p2 = s2_pos_all[i];
-        if p2.is_optional() && !p1.is_optional() && !p1.slurpy {
-            return false;
-        }
-    }
-
-    let s1_named_nonslurpy: Vec<&&SigParam> = s1_named.iter().filter(|p| !p.slurpy).collect();
-    let s2_named_nonslurpy: Vec<&&SigParam> = s2_named.iter().filter(|p| !p.slurpy).collect();
-    let s2_has_slurpy_hash = s2_named.iter().any(|p| p.slurpy);
-
-    for p2 in &s2_named_nonslurpy {
-        if s1_has_slurpy_hash {
-            continue;
-        }
-        let found = s1_named_nonslurpy.iter().any(|p1| p1.name == p2.name);
-        if !found {
-            return false;
-        }
-    }
-
-    if s2_has_slurpy_hash && !s1_has_slurpy_hash && !s1_positional.iter().any(|p| p.is_capture) {
-        return false;
-    }
-
-    for p1 in &s1_named_nonslurpy {
-        if p1.required {
-            let found = s2_named_nonslurpy.iter().any(|p2| p2.name == p1.name);
-            if !found && !s2_has_slurpy_hash {
-                return false;
-            }
-        }
-    }
-
-    for p1 in &s1_named_nonslurpy {
-        if let Some(p2) = s2_named_nonslurpy.iter().find(|p| p.name == p1.name) {
-            if p2.required && !p1.required && !s1_has_slurpy_hash {
-                return false;
-            }
-            if p1.required && !p2.required {
-                return false;
-            }
-            // Compare type constraints for named params
-            if !type_accepts(
-                p1.type_constraint.as_deref(),
-                p2.type_constraint.as_deref(),
-                user_type,
-            ) {
-                return false;
-            }
-            // Compare outer sub-signatures for named params (e.g., :x($r) (Str $g, Any $i))
-            if let (Some(os1), Some(os2)) = (&p1.outer_sub_signature, &p2.outer_sub_signature) {
-                let sub_info1 = SigInfo {
-                    params: os1.clone(),
-                    ..SigInfo::default()
-                };
-                let sub_info2 = SigInfo {
-                    params: os2.clone(),
-                    ..SigInfo::default()
-                };
-                if !signature_smartmatch_with(&sub_info1, &sub_info2, user_type) {
-                    return false;
-                }
-            }
-            if p1.outer_sub_signature.is_some() && p2.outer_sub_signature.is_none() {
-                return false;
-            }
-        } else if s2_has_slurpy_hash {
-            // s2 doesn't have this named param — it relies on slurpy hash.
-            // If s1 constrains this param's type, s1 is more restrictive than s2's catch-all.
-            if !type_accepts(p1.type_constraint.as_deref(), None, user_type) {
-                return false;
-            }
-        }
-    }
-
-    true
 }
 
 fn type_accepts(

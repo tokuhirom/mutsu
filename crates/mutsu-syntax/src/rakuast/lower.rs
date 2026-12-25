@@ -118,6 +118,10 @@ pub(super) fn lower_statement_sequence(
     let mut stmts = Vec::with_capacity(node.fields.len());
     for f in &node.fields {
         let child = child_node(&f.value)?;
+        // An empty statement runs nothing and is no value.
+        if child.class == RakuAstClass::StatementEmpty {
+            continue;
+        }
         if let Some(trace) = super::origin::trace_of(child)? {
             stmts.push(trace);
         }
@@ -2035,6 +2039,7 @@ fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailur
     let (node, is_my, is_export, export_tags) =
         super::package_header::strip_scope_and_export(names, node)?;
     let (node, complaint) = super::will_trait::take_complain(names, &node)?;
+    let (node, custom_traits) = super::decl_traits::take_is_traits(names, &node)?;
     let (node, roles) = take_does_roles(names, &node)?;
     let node = &node;
     let name = call_name_str(node)?;
@@ -2053,6 +2058,7 @@ fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailur
         is_my,
         base_type,
         roles,
+        custom_traits,
         complaint: complaint.map(Box::new),
         language_version: crate::parser::current_language_version(),
         decl_id: crate::ast::next_class_decl_id(),

@@ -6,6 +6,13 @@
 
 use super::*;
 
+/// Whether `target` is a hash whose keys are strings.
+// Cost: O(1).
+fn holds_str_keys(target: &Value) -> bool {
+    let probe = target.deref_container();
+    matches!(probe.descalarize().view(), ValueView::Hash(arc) if arc.key_type.is_none() && !arc.has_typed_keys())
+}
+
 impl Interpreter {
     /// `index` with a user object key replaced by its `.Str`, when `target` is
     /// a plain (not object) `Hash` and the key's class defines its own `Str`.
@@ -16,15 +23,16 @@ impl Interpreter {
         target: &Value,
         index: Value,
     ) -> Result<Value, RuntimeError> {
+        // `%h{*-1}` and `%h{$block}` call no code: the key is the code object's `.Str`, an
+        // empty string and a warning.
+        if matches!(index.view(), ValueView::Sub(_)) && holds_str_keys(target) {
+            return self.try_compiled_method_or_interpret(index, "Str", vec![]);
+        }
         let ValueView::Instance { class_name, .. } = index.view() else {
             return Ok(index);
         };
         let class = class_name.resolve();
-        let plain_hash = {
-            let probe = target.deref_container();
-            matches!(probe.descalarize().view(), ValueView::Hash(arc) if arc.key_type.is_none() && !arc.has_typed_keys())
-        };
-        if !plain_hash || !self.has_user_method(&class, "Str") {
+        if !holds_str_keys(target) || !self.has_user_method(&class, "Str") {
             return Ok(index);
         }
         self.try_compiled_method_or_interpret(index, "Str", vec![])

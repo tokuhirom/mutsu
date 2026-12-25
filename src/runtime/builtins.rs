@@ -343,6 +343,8 @@ impl Interpreter {
             "__mutsu_supply_tapped" => self.builtin_supply_tapped(&args),
             "__mutsu_supply_tappable_tap" => Ok(crate::runtime::supply_tap_hook::builtin_supply_tappable_tap(&args)),
             "__mutsu_run_start" => self.run_cued_start_body(&args),
+            "__mutsu_setup_event" => self.run_setup_event(&args),
+            "__mutsu_break_start" => self.break_cued_start(&args),
             "__mutsu_run_dispatch" => Ok(crate::runtime::methods_promise_scheduler::run_cued_dispatch(&args)),
             "__mutsu_feed_append" => self.builtin_feed_append(&args),
             "__mutsu_feed_append_whatever" => self.builtin_feed_append_whatever(&args),
@@ -645,8 +647,7 @@ impl Interpreter {
                 args.len()
             ))),
             // Array operations
-            "shift" => self.builtin_shift(&args),
-            "pop" => self.builtin_pop(&args),
+            "shift" | "pop" => self.builtin_pop_or_shift(name, &args),
             "push" | "unshift" | "append" | "prepend" => {
                 if args.is_empty() {
                     let msg = format!(
@@ -714,7 +715,7 @@ impl Interpreter {
             "__mutsu_word_list" => Ok(Self::builtin_word_list(&args)),
             "__mutsu_val_word_list" => Ok(Self::builtin_val_word_list(&args)),
             "cache" => self.builtin_cache(&args),
-            "circumfix:<[ ]>" => Ok(Value::real_array(args.clone())),
+            "circumfix:<[ ]>" => Ok(Self::builtin_array_circumfix(&args)),
             "lol" => Ok(Value::array(args.clone())),
             "flat" => self.builtin_flat(&args),
             "duckmap" => self.builtin_duckmap(&args),
@@ -1098,6 +1099,7 @@ impl Interpreter {
             "__mutsu_cas_hash_elem" => self.builtin_cas_hash_elem(args),
             "__mutsu_atomic_pre_dec_var" => self.builtin_atomic_pre_dec_var(&args),
             "__mutsu_hyper_prefix" => self.builtin_hyper_prefix(&args),
+            "__mutsu_check_default_type" => self.builtin_check_default_type(args),
             "signal" => self.builtin_signal(&args),
             // The subscript operators as ordinary CORE routines (see
             // `builtins_postcircumfix.rs`): callable by name, and what

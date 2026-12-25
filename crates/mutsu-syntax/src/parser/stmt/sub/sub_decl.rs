@@ -248,14 +248,7 @@ pub fn register_parse_affecting_traits(
     if let Some((trait_name, ref_op)) = &traits.precedence_trait
         && let Some(ref_level) = super::super::simple::resolve_op_precedence(ref_op)
     {
-        let level = match trait_name.as_str() {
-            "tighter" => ref_level + 5,
-            // Looser than `**` is still tighter than a symbolic prefix, which
-            // is tighter than an infix just above `*`.
-            "looser" if ref_level == super::super::simple::PREC_POWER => ref_level - 1,
-            "looser" => ref_level - 5,
-            _ => ref_level,
-        };
+        let level = super::super::simple::relative_precedence(trait_name, ref_level);
         super::super::simple::register_op_precedence(name, level);
     }
     declared_op_prec(name, traits)
@@ -396,7 +389,10 @@ fn sub_decl_body_parsed(
             return Err(err);
         }
         // Validate circumfix/postcircumfix operator part count
-        validate_categorical_parts(&name)?;
+        validate_categorical_parts(&name).map_err(|mut err| {
+            err.remaining_len.get_or_insert(rest.len());
+            err
+        })?;
         // `sub meow:sym<bar> {}` (6.d+): the `:sym<>` colonpair is reserved.
         if let Some(err) = super::sub_name::reserved_sym_colonpair_error(&name) {
             return Err(err);
@@ -434,6 +430,7 @@ fn sub_decl_body_parsed(
     // Parse traits (is test-assertion, is export, returns ..., etc.)
     let at = rest;
     let (rest, mut traits) = parse_sub_traits(at)?;
+    crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, name_start);
     super::super::will_complain::refuse_routine(&traits.custom_traits, "a sub", &name, at)?;
     super::refuse_on_non_operator(&traits, "sub", &name, at)?;
     let declared_prec = register_parse_affecting_traits(&name, &traits);

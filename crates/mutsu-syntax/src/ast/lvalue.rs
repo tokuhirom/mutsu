@@ -47,7 +47,7 @@ impl Expr {
 
     /// The source key of a single literal-subscripted element of a plain
     /// variable, `@a[1]` → `"@a\0idx\01"`, `%h<k>` → `"%h\0idx\0k"`: the
-    /// encoding bind metadata and the `=:=` container-identity check use to
+    /// encoding bind metadata uses to
     /// name one element. `None` for any other shape.
     // Cost: O(|name| + |index|).
     pub fn element_source_key(&self) -> Option<String> {

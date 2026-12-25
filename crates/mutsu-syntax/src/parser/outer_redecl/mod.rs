@@ -126,6 +126,8 @@ pub enum ScopeDiagnostic {
     RedeclaredSymbol(String, i64),
     /// `X::Redeclaration` of the routine `(name, line)`.
     RedeclaredRoutine(String, i64),
+    /// `X::Redeclaration` of the method `(name, line)`.
+    RedeclaredMethod(String, i64),
     /// `X::Syntax::Number::LiteralType`.
     LiteralType(Box<literal_type::MistypedLiteral>),
 }

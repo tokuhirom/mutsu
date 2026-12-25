@@ -307,6 +307,10 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
         }
         return Ok(quotient);
     }
+    // rakudo's `mod` divides with `div`, and its error says so.
+    if r.is_numeric() && r.to_f64() == 0.0 {
+        return Ok(RuntimeError::divide_by_zero_failure(Some(l), Some("div")));
+    }
     arith_mod(l, r)
 }
 

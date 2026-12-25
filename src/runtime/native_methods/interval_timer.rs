@@ -19,7 +19,7 @@
 use crate::runtime::native_methods::SupplyEvent;
 use crate::thread_compat;
 use crate::value::Value;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -210,11 +210,50 @@ pub(crate) fn clamp_delay_secs(secs: f64) -> Duration {
     }
 }
 
+type IntervalSpecs = Mutex<HashMap<u64, (Duration, Duration)>>;
+
+fn interval_specs() -> &'static IntervalSpecs {
+    static SPECS: OnceLock<IntervalSpecs> = OnceLock::new();
+    SPECS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Make `supply_id` a `Supply.interval` of this period and initial delay. No
+/// timer runs until a consumer subscribes. Fails when the OS refuses the
+/// driver thread, so that the program hears of it where it made the supply.
+// Cost: O(1).
+pub(crate) fn declare_interval(
+    supply_id: u64,
+    period: Duration,
+    initial_delay: Duration,
+) -> std::io::Result<()> {
+    ensure_driver()?;
+    if let Ok(mut specs) = interval_specs().lock() {
+        specs.insert(supply_id, (period, initial_delay));
+    }
+    Ok(())
+}
+
+/// Whether `supply_id` is a `Supply.interval`.
+// Cost: O(1).
+pub(crate) fn is_interval(supply_id: u64) -> bool {
+    interval_specs().lock().is_ok_and(|specs| specs.contains_key(&supply_id))
+}
+
+/// The ticks of the interval `supply_id` for one new consumer, counted from 0
+/// now; `None` if `supply_id` is no interval. Dropping the receiver ends them.
+// Cost: O(log t), t = pending timers.
+pub(super) fn subscribe_interval(supply_id: u64) -> Option<super::supply_channel::SupplyReceiver> {
+    let (period, initial_delay) = *interval_specs().lock().ok()?.get(&supply_id)?;
+    let (tx, rx) = super::supply_channel::supply_event_channel();
+    register_interval(period, initial_delay, tx).ok()?;
+    Some(rx)
+}
+
 /// Register a new interval emitter: first emission after `initial_delay`
 /// (0 = as soon as the driver runs), then every `period`. Emits monotonically
 /// increasing ticks (0, 1, 2, ...) as `SupplyEvent::Emit(Int)` into `tx`
 /// until the receiver is dropped.
-pub(crate) fn register_interval(
+fn register_interval(
     period: Duration,
     initial_delay: Duration,
     tx: super::supply_channel::SupplySender,

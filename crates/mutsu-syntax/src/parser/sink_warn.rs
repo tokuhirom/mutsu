@@ -79,7 +79,7 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
     let span = STATEMENT_SPAN.with(|s| s.replace(SrcSpan::NONE));
     match stmt {
         Stmt::SetLine(..) => {}
-        Stmt::Expr(e) => warn_statement_expr(e, nil_hint, line.get(), span),
+        Stmt::Expr(e) => warn_statement_expr(e, nil_hint, line.get(), span, None),
         // The statements a desugaring groups (`:($a, $b) := @c`): written
         // blocks open with a marker.
         Stmt::Block(body) if is_modifier_body(body) => {}
@@ -111,7 +111,13 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
             // A modified statement is sunk. Only a loop or topicalizer
             // modifier alone (`1 while 0`) suggests `Nil`.
             ParsedStmt::Modified(m) => {
-                walk_stmt(&m.stmt, m.condition.is_none() && m.loop_.is_some(), line)
+                let nil_hint = m.condition.is_none() && m.loop_.is_some();
+                match m.stmt.as_ref() {
+                    Stmt::Expr(e) => {
+                        warn_statement_expr(e, nil_hint, line.get(), SrcSpan::NONE, Some(span))
+                    }
+                    stmt => walk_stmt(stmt, nil_hint, line),
+                }
             }
             // A declaration with a tail (`my $x = 1, 123`, `my $x = 1 and 2`) is
             // sunk like the plain `SyntheticBlock([head, tail])` it lowers to.
@@ -126,8 +132,12 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
                         }
                     }
                     // `my $v but True`: the whole statement is named.
-                    _ => warn_statement_expr(tail, nil_hint, line.get(), span),
+                    _ => warn_statement_expr(tail, nil_hint, line.get(), span, None),
                 }
+            }
+            // `take 1, 2 and 3`: the operand after the `take`.
+            ParsedStmt::TakeLogicalTail { op, right, .. } => {
+                super::sink_operands::warn_short_circuit_value(op, right, line.get());
             }
             // A declaration with sunk list items: each statement is sunk.
             ParsedStmt::CommaDecls(stmts) => walk_stmts(stmts, false, line),
@@ -153,6 +163,12 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
         // bodies of subs/classes/etc.) is not analysed for sink warnings.
         _ => {}
     }
+}
+
+/// The source statement being walked.
+// Cost: O(1).
+pub(super) fn source_span() -> SrcSpan {
+    SOURCE_SPAN.with(std::cell::Cell::get)
 }
 
 /// Whether `elems` is the value list the parser appends after a scalar
@@ -193,7 +209,11 @@ pub(super) fn declared_scalar(stmt: &Stmt) -> Option<&str> {
 /// real statement. Trailing bookkeeping markers (`SetLine`) are not statements
 /// and are kept out of the reckoning.
 pub(super) fn sunk_prefix(body: &[Stmt]) -> &[Stmt] {
-    match crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers) {
+    let markers = crate::ast::TailSkip::Markers;
+    // A `;` too many after the value (`do { 1;; }`) is no statement of its own.
+    let valued =
+        |stmt: &Stmt| !markers.skips(stmt) && !crate::ast::spelled::is_empty_statement(stmt);
+    match body.iter().rposition(valued) {
         Some(last) => &body[..last],
         None => body,
     }
@@ -286,8 +306,8 @@ pub(super) fn warn_expr_sink(expr: &Expr, nil_hint: bool, line: i64) {
             }
         }
         _ => {
-            if let Some(value) = short_circuit_value(expr) {
-                warn_expr_sink(value, nil_hint, line);
+            if let Some((operator, value)) = short_circuit_value(expr) {
+                super::sink_operands::warn_short_circuit_value(operator, value, line);
             } else if let Some(desc) = describe_useless(expr) {
                 emit(desc, nil_hint, line);
             }
@@ -298,8 +318,16 @@ pub(super) fn warn_expr_sink(expr: &Expr, nil_hint: bool, line: i64) {
 /// [`warn_expr_sink`] for an expression that is a whole statement, `span`
 /// being the statement's: the worry names it by its source text (`Useless use
 /// of 1  +   2`), as rakudo does, and points at it.
+/// `modified` is the span of the statement that `expr` opens and a modifier
+/// ends (`$x + 1 while f()`), whose text is not the expression's.
 // Cost: O(n), n = the size of the expression (plus the statement's text).
-fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
+fn warn_statement_expr(
+    expr: &Expr,
+    nil_hint: bool,
+    line: i64,
+    span: SrcSpan,
+    modified: Option<SrcSpan>,
+) {
     // The text is read back only for what is reported: most statements are
     // not sunk at all (an `EVAL`'s value tail), and it costs more than
     // parsing them (#22586).
@@ -317,7 +345,7 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         }
         // An operator after a declaration (`my $v but True`) takes the
         // declaration as its operand, so the whole statement is named.
-        let span = if span.is_some() {
+        let span = if span.is_some() || modified.is_some() {
             span
         } else {
             SOURCE_SPAN.with(std::cell::Cell::get)
@@ -330,8 +358,7 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
     } else if let Some((block, src)) = item_block(expr).zip(text())
         && src.starts_with("$(")
     {
-        // `$(3; 4)`: the statements before its value are sunk as well.
-        super::sink_bodies::walk_value_body(block, &std::cell::Cell::new(line));
+        super::sink_bodies::walk_value_body_first(block, line);
         Some(src)
     } else {
         describe_useless(expr).or_else(|| text().filter(|t| is_term_named_by_text(expr, t)))
@@ -339,7 +366,7 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
     let Some(desc) = desc else {
         return;
     };
-    emit_at(desc, nil_hint, line, Some(span.from));
+    emit_at(desc, nil_hint, line, Some(modified.unwrap_or(span).from));
 }
 
 /// What names a literal that is a whole statement, whose source is `text`:
@@ -409,7 +436,7 @@ fn emit(desc: String, nil_hint: bool, line: i64) {
 /// Report "Useless use of `desc` in sink context" as one of rakudo's
 /// "Potential difficulties", pointing at unit offset `at` when it is known.
 // Cost: O(l), l = the length of the pointed-at line.
-fn emit_at(desc: String, nil_hint: bool, line: i64, at: Option<u32>) {
+pub(super) fn emit_at(desc: String, nil_hint: bool, line: i64, at: Option<u32>) {
     let suffix = if nil_hint {
         " (use Nil instead to suppress this warning)"
     } else {
@@ -429,7 +456,7 @@ fn emit_at(desc: String, nil_hint: bool, line: i64, at: Option<u32>) {
 /// Returns the description (the "X" in "Useless use of X in sink context") if
 /// `expr` is a pure, side-effect-free value/expression, otherwise `None`.
 // ast-walkers: allow -- propagates sink context: visits sink positions only, by design
-fn describe_useless(expr: &Expr) -> Option<String> {
+pub(super) fn describe_useless(expr: &Expr) -> Option<String> {
     if let Some(name) = crate::ast::anonymous_variable_name(expr) {
         return Some(name.to_string());
     }

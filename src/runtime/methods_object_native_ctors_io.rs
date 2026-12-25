@@ -99,6 +99,7 @@ impl Interpreter {
                 }
                 ValueView::Pair(_, _) => {}
                 _ if positional_path.is_none() => {
+                    Self::unhandled_failure_error(&arg.deref_container())?;
                     positional_path = Some(arg.to_string_value());
                 }
                 _ => {

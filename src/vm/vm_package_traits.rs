@@ -3,6 +3,23 @@
 use super::*;
 
 impl Interpreter {
+    /// `OpCode::ClaimTypeTraits`.
+    // Cost: O(1), plus one name lookup of the handler in a shell.
+    pub(super) fn exec_claim_type_traits_op(
+        &mut self,
+        code: &CompiledCode,
+        site_idx: u32,
+        shell: bool,
+    ) {
+        let decl_id = code.constants[site_idx as usize].as_int().unwrap_or(0) as u64;
+        let left_to_declaration =
+            shell && !self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+        let mut registry = self.types.registry_mut();
+        let run = !left_to_declaration && registry.nested_shell_traits_applied.insert(decl_id);
+        drop(registry);
+        self.stack.push(Value::truth(run));
+    }
+
     // Cost: O(a + c), a = trait name bytes, c = trait_mod:<is> candidates; excludes the callback body.
     pub(super) fn exec_apply_package_trait_op(
         &mut self,
@@ -42,6 +59,17 @@ impl Interpreter {
                 Err(error) if Self::is_trait_mod_no_candidate(&error) => {}
                 Err(error) => return Err(error),
             }
+        }
+        if known_type
+            && self
+                .types
+                .registry()
+                .enum_types
+                .contains_key(package.as_str())
+        {
+            return Err(RuntimeError::new(format!(
+                "Base type has already been set for {package}"
+            )));
         }
         let method = match name {
             "rw" => Some("set_rw"),

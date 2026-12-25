@@ -133,26 +133,6 @@ pub fn coerce_to_numeric(val: Value) -> Value {
             .match_str_value()
             .map(coerce_to_numeric)
             .unwrap_or_else(|| Value::int(0)),
-        ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } if class_name == crate::sym!("Date") => {
-            let (y, m, d) = crate::value::temporal_core::date_attrs(&(attributes).as_map());
-            let epoch = crate::value::temporal_core::civil_to_epoch_days(y, m, d);
-            Value::int(epoch * 86400)
-        }
-        ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } if class_name == crate::sym!("DateTime") => {
-            let parts = crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
-            // `DateTime.Numeric` is its Instant: a leap second counts.
-            crate::value::temporal_second::seconds_of_nanos(
-                crate::value::temporal_second::datetime_to_tai_nanos(&parts),
-            )
-        }
         // A user class inheriting Int or Num carries its native payload in the
         // same reserved attribute used by `to_int` and display.  Keep
         // arithmetic on that payload instead of treating the wrapper instance
@@ -160,6 +140,7 @@ pub fn coerce_to_numeric(val: Value) -> Value {
         ValueView::Instance { attributes, .. } => {
             crate::value::numeric_payload::numeric_payload_of(&attributes)
                 .map(coerce_to_numeric)
+                .or_else(|| crate::value::temporal_core::temporal_number(&attributes.as_map()))
                 .unwrap_or_else(|| Value::int(0))
         }
         ValueView::Uni(u) => Value::int(u.len() as i64),

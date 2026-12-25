@@ -7,7 +7,17 @@ use super::*;
 // map/grep/index/adaptor pipe constructors (which route an unbounded source
 // through `runtime::unbounded_range`) in `runtime::lazy_pipe_ctors` (#10779).
 
+/// Whether the program has made a list that pulls its elements from a source.
+static PULL_LIST_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl LazyList {
+    /// Whether any pull list (`Channel.list`, a supply's lazy `.list`) was
+    /// ever made: until then no value can hold one.
+    // Cost: O(1).
+    pub fn any_pull_list() -> bool {
+        PULL_LIST_SEEN.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The `body` of a lazy list that is not a `gather`: one shared empty
     /// statement list, so building such a list allocates no body.
     // Cost: O(1) (an atomic reference-count increment).
@@ -175,6 +185,7 @@ impl LazyList {
     /// demand by reading from / advancing the cat, so mid-iteration changes to
     /// the cat's attributes take effect.
     pub fn new_cat_pull(cat: Value, mode: crate::value::CatPullMode) -> Self {
+        PULL_LIST_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
         Self {
             fixtures: None,
             origin: None,

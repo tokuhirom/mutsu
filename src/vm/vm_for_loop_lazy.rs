@@ -16,7 +16,9 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        self.exec_for_loop_lazy_gather_from(code, spec, ll, 0, body_start, loop_end, compiled_fns)
+        self.in_lazy_loop_scope(code, spec, body_start - 1, |vm| {
+            vm.exec_for_loop_lazy_gather_from(code, spec, ll, 0, body_start, loop_end, compiled_fns)
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

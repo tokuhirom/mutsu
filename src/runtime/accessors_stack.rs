@@ -227,7 +227,9 @@ impl Interpreter {
             // called through it) is a closure too: no by-name dispatch pushed
             // a `method_class_stack` entry for it, so the class below would be
             // whichever method happens to be calling it.
-            if (frame.is_block || frame.name.with_str(str::is_empty)) && is_type(&frame.package) {
+            let anonymous =
+                frame.name.is_empty() || frame.name == crate::symbol::wk::anon_routine();
+            if (frame.is_block || anonymous) && is_type(&frame.package) {
                 return Some(frame.package.resolve());
             }
         }
@@ -396,6 +398,31 @@ impl Interpreter {
         if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(topic) {
             self.env.remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(topic));
         }
+    }
+
+    /// Drop the type record of `$_` for a scope with a topic of its own, and
+    /// answer it for [`Self::put_topic_constraint`].
+    // Cost: O(1) unless a typed `$_` was ever declared; then O(d), d = the
+    // env's tiers.
+    pub(super) fn take_topic_constraint(&mut self) -> Option<Value> {
+        let topic = crate::symbol::wk::topic();
+        if !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(topic) {
+            return None;
+        }
+        let key = crate::runtime::runtime_var_meta::type_meta_key_for_sym(topic);
+        let record = self.env.get_sym(key).cloned()?;
+        self.env.remove_sym(key);
+        Some(record)
+    }
+
+    /// Give `$_` back the type record [`Self::take_topic_constraint`] took.
+    // Cost: O(1).
+    pub(super) fn put_topic_constraint(&mut self, record: Value) {
+        let topic = crate::symbol::wk::topic();
+        self.env.insert_sym(
+            crate::runtime::runtime_var_meta::type_meta_key_for_sym(topic),
+            record,
+        );
     }
 
     /// Have a backtrace name the frame just pushed after `kind`, the routine

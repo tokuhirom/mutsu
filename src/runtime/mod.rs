@@ -319,6 +319,11 @@ pub(crate) fn seed_native_subclass_payloads(
             })
         };
         attrs.insert(COMPLEX_PAYLOAD, Value::complex(part(0), part(1)));
+    } else if class_mro.contains(&crate::sym!("Date")) {
+        // What tells a `Date` from an object that merely has a `year`.
+        attrs.insert(crate::value::temporal_core::DATE_MARK, Value::TRUE);
+    } else if class_mro.contains(&crate::sym!("DateTime")) {
+        attrs.insert(crate::value::temporal_core::DATETIME_MARK, Value::TRUE);
     }
     if class_mro
         .iter()
@@ -509,7 +514,10 @@ pub(crate) fn flatten_splice_replacement_args(args: &[Value]) -> Vec<Value> {
     let single = args.len() == 1;
     let mut out: Vec<Value> = Vec::new();
     for arg in args {
-        // A lone Range or list object in a `$` container is the list too.
+        // A lone Range or list object in a `$` container is the list too, also
+        // when the variable itself was handed over (`|($range,)`).
+        let fetched = (single && arg.is_container_ref()).then(|| arg.deref_container());
+        let arg = fetched.as_ref().unwrap_or(arg);
         let storage = if single {
             arg.list_subclass_storage()
         } else {

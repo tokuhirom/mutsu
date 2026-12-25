@@ -455,6 +455,7 @@ impl Interpreter {
             }
 
             let mut frame_attrs = HashMap::new();
+            frame_attrs.insert("is-block".to_string(), Value::truth(subname.is_empty()));
             frame_attrs.insert("subname".to_string(), Value::str(subname));
             frame_attrs.insert("file".to_string(), Value::str(file));
             frame_attrs.insert("line".to_string(), Value::int(line_no));

@@ -357,7 +357,21 @@ impl Interpreter {
         // An Array's element default has one home, the store primitive's
         // (ADR-19506); only the nominal type object needs the interpreter.
         if let ValueView::Array(items, kind) = target.view() {
+            if let Some(ty) = Self::written_smiley_type(
+                items.declared_type.as_deref(),
+                items.value_type.as_deref(),
+            ) {
+                return ty;
+            }
             return items.nil_store_default(kind, |t| self.nominal_element_type_object(t));
+        }
+        if let ValueView::Hash(items) = target.view()
+            && let Some(ty) = Self::written_smiley_type(
+                items.declared_type.as_deref(),
+                items.value_type.as_deref(),
+            )
+        {
+            return ty;
         }
         // Check for explicit `is default(...)` on the container first.
         if let Some(def) = self.container_default(target) {
@@ -394,6 +408,11 @@ impl Interpreter {
             // (`(1,2,3)[11]`, `()[0]`) is out-of-range → `Nil`, so only a real
             // `Array` (`[...]`/`my @a`) gets the `Any` default.
             Value::package(crate::symbol::wk::any())
+        } else if let Some(storage) =
+            crate::vm::vm_storage_backed_instance::backing_container(target)
+        {
+            // Its element type is the backing container's (`is Array[Int]`).
+            self.typed_container_default(&storage)
         } else if let ValueView::Instance { class_name, .. } = target.view() {
             // A user subclass of Array/Hash (`class A is Array {}`) defaults
             // its missing elements to `Any` like its base container does
@@ -406,6 +425,17 @@ impl Interpreter {
         } else {
             Value::NIL
         }
+    }
+
+    /// What a missing element of a container made by `Array[Int:D].new` reads
+    /// as: `Int:D` itself. A `my Int:D @a`, whose elements read as `Int`,
+    /// names no `declared` type.
+    // Cost: O(t), t = length of the element type's name.
+    fn written_smiley_type(declared: Option<&str>, element: Option<&str>) -> Option<Value> {
+        let (declared, element) = (declared?, element?);
+        let bare = crate::type_smiley::strip_type_smiley(element);
+        (bare.len() < element.len() && declared.contains('['))
+            .then(|| Value::package(Symbol::intern(element)))
     }
 
     /// The type object a `Nil` stored into an element typed `constraint`

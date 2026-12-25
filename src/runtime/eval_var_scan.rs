@@ -56,6 +56,7 @@ pub(super) fn first_undeclared_var(interp: &Interpreter, stmts: &[Stmt]) -> Opti
         placeholder_names,
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
+        declared_types: Vec::new(),
         strict: true,
         judged_stmt: true,
         forward: None,
@@ -80,6 +81,7 @@ pub(super) fn first_outer_bind(interp: &Interpreter, stmts: &[Stmt]) -> Option<S
         placeholder_names: HashSet::new(),
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
+        declared_types: Vec::new(),
         strict: true,
         judged_stmt: true,
         forward: None,
@@ -161,6 +163,9 @@ struct UndeclaredVars<'a> {
     package_exports: std::collections::HashMap<String, Vec<String>>,
     /// Lexical scopes, innermost last, of names in `declared_var_name` form.
     scopes: Vec<HashSet<String>>,
+    /// The classes the snippet has declared so far: they are registered only
+    /// when it runs, but a suggestion may name them.
+    declared_types: Vec<String>,
     /// `no strict` is in effect: an assignment declares its target and no
     /// use is judged.
     strict: bool,
@@ -326,24 +331,7 @@ impl UndeclaredVars<'_> {
         {
             return None;
         }
-        let mut suggestions = Interpreter::suggest_declared_vars(&sigiled, &self.all_declared());
-        // A same-spelling type is the useful suggestion for a short scalar
-        // typo (`$foo` when class `Foo` exists). This mirrors the runtime
-        // strict-mode assignment error while retaining the edit-distance
-        // filter for genuinely strange variable names.
-        if suggestions.is_empty() {
-            let mut chars = name.chars();
-            if let Some(first) = chars.next() {
-                let type_name = format!(
-                    "{}{}",
-                    first.to_uppercase().collect::<String>(),
-                    chars.as_str()
-                );
-                if self.interp.types.has_class(&type_name) {
-                    suggestions.push(type_name);
-                }
-            }
-        }
+        let suggestions = self.variable_suggestions(&sigiled);
         Some(("$", name.to_string(), suggestions))
     }
 
@@ -357,13 +345,20 @@ impl UndeclaredVars<'_> {
         {
             return None;
         }
+        // A type or routine `Foo` declares no `@Foo`.
+        let bare_is_code_or_type = self.interp.env().get(name).is_some_and(|v| {
+            matches!(
+                v.deref_container().view(),
+                ValueView::Package(_) | ValueView::Routine { .. } | ValueView::Sub(_)
+            )
+        });
         if self.env_declares(&sigiled)
-            || self.env_declares(name)
+            || (self.env_declares(name) && !bare_is_code_or_type)
             || self.unit_lexical_declares(&sigiled)
         {
             return None;
         }
-        let suggestions = Interpreter::suggest_declared_vars(&sigiled, &self.all_declared());
+        let suggestions = self.variable_suggestions(&sigiled);
         Some((sigil, name.to_string(), suggestions))
     }
 
@@ -455,6 +450,9 @@ impl UndeclaredVars<'_> {
     /// available, the alias form `has $x` also `$x`) and its body lexicals,
     /// which every method of the body sees, wherever they are declared.
     fn type_body(&mut self, body: &[Stmt], stmt: &Stmt) {
+        if let Stmt::ClassDecl { name, .. } = stmt {
+            self.declared_types.push(name.resolve().to_string());
+        }
         self.in_scope(|v| {
             v.declare_type_body_vars(stmt);
             // `has ($a, $b)` arrives as a synthetic block of declarations.
