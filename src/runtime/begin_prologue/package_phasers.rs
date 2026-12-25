@@ -472,6 +472,44 @@ fn locals_of(body: &[Stmt]) -> HashSet<String> {
     locals.0
 }
 
+/// What code outside the package `name` with this `body` cannot name: what the
+/// body declares, at any depth, and the package itself. `None` when the body
+/// imports names, which are not listed anywhere.
+// Cost: O(n), n = size of the body.
+pub(super) fn member_names(name: &str, body: &[Stmt]) -> Option<HashSet<String>> {
+    #[derive(Default)]
+    struct Declared {
+        names: HashSet<String>,
+        imports: bool,
+    }
+    impl<'ast> Visit<'ast> for Declared {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            self.imports |= matches!(
+                stmt,
+                Stmt::Use { .. } | Stmt::Need { .. } | Stmt::Import { .. }
+            );
+            walk_stmt(self, stmt);
+        }
+        fn visit_name(&mut self, name: &str, kind: NameKind) {
+            if kind == NameKind::Decl {
+                self.names.insert(name.to_string());
+            }
+        }
+    }
+    let mut declared = Declared::default();
+    for stmt in body {
+        declared.visit_stmt(stmt);
+    }
+    if declared.imports {
+        return None;
+    }
+    let mut names = locals_of(body);
+    names.extend(declared.names);
+    names.insert(name.to_string());
+    names.insert("self".to_string());
+    Some(names)
+}
+
 #[derive(Default)]
 struct Locals(HashSet<String>);
 

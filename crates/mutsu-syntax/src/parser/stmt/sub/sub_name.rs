@@ -552,6 +552,40 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
     Ok((rest, base))
 }
 
+/// Refuse a declaration of an operator the compiler reads itself (`=`, `~~`),
+/// which no routine can replace.
+// Cost: O(1).
+pub fn refuse_special_form(category: &str, opname: &str) -> Result<(), PError> {
+    let special = match category {
+        "infix" => matches!(opname, "=" | ":=" | "::=" | "~~"),
+        "prefix" => opname == "|",
+        _ => false,
+    };
+    if !special {
+        return Ok(());
+    }
+    let mut message = format!(
+        "Cannot override {category} operator '{opname}', as it is a special form handled \
+         directly by the compiler"
+    );
+    if opname == "~~" {
+        message.push_str("\n(consider implementing an ACCEPTS method)");
+    }
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    for (key, value) in [
+        ("category", category),
+        ("opname", opname),
+        ("message", &message),
+    ] {
+        attrs.insert(key, crate::ast::compile_error::ErrAttr::str_from(value));
+    }
+    let error = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Syntax::Extension::SpecialForm"),
+        attrs,
+    );
+    Err(PError::fatal_with_exception(message, Box::new(error)))
+}
+
 /// Validate that circumfix/postcircumfix operators have exactly 2 delimiter parts.
 pub fn validate_categorical_parts(name: &str) -> Result<(), PError> {
     // Determine the category and expected number of parts
@@ -577,6 +611,7 @@ pub fn validate_categorical_parts(name: &str) -> Result<(), PError> {
 
     let delim_start = name.find(":<").unwrap() + 2;
     if let Some(delims) = name[delim_start..].strip_suffix('>') {
+        refuse_special_form(category, delims)?;
         let parts: Vec<&str> = delims.split_whitespace().collect();
         if parts.len() > expected {
             return Err(PError::fatal(format!(

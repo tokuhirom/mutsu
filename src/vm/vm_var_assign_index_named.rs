@@ -1510,13 +1510,6 @@ impl Interpreter {
             }
         }
         // Map containers are immutable - prevent assignment and binding to keys.
-        // A `constant %M = (a => 1)` is now a Map (declared_type "Map"), but its
-        // element assignment must die with the VALUE-level X::Assignment::RO
-        // ("Cannot modify an immutable Int (1)"), not the container-level
-        // "immutable Map" message — that is what raku reports and what the
-        // dedicated readonly-`%`-constant path further below produces. Defer to
-        // that path for a readonly, non-`:=`-bound `%`-constant hash; only a
-        // genuine bound Map value (`:=`) uses the container-level message here.
         let is_shadowing_user_class = matches!(
             self.place_env_get_sym(place, var_sym).map(Value::view),
             Some(ValueView::Instance { class_name, .. })
@@ -1540,31 +1533,23 @@ impl Interpreter {
             });
         }
         if declared_type.as_deref().is_some_and(|t| t == "Map") && !is_shadowing_user_class {
-            let is_ro_constant_hash = var_name.starts_with('%')
-                && self.lexicals.is_readonly(&var_name)
-                && matches!(
-                    self.place_env_get_sym(place, var_sym).map(Value::view),
-                    Some(ValueView::Hash(_))
-                );
-            if !is_ro_constant_hash {
-                if bind_mode {
-                    // rakudo's `Map.BIND-KEY` names the type, not the variable
-                    // ("Cannot bind to Map").
-                    return Err(RuntimeError::typed(
-                        "X::Bind",
-                        [("target".to_string(), Value::str_from("Map"))]
-                            .into_iter()
-                            .collect(),
-                    ));
-                } else {
-                    let map = self
-                        .place_env_get_sym(place, var_sym)
-                        .map(Value::deref_container);
-                    return Err(match map {
-                        Some(map) => crate::runtime::refuse_map_assignment(&map, &idx),
-                        None => RuntimeError::assignment_ro_typename("Map", "Map"),
-                    });
-                }
+            if bind_mode {
+                // rakudo's `Map.BIND-KEY` names the type, not the variable
+                // ("Cannot bind to Map").
+                return Err(RuntimeError::typed(
+                    "X::Bind",
+                    [("target".to_string(), Value::str_from("Map"))]
+                        .into_iter()
+                        .collect(),
+                ));
+            } else {
+                let map = self
+                    .place_env_get_sym(place, var_sym)
+                    .map(Value::deref_container);
+                return Err(match map {
+                    Some(map) => crate::runtime::refuse_map_assignment(&map, &idx),
+                    None => RuntimeError::assignment_ro_typename("Map", "Map"),
+                });
             }
         }
         // A Pair value (either flavour) answers `<key>` element access
@@ -2914,35 +2899,6 @@ impl Interpreter {
                 } else {
                     None
                 };
-                // A readonly `%`-var is a `constant %M` (an immutable Map): a
-                // `:=` bind leaves its name writable (ADR-0097). Element
-                // assignment must die with X::Assignment::RO, mirroring raku
-                // and mutsu's own `constant @A` behavior. Only fire for a plain
-                // Hash value; immutable Set/Bag/Mix containers keep their
-                // dedicated RO paths below.
-                // A constant bound to a real `Hash` (`constant %h = hash`,
-                // `= %(a => 1)`) keeps that mutable container, as in raku:
-                // only a Map (a list coerced by the declaration) is immutable.
-                let is_readonly_hash_var =
-                    var_name.starts_with('%') && self.lexicals.is_readonly(&var_name);
-                if is_readonly_hash_var
-                    && matches!(
-                        self.place_env_get_sym(place, var_sym).map(Value::view),
-                        Some(ValueView::Hash(h)) if h.declared_type.as_deref() == Some("Map")
-                    )
-                {
-                    let elem = match self.place_env_get_sym(place, var_sym).map(Value::view) {
-                        Some(ValueView::Hash(hd)) => hd.map.get(&key).cloned(),
-                        _ => None,
-                    };
-                    return Err(match elem {
-                        Some(v) => {
-                            let tn = crate::runtime::utils::value_type_name(&v);
-                            RuntimeError::assignment_ro_typename(tn, &v.to_string_value())
-                        }
-                        None => RuntimeError::assignment_ro(None),
-                    });
-                }
                 // Type check for parameterized SetHash[T]/BagHash[T]/MixHash[T]
                 // element binding. Only applies when the declared type is explicitly
                 // parameterized (e.g. SetHash[Str]), not when the constraint is just
@@ -4038,6 +3994,31 @@ impl Interpreter {
         result
     }
 
+    /// Refuses a chained store through a key the variable's Map does not have
+    /// (`%map<b><c> = 1`): the step reads `Nil`, and nothing vivifies in a Map.
+    // Cost: O(k), k = length of the key.
+    fn refuse_absent_map_step(
+        &self,
+        place: StorePlace,
+        var_sym: Symbol,
+        key: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(root) = self.place_env_get_sym(place, var_sym) else {
+            return Ok(());
+        };
+        let root = root.descalarize();
+        if !root.is_immutable_map() || !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_))
+        {
+            return Ok(());
+        }
+        match root.view() {
+            ValueView::Hash(map) if !map.contains_key(&key.to_string_value()) => {
+                Err(RuntimeError::assignment_ro_nil())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn exec_index_assign_expr_nested_op_body(
         &mut self,
         code: &CompiledCode,
@@ -4111,6 +4092,9 @@ impl Interpreter {
             )
         {
             return result;
+        }
+        if !is_bind_value && !inner_positional {
+            self.refuse_absent_map_step(place, var_sym, &inner_idx)?;
         }
 
         // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
@@ -5886,6 +5870,11 @@ impl Interpreter {
             ) {
                 return result;
             }
+        }
+        if !Self::is_bind_index_value(&raw_val_for_junction)
+            && flags_for_token.first() == Some(&false)
+        {
+            self.refuse_absent_map_step(place, var_sym, &indices_val[0])?;
         }
 
         // Junction / slice OUTERMOST subscript (`%h<a><b>{any('p','q')} = v`):

@@ -1,19 +1,14 @@
 use Test;
 
-# `is default(...)` on a class attribute is now precompiled into a child
-# chunk at plan-lowering time (ADR-0019 D2c) instead of being re-compiled by
-# `eval_block_value` every time the class body registers. Exercise the
-# non-literal-expression path (forces the `Compiled` chunk, not the `Literal`
-# fast path) and repeated registration of the same declaration site with
-# different closed-over state, to make sure the precompiled chunk resolves
-# free variables dynamically per registration rather than baking in a stale
-# value.
+# The argument of `is default(...)` on a class attribute is evaluated once,
+# while the program compiles (#24050): a constant or a `BEGIN` value is known
+# there, a `my` variable has no value yet, in every registration of the class.
 
 # Non-literal is-default expression on a class attribute.
 {
-    my $base = 10;
+    constant BASE = 10;
     class WithComputedDefault {
-        has $.x is default($base + 5) is rw;
+        has $.x is default(BASE + 5) is rw;
     }
     my $obj = WithComputedDefault.new;
     is $obj.x, 15, 'is default(...) with a non-literal expr evaluates correctly';
@@ -21,32 +16,32 @@ use Test;
     is $obj.x, 15, 'assigning Nil restores the computed default';
 }
 
-# The same declaration site re-registered across loop iterations must see
-# each iteration's own closed-over value, not a value baked in once.
+# The same declaration site re-registered across loop iterations keeps the one
+# value; the loop variable had none when it was computed.
 {
     my @firsts;
     my @restored;
     for 1..3 -> $n {
         my class Repeated {
-            has $.y is default($n * 100) is rw;
+            has $.y is default($n) is rw;
         }
         my $obj = Repeated.new;
         @firsts.push($obj.y);
+        $obj.y = 5;
         $obj.y = Nil;
         @restored.push($obj.y);
     }
-    is-deeply @firsts, [100, 200, 300],
-        'is default(...) picks up each registration\'s own loop-variable binding';
-    is-deeply @restored, [100, 200, 300],
-        'Nil-restore after repeated registration uses the matching binding too';
+    is-deeply @firsts, [Any, Any, Any],
+        'is default(...) does not see the loop variable of a registration';
+    is-deeply @restored, [Any, Any, Any],
+        'nor does the value that Nil restores';
 }
 
 # `is default(...)` alongside an explicit `=` initializer: the initializer
 # wins on construction, the is-default value wins after Nil is assigned.
 {
-    my $d = 7;
     class WithBoth {
-        has $.z is default($d * 2) is rw = 1;
+        has $.z is default(BEGIN 7 * 2) is rw = 1;
     }
     my $obj = WithBoth.new;
     is $obj.z, 1, 'explicit initializer wins over is default(...) on construction';

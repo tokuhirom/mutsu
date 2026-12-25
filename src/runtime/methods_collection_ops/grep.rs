@@ -171,7 +171,10 @@ impl Interpreter {
                 let mut filtered_values = Vec::new();
                 let mut quit = None;
                 for value in source_values {
-                    match self.eval_grep_over_items(args.first().cloned(), vec![value]) {
+                    let kept = self.with_catch_marker(|this| {
+                        this.eval_grep_over_items(args.first().cloned(), vec![value])
+                    });
+                    match kept {
                         Ok(kept) => filtered_values.extend(Self::value_to_list(&kept)),
                         Err(e) => {
                             quit = Some(crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(e)?);
@@ -486,7 +489,13 @@ impl Interpreter {
         let mut matches = crate::value::PullOut::default();
         // A `-> $a is rw` callback writes through its parameter, so it takes
         // each slot's own container; every other callback reads the value.
-        let cells = func.as_ref().is_some_and(binds_element_containers);
+        // So does one that writes the `$_` of a typed array.
+        let cells = func.as_ref().is_some_and(|func| {
+            binds_element_containers(func)
+                || crate::runtime::callback_containers::callback_writes_typed_elements(
+                    &source, func,
+                )
+        });
         let element = |i: usize| {
             if cells {
                 let array = live.array_or(&source);

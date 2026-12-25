@@ -83,6 +83,15 @@ const CONCAT: &[CoreSig] = &[
     ("Any:D", "Str:D"),
     ("Str:D", "Any:D"),
 ];
+/// `infix:<xx>`'s core set: a block to run each time, or a value to repeat.
+const REPEAT: &[CoreSig] = &[
+    ("Code", "Int:D"),
+    ("Code", "Bool:D"),
+    ("Code", "Whatever"),
+    ("Mu", "Int:D"),
+    ("Mu", "Bool:D"),
+    ("Mu", "Whatever"),
+];
 /// `infix:<cmp>` has by far the largest core set; these are the rows that can
 /// beat a user candidate. `(Real:D $a, \b)` and `(\a, Real:D $b)` are the
 /// half-typed rows, which is why `cmp` needs a per-operand typed count.
@@ -190,6 +199,8 @@ fn core_infix_shape(name: &str) -> Option<CoreInfixShape> {
         // `(Mu:D \a, Mu:D \b)`.
         "min" | "max" => (&[INT_NUM], Some("Mu")),
         "~" => (&[CONCAT, BLOB_PAIR], None),
+        // The left side of `xx` arrives as code unless it is a constant.
+        "xx" => (&[REPEAT], None),
         "eq" | "ne" | "lt" | "gt" | "le" | "ge" | "leg" => (&[STR_PAIR, BLOB_PAIR], Some("Mu")),
         "cmp" => (
             &[

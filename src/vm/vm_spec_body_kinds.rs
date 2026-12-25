@@ -66,6 +66,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NoRwBind(_)
         | SOp::NoAttrRw
         | SOp::BareWord(_)
+        | SOp::HashVar(_)
         | SOp::Defined
         | SOp::Capture(_)
         | SOp::Made
@@ -103,6 +104,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::SlipRefill(_)
         | SOp::ReduceSlip { .. }
         | SOp::HyperScalar(_)
+        | SOp::Concat
         | SOp::ImportWord { .. }
         | SOp::IndexRecv(_)
         | SOp::Itemize
@@ -188,6 +190,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::NoRwBind(_)
             | SOp::NoAttrRw
             | SOp::BareWord(_)
+            | SOp::HashVar(_)
             | SOp::Defined
             | SOp::Capture(_)
             | SOp::Made
@@ -233,6 +236,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::SlipRefill(_)
             | SOp::ReduceSlip { .. }
             | SOp::HyperScalar(_)
+            | SOp::Concat
             | SOp::HashRowStore(_)
             | SOp::AttrElemStore(_)
     )

@@ -303,7 +303,14 @@ pub(crate) fn supply_channel_is_exclusive(supply_id: u64) -> bool {
 }
 
 /// The name is historical: it once handed over the sole receiver.
+///
+/// A `Supply.interval` ticks from 0 for each consumer, so subscribing to one
+/// starts a timer of its own ([`super::interval_timer::subscribe_interval`]).
 pub(crate) fn take_supply_channel(supply_id: u64) -> Option<super::supply_channel::SupplyReceiver> {
+    if let Some(ticks) = super::interval_timer::subscribe_interval(supply_id) {
+        mark_supply_live_tapped(supply_id);
+        return Some(ticks);
+    }
     let subscribed = supply_channel_map().lock().ok().and_then(|mut map| {
         // A source whose consumers *compete* rather than each seeing every
         // value (an `IO::Socket::Async` connection's read Supply) keeps the old
@@ -417,6 +424,11 @@ struct SupplierRuntimeState {
     /// The supply block whose emitter this is was closed or has quit: its
     /// `whenever` bodies and phasers no longer run.
     block_closed: bool,
+    /// The supply block whose emitter this is closes before it reports `done`:
+    /// see [`supplier_mark_closes_first`].
+    closes_first: bool,
+    /// The `whenever` of the block that ended last did so by `last`.
+    ended_by_last: bool,
     /// Push sinks registered by consuming drive loops (react / `await
     /// $supply` / control waits). Every emit/done/quit is pushed to each
     /// registered sink under this registry's lock, so a later
@@ -1041,6 +1053,44 @@ pub(in crate::runtime) fn supplier_mark_block_closed(supplier_id: u64) {
     if let Ok(mut map) = supplier_state_map().lock() {
         map.entry(supplier_id).or_default().block_closed = true;
     }
+}
+
+/// Record that the supply block whose emitter is `supplier_id` has its only
+/// `whenever` as its last statement. Rakudo runs such a block by a simpler
+/// road (`SUPPLY-ONE-WHENEVER`), which tears it down before its `done`.
+// Cost: O(1).
+pub(in crate::runtime) fn supplier_mark_closes_first(supplier_id: u64) {
+    if let Ok(mut map) = supplier_state_map().lock() {
+        map.entry(supplier_id).or_default().closes_first = true;
+    }
+}
+
+/// Record how the latest `whenever` of the block of `supplier_id` ended: by
+/// `last` in its body, or otherwise.
+// Cost: O(1).
+pub(in crate::runtime) fn supplier_note_whenever_end(supplier_id: u64, by_last: bool) {
+    if let Ok(mut map) = supplier_state_map().lock() {
+        map.entry(supplier_id).or_default().ended_by_last = by_last;
+    }
+}
+
+/// Does the supply block whose emitter is `supplier_id` have its only
+/// `whenever` as its last statement?
+// Cost: O(1).
+pub(in crate::runtime) fn supplier_has_one_whenever(supplier_id: u64) -> bool {
+    supplier_state_map()
+        .lock()
+        .is_ok_and(|map| map.get(&supplier_id).is_some_and(|s| s.closes_first))
+}
+
+/// Does the supply block whose emitter is `supplier_id` run its CLOSE phasers
+/// before it reports the `done` its `whenever`s bring about?
+// Cost: O(1).
+pub(in crate::runtime) fn supplier_closes_first(supplier_id: u64) -> bool {
+    supplier_state_map().lock().is_ok_and(|map| {
+        map.get(&supplier_id)
+            .is_some_and(|s| s.closes_first || s.ended_by_last)
+    })
 }
 
 /// Was the supply block whose emitter is `supplier_id` closed, or did it quit?

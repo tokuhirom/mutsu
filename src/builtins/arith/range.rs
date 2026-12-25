@@ -140,3 +140,93 @@ pub(crate) fn int_range(a: i64, b: i64, excl_start: bool, excl_end: bool) -> Val
         (true, true) => Value::range_excl_both(a, b),
     }
 }
+
+/// The ends of a numeric range as exact numbers, for comparisons a `Num` is
+/// too coarse for: it holds neither `2**53 + 1` nor every rational next to an
+/// end. An open end is `None`.
+struct ExactRange {
+    start: Option<Value>,
+    end: Option<Value>,
+    excl_start: bool,
+    excl_end: bool,
+}
+
+/// Whether `v` is an integer or a rational with a value.
+// Cost: O(1).
+fn is_exact(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => true,
+        ValueView::Rat(_, d) | ValueView::FatRat(_, d) => d != 0,
+        ValueView::BigRat(_, d) => !num_traits::Zero::is_zero(d),
+        _ => false,
+    }
+}
+
+impl ExactRange {
+    /// `None` when `range` is no Range or an end is neither exact nor open.
+    // Cost: O(1).
+    fn of(range: &Value) -> Option<Self> {
+        let (start, end, excl_start, excl_end) = range_bounds(range)?;
+        // The compact kinds write an open end as `i64::MAX`, an open start as
+        // `i64::MIN` (see `int_range`).
+        let compact = !matches!(range.view(), ValueView::GenericRange { .. });
+        let exact = |bound: Value, sentinel: i64, limit: f64| {
+            let open = match bound.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => true,
+                ValueView::Num(n) => n == limit,
+                ValueView::Int(n) => compact && n == sentinel,
+                _ => false,
+            };
+            match open {
+                true => Some(None),
+                false => is_exact(&bound).then_some(Some(bound)),
+            }
+        };
+        Some(Self {
+            start: exact(start, i64::MIN, f64::NEG_INFINITY)?,
+            end: exact(end, i64::MAX, f64::INFINITY)?,
+            excl_start,
+            excl_end,
+        })
+    }
+}
+
+/// Whether an integer or a rational `val` lies in `range`, compared exactly.
+/// `None` when `val` or an end is anything else.
+// Cost: O(1), or O(d) for numbers of `d` digits.
+pub(crate) fn exact_in_range(range: &Value, val: &Value) -> Option<bool> {
+    use crate::runtime::compare_values;
+    if !is_exact(val) {
+        return None;
+    }
+    let range = ExactRange::of(range)?;
+    let above = range.start.is_none_or(|start| {
+        let order = compare_values(val, &start);
+        order > 0 || (order == 0 && !range.excl_start)
+    });
+    let below = range.end.is_none_or(|end| {
+        let order = compare_values(val, &end);
+        order < 0 || (order == 0 && !range.excl_end)
+    });
+    Some(above && below)
+}
+
+/// Whether the range `inner` lies in the range `outer`, compared exactly.
+/// `None` when an end is neither exact nor open.
+// Cost: O(1), or O(d) for ends of `d` digits.
+pub(crate) fn exact_range_in_range(inner: &Value, outer: &Value) -> Option<bool> {
+    let (inner, outer) = (ExactRange::of(inner)?, ExactRange::of(outer)?);
+    // How far the end of `inner` lies inside the one of `outer`.
+    let inside = |end: &Option<Value>, limit: &Option<Value>, sign: i32| match (end, limit) {
+        (Some(end), Some(limit)) => sign * crate::runtime::compare_values(end, limit),
+        (Some(_), None) => 1,
+        (None, Some(_)) => -1,
+        (None, None) => 0,
+    };
+    let start = inside(&inner.start, &outer.start, 1);
+    let end = inside(&inner.end, &outer.end, -1);
+    Some(
+        (start > 0 || (start == 0 && (inner.excl_start || !outer.excl_start)))
+            && (end > 0 || (end == 0 && (inner.excl_end || !outer.excl_end))),
+    )
+}

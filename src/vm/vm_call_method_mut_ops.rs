@@ -1252,6 +1252,20 @@ impl Interpreter {
             self.stack.push(element);
             return Ok(());
         }
+        // `$undefined.AT-POS(3)` reads the element an assignment would create
+        // (`Any.AT-POS(Any:U $SELF is rw: Int:D)`): there is nothing in it yet.
+        if let ValueView::Package(class) = target.view()
+            && modifier.is_none()
+            && method == "AT-POS"
+            && let [index] = args.as_slice()
+            && matches!(index.view(), ValueView::Int(_))
+            && !self.has_user_method(class.as_str(), method)
+            && crate::builtins::method_table::containerless_type_object(self, target_name, &target)
+                .is_none()
+        {
+            self.stack.push(Value::package(crate::symbol::wk::any()));
+            return Ok(());
+        }
         // Two more dispatch shapes that touch no env -- a pure native method on
         // an immutable scalar receiver, and text output to a native
         // `IO::Handle` -- are answered here, before the flatten below, for the

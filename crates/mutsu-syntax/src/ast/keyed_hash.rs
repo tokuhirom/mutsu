@@ -7,6 +7,8 @@
 //! the `Any` itself; the RakuAST converter reads it to leave the declaration's
 //! `type` out.
 
+use crate::parser::split_top_level_commas;
+
 /// The `(value type, key type)` of a keyed hash's type-constraint string
 /// (`"Int{Str}"` → `("Int", "Str")`), or `None` for any other type.
 // Cost: O(k), k = length of the type string.
@@ -19,4 +21,34 @@ pub fn split(type_constraint: &str) -> Option<(&str, &str)> {
 /// The type-constraint string for a keyed hash, the inverse of [`split`].
 pub fn join(value_type: Option<&str>, key_type: &str) -> String {
     format!("{}{{{key_type}}}", value_type.unwrap_or("Any"))
+}
+
+/// The type constraint an `is Hash[V]` / `is Hash[V, K]` trait gives a `%`
+/// variable: `my %h is Hash[Int, Str]` declares what `my Int %h{Str}` does.
+/// `None` for any other trait.
+// Cost: O(n), n = length of the trait name.
+pub fn from_is_trait(trait_name: &str) -> Option<String> {
+    let args = trait_name.strip_prefix("Hash[")?.strip_suffix(']')?;
+    match split_top_level_commas(args)[..] {
+        [value] if !value.trim().is_empty() => Some(value.trim().to_string()),
+        [value, key] => Some(join(Some(value.trim()), key.trim())),
+        _ => None,
+    }
+}
+
+/// A parameterized type's name as `.^name` spells it, with nothing after the
+/// commas between its arguments: `Hash[Num, Str]` is `Hash[Num,Str]`.
+// Cost: O(n), n = length of the name; no allocation without a space.
+pub fn canonical_name(type_name: &str) -> std::borrow::Cow<'_, str> {
+    let Some((base, rest)) = type_name.split_once('[') else {
+        return type_name.into();
+    };
+    let Some(args) = rest.strip_suffix(']').filter(|args| args.contains(' ')) else {
+        return type_name.into();
+    };
+    let args: Vec<_> = split_top_level_commas(args)
+        .into_iter()
+        .map(|arg| canonical_name(arg.trim()))
+        .collect();
+    format!("{base}[{}]", args.join(",")).into()
 }

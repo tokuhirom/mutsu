@@ -23,6 +23,40 @@ pub(in crate::parser) fn warn(trait_name: &str, declared: &str) {
     );
 }
 
+/// The traits of a routine or a parameter that rakudo reports when they are
+/// repeated; the rest, a user's own among them, may be written again.
+const ONCE_TRAITS: &[&str] = &[
+    "tighter", "looser", "equiv", "rw", "default", "readonly", "raw", "assoc", "pure", "export",
+    "item",
+];
+
+/// [`warn`] for each repeated `is` trait of the routine or the parameter that
+/// `declared` starts with, whose trait names are `names`.
+// Cost: O(n * n), n = number of traits.
+pub(in crate::parser) fn warn_repeated<'a>(names: impl Iterator<Item = &'a str>, declared: &str) {
+    let mut seen: Vec<&str> = Vec::new();
+    for name in names.filter(|name| ONCE_TRAITS.contains(name)) {
+        if seen.contains(&name) {
+            warn(name, declared);
+        } else {
+            seen.push(name);
+        }
+    }
+}
+
+/// [`warn_repeated`] for a routine's traits.
+// Cost: as `warn_repeated`.
+pub(in crate::parser) fn warn_repeated_routine(
+    traits: &[crate::ast::routine_trait::RoutineTrait],
+    declared: &str,
+) {
+    let names = traits.iter().filter_map(|t| match t {
+        crate::ast::routine_trait::RoutineTrait::Is { name, .. } => Some(name.as_str()),
+        _ => None,
+    });
+    warn_repeated(names, declared);
+}
+
 /// [`warn`] for the variable `name` (`a` for `$a`, else with its sigil) of the
 /// parenthesized declaration `group`.
 // Cost: O(n), n = the length of `group`.

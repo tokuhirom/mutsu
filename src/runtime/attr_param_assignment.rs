@@ -52,7 +52,7 @@ impl Interpreter {
         name: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        if crate::value::attr_twigil_sigil(name).is_some_and(|sigil| sigil != '$') {
+        if crate::value::attr_twigil_sigil(name) == Some('&') {
             return Ok(value);
         }
         self.attributive_param_value(name, value)
@@ -82,7 +82,7 @@ impl Interpreter {
                     return Err(self.typecheck_binding_parameter_failure(name, role, &value));
                 }
                 if let Some(type_name) = self.types.attribute_is_type_in_mro(class, bare) {
-                    return self.coerce_value_to_is_type(&type_name, sigil, value);
+                    return self.coerce_value_to_is_type(&type_name, sigil, value, false);
                 }
                 let value = self.attr_assignment_source(class, bare, sigil, value)?;
                 let shape = self
@@ -110,7 +110,10 @@ impl Interpreter {
                     .map(|tc| self.attribute_reported_constraint(class, bare, &tc));
                 // The binder adds the element default
                 // (`keep_attribute_element_default`).
-                self.apply_attr_container_element_type_with(name, value, false, constraint)
+                let value =
+                    self.apply_attr_container_element_type_with(name, value, false, constraint)?;
+                value.note_vivified();
+                Ok(value)
             }
             // `&!f`: the parameter's own check has seen a Callable.
             '&' => Ok(value),

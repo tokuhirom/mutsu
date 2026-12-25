@@ -190,7 +190,7 @@ pub fn param_traits(input: &str) -> PResult<'_, ParamTraits> {
         if let Some(r) = super::super::keyword("is", rest) {
             let (r, _) = ws1(r)?;
             let (r, name) = super::super::ident(r)?;
-            let (r, arg) = super::super::sub::validate_param_trait(&name, &traits, r)?;
+            let (r, arg) = super::super::sub::param_trait_argument(r)?;
             if let Some(arg) = arg {
                 args.push((name.clone(), arg));
             }

@@ -1,3 +1,4 @@
+use super::vm_return_check_frame::ReturningRoutine;
 use super::*;
 use crate::value::ValueMap;
 
@@ -1254,14 +1255,14 @@ impl Interpreter {
         self.leave_routine_package(saved_package);
 
         self.current_unit = saved_unit;
-        let definite_value = match &cached_return {
+        let finished = match &cached_return {
             Some(spec) => self.light_finish_cached_return(
                 cf,
                 spec,
                 fail_bypass,
                 (&explicit_return, explicit_origin),
                 &ret_val,
-            )?,
+            ),
             None => self.light_finish_return(
                 cf,
                 result.is_ok(),
@@ -1269,8 +1270,11 @@ impl Interpreter {
                 &ret_val,
                 fail_bypass,
                 explicit_origin,
-            )?,
+            ),
         };
+        let definite_value = self.with_returning_frame(finished, || {
+            ReturningRoutine::of_function(cf, func_name_sym)
+        })?;
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {

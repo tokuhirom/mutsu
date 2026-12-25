@@ -16,7 +16,7 @@ use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast_visit::Visit;
 
-use super::fatal_worries::{self, FatalScopes, Worry};
+use super::fatal_worries::{self, PragmaScopes, Worry};
 use super::outer_redecl::{ScopeDiagnostic, UnitScan};
 use super::sink_bodies;
 use super::sink_warn;
@@ -116,14 +116,14 @@ impl UnitPasses {
     /// Publish the warnings of a unit whose parse succeeded: the variables
     /// declared twice, then the sink warnings.
     /// Under `use fatal` they are the unit's compile error instead, which is
-    /// returned.
+    /// returned. `no worries` drops those of its scope.
     // Cost: O(w·l), w = warnings found, l = length of the line each is on; with
     // a warning also O(n), n = size of the unit.
     pub(super) fn publish_warnings(mut self, stmts: &[Stmt]) -> Option<ParseFailure> {
         let redeclared = self.redecl.take_worries();
-        let sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
+        let mut sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
         if !(redeclared.is_empty() && sunk.is_empty()) {
-            let fatal = FatalScopes::of(stmts);
+            let fatal = PragmaScopes::of("fatal", stmts);
             let all = sunk
                 .iter()
                 .map(sunk_worry)
@@ -133,9 +133,14 @@ impl UnitPasses {
                     at: worry.at,
                     redeclared: Some(worry.symbol.clone()),
                 }));
-            let (errors, worries): (Vec<_>, Vec<_>) = all.partition(|worry| fatal.cover(worry));
+            let (errors, worries): (Vec<_>, Vec<_>) =
+                all.partition(|worry| fatal.state(worry) == Some(true));
             if !errors.is_empty() {
                 return fatal_worries::failure(errors, &worries);
+            }
+            if !sunk.is_empty() {
+                let worries = PragmaScopes::of("worries", stmts);
+                sunk.retain(|warning| worries.state(&sunk_worry(warning)) != Some(false));
             }
         }
         for worry in redeclared {
