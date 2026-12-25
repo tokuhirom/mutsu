@@ -117,6 +117,9 @@ pub(crate) struct ControlState {
     /// handler via `.last()` and, if it is `resume_safe`, run it inline at the
     /// raise site (cross-frame resumable warn). See `vm::ControlHandlerEntry`.
     pub(crate) control_handlers: Vec<crate::vm::ControlHandlerEntry>,
+    /// The frames where the last `proceed`, `succeed` or `done` was raised
+    /// under a CONTROL handler, which runs after they have ended.
+    pub(crate) raised_at: Option<Arc<crate::vm::BacktraceCapture>>,
     /// ADR-0072: active exception-absorbing regions on the dynamic call stack —
     /// every `try` and every block with a `CATCH { }`. A `die` raised deep inside
     /// a protected body consults `.last()`: when that innermost region's CATCH is
