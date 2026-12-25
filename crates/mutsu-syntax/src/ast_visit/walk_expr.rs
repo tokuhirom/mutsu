@@ -333,6 +333,16 @@ pub fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr) {
             dwim_right: _,
         } => {
             v.visit_name(op, NameKind::Operator);
+            let routine = match e {
+                Expr::HyperFuncOp { .. } => Some(op.trim_start_matches('&')),
+                // `@a >>[&op]=>> 3`
+                _ => op
+                    .strip_prefix("[&")
+                    .and_then(|op| op.strip_suffix("]=").or_else(|| op.strip_suffix(']'))),
+            };
+            if let Some(name) = routine {
+                v.visit_name(name, NameKind::CodeVar);
+            }
             v.visit_expr(left);
             v.visit_expr(right);
         }
@@ -344,6 +354,10 @@ pub fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr) {
         } => {
             v.visit_name(meta, NameKind::Operator);
             v.visit_name(op, NameKind::Operator);
+            // `@a Z[&op] @b` calls the `&op` in scope.
+            if let Some(infix) = crate::rakuast::function_meta::routine_infix(op) {
+                v.visit_name(infix.name, NameKind::CodeVar);
+            }
             v.visit_expr(left);
             v.visit_expr(right);
         }

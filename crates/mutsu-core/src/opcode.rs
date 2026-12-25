@@ -3223,6 +3223,11 @@ pub enum OpCode {
     /// under `use fatal`, where it still explodes. Unlike `SinkPop` this arm
     /// must not force lazy values or run user `sink` methods either.
     SinkPopAssign,
+    /// After a method call that sets `$/` (`.match`, `.subst`,
+    /// `.subst-mutate`) in a scope with a `my $/` of its own: the method
+    /// wrote the routine's `$/` by name, and this takes it over into the
+    /// slot. A `$/` parameter, which is read-only, keeps its value.
+    TakeMatchVar,
     /// Statement-prefix `quietly`: push a warning-suppression frame so any
     /// warning raised while evaluating the following expression is silenced
     /// (the warn still resumes in place with its resume value, matching Raku's
@@ -13778,7 +13783,10 @@ impl CompiledCode {
     pub fn op_code_var_read_const_idx(op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetCodeVar(idx) | OpCode::GetCodeVarLocal { name_idx: idx, .. } => Some(*idx),
-            OpCode::CallOnCodeVar { name_idx, .. } => Some(*name_idx),
+            // `@a >>[&f]>> @b` calls the lexical `&f`.
+            OpCode::CallOnCodeVar { name_idx, .. } | OpCode::HyperFuncOp { name_idx, .. } => {
+                Some(*name_idx)
+            }
             _ => None,
         }
     }

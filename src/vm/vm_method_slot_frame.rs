@@ -766,7 +766,15 @@ impl Interpreter {
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let result = self.call_compiled_method_slot_in_unit(call, args, base, resume);
         self.current_unit = saved_unit;
-        result
+        result.map_err(|err| {
+            self.binder_error_in_method(
+                err,
+                call.owner_sym,
+                call.method_sym,
+                call.method_def,
+                call.cc,
+            )
+        })
     }
 
     fn call_compiled_method_slot_in_unit(
