@@ -142,11 +142,19 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
             let s = s.trim();
             if let Ok(n) = s.parse::<i64>() {
                 Expr::Literal(crate::ast::Literal::int(n))
-            } else if let Ok((leftover, expr)) = crate::parser::expr::expression(s) {
-                interp_error::refuse_second_term(leftover);
-                expr
             } else {
-                Expr::Literal(literal_str(s.to_string()))
+                match crate::parser::expr::expression(s) {
+                    Ok((leftover, expr)) => {
+                        interp_error::refuse_second_term(leftover);
+                        expr
+                    }
+                    // `"$a[+]"`: a `[` after a variable opens a subscript,
+                    // whatever stands in it.
+                    Err(error) => {
+                        interp_error::refuse_subscript(error, input);
+                        Expr::Literal(literal_str(s.to_string()))
+                    }
+                }
             }
         };
         let parts = split_top_level_commas(content);
@@ -169,6 +177,11 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
             },
             &after_bracket[end + 1..],
         );
+    }
+    // `"$a[1"`: the subscript never ends.
+    if input.starts_with('[') {
+        interp_error::refuse_subscript(crate::parser::PError::expected("']'"), input);
+        return (target, input);
     }
     // Curly brace indexing: %hash{expr}, likewise
     if let Some(after_brace) = input.strip_prefix('{') {
@@ -204,12 +217,16 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
                         .collect();
                     elems.map(Expr::ArrayLiteral)
                 } else {
-                    crate::parser::expr::expression(content)
-                        .ok()
-                        .map(|(leftover, e)| {
+                    match crate::parser::expr::expression(content) {
+                        Ok((leftover, e)) => {
                             interp_error::refuse_second_term(leftover);
-                            e
-                        })
+                            Some(e)
+                        }
+                        Err(error) => {
+                            interp_error::refuse_subscript(error, input);
+                            None
+                        }
+                    }
                 };
                 if let Some(index) = index {
                     // The subscript is a `semilist`: its statements are

@@ -98,7 +98,7 @@ pub fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
                 let Expr::Spelled(spelled) = std::mem::replace(expr, Expr::Whatever) else {
                     unreachable!("matched above");
                 };
-                *expr = spelled.expr;
+                *expr = spelled.into_plain();
             }
             match expr {
                 Expr::Literal(literal) => {

@@ -5379,8 +5379,8 @@ impl Interpreter {
             }
             // Cost: O(1) unless the target is a type object, then as its
             // parameterization (memoized for type arguments).
-            OpCode::TypeNameSubscript { grouped } => {
-                self.exec_type_name_subscript_op(*grouped)?;
+            OpCode::TypeNameSubscript { grouped, name_idx } => {
+                self.exec_type_name_subscript_op(code, *grouped, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices (see
