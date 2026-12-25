@@ -112,13 +112,38 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
                 arity: u8::try_from(*arity).ok()?,
             })
         }
-        OpCode::WrapVarRef { .. } => {
+        // An argument that an `is rw` parameter would bind the variable, the
+        // attribute or the element of.
+        OpCode::WrapVarRef { .. } | OpCode::MarkRwArgRefContext { .. } => {
             let call = consuming_call(body, at)?;
             sub_call_op(body, call)?;
             Some(SOp::ValueArg(u16::try_from(call).ok()?))
         }
         _ => None,
     }
+}
+
+/// `%h<k>` or `@a[$i]` as an argument of a sub called by name (`IndexArgRef`
+/// at body op `at`): the check that the callee binds its value, then the
+/// read. The check leaves the operands alone, so the frame can run the op when
+/// either stops.
+// Cost: O(a), a = the ops of the call's arguments after `at`.
+pub(super) fn sub_index_arg(body: &CompiledCode, at: usize) -> Option<(SOp, SOp)> {
+    let OpCode::IndexArgRef(m) = body.ops.get(at)? else {
+        return None;
+    };
+    if !matches!(m.mark.callee, crate::opcode::RwArgCallee::Named { .. }) {
+        return None;
+    }
+    // The op takes two operands and leaves the argument.
+    let call = consuming_call(body, at)?;
+    sub_call_op(body, call)?;
+    let read = if m.is_positional {
+        SOp::Index
+    } else {
+        SOp::IndexKey
+    };
+    Some((SOp::ValueArg(u16::try_from(call).ok()?), read))
 }
 
 /// The `CallFunc` that takes the value on top of the stack at op `at`, when
@@ -134,13 +159,19 @@ fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::LoadTrue
             | OpCode::LoadFalse
             | OpCode::LoadNil => held += 1,
-            OpCode::ContainerizePair | OpCode::DerefContainer | OpCode::WrapVarRef { .. } => {}
+            OpCode::ContainerizePair
+            | OpCode::DerefContainer
+            | OpCode::WrapVarRef { .. }
+            | OpCode::MarkRwArgRefContext { .. }
+            | OpCode::LexImportBuiltinOp { .. } => {}
+            OpCode::CallMethod { arity: 0, .. } | OpCode::CallMethodMut { arity: 0, .. } => {}
             OpCode::Add
             | OpCode::Sub
             | OpCode::Mul
             | OpCode::Div
             | OpCode::IntDiv
-            | OpCode::Index { .. } => held = held.checked_sub(1).filter(|h| *h > 0)?,
+            | OpCode::Index { .. }
+            | OpCode::IndexArgRef(..) => held = held.checked_sub(1).filter(|h| *h > 0)?,
             OpCode::CallFunc { arity, .. } | OpCode::CallFuncNamed { arity, .. } => {
                 let arity = *arity as usize;
                 if arity >= held {

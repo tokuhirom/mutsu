@@ -9,7 +9,46 @@ use crate::symbol::Symbol;
 
 pub(crate) use crate::compile_shared::method_sub_form_params;
 
+/// The body of a method's function form: one with a named invocant
+/// (`our method m($s: $x)`) binds `self` to it as well.
+// Cost: O(b), b = statements of the body.
+pub(super) fn method_sub_form_body(
+    param_defs: &[ParamDef],
+    body: &[crate::ast::Stmt],
+) -> Vec<crate::ast::Stmt> {
+    crate::compile_shared::body_with_self(param_defs, body).unwrap_or_else(|| body.to_vec())
+}
+
 impl Interpreter {
+    /// [`method_sub_form_params`] for a method of the class `class_name`: the
+    /// implicit invocant takes an object of that class only. The invocant of a
+    /// `Proxy` subclass is left untyped: a check would read the proxy, which
+    /// runs its `my method FETCH` again.
+    // Cost: O(p + m), p = the method's parameters, m = the class's MRO.
+    pub(super) fn class_method_sub_form(
+        &self,
+        class_name: &str,
+        params: &[String],
+        param_defs: &[ParamDef],
+    ) -> (Vec<String>, Vec<ParamDef>) {
+        let (params, mut param_defs) = method_sub_form_params(params, param_defs);
+        if let Some(invocant) = param_defs.first_mut()
+            && invocant.name == "self"
+            && invocant.is_implicit_invocant()
+            && invocant.type_constraint.is_none()
+            && invocant.type_capture.is_none()
+            && !self
+                .types
+                .class_mro(class_name)
+                .contains(&crate::sym!("Proxy"))
+        {
+            invocant.type_constraint = Some(class_name.to_string());
+            // `(A $:: $x, *%_)`: still a method's invocant to introspection.
+            invocant.is_invocant = true;
+        }
+        (params, param_defs)
+    }
+
     /// Register an importable *sub form* for an `is export` operator method.
     ///
     /// Raku exposes `method prefix:<~> is export` (etc.) as a sub whose invocant

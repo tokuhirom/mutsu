@@ -374,6 +374,9 @@ impl Interpreter {
         // an internal redispatch with no surrounding CallMethod op, so drain any
         // captured-outer writeback into the caller's slot, mirroring
         // `exec_concat_op`.
+        if crate::builtins::is_buf_like(&left) {
+            return Err(Self::buf_as_str_error(&left, "Stringy"));
+        }
         let caller_code = self.current_code;
         let left = self.coerce_stringy_operand(left)?;
         self.reconcile_caller_after_internal_dispatch(caller_code);

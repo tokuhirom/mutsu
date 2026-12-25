@@ -149,7 +149,9 @@ impl Interpreter {
             // module-scope table, never in this frame's env (the parse-time
             // interpolation falls back to it the same way).
             .or_else(|| self.regex_package_chain_var_fallback(&sigiled));
-        let val = val.map(Value::into_deref);
+        let val = val.map(|v| {
+            self.regex_routine_as_regex_value(v.into_deref())
+        });
         // An unbound dynamic variable matches nothing, as its spliced `<!>`
         // did (rakudo dies with "Dynamic variable $*x not found").
         if val.is_none() && name.starts_with('*') {
