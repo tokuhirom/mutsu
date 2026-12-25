@@ -45,7 +45,11 @@ pub(crate) fn light_method_site(
         } => (name_idx, None),
         _ => return None,
     };
-    if !cc.const_sym(name_idx).with_str(plain_method_name) {
+    // `leave $code:` compares its target with the frame it finds by name.
+    if !cc
+        .const_sym(name_idx)
+        .with_str(|name| plain_method_name(name) && name != "leave")
+    {
         return None;
     }
     let Some((target_name_idx, target_slot)) = receiver else {

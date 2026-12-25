@@ -102,6 +102,9 @@ pub struct LightClosureShape {
     /// call runs it only for a bare block called with no argument, whose `$_`
     /// (which the body does not mention) stays the enclosing one.
     pub bare: bool,
+    /// The body is a routine's: `return` ends the call, and its frame owns
+    /// `$_`, `$/` and `$!` (`vm/vm_closure_light_routine.rs`).
+    pub routine: bool,
 }
 
 /// A name whose call needs more of the frame than a routine lookup: a
@@ -151,8 +154,9 @@ impl LightClosureShape {
         // scan below admits only the call ops whose callee and arguments reach
         // no name of this frame, and none of the other ops that set
         // `has_env_writes`.
-        let bare = !(cc.is_pointy_block || cc.is_whatever_code);
-        if cc.is_routine
+        let routine = cc.is_routine;
+        let bare = !(cc.is_pointy_block || cc.is_whatever_code || routine);
+        if (routine && (cc.is_pointy_block || topic_is_param))
             || cc.is_supply_block_body
             || cc.frame_needs().any_of(LIGHT_CLOSURE_REFUSES)
             // A callee's `CALLER::UNIT::` reaches the EVAL unit through such a
@@ -419,6 +423,7 @@ impl LightClosureShape {
                         sourced_captures.extend(captured_arg_sources(cc, ip));
                     }
                 }
+                OpCode::Return if routine => {}
                 // The enclosing method's `self`.
                 OpCode::GetBareWordOverScalar(name_idx, _)
                     if cc.const_sym(*name_idx) == crate::sym!("self")
@@ -586,6 +591,7 @@ impl LightClosureShape {
             reads_self,
             written_captures: written_captures.into_boxed_slice(),
             bare,
+            routine,
         })
     }
 
