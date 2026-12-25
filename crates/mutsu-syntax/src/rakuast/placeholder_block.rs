@@ -18,6 +18,7 @@ pub(super) fn with_placeholder_params(mut block: ParsedBlock) -> ParsedBlock {
     if names.is_empty() {
         return block;
     }
+    crate::ast::placeholder_names::bind_plain_names(&names, &mut block.body);
     let (_, mut defs) = crate::ast::placeholders::placeholder_param_defs(names, &block.body);
     block.params = if defs.len() == 1 && !defs[0].named && !defs[0].slurpy {
         let def = defs.remove(0);

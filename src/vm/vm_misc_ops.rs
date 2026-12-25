@@ -132,7 +132,9 @@ impl Interpreter {
         if let Some(name) = op.strip_prefix('&') {
             let callable = code
                 .and_then(|code| self.frame_amp_callable(code, name))
-                .unwrap_or_else(|| loan_env!(self, resolve_code_var(name)));
+                .unwrap_or_else(|| loan_env!(self, resolve_code_var(name)))
+                // `my &op = $(&f)` holds an item.
+                .into_descalarized();
             if matches!(
                 callable.view(),
                 ValueView::Sub(_)

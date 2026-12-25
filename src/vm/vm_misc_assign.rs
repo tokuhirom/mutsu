@@ -631,6 +631,10 @@ impl Interpreter {
                     }
                 }
             }
+            if !name.starts_with("@!") && !name.starts_with("@.") {
+                assigned =
+                    self.decay_nil_elements_for_store_into(&name, current_val.as_ref(), assigned)?;
+            }
             // `@a = list` used as an expression (the tail of an `if` block in a
             // closure) writes INTO the container `@a` already is, so its
             // declared/inherited element type (`array[int]`, `Array[Int]`) must
@@ -981,8 +985,7 @@ impl Interpreter {
             && let ValueView::Hash(new_gc) = val.view()
             && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
         {
-            let new_gc = new_gc.clone();
-            val = crate::vm::vm_var_assign_ops::hash_inplace_reassign(old_gc, &new_gc);
+            val = crate::vm::vm_var_assign_ops::hash_inplace_refill(old_gc, val);
         } else if let Some(old_gc) = &inplace_old_array
             && let ValueView::Array(new_gc, kind) = val.view()
             && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
@@ -1001,6 +1004,7 @@ impl Interpreter {
             self.update_local_if_exists(code, &name, &cell_val);
             self.set_env_with_main_alias(&name, cell_val);
             self.sync_anon_state_value(&name, &val);
+            val = crate::vm::vm_var_assign_ops::stored_aggregate(cell, val);
             self.stack
                 .push(crate::vm::vm_run_loop::itemize_scalar_assign_result(
                     &name, val,

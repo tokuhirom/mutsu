@@ -46,6 +46,27 @@ impl Value {
         Value::pair(key.to_string_value(), val)
     }
 
+    /// The value of a `Pair` nobody else holds, moved out: the Pair keeps `Nil`
+    /// and is there to be dropped. `None`, and `self` as it was, for a shared
+    /// Pair and for any other value. Copying the value out and dropping the
+    /// Pair instead changes the value's reference count twice more and has the
+    /// cycle collector look at it (#23857).
+    // Cost: O(1).
+    pub fn take_sole_pair_value(&mut self) -> Option<Value> {
+        if !self.is_any_pair_value() {
+            return None;
+        }
+        let mut repr = std::mem::replace(self, Value::NIL).into_repr();
+        let taken = match &mut repr {
+            ValueRepr::Pair(data) | ValueRepr::ValuePair(data) if data.strong_count() == 1 => {
+                Some(std::mem::replace(&mut data.make_mut().value, Value::NIL))
+            }
+            _ => None,
+        };
+        *self = Value::from_repr(repr);
+        taken
+    }
+
     /// Put `new` as the value of this string-keyed `Pair` and return the value
     /// it held. The Pair's node is reused when this handle is its only owner,
     /// and copied otherwise, so another holder never sees the change. Any other
@@ -83,6 +104,22 @@ mod tests {
         assert_eq!(k1, k2);
         assert_eq!(v1.to_string_value(), v2.to_string_value());
         assert!(shared.is_string_pair_value());
+    }
+
+    #[test]
+    fn take_sole_pair_value_leaves_a_shared_pair_alone() {
+        for mut pair in [
+            Value::pair("k".to_string(), Value::int(1)),
+            Value::value_pair(Value::int(5), Value::int(1)),
+        ] {
+            let held = pair.clone();
+            assert!(pair.take_sole_pair_value().is_none());
+            drop(held);
+            let value = pair.take_sole_pair_value().expect("a sole Pair");
+            assert_eq!(value.to_string_value(), "1");
+            assert!(pair.is_any_pair_value());
+        }
+        assert!(Value::int(3).take_sole_pair_value().is_none());
     }
 
     #[test]

@@ -2260,9 +2260,11 @@ impl Compiler {
                         // Below the package store's copy, so `SetGlobalRaw`
                         // consumes that one and the raw value waits for its trait.
                         if stash_raw_init {
+                            let trait_name_idx = self.type_named_trait_const(custom_traits);
                             self.code.emit(OpCode::StashVarDeclInit {
                                 keep_raw: true,
                                 hash: name.starts_with('%'),
+                                trait_name_idx,
                             });
                         }
                         // A sigilless bind (`my \x := EXPR`) settles its
@@ -3102,6 +3104,7 @@ impl Compiler {
                     self.compile_condition_expr(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
+                let body_start = self.code.ops.len();
                 if own_block {
                     self.compile_loop_body_block(&loop_body);
                 } else {
@@ -3135,6 +3138,9 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, *is_statement_modifier);
                 }
                 self.code.patch_loop_end(loop_idx);
+                if !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body) {
+                    self.scope_once_sites(body_start);
+                }
                 if let Some(outer) = outer_args {
                     self.end_own_args(outer);
                 }
@@ -3265,6 +3271,7 @@ impl Compiler {
                     self.code.emit(OpCode::LoadTrue);
                 }
                 self.code.patch_cstyle_cond_end(loop_idx);
+                let body_start = self.code.ops.len();
                 // Compile body. A sole `{ ... }` here is a nested bare block
                 // (C-style `loop` has no statement-modifier form), so its
                 // `state` restarts per iteration — no reset suppression.
@@ -3280,6 +3287,7 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, false);
                 }
                 self.code.patch_cstyle_step_start(loop_idx);
+                self.scope_once_sites(body_start);
                 // Compile step (if any)
                 if let Some(step_expr) = step {
                     self.compile_expr(step_expr);
@@ -5763,7 +5771,13 @@ impl Compiler {
     pub(super) fn compile_tail_stmt_value(&mut self, stmt: &Stmt) {
         // `FOO: 42`: a labelled statement's value is its statement's (#18283).
         let stmt = self.strip_tail_labels(stmt);
+        // The statement is the tail of a bind's source: it hands out its
+        // container.
+        let rw_branch = std::mem::take(&mut self.rw_tail_branch);
         match stmt {
+            Stmt::Expr(expr) if rw_branch && self.names_tail_container(expr) => {
+                self.compile_return_rw_arg(expr);
+            }
             Stmt::Expr(expr) => {
                 // Tail expression escapes the frame (implicit result).
                 self.with_escape(true, |c| c.with_stmt_root(|c| c.compile_expr(expr)));
@@ -5779,6 +5793,7 @@ impl Compiler {
                 is_statement_modifier,
                 ..
             } => {
+                self.rw_tail_branch = rw_branch;
                 self.compile_if_value(
                     cond,
                     then_branch,
@@ -5789,8 +5804,13 @@ impl Compiler {
             }
             // A `given`/`when`/`default` statement nets exactly one stack
             // value (ADR-0052), which IS the block value here.
-            s if Self::stmt_nets_a_stack_value(s) => self.compile_stmt(stmt),
+            s if Self::stmt_nets_a_stack_value(s) => {
+                self.rw_tail_branch = rw_branch;
+                self.compile_stmt(stmt);
+                self.rw_tail_branch = false;
+            }
             Stmt::Block(body) => {
+                self.rw_tail_branch = rw_branch;
                 self.compile_block_inline(body);
             }
             s if self.compile_type_decl_value(s) => {}
@@ -5843,6 +5863,14 @@ impl Compiler {
                 ..
             } => {
                 self.compile_stmt(stmt);
+                self.rw_tail_branch = rw_branch;
+                self.emit_tail_var_stmt_value(stmt, name, true);
+            }
+            Stmt::Assign { name, op, .. }
+                if rw_branch && !self.rw_tail_elems_only && matches!(op, AssignOp::Assign) =>
+            {
+                self.compile_stmt(stmt);
+                self.rw_tail_branch = true;
                 self.emit_tail_var_stmt_value(stmt, name, true);
             }
             Stmt::Assign { name, .. } => {

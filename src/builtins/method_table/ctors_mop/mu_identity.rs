@@ -189,7 +189,7 @@ pub(crate) fn why(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    Some(interp.dispatch_why(target))
+    Some(interp.why_or_suggestion(target))
 }
 
 /// `Mu.WHERE`: Rakudo answers the object's memory address. mutsu's scalars

@@ -602,6 +602,8 @@ impl Interpreter {
         func: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // A callable in an item (`$(&f)`) is called as itself.
+        let func = func.into_descalarized();
         let is_block = !self.in_lvalue_assignment
             && matches!(func.view(), ValueView::Sub(ref d)
                 if d.is_bare_block || d.compiled_code.as_ref().is_some_and(|cc| !cc.is_routine));
@@ -629,6 +631,7 @@ impl Interpreter {
         // hang; it costs raku's argument-position laziness, which mutsu never
         // had for `.map` anyway.
         self.reify_map_grep_seq_args(&args)?;
+        let func = func.into_descalarized();
         // The routine as called, roles and all: a native routine's `Native`
         // role attributes live on its mixin (ADR-22471 D1).
         let called = func.clone();

@@ -529,6 +529,14 @@ impl Compiler {
                 Self::choice_reads_twice(element)
                     && (matches!(index.as_ref(), Expr::Literal(_)) || Self::choice_reads_twice(rhs))
             }
+            Expr::MultiDimIndex {
+                target, dimensions, ..
+            } => {
+                (is_aggregate_var(target) || Self::choice_reads_twice(target))
+                    && dimensions.iter().all(Self::choice_reads_twice)
+                    && (dimensions.iter().all(|d| matches!(d, Expr::Literal(_)))
+                        || Self::choice_reads_twice(rhs))
+            }
             _ => false,
         }
     }
@@ -942,6 +950,14 @@ impl Compiler {
             self.compile_expr(&var_of(&source));
             return true;
         }
+        // `(do { $x }).VAR`: the container the block answers.
+        if Self::is_block_argument(target.peel_parens())
+            && self.compile_bind_through_block(target.peel_parens(), true, false)
+        {
+            self.code
+                .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            return true;
+        }
         // `($o.attr // 3).VAR`: the accessor is called once, for its container.
         if let Some(Choice::ShortCircuit { left, .. }) = Choice::of(target)
             && Self::is_accessor_shaped_source(left.peel_parens())
@@ -965,6 +981,10 @@ impl Compiler {
     /// any other element.
     // Cost: O(a), a = arms of the conditional, plus compiling them.
     pub(super) fn compile_list_choice_element(&mut self, elem: &Expr) -> bool {
+        // `(do { $x }, 2)`: what the last statement of the block answers.
+        if Self::is_block_argument(elem.peel_parens()) {
+            return self.compile_bind_through_block(elem.peel_parens(), true, false);
+        }
         if let Some(source) = self
             .symbolic_container_source(elem)
             .or_else(|| self.assigned_element_source(elem))
@@ -1013,7 +1033,9 @@ impl Compiler {
             self.compile_list_choice_arm(expr.peel_parens());
             return true;
         }
-        (self.may_choose_container(expr) || Self::assigns_to_element(expr))
+        (self.may_choose_container(expr)
+            || Self::assigns_to_element(expr)
+            || Self::is_block_argument(expr.peel_parens()))
             && self.compile_list_choice_element(expr)
     }
 }

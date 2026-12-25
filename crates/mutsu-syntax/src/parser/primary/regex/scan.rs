@@ -41,7 +41,7 @@ pub(in crate::parser) fn scan_to_delim(
     close_ch: char,
     is_paired: bool,
 ) -> Option<(&str, &str)> {
-    scan_to_delim_inner(input, open_ch, close_ch, is_paired, false)
+    scan_to_delim_inner(input, open_ch, close_ch, is_paired)
 }
 
 /// Scan the *replacement* half of a substitution (`s/pat/REPL/`).
@@ -266,7 +266,7 @@ fn skip_interp_block(chars: &mut std::str::CharIndices<'_>) -> Option<()> {
             // characters are regex text, not string openers. Skip it with the
             // regex-aware scanner.
             let rest = chars.as_str();
-            let (_, after) = scan_to_delim_inner(rest, '/', '/', false, false)?;
+            let (_, after) = scan_to_delim_inner(rest, '/', '/', false)?;
             let target = chars.offset() + (rest.len() - after.len());
             while chars.offset() < target && chars.next().is_some() {}
             prev_sig = Some('/');
@@ -399,22 +399,6 @@ fn skip_q_construct(
         }
     }
     true
-}
-
-/// Like `scan_to_delim` but for the *pattern* half of a substitution
-/// (`s/pattern/replacement/`). There the closing delimiter is a mandatory
-/// separator, so a trailing `$` is always the end-of-string anchor — never the
-/// `$/` match variable. Disables the `$/` disambiguation heuristic that
-/// `scan_to_delim` applies for match regexes, which otherwise swallows the
-/// separator in `s/foo$/.bar/` (a `$` anchor followed by a replacement starting
-/// with `.`/`[`/`<`).
-pub(in crate::parser) fn scan_to_delim_subst_pattern(
-    input: &str,
-    open_ch: char,
-    close_ch: char,
-    is_paired: bool,
-) -> Option<(&str, &str)> {
-    scan_to_delim_inner(input, open_ch, close_ch, is_paired, true)
 }
 
 /// Skip a character-class body (`<[...]>`, `<-[...]>`, `<+[...]>`, `<![...]>`,

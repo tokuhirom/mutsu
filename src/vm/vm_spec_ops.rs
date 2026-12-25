@@ -114,7 +114,7 @@ pub(crate) struct SpecBody {
     pub(super) maps: Box<[super::vm_spec_map_decl::SpecMap]>,
     /// The body's `do given`s (`vm_spec_body_given`).
     pub(super) givens: Box<[super::vm_spec_body_given::SpecGiven]>,
-    /// The body's `try` regions (`vm_spec_try`).
+    /// The body's `try` and `do` regions (`vm_spec_try`, `vm_spec_do`).
     pub(super) tries: Box<[super::vm_spec_try::SpecTry]>,
 }
 
@@ -355,6 +355,9 @@ pub(super) enum SOp {
     /// `CallFunc` at body op `at` with `arity` positional arguments: the
     /// routine the name's light-call cache holds (an effect).
     CallSub { at: u16, arity: u8 },
+    /// The same under a `use`, for the `LexImportCall` at body op `at` and the
+    /// `CallFunc` after it (`vm_spec_sub_import`).
+    CallImport { at: u16, arity: u8 },
     /// The same for a built-in numeric function (`pure_builtin`) of plain
     /// numbers, which no routine of the program hides.
     CallPure { at: u16, arity: u8 },
@@ -395,7 +398,7 @@ pub(super) enum SOp {
     /// `&!f(args)`: the private code attribute of `self`, called with the
     /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
     CallAttrCode { at: u16, arity: u8 },
-    /// The `try` region `t` of the body, up to the op after it
+    /// The `try` or `do` region `t` of the body, up to the op after it
     /// (`vm_spec_try`).
     Try(u8),
     /// The top value, unless it is a Failure, which body op `at` throws: an
