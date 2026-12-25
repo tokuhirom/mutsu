@@ -44,7 +44,7 @@ pub fn topic_alias_unobservable(body: &[Stmt]) -> bool {
         element_stores: false,
         calls_for: None,
         named_args: Vec::new(),
-        copied_pair: std::ptr::null(),
+        tail: std::ptr::null(),
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -76,7 +76,7 @@ pub fn topic_methods_unobservable(body: &[Stmt]) -> bool {
         element_stores: false,
         calls_for: Some("_"),
         named_args: Vec::new(),
-        copied_pair: std::ptr::null(),
+        tail: std::ptr::null(),
     };
     let mut calls = Calls(false);
     for stmt in body {
@@ -124,7 +124,45 @@ pub fn copied_pair_topic_unobservable(body: &[Stmt]) -> bool {
         element_stores: false,
         calls_for: None,
         named_args: Vec::new(),
-        copied_pair: pair,
+        tail: pair,
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        if !scan.ok {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `body`, a callback that ends in a subscript of its topic
+/// (`{ $_[0] }`, `{ $_<key> }`), cannot observe whether a list or hash topic
+/// is the element's container or a copy of its value: the copy shares the
+/// elements, so the subscript hands back the same element container. Any
+/// other topic is its own `$_[0]`, which tells the two apart: the caller keeps
+/// those out.
+// Cost: O(n), n = AST nodes of the body.
+pub fn element_tail_topic_unobservable(body: &[Stmt]) -> bool {
+    let Some(tail) = crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers) else {
+        return false;
+    };
+    let Stmt::Expr(value) = &body[tail] else {
+        return false;
+    };
+    let subscripts_topic = matches!(
+        value,
+        Expr::Index { target, .. } if matches!(&**target, Expr::Var(name) if name == "_")
+    );
+    if !subscripts_topic {
+        return false;
+    }
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+        element_stores: false,
+        calls_for: None,
+        named_args: Vec::new(),
+        tail: value,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -177,7 +215,7 @@ pub fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
         element_stores: true,
         calls_for: Some(param),
         named_args: Vec::new(),
-        copied_pair: std::ptr::null(),
+        tail: std::ptr::null(),
     };
     let mut writes = ParamWrites {
         param,
@@ -302,10 +340,12 @@ struct AliasScan<'p> {
     /// The `key => value` call arguments `admit_call_args` admitted, by
     /// address.
     named_args: Vec<*const Expr>,
-    /// The Pair the body ends with, where whoever reads it copies its value
-    /// ([`copied_pair_topic_unobservable`]), by address; null otherwise. Such
-    /// a body may also read the topic's elements, `$_[0]`.
-    copied_pair: *const Expr,
+    /// The expression the body ends with, where the caller has admitted it: a
+    /// Pair whose reader copies its value ([`copied_pair_topic_unobservable`])
+    /// or a subscript of the topic ([`element_tail_topic_unobservable`]). By
+    /// address; null otherwise. Such a body may also read the topic's
+    /// elements, `$_[0]`.
+    tail: *const Expr,
 }
 
 /// A method or routine name a call on the loop's parameter, or with it in
@@ -554,16 +594,16 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
                 ..
             } if self.named_args.contains(&(expr as *const Expr)) => true,
             Expr::BareWord(_) => std::ptr::eq(expr, self.index_target),
-            expr if !self.copied_pair.is_null() && std::ptr::eq(expr, self.copied_pair) => true,
-            Expr::PositionalPair(inner) if !self.copied_pair.is_null() => {
-                std::ptr::eq(&**inner, self.copied_pair)
+            expr if !self.tail.is_null() && std::ptr::eq(expr, self.tail) => true,
+            Expr::PositionalPair(inner) if !self.tail.is_null() => {
+                std::ptr::eq(&**inner, self.tail)
             }
             // `$_[0]`: reads an element of the topic's value.
             Expr::Index {
                 target,
                 is_positional: true,
                 ..
-            } if !self.copied_pair.is_null() => matches!(&**target, Expr::Var(n) if n == "_"),
+            } if !self.tail.is_null() => matches!(&**target, Expr::Var(n) if n == "_"),
             Expr::Binary { op, .. } => safe_binary(op),
             Expr::Unary { op, expr, .. } => {
                 safe_unary(op)
@@ -676,6 +716,20 @@ mod tests {
             "t"
         ));
         assert!(!param_rebound(&body_of("for ^3 -> $t { say $t }"), "t"));
+    }
+
+    #[test]
+    fn a_tail_subscript_of_the_topic_is_unobservable() {
+        let ok = |src: &str| element_tail_topic_unobservable(&body_of(src));
+        assert!(ok("for @a { $_[0] }"));
+        assert!(ok("for @a { $_<k> }"));
+        assert!(ok("for @a { $_[$i + 1] }"));
+        assert!(!ok("for @a { $_ }"));
+        assert!(!ok("for @a { $b[0] }"));
+        assert!(!ok("for @a { $_ = 1; $_[0] }"));
+        assert!(!ok("for @a { $_[f($_)] }"));
+        // The body as a whole still tells an alias from a copy.
+        assert!(!unobservable("for @a { $_[0] }"));
     }
 
     #[test]

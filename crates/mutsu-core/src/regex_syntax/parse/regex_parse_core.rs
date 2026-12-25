@@ -2111,18 +2111,10 @@ impl RegexParser<'_> {
                     let remaining: String = chars.clone().collect();
                     let declares =
                         match mutsu_syntax::regex_source_scan::regex_declarator(&remaining) {
-                            Some("my" | "our" | "constant" | "let") => true,
-                            // The matcher runs these two before the pattern is
-                            // parsed; a validation meets them here.
-                            Some(declarator) => {
-                                mode == RegexParseMode::Validate
-                                    || (declarator == "temp"
-                                        && remaining[declarator.len()..]
-                                            .trim_start()
-                                            .chars()
-                                            .nth(1)
-                                            == Some('*'))
-                            }
+                            Some("my" | "our" | "constant" | "let" | "temp") => true,
+                            // The matcher runs a `:state` before the pattern
+                            // is parsed; a validation meets it here.
+                            Some(_) => mode == RegexParseMode::Validate,
                             None => false,
                         };
                     if declares {

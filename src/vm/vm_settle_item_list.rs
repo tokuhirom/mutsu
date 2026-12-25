@@ -55,7 +55,7 @@ impl Interpreter {
     /// many elements it has. Any other value as it is.
     // Cost: O(1) for any other value; else the source's own work.
     pub(crate) fn seq_operand_count(&mut self, value: Value) -> Result<Value, RuntimeError> {
-        if !value.is_seq_value() {
+        if !value.holds_seq_body() {
             return Ok(value);
         }
         self.stack.push(value);

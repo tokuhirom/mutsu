@@ -37,7 +37,11 @@ pub(crate) fn join_needs_interpreter(v: &Value) -> bool {
         // by an outer map's block) has not run its callback yet; only the
         // interpreter can, and `to_str_context` would render it as "".
         ValueView::LazyList(_) | ValueView::LazyThunk(_) => true,
-        ValueView::Seq(items) if items.awaits_vm_reify() => true,
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
+            if items.awaits_vm_reify() =>
+        {
+            true
+        }
         // A Range with an object endpoint lists its elements through the
         // object's `.Bridge`, which only the interpreter can call (#20942).
         ValueView::GenericRange { start, end, .. } => {

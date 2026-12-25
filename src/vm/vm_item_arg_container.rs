@@ -48,7 +48,7 @@ impl Interpreter {
 
 /// Whether `item` is of a type that does `Iterable`.
 // Cost: O(1).
-fn is_iterable_item(item: &Value) -> bool {
+pub(crate) fn is_iterable_item(item: &Value) -> bool {
     let item = item.descalarize();
     item.is_range()
         || matches!(

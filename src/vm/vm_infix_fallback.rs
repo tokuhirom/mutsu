@@ -225,6 +225,10 @@ impl Interpreter {
             for rhs in &call_args[1..] {
                 let rhs = self.fetch_proxy_for_store(unwrap_operand_value(rhs.clone()))?;
                 Self::refuse_failure_operands(name, &acc, &rhs)?;
+                // The native operators read a `.map` that has not run yet as
+                // empty.
+                self.reify_map_grep_seq(&acc)?;
+                self.reify_map_grep_seq(&rhs)?;
                 if name == "minmax" {
                     acc = crate::runtime::minmax_bounds::minmax_of([&acc, &rhs].into_iter())?;
                     continue;
