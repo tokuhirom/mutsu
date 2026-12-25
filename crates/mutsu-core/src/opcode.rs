@@ -26,6 +26,7 @@ mod env_free_decl_slots;
 pub use env_free_decl_slots::{
     ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_CELLED, ENV_FREE_DECL_HASH,
     ENV_FREE_DECL_HASH_SYNCED, ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+    ENV_FREE_DECL_STAGING,
 };
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
@@ -2326,8 +2327,13 @@ pub enum OpCode {
     /// (`name_idx` constant), for `is rw`/`is raw`/`:=` aliasing and
     /// list-element container capture. `slot` is the emitting frame's local
     /// slot for that name at this site (shadow-slot-exact), or `u32::MAX`
-    /// when the source is not a local of this frame.
-    WrapVarRef { name_idx: u32, slot: u32 },
+    /// when the source is not a local of this frame. `upvalue` is then its
+    /// index in the frame's upvalues, or `u32::MAX` when it has none.
+    WrapVarRef {
+        name_idx: u32,
+        slot: u32,
+        upvalue: u32,
+    },
     /// Resolve a `WrapVarRef`-tagged top-of-stack value to the *shared cell* of
     /// the variable it names, boxing the variable's local slot into a
     /// `ContainerRef` if it is not one already (`capture_var_cell_inner` with
@@ -7359,6 +7365,10 @@ pub struct CompiledClassDeclPlan {
     /// `persist_class_body_statics` re-walking the raw body on every
     /// registration to decide which lexicals are body statics.
     pub declared_static_names: Vec<Symbol>,
+    /// The variables, enum keys and subs of the whole body as written. A
+    /// hoisted shell's `body_plan` keeps only some of the statements, but the
+    /// roles it composes must know every name the class has of its own.
+    pub body_names: ClassBodyNames,
     /// Names declared by a `my`/`state` or a block parameter in a block NESTED
     /// in the class body (a file-scope `for` of a `unit class`), precomputed at
     /// plan lowering. They are the body's stale per-iteration copies, not
@@ -7382,6 +7392,35 @@ pub struct CompiledClassDeclPlan {
     /// `parent_arg_chunks`; the remaining arms carry their raw statement
     /// alongside their precompiled `chunk`.
     pub body_plan: Vec<ClassBodyOp>,
+}
+
+/// The names a class body declares for itself, which a composed role's body
+/// may declare too (see [`CompiledClassDeclPlan::body_names`]).
+#[derive(Debug, Clone, Default, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct ClassBodyNames {
+    /// See [`deferred_body_op_declared_vars`].
+    pub vars: Vec<Symbol>,
+    /// The keys of the body's `my enum`s, as written.
+    pub enum_keys: Vec<Symbol>,
+    pub subs: Vec<Symbol>,
+}
+
+impl ClassBodyNames {
+    // Cost: O(n), n = the body's statements and enum keys.
+    pub fn of_body(body: &[Stmt]) -> Self {
+        let mut names = Self::default();
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::SubDecl { name, .. } = stmt {
+                names.subs.push(*name);
+            }
+            names.vars.extend(deferred_body_op_declared_vars(stmt));
+            names
+                .enum_keys
+                .extend(deferred_body_op_enum_keys(stmt).map(Symbol::intern));
+        }
+        names
+    }
 }
 
 /// One class-body statement, typed (ADR-0019 D6-3a). See
@@ -7948,6 +7987,21 @@ pub fn deferred_body_op_declared_vars(stmt: &Stmt) -> Vec<Symbol> {
         }
     }
     out
+}
+
+/// The keys of the `my enum` a role or class body statement declares: lexicals
+/// of the body, as its `my` variables are.
+// Cost: O(k), k = the enum's keys.
+pub fn deferred_body_op_enum_keys(stmt: &Stmt) -> impl Iterator<Item = &str> {
+    let variants = match stmt {
+        Stmt::EnumDecl {
+            is_my: true,
+            variants,
+            ..
+        } => variants.as_slice(),
+        _ => &[],
+    };
+    variants.iter().map(|(key, _)| key.as_str())
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -9383,6 +9437,11 @@ pub struct CompiledCode {
     /// a read must not resolve to the package store (`package_scope_lexical`)
     /// ahead of the enclosing routine's own binding (#15986).
     pub routine_scoped_free: Vec<Symbol>,
+    /// The free variables of this code whose declaration, in a scope around
+    /// it, is a `my $x` that nothing rebinds. A read-only mark under such a
+    /// name is that of another variable: a parameter of a calling routine
+    /// (#24036).
+    pub writable_free_scalars: Vec<Symbol>,
     /// The names that mean an enclosing `my` in this code although its unit
     /// declares a package variable of the name too: a by-name access must not
     /// resolve to that one (#23622).
@@ -9680,7 +9739,7 @@ pub struct CompiledCode {
     pub native_int_step_slots: std::sync::OnceLock<Box<[bool]>>,
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
-    pub env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    pub env_free_decl_slots: std::sync::OnceLock<Box<[u16]>>,
     /// Lazily-built: the name constants of the `SetVarDynamic` ops that
     /// declare a lean anonymous `state` scalar (see
     /// [`CompiledCode::lean_anon_state_decl`]).
@@ -10834,6 +10893,7 @@ impl CompiledCode {
             needs_cell_regex: Vec::new(),
             authoritative_free_vars: Vec::new(),
             routine_scoped_free: Vec::new(),
+            writable_free_scalars: Vec::new(),
             my_over_our: Vec::new(),
             our_over_my: Vec::new(),
             shadowed_body_lexicals: Vec::new(),
@@ -12419,10 +12479,12 @@ impl CompiledCode {
                 }
                 OpCode::BlockLocalScope { body_end, .. } => {
                     has_block_local_scope = true;
-                    self.mark_name_access_slots(
+                    // (An `++` with a slot works on the slot, not the name.)
+                    self.mark_name_access_slots_with(
                         op_idx + 1,
                         *body_end as usize,
                         &mut block_local_scope_slots,
+                        false,
                     );
                     // Only the branch's own declarations (and, below, their
                     // same-named peers) meet the exit restore by name; an
@@ -12498,7 +12560,10 @@ impl CompiledCode {
                 *slots_per_name.entry(name.as_str()).or_insert(0) += 1;
             }
             for (slot, declared) in block_local_declared.iter().copied().enumerate() {
-                if declared && slots_per_name.get(self.locals[slot].as_str()).copied() > Some(1) {
+                if declared
+                    && slots_per_name.get(self.locals[slot].as_str()).copied() > Some(1)
+                    && !self.is_staging_name(slot)
+                {
                     block_local_scope_slots[slot] = true;
                 }
             }
@@ -12570,7 +12635,7 @@ impl CompiledCode {
         // source/body bitmap above.
         if has_for_loop {
             for (slot, is_duplicate) in self.dup_named_locals.iter().copied().enumerate() {
-                if is_duplicate {
+                if is_duplicate && !self.is_staging_name(slot) {
                     self.env_consumer_slots.for_loop[slot] = true;
                 }
             }
@@ -15526,15 +15591,6 @@ impl CompiledCode {
             .copied()
             .filter(|sym| !written.contains(sym))
             .filter(|sym| !runtime_bound.contains(sym))
-            // ADR-0032 D3b: a name whose raw container is captured by
-            // `WrapVarRef` anywhere in this code (`container_ref_capture_syms`,
-            // populated by D1 during THIS code's own compile, which precedes
-            // this post-compile pass) must keep reading through `GetGlobal`
-            // so `exec_wrap_var_ref_op`'s by-name env-cell recovery (D3a)
-            // still applies. `GetUpvalue` reads `val.into_deref()` — an
-            // unconditional strip that would defeat D1/D2 for the exact
-            // shape they exist to fix.
-            .filter(|sym| !self.captures_raw_container(*sym))
             // A name a by-name loop parameter also binds in this chunk keeps
             // its by-name reads: inside the loop they must see the parameter's
             // env binding, which an upvalue read would bypass (#13420).
@@ -15593,7 +15649,6 @@ impl CompiledCode {
                 .filter(|sym| !runtime_bound.contains(sym))
                 .filter(|sym| !self.free_var_rebinds.contains(sym))
                 .filter(|sym| !self.free_var_container_writes.contains(sym))
-                .filter(|sym| !self.captures_raw_container(*sym))
                 .filter(|sym| !self.for_loop_param_syms.contains(sym))
                 .filter(|sym| {
                     sym.with_str(|s| {
@@ -15763,6 +15818,7 @@ impl CompiledCode {
                 name_idx,
             };
         }
+        self.index_wrapped_upvalues(&index_of);
         if any_rewrite {
             self.fuse_upvalue_index_reads();
         }
@@ -15771,6 +15827,47 @@ impl CompiledCode {
         code_var_reads.dedup();
         self.code_var_upvalue_reads = code_var_reads;
         self.upvalue_syms = syms;
+    }
+
+    /// Give each `WrapVarRef` of an outer variable that has an upvalue its
+    /// index, so the container it tags is that of the read beside it.
+    // Cost: O(o + a), o = ops, a = named arguments of the call sites.
+    fn index_wrapped_upvalues(&mut self, index_of: &std::collections::HashMap<Symbol, u32>) {
+        let constants = &self.constants;
+        let index = |name_idx: u32| {
+            constants
+                .get(name_idx as usize)
+                .and_then(Value::as_str)
+                .and_then(|name| index_of.get(&Symbol::intern(name)))
+                .copied()
+        };
+        for op in &mut self.ops {
+            if let OpCode::WrapVarRef {
+                name_idx,
+                slot: NOT_A_LOCAL,
+                upvalue,
+            } = op
+                && let Some(uv) = index(*name_idx)
+            {
+                *upvalue = uv;
+            }
+        }
+        for spec in &mut self.named_arg_specs {
+            let outer = |wrap: &Option<(u32, u32, u32)>| {
+                wrap.filter(|(_, slot, _)| *slot == NOT_A_LOCAL)
+                    .and_then(|(name_idx, ..)| index(name_idx))
+            };
+            if !spec.entries.iter().any(|e| outer(&e.wrap).is_some()) {
+                continue;
+            }
+            for entry in &mut Arc::make_mut(spec).entries {
+                if let Some(uv) = outer(&entry.wrap)
+                    && let Some(wrap) = &mut entry.wrap
+                {
+                    wrap.2 = uv;
+                }
+            }
+        }
     }
 
     /// Give each `CallOnCodeVar` at `calls`' positions its upvalue index, and
@@ -17051,6 +17148,7 @@ impl CompiledCode {
             method_outer_lexical_slots,
             body_bind_source_slots,
             declared_static_names,
+            body_names: ClassBodyNames::of_body(body),
             nested_decl_names,
             parent_arg_chunks,
             body_plan,
@@ -17556,6 +17654,19 @@ pub struct NamedArgsSpec {
     pub keys: Vec<Symbol>,
 }
 
+impl OpCode {
+    /// The [`OpCode::WrapVarRef`] of a variable in `slot`; finalizing the
+    /// chunk gives an outer variable its upvalue index.
+    // Cost: O(1).
+    pub const fn wrap_var_ref(name_idx: u32, slot: u32) -> Self {
+        OpCode::WrapVarRef {
+            name_idx,
+            slot,
+            upvalue: NOT_A_LOCAL,
+        }
+    }
+}
+
 impl NamedArgsSpec {
     /// The spec of a call with no named arguments: what the construction
     /// lane reads for a bare `Class.new` (#22816).
@@ -17584,11 +17695,12 @@ pub struct NamedArgEntry {
     /// The constant-pool index of the key as a `Str` value: a Pair built
     /// from it shares the constant's body instead of copying the string.
     pub key_idx: u32,
-    /// `Some((name_idx, slot))` when the value is a plain variable read whose
+    /// `Some((name_idx, slot, upvalue))` when the value is a plain variable read whose
     /// `WrapVarRef { name_idx, slot }` the site applies only where a Pair is
     /// built (`materialize_named_args`): a lane that binds the value by key
-    /// takes it bare, without the `VarRef` allocation.
-    pub wrap: Option<(u32, u32)>,
+    /// takes it bare, without the `VarRef` allocation. The third number is the
+    /// op's `upvalue`.
+    pub wrap: Option<(u32, u32, u32)>,
     /// The value is a readonly parameter's (`-> $i { C.new(k => $i) }`):
     /// the Pair-building route wraps it in the readonly binding container a
     /// `MakeNamedArg { readonly: true }` would have built.

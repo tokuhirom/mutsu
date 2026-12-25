@@ -265,7 +265,7 @@ impl Compiler {
             .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
         self.register_container_ref_capture_if_free(name);
-        self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+        self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
     }
 
     /// ADR-0032 D1's container-capture-edge registration, factored out of
@@ -338,7 +338,7 @@ impl Compiler {
             .code
             .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
-        self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+        self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
     }
 
     /// Whether a bareword term `name` reads a *variable* here -- a sigilless
@@ -2817,7 +2817,7 @@ impl Compiler {
                         // The shape test is repeated here so the common
                         // argument pays no `Symbol::resolve` allocation.
                         let callee = (accessor_ref_invocant.is_none()
-                            && (matches!(arg, Expr::Index { .. })
+                            && (matches!(Self::peel_assign_parens(arg), Expr::Index { .. })
                                 || self.may_choose_container(arg)
                                 || Self::is_assigned_arg(arg, false)))
                         .then(|| name.resolve());

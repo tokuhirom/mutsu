@@ -2535,6 +2535,7 @@ mod tests {
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
+            composed_role: None,
             routine_host: Default::default(),
         }
     }

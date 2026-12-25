@@ -2467,6 +2467,21 @@ impl Interpreter {
                 // (a caller's `Str $str is rw` parameter aliases `$str` to its
                 // argument's variable, #13007).
                 if !is_rebind && !raw_mode && !fresh_binding_decl {
+                    // A package block's own `my`, which a read finds in the
+                    // package's store ahead of the env: a statement of the body
+                    // or a caller may hold its own variable of the name there
+                    // (#24036).
+                    if !is_bind_ctx
+                        && bind_source.is_none()
+                        && let Some(arc) = self.package_lexical_store_cell(code, name_sym)
+                    {
+                        let val = self.coerce_container_cell_store(&arc, val)?;
+                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                            &name, &arc, &val,
+                        );
+                        *ip += 1;
+                        return Ok(());
+                    }
                     // Check env directly (not through alias resolution to avoid circular lookups)
                     if !is_attr_twigil
                         && let Some(cell_val) = self.env().get(&name).cloned()
@@ -3194,9 +3209,9 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(e), e = elements slipped (copied into the Slip; a deferred Seq or gather
-            // is pulled first).
+            // or a lazy list that ends is pulled first).
             OpCode::MakeSlip => {
-                self.exec_make_slip_op()?;
+                self.exec_make_argument_slip_op()?;
                 *ip += 1;
             }
             // Cost: O(1), plus O(p) for the p positionals of a capture or match.
@@ -3228,7 +3243,7 @@ impl Interpreter {
             // Cost: the callee lookup of `MarkRwArgRefContextCallee`, plus O(e) as
             // `ArrayElementCells` when the callee binds containers.
             OpCode::SlipArgCells(slip) => {
-                self.exec_slip_arg_cells_op(code, slip);
+                self.exec_slip_arg_cells_op(code, slip)?;
                 *ip += 1;
             }
             // Cost: O(e), e = elements of a multi-item returned Slip (copied into an Array).
@@ -3515,7 +3530,11 @@ impl Interpreter {
             }
             // Cost: O(c), c = the chunk's container-ref capture names (a linear
             // `Vec::contains`), O(1) when it has none.
-            OpCode::WrapVarRef { name_idx, slot } => {
+            OpCode::WrapVarRef {
+                name_idx,
+                slot,
+                upvalue,
+            } => {
                 if matches!(code.ops.get(*ip + 1), Some(OpCode::CaptureVarCell))
                     && self.hand_out_light_tail_scalar(code, *ip, *name_idx, *slot)
                 {
@@ -3575,8 +3594,7 @@ impl Interpreter {
                 );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
-                    *name_idx,
-                    *slot,
+                    (*name_idx, *slot, *upvalue),
                     named_arg,
                     captures_topic,
                     scalar_bind_source,
@@ -4783,7 +4801,7 @@ impl Interpreter {
                 // so the enclosing CATCH handler (or `try`) sees it, while a
                 // normal value remains on the stack as the block's return value.
                 if let Some(val) = self.stack.last()
-                    && let Some(err) = self.failure_to_runtime_error_if_unhandled(val)
+                    && let Some(err) = self.trailing_failure_error(val)
                 {
                     return Err(err);
                 }

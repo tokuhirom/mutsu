@@ -43,12 +43,11 @@ impl Interpreter {
                 continue;
             };
             let mut val = std::mem::replace(slot, Value::NIL);
-            if let Some((name_idx, var_slot)) = e.wrap {
+            if let Some((name_idx, var_slot, upvalue)) = e.wrap {
                 self.stack.push(val);
                 self.exec_wrap_var_ref_op(
                     code,
-                    name_idx,
-                    var_slot,
+                    (name_idx, var_slot, upvalue),
                     method_site,
                     method_site,
                     false,
@@ -227,7 +226,7 @@ impl Interpreter {
         for (value, e) in values.iter_mut().zip(&spec.entries) {
             let on_stack = self.stack.get(base + e.pos as usize)?;
             *value = match e.wrap {
-                Some((var_name_idx, slot)) => self.lazy_named_current_value_of(
+                Some((var_name_idx, slot, _)) => self.lazy_named_current_value_of(
                     code,
                     crate::vm::vm_value_helpers::const_str(code, var_name_idx),
                     Some(slot),

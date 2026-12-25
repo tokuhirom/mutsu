@@ -570,6 +570,7 @@ pub(super) fn dispatchee_function_def(code: &Value, name: &str) -> Option<Functi
         body_fp_cache,
         captured_readonly_host: Default::default(),
         body_facts_cache: std::sync::OnceLock::new(),
+        composed_role: None,
         routine_host: Default::default(),
     })
 }

@@ -1,14 +1,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use super::super::add_parse_warning;
 use super::super::expr::expression;
 use super::super::helpers::{is_loop_label_name, skip_balanced_parens, ws, ws1};
 use super::super::parse_result::{PError, PResult, merge_expected_messages, opt_char, parse_char};
 
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::symbol::Symbol;
-use crate::token_kind::TokenKind;
 
 /// The type names an `EVAL`'s calling unit declares (ADR-22586 D2): built
 /// and cached by the runtime, shared by every parse that seeds from them.
@@ -17,9 +15,8 @@ pub type CallerTypes = rustc_hash::FxHashSet<String>;
 pub(super) use super::simple_expr_stmt::{expr_stmt, let_stmt, temp_stmt};
 
 use super::{
-    block, ident, is_stmt_modifier_keyword, keyword, parse_comma_or_expr,
-    parse_comma_or_expr_item_no_word_logical, parse_statement_modifier,
-    parse_stmt_call_args_no_paren, parse_stmt_call_args_paren, statement,
+    block, ident, is_stmt_modifier_keyword, keyword, parse_comma_or_expr_item_no_word_logical,
+    parse_statement_modifier, parse_stmt_call_args_no_paren, parse_stmt_call_args_paren, statement,
 };
 
 // Themed submodules. This file is the facade: it owns the parser-state statics
@@ -713,23 +710,6 @@ pub(in crate::parser) const PREC_MULTIPLICATIVE: i32 = 50;
 pub(in crate::parser) const PREC_TIGHTER_THAN_MULTIPLICATIVE: i32 = 55;
 pub(in crate::parser) const PREC_POWER: i32 = 60;
 pub(in crate::parser) const PREC_PREFIX: i32 = 70;
-
-pub(super) fn add_xor_sink_warnings(expr: &Expr, line: i64) {
-    let terms = expr.flatten_binary_chain(&TokenKind::XorXor);
-    if terms.len() < 2 {
-        return;
-    }
-    for term in terms.iter().skip(1) {
-        if let Expr::Literal(lit) = term
-            && let crate::ast::LitView::Str(s) = lit.view()
-        {
-            add_parse_warning(
-                format!("Useless use of constant string \"{}\" in sink context", s),
-                line,
-            );
-        }
-    }
-}
 
 impl LexicalScope {
     /// Whether this scope binds the type `name`, its own or its `EVAL`

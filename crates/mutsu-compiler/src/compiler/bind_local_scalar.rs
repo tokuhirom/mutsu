@@ -69,7 +69,7 @@ impl super::Compiler {
             OpCode::MarkRebindContext,
             read,
             OpCode::ContainerizePair,
-            OpCode::WrapVarRef { name_idx, slot },
+            OpCode::WrapVarRef { name_idx, slot, .. },
             OpCode::SetLocal(target_slot),
         ] = &self.code.ops[n - 6..]
         else {
@@ -189,7 +189,7 @@ impl super::Compiler {
         let tail = if decont { &tail[1..] } else { tail };
         let [
             OpCode::ContainerizePair,
-            OpCode::WrapVarRef { name_idx, slot },
+            OpCode::WrapVarRef { name_idx, slot, .. },
             OpCode::SetLocal(target_slot),
         ] = tail
         else {

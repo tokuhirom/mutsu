@@ -138,9 +138,6 @@ pub enum Spelling {
     /// A `;` that terminates no statement (`1;; 2`): rakudo's
     /// `Statement::Empty`, which the statement list otherwise drops.
     EmptyStatement,
-    /// `$(;)`, `@(;;)`: the parentheses of a contextualizer that hold this many
-    /// empty statements and no other, executed as `$()`.
-    OnlyEmptyStatements(u32),
     /// `a ^... b`, `a ^…^ b`: a left-exclusive sequence, which rakudo keeps as
     /// one list infix with the written spelling. The parser evaluates it as
     /// the plain sequence followed by `.skip(1)`.

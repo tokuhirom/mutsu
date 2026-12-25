@@ -1461,6 +1461,15 @@ impl Interpreter {
         let cur_sym = self.current_package_sym();
         let cur: &str = cur_sym.as_str();
         let name_sym = Symbol::intern(name);
+        // A lexical of the running code (`frame_authoritative`) is no
+        // package's variable, as for a read (`package_scope_lexical_key`).
+        if !self.frame_authoritative.is_empty()
+            && self
+                .frame_authoritative
+                .contains(&crate::qualified::unqualified_part(name_sym))
+        {
+            return false;
+        }
         if let Some(candidate) = package_qualified_candidate(name_sym, cur_sym)
             && self.has_our_var(candidate.as_str())
             && !self.running_code_means_enclosing_my(name_sym)
@@ -1564,6 +1573,10 @@ impl Interpreter {
     pub(super) fn get_local_by_bare_name(&self, code: &CompiledCode, name: &str) -> Option<Value> {
         // Strip the leading sigil (@, %)
         let bare = name.strip_prefix('@').or_else(|| name.strip_prefix('%'))?;
+        // `$*x` is another variable than `@*x`.
+        if bare.starts_with('*') && !crate::runtime::utils::is_builtin_dynamic_var(name) {
+            return None;
+        }
         // Respect lexical shadowing by resolving the most recently-declared local.
         let idx = code.locals.iter().rposition(|n| n == bare)?;
         Some(self.locals.get(idx)?.clone())

@@ -54,83 +54,25 @@ pub fn make_anon_method(
     ))
 }
 
-/// What the parser's fold of a method literal's declared invocant left in
-/// the receiver and the body: its type, the name it bound the receiver to
-/// (`(name, sigilless)`) and the body without that binding.
-pub struct FoldedInvocant<'a> {
-    pub type_constraint: Option<&'a str>,
-    pub default: Option<&'a Expr>,
-    pub alias: Option<(String, bool)>,
-    pub body: &'a [crate::ast::Stmt],
+/// Whether `receiver` is the synthetic `self` a method literal carries for an
+/// invocant without a name. At most the declared type and default were folded
+/// into it (`method (Foo:D: $a)`).
+// Cost: O(1).
+pub fn is_synthetic_receiver(receiver: &crate::ast::ParamDef) -> bool {
+    receiver.is_invocant
+        && receiver.name == "self"
+        && receiver.traits.is_empty()
+        && receiver.implicit_invocant
+        && receiver.where_constraint.is_none()
+        && receiver.type_capture.is_none()
+        && receiver.sub_signature.is_none()
+        && receiver.code_signature.is_none()
 }
 
-/// The declared invocant of a method literal (`method (Foo:D $x: ...)`), read
-/// back out of its receiver `receiver` and `body`: the inverse of the fold
-/// `parse_anon_method_with_params` does, through [`anon_method_expr_declared`].
-/// `None` for a receiver that is not the parser's synthetic one.
-// Cost: O(1) (the body is borrowed).
-pub fn folded_invocant<'a>(
-    receiver: &'a crate::ast::ParamDef,
-    body: &'a [crate::ast::Stmt],
-) -> Option<FoldedInvocant<'a>> {
-    use crate::ast::Stmt;
-    if !receiver.is_invocant
-        || receiver.name != "self"
-        || !receiver.traits.is_empty()
-        || !receiver.implicit_invocant
-        || receiver.where_constraint.is_some()
-        || receiver.type_capture.is_some()
-        || receiver.sub_signature.is_some()
-        || receiver.code_signature.is_some()
-    {
-        return None;
-    }
-    let is_self = |e: &Expr| matches!(e, Expr::BareWord(n) if n == "self");
-    let (alias, body) = match body.first() {
-        Some(Stmt::VarDecl {
-            name,
-            expr,
-            type_constraint: None,
-            custom_traits,
-            bind: Some(crate::ast::bind_decl::BindKind::Scalar),
-            ..
-        }) if is_self(expr) && custom_traits.is_empty() => {
-            let name = if name == crate::env_key_names::LEX_SELF {
-                "self".to_string()
-            } else {
-                name.clone()
-            };
-            (Some((name, false)), &body[1..])
-        }
-        Some(Stmt::VarDecl {
-            name,
-            expr,
-            type_constraint: None,
-            custom_traits,
-            marks,
-            ..
-        }) if is_self(expr)
-            && custom_traits.is_empty()
-            && marks.term == crate::ast::var_marks::TermMark::Readonly =>
-        {
-            (Some((name.clone(), true)), &body[1..])
-        }
-        _ => (None, body),
-    };
-    Some(FoldedInvocant {
-        type_constraint: receiver.type_constraint.as_deref(),
-        default: receiver.default.as_ref(),
-        alias,
-        body,
-    })
-}
-
-/// A method literal whose invocant was declared: the type that moved onto the
-/// receiver, and the name the receiver is bound to in the body. The parser's
-/// own fold and the RakuAST lowering share this builder.
+/// A method literal whose invocant was declared without a name: the type and
+/// default moved onto the receiver. For the RakuAST lowering.
 pub fn anon_method_expr_declared(
     type_constraint: Option<String>,
-    alias: Option<(String, bool)>,
     default: Option<Expr>,
     rest: Vec<crate::ast::ParamDef>,
     return_type: Option<String>,
@@ -144,27 +86,25 @@ pub fn anon_method_expr_declared(
         receiver.type_constraint = type_constraint;
         receiver.default = default;
     }
-    match alias {
-        Some(alias) => bind_invocant_aliases(expr, &[alias]),
-        None => expr,
-    }
+    expr
 }
 
 /// A method literal (`method ($a) { … }`) over its written parameters `rest`:
 /// the synthetic receiver comes first, because the invocant reaches the
-/// closure binder as the first positional argument.
+/// closure binder as the first positional argument. A declared invocant that
+/// names itself is the receiver already ([`names_receiver`]).
 pub fn anon_method_expr(
     rest: Vec<crate::ast::ParamDef>,
     return_type: Option<String>,
     body: Vec<crate::ast::Stmt>,
     declarator: crate::ast::RoutineDeclarator,
 ) -> Expr {
-    let mut params = vec!["self".to_string()];
-    params.extend(rest.iter().map(|p| p.name.clone()));
-    let mut param_defs = vec![invocant_param_def()];
-    param_defs.extend(rest);
+    let mut param_defs = rest;
+    if !param_defs.first().is_some_and(names_receiver) {
+        param_defs.insert(0, invocant_param_def());
+    }
     Expr::AnonSubParams {
-        params,
+        params: param_defs.iter().map(|p| p.name.clone()).collect(),
         param_defs,
         return_type,
         body,
@@ -190,129 +130,47 @@ pub fn parse_anon_method_with_params(
     // `method (List:D:)`) names that same receiver -- it is NOT an extra
     // positional. Keeping both in the list made the signature one parameter too
     // long ("Too few positionals passed; expected 3 arguments but got 2"), so
-    // fold the declaration into the single `self` parameter: its type/`where`
-    // constraint moves onto `self` (so `method (List:D:)` still type-checks the
-    // invocant), and a user-chosen name is bound to `self` in the body.
-    let (method_param_defs, invocant_aliases) = method_literal_params(param_defs);
-    let params = method_param_defs.iter().map(|pd| pd.name.clone()).collect();
-    let (r, expr) = parse_anon_sub_rest(r, params, method_param_defs, return_type, declarator)?;
-    Ok((r, bind_invocant_aliases(expr, &invocant_aliases)))
+    // the declaration takes the place of the synthetic one, or is folded into
+    // it when it has no name (`method_literal_params`).
+    let param_defs = method_literal_params(param_defs);
+    let params = param_defs.iter().map(|pd| pd.name.clone()).collect();
+    parse_anon_sub_rest(r, params, param_defs, return_type, declarator)
 }
 
-/// Fold written method parameters onto the single receiver used by the VM.
+/// Whether the leading parameter `pd` of a method literal stays the receiver
+/// as it was written: an invocant that declares a name. The frame takes its
+/// `self` from it, and the binder gives the name what the declaration says
+/// (`is rw`, `is copy`, `\SELF:`, `::T $s:`). A nameless one (`Foo:D:`) is
+/// folded into the synthetic `self`.
+// Cost: O(1).
+pub fn names_receiver(pd: &crate::ast::ParamDef) -> bool {
+    pd.is_invocant && !pd.implicit_invocant && !pd.name.is_empty()
+}
+
+/// The parameters of a method literal with its receiver first: the declared
+/// invocant that names itself, or the synthetic `self` with the type, `where`
+/// constraint and default of a nameless one.
+// Cost: O(p), p = parameters.
 pub fn method_literal_params(
-    param_defs: Vec<crate::ast::ParamDef>,
-) -> (Vec<crate::ast::ParamDef>, Vec<(String, bool)>) {
-    let mut invocant = invocant_param_def();
-    // `(name, sigilless)` for every user-named invocant.
-    let mut invocant_aliases: Vec<(String, bool)> = Vec::new();
-    let mut rest_params: Vec<crate::ast::ParamDef> = Vec::new();
-    let mut seen_positional = false;
-    for pd in param_defs {
-        let declares_invocant = pd.is_invocant || pd.name == "self";
-        let declares_self_lexical = pd.declares_self_lexical();
-        if !seen_positional && declares_invocant {
-            invocant.default = pd.default;
-            invocant.optional_marker = pd.optional_marker;
-            invocant.required = pd.required;
-            if pd.type_constraint.is_some() {
-                invocant.type_constraint = pd.type_constraint;
-            }
-            if pd.where_constraint.is_some() {
-                invocant.where_constraint = pd.where_constraint;
-            }
-            // A user-written `$self:` is aliased like any other named invocant:
-            // it declares the `$self` *lexical*, which no longer shares the
-            // invocant's env key (ADR-0061). A parser-synthesized anonymous
-            // invocant (`method (Foo:D:)`) declares nothing and is skipped.
-            if !pd.name.is_empty() && (pd.name != "self" || declares_self_lexical) {
-                invocant_aliases.push((pd.name, pd.sigilless));
-            }
-            continue;
-        }
-        seen_positional = true;
-        rest_params.push(pd);
+    mut param_defs: Vec<crate::ast::ParamDef>,
+) -> Vec<crate::ast::ParamDef> {
+    if param_defs.first().is_some_and(names_receiver) {
+        return param_defs;
     }
-    let mut method_param_defs = vec![invocant];
-    method_param_defs.extend(rest_params);
-    (method_param_defs, invocant_aliases)
-}
-
-/// Prepend `my $NAME := self;` for every user-named invocant of a method
-/// literal, so `method ($x: $p) { ... }` can read the receiver as `$x` while
-/// `self` keeps working (rakudo binds both).
-///
-/// A **sigilless** invocant (`method (\SELF: |)`, OO::Monitors' wrapper
-/// idiom) is declared like `my \SELF := self`: it carries the
-/// [`TermMark::Readonly`](crate::ast::var_marks::TermMark::Readonly) mark that
-/// tells the compiler the bare word reads the local slot. Without it `SELF` compiled to a bare-word lookup, which
-/// only found the binding when the dual env store happened to be synced, so
-/// the invocant read as `(Any)` in a program that loaded no module.
-pub fn bind_invocant_aliases(expr: Expr, aliases: &[(String, bool)]) -> Expr {
-    if aliases.is_empty() {
-        return expr;
-    }
-    let Expr::AnonSubParams {
-        params,
-        param_defs,
-        return_type,
-        body,
-        is_rw,
-        is_raw,
-        custom_traits,
-        is_whatever_code,
-        declarator,
-    } = expr
-    else {
-        return expr;
+    let mut receiver = invocant_param_def();
+    let folds = |pd: &crate::ast::ParamDef| {
+        pd.is_invocant || (pd.name == "self" && !pd.declares_self_lexical())
     };
-    let mut new_body: Vec<crate::ast::Stmt> = aliases
-        .iter()
-        .map(|(name, sigilless)| {
-            if *sigilless {
-                return crate::rakuast::pointy_bind::simple_pointy_bind(
-                    name,
-                    &Expr::BareWord("self".to_string()),
-                    true,
-                );
-            }
-            crate::ast::Stmt::VarDecl {
-                marks: Default::default(),
-                anonymous: false,
-                // `$self` binds the reserved lexical key, not the invocant's
-                // own (ADR-0061); every other alias keeps its sigil-less name.
-                name: if name == "self" {
-                    crate::env_key_names::LEX_SELF.to_string()
-                } else {
-                    name.clone()
-                },
-                expr: Expr::BareWord("self".to_string()),
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                is_export: false,
-                export_tags: Vec::new(),
-                custom_traits: Vec::new(),
-                has_initializer: false,
-                constant: None,
-                bind: Some(crate::ast::bind_decl::BindKind::Scalar),
-                where_constraint: None,
-            }
-        })
-        .collect();
-    new_body.extend(body);
-    Expr::AnonSubParams {
-        params,
-        param_defs,
-        return_type,
-        body: new_body,
-        is_rw,
-        is_raw,
-        custom_traits,
-        is_whatever_code,
-        declarator,
+    if param_defs.first().is_some_and(folds) {
+        let declared = param_defs.remove(0);
+        receiver.default = declared.default;
+        receiver.optional_marker = declared.optional_marker;
+        receiver.required = declared.required;
+        receiver.type_constraint = declared.type_constraint;
+        receiver.where_constraint = declared.where_constraint;
     }
+    param_defs.insert(0, receiver);
+    param_defs
 }
 
 /// The shared tail of a parenthesised anonymous routine literal: the closing
