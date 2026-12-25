@@ -63,6 +63,8 @@ impl Interpreter {
                 ),
             );
         }
+        let wrapped = self.args_after_regex_wrappers(&target, args)?;
+        let args = wrapped.as_deref().unwrap_or(args);
         let text = target.to_string_value();
         let mut positional: Vec<Value> = Vec::new();
         let mut global = false;
