@@ -50,3 +50,16 @@ pub(in crate::parser) fn around(at: u32) -> Option<(String, String)> {
         Some((prefix.to_string(), rest.to_string()))
     })
 }
+
+/// The line breaks between the unit offsets `from` and `to`, `None` when the
+/// buffer does not hold them in that order.
+// Cost: O(n), n = the distance between them.
+pub(in crate::parser) fn line_between(from: u32, to: u32) -> Option<i64> {
+    let from = source_position(from as usize)?;
+    let to = source_position(to as usize)?;
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        let text = origin.text.as_ref()?.get(from..to)?;
+        Some(text.matches('\n').count() as i64)
+    })
+}

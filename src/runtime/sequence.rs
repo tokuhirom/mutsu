@@ -265,6 +265,8 @@ impl Interpreter {
         // Parse endpoint: could be scalar, Inf/Whatever (None), closure (predicate),
         // regex, or array (first is limit, rest are extra)
         let (endpoint, endpoint_kind, extra_rhs) = match right.view() {
+            // `False` accepts no term, so it never ends the sequence.
+            ValueView::Bool(false) => (None, None, vec![]),
             ValueView::Num(f) if f.is_infinite() => (None, None, vec![]),
             ValueView::Whatever => (None, None, vec![]),
             ValueView::Junction { kind: _, values } => {
@@ -362,6 +364,19 @@ impl Interpreter {
             && extra_rhs.is_empty()
             && let Some(EndpointKind::Value(end)) = endpoint_kind.as_ref()
             && let Some(result) = self.eval_object_sequence(&seeds, end, exclusive)?
+        {
+            return Ok(result);
+        }
+
+        // Pairs and type objects are no numbers to count with.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let Some(end) = match endpoint_kind.as_ref() {
+                None => Some(None),
+                Some(EndpointKind::Value(end)) => Some(Some(end)),
+                Some(_) => None,
+            }
+            && let Some(result) = self.eval_pair_sequence(&seeds, end, exclusive)?
         {
             return Ok(result);
         }

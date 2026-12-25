@@ -57,6 +57,10 @@ impl Interpreter {
                 // caller frame (upstream NativeCall's `-> |c` body, #11203).
                 // A sigil-less `my constant H` is declared as `H` but lives in
                 // the env under its term key (`\H`).
+                // An enum key lives under its own key too.
+                if declared.contains(bare.as_str()) && crate::runtime::enum_bare_names::is_enum_bare_key(&bare) {
+                    return Some((bare, v.clone()));
+                }
                 let declared_name = bare
                     .strip_prefix(crate::term_names::TERM_PREFIX)
                     .or_else(|| bare.strip_prefix(crate::term_names::LEXICAL_TYPE_PREFIX))
@@ -167,7 +171,7 @@ impl Interpreter {
                 out: RoleCompositionOutcome::default(),
                 is_hoisted_shell: crate::runtime::HoistedShell::No,
                 pending_attrs: &[],
-                class_body_plan: &[],
+                class_body_names: &Default::default(),
                 defer_role_bodies: false,
                 class_body_ran: false,
             };
@@ -740,6 +744,19 @@ impl Interpreter {
             .iter()
             .map(|name| (name.clone(), self.env.get(name).cloned()))
             .collect();
+        // The keys of the body's `my enum`s, under the keys the env holds them.
+        let body_enum_keys: HashSet<String> = role
+            .deferred_body
+            .iter()
+            .flat_map(|op| crate::opcode::deferred_body_op_enum_keys(&op.raw))
+            .map(crate::runtime::enum_bare_names::enum_bare_key)
+            .collect();
+        let saved_enum_keys: Vec<(String, Option<Value>)> = body_enum_keys
+            .iter()
+            .map(|key| (key.clone(), self.env.get(key).cloned()))
+            .collect();
+        // A key of another body's enum is no second declaration in this one.
+        self.types.push_enum_scope();
         let saved_constant_bindings = if role_arg_values.is_empty() {
             self.save_role_body_constant_bindings(&role.deferred_body)
         } else {
@@ -986,6 +1003,7 @@ impl Interpreter {
             // borrowed before unwinding, and report it as Rakudo
             // does: X::Role::Instantiation wrapping the original.
             if let Err(err) = r {
+                self.types.pop_enum_scope();
                 self.end_scoped_fixtures(fixtures_mark);
                 self.restore_role_body_statics(base_role_name, &role.deferred_body);
                 if err.control.is_none() {
@@ -1005,6 +1023,7 @@ impl Interpreter {
                 return Err(err);
             }
         }
+        self.types.pop_enum_scope();
         match saved_topic {
             Some(topic) => {
                 self.env.insert("_".to_string(), topic);
@@ -1038,11 +1057,12 @@ impl Interpreter {
             let bound: HashSet<String> =
                 role_param_values.keys().map(|k| k.to_string()).collect();
             declared.extend(bound.iter().cloned());
+            declared.extend(body_enum_keys.iter().cloned());
             let home = self.role_body_lexicals_home(
                 cx.name,
                 base_role_name,
-                cx.class_body_plan,
-                &body_lexicals,
+                cx.class_body_names,
+                &body_lexicals.union(&body_enum_keys).cloned().collect(),
             );
             self.persist_role_body_lexicals_except(home.as_str(), &declared, &bound);
             // A parametric composition re-declares the subs only when it has
@@ -1062,7 +1082,7 @@ impl Interpreter {
             if role_lexical_package.is_none() || !params.is_empty() {
                 self.register_role_body_subs_per_composer(
                     cx.name,
-                    cx.class_body_plan,
+                    cx.class_body_names,
                     (base_role_name, role),
                     (home, &declared),
                     &params,
@@ -1080,6 +1100,12 @@ impl Interpreter {
             for (name, saved) in saved_body_bindings {
                 if !bound.contains(&name) {
                     restore_env_entry(&mut self.env, &name, saved);
+                }
+            }
+            // The keys another body declares too are not this body's outside it.
+            if home.as_str() != cx.name {
+                for (key, saved) in saved_enum_keys {
+                    restore_env_entry(&mut self.env, &key, saved);
                 }
             }
             self.restore_role_body_constant_bindings(saved_constant_bindings);

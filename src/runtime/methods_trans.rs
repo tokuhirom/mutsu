@@ -65,17 +65,9 @@ fn normalize_trans_operand(v: &Value) -> Value {
     }
 }
 
-/// A grapheme unit's single codepoint, or `None` when it is empty or a
-/// multi-codepoint cluster (e.g. a combining-mark sequence) — such a unit is
-/// not eligible for a `..` range endpoint.
-fn single_char(unit: &str) -> Option<char> {
-    let mut it = unit.chars();
-    let c = it.next()?;
-    if it.next().is_some() { None } else { Some(c) }
-}
-
-/// Expand a tr-style spec string: `a..z` becomes all chars from 'a' to 'z'.
-/// Handles ambiguous ranges like `A..H..Z` (= `A..Z`) and leading/trailing `..`.
+/// Expand a tr-style spec string: `a..e` is every character from `a` to `e`,
+/// `a..c..e` too, and `o..e`, which runs backwards, is `e` alone. A `..` at
+/// either end of the string is two dots.
 ///
 /// Splits `spec` into Raku characters (extended grapheme clusters), not raw
 /// Unicode codepoints, so a from/to pair whose alphabets each contain
@@ -83,60 +75,27 @@ fn single_char(unit: &str) -> Option<char> {
 /// sides even when the marks fall at different string offsets in each
 /// (`Acme::Text::UpsideDown`'s `$up`/`$down` alphabets do exactly this —
 /// splitting by codepoint desynced every position after the first mark).
+// Cost: O(n + r), n = characters of `spec`, r = characters its ranges make.
 fn expand_trans_spec(spec: &str) -> Vec<String> {
     let units = crate::builtins::string_pos::grapheme_units(spec);
+    let code = |unit: &str| unit.chars().next().map_or(0, u32::from);
     let mut result: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < units.len() {
-        // Check for `X..Y` range pattern (only meaningful when both endpoints
-        // are a single codepoint).
-        if i + 3 < units.len()
-            && units[i + 1] == "."
-            && units[i + 2] == "."
-            && let (Some(start), Some(end)) = (single_char(units[i]), single_char(units[i + 3]))
-        {
-            let start = start as u32;
-            let end = end as u32;
-            if start <= end {
-                for c in start..=end {
-                    if let Some(ch) = char::from_u32(c) {
-                        result.push(ch.to_string());
-                    }
-                }
-            }
-            i += 4;
-            // Handle continuation ranges: `A..H..Z` means A..H then H..Z
-            while i + 1 < units.len() && units[i] == "." && units[i + 1] == "." {
-                if i + 2 < units.len()
-                    && let Some(new_end) = single_char(units[i + 2])
-                {
-                    let prev_end = result
-                        .last()
-                        .and_then(|s| single_char(s))
-                        .map(|c| c as u32)
-                        .unwrap_or(0);
-                    let new_end = new_end as u32;
-                    // Skip the range start since it was already added
-                    if prev_end < new_end {
-                        for c in (prev_end + 1)..=new_end {
-                            if let Some(ch) = char::from_u32(c) {
-                                result.push(ch.to_string());
-                            }
-                        }
-                    }
-                    i += 3;
-                } else {
-                    // Trailing `..` — add as literal dots
-                    result.push(".".to_string());
-                    result.push(".".to_string());
-                    i += 2;
-                }
-            }
+    // The first character that is not in `result` yet: it may start a range.
+    let mut pending = 0;
+    let mut dots = 1;
+    while dots + 2 < units.len() {
+        if units[dots] != "." || units[dots + 1] != "." {
+            dots += 1;
             continue;
         }
-        result.push(units[i].to_string());
-        i += 1;
+        result.extend(units[pending..dots - 1].iter().map(|unit| unit.to_string()));
+        // The last character of the range may start the next one.
+        let range = code(units[dots - 1])..code(units[dots + 2]);
+        result.extend(range.filter_map(char::from_u32).map(String::from));
+        pending = dots + 2;
+        dots = pending + 1;
     }
+    result.extend(units[pending..].iter().map(|unit| unit.to_string()));
     result
 }
 
@@ -211,16 +170,6 @@ fn is_closure(v: &Value) -> bool {
         v.view(),
         ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
     )
-}
-
-/// Check if a Pair key is a stringified regex pattern (e.g. `/ \s+ /`).
-/// Returns the inner pattern if so.
-fn extract_regex_pattern(key: &str) -> Option<&str> {
-    if key.starts_with('/') && key.ends_with('/') && key.len() >= 3 {
-        Some(&key[1..key.len() - 1])
-    } else {
-        None
-    }
 }
 
 fn regex_value_pattern(v: &Value) -> Option<String> {
@@ -298,21 +247,14 @@ impl Interpreter {
                 }
                 // Check if the value is a closure
                 if is_closure(value) {
-                    if let Some(pattern) = extract_regex_pattern(key) {
-                        rules.push(TransRule::RegexClosure {
-                            pattern: pattern.to_string(),
-                            closure: value.clone(),
-                        });
-                    } else {
-                        let from_chars: Vec<char> = expand_trans_spec(key)
-                            .iter()
-                            .filter_map(|s| s.chars().next())
-                            .collect();
-                        rules.push(TransRule::CharClosure {
-                            from_chars,
-                            closure: value.clone(),
-                        });
-                    }
+                    let from_chars: Vec<char> = expand_trans_spec(key)
+                        .iter()
+                        .filter_map(|s| s.chars().next())
+                        .collect();
+                    rules.push(TransRule::CharClosure {
+                        from_chars,
+                        closure: value.clone(),
+                    });
                 } else {
                     rules.push(self.parse_trans_pair(key, value));
                 }
@@ -454,21 +396,14 @@ impl Interpreter {
                 } else if is_closure(value) {
                     // String key + closure value
                     let key_str = key.to_string_value();
-                    if let Some(pattern) = extract_regex_pattern(&key_str) {
-                        rules.push(TransRule::RegexClosure {
-                            pattern: pattern.to_string(),
-                            closure: value.clone(),
-                        });
-                    } else {
-                        let from_chars: Vec<char> = expand_trans_spec(&key_str)
-                            .iter()
-                            .filter_map(|s| s.chars().next())
-                            .collect();
-                        rules.push(TransRule::CharClosure {
-                            from_chars,
-                            closure: value.clone(),
-                        });
-                    }
+                    let from_chars: Vec<char> = expand_trans_spec(&key_str)
+                        .iter()
+                        .filter_map(|s| s.chars().next())
+                        .collect();
+                    rules.push(TransRule::CharClosure {
+                        from_chars,
+                        closure: value.clone(),
+                    });
                 } else {
                     let key_str = key.to_string_value();
                     rules.push(self.parse_trans_pair(&key_str, value));

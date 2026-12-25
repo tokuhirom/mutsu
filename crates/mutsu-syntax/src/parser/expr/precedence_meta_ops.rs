@@ -30,13 +30,14 @@ pub(super) use meta_bracket::{
     cannot_meta_loose_bracket_assign_error, cannot_meta_ternary_error, op_str_to_token_kind,
     parse_bracket_hyper_op, parse_bracket_infix_op, parse_meta_op,
 };
+pub use meta_bracket::{
+    cannot_meta_because, op_str_to_token_kind as infix_spelling_to_token,
+    parse_meta_op as parse_meta_op_spelling, strip_sequence_op,
+};
 pub(in crate::parser) use meta_bracket::{
     is_looser_than_assignment, parse_bracket_infix_op as bracket_infix_at,
 };
-pub use meta_bracket::{
-    op_str_to_token_kind as infix_spelling_to_token, parse_meta_op as parse_meta_op_spelling,
-    strip_sequence_op,
-};
+pub(in crate::parser) use reverse_assoc::is_list_associative;
 pub(super) use reverse_assoc::{
     ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix,
 };

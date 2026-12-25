@@ -1114,6 +1114,11 @@ pub struct FunctionDef {
     /// Read through `FunctionDefHostExt::captured_readonly`.
     #[serde(skip)]
     pub captured_readonly_host: host_slot::HostSlot,
+    /// The role whose body declared this `token` / `rule` / `regex`, when it is
+    /// registered in a class that composes the role: the rule's names are
+    /// looked up in that role's body. Set at registration.
+    #[serde(skip)]
+    pub composed_role: Option<Symbol>,
     /// The routine's composition cell (ADR-11827): every code object rebuilt
     /// from this def shares it, so a `does` on one is seen by all.
     /// Read through `FunctionDefHostExt::routine_cell`; made on first use.
@@ -4146,43 +4151,6 @@ impl Stmt {
     pub fn is_marker(&self) -> bool {
         matches!(self, Stmt::SetLine(..) | Stmt::Trace { .. }) || self.is_routine_traits()
     }
-}
-
-/// Expand a value-producing `take` followed by a loose word-logical tail.
-/// Both the parser and RakuAST lowering use this builder so the compiler sees
-/// one temporary evaluation, one take, and the short-circuit tail.
-// Cost: O(n), n = the total nodes in the value and tail expressions.
-pub fn expand_take_logical_tail(value: Expr, op: TokenKind, right: Expr) -> Stmt {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = format!("__mutsu_take_value_{id}");
-    let variable = Expr::Var(name.clone());
-    Stmt::SyntheticBlock(vec![
-        Stmt::VarDecl {
-            marks: Default::default(),
-            anonymous: false,
-            name,
-            expr: value,
-            type_constraint: None,
-            is_state: false,
-            is_our: false,
-            is_dynamic: false,
-            is_export: false,
-            export_tags: Vec::new(),
-            custom_traits: Vec::new(),
-            has_initializer: false,
-            constant: None,
-            bind: None,
-            where_constraint: None,
-        },
-        Stmt::Take(variable.clone(), TakeKind::Take),
-        Stmt::Expr(Expr::Binary {
-            left: Box::new(variable),
-            op,
-            right: Box::new(right),
-            form: BinaryForm::Infix,
-        }),
-    ])
 }
 
 #[derive(Debug, Clone, Copy, Hash, serde::Serialize, serde::Deserialize)]

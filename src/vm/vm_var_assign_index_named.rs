@@ -1176,12 +1176,19 @@ impl Interpreter {
             if is_positional && !matches!(idx.view(), ValueView::Str(_) | ValueView::Package(_)) {
                 let val = match self.one_item_store_target(&target, &idx)? {
                     OneItemStore::Item => val,
+                    OneItemStore::Slice(0) => {
+                        self.stack.push(Value::array_with_kind(
+                            Value::array_arc(Vec::new()),
+                            crate::value::ArrayKind::List,
+                        ));
+                        return Ok(());
+                    }
                     // `$x[0,] = v`: the slice is the variable alone.
                     OneItemStore::Slice(1) => {
                         let first = crate::runtime::utils::value_to_list(&val.into_deref());
                         first.into_iter().next().unwrap_or(Value::NIL)
                     }
-                    OneItemStore::Slice(_) => {
+                    OneItemStore::Slice(_) | OneItemStore::Pairs => {
                         return Err(RuntimeError::new("Cannot assign to an immutable value"));
                     }
                 };
@@ -1359,7 +1366,7 @@ impl Interpreter {
                     true,
                     bound.clone(),
                     true,
-                ) {
+                )? {
                     if let Some(src) = promoted {
                         self.set_env_with_main_alias(&src, bound.clone());
                         self.update_local_if_exists(code, &src, &bound);
@@ -2007,6 +2014,9 @@ impl Interpreter {
             // made, so an `ItemList` that reaches here unnormalized by some
             // other route is still handled.)
             ValueView::Array(keys, kind) if is_positional || !kind.is_itemized() => {
+                // Read every key before the first store: `@a[@a] = …` and
+                // `@a[@a.sort] = …` hold the elements this assignment changes.
+                let keys: Vec<Value> = keys.iter().cloned().map(Value::into_deref).collect();
                 // A nested sublist key (`@a[1,(lazy 3,4,5)] = ...`) must be
                 // resolved to a `SliceKeyTree` BEFORE `env_root_descended_mut`
                 // takes out a `&mut Value` borrow on `self.env` below — forcing
@@ -2161,7 +2171,7 @@ impl Interpreter {
                             // Multidimensional indexing: @arr[0;0] = 'x'
                             crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                                 container,
-                                keys.as_ref(),
+                                &keys,
                                 val.clone(),
                             )?;
                             initialized_marks.push(encoded_idx.clone());
@@ -4849,7 +4859,7 @@ impl Interpreter {
                         outer_positional,
                         val.clone(),
                         false,
-                    ) {
+                    )? {
                         return Ok(true);
                     }
                     // A QuantHash element takes the store as its own element
@@ -5082,7 +5092,7 @@ impl Interpreter {
                         outer_positional,
                         val.clone(),
                         false,
-                    ) {
+                    )? {
                         return Ok(());
                     }
                     // A QuantHash entry takes the store as its own element
@@ -6715,7 +6725,7 @@ hash.insert(
                             is_positional,
                             leaf_val.clone(),
                             is_bind_value,
-                        ) {
+                        )? {
                             continue;
                         }
                         // A QuantHash takes the store as its own element
@@ -6810,9 +6820,18 @@ hash.insert(
         } else {
             target
         };
-        let target = self
-            .subclass_storage_for_store(&target, is_positional, &raw_val)
-            .unwrap_or(target);
+        let target = match self.subclass_storage_for_store(&target, is_positional, &raw_val) {
+            // A `Map` subclass names itself where it refuses the store.
+            Some(storage) if !is_positional && storage.is_immutable_map() => {
+                return Err(crate::runtime::refuse_map_assignment_of(
+                    &crate::value::types::what_type_name(&target),
+                    &storage,
+                    &idx,
+                ));
+            }
+            Some(storage) => storage,
+            None => target,
+        };
         let idx = if is_positional && matches!(target.descalarize().view(), ValueView::Array(..)) {
             super::vm_positional_index_key::positional_indices_as_int(idx)
         } else {
@@ -7159,7 +7178,8 @@ hash.insert(
                         (values.as_ref().clone(), vals)
                     }
                     ValueView::Array(keys, ..) => {
-                        (keys.items().to_vec(), self.assignment_rhs_values(&val)?)
+                        let keys = keys.iter().cloned().map(Value::into_deref);
+                        (keys.collect(), self.assignment_rhs_values(&val)?)
                     }
                     _ => unreachable!(),
                 };

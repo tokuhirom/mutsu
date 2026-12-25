@@ -1,4 +1,3 @@
-use super::math::factorial_bigint;
 use super::uniparse::uniparse_impl;
 use crate::builtins::rng::builtin_srand;
 use crate::grapheme_break::UnicodeSegmentation;
@@ -145,34 +144,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                         return Some(Ok(Value::seq(vec![Value::array(Vec::new())])));
                     }
                     if n > 20 {
-                        // For large n, return a lazy list that knows its count (n!)
-                        // without actually generating all permutations.
-                        let factorial = factorial_bigint(n as u64);
-                        let ll = crate::value::LazyList {
-                            fixtures: None,
-                            origin: None,
-                            body: crate::value::LazyList::no_body(),
-                            env: crate::env::Env::new(),
-                            cache: std::sync::Mutex::new(None),
-                            generation_state: std::sync::Mutex::new(None),
-                            compiled_code: None,
-                            compiled_fns: None,
-                            elems_count: Some(Value::bigint_arc(factorial)),
-                            scan_spec: None,
-                            sequence_spec: None,
-                            coroutine: None,
-                            lazy_pipe: None,
-                            closure_seq: None,
-                            walk_pending: None,
-                            cat_pull: None,
-                            list_context: false,
-                            hyper_kind: Default::default(),
-                            hyper_config: None,
-                            cached_no_sink: false,
-                            generator_origin: None,
-                            exhausted: Default::default(),
-                            itemized: false,
-                        };
+                        let ll = crate::value::LazyList::new_refused_permutations(n as usize);
                         return Some(Ok(Value::lazy_list(crate::gc::Gc::new(ll))));
                     }
                     let items: Vec<Value> = (0..n).map(Value::int).collect();
@@ -183,33 +155,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 _ => runtime::value_to_list(arg),
             };
             if items.len() > 20 {
-                // For large iterables, return a lazy list that knows its count
-                let factorial = factorial_bigint(items.len() as u64);
-                let ll = crate::value::LazyList {
-                    fixtures: None,
-                    origin: None,
-                    body: crate::value::LazyList::no_body(),
-                    env: crate::env::Env::new(),
-                    cache: std::sync::Mutex::new(None),
-                    generation_state: std::sync::Mutex::new(None),
-                    compiled_code: None,
-                    compiled_fns: None,
-                    elems_count: Some(Value::bigint_arc(factorial)),
-                    scan_spec: None,
-                    sequence_spec: None,
-                    coroutine: None,
-                    lazy_pipe: None,
-                    closure_seq: None,
-                    walk_pending: None,
-                    cat_pull: None,
-                    list_context: false,
-                    hyper_kind: Default::default(),
-                    hyper_config: None,
-                    cached_no_sink: false,
-                    generator_origin: None,
-                    exhausted: Default::default(),
-                    itemized: false,
-                };
+                let ll = crate::value::LazyList::new_refused_permutations(items.len());
                 return Some(Ok(Value::lazy_list(crate::gc::Gc::new(ll))));
             }
             Some(Ok(

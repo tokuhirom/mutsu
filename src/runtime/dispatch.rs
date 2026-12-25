@@ -1,7 +1,9 @@
 use super::*;
 
 type DispatchShape = (Option<String>, bool, bool, bool, bool, bool, bool);
-type TokenCallCandidate = (String, Option<String>);
+/// A candidate of a rule called by name: its pattern text, its `:sym<…>`, and
+/// the package its code runs in (`None` for a built-in character class).
+type TokenCallCandidate = (String, Option<String>, Option<Symbol>);
 
 /// A routine resolution: the winning candidate, no candidate, or the
 /// exception the dispatch itself raised (`X::Multi::Ambiguous`, a `where`
@@ -176,7 +178,8 @@ impl Interpreter {
     ) -> Result<Option<(String, Option<String>)>, RuntimeError> {
         Ok(self
             .eval_token_call_candidates_at(name, arg_values, start_pos, allow_builtin_char_class)?
-            .and_then(|candidates| candidates.into_iter().next()))
+            .and_then(|candidates| candidates.into_iter().next())
+            .map(|(pattern, sym, _)| (pattern, sym)))
     }
 
     /// Like [`Self::eval_token_call_values_at`], but retains every candidate in
@@ -208,7 +211,7 @@ impl Interpreter {
                 if allow_builtin_char_class
                     && super::regex::regex_helpers::is_builtin_character_class(name)
                 {
-                    return Ok(Some(vec![(format!("<{name}>"), None)]));
+                    return Ok(Some(vec![(format!("<{name}>"), None, None)]));
                 }
                 return Ok(None);
             }
@@ -240,8 +243,8 @@ impl Interpreter {
         // ranking uses (`ltm_branch_rank_key`), with ADR-0022's `litlen`
         // tie-break.
         // ((prefix_match_len, litlen), pattern, sym adverb of the candidate's def)
-        let mut candidates: Vec<((usize, usize), String, Option<String>)> = Vec::new();
-        let mut rejected: Vec<String> = Vec::new();
+        let mut candidates: Vec<((usize, usize), TokenCallCandidate)> = Vec::new();
+        let mut rejected: Vec<TokenCallCandidate> = Vec::new();
         // A `multi token` set is dispatched by signature: a candidate whose
         // parameters cannot bind the arguments (`multi token keyw {..}` beside
         // `multi token keyw($rx) {..}`, started with no arguments) is simply not
@@ -261,18 +264,20 @@ impl Interpreter {
                 Err(err) => return Err(err),
             };
             if let Some(pattern) = evaluated {
+                let package = Some(self.types.rule_code_package(&def));
+                let candidate = |pattern| (pattern, sym, package);
                 if let Some(ref text) = subject {
                     match self.ltm_rank_token_candidate_source(&pattern, text) {
-                        (Some(rank), _) => candidates.push((rank, pattern, sym)),
+                        (Some(rank), _) => candidates.push((rank, candidate(pattern))),
                         // Measurement stopped at a code atom, so it proves nothing
                         // about whether the candidate matches — keep it (ranked
                         // last) and let the real match decide.
-                        (None, true) => candidates.push(((0, 0), pattern, sym)),
+                        (None, true) => candidates.push(((0, 0), candidate(pattern))),
                         // A fully declarative candidate that does not match at all.
-                        (None, false) => rejected.push(pattern),
+                        (None, false) => rejected.push(candidate(pattern)),
                     }
                 } else {
-                    candidates.push(((0, 0), pattern, sym));
+                    candidates.push(((0, 0), candidate(pattern)));
                 }
             }
         }
@@ -290,7 +295,7 @@ impl Interpreter {
             return Ok(Some(
                 candidates
                     .into_iter()
-                    .map(|(_, pattern, sym)| (pattern, sym))
+                    .map(|(_, candidate)| candidate)
                     .collect(),
             ));
         }
@@ -302,7 +307,7 @@ impl Interpreter {
         // (Grammar::PrettyErrors' `$*HIGHWATER`), a `~` goal that goes missing
         // and reaches `FAILGOAL` — so hand it back and let it run and fail.
         if rejected.len() == 1 && !self.has_proto_token(name) {
-            return Ok(rejected.pop().map(|p| vec![(p, None)]));
+            return Ok(rejected.pop().map(|(p, _, package)| vec![(p, None, package)]));
         }
         if self.has_proto_token(name) {
             return Err(RuntimeError::new(format!(

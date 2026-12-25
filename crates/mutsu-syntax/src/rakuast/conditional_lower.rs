@@ -93,9 +93,6 @@ pub fn lower_parsed(
         }
         // Not code: the execution fields hold what the traits say.
         ParsedStmt::RoutineTraits(_) => Ok(Stmt::SyntheticBlock(Vec::new())),
-        ParsedStmt::TakeLogicalTail { value, op, right } => {
-            Ok(crate::ast::expand_take_logical_tail(value, op, right))
-        }
         ParsedStmt::InlineProtoUse { proto, use_stmt } => {
             Ok(Stmt::SyntheticBlock(vec![*proto, *use_stmt]))
         }

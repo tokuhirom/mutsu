@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::expr::precedence_meta_ops::cannot_meta_because;
 
 pub fn syntax_exception(class_name: &str, message: impl Into<String>) -> PError {
     let message = message.into();
@@ -66,6 +67,30 @@ pub fn check_range_precedence_worry(input: &str) -> Result<(), PError> {
         crate::parser::primary::span_text::here_pointer(at),
     );
     Ok(())
+}
+
+/// `err` pointing at `input`, the start of the expression it is about, when it
+/// refuses a chain of operators that do not associate and has no position yet.
+// Cost: O(k), k = length of the class name.
+pub fn at_expression(err: PError, input: &str) -> PError {
+    at_comma_list(err, input, input)
+}
+
+/// [`at_expression`] for an error of the element at `element` in the comma list
+/// at `input`: rakudo reads the list and its elements as one expression.
+// Cost: O(k), k = length of the class name.
+pub fn at_comma_list(mut err: PError, input: &str, element: &str) -> PError {
+    if err.remaining_len.is_none_or(|at| at == element.len())
+        && err.exception.as_ref().is_some_and(|exception| {
+            matches!(
+                exception.class_name(),
+                "X::Syntax::NonAssociative" | "X::Syntax::NonListAssociative"
+            )
+        })
+    {
+        err.remaining_len = Some(input.len());
+    }
+    err
 }
 
 pub fn non_list_associative_error(lhs: &str, rhs: &str) -> PError {
@@ -222,10 +247,65 @@ pub fn conditional_second_part_gobbled_error() -> PError {
     )
 }
 
+/// Refuse a metaoperator over an infix that takes none: `!`, `R`, `X` or `Z`
+/// before a method call's `.` or before `:=`, and `!` before an operator that
+/// does not answer a Bool (`5 !+ 3`). `r` starts at the metaoperator.
+// Cost: O(1) unless `r` starts with one, then O(o), o = length of the operator.
+pub fn refuse_meta_of_fixed_infix(r: &str) -> Result<(), PError> {
+    const FIDDLY: &str = "too fiddly";
+    let (meta, inner) = match r.as_bytes().first() {
+        Some(b'!') => ("negate", &r[1..]),
+        Some(b'R') => ("reverse the args of", &r[1..]),
+        Some(b'X') => ("cross with", &r[1..]),
+        Some(b'Z') => ("zip with", &r[1..]),
+        _ => return Ok(()),
+    };
+    if inner.starts_with(":=") {
+        let (dba, reason) = match meta {
+            "negate" => ("list assignment", "not iffy enough"),
+            "reverse the args of" => ("list assignment", FIDDLY),
+            _ => ("list-infix", FIDDLY),
+        };
+        return Err(cannot_meta_because(meta, ":=", dba, reason, r.len()));
+    }
+    if let Some(after) = inner.strip_prefix('.')
+        && !after.starts_with('.')
+    {
+        if after.trim_start().starts_with(['"', '\'']) {
+            let message = if meta == "negate" {
+                "X::Obsolete: Unsupported use of !. to concatenate strings; in Raku please use ~"
+            } else {
+                "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings."
+            };
+            return Err(PError::expected_at(message, r));
+        }
+        let op = if after.starts_with('=') { ".=" } else { "." };
+        return Err(cannot_meta_because(
+            meta,
+            op,
+            "dotty-infix",
+            FIDDLY,
+            r.len(),
+        ));
+    }
+    if meta == "negate"
+        && let Some((op, dba)) = not_iffy_operator(inner)
+    {
+        return Err(cannot_meta_because(
+            meta,
+            op,
+            dba,
+            "not iffy enough",
+            r.len(),
+        ));
+    }
+    Ok(())
+}
+
 /// The infix operator `input` starts with, and what Rakudo calls its
 /// precedence level, when it answers no Bool and so takes no `!`.
 // Cost: O(1), a fixed number of operators.
-pub(super) fn not_iffy_operator(input: &str) -> Option<(&'static str, &'static str)> {
+fn not_iffy_operator(input: &str) -> Option<(&'static str, &'static str)> {
     // A longer operator comes before the one it starts with.
     const SYMBOLS: &[(&str, &str)] = &[
         ("+&", "multiplicative"),

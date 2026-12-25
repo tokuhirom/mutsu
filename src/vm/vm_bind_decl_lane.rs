@@ -443,6 +443,7 @@ impl Interpreter {
                 OpCode::WrapVarRef {
                     name_idx: src_name_idx,
                     slot: wrap_slot,
+                    ..
                 },
                 OpCode::MarkBindContext,
                 OpCode::MarkVarDeclContext,
@@ -526,6 +527,7 @@ impl Interpreter {
                 OpCode::WrapVarRef {
                     name_idx: tag_idx,
                     slot: u32::MAX,
+                    ..
                 },
                 OpCode::MarkBindContext,
                 OpCode::MarkVarDeclContext,

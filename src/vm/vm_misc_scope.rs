@@ -5,6 +5,9 @@ pub(super) struct NestedDeclarations {
     frame: crate::runtime::scope_stack::ScopeFrame,
     /// The block's names that the loop's body had not declared itself.
     own: Vec<Symbol>,
+    /// The block's dynamic variables that the `gather` body around it had not
+    /// declared itself.
+    own_dynamics: Vec<Symbol>,
 }
 
 /// Whether an env key holds a part of the last match's result: `$/`, `$¢`,
@@ -846,13 +849,23 @@ impl Interpreter {
         &mut self,
         declared: impl Iterator<Item = Symbol>,
     ) -> NestedDeclarations {
-        let own = match self.topic_state.loop_local_vars.last() {
-            Some(set) => declared.filter(|name| !set.contains(name)).collect(),
-            None => Vec::new(),
-        };
+        let loop_set = self.topic_state.loop_local_vars.last();
+        let gather_body = self.async_state.gather_body_dynamics.as_ref();
+        let (mut own, mut own_dynamics) = (Vec::new(), Vec::new());
+        if loop_set.is_some() || gather_body.is_some() {
+            for name in declared {
+                if loop_set.is_some_and(|set| !set.contains(&name)) {
+                    own.push(name);
+                }
+                if gather_body.is_some_and(|body| !body.names.contains(&name)) {
+                    own_dynamics.push(name);
+                }
+            }
+        }
         NestedDeclarations {
             frame: self.topic_state.loop_local_saved_env.push_frame(),
             own,
+            own_dynamics,
         }
     }
 
@@ -867,6 +880,10 @@ impl Interpreter {
             for name in &nested.own {
                 set.remove(name);
             }
+        }
+        if let Some(body) = &mut self.async_state.gather_body_dynamics {
+            body.names
+                .retain(|name| !nested.own_dynamics.contains(name));
         }
     }
 

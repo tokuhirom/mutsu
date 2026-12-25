@@ -1430,12 +1430,18 @@ impl Interpreter {
 
     /// A gather body runs in the dynamic scope of whoever pulls it, not of
     /// whoever created it: the dynamic variables (`$*DB`) the pulling frame
-    /// sees replace the captured ones in the body's env (#15112).
+    /// sees replace the captured ones in the body's env (#15112), and a captured
+    /// one that it does not see is not there for the body either (#24146).
     // Cost: O(1) while no env tier holds a dynamic variable; otherwise O(e), e = entries in the
-    // pulling frame's env tiers (a key scan, no value copies).
+    // env tiers of the pulling frame and the capture (a key scan, no value copies).
     pub(crate) fn inherit_puller_dynamics(&mut self, puller: &crate::env::Env) {
         if !crate::symbol::dynamic_tier_key_seen() {
             return;
+        }
+        for (key, _) in self.env().tier_dynamic_entries() {
+            if puller.get_sym(key).is_none() {
+                self.env_mut().remove_sym(key);
+            }
         }
         for (key, value) in puller.tier_dynamic_entries() {
             self.env_mut().insert_sym(key, value);
@@ -1509,6 +1515,7 @@ impl Interpreter {
     }
 
     fn force_lazy_list_vm_inner(&mut self, list: &LazyList) -> Result<Vec<Value>, RuntimeError> {
+        crate::runtime::utils::refuse_permutations(list)?;
         // A lazy `WALK(method)()` list is finite (one element per MRO-level
         // candidate): force them all by invoking every remaining candidate.
         if let Some(ref wp) = list.walk_pending {

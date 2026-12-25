@@ -469,7 +469,6 @@ impl VisitMut for Ctx {
                     | ParsedStmt::MethodAssignDecl(_)
                     | ParsedStmt::SignatureBind { .. }
                     | ParsedStmt::Temporize(_)
-                    | ParsedStmt::TakeLogicalTail { .. }
                     | ParsedStmt::DoneValue(_)
                     | ParsedStmt::InlineProtoUse { .. }
                     | ParsedStmt::TypeArgDecl { .. }

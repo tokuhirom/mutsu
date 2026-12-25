@@ -97,6 +97,12 @@ struct StoreCheck {
 /// layout.
 type FreshAttr = (u32, Symbol, char, Option<u32>);
 
+/// Whether `name` is a named argument `Match.new` builds the match from.
+// Cost: O(1).
+pub(super) fn is_match_argument(name: &str) -> bool {
+    matches!(name, "orig" | "from" | "pos" | "to" | "list" | "hash" | "made")
+}
+
 /// A construction plan for one class shape and one named-argument key
 /// set (see the module doc).
 pub(crate) struct CtorKernel {

@@ -9,8 +9,9 @@
 //! outside the list is `Undeclared routine` (#13111, #15861). Such a routine
 //! is recorded in the list's [`Frame`], and a call is explained by it only
 //! when the call sits in that scope — before or after the declaration, since
-//! the check runs at CHECK time. An `is export` routine stays unit-wide: an
-//! import makes it reachable from outside its scope.
+//! the check runs at CHECK time. An `is export` routine is in the scope of an
+//! `import` of its package too ([`unit_exports`]); it is taken as unit-wide when
+//! what the unit imports is not known.
 //! Types and variables stay scope-blind: a `class K` in a routine body is
 //! `our`-scoped and reachable from outside.
 //!
@@ -32,7 +33,7 @@ use crate::regex_tree::RegexNode;
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
 
-use super::conditional;
+use super::{conditional, unit_exports};
 use super::names::{bare_name, is_term_decl, term_name};
 
 /// The lexical scope of one statement list below the unit's top level.
@@ -51,7 +52,11 @@ pub(super) struct Frame {
 }
 
 #[derive(Default)]
-pub(super) struct Scan {
+pub(super) struct Scan<'u> {
+    /// The unit's own statements.
+    unit: &'u [Stmt],
+    /// The answer of [`Scan::imports_known`], once asked.
+    imports_known: Option<bool>,
     pub(super) declared: HashSet<String>,
     /// The subset of `declared` that is a *routine* declaration (`sub`, `multi
     /// sub`). `declared` deliberately also absorbs variables and types, because
@@ -134,9 +139,10 @@ pub(crate) struct LoadedUse {
     pub(crate) imports: Vec<String>,
 }
 
-impl Scan {
-    pub(super) fn new(eval: bool, term_order: bool) -> Self {
+impl<'u> Scan<'u> {
+    pub(super) fn new(unit: &'u [Stmt], eval: bool, term_order: bool) -> Self {
         Scan {
+            unit,
             line: 1,
             term_order,
             terms: vec![HashSet::new()],
@@ -175,6 +181,16 @@ impl Scan {
     /// for the calls in that body only.
     fn declare_routine(&mut self, name: &str) {
         self.declare_routine_in(name, self.current);
+    }
+
+    /// Whether every `import` of the unit is judged by what it brings in, so
+    /// an exported routine is visible outside its scope only through one.
+    // Cost: O(1) once answered; the first ask is `every_import_is_known`.
+    fn imports_known(&mut self) -> bool {
+        let unit = self.unit;
+        *self
+            .imports_known
+            .get_or_insert_with(|| unit_exports::every_import_is_known(unit))
     }
 
     /// Record a routine that an import makes reachable outside its scope.
@@ -305,7 +321,7 @@ impl Scan {
     }
 }
 
-impl<'ast> Visit<'ast> for Scan {
+impl<'ast> Visit<'ast> for Scan<'_> {
     /// Every statement list below the unit's top level is a lexical scope of
     /// its own.
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
@@ -397,6 +413,19 @@ impl<'ast> Visit<'ast> for Scan {
                 Some(frame) => self.frames[frame].opaque_imports = true,
                 None => self.bail = true,
             },
+            // The names a module of this unit exports are known (#24122): its
+            // routines are declared unit-wide, its terms from here on.
+            Stmt::Import { module, tags, .. }
+                if unit_exports::exports_are_known(self.unit, module) =>
+            {
+                let imported = unit_exports::imported_names(self.unit, module, tags);
+                for term in &imported.terms {
+                    self.declare_term(term, false);
+                }
+                for routine in &imported.routines {
+                    self.declare_routine(routine);
+                }
+            }
             Stmt::No { .. } | Stmt::Need { .. } | Stmt::Import { .. } if !self.eval => self.bail = true,
             Stmt::Import { .. } => {
                 // An EVAL import may bind routines unknown to the parser.
@@ -414,7 +443,7 @@ impl<'ast> Visit<'ast> for Scan {
             Stmt::SubDecl {
                 name, is_export, ..
             } => {
-                if *is_export {
+                if *is_export && !self.imports_known() {
                     self.declare_unit_wide_routine(name.as_str());
                 } else {
                     self.declare_routine(name.as_str());

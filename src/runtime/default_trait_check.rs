@@ -3,8 +3,6 @@
 use super::*;
 use crate::value::RuntimeErrorCode;
 
-const DEFAULT_TYPE_CHECK: &str = "X::Parameter::Default::TypeCheck";
-
 impl Interpreter {
     /// `__mutsu_check_default_type(value, constraint, sigil, type)`: `value`,
     /// or `X::Parameter::Default::TypeCheck` when a variable declared with
@@ -56,32 +54,7 @@ impl Interpreter {
             },
             _ => own.to_string(),
         };
-        let shown = if checked.is_nil() {
-            "Nil".to_string()
-        } else {
-            self.render_gist_value(&checked)?
-        };
-        let mut attrs = ValueMap::default();
-        attrs.insert(
-            "message".to_string(),
-            Value::str(format!(
-                "Default value '{shown}' will never bind to a variable of type {expected}"
-            )),
-        );
-        attrs.insert("got".to_string(), checked);
-        attrs.insert(
-            "expected".to_string(),
-            crate::value::expected_type_object(&expected),
-        );
-        attrs.insert("what".to_string(), Value::str_from("variable"));
-        let mut error = RuntimeError::typed(DEFAULT_TYPE_CHECK, attrs);
-        error.set_code(Some(RuntimeErrorCode::ParseGeneric));
-        if error.line().is_none()
-            && let Some(line) = self.current_source_line()
-        {
-            error.set_line(Some(line as usize));
-        }
-        Err(error)
+        Err(self.default_type_refusal(checked, &expected, "variable")?)
     }
 
     /// Whether `error` is the refusal of

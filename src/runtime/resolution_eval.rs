@@ -130,7 +130,12 @@ impl Interpreter {
                     || package.clone(),
                     |frame| format!("{}::&{}", frame.package, frame.name),
                 ),
-                enclosing_package: Some(package),
+                // Code of a composed role's rule names the class as its package,
+                // not the role body's scope in it.
+                enclosing_package: Some(match package.split_once("::&role:") {
+                    Some((class, _)) => class.to_string(),
+                    None => package,
+                }),
                 distribution,
             };
         }
