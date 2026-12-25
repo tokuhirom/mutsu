@@ -1030,6 +1030,8 @@ impl Interpreter {
         } else {
             target
         };
+        // So does invoking an item: `$(&f)(1)`.
+        let target = target.into_descalarized();
         if let Some(result) = self.call_coercion_type(&target, &args) {
             return result;
         }

@@ -198,6 +198,12 @@ fn is_compiler_variable(sigil: char, name: &str) -> bool {
                 | "?LANG"
                 | "?LANGUAGE-REVISION"
                 | "?SOURCE"
+                // Of the language, and not implemented by rakudo.
+                | "?RAKU"
+                | "?PERL"
+                | "?VM"
+                | "?DISTRO"
+                | "?KERNEL"
         ),
         '%' => name == "?RESOURCES",
         '&' => matches!(name, "?ROUTINE" | "?BLOCK"),
