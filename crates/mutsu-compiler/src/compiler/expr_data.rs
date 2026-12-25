@@ -681,9 +681,9 @@ impl Compiler {
 
     /// Compile BracketArray expression ([...]).
     pub(super) fn compile_expr_bracket_array(&mut self, elems: &[Expr], trailing_comma: bool) {
-        if let Some(call) = self.lexical_comma_call(elems) {
-            return self.compile_expr_bracket_array(&[call], false);
-        }
+        let call = self.lexical_comma_call(elems);
+        let elems = call.as_ref().map_or(elems, std::slice::from_ref);
+        let trailing_comma = trailing_comma && call.is_none();
         // Elements are stored into the array -> a closure element escapes.
         self.with_escape(true, |s| {
             let single_with_trailing_comma = trailing_comma && elems.len() == 1;
