@@ -12,7 +12,7 @@
 //! never mixed into pays one relaxed atomic load (`composed`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 
 mod do_target;
 
@@ -153,8 +153,25 @@ pub struct DeclaredTraits {
 
 /// See the module docs. Cloning shares the cell: a clone of the handle is the
 /// same routine. A Raku-level `.clone` of a routine takes [`Self::forked`].
-#[derive(Clone, Default)]
-pub struct RoutineCell(Arc<Inner>);
+///
+/// The state is allocated when something is first recorded in it, or when the
+/// handle is first cloned (from then on two handles must agree on it). A
+/// closure value makes a cell each time it is created, and nearly none of them
+/// is ever wrapped, renamed or mixed into (#23858). Until then every question
+/// is answered from [`BLANK`], which nothing writes.
+#[derive(Default)]
+pub struct RoutineCell(OnceLock<Arc<Inner>>);
+
+/// The state of a cell nothing was recorded in. Only [`RoutineCell::peek`]
+/// hands it out, and only for reading.
+static BLANK: LazyLock<Inner> = LazyLock::new(Inner::default);
+
+impl Clone for RoutineCell {
+    // Cost: O(1); allocates the state of a cell that has none yet.
+    fn clone(&self) -> Self {
+        Self(OnceLock::from(Arc::clone(self.inner())))
+    }
+}
 
 impl std::fmt::Debug for RoutineCell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -163,12 +180,29 @@ impl std::fmt::Debug for RoutineCell {
 }
 
 impl RoutineCell {
+    /// The cell's state for recording something in it.
+    // Cost: O(1); one allocation the first time.
+    #[inline]
+    fn inner(&self) -> &Arc<Inner> {
+        self.0.get_or_init(Arc::default)
+    }
+
+    /// The cell's state for reading.
+    // Cost: O(1), no allocation.
+    #[inline]
+    fn peek(&self) -> &Inner {
+        match self.0.get() {
+            Some(inner) => inner,
+            None => &BLANK,
+        }
+    }
+
     /// The stable instance id of this method's `Method` object in the class
     /// `owner`, allocated on first use.
     // Cost: O(o), o = classes the method was looked up in (almost always 1).
     pub fn method_object_id(&self, owner: Symbol) -> u64 {
         if let Some(&(_, id)) = self
-            .0
+            .peek()
             .method_object_ids
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -178,7 +212,7 @@ impl RoutineCell {
             return id;
         }
         let mut ids = self
-            .0
+            .inner()
             .method_object_ids
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -193,69 +227,77 @@ impl RoutineCell {
     /// Mark this as the cell of a parse-time stand-in for a `proto`.
     // Cost: O(1).
     pub fn mark_proto_stand_in(&self) {
-        self.0.proto_stand_in.store(true, Ordering::Release);
+        self.inner().proto_stand_in.store(true, Ordering::Release);
     }
 
     /// Whether this is the cell of a parse-time stand-in for a `proto`.
     // Cost: O(1).
     pub fn is_proto_stand_in(&self) -> bool {
-        self.0.proto_stand_in.load(Ordering::Acquire)
+        self.peek().proto_stand_in.load(Ordering::Acquire)
     }
 
     /// Whether `other` is this routine's cell (a clone of the handle).
     // Cost: O(1).
     pub fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        match (self.0.get(), other.0.get()) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            // A cell without state was never cloned: it is only itself.
+            _ => std::ptr::eq(self, other),
+        }
     }
 
     // Cost: O(1).
     pub fn note_method_family(&self, owner: Symbol, name: Symbol) {
-        let _ = self.0.method_family.set((owner, name));
+        let _ = self.inner().method_family.set((owner, name));
     }
 
     /// The cell of the multi family whose first-declared candidate this
     /// routine is, taken from `init` on first use.
     // Cost: O(1) plus `init` on first use.
     pub fn family_cell(&self, init: impl FnOnce() -> RoutineCell) -> RoutineCell {
-        self.0.family.get_or_init(init).clone()
+        self.inner().family.get_or_init(init).clone()
     }
 
     // Cost: O(1).
     pub fn method_family(&self) -> Option<(Symbol, Symbol)> {
-        self.0.method_family.get().copied()
+        self.peek().method_family.get().copied()
     }
     /// The roles composed into the routine so far, if any.
     // Cost: O(1); one atomic load when nothing was composed.
     pub fn get(&self) -> Option<Gc<MixinOverrides>> {
-        if !self.0.composed.load(Ordering::Acquire) {
+        if !self.peek().composed.load(Ordering::Acquire) {
             return None;
         }
-        self.0.overrides.read().ok().and_then(|g| g.clone())
+        self.peek().overrides.read().ok().and_then(|g| g.clone())
     }
 
     /// Record `overrides` as the routine's composition.
     // Cost: O(1).
     pub fn set(&self, overrides: Gc<MixinOverrides>) {
-        if let Ok(mut slot) = self.0.overrides.write() {
+        if let Ok(mut slot) = self.inner().overrides.write() {
             *slot = Some(overrides);
         }
-        self.0.composed.store(true, Ordering::Release);
+        self.inner().composed.store(true, Ordering::Release);
         ANY_COMPOSED.store(true, Ordering::Relaxed);
     }
 
     /// The compositions layered around [`Self::get`]'s, innermost first.
     // Cost: O(l), l = layers.
     pub fn layers(&self) -> Vec<Gc<MixinOverrides>> {
-        if !self.0.composed.load(Ordering::Acquire) {
+        if !self.peek().composed.load(Ordering::Acquire) {
             return Vec::new();
         }
-        self.0.layers.read().map(|g| g.clone()).unwrap_or_default()
+        self.peek()
+            .layers
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_default()
     }
 
     /// Record `layers` as the compositions around the routine's own.
     // Cost: O(l), l = layers.
     pub fn set_layers(&self, layers: Vec<Gc<MixinOverrides>>) {
-        if let Ok(mut slot) = self.0.layers.write() {
+        if let Ok(mut slot) = self.inner().layers.write() {
             *slot = layers;
         }
     }
@@ -281,13 +323,13 @@ impl RoutineCell {
     /// The `Signature` bound to the routine's `$!signature`, if any.
     // Cost: O(1).
     pub fn bound_signature(&self) -> Option<super::Value> {
-        self.0.signature.read().ok().and_then(|g| g.clone())
+        self.peek().signature.read().ok().and_then(|g| g.clone())
     }
 
     /// Bind `signature` as the routine's `$!signature`.
     // Cost: O(1).
     pub fn bind_signature(&self, signature: super::Value) {
-        if let Ok(mut slot) = self.0.signature.write() {
+        if let Ok(mut slot) = self.inner().signature.write() {
             *slot = Some(signature);
         }
     }
@@ -295,13 +337,17 @@ impl RoutineCell {
     /// The `Signature` object first materialized for the routine, if any.
     // Cost: O(1).
     pub fn signature_object(&self) -> Option<super::Value> {
-        self.0.signature_object.read().ok().and_then(|g| g.clone())
+        self.peek()
+            .signature_object
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
     }
 
     /// Remember `signature` as the routine's `Signature` object, unless one is.
     // Cost: O(1).
     pub fn remember_signature_object(&self, signature: &super::Value) {
-        if let Ok(mut slot) = self.0.signature_object.write()
+        if let Ok(mut slot) = self.inner().signature_object.write()
             && slot.is_none()
         {
             *slot = Some(signature.clone());
@@ -311,13 +357,13 @@ impl RoutineCell {
     /// The return type object recorded for the routine, if any.
     // Cost: O(1).
     pub fn return_type(&self) -> Option<super::Value> {
-        self.0.return_type.read().ok().and_then(|g| g.clone())
+        self.peek().return_type.read().ok().and_then(|g| g.clone())
     }
 
     /// Record the routine's return type object, unless one is recorded.
     // Cost: O(1).
     pub fn note_return_type(&self, ty: super::Value) {
-        if let Ok(mut slot) = self.0.return_type.write()
+        if let Ok(mut slot) = self.inner().return_type.write()
             && slot.is_none()
         {
             *slot = Some(ty);
@@ -328,7 +374,7 @@ impl RoutineCell {
     /// declaring scope, if one was recorded.
     // Cost: O(v), v = value-constrained parameters (almost always 0 or 1).
     pub fn value_constraint(&self, spelling: &str) -> Option<super::Value> {
-        let constraints = self.0.value_constraints.read().ok()?;
+        let constraints = self.peek().value_constraints.read().ok()?;
         constraints
             .iter()
             .find(|(name, _)| name.as_str() == spelling)
@@ -338,7 +384,7 @@ impl RoutineCell {
     /// Record the routine's value-constrained parameter spellings.
     // Cost: O(v), v = `constraints`.
     pub fn note_value_constraints(&self, constraints: Vec<(Symbol, super::Value)>) {
-        if let Ok(mut slot) = self.0.value_constraints.write() {
+        if let Ok(mut slot) = self.inner().value_constraints.write() {
             *slot = constraints;
         }
     }
@@ -346,7 +392,7 @@ impl RoutineCell {
     /// Whether any value-constrained parameter spelling was recorded.
     // Cost: O(1).
     pub fn has_value_constraints(&self) -> bool {
-        self.0
+        self.peek()
             .value_constraints
             .read()
             .is_ok_and(|constraints| !constraints.is_empty())
@@ -355,13 +401,13 @@ impl RoutineCell {
     /// The declared operator precedence recorded for the routine, if any.
     // Cost: O(1).
     pub fn op_prec(&self) -> Option<&crate::op_prec::OpPrec> {
-        self.0.op_prec.get()
+        self.peek().op_prec.get()
     }
 
     /// Record the routine's declared operator precedence (first write wins).
     // Cost: O(1).
     pub fn note_op_prec(&self, prec: crate::op_prec::OpPrec) {
-        let _ = self.0.op_prec.set(prec);
+        let _ = self.inner().op_prec.set(prec);
     }
 
     /// Record the declaration's core traits, read from its `custom_traits`
@@ -392,58 +438,58 @@ impl RoutineCell {
     /// dispatcher's (first write wins).
     // Cost: O(1), plus the clone of a deprecation message.
     pub fn adopt_declared_traits(&self, traits: &DeclaredTraits) {
-        let _ = self.0.declared_traits.set(traits.clone());
+        let _ = self.inner().declared_traits.set(traits.clone());
     }
 
     /// The core traits recorded by [`Self::note_declared_traits`].
     // Cost: O(1).
     pub fn declared_traits(&self) -> Option<&DeclaredTraits> {
-        self.0.declared_traits.get()
+        self.peek().declared_traits.get()
     }
 
     /// The name the routine was last renamed to, if it ever was.
     // Cost: O(1); one atomic load for a routine that was never renamed.
     pub fn renamed(&self) -> Option<Symbol> {
-        if !self.0.has_renamed.load(Ordering::Acquire) {
+        if !self.peek().has_renamed.load(Ordering::Acquire) {
             return None;
         }
-        self.0.renamed.read().ok().and_then(|g| *g)
+        self.peek().renamed.read().ok().and_then(|g| *g)
     }
 
     /// Record `name` as the routine's name, for every value of the routine.
     // Cost: O(1).
     pub fn rename(&self, name: Symbol) {
-        if let Ok(mut slot) = self.0.renamed.write() {
+        if let Ok(mut slot) = self.inner().renamed.write() {
             *slot = Some(name);
         }
-        self.0.has_renamed.store(true, Ordering::Release);
+        self.inner().has_renamed.store(true, Ordering::Release);
     }
 
     /// The state scope id this code object borrows from another, if any.
     // Cost: O(1).
     pub fn shared_state_scope(&self) -> Option<u64> {
-        self.0.shared_state_scope.get().copied()
+        self.peek().shared_state_scope.get().copied()
     }
 
     /// Run in the state scope `scope` (set once, by `Mu.clone`).
     // Cost: O(1).
     pub fn share_state_scope(&self, scope: u64) {
-        let _ = self.0.shared_state_scope.set(scope);
+        let _ = self.inner().shared_state_scope.set(scope);
     }
 
     /// Whether [`Self::added_dispatchees`] answers any.
     // Cost: O(1).
     pub fn has_added_dispatchees(&self) -> bool {
-        self.0.has_dispatchees.load(Ordering::Acquire)
+        self.peek().has_dispatchees.load(Ordering::Acquire)
     }
 
     /// The candidates `add_dispatchee` added to this dispatcher, in order.
     // Cost: O(1) when none was added; O(k) otherwise, k = added candidates.
     pub fn added_dispatchees(&self) -> Vec<super::Value> {
-        if !self.0.has_dispatchees.load(Ordering::Acquire) {
+        if !self.peek().has_dispatchees.load(Ordering::Acquire) {
             return Vec::new();
         }
-        self.0
+        self.peek()
             .dispatchees
             .read()
             .map(|g| g.clone())
@@ -453,17 +499,17 @@ impl RoutineCell {
     /// Add `candidate` to this dispatcher's own candidates.
     // Cost: O(1) amortized.
     pub fn add_dispatchee(&self, candidate: super::Value) {
-        if let Ok(mut slot) = self.0.dispatchees.write() {
+        if let Ok(mut slot) = self.inner().dispatchees.write() {
             slot.push(candidate);
         }
-        self.0.has_dispatchees.store(true, Ordering::Release);
+        self.inner().has_dispatchees.store(true, Ordering::Release);
     }
 
     /// A stable identity of this routine's cell, for as long as the cell
     /// lives (the address of its shared state).
     // Cost: O(1).
     pub fn key(&self) -> usize {
-        Arc::as_ptr(&self.0) as usize
+        Arc::as_ptr(self.inner()) as usize
     }
 
     /// Whether any routine in the process has ever had a wrapper stored.
@@ -484,14 +530,14 @@ impl RoutineCell {
     /// Whether the routine's wrap chain holds an entry.
     // Cost: O(1).
     pub fn has_wrappers(&self) -> bool {
-        self.0.has_wrappers.load(Ordering::Acquire)
+        self.peek().has_wrappers.load(Ordering::Acquire)
     }
 
     /// Record that a first-class value of this routine was handed out.
     // Cost: O(1), one relaxed load (and a store the first time).
     pub fn note_handed_out(&self) {
-        if !self.0.handed_out.load(Ordering::Relaxed) {
-            self.0.handed_out.store(true, Ordering::Relaxed);
+        if !self.peek().handed_out.load(Ordering::Relaxed) {
+            self.inner().handed_out.store(true, Ordering::Relaxed);
         }
     }
 
@@ -500,7 +546,7 @@ impl RoutineCell {
     /// of it was handed out that a later wrap could reach (#20889).
     // Cost: O(1).
     pub fn clone_needs_own_cell(&self) -> bool {
-        self.has_wrappers() || self.0.handed_out.load(Ordering::Relaxed)
+        self.has_wrappers() || self.peek().handed_out.load(Ordering::Relaxed)
     }
 
     /// An owned copy of the routine's wrap chain (innermost first), `None`
@@ -512,7 +558,7 @@ impl RoutineCell {
             return None;
         }
         let chain = self
-            .0
+            .peek()
             .wrappers
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -524,18 +570,18 @@ impl RoutineCell {
     // Cost: O(1) plus `f`.
     pub fn edit_wrappers<R>(&self, f: impl FnOnce(&mut Vec<(u64, super::Value)>) -> R) -> R {
         let mut chain = self
-            .0
+            .inner()
             .wrappers
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let result = f(&mut chain);
         let any = !chain.is_empty();
         *self
-            .0
+            .inner()
             .do_call_target
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        self.0.has_wrappers.store(any, Ordering::Release);
+        self.inner().has_wrappers.store(any, Ordering::Release);
         if any {
             ANY_WRAPPED.store(true, Ordering::Relaxed);
             if chain.iter().any(|(handle, _)| *handle != DO_BODY_HANDLE) {
@@ -549,7 +595,7 @@ impl RoutineCell {
     /// if it is one (ADR-21055 M1).
     // Cost: O(1).
     pub fn method_owner(&self) -> Option<Symbol> {
-        self.0.method_owner.get().copied()
+        self.peek().method_owner.get().copied()
     }
 
     /// The cell a method table of `owner` keeps for a declaration with this
@@ -558,11 +604,11 @@ impl RoutineCell {
     /// owns it (a role's method composed into a class, ADR-21055 M1).
     // Cost: O(1); O(c) for a fork, c = entries of the wrap chain.
     pub fn for_method_owner(&self, owner: Symbol) -> Self {
-        match self.0.method_owner.get() {
+        match self.peek().method_owner.get() {
             Some(current) if *current != owner => self.forked_with_owner(Some(owner)),
             Some(_) => self.clone(),
             None => {
-                let _ = self.0.method_owner.set(owner);
+                let _ = self.inner().method_owner.set(owner);
                 if self.method_owner() == Some(owner) {
                     self.clone()
                 } else {
@@ -585,12 +631,12 @@ impl RoutineCell {
     fn forked_with_owner(&self, owner: Option<Symbol>) -> Self {
         let fresh = Self::default();
         if let Some(owner) = owner {
-            let _ = fresh.0.method_owner.set(owner);
+            let _ = fresh.inner().method_owner.set(owner);
         }
         // A clone of a candidate is still its family's anchor: rakudo's
         // family proto is one object per declaration, not per scope entry.
-        if let Some(family) = self.0.family.get() {
-            let _ = fresh.0.family.set(family.clone());
+        if let Some(family) = self.peek().family.get() {
+            let _ = fresh.inner().family.set(family.clone());
         }
         if let Some((owner, name)) = self.method_family() {
             fresh.note_method_family(owner, name);
@@ -613,7 +659,7 @@ impl RoutineCell {
         if let Some(traits) = self.declared_traits() {
             fresh.adopt_declared_traits(traits);
         }
-        if let Ok(constraints) = self.0.value_constraints.read()
+        if let Ok(constraints) = self.peek().value_constraints.read()
             && !constraints.is_empty()
         {
             fresh.note_value_constraints(constraints.clone());

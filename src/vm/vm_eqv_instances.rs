@@ -119,7 +119,7 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
     fn reify_list(&mut self, list: &Value) {
         if self.error.is_none()
             && let ValueView::Seq(body) = list.view()
-            && let Err(err) = self.interp.reify_seq_body(&body)
+            && let Err(err) = self.interp.pull_seq_body(&body)
         {
             self.error = Some(err);
         }

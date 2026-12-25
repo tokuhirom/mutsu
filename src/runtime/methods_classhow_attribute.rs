@@ -383,14 +383,13 @@ impl Interpreter {
                     source_line: None,
                     // The thunk is lexical to the unit that declared the attribute, wherever
                     // `.build` is later called from (a Red `Dirtable` method calls it).
-                    source_file: self.current_source_file(),
+                    source_file: self.current_source_file_sym(),
                     owned_captures: Vec::new(),
                     authoritative_captures: Vec::new(),
                     own_cell_captures: Vec::new(),
                     upvalues: Vec::new(),
                     captured_fatal_mode: false,
                     param_name_syms_cache: std::sync::OnceLock::new(),
-                    source_file_sym_cache: std::sync::OnceLock::new(),
                     _state_scope_guard: None,
                     captured_readonly: None,
                     routine_cell: Default::default(),

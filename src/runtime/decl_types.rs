@@ -1,7 +1,7 @@
 //! Declaration-metadata types for the class/role/method object model —
 //! `ClassDef`/`RoleDef`/`RoleCandidateDef`/`SubsetDef`/`MethodDef` and the
 //! dispatch-frame helpers (`MethodDispatchFrame`/`WrapDispatchFrame`,
-//! `ProtoMethodCtx`, `SquishIteratorMeta`).
+//! `ProtoMethodCtx`).
 //!
 //! Extracted verbatim from `runtime/mod.rs` (2026-07-21 hygiene re-slim).
 //! Previously module-private structs/fields are widened to `pub(crate)` so the
@@ -676,21 +676,16 @@ pub(crate) struct WrapDispatchFrame {
     pub(crate) dispatch_token: u64,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct SquishIteratorMeta {
-    /// Keeps the table's address key from naming a different, newer `Seq`.
-    pub(crate) life: crate::value::seq_body::SeqLife,
-    pub(crate) source_items: Vec<Value>,
-    pub(crate) as_func: Option<Value>,
-    pub(crate) with_func: Option<Value>,
-    pub(crate) revert_values: ValueMap,
-    pub(crate) revert_remove: Vec<String>,
-}
-
 impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {
     // Cost: O(1) expected, one registry hash probe.
     fn subset_base(&self, name: &str) -> Option<String> {
         self.types.registry().subsets.get(name).map(|s| s.base.clone())
+    }
+
+    // Cost: O(|name|) for the key, then O(1) env and registry probes.
+    fn enum_param(&self, name: &str) -> Option<Value> {
+        self.enum_param_value(name)
+            .filter(|_| !self.has_type_direct(name))
     }
 
     // Cost: O(1) expected, one cache hash probe.

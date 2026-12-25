@@ -522,6 +522,17 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 self.assign_target(name, *target_is_sigilless);
                 self.judging(false, |v| v.visit_expr(expr));
             }
+            // `temp $x`, `let $x = 3`: only a declared variable can be saved.
+            Stmt::Let {
+                name,
+                nested_lvalue,
+                ..
+            } => {
+                if !*nested_lvalue && !name.is_empty() && self.strict {
+                    self.judging(true, |v| v.assign_target(name, false));
+                }
+                self.judging(false, |v| walk_stmt(v, stmt));
+            }
             Stmt::Expr(_) | Stmt::Say(_) | Stmt::Print(_) | Stmt::Put(_) | Stmt::Note(_) => {
                 self.judging(false, |v| walk_stmt(v, stmt));
             }

@@ -130,6 +130,7 @@ pub(super) fn ops_ask_names(ops: &[SOp]) -> bool {
             s,
             SOp::CallSub { .. }
                 | SOp::CallPure { .. }
+                | SOp::MapDecl { .. }
                 | SOp::ValueArg(_)
                 | SOp::New { .. }
                 | SOp::Make { .. }
