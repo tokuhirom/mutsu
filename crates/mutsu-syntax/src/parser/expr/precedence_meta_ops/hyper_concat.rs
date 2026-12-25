@@ -278,7 +278,8 @@ fn concat_from(input: &str, min_level: i32) -> PResult<'_, Expr> {
         }
         // The declared infixes from just above the structural level to just
         // below `x`, each with the operand of its own level.
-        let declared: [(i32, i32, fn(&str) -> PResult<'_, Expr>); 3] = [
+        type OperandParser = fn(&str) -> PResult<'_, Expr>;
+        let declared: [(i32, i32, OperandParser); 3] = [
             (min_level, PREC_CONCAT - 1, pure_concat_expr),
             (PREC_CONCAT - 1, PREC_CONCAT, concat_operand),
             (PREC_CONCAT, PREC_REPLICATION - 1, replication_expr),

@@ -150,7 +150,7 @@ pub fn relative_precedence(relation: &str, level: i32) -> i32 {
         PREC_CONCAT => (2, 3),
         PREC_REPLICATION => (2, 2),
         PREC_ADDITIVE => (5, 2),
-        PREC_STRUCTURAL..PREC_ADDITIVE => (1, 1),
+        _ if level > PREC_STRUCTURAL && level < PREC_ADDITIVE => (1, 1),
         // Looser than `**` is still tighter than a symbolic prefix, which is
         // tighter than an infix just above `*`.
         PREC_POWER => (5, 1),
