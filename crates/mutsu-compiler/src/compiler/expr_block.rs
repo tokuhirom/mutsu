@@ -255,6 +255,7 @@ impl Compiler {
                     self.code.emit(OpCode::TagElementSource {
                         container_idx,
                         positional: is_positional,
+                        observed: !topic_container::attribute_topic_unobservable(body),
                     });
                     self.fatalize_element_topic(topic);
                 } else if let Some(source) = self
@@ -1613,6 +1614,13 @@ impl Compiler {
             // value-producing statement (ADR-0052), so nothing else is needed.
             Stmt::When { .. } | Stmt::Default(_) => {
                 self.compile_stmt(stmt);
+            }
+            // `(while COND -> $x { ... })`: the lowering declares the parameter
+            // around the loop. A written list has a `SetLine` in between.
+            Stmt::Block(inner)
+                if matches!(inner.as_slice(), [Stmt::VarDecl { .. }, Stmt::While { .. }]) =>
+            {
+                self.compile_do_pointy_while_expr(&inner[0], &inner[1]);
             }
             Stmt::Block(inner) => {
                 // Not a `let`/`temp` save frame, measured against Rakudo. The

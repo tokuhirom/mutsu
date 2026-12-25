@@ -297,7 +297,6 @@ impl OpCode {
             | OpCode::ContainerEq(..)
             | OpCode::ContainerEqNamed { .. }
             | OpCode::ContainerEqDeconted { .. }
-            | OpCode::ContainerEqIndexed { .. }
             | OpCode::ContainerEqRaw
             | OpCode::ContainerEqRawAggregate
             | OpCode::StrEqLocalConst { .. }
@@ -497,6 +496,7 @@ impl OpCode {
             | OpCode::PackageScope { .. }
             | OpCode::RegisterPackage { .. }
             | OpCode::ApplyPackageTrait { .. }
+            | OpCode::ClaimTypeTraits { .. }
             | OpCode::SetPackageKind { .. }
             | OpCode::RegisterPackageMy { .. }
             | OpCode::RegisterPackageStub { .. }

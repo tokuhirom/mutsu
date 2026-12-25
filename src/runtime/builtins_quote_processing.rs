@@ -78,7 +78,7 @@ impl Interpreter {
             };
             if !spec.eq_ignore_ascii_case(&'s') {
                 let arg = arg.clone();
-                if let Some(number) = self.sprintf_number(&arg, spec)? {
+                if let Some(number) = self.sprintf_number(&arg, spec, fmt, actual_args)? {
                     actual_args[idx] = number;
                 }
                 continue;

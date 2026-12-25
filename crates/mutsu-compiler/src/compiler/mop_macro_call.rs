@@ -44,6 +44,27 @@ impl Compiler {
         true
     }
 
+    /// `substr-rw(%h<a>, ...)` is `%h<a>.substr-rw(...)`: the method call is
+    /// what compiles its receiver as the element's location.
+    // Cost: O(d), d = routines the enclosing scopes declare.
+    pub(super) fn try_compile_element_substr_rw(&mut self, name: &Symbol, args: &[Expr]) -> bool {
+        let Some((target @ Expr::Index { .. }, rest)) = args.split_first() else {
+            return false;
+        };
+        if *name != crate::sym!("substr-rw") || self.mop_macro_name_taken(*name, "substr-rw") {
+            return false;
+        }
+        self.compile_expr(&Expr::MethodCall {
+            target: Box::new(target.clone()),
+            name: *name,
+            args: rest.to_vec(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        });
+        true
+    }
+
     /// Whether a routine the program declares, a `&name` binding or an import
     /// gives `name` (spelled `text`) a meaning of its own here.
     // Cost: O(d), d = routines the enclosing scopes declare.

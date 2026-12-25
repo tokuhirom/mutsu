@@ -52,6 +52,29 @@ pub(super) struct TypeDecl {
     /// The declaration, repeated in a lifted body's block when the body names
     /// it. `None` when repeating it would be observable.
     copy: Option<Stmt>,
+    /// The type's shell runs ahead of the BEGINs that follow it, with its user
+    /// traits ([`super::Lifted::traited_types`]): a body finds the type there,
+    /// as the traits left it, and gets no repeat.
+    installed: bool,
+}
+
+/// Whether the type `decl`, declared in code, gets a shell in its package
+/// (`crate::compiler::nested_type_decls`) that is all a BEGIN needs of it.
+// Cost: O(1).
+fn has_full_shell(decl: &Stmt) -> bool {
+    match decl {
+        Stmt::ClassDecl {
+            is_lexical, marks, ..
+        }
+        | Stmt::RoleDecl {
+            is_lexical, marks, ..
+        } => !*is_lexical && !marks.anon,
+        // The shell of a subset has no `where` clause.
+        Stmt::SubsetDecl {
+            is_my, predicate, ..
+        } => !*is_my && predicate.is_none(),
+        _ => false,
+    }
 }
 
 /// The names a type or package declaration installs, or `None` when they are
@@ -247,6 +270,13 @@ impl Walker<'_> {
         let Some(frame) = self.frames.last_mut() else {
             return;
         };
+        if super::super::may_have_type_traits(decl)
+            && let Some(decl_id) = super::super::type_decl_id(decl)
+        {
+            self.lifted
+                .traited_types
+                .push((self.lifted.effects.len(), decl_id));
+        }
         if is_copyable_import(decl) {
             frame.imports.push(decl.clone());
             return;
@@ -283,11 +313,35 @@ impl Walker<'_> {
                 .any(|b| mentions.names(b.name.trim_start_matches(['$', '@', '%', '&'])))
                 || f.routines.iter().any(|r| mentions.names(&r.name))
         });
-        let copy = (!mentions.has_begin && !reads_inner_scope)
+        let traited = super::super::may_have_type_traits(decl);
+        let installed = traited
+            && !mentions.has_begin
+            && !reads_inner_scope
+            && has_full_shell(decl)
+            // A handler of an inner scope is not known to the shell.
+            && !self
+                .frames
+                .iter()
+                .any(|f| f.declared.iter().any(|name| name.as_str() == "trait_mod:<is>"))
+            // The shell of a type inside another is not placed among the BEGINs.
+            && self
+                .frames
+                .iter()
+                .all(|f| f.package.is_none() && f.role.is_none())
+            && !self
+                .frames
+                .iter()
+                .flat_map(|f| &f.types)
+                .any(|t| !t.installed && t.names.iter().any(|n| mentions.names(n)));
+        let copy = (!installed && !mentions.has_begin && !reads_inner_scope)
             .then(|| declaration_copy(decl))
             .flatten();
         let frame = self.frames.last_mut().expect("checked above");
-        frame.types.push(TypeDecl { names, copy });
+        frame.types.push(TypeDecl {
+            names,
+            copy,
+            installed,
+        });
     }
 
     /// Note that the current scope declares a type a lifted body cannot be
@@ -295,7 +349,11 @@ impl Walker<'_> {
     /// lifted.
     pub(super) fn declare_unavailable_type(&mut self, names: Vec<String>) {
         if let Some(frame) = self.frames.last_mut() {
-            frame.types.push(TypeDecl { names, copy: None });
+            frame.types.push(TypeDecl {
+                names,
+                copy: None,
+                installed: false,
+            });
         }
     }
 
@@ -399,11 +457,16 @@ impl Walker<'_> {
         // A repeated type may itself name an earlier one (`is Base`), so the
         // selection runs until nothing new is named.
         let mut selected = BTreeSet::new();
+        let mut names_installed = false;
         loop {
             let mut added = Vec::new();
             for (f, frame) in self.frames.iter().enumerate() {
                 for (t, ty) in frame.types.iter().enumerate() {
                     if selected.contains(&(f, t)) || !ty.names.iter().any(|n| mentions.names(n)) {
+                        continue;
+                    }
+                    if ty.installed {
+                        names_installed = true;
                         continue;
                     }
                     added.push((f, t, ty.copy.as_ref()?));
@@ -422,7 +485,7 @@ impl Walker<'_> {
         // The scope's own declaration registers the type afresh when the
         // scope runs, so a change the BEGIN makes to the repeat would be lost
         // (`BEGIN K.^add_method(...)`).
-        if !selected.is_empty() && mentions.changes_type {
+        if (names_installed || !selected.is_empty()) && mentions.changes_type {
             return None;
         }
         for &(f, t) in &selected {

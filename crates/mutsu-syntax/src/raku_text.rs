@@ -8,7 +8,7 @@
 /// upper-case, no-leading-zero hex. A grapheme that would not round-trip
 /// written out -- one led by a `Prepend` codepoint (it would join the closing
 /// quote or the text after it), or one led by a combiner with no base (at the
-/// start, or after a control character) -- is written as the codepoints of
+/// start, or after a control or format character) -- is written as the codepoints of
 /// the whole grapheme, `\x[600,62]`. Everything else passes through as-is.
 // Cost: O(n), n = chars of `s`.
 pub fn escape_raku_str(s: &str) -> String {
@@ -16,7 +16,7 @@ pub fn escape_raku_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     // Whether the output so far ends where no grapheme can continue: the
-    // opening quote, or a control character.
+    // opening quote, a control or a format character (U+00AD, U+200B).
     let mut at_break = true;
     for grapheme in s.graphemes(true) {
         let Some(first) = grapheme.chars().next() else {
@@ -36,10 +36,21 @@ pub fn escape_raku_str(s: &str) -> String {
         for c in grapheme.chars() {
             push_raku_char(&mut out, c);
         }
-        at_break = grapheme.chars().last().is_some_and(char::is_control);
+        at_break = grapheme.chars().last().is_some_and(ends_grapheme);
     }
     out.push('"');
     out
+}
+
+/// Whether no combiner joins the character `c`.
+// Cost: O(1).
+fn ends_grapheme(c: char) -> bool {
+    use crate::grapheme_break::UnicodeSegmentation;
+    if c.is_ascii() {
+        return c.is_control();
+    }
+    let probe: String = [c, '\u{301}'].into_iter().collect();
+    probe.graphemes(true).nth(1).is_some()
 }
 
 /// One character of a `Str.raku` body, escaped as needed.

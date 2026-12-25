@@ -81,6 +81,10 @@ pub(super) fn refutation_error(
         Rules::Core => crate::builtins::rakudo_protos::proto_signature(name)
             .into_iter()
             .collect(),
+        Rules::CoreArray => crate::runtime::listop_functions::array_parameter_signature(name)
+            .map(str::to_string)
+            .into_iter()
+            .collect(),
         Rules::Only | Rules::Multi => candidates
             .iter()
             .map(|declared| {
@@ -94,7 +98,7 @@ pub(super) fn refutation_error(
             "{call} will never work with declared signature {}",
             signatures[0]
         ),
-        Rules::Multi => format!(
+        Rules::Multi | Rules::CoreArray => format!(
             "{call} will never work with any of these multi signatures:\n    {}",
             signatures.join("\n    ")
         ),

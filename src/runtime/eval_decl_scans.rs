@@ -2,6 +2,7 @@
 //! (so the caller's same-named lexicals can be restored afterwards) and
 //! duplicate `our sub` declarations. Both are typed AST visitors (ADR-0137).
 
+use crate::runtime::utils::is_dynamic_name;
 use super::*;
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 
@@ -35,14 +36,6 @@ fn env_key(name: &str) -> Option<String> {
     // Scalars are stored sigil-less (`$a` -> `"a"`).
     let key = name.strip_prefix('$').unwrap_or(name);
     crate::env::is_plain_user_lexical(key).then(|| key.to_string())
-}
-
-/// Whether the env key `key` carries the `*` twigil (`*x`, `@*x`).
-// Cost: O(1).
-fn is_dynamic_name(key: &str) -> bool {
-    key.strip_prefix(['@', '%', '&'])
-        .unwrap_or(key)
-        .starts_with('*')
 }
 
 impl EvalLexicalKeys {
