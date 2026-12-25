@@ -28,6 +28,22 @@
 
 use super::*;
 
+/// One routine of the declaring code, as a capture of its activation is built
+/// (`Interpreter::capture_lexsub_activation_in`).
+struct LexsubCapture {
+    name: Symbol,
+    /// The finished capture; before that, the cell a sibling cycle's back
+    /// edge is bound to, if one was needed.
+    value: Option<Value>,
+}
+
+impl LexsubCapture {
+    // Cost: O(1).
+    fn finish(&mut self, captured: &Value) {
+        self.value = Some(captured.clone());
+    }
+}
+
 impl Interpreter {
     /// Fill the upvalues of the closure `cc` that `code` is creating for the
     /// block-declared routines it names (`CompiledCode::lexsub_refs`,
@@ -381,7 +397,7 @@ impl Interpreter {
     // Cost: O(f * l), f = the sub's free variables, l = `code`'s locals; only
     // for a `&name` read of a sub the running code declares.
     pub(super) fn capture_lexsub_activation(&mut self, code: &CompiledCode, val: Value) -> Value {
-        let mut building: Vec<(Symbol, Option<Value>)> = Vec::new();
+        let mut building: Vec<LexsubCapture> = Vec::new();
         self.capture_lexsub_activation_in(code, val, &mut building)
     }
 
@@ -393,19 +409,19 @@ impl Interpreter {
     /// only the latest activation's `b1` (none once the block exited). The
     /// capture binds `&b1`, and a by-name call in a frame linked to the
     /// capture calls that binding (`Env::frame_activation_binds_routine`).
-    /// Each sibling's binding is its own
-    /// capture of this activation. `building` holds the routines whose capture
-    /// is under construction: a sibling cycle (`ev` and `od` calling each
-    /// other) binds its back edge to a cell that receives the routine's
-    /// capture once it is built.
-    // Cost: O(s * (k + f * l)) per routine captured, s = `code`'s routine
-    // declarations, k = the sub's constants; each sibling is captured once
-    // per enclosing capture chain.
+    /// Each sibling's binding is a
+    /// capture of this activation, made once: `building` holds the routines
+    /// captured so far. A sibling cycle (`ev` and `od` calling each other) binds
+    /// its back edge to a cell that receives the routine's capture once it is
+    /// built.
+    // Cost: O(s * (k + s + f * l)) per routine captured, s = `code`'s routine
+    // declarations, k = the sub's constants, f = its free variables, l =
+    // `code`'s locals; each sibling is captured once.
     fn capture_lexsub_activation_in(
         &mut self,
         code: &CompiledCode,
         val: Value,
-        building: &mut Vec<(Symbol, Option<Value>)>,
+        building: &mut Vec<LexsubCapture>,
     ) -> Value {
         let mut data = match val.view() {
             ValueView::Sub(data) => data.clone(),
@@ -473,7 +489,11 @@ impl Interpreter {
             }
         }
         let mut siblings: Vec<(Symbol, Value)> = Vec::new();
-        building.push((data.name, None));
+        let own_entry = building.len();
+        building.push(LexsubCapture {
+            name: data.name,
+            value: None,
+        });
         for plan in &code.sub_decl_plans {
             let name = plan.name;
             // The routine's own name is bound too, when its body names it (a
@@ -484,11 +504,13 @@ impl Interpreter {
             if siblings.iter().any(|(s, _)| *s == name) || !code_may_name_routine(&cf.code, name) {
                 continue;
             }
-            // A back edge of a sibling cycle: bind the cell the routine's
-            // capture is stored into once built.
-            if let Some((_, cell)) = building.iter_mut().find(|(s, _)| *s == name) {
-                let cell = cell.get_or_insert_with(|| Value::NIL.into_container_ref());
-                siblings.push((name, cell.clone()));
+            // The capture made already, or for a back edge of a sibling cycle
+            // the cell the routine's capture is stored into once built.
+            if let Some(entry) = building.iter_mut().find(|entry| entry.name == name) {
+                let value = entry
+                    .value
+                    .get_or_insert_with(|| Value::NIL.into_container_ref());
+                siblings.push((name, value.clone()));
                 continue;
             }
             let mut sibling = self.resolve_code_var_unshadowed(name.as_str());
@@ -523,7 +545,7 @@ impl Interpreter {
                 siblings.push((name, binding));
             }
         }
-        let back_edge = building.pop().and_then(|(_, cell)| cell);
+        let back_edge = building[own_entry].value.take();
         // A routine that reads nothing of this activation is the same routine
         // in every activation: its self-reference resolves by name as before.
         // (A call that takes its routines out of the registry leaves no name,
@@ -539,6 +561,7 @@ impl Interpreter {
             if let Some(cell) = back_edge {
                 cell.assign_into_container(val.clone());
             }
+            building[own_entry].finish(&val);
             return val;
         }
         // The code object is almost always one this activation just built, so
@@ -562,6 +585,7 @@ impl Interpreter {
         if let Some(cell) = back_edge {
             cell.assign_into_container(captured.clone());
         }
+        building[own_entry].finish(&captured);
         captured
     }
 
