@@ -127,9 +127,9 @@ impl Interpreter {
                 // `X::AdHoc` (what `die "..."` builds) carries its text in
                 // `payload`, not `message`.
                 && let Some(payload) = attributes.as_map().get(crate::sym!("payload"))
-                && !payload.to_string_value().is_empty()
+                && let msg = crate::value::exception_message::adhoc_payload_text(payload)
+                && !msg.is_empty()
             {
-                let msg = payload.to_string_value();
                 return Some(Ok(with_backtrace(&target, msg)));
             } else if let Some(formatted) =
                 crate::value::exception_message::format_exception_message(

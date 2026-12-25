@@ -30,7 +30,7 @@ doesn't-hang
 # Same shape, run in-process (not just the child-process hang guard above) so
 # a regression here also shows up as an ordinary assertion failure.
 {
-    subset UInt8 of UInt where * < 256;
+    my subset UInt8 of UInt where * < 256;
     my UInt8 @bytes[4];
     @bytes[^4] = (loop { 0 });
     is-deeply @bytes.List, (0, 0, 0, 0), 'shaped typed array slice assign result, in-process';
@@ -44,7 +44,7 @@ doesn't-hang
 # The bounded pull must still type-check every element it actually stores --
 # laziness is not an excuse to skip the constraint.
 {
-    subset UInt8 of UInt where * < 256;
+    my subset UInt8 of UInt where * < 256;
     my UInt8 @bytes[4];
     throws-like { @bytes[^4] = 1, 2, 999, 4 }, Exception,
         'a finite RHS violating the element constraint still throws';

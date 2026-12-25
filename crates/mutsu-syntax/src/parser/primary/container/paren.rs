@@ -277,6 +277,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
     // If sequence syntax appears, try full expression parsing first.
     // This avoids mis-parsing cases like ("a"...* ~~ / z /) where
     // sequence is followed by another infix operator.
+    super::meta_ops::refuse_list_infix_seed(content_start, &first, input)?;
     if starts_with_sequence_op(input)
         && let Ok((r_full, full_expr)) = expression(content_start)
     {
