@@ -37,6 +37,15 @@ fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
     })
 }
 
+/// Whether the declaration runs ahead of its scope
+/// ([`crate::ast::DECLARED_EARLY_MARKER`]).
+// Cost: O(t), t = traits.
+fn declared_early(traits: &crate::opcode::DeclTraits) -> bool {
+    traits
+        .iter()
+        .any(|(name, _)| name == crate::ast::DECLARED_EARLY_MARKER)
+}
+
 impl Interpreter {
     // Cost: O(n + h), n = declarations and metadata in the selected plan, h = user-defined hooks
     // run during registration.
@@ -966,7 +975,13 @@ impl Interpreter {
             // re-entered site, and its first real entry gives its methods the
             // bodies the unit compiled in place, which close over this frame
             // (ADR-19959 §2.2).
-            let parse_composed = *is_lexical
+            let made_early = !is_hoisted_shell
+                && self
+                    .types
+                    .registry()
+                    .classes_declared_early
+                    .contains(decl_id);
+            let parse_composed = (*is_lexical || made_early)
                 && !self.dispatch.parse_composed_packages.is_empty()
                 && self
                     .dispatch
@@ -982,6 +997,7 @@ impl Interpreter {
                 }
             }
             let reuse_site = parse_composed
+                || made_early
                 || body_runs
                 || site_stamp
                     .as_ref()
@@ -1561,6 +1577,17 @@ impl Interpreter {
                         .insert(*decl_id);
                 }
 
+                if declared_early(custom_traits) {
+                    let mut registry = self.types.registry_mut();
+                    registry.nested_shell_traits_applied.insert(*decl_id);
+                    registry.classes_declared_early.insert(*decl_id);
+                    drop(registry);
+                    // The first entry gives it the bodies compiled in place.
+                    self.dispatch
+                        .parse_composed_packages
+                        .insert(Symbol::intern(&storage_name));
+                }
+
                 // A class trait that mixed a role with a `compose` method into the
                 // class's HOW (`$class.HOW does MetamodelX::StaticHOW`, Staticish)
                 // gets that hook run when the class composes, as in Rakudo -- once,
@@ -2003,9 +2030,7 @@ impl Interpreter {
             // A role its declarator's HOW already built keeps what the HOW
             // did to it: rakudo builds a declaration's role once, however
             // often the block around it is entered (#9926).
-            let how_built = declarator
-                .as_ref()
-                .and_then(|_| self.types.how_built_role(*decl_id, &qualified_name));
+            let how_built = self.types.how_built_role(*decl_id, &qualified_name);
             if plain_parse_composed || how_built.is_some() {
                 if pass.hoisted {
                     return Ok(());
@@ -2046,6 +2071,13 @@ impl Interpreter {
                 }
                 self.types
                     .give_role_captures_to_composed_classes(&qualified_name, role_id);
+                if is_mangled {
+                    self.bind_lexical_role_names(
+                        &qualified_name,
+                        &source_qualified_name,
+                        &name_str,
+                    );
+                }
                 // The declaration's value is the role, as for one it registers.
                 self.types.last_registered_role_key = Some(qualified_name.clone());
                 return Ok(());
@@ -2379,6 +2411,13 @@ impl Interpreter {
                     .registry_mut()
                     .nested_shell_traits_applied
                     .insert(*decl_id);
+            }
+
+            if declared_early(custom_traits) {
+                let mut registry = self.types.registry_mut();
+                if let Some(role_id) = registry.roles.get(&qualified_name).map(|r| r.role_id) {
+                    registry.how_built_roles.insert(*decl_id, role_id);
+                }
             }
 
             // A role declared inside a routine closes over that routine's

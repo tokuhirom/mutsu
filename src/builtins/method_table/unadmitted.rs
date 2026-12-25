@@ -45,6 +45,17 @@ fn is_builtin_value_argument(arg: &Value) -> bool {
     }
 }
 
+/// Whether `arg` is a built-in number with a role mixed in (`2 but R`) that
+/// does not bring its own number. The row reads the number under the role.
+// Cost: O(1) plus three role-method probes.
+fn is_number_with_role(interp: &Interpreter, arg: &Value) -> bool {
+    let arg = arg.descalarize();
+    matches!(arg.view(), ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner))
+        && !["Int", "Numeric", "Bridge"]
+            .iter()
+            .any(|method| interp.types.mixin_composes_method(arg, method))
+}
+
 /// The arguments of a [`RowFlags::NUMERIC_ARGS`] row: each user object
 /// coerced to its number, through its `Bridge` when its class composes `Real`
 /// (the operators' rule, `coerce_infix_operand_numeric`) and its `Numeric`
@@ -102,6 +113,11 @@ pub(crate) fn invoke_unadmitted(
     // An allomorph receiver is answered on the part the row reads (§9.101).
     let (part, id) = match Receiver::of_settled(target) {
         Some(receiver) => (None, resolve(receiver, method, args.len())?),
+        // A `Seq` has no shape: `$seq.head(<2>)` is `Any`'s row.
+        None if target.is_seq_value() => {
+            let id = super::dispatch::shapeless_row(Some(interp), target, method, args.len())?;
+            (None, id)
+        }
         None => {
             let (part, id) = super::allomorph::redirect(target, method, args.len())?;
             (Some(part), id)
@@ -127,7 +143,8 @@ pub(crate) fn invoke_unadmitted(
             !arg.is_junction_value() && !crate::value::failure_class::is_failure_value(arg)
         })
     } else {
-        args.iter().all(is_builtin_value_argument)
+        args.iter()
+            .all(|arg| is_builtin_value_argument(arg) || is_number_with_role(interp, arg))
     };
     if !admitted {
         return None;

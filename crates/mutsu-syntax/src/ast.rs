@@ -1447,6 +1447,9 @@ impl RoutineDeclarator {
 /// expression position evaluates to (`my $t := multi foo(...) { ... }`): the
 /// closure built from it is that candidate, so it answers `.multi` True and
 /// `.dispatcher` with the multi it joined.
+/// Marks the copy of a lexical type's declaration that runs ahead of its scope,
+/// for the user's traits: the declaration in place keeps the type it made.
+pub const DECLARED_EARLY_MARKER: &str = "__declared_early";
 pub const MULTI_CANDIDATE_VALUE_MARKER: &str = "__multi_candidate_value";
 /// Which registration a declaration plan is built for, as the compiler knows
 /// it when it lowers the declaration: the plan carries the answer, the

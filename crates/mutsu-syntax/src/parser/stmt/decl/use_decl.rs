@@ -878,7 +878,16 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
 
 /// Parse `use variables :D/:U/:_` pragma.
 fn parse_use_variables_pragma(input: &str) -> PResult<'_, Stmt> {
-    parse_use_smiley_pragma(input, "variables")
+    let result = parse_use_smiley_pragma(input, "variables")?;
+    if let Stmt::Use {
+        arg: Some(Expr::Literal(lit)),
+        ..
+    } = &result.1
+        && let crate::ast::LitView::Str(smiley) = lit.view()
+    {
+        super::super::simple::set_variables_pragma(smiley);
+    }
+    Ok(result)
 }
 
 /// Parse `use attributes :D/:U/:_` pragma.
