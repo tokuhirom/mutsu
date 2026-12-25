@@ -98,11 +98,11 @@ impl DispatchPolls {
 pub(crate) fn poll(kind: SafepointKind, site: PollSite) {
     count_poll();
     let s = state();
-    // A thread waiting for a container stripe answers no stop request, so its
-    // holder must not stop either (ADR-23783).
+    // A thread waiting for a container stripe answers no stop request, so a
+    // fast lane never reaches a safepoint with its guard held (ADR-23783).
     debug_assert!(
-        !crate::value::container_lock::ContainerStructGuard::held(),
-        "a safepoint with a container guard held"
+        !crate::value::container_lane::LaneGuard::parked(),
+        "a safepoint with a lane guard held"
     );
     if s & STATE_GC != 0 {
         // `armed` was checked by the caller for the hot dispatch-loop sites;

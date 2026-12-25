@@ -61,6 +61,17 @@ impl LaneGuard {
         _thread: PhantomData,
     };
 
+    /// Whether this thread holds stripes for a lane.
+    // Cost: O(1).
+    pub fn parked() -> bool {
+        PARKED.with(|parked| {
+            let guard = parked.take();
+            let held = guard.is_some();
+            parked.set(guard);
+            held
+        })
+    }
+
     // Cost: O(1).
     fn park(guard: ContainerStructGuard) -> LaneGuard {
         let before = PARKED.replace(Some(ManuallyDrop::new(guard)));
