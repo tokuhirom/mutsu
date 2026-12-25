@@ -107,7 +107,7 @@ impl Interpreter {
         if let Some(key) = enum_key
             && self.types.enum_declares(key.as_str(), method_name)
         {
-            return Some(self.make_native_method_object(method_name, "Enumeration"));
+            return Some(self.native_enum_method_object(method_name, key.as_str()));
         }
         // A `does`/`but` mixin (`$obj but R`, `$class.HOW does R`) has no
         // registry entry of its own: a method a mixed-in role declares wins
