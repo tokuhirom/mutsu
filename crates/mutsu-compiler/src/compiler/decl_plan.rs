@@ -42,6 +42,10 @@ impl Compiler {
         // a chunk before the mainline has stored the constant (#21992).
         chunk_compiler.outer_constant_values = self.visible_constant_values();
         chunk_compiler.type_body_constants = std::sync::Arc::clone(&self.type_body_constants);
+        chunk_compiler.declaring_scopes = self.declaring_scopes.clone();
+        chunk_compiler
+            .declaring_scopes
+            .extend(self.full_scope_chain());
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_closure_body = self.in_closure_body;
@@ -1044,6 +1048,7 @@ impl Compiler {
                         .free_var_syms
                         .iter()
                         .copied()
+                        .chain(chunk.code.eval_reachable_syms())
                         .filter(|sym| sym.with_str(crate::env::is_declaring_scope_lexical))
                         .collect(),
                     crate::opcode::DeclTraitArg::Ast(expr) => {

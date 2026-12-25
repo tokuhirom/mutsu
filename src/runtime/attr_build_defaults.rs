@@ -985,8 +985,8 @@ impl Interpreter {
     /// declaration (`Compiler::bubble_attr_decl_captures`), and a name it
     /// could not box keeps resolving by name at construction. A constant the
     /// default reads by its bare name is captured by value (#20613).
-    // Cost: O((f + o) * d), f = free variables of the default's chunk, o = its
-    // ops, d = env tiers.
+    // Cost: O((f + o + e) * d), f = free variables of the default's chunk, o =
+    // its ops, e = the names its `EVAL`s may use, d = env tiers.
     pub(crate) fn capture_attr_decl_lexicals(
         &self,
         default: Option<&DeclTraitArg>,
@@ -995,14 +995,15 @@ impl Interpreter {
             return None;
         };
         let mut cells = crate::env_tier::SymMap::default();
-        for sym in chunk.code.free_var_syms.iter() {
+        let free = chunk.code.free_var_syms.iter().copied();
+        for sym in free.chain(chunk.code.eval_reachable_syms()) {
             if !sym.with_str(crate::env::is_declaring_scope_lexical) {
                 continue;
             }
-            if let Some(value) = self.env.get_sym(*sym)
+            if let Some(value) = self.env.get_sym(sym)
                 && value.is_container_ref()
             {
-                cells.insert(*sym, value.clone());
+                cells.insert(sym, value.clone());
             }
         }
         // A constant is bound once: its value is captured as it is now.

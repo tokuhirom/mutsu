@@ -13252,7 +13252,8 @@ impl CompiledCode {
             || self
                 .closure_compiled_codes
                 .iter()
-                .any(|c| c.static_name_lookup);
+                .any(|c| c.static_name_lookup)
+            || self.type_chunks_name_lexicals_by_string();
         self.needs_reflective_capture |=
             own_reflective || self.static_name_lookup || self.chunk_reflective_capture_traits();
     }

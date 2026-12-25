@@ -225,6 +225,7 @@ impl Compiler {
         // resolution (`lex_scope`): a method's own parameter or `my` can
         // shadow a file-scope lexical that `$OUTERS::x` names (#17003).
         method_compiler.enclosing_scopes = self.full_scope_chain();
+        method_compiler.declaring_scopes = self.declaring_scopes.clone();
         if let Some(frame) = &self.role_param_scope {
             method_compiler
                 .enclosing_scopes

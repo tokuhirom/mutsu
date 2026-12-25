@@ -31,4 +31,38 @@ impl CompiledCode {
             )
             .map(|chunk| chunk.code.as_ref())
     }
+
+    /// Whether a chunk of a class or role declared in this code (a statement
+    /// of its body, an attribute's default) names a lexical by string, as an
+    /// `EVAL` does. The chunk finds the lexicals of this code by name, so this
+    /// code has to keep them where a name finds them.
+    // Cost: O(c), c = the chunks of this code's class and role declarations.
+    pub(super) fn type_chunks_name_lexicals_by_string(&self) -> bool {
+        let attributes = self
+            .class_decl_plans
+            .iter()
+            .flat_map(|plan| plan.attr_decls.iter())
+            .chain(
+                self.role_decl_plans
+                    .iter()
+                    .flat_map(|plan| plan.attr_decls.iter()),
+            );
+        self.type_body_chunk_codes()
+            .any(|code| code.static_name_lookup)
+            || attributes
+                .flat_map(|(_, decl)| decl.declaration_args())
+                .any(|arg| {
+                    matches!(arg, DeclTraitArg::Compiled(chunk) if chunk.code.static_name_lookup)
+                })
+    }
+
+    /// The names the scopes around this chunk's `EVAL` calls declare: an
+    /// `EVAL`'d string may use any of them.
+    // Cost: O(n), n = those names.
+    pub fn eval_reachable_syms(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.eval_scopes
+            .iter()
+            .flatten()
+            .map(|name| Symbol::intern(name))
+    }
 }
