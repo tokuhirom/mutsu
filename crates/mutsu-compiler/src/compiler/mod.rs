@@ -1216,6 +1216,7 @@ mod outer_ref;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
+mod protect_region;
 mod proto_decl;
 mod pseudo_stash_store;
 mod require_stubs;
@@ -1705,6 +1706,13 @@ pub struct Compiler {
     /// One-shot: the next `push_dynamic_scope_lexical` enters a scope that
     /// does not own its declarations (see [`Self::decl_scope_depth`]).
     pub next_scope_decl_transparent: bool,
+    /// Compiling the ordinary call behind a `ProtectRegion`: a `.protect`
+    /// block literal in it gets no region of its own (ADR-15530 §3).
+    in_protect_fallback: bool,
+    /// Address of the expression whose value is only read where it stands, so
+    /// that a container it may be is not seen (`Compiler::note_value_only`);
+    /// 0 when there is none. Compared, never dereferenced.
+    value_only_expr: usize,
     /// One-shot, read with [`Self::next_scope_decl_transparent`]: that scope
     /// is a source block all the same, which `OUTER::` counts (the last
     /// `{ ... }` of a block or an `EVAL`).
@@ -2714,6 +2722,8 @@ impl Compiler {
             decl_scope_depth: 0,
             in_real_loop_body: false,
             next_scope_decl_transparent: false,
+            in_protect_fallback: false,
+            value_only_expr: 0,
             next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
             decl_initializer_aggregates: Vec::new(),

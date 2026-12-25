@@ -50,6 +50,7 @@ impl CompiledCode {
         twin.local_sym_set = OnceLock::new();
         twin.mentioned_name_set = OnceLock::new();
         twin.capture_free_closure_memo = OnceLock::new();
+        twin.upvalue_only_closure_memo = OnceLock::new();
         twin.capture_probe_keys = OnceLock::new();
         twin.local_slot_index = OnceLock::new();
         twin.op_scan_index = OnceLock::new();

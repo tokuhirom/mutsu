@@ -1198,6 +1198,19 @@ fn type_capture_name_possible(name: &str) -> bool {
     TYPE_CAPTURE_NAME_BITS[word].load(std::sync::atomic::Ordering::Relaxed) & mask != 0
 }
 
+/// Whether a `::T` capture may ever have been bound under `constraint` or, when
+/// it is `compound`, under what precedes its first `:` or `(` (`T` of `T:D`):
+/// the two names a constraint is looked up by. `false` is a proof of absence.
+// Cost: O(1) until a capture is bound, then O(n), n = bytes of `constraint`.
+pub(in crate::runtime) fn type_capture_possible(constraint: &str, compound: bool) -> bool {
+    any_type_capture_seen()
+        && (type_capture_name_possible(constraint)
+            || compound
+                && constraint
+                    .split_once([':', '('])
+                    .is_some_and(|(head, _)| type_capture_name_possible(head)))
+}
+
 impl Interpreter {
     pub(crate) fn bind_type_capture(&mut self, name: &str, value: &Value) {
         TYPE_CAPTURE_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
