@@ -6165,7 +6165,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                         && named_child(postfix, "assignee").is_err()
                         && !list_field(postfix, "colonpairs").is_ok_and(|c| !c.is_empty())
                     {
-                        return Ok(Expr::ZenSlice(Box::new(operand)));
+                        return Ok(Expr::zen_angle(operand));
                     }
                     // `@a[0] = 1`: rakudo folds an assignment to a subscript
                     // into the postcircumfix's `assignee`; the parser keeps it

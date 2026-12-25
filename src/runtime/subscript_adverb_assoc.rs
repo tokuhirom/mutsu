@@ -39,18 +39,33 @@ impl Interpreter {
             };
             (keys, None)
         };
-        let has_exists = match inst.view() {
-            ValueView::Instance { class_name, .. } => {
-                self.has_user_method_including_role(class_name.as_str(), "EXISTS-KEY")
+        // A class with neither its own `EXISTS-KEY` nor a built-in container
+        // behind it has `Any`'s, which answers `False` for every key.
+        let (asks_exists, never_exists) = match inst.view() {
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } => {
+                let asks = self.has_user_method_including_role(class_name.as_str(), "EXISTS-KEY")
+                    || attributes.contains_key(crate::symbol::wk::hash_storage())
+                    || attributes.contains_key(crate::symbol::wk::baggy_data());
+                let plain = self.types.instance_is_plain_user_object(class_name.as_str());
+                (asks, !asks && plain)
             }
-            ValueView::Mixin(..) => self.types.mixin_composes_method(inst, "EXISTS-KEY"),
-            _ => false,
+            ValueView::Mixin(..) => (self.types.mixin_composes_method(inst, "EXISTS-KEY"), false),
+            _ => (false, false),
+        };
+        let (keys, ordered) = if never_exists {
+            (Vec::new(), whole.then(Vec::new))
+        } else {
+            (keys, ordered)
         };
         let mut map = ValueMap::default();
         for key in keys {
             // Keys `keys` itself listed exist by definition; a requested key
             // is asked of `EXISTS-KEY` when the class has one.
-            if !whole && has_exists {
+            if !whole && asks_exists {
                 let exists = self.try_compiled_method_or_interpret(
                     inst.clone(),
                     "EXISTS-KEY",

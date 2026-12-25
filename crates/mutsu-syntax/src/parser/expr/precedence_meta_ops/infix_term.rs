@@ -1,34 +1,43 @@
-//! `[&TERM]` used as an infix, for a `&`-term that is not a plain name:
-//! `1 [&($f)] 2`, `1 [&infix:<+>] 2`, `1 R[&($f)] 2`.
+//! `[&TERM]` used as an infix: `1 [&plus] 2`, `1 [&($f)] 2`, `1 R[&($f)] 2`,
+//! `@a X[&plus]= 2`.
 //!
 //! rakudo's `infixish` accepts `[&` followed by any `&`-term and calls it with
-//! the two operands. A plain `[&name]` keeps its own `Expr::InfixFunc` path
-//! (`parse_infix_func_op`); this one covers every other spelling by lowering
-//! the operator to an ordinary call on the callable the term evaluates to.
+//! the two operands, under any metaoperators in front of the bracket.
 
 use crate::ast::Expr;
 use crate::parser::helpers::ws;
-use crate::symbol::Symbol;
 
-/// A parsed `[&TERM]` operator: its meta prefix (`R`, `X`, `Z`), the callable
-/// term, and the byte length of the whole operator.
-pub struct InfixTermOp {
-    pub modifier: Option<char>,
+/// A parsed `[&TERM]` operator.
+pub struct InfixTermOp<'a> {
+    /// The metaoperators in front of the bracket, outermost first (`XR`).
+    pub metas: &'a str,
+    /// The callable term.
     pub callable: Expr,
+    /// `X[&op]=`: an assignment. The plain `[&op]=` is none here, the
+    /// assignment parsers read it.
+    pub assigns: bool,
+    /// The byte length of the whole operator.
     pub len: usize,
 }
 
-pub fn parse_infix_term_op(input: &str) -> Option<InfixTermOp> {
+impl InfixTermOp<'_> {
+    /// Whether the operator is a list infix, whose operands are comma lists.
+    // Cost: O(k), k = number of metaoperators.
+    pub fn is_list_infix(&self) -> bool {
+        self.metas.contains(['X', 'Z'])
+    }
+}
+
+// Cost: O(k), k = length of the operator.
+pub fn parse_infix_term_op(input: &str) -> Option<InfixTermOp<'_>> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
         return None;
     }
-    let (modifier, rest) = match input.as_bytes().first()? {
-        m @ (b'R' | b'X' | b'Z') => (Some(*m as char), &input[1..]),
-        _ => (None, input),
-    };
-    let term_src = rest.strip_prefix('[')?;
+    let bracket = input.trim_start_matches(['R', 'X', 'Z']);
+    let metas = &input[..input.len() - bracket.len()];
+    let term_src = bracket.strip_prefix('[')?;
     if !term_src.starts_with('&') {
         return None;
     }
@@ -39,60 +48,59 @@ pub fn parse_infix_term_op(input: &str) -> Option<InfixTermOp> {
     }
     let (r, _) = ws(r).ok()?;
     let r = r.strip_prefix(']')?;
+    let sign = crate::parser::stmt::assign::assign_sign_len(r);
     Some(InfixTermOp {
-        modifier,
+        metas,
         callable,
-        len: input.len() - r.len(),
+        assigns: sign.is_some(),
+        len: input.len() - r.len() + sign.unwrap_or(0),
     })
 }
 
-/// The call the operator stands for, given its left operand and the right
-/// operand(s) (a comma list for `X`, one operand otherwise).
-pub fn infix_term_call(op: InfixTermOp, left: Expr, right: Vec<Expr>) -> Expr {
-    match op.modifier {
-        // `X` / `Z` over a callable are `cross` / `zip` with `:with`.
-        Some(m @ ('X' | 'Z')) => {
-            // A comma-list right operand (`"%04x" X[&sprintf] 7, 11, 42`) is
-            // ONE list operand, not one list per element.
-            let right = if right.len() == 1 {
-                right.into_iter().next().unwrap()
-            } else {
-                Expr::ArrayLiteral(right)
-            };
-            let args = vec![
-                left,
-                right,
-                Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::str_from("with"))),
-                    op: crate::token_kind::TokenKind::FatArrow,
-                    right: Box::new(op.callable),
-                    form: Default::default(),
-                },
-            ];
-            Expr::Call {
-                name: Symbol::intern(if m == 'X' { "cross" } else { "zip" }),
-                args,
-                listop: false,
-            }
+/// The application of the operator to its left operand and the right
+/// operand(s) (a comma list for a list infix; adverbs may follow the one
+/// operand of any other).
+// Cost: O(n), n = size of the operands.
+pub fn infix_term_call(op: InfixTermOp, left: Expr, mut right: Vec<Expr>) -> Expr {
+    if !op.assigns && (op.metas.is_empty() || (right.len() > 1 && !op.is_list_infix())) {
+        // One operand each side: the spelling RakuAST keeps as
+        // `ApplyInfix(FunctionInfix)` (#18469).
+        let plain = op.metas.is_empty() && right.len() == 1;
+        let mut args = vec![left];
+        args.append(&mut right);
+        if op.metas.len() % 2 == 1 {
+            args.swap(0, 1);
         }
-        modifier => {
-            // One operand each side, no meta: the spelling RakuAST keeps as
-            // `ApplyInfix(FunctionInfix)` (#18469).
-            let plain = modifier.is_none() && right.len() == 1;
-            let mut args = vec![left];
-            args.extend(right);
-            if modifier == Some('R') {
-                args.reverse();
-            }
-            let call = Expr::CallOn {
-                target: Box::new(op.callable),
-                args,
-            };
-            if plain {
-                Expr::spelled(call, || crate::ast::spelled::Spelling::FunctionInfix)
-            } else {
-                call
-            }
+        let call = Expr::CallOn {
+            target: Box::new(op.callable),
+            args,
+        };
+        return if plain {
+            Expr::spelled(call, || crate::ast::spelled::Spelling::FunctionInfix)
+        } else {
+            call
+        };
+    }
+    // A comma-list right operand (`"%04x" X[&sprintf] 7, 11, 42`) is ONE list
+    // operand, not one list per element.
+    let right = if right.len() == 1 {
+        right.remove(0)
+    } else {
+        Expr::ArrayLiteral(right)
+    };
+    match &op.callable {
+        Expr::CodeVar(name) if !op.metas.is_empty() => Expr::MetaOp {
+            meta: op.metas[..1].to_string(),
+            op: format!(
+                "{}&{name}{}",
+                &op.metas[1..],
+                if op.assigns { "=" } else { "" }
+            ),
+            left: Box::new(left),
+            right: Box::new(right),
+        },
+        callable => {
+            crate::rakuast::function_meta::apply(op.metas, callable, op.assigns, left, right)
         }
     }
 }

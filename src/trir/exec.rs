@@ -280,6 +280,10 @@ impl Interpreter {
                     let v = self.opop();
                     self.trir.ol[obase + *n as usize] = v;
                 }
+                TrOp::ItemizeObj => {
+                    let v = self.opop();
+                    self.trir.os.push(Self::itemize_scalar_store_value(v));
+                }
                 TrOp::BoxI => {
                     let v = self.ipop();
                     self.trir.os.push(Value::int(v));
@@ -294,7 +298,9 @@ impl Interpreter {
                 }
                 // Cost: O(1).
                 TrOp::ReadonlyParamCell => {
-                    let v = self.opop();
+                    // The parameter's slot holds the bare argument; its
+                    // Scalar holds it as one item.
+                    let v = Self::itemize_scalar_store_value(self.opop());
                     self.trir
                         .os
                         .push(crate::runtime::Interpreter::readonly_param_cell(v));
