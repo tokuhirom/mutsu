@@ -200,6 +200,22 @@ impl Compiler {
         names
     }
 
+    /// The `constant`s a package body declares at its own top level, as
+    /// spelled.
+    // Cost: O(n), n = the body's top-level statements.
+    pub(super) fn package_body_constant_names(body: &[Stmt]) -> HashSet<String> {
+        crate::ast::scope_members(body)
+            .filter_map(|stmt| match stmt {
+                Stmt::VarDecl {
+                    name,
+                    constant: Some(_),
+                    ..
+                } => Some(name.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The names a package body declares `our` at its own top level, which
     /// stay package variables there even when an enclosing lexical of the
     /// same name is in scope.

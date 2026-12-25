@@ -1641,6 +1641,11 @@ pub struct Compiler {
     /// body's own declaration of the name gives a shared cell
     /// (`compile_class_body_plan`).
     pub type_body_method_writes: Option<(Vec<Symbol>, Vec<Symbol>)>,
+    /// While the declarations of a class or role body compile: the
+    /// `constant`s the body declares, as spelled. Each statement compiles in a
+    /// chunk of its own that does not see their values, and must not take an
+    /// outer constant's for them ([`Compiler::new_decl_chunk_compiler`]).
+    pub type_body_constants: HashSet<String>,
     /// The `my` lexicals a class or package body declares at its top level,
     /// in `VarDecl` naming (`x`, `@a`). A class-body statement compiles in a
     /// chunk of its own, and the run-time part of a body the BEGIN prologue
@@ -2667,6 +2672,7 @@ impl Compiler {
             class_body_static_code_vars: HashSet::new(),
             class_body_our_code_vars: HashSet::new(),
             type_body_method_writes: None,
+            type_body_constants: HashSet::new(),
             package_body_lexicals: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
