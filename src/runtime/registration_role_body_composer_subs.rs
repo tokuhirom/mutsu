@@ -62,10 +62,9 @@ impl Interpreter {
     pub(super) fn register_role_body_subs_per_composer(
         &mut self,
         class: &str,
-        home: Symbol,
         class_body: &[crate::opcode::ClassBodyOp],
         (role_name, role): (&str, &RoleDef),
-        declared: &HashSet<String>,
+        (home, declared): (Symbol, &HashSet<String>),
         params: &[(String, Value)],
         traited: bool,
     ) -> Result<(), RuntimeError> {
