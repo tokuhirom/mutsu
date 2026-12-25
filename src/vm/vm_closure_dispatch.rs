@@ -860,6 +860,9 @@ impl Interpreter {
             // able to tell that a `return` aimed at it (e.g. from an inline
             // CATCH handler) still has its routine on the stack.
             self.set_top_routine_callable_id(data.id);
+            if let Some(kind) = data.env.get("__mutsu_callable_type") {
+                self.show_top_routine_as_declared(kind);
+            }
             if cc.is_hidden_from_backtrace {
                 self.hide_top_routine_from_backtrace();
             }
