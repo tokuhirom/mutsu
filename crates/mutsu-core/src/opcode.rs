@@ -9843,6 +9843,14 @@ impl CallIcSlot {
     pub const PLAIN_KERNEL: u8 = 1;
     /// The callee's TRIR body may run directly.
     pub const PLAIN_TRIR: u8 = 2;
+    /// The callee's light bind may run directly.
+    pub const PLAIN_LIGHT: u8 = 3;
+
+    /// The `fns_id` of a slot whose body the name-keyed cache owns (compiled on
+    /// the fly) rather than a table: the slot holds no address, only the plain
+    /// verdict, and the front asks that cache for the body. No table has this
+    /// id, so no other reader of the slot takes it for a filled one.
+    pub const CACHE_OWNED: u64 = u64::MAX;
 
     /// Which way of the table a callee name maps to.
     #[inline]
