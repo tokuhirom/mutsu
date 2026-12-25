@@ -5346,6 +5346,17 @@ impl Compiler {
         })
     }
 
+    /// Whether a declaration of `name` in the current scope hides a local of an
+    /// enclosing one.
+    // Cost: O(d), d = open scopes.
+    fn shadows_outer_local(&self, name: &str) -> bool {
+        self.enclosing_local_names.contains(name)
+            || self
+                .local_scopes
+                .split_last()
+                .is_some_and(|(_, outer)| outer.iter().any(|scope| scope.contains_key(name)))
+    }
+
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
         // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
@@ -5383,12 +5394,7 @@ impl Compiler {
                     ..
                 } = stmt.as_ref()
             {
-                let shadows_outer = self.enclosing_local_names.contains(name)
-                    || self.local_scopes.len() >= 2
-                        && self.local_scopes[..self.local_scopes.len() - 1]
-                            .iter()
-                            .any(|scope| scope.contains_key(name));
-                if shadows_outer {
+                if self.shadows_outer_local(name) {
                     self.declare_local(name);
                 }
             }

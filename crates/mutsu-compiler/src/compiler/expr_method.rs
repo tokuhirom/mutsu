@@ -153,10 +153,12 @@ impl Compiler {
             // it takes a term key, which a mutator refuses as a containerless
             // type object (`Any.push(1)`, #14107).
             Expr::Literal(_) => crate::term_names::term_key("Any"),
-            Expr::DoStmt(stmt) => match stmt.as_ref() {
-                Stmt::VarDecl { name, .. } => name.clone(),
-                _ => unreachable!(),
-            },
+            Expr::DoStmt(stmt) => {
+                match crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) {
+                    Stmt::VarDecl { name, .. } => name.clone(),
+                    _ => unreachable!(),
+                }
+            }
             other => match Self::assigned_scalar_name(other) {
                 Some(assigned) => assigned.to_string(),
                 None => other.var_key().expect("a variable method target"),

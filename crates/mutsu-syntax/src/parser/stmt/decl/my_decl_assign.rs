@@ -385,9 +385,26 @@ enum DeclCompoundOp {
 }
 
 /// Handle compound assignment operators (e.g. `my $x += expr`).
+///
+/// `my $x += 1, 2` is `(my $x += 1), 2`: a compound assignment has the
+/// precedence of an item assignment, whatever the declared variable's sigil.
+/// Only `,=` and `Z=` take the whole list.
+// Cost: O(n), n = length of the source and of what follows it in the statement.
 fn handle_compound_assign(stripped: &str, s: MyDeclState, op: DeclCompoundOp) -> PResult<'_, Stmt> {
-    let (rest, _) = ws(stripped)?;
-    let (rest, rhs) = parse_assign_expr_or_comma(rest).map_err(|err| PError {
+    let takes_list = match &op {
+        DeclCompoundOp::Infix(op) => op == ",",
+        DeclCompoundOp::ZipAssign => true,
+    };
+    let (source, _) = ws(stripped)?;
+    // The source stops before a loose word-logical, as a plain `=` does:
+    // `my $x += 0 or die` is `(my $x += 0) or die`.
+    let parsed = if takes_list {
+        parse_assign_expr_or_comma_no_word_logical(source)
+    } else {
+        expression_no_word_logical(source)
+            .map(|(rest, rhs)| crate::parser::stmt::assign::with_block_argument(source, rest, rhs))
+    };
+    let (rest, rhs) = parsed.map_err(|err| PError {
         messages: merge_expected_messages(
             "expected right-hand expression after compound assignment",
             &err.messages,
@@ -417,25 +434,45 @@ fn handle_compound_assign(stripped: &str, s: MyDeclState, op: DeclCompoundOp) ->
         bind: None,
         where_constraint: s.where_constraint.clone(),
     };
-    let stmt = match op {
-        DeclCompoundOp::Infix(op) => crate::parser::stmt::control::parsed_block::finish(
+    let op = match op {
+        DeclCompoundOp::Infix(op) => op,
+        DeclCompoundOp::ZipAssign => crate::rakuast::ZIP_ASSIGN.to_string(),
+    };
+    let declared = |source: Expr| {
+        crate::parser::stmt::control::parsed_block::finish(
             crate::ast::parsed::ParsedStmt::DeclCompound {
-                decl: Box::new(decl_stmt),
-                op,
-                source: rhs,
+                decl: Box::new(decl_stmt.clone()),
+                op: op.clone(),
+                source,
             },
         )
-        .map_err(PError::from_runtime)?,
-        DeclCompoundOp::ZipAssign => crate::parser::stmt::control::parsed_block::finish(
-            crate::ast::parsed::ParsedStmt::DeclCompound {
-                decl: Box::new(decl_stmt),
-                op: crate::rakuast::ZIP_ASSIGN.to_string(),
-                source: rhs,
-            },
-        )
-        .map_err(PError::from_runtime)?,
+        .map_err(PError::from_runtime)
+    };
+    // `my $x += 1 ... 5` is `(my $x += 1) ... 5`.
+    let stmt = if !takes_list && super::super::assign::is_list_infix_source(&rhs) {
+        Stmt::Expr(super::super::assign::try_wrap_list_infix_left_operand(
+            rhs,
+            |source| declared(source).map(|stmt| Expr::DoStmt(Box::new(stmt))),
+        )?)
+    } else {
+        declared(rhs)?
     };
     if s.apply_modifier {
+        use crate::parser::stmt::word_logical_split::{
+            seed_read_expr, wrap_trailing_word_logical, wrap_trailing_word_logical_expr,
+        };
+        let (rest, stmt) = match stmt {
+            Stmt::Expr(infix) => {
+                let (rest, infix) = wrap_trailing_word_logical_expr(rest, infix)?;
+                (rest, Stmt::Expr(infix))
+            }
+            stmt => wrap_trailing_word_logical(rest, stmt, seed_read_expr(&s.name))?,
+        };
+        if takes_list {
+            return parse_statement_modifier(rest, stmt);
+        }
+        let (rest, stmt) = parse_comma_chained_decls(rest, stmt, true)?;
+        let (rest, stmt) = consume_scalar_decl_trailing_comma(rest, stmt)?;
         return parse_statement_modifier(rest, stmt);
     }
     Ok((rest, stmt))
