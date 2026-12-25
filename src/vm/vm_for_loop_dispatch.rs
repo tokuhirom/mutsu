@@ -537,6 +537,7 @@ impl Interpreter {
         } else if let Some(cells) = array_subclass_element_cells(&iterable) {
             cells
         } else {
+            self.reify_map_grep_seq(&iterable)?;
             runtime::value_to_list(&iterable)
         };
         // When autothread_junctions is set (parameter typed as Any or more

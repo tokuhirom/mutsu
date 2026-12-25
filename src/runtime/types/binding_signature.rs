@@ -537,6 +537,7 @@ impl Interpreter {
         // does: its body is reified from birth, so the cached List is read
         // without claiming the sequence's one-shot iterator, and the same
         // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
+        self.reify_map_grep_seq(&value)?;
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }

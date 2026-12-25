@@ -246,7 +246,7 @@ impl Interpreter {
             return Ok(());
         }
         let children: Vec<Value> = match v.view() {
-            ValueView::Seq(body) => {
+            ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
                 if body.awaits_vm_reify() {
                     self.reify_seq_body(&body)?
                 } else {

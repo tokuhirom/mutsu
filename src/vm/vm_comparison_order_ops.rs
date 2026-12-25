@@ -545,6 +545,8 @@ impl Interpreter {
             return Ok(());
         }
         Self::refuse_undefined_strings("coll", &left, &right)?;
+        self.reify_map_grep_seq(&left)?;
+        self.reify_map_grep_seq(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 
@@ -564,6 +566,8 @@ impl Interpreter {
             return Ok(());
         }
         Self::refuse_undefined_strings("unicmp", &left, &right)?;
+        self.reify_map_grep_seq(&left)?;
+        self.reify_map_grep_seq(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 

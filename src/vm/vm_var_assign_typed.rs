@@ -182,6 +182,9 @@ impl Interpreter {
         // T, got HyperSeq"). `Seq`/`Slip` are usually already reified to an Array
         // upstream, but normalizing them here too is harmless. Only for `@` vars.
         let value = if var_name.starts_with('@') {
+            if value.holds_seq_body() && !value.is_seq_value() {
+                self.reify_map_grep_seq(&value)?;
+            }
             match value.view() {
                 ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                     Value::real_array(items.to_vec())

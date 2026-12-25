@@ -315,6 +315,7 @@ impl Interpreter {
                         elems.extend(self.force_lazy_list_vm(&ll)?);
                     } else {
                         // An Array holds copies of the listed elements.
+                        self.reify_map_grep_seq(&val)?;
                         elems.extend(
                             runtime::value_to_list(&val)
                                 .into_iter()

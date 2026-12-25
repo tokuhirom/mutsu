@@ -199,6 +199,8 @@ impl Interpreter {
     /// only their collection this way, their other operand is the element.
     // Cost: O(e) for a list or a user `Iterable` instance, e = its elements; O(1) otherwise.
     fn walk_set_operand(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        // A `.map`/`.grep` that has not run yet holds no elements to read.
+        self.reify_map_grep_seq(&operand)?;
         // An instance of a subclass of a built-in container is the container
         // it holds, unless its class iterates itself. One of a QuantHash stays
         // as it is: a folding operator's result is of its class.

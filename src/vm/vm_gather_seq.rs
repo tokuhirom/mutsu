@@ -195,6 +195,9 @@ impl Interpreter {
         }
         let args = self.read_gather_args(builtin_gather_read(name), args)?;
         Ok(std::borrow::Cow::Owned(if iterates_hyper_seq(name) {
+            for arg in args.iter().filter(|arg| is_hyper_seq(arg)) {
+                self.reify_map_grep_seq(arg)?;
+            }
             args.iter().map(hyper_seq_elements).collect()
         } else {
             args
@@ -262,6 +265,12 @@ impl Interpreter {
                 // (`C.new(c => gather {...})`): pulled whole, left cached.
                 ValueView::Pair(_, inner) if Self::is_gather_seq(inner) => {
                     self.reify_gather_seq(inner)?;
+                    arg.clone()
+                }
+                _ if is_hyper_seq(arg)
+                    && matches!(read, GatherRead::Consume | GatherRead::Cache) =>
+                {
+                    self.reify_map_grep_seq(arg)?;
                     arg.clone()
                 }
                 _ if Self::is_gather_seq(arg) => self.read_gather_arg(arg.clone(), read)?,

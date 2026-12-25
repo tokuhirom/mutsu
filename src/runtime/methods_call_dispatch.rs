@@ -733,6 +733,14 @@ impl Interpreter {
         // real Seq `.sink` call).
         let is_seq_sink =
             method == "sink" && args.is_empty() && matches!(target.view(), ValueView::Seq(_));
+        // Any method but its own and `Mu`'s introspection reads the elements of
+        // a hyper or race sequence, also of one whose `.map` has not run yet.
+        if target.seq_body_of().is_some_and(|body| body.is_hyper_stage())
+            && !crate::builtins::method_table::hyper_seq_answers_as_itself(method)
+            && !crate::builtins::method_table::hyper_seq_declares(method)
+        {
+            self.reify_map_grep_seq(&target)?;
+        }
         let target = if reify_seq && (method != "sink" || args.is_empty()) {
             // `_authoritative`, not the plain guard: this function is the
             // one call site every dispatch chain funnels through exactly
