@@ -50,8 +50,9 @@ pub(super) struct KernelRange<'a> {
 pub(super) enum LoopOutcome {
     /// Nothing ran; the driver continues as if it had not asked.
     Declined,
-    /// The loop finished: no iterations are left.
-    Done,
+    /// The loop finished: no iterations are left. For a `for`, the counter at
+    /// the end: past the last iteration, or still on the one that ran `last`.
+    Done(i64),
     /// The kernel stopped at the start of an iteration it could not finish:
     /// the driver reruns that iteration generically. For a `for`, the
     /// counter value of that iteration; then how many more iterations run
@@ -686,7 +687,7 @@ impl Interpreter {
             self.nqp_virt_writeback(code, &info, &buf[at..])?;
             loan_env!(self, run_pending_instance_destroys())?;
         }
-        Ok(LoopOutcome::Done)
+        Ok(LoopOutcome::Done(buf[0] as i64))
     }
 
     /// The compiled variant of the site at `ip` for these carried kinds,

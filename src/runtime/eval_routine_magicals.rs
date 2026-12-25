@@ -1,5 +1,5 @@
 //! Post-parse check for `&?ROUTINE` used outside the lexical scope of a routine
-//! in an `EVAL`'d compilation unit.
+//! in a program or an `EVAL`'d compilation unit.
 //!
 //! `&?ROUTINE` is resolved *lexically at compile time* to the innermost
 //! enclosing `sub`/`method`/`token`/`rule`/`regex`. An `EVAL`'d string is its own
@@ -43,36 +43,38 @@ use crate::value::RuntimeError;
 pub(crate) fn check_eval_routine_magicals(stmts: &[Stmt]) -> Result<(), RuntimeError> {
     // rakudo looks `&?ROUTINE` up as a routine named `ROUTINE`, and
     // reports it as one (#20060).
-    match find_routine_magical_outside_routine(stmts) {
-        Some((name, line)) => Err(crate::runtime::undeclared_routines::undeclared_routine_error(
-            name.trim_start_matches('?'),
-            line,
-            Vec::new(),
+    match routine_uses_outside_routine(stmts).as_slice() {
+        [] => Ok(()),
+        uses => Err(crate::runtime::undeclared_routines::undeclared_routines_report(
+            uses.iter()
+                .map(|(name, line)| (name.clone(), *line, Vec::new()))
+                .collect(),
         )),
-        None => Ok(()),
     }
 }
 
-/// The name and line of the first routine-scoped magical used outside a routine, or
-/// `None` when every use is properly enclosed.
+/// Every `&?ROUTINE` outside a routine as the undeclared name rakudo looks up,
+/// `ROUTINE`, with its line.
 // Cost: O(n), n = size of the AST.
-pub(crate) fn find_routine_magical_outside_routine(stmts: &[Stmt]) -> Option<(String, i64)> {
+pub(crate) fn routine_uses_outside_routine(stmts: &[Stmt]) -> Vec<(String, i64)> {
     let mut scan = RoutineMagicals {
         line: 1,
         ..RoutineMagicals::default()
     };
     walk_stmts(&mut scan, stmts);
-    scan.found.map(|name| (name, scan.found_line))
+    scan.found
+        .into_iter()
+        .map(|line| ("ROUTINE".to_string(), line))
+        .collect()
 }
 
 #[derive(Default)]
 struct RoutineMagicals {
     /// Whether a routine lexically encloses the current node.
     in_routine: bool,
-    found: Option<String>,
-    /// The line of the statement being walked, and of the use found.
+    /// The line of the statement being walked, and of each use found.
     line: i64,
-    found_line: i64,
+    found: Vec<i64>,
 }
 
 impl RoutineMagicals {
@@ -85,9 +87,6 @@ impl RoutineMagicals {
 
 impl<'ast> Visit<'ast> for RoutineMagicals {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if self.found.is_some() {
-            return;
-        }
         if let Stmt::SetLine(n, _) = stmt {
             self.line = *n;
         }
@@ -99,23 +98,21 @@ impl<'ast> Visit<'ast> for RoutineMagicals {
             | Stmt::MethodDecl { .. }
             | Stmt::TokenDecl { .. }
             | Stmt::RuleDecl { .. }
-            | Stmt::ProtoDecl { .. } => self.in_routine(|v| walk_stmt(v, stmt)),
+            | Stmt::ProtoDecl { .. }
+            // The default of an attribute runs as a method.
+            | Stmt::HasDecl { .. } => self.in_routine(|v| walk_stmt(v, stmt)),
             _ => walk_stmt(self, stmt),
         }
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        if self.found.is_some() {
-            return;
-        }
         match expr {
             // The use itself. `&?BLOCK` is deliberately NOT checked: every
             // block — the unit mainline included — is a `Block`, so it is
             // always declared.
             Expr::CodeVar(name) if name == "?ROUTINE" => {
                 if !self.in_routine {
-                    self.found = Some(name.clone());
-                    self.found_line = self.line;
+                    self.found.push(self.line);
                 }
             }
             // `AnonSub` carries `is_block`, which separates a bare block `{ }`
@@ -124,15 +121,7 @@ impl<'ast> Visit<'ast> for RoutineMagicals {
             Expr::AnonSub {
                 is_block: false, ..
             } => self.in_routine(|v| walk_expr(v, expr)),
-            // `AnonSubParams` and `Lambda` are ambiguous in the AST: a pointy
-            // block `-> { }` (a `Block`, which does NOT supply `&?ROUTINE` --
-            // measured: `EVAL 'my $z = -> { &?ROUTINE }; $z()'` is
-            // X::Undeclared::Symbols in raku) and a parameterised anonymous
-            // `sub ($x) { }` (which does) both lower to them, with nothing left
-            // to tell them apart. Treat them as routine boundaries: that can
-            // only *miss* an offending pointy-block use, where the alternative
-            // would wrongly reject a legal `sub ($x) { … }`.
-            Expr::AnonSubParams { .. } | Expr::Lambda { .. } => {
+            Expr::AnonSubParams { declarator, .. } if declarator.is_routine() => {
                 self.in_routine(|v| walk_expr(v, expr))
             }
             _ => walk_expr(self, expr),

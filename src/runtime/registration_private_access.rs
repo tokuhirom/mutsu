@@ -8,11 +8,25 @@
 //! parameter default of a nested closure — not only the forms an older
 //! hand-rolled walker happened to list.
 
-use super::methods_signature_errors::{make_method_not_found_error, make_private_permission_error};
+use super::methods_signature_errors::{make_private_not_found_error, make_private_permission_error};
 use super::*;
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 
 impl Interpreter {
+    /// Whether the running code is in a class, a role or a grammar, or in a
+    /// package inside one: a private call there may be to a method of it.
+    // Cost: O(d), d = nesting depth of the package.
+    pub(super) fn in_class_package(&self) -> bool {
+        if self.frame_invocant().is_some() {
+            return true;
+        }
+        let Some(package) = self.private_calling_package() else {
+            return false;
+        };
+        crate::qualified::package_ancestors(Symbol::intern(&package))
+            .any(|name| name.with_str(|n| self.types.has_class(n) || self.types.has_role(n)))
+    }
+
     /// Reject a qualified private call (`$o!Owner::meth`) in `stmts` whose
     /// owner does not trust `caller_class`.
     // Cost: O(n), n = size of the AST of `stmts` (one trust lookup per
@@ -87,6 +101,39 @@ impl Interpreter {
             return Ok(());
         }
         self.check_private_calls_exist(&class_name, stmts)
+    }
+
+    /// `X::Method::NotFound` of the private method `method` that the class
+    /// `class_name` does not have, with the names it and its parents declare as
+    /// suggestions.
+    // Cost: O(m) plus the search for similar names, m = methods along the MRO
+    // (error path only).
+    pub(super) fn private_method_miss(&self, method: &str, class_name: &str) -> RuntimeError {
+        let mut private = Vec::new();
+        let mut public = Vec::new();
+        let registry = self.types.registry();
+        let mro = registry.class_mro_readonly(class_name);
+        for class in mro.iter().flat_map(|mro| mro.iter()) {
+            let class = class.resolve();
+            for name in registry.owner_method_names(&class) {
+                let name = name.resolve();
+                let is_private = registry
+                    .user_method_overloads(&class, &name)
+                    .is_some_and(|overloads| overloads.iter().any(|md| md.is_private));
+                if !is_private {
+                    public.push((name, class.clone()));
+                } else if class == class_name {
+                    private.push(name);
+                }
+            }
+            let attributes = registry.classes.get(&class).map(|def| &def.attributes);
+            for attr in attributes.into_iter().flatten().filter(|attr| attr.is_public) {
+                if !public.iter().any(|(name, _)| *name == attr.name) {
+                    public.push((attr.name.clone(), class.clone()));
+                }
+            }
+        }
+        make_private_not_found_error(method, class_name, &private, &public)
     }
 
     // Cost: O(n), n = size of the AST of `stmts`.
@@ -311,11 +358,10 @@ impl<'ast> Visit<'ast> for PrivateCallsExist<'_> {
                 .user_method_overloads(self.class_name, &method_name)
                 .is_some_and(|overloads| overloads.iter().any(|md| md.is_private));
             if !has_method {
-                self.err = Some(make_method_not_found_error(
-                    &method_name,
-                    self.class_name,
-                    true,
-                ));
+                self.err = Some(
+                    self.interp
+                        .private_method_miss(&method_name, self.class_name),
+                );
             }
         }
     }
@@ -360,10 +406,11 @@ impl<'ast> Visit<'ast> for NestedPrivateCalls<'_> {
         {
             let method_name = name.resolve();
             if !crate::qualified::is_qualified(*name) && !self.own.contains(&method_name) {
-                self.err = Some(make_method_not_found_error(
+                self.err = Some(make_private_not_found_error(
                     &method_name,
                     &self.class_name,
-                    true,
+                    self.own,
+                    &[],
                 ));
             }
         }

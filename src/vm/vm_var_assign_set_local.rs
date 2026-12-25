@@ -1223,6 +1223,13 @@ impl Interpreter {
         let marks = self.mark_ctx.consume_for_store();
         let is_bind = marks.bind() || bind_source.is_some();
         let is_rebind = marks.rebind();
+        // `my $x := $_` in a `.map` block binds the element's container.
+        if marks.bind()
+            && bind_source.as_deref() == Some("_")
+            && let Some(cell) = self.capture_topic_element(code, &raw_popped)
+        {
+            raw_popped = cell;
+        }
         let topic_rebind_source_kind =
             if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
                 bind_source
@@ -3776,9 +3783,7 @@ impl Interpreter {
                     // swapping the cell to a fresh pointer) so any other
                     // holder of the old container (e.g. the outer `%ao` a
                     // loop-var `%a` is aliased to) observes this mutation.
-                    crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
-                        &name, &arc, &val,
-                    );
+                    crate::vm::vm_var_assign_ops::cell_store_giving_up(&name, &arc, val);
                 }
                 self.flush_local_to_env(code, idx);
                 return Ok(());
@@ -3959,8 +3964,8 @@ impl Interpreter {
             && let ValueView::Hash(new_gc) = self.locals[idx].view()
             && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
         {
-            let new_gc = new_gc.clone();
-            self.locals[idx] = crate::vm::vm_var_assign_ops::hash_inplace_reassign(old_gc, &new_gc);
+            let new = std::mem::replace(&mut self.locals[idx], Value::NIL);
+            self.locals[idx] = crate::vm::vm_var_assign_ops::hash_inplace_refill(old_gc, new);
         } else if inplace_old_array.is_none()
             && inplace_old_hash.is_none()
             && !is_bind

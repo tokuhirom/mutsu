@@ -7,18 +7,27 @@ use super::interp_hyper_subscript::try_parse_interp_hyper_subscript;
 use super::interp_var::index::parse_postcircumfix_index;
 /// Try to parse a postcircumfix call on an interpolated variable: "$var()" or "$var(args)".
 /// In Raku, `"$callable(args)"` invokes the callable during interpolation. Only triggers
-/// when `(` immediately follows the variable (or its index/postcircumfix).
+/// when `(` or `.(` immediately follows the variable (or its index/postcircumfix).
+// Cost: O(n), n = length of the calls and subscripts.
 pub fn try_parse_interp_call(input: &str, target: Expr) -> (Expr, &str) {
-    let Some((args, after)) = interp_call_args(input) else {
-        return (target, input);
-    };
-    (
-        Expr::CallOn {
+    let (mut target, mut input) = (target, input);
+    loop {
+        // `"$code.(3)"`: the dot changes nothing.
+        let list = input
+            .strip_prefix('.')
+            .filter(|list| list.starts_with('('))
+            .unwrap_or(input);
+        let Some((args, after)) = interp_call_args(list) else {
+            return (target, input);
+        };
+        let call = Expr::CallOn {
             target: Box::new(target),
             args,
-        },
-        after,
-    )
+        };
+        // What the call gives is called and subscripted in turn:
+        // `"$code()(3)[1]"`.
+        (target, input) = interp_subscripts(after, call);
+    }
 }
 
 /// Try to parse a call on an interpolated self-accessor: `"$.name()"` or `"$.name(args)"`.
@@ -328,6 +337,7 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
                 );
             }
             let (subscripted, after) = interp_subscripts(after_name, called);
+            let (subscripted, after) = try_parse_interp_call(after, subscripted);
             if after.len() < after_name.len() {
                 (expr, rest, chain_rest) = (subscripted, after, after);
                 *hyper = pending_hyper;

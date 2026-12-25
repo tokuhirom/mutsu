@@ -14,6 +14,7 @@
 //! the operator string and the list as one expression, so the view splits them
 //! and the lowering joins them back.
 
+use super::function_meta;
 use super::infix_func::infix_node;
 use super::lower::{child_node, lower_expr, named_child, positional_leaf, unsupported};
 use super::view::{node_field, view_expr};
@@ -54,6 +55,21 @@ fn meta_letter(class: RakuAstClass) -> Option<char> {
     }
 }
 
+/// The infix node of `op`, which has no metaoperator: a `FunctionInfix` over
+/// the routine `&name`, or over `term` where that is declared as `op`.
+// Cost: O(n), n = nodes of the term.
+fn base_node(
+    names: &NameScope,
+    op: &str,
+    term: Option<&Expr>,
+) -> Result<RakuAstNode, ParseFailure> {
+    Ok(match (term, function_meta::routine_infix(op)) {
+        (Some(term), _) => function_meta::infix_over(view_expr(names, term)?),
+        (None, Some(routine)) => function_meta::infix_node(routine.name),
+        (None, None) => infix_node(op),
+    })
+}
+
 /// The `Term::Reduce` node of `[op] expr`.
 // Cost: O(n), n = nodes of the reduced list.
 pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
@@ -61,13 +77,17 @@ pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNo
         Some(stripped) => (true, stripped),
         None => (false, op),
     };
+    let (term, expr) = match function_meta::declared_routine(op, expr) {
+        Some((term, list)) => (Some(term), list),
+        None => (None, expr),
+    };
     let infix = match meta_split(infix_op) {
         Some((class, base)) => RakuAstNode {
             origin: Default::default(),
             class,
-            fields: vec![node_field(None, infix_node(base))],
+            fields: vec![node_field(None, base_node(names, base, term)?)],
         },
-        None => infix_node(infix_op),
+        None => base_node(names, infix_op, term)?,
     };
     let mut args = Vec::new();
     for item in expr.comma_items() {
@@ -96,30 +116,25 @@ pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNo
 // Cost: O(n), n = nodes of the node.
 pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let infix = named_child(node, "infix")?;
-    let base = |inner: &RakuAstNode| -> Result<String, ParseFailure> {
-        match positional_leaf(inner)?.view() {
-            ItemView::Str(s) => Ok(s.to_string()),
-            _ => Err(unsupported(node)),
+    let mut op = String::new();
+    let mut base = infix;
+    if let Some(letter) = meta_letter(infix.class) {
+        op.push(letter);
+        base = super::lower::named_child_or_positional(infix)?;
+    }
+    let mut routine = None;
+    match base.class {
+        RakuAstClass::Infix | RakuAstClass::FlipFlop => match positional_leaf(base)?.view() {
+            ItemView::Str(s) => op.push_str(s),
+            _ => return Err(unsupported(node)),
+        },
+        RakuAstClass::FunctionInfix => {
+            op.push('&');
+            let term = super::lower::named_child_or_positional(base)?;
+            routine = Some(lower_expr(names, term)?);
         }
-    };
-    let op = match infix.class {
-        RakuAstClass::Infix | RakuAstClass::FlipFlop => base(infix)?,
-        class => {
-            let letter = meta_letter(class).ok_or_else(|| unsupported(node))?;
-            let inner = match infix.fields.first().map(|f| &f.value) {
-                Some(RakuAstFieldValue::Node(v)) => match v.view() {
-                    ItemView::RakuAst(inner)
-                        if matches!(inner.class, RakuAstClass::Infix | RakuAstClass::FlipFlop) =>
-                    {
-                        inner
-                    }
-                    _ => return Err(unsupported(node)),
-                },
-                _ => return Err(unsupported(node)),
-            };
-            format!("{letter}{}", base(inner)?)
-        }
-    };
+        _ => return Err(unsupported(node)),
+    }
     let triangle = super::lower::bool_field(node, "triangle")?;
     let args = named_child(node, "args")?;
     let mut items = Vec::with_capacity(args.fields.len());
@@ -130,6 +145,11 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         1 => items.remove(0),
         _ => Expr::ArrayLiteral(items),
     };
+    let (name, expr) = match routine {
+        Some(routine) => function_meta::named_routine(routine, expr),
+        None => (String::new(), expr),
+    };
+    let op = op + &name;
     Ok(Expr::Reduction {
         op: if triangle { format!("\\{op}") } else { op },
         expr: Box::new(expr),
