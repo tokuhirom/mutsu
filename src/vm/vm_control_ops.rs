@@ -298,7 +298,7 @@ impl Interpreter {
             .push(crate::runtime::NameSet::default());
         let res = match resume_ip {
             Some(at) => {
-                self.reenter_suspended_block(code, facts);
+                self.reenter_suspended_block(code, &facts);
                 self.as_resumable_construct(|vm| vm.run_range(code, at, body_end, compiled_fns))
             }
             None => self.as_resumable_construct(|vm| {
@@ -306,7 +306,7 @@ impl Interpreter {
             }),
         };
         let suspension = match &res {
-            Err(e) => self.block_suspension(e, code, stack_base, facts),
+            Err(e) => self.block_suspension(e, code, stack_base, &facts),
             Ok(()) => None,
         };
         // A `when`/`default` succeed exits its innermost enclosing block — this

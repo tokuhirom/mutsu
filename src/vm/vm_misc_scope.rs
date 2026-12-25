@@ -1074,7 +1074,7 @@ impl Interpreter {
         let mut body_result = if let Err(e) = enter_result {
             Err(e)
         } else if let Some(resume_ip) = resume_ip {
-            self.reenter_suspended_block(code, facts);
+            self.reenter_suspended_block(code, &facts);
             self.as_resumable_construct(|vm| {
                 vm.run_range(code, resume_ip, queue_start, compiled_fns)
             })
@@ -1087,7 +1087,7 @@ impl Interpreter {
         // block has not ended: no phaser runs, and its variables keep their
         // values for the pull that continues it.
         let suspension = match &body_result {
-            Err(e) => self.block_suspension(e, code, stack_base, facts),
+            Err(e) => self.block_suspension(e, code, stack_base, &facts),
             Ok(()) => None,
         };
         let suspended = suspension.is_some();
