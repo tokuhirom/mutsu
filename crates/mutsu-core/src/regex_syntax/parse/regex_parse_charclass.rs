@@ -2,6 +2,7 @@ use super::regex_parse::*;
 use super::regex_parse_charclass_alts::CharClassAltTally;
 use super::regex_parser::RegexParser;
 use super::*;
+use crate::char_escape::{CharEscapeError, EscapeHome};
 use unicode_normalization::UnicodeNormalization;
 
 thread_local! {
@@ -87,177 +88,50 @@ impl RegexParser<'_> {
                     'v' => EscResult::Item(ClassItem::VertSpace),
                     'V' => EscResult::Item(ClassItem::NegVertSpace),
                     'N' => EscResult::Item(ClassItem::NotNewline),
-                    'c' | 'C' => {
-                        let is_neg = esc == 'C';
-                        if chars.peek() == Some(&'[') {
-                            chars.next();
-                            let mut cname = String::new();
-                            let mut bracket_depth = 1;
-                            while let Some(&ch) = chars.peek() {
-                                if ch == '[' {
-                                    bracket_depth += 1;
-                                    cname.push(ch);
-                                    chars.next();
-                                } else if ch == ']' {
-                                    bracket_depth -= 1;
-                                    if bracket_depth == 0 {
-                                        chars.next();
-                                        break;
-                                    }
-                                    cname.push(ch);
-                                    chars.next();
-                                } else {
-                                    cname.push(ch);
-                                    chars.next();
+                    'c' | 'C' | 'x' | 'X' | 'o' | 'O'
+                        if matches!(esc, 'c' | 'C')
+                            || crate::char_escape::has_number(esc, chars.peek().copied()) =>
+                    {
+                        let is_neg = esc.is_ascii_uppercase();
+                        let codepoints =
+                            match super::regex_parse_escape::take_codepoints(&mut chars, esc) {
+                                Ok(codepoints) => codepoints,
+                                Err(error) => {
+                                    super::regex_parse_escape::report_escape(
+                                        &error,
+                                        EscapeHome::Regex,
+                                    );
+                                    return None;
                                 }
-                            }
-                            // A single `\c[...]` codepoint is one character, so it
-                            // can start a range (`<[\c[0x20]..\c[0x5B]]>`).
-                            if !cname.contains(',')
-                                && let Some(ch) = Self::class_c_name_char(cname.trim())
-                            {
-                                if is_neg {
-                                    EscResult::NegChar(ch)
-                                } else {
-                                    EscResult::Char(ch)
-                                }
-                            } else {
-                                for part in cname.split(',') {
-                                    let part = part.trim();
-                                    if let Some(ch) = Self::class_c_name_char(part) {
-                                        items.push(ClassItem::Char(ch));
-                                    }
-                                }
-                                if !is_neg {
-                                    all_negated_escapes = false;
-                                    tally.plain();
-                                } else {
-                                    tally.separate();
-                                }
-                                EscResult::Multi
-                            }
-                        } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                            // \c32 — decimal codepoint
-                            let mut num_str = String::new();
-                            while chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                                num_str.push(chars.next().unwrap());
-                            }
-                            if let Ok(cp) = num_str.parse::<u32>() {
-                                if let Some(ch) = char::from_u32(cp) {
-                                    if is_neg {
-                                        EscResult::NegChar(ch)
-                                    } else {
-                                        EscResult::Char(ch)
-                                    }
-                                } else {
-                                    EscResult::Char(esc)
-                                }
-                            } else {
-                                EscResult::Char(esc)
-                            }
-                        } else {
-                            EscResult::Char(esc)
-                        }
-                    }
-                    'x' | 'X' => {
-                        let is_neg = esc == 'X';
-                        if chars.peek() == Some(&'[') {
-                            chars.next();
-                            let mut hex = String::new();
-                            while let Some(&ch) = chars.peek() {
-                                if ch == ']' {
-                                    chars.next();
-                                    break;
-                                }
-                                hex.push(ch);
-                                chars.next();
-                            }
-                            let result = u32::from_str_radix(&hex, 16)
-                                .ok()
-                                .and_then(char::from_u32)
-                                .or_else(|| {
-                                    (!is_neg && Self::peek_dotdot(&chars))
-                                        .then(|| range_start_surrogate(&hex))
-                                        .flatten()
-                                });
-                            if !is_neg {
-                                all_negated_escapes = false;
-                            }
-                            if let Some(ch) = result {
-                                if is_neg {
-                                    EscResult::NegChar(ch)
-                                } else {
-                                    EscResult::Char(ch)
-                                }
-                            } else {
-                                EscResult::Multi // couldn't parse, skip
-                            }
-                        } else if chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                            let mut hex = String::new();
-                            while chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                                hex.push(chars.next().unwrap());
-                            }
-                            if !is_neg {
-                                all_negated_escapes = false;
-                            }
-                            if let Some(ch) = u32::from_str_radix(&hex, 16)
-                                .ok()
-                                .and_then(char::from_u32)
-                                .or_else(|| {
-                                    (!is_neg && Self::peek_dotdot(&chars))
-                                        .then(|| range_start_surrogate(&hex))
-                                        .flatten()
-                                })
-                            {
-                                if is_neg {
-                                    EscResult::NegChar(ch)
-                                } else {
-                                    EscResult::Char(ch)
-                                }
-                            } else {
-                                EscResult::Multi
-                            }
-                        } else {
-                            EscResult::Char(esc)
-                        }
-                    }
-                    'o' => {
-                        if chars.peek() == Some(&'[') {
-                            chars.next();
-                            let mut oct = String::new();
-                            while let Some(&ch) = chars.peek() {
-                                if ch == ']' {
-                                    chars.next();
-                                    break;
-                                }
-                                oct.push(ch);
-                                chars.next();
-                            }
+                            };
+                        if !is_neg {
                             all_negated_escapes = false;
-                            if let Some(ch) =
-                                u32::from_str_radix(&oct, 8).ok().and_then(char::from_u32)
-                            {
-                                EscResult::Char(ch)
-                            } else {
-                                EscResult::Multi
-                            }
-                        } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                            let mut oct = String::new();
-                            while chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                                if let Some(c) = chars.next() {
-                                    oct.push(c);
+                        }
+                        // One codepoint is one character, so it can start a
+                        // range (`<[\c[0x20]..\c[0x5B]]>`).
+                        if let [codepoint] = codepoints[..] {
+                            match char::from_u32(codepoint) {
+                                Some(ch) if is_neg => EscResult::NegChar(ch),
+                                Some(ch) => EscResult::Char(ch),
+                                None if !is_neg && Self::peek_dotdot(&chars) => {
+                                    EscResult::Char(range_start_surrogate())
                                 }
-                            }
-                            all_negated_escapes = false;
-                            if let Some(ch) =
-                                u32::from_str_radix(&oct, 8).ok().and_then(char::from_u32)
-                            {
-                                EscResult::Char(ch)
-                            } else {
-                                EscResult::Multi
+                                // No string holds a surrogate.
+                                None => EscResult::Multi,
                             }
                         } else {
-                            EscResult::Char('o')
+                            items.extend(
+                                codepoints
+                                    .into_iter()
+                                    .filter_map(char::from_u32)
+                                    .map(ClassItem::Char),
+                            );
+                            if is_neg {
+                                tally.separate();
+                            } else {
+                                tally.plain();
+                            }
+                            EscResult::Multi
                         }
                     }
                     other => EscResult::Char(other),
@@ -275,7 +149,16 @@ impl RegexParser<'_> {
                             while chars.peek() == Some(&' ') {
                                 chars.next();
                             }
-                            let end = Self::read_cc_char(&mut chars).unwrap_or(ch);
+                            let end = match Self::read_cc_char(&mut chars) {
+                                Ok(end) => end.unwrap_or(ch),
+                                Err(error) => {
+                                    super::regex_parse_escape::report_escape(
+                                        &error,
+                                        EscapeHome::Regex,
+                                    );
+                                    return None;
+                                }
+                            };
                             if take_empty_surrogate_range() {
                                 tally.separate();
                                 continue;
@@ -372,7 +255,13 @@ impl RegexParser<'_> {
                 while chars.peek() == Some(&' ') {
                     chars.next();
                 }
-                let end = Self::read_cc_char(&mut chars).unwrap_or(c);
+                let end = match Self::read_cc_char(&mut chars) {
+                    Ok(end) => end.unwrap_or(c),
+                    Err(error) => {
+                        super::regex_parse_escape::report_escape(&error, EscapeHome::Regex);
+                        return None;
+                    }
+                };
                 if take_empty_surrogate_range() {
                     tally.separate();
                     has_items = true;
@@ -769,106 +658,41 @@ impl RegexParser<'_> {
         peek.next() == Some('.') && peek.peek() == Some(&'.')
     }
 
-    /// One `\c[...]` entry inside a character class: a decimal codepoint
-    /// (`\c[93]`), a radix-prefixed one (`\c[0x5D]`) or a character name.
-    pub(super) fn class_c_name_char(name: &str) -> Option<char> {
-        if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
-            return name.parse::<u32>().ok().and_then(char::from_u32);
-        }
-        crate::token_kind::lookup_unicode_char_by_name(name)
-    }
-
     /// Read a single character from a character class, handling escape sequences.
     /// Used for reading range endpoints like the `z` in `a..z` or `\]` in `\[..\]`.
-    fn read_cc_char(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<char> {
+    /// `Ok(None)` when no one character stands there.
+    // Cost: O(k), k = length of the character's spelling.
+    fn read_cc_char(
+        chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    ) -> Result<Option<char>, CharEscapeError> {
         RANGE_END_SURROGATE.with(|f| f.set(false));
-        let ch = chars.next()?;
-        if ch == '\\' {
-            let esc = chars.next()?;
-            match esc {
-                'n' => Some('\n'),
-                't' => Some('\t'),
-                'r' => Some('\r'),
-                'e' => Some('\u{001B}'),
-                'f' => Some('\u{000C}'),
-                'b' => Some('\u{0008}'),
-                '0' => Some('\0'),
-                'c' => {
-                    if chars.peek() == Some(&'[') {
-                        chars.next();
-                        let mut cname = String::new();
-                        while let Some(&c) = chars.peek() {
-                            if c == ']' {
-                                chars.next();
-                                break;
-                            }
-                            cname.push(c);
-                            chars.next();
-                        }
-                        Self::class_c_name_char(cname.trim())
-                    } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                        let mut num_str = String::new();
-                        while chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                            num_str.push(chars.next().unwrap());
-                        }
-                        num_str.parse::<u32>().ok().and_then(char::from_u32)
-                    } else {
-                        Some(esc)
-                    }
-                }
-                'x' => {
-                    if chars.peek() == Some(&'[') {
-                        chars.next();
-                        let mut hex = String::new();
-                        while let Some(&c) = chars.peek() {
-                            if c == ']' {
-                                chars.next();
-                                break;
-                            }
-                            hex.push(c);
-                            chars.next();
-                        }
-                        range_end_codepoint(&hex)
-                    } else if chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                        let mut hex = String::new();
-                        while chars.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
-                            hex.push(chars.next().unwrap());
-                        }
-                        range_end_codepoint(&hex)
-                    } else {
-                        Some(esc)
-                    }
-                }
-                'o' => {
-                    if chars.peek() == Some(&'[') {
-                        chars.next();
-                        let mut oct = String::new();
-                        while let Some(&c) = chars.peek() {
-                            if c == ']' {
-                                chars.next();
-                                break;
-                            }
-                            oct.push(c);
-                            chars.next();
-                        }
-                        u32::from_str_radix(&oct, 8).ok().and_then(char::from_u32)
-                    } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                        let mut oct = String::new();
-                        while chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                            if let Some(c) = chars.next() {
-                                oct.push(c);
-                            }
-                        }
-                        u32::from_str_radix(&oct, 8).ok().and_then(char::from_u32)
-                    } else {
-                        Some(esc)
-                    }
-                }
-                other => Some(other),
-            }
-        } else {
-            Some(ch)
+        let Some(ch) = chars.next() else {
+            return Ok(None);
+        };
+        if ch != '\\' {
+            return Ok(Some(ch));
         }
+        let Some(esc) = chars.next() else {
+            return Ok(None);
+        };
+        Ok(match esc {
+            'n' => Some('\n'),
+            't' => Some('\t'),
+            'r' => Some('\r'),
+            'e' => Some('\u{001B}'),
+            'f' => Some('\u{000C}'),
+            'b' => Some('\u{0008}'),
+            '0' => Some('\0'),
+            'c' | 'x' | 'o'
+                if esc == 'c' || crate::char_escape::has_number(esc, chars.peek().copied()) =>
+            {
+                match super::regex_parse_escape::take_codepoints(chars, esc)?[..] {
+                    [codepoint] => Some(range_end_codepoint(codepoint)),
+                    _ => None,
+                }
+            }
+            other => Some(other),
+        })
     }
 
     /// Parse-time fold of a user grammar token referenced inside an enumerated
@@ -1584,24 +1408,18 @@ fn take_empty_surrogate_range() -> bool {
 /// (`<[\xA0..\xD8FF]>`). A surrogate is no character (no string holds one), so
 /// a range ending in one ends at the last scalar value below the surrogates,
 /// as rakudo matches it.
-// Cost: O(k), k = number of digits.
-fn range_end_codepoint(hex: &str) -> Option<char> {
-    let value = u32::from_str_radix(hex, 16).ok()?;
-    if (0xD800..=0xDFFF).contains(&value) {
+// Cost: O(1).
+fn range_end_codepoint(value: u32) -> char {
+    char::from_u32(value).unwrap_or_else(|| {
         RANGE_END_SURROGATE.with(|f| f.set(true));
-        return Some('\u{D7FF}');
-    }
-    char::from_u32(value)
+        '\u{D7FF}'
+    })
 }
 
 /// The start of a class range written as a surrogate (`<[\xD800..\xE000]>`)
 /// begins at the first scalar value above the surrogates.
-// Cost: O(k), k = number of digits.
-fn range_start_surrogate(hex: &str) -> Option<char> {
-    let value = u32::from_str_radix(hex, 16).ok()?;
-    let surrogate = (0xD800..=0xDFFF).contains(&value);
-    if surrogate {
-        RANGE_START_SURROGATE.with(|f| f.set(true));
-    }
-    surrogate.then_some('\u{E000}')
+// Cost: O(1).
+fn range_start_surrogate() -> char {
+    RANGE_START_SURROGATE.with(|f| f.set(true));
+    '\u{E000}'
 }

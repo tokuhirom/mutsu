@@ -25,6 +25,13 @@ thread_local! {
     static DEPRECATION_EVENTS: RefCell<Vec<DeprecationEntry>> = const { RefCell::new(Vec::new()) };
 }
 
+/// What the report at the end of a program asks for. `Deprecation.report` is
+/// without it.
+pub(crate) const REPORT_REQUEST: &str = "\
+Please contact the author to have these occurrences of deprecated code
+adapted, so that this message will disappear!
+";
+
 /// Record a deprecation event (called when a deprecated function/method is invoked).
 pub(crate) fn record_deprecation(
     kind: &str,
@@ -34,6 +41,10 @@ pub(crate) fn record_deprecation(
     file: &str,
     line: i64,
 ) {
+    // Rakudo's switch for a program whose user cannot act on the report.
+    if std::env::var_os("RAKUDO_NO_DEPRECATIONS").is_some_and(|value| !value.is_empty()) {
+        return;
+    }
     DEPRECATION_EVENTS.with(|events| {
         let mut events = events.borrow_mut();
         let key = DeprecationKey {

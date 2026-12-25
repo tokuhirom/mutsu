@@ -682,8 +682,7 @@ impl TierB {
     }
 
     /// `GetLocal` of a statically-eligible plain local (ADR-0004 J4d): when
-    /// the slot's name is marked neither as an atomic variable nor as a
-    /// twigil-less attribute (a cell is ruled out per slot by the tag test
+    /// the slot's name is not marked as an atomic variable (a cell is ruled out per slot by the tag test
     /// below and the ADR-0097 §15 env/slot invariant) and the slot
     /// word is a refcount-free scalar (small Int / Num / Bool / Package), the
     /// interpreter arm reduces to `stack.push(locals[idx].clone())`, which is

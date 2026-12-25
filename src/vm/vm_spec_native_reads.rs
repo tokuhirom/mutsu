@@ -27,6 +27,8 @@ pub(super) struct Reads {
     attr: SigRef,
     /// `fn(*mut NativeCtx, u32, i64) -> u64`
     attr_index: SigRef,
+    /// `fn(*const Value, *const Value) -> u64`
+    pub(super) pair: SigRef,
 }
 
 impl Reads {
@@ -47,6 +49,7 @@ impl Reads {
             word: sig(&[types::I64]),
             attr: sig(&[ptr, types::I32]),
             attr_index: sig(&[ptr, types::I32, types::I64]),
+            pair: sig(&[ptr, ptr]),
         }
     }
 }
@@ -147,7 +150,7 @@ extern "C" fn spec_native_attr_index(ctx: *mut NativeCtx, idx: u32, i: i64) -> u
 }
 
 impl Emit {
-    fn call_read(
+    pub(super) fn call_read(
         &self,
         b: &mut FunctionBuilder,
         (sig, f): (SigRef, *const ()),

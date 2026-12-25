@@ -96,6 +96,7 @@ impl Interpreter {
                         let name = &code.locals[idx];
                         !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&')
                     }
+                    && self.scalar_type_takes_share(code, idx, &val)?
                 {
                     self.array_share_assign(code, idx, val.clone(), src, false)?;
                     self.stack.push(val);
@@ -1260,6 +1261,8 @@ pub(crate) fn hyperslice_recurse(
     use crate::ast::HyperSliceAdverb;
 
     for (key, value) in hash.iter() {
+        // An entry whose pair was handed out (`.map({ .value })`) holds a cell.
+        let value = &value.deref_container();
         let mut cur_path: Vec<String> = path.to_vec();
         cur_path.push(key.clone());
 

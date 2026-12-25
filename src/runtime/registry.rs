@@ -1676,7 +1676,7 @@ impl Registry {
     /// O(n^2) of rescanning every tail per head -- which, with no memoized
     /// ancestor MRO, made a chain of d classes cubic to declare (#9173).
     // Cost: O(n * k), n = total names across `seqs`, k = `seqs.len()`.
-    fn c3_merge(class_name: &str, seqs: Vec<Vec<String>>) -> Result<Vec<String>, RuntimeError> {
+    pub(crate) fn c3_merge(class_name: &str, seqs: Vec<Vec<String>>) -> Result<Vec<String>, RuntimeError> {
         let mut in_tail: HashMap<&str, usize> = HashMap::default();
         for seq in &seqs {
             for name in seq.iter().skip(1) {

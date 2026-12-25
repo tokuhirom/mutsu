@@ -118,7 +118,7 @@ impl Interpreter {
         }
         // A multi-parameter map takes `group` elements per call, so a chunk
         // ends at a whole group unless the upstream ran dry (#14196).
-        let group = super::vm_map_grep_pull::map_group_size(func.as_ref(), mode);
+        let group = self.callback_group(func.as_ref(), mode.is_grep());
         while out.produced.len() - produced_base < needed {
             let available = items.len().saturating_sub(*pos);
             if available == 0 || (available < group && !chain.exhausted()) {

@@ -177,6 +177,13 @@ pub(super) fn decl_value_head(elems: &[Expr]) -> Option<&str> {
 pub(super) fn declared_scalar(stmt: &Stmt) -> Option<&str> {
     match stmt {
         Stmt::VarDecl { name, .. } => Some(name.as_str()),
+        Stmt::Ast(node) => match node.as_ref() {
+            ParsedStmt::WillDecl { decl, .. } => match decl.as_ref() {
+                Stmt::VarDecl { name, .. } => Some(name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        },
         _ => None,
     }
 }
