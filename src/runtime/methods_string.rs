@@ -127,6 +127,7 @@ impl Interpreter {
         let pattern = positional
             .first()
             .ok_or_else(|| super::methods_signature_errors::builtin_method_no_match(&target, "subst", args))?;
+        let wrapped = self.wrapped_regex_argument("subst", std::slice::from_ref(pattern));
         // A named regex/token passed as a value (`&Named`, or a hash slot holding
         // it) is a `Routine` with `is_regex`. Normalize it to a `Regex` value
         // built from its source so the regex-pattern branch below drives the
@@ -232,13 +233,17 @@ impl Interpreter {
                     } else {
                         None
                     };
-                    let Some(mut selected) = self.subst_scan_matches(
-                        &pat,
-                        &text,
-                        pos_start.or(continue_from).unwrap_or(0),
-                        pos_start,
-                        limit,
-                    ) else {
+                    let from = pos_start.or(continue_from).unwrap_or(0);
+                    let scan = move |me: &mut Self, pat: &str, text: &str| {
+                        me.subst_scan_matches(pat, text, from, pos_start, limit)
+                    };
+                    let matches = match &wrapped {
+                        Some((_, routine)) => {
+                            self.subst_through_wrappers(&target, routine, from, &pat, scan)?
+                        }
+                        None => scan(self, &pat, &text),
+                    };
+                    let Some(mut selected) = matches else {
                         // :p(N) with no match starting exactly at N.
                         empty_match_var(self);
                         return Ok(Value::str(text));
@@ -313,7 +318,16 @@ impl Interpreter {
                     self.env.assign_match_var(match_var.clone());
                     self.publish_subst_capture_env(&match_var);
                     Ok(Value::str(result))
-                } else if let Some(captures) = { self.regex_match_with_captures(&pat, &text) } {
+                } else if let Some(captures) = match &wrapped {
+                    Some((_, routine)) => {
+                        let first = |me: &mut Self, pat: &str, text: &str| {
+                            me.regex_match_with_captures(pat, text).map(|found| vec![found])
+                        };
+                        self.subst_through_wrappers(&target, routine, 0, &pat, first)?
+                            .and_then(|found| found.into_iter().next())
+                    }
+                    None => self.regex_match_with_captures(&pat, &text),
+                } {
                     // Set $/ to the match object
                     let match_obj = Value::make_match_object_full(
                         captures.from as i64,

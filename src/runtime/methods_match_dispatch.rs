@@ -66,6 +66,11 @@ impl Interpreter {
         let Some(pattern) = pattern_arg else {
             return Ok(Value::NIL);
         };
+        // The wrappers' cursor starts where the search does.
+        let start = anchored_pos.or(continue_pos).unwrap_or(0);
+        if let Some(done) = self.method_through_regex_wrappers(&target, "match", args, start) {
+            return done;
+        }
         let pat: String = match pattern.view() {
             ValueView::Regex(p) => p.to_string(),
             ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),

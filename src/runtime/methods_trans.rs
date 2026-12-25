@@ -188,6 +188,9 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(done) = self.method_through_regex_wrappers(&target, "trans", args, 0) {
+            return done;
+        }
         let text = target.to_string_value();
 
         let mut rules: Vec<TransRule> = Vec::new();

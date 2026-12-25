@@ -187,6 +187,9 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        if let Some(done) = self.method_through_regex_wrappers(&target, "split", &args, 0) {
+            return done;
+        }
         // A named regex passed as a value (`.split(&Named)`) is a `Routine`;
         // split with its regex source, as `.subst` and `.match` do.
         let mut args = args;

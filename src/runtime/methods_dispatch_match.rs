@@ -377,6 +377,9 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if let Some(done) = self.method_through_regex_wrappers(&target, "comb", args, 0) {
+            return Some(done);
+        }
         // A named regex passed as a value (`.comb(&Named)`) is a `Routine`;
         // comb with its regex source, as `.subst` and `.match` do.
         let named_regex: Vec<Value>;

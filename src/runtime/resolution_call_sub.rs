@@ -858,6 +858,19 @@ impl Interpreter {
                         matched,
                     ));
                 }
+                // A wrapped regex given to a string method.
+                if let Some(at) = data
+                    .env
+                    .get_sym(crate::sym!("__mutsu_token_method_wrapper_search"))
+                    .and_then(|at| at.as_int())
+                {
+                    let matched = self.run_wrapped_search_terminal(at as usize)?;
+                    return Ok(crate::runtime::regex::regex_token_method::token_wrap_result_or_failure(
+                        "Match",
+                        args.first(),
+                        matched,
+                    ));
+                }
                 // A wrapped `.parse` start rule: re-run the whole parse.
                 if let Some(method) = data
                     .env

@@ -29,6 +29,9 @@ pub(crate) enum TokenWrapTerminal<'a> {
     /// The match of `subject` against the code object `regex`, once more
     /// without the wrap check (`regex_wrapped_match`).
     Match { subject: &'a Value, regex: &'a Value },
+    /// The search of a string method that takes the code object, by its place
+    /// among the running ones (`regex_wrapped_match`).
+    Search(usize),
 }
 
 /// The inner regex captures of the most recent token-method call
@@ -228,30 +231,21 @@ impl Interpreter {
     /// `&name.wrap` files the chain under the package the token was declared
     /// in (`routine_handle_wrap`), which the receiver grammar's MRO does not
     /// reach; the call runs through those wrappers as rakudo's does.
-    // Cost: O(|name|) when no token of this name was ever wrapped (two set
-    // probes); else one env probe of `&name`, and for a mainline token its
-    // (memoized) resolution from `pkg`.
+    // Cost: one env probe of `&name`; for a name some token was wrapped under
+    // also its (memoized) resolution from `pkg`.
     fn lexical_token_wrap_chain(&self, pkg: &str, name: &str) -> Option<Vec<(u64, Value)>> {
         if name.is_empty()
             || name.starts_with(['&', '$', '.', ':', '{', '@'])
-            || !self.types.registry().method_name_ever_wrapped(name)
         {
             return None;
         }
-        // An imported `&name` is a binding of the caller's scope.
+        // An imported `&name` is a binding of the caller's scope, and so is a
+        // `my &name` holding a regex of another name.
         if let Some(local) = self.env.get(&format!("&{name}")) {
-            return match local.view() {
-                ValueView::Routine {
-                    package,
-                    name: routine,
-                    is_regex: true,
-                    ..
-                } if routine.as_str() == name => {
-                    let key = token_wrap_package(local, package.as_str());
-                    self.types.get_method_wrap_chain(&key, name, 0)
-                }
-                _ => None,
-            };
+            return self.regex_routine_wrap_chain(&local.clone().into_deref());
+        }
+        if !self.types.registry().method_name_ever_wrapped(name) {
+            return None;
         }
         // A mainline `my token` lives in a slot the match's env does not
         // carry, but the call resolves to it in GLOBAL.
@@ -348,6 +342,12 @@ impl Interpreter {
             "__mutsu_token_method_wrapper_name".to_string(),
             Value::str(name.to_string()),
         );
+        if let TokenWrapTerminal::Search(at) = &terminal {
+            original_env.insert(
+                "__mutsu_token_method_wrapper_search".to_string(),
+                Value::int(*at as i64),
+            );
+        }
         if let TokenWrapTerminal::Match { subject, regex } = &terminal {
             original_env.insert(
                 "__mutsu_token_method_wrapper_match_subject".to_string(),
