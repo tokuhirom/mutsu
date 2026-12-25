@@ -1585,6 +1585,18 @@ pub enum OpCode {
         qualified_idx: u32,
         constraint_idx: Option<u32>,
     },
+    /// Ahead of the stores of a plain `our @x` / `our %x` declaration: when an
+    /// earlier declaration of the package variable `qualified_idx` left its
+    /// container, the slot takes that one and, with `assign`, the initializer
+    /// is assigned to it, so every name of the variable keeps naming one
+    /// container. Pushes whether the stores are still to run, for the
+    /// `JumpIfFalse` over them.
+    /// Stack: `[value] → [False]`, or `[value] → [value, True]`.
+    RedeclareOurContainer {
+        slot: u32,
+        qualified_idx: u32,
+        assign: bool,
+    },
     /// The bind-source tag of a package-qualified scalar (`my $x := $Pkg::y`,
     /// #13941), in place of [`Self::WrapVarRef`]. Pops the value the read
     /// pushed; when the package variable lives in a shared `ContainerRef`
@@ -5027,6 +5039,18 @@ pub enum OpCode {
         own_slots_idx: u32,
         slots_idx: u32,
     },
+    /// First op of the run-time part of a split package body (`PackageScope`
+    /// with `lexicals_idx`) of which a nested scope declares some of the body's
+    /// own variables again: load each slot listed in the constant `slots_idx`
+    /// (an Array of Int) from the env by its name, so that the body's variable
+    /// has a slot beside the nested one's (#23622). Stack: `[] → []`.
+    SeedPackageBodySlots { slots_idx: u32 },
+    /// Before (`publish`) and after a statement of a package body that declares
+    /// variables of the body again in a scope of its own: put the body's, held
+    /// in the slots listed in the constant `slots_idx` (an Array of Int), in
+    /// the package's lexical store for the time being, where the body's
+    /// routines find them (#23667). Stack: `[] → []`.
+    ShadowedBodySlots { slots_idx: u32, publish: bool },
     /// Register a package name so it's accessible as a Package value.
     RegisterPackage { name_idx: u32 },
     /// Apply an `is` trait to an already registered type object.
@@ -6836,7 +6860,11 @@ fn body_term_decl_names(body: &[Stmt]) -> Vec<&str> {
 /// whole scope of its `my`s: nothing outside it (no method) can read them, so
 /// their last-iteration copy in the env is stale, not a static. A bare block
 /// is left alone: its methods close over its lexicals.
-// Cost: O(n), n = size of the body's subtree outside nested routines and closures.
+///
+/// A static the body declares with `my` is listed too when a nested scope
+/// declares the package's variable of the name (`my $q; { our $q = 5 }`): the
+/// value under the qualified name is then not the static's (#23622).
+// Cost: O(n), n = size of the body's subtree.
 fn class_nested_decl_names(body: &[Stmt]) -> Vec<Symbol> {
     use crate::ast_visit::{Visit, walk_stmt};
     struct LoopDecls(std::collections::HashSet<String>);
@@ -6860,6 +6888,28 @@ fn class_nested_decl_names(body: &[Stmt]) -> Vec<Symbol> {
         if let Stmt::VarDecl { name, .. } = stmt {
             v.0.remove(name.as_str());
         }
+    }
+    struct OurDecls(std::collections::HashSet<String>);
+    impl<'ast> Visit<'ast> for OurDecls {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if let Stmt::VarDecl {
+                name, is_our: true, ..
+            } = stmt
+            {
+                self.0.insert(name.clone());
+            }
+            walk_stmt(self, stmt);
+        }
+    }
+    let mut ours = OurDecls(std::collections::HashSet::new());
+    crate::ast_visit::walk_stmts(&mut ours, body);
+    if !ours.0.is_empty() {
+        v.0.extend(
+            class_declared_static_names(body)
+                .into_iter()
+                .map(|sym| sym.resolve())
+                .filter(|name| ours.0.contains(name)),
+        );
     }
     // Sorted: `HashSet` iteration order differs per process, and this plan is
     // compared byte-for-byte between a cached and a fresh compile
@@ -8610,7 +8660,9 @@ pub struct CompiledCode {
     /// left untouched (`my $x = 1; { my $x = 2; { my $x = 3 }; say $OUTER::x }`
     /// must keep the outermost slot at `1`, #10856). Recorded only under shadow
     /// slots, and only for blocks that shadow a name declared two or more
-    /// scopes out.
+    /// scopes out. The slots of the chunk's `our` variables whose name means a
+    /// `my` after the block are listed too: the exit does not refresh that name
+    /// from the package variable (#23622).
     pub block_scope_protected_slots: rustc_hash::FxHashMap<u32, Box<[(Symbol, u32)]>>,
     /// Names `my`-declared (or `constant`-declared) in THIS code's body — the
     /// block's own fresh lexical bindings. The closure-exit caller-writeback
@@ -9142,6 +9194,17 @@ pub struct CompiledCode {
     /// a read must not resolve to the package store (`package_scope_lexical`)
     /// ahead of the enclosing routine's own binding (#15986).
     pub routine_scoped_free: Vec<Symbol>,
+    /// The names that mean an enclosing `my` in this code although its unit
+    /// declares a package variable of the name too: a by-name access must not
+    /// resolve to that one (#23622).
+    pub my_over_our: Vec<Symbol>,
+    /// The reverse: the names that mean the package variable in this code
+    /// although a `my` further out has the name too (#23622).
+    pub our_over_my: Vec<Symbol>,
+    /// For the chunk of one class- or role-body statement: the body's own
+    /// variables a nested scope of the statement declares again. The routines
+    /// of the body, called from that scope, mean the body's (#23622).
+    pub shadowed_body_lexicals: Vec<Symbol>,
     /// Locals whose own `my $x = ...` *initializer* creates a closure that
     /// captures `$x` itself — the self-recursive closure (`my $f = -> $n { ...
     /// $f($n-1) ... }`). The capture op runs BEFORE the declaration's store, so
@@ -10556,6 +10619,9 @@ impl CompiledCode {
             needs_cell_regex: Vec::new(),
             authoritative_free_vars: Vec::new(),
             routine_scoped_free: Vec::new(),
+            my_over_our: Vec::new(),
+            our_over_my: Vec::new(),
+            shadowed_body_lexicals: Vec::new(),
             self_capture_decl_locals: Vec::new(),
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
@@ -11944,6 +12010,24 @@ impl CompiledCode {
     /// in this code. Locals only accessed via GetLocal don't need env sync,
     /// which reduces env size and makes method call env clones cheaper.
     /// The per-slot `state` flags that depend on the result follow it.
+    /// The slots a constant Array of Int lists.
+    // Cost: O(n), n = the array's length.
+    pub fn const_int_list(&self, idx: u32) -> Vec<usize> {
+        self.constants
+            .get(idx as usize)
+            .and_then(Value::as_list_items)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| match item.view() {
+                        ValueView::Int(slot) => usize::try_from(slot).ok(),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn compute_needs_env_sync(&mut self) {
         self.compute_needs_env_sync_body();
         self.compute_state_slot_flags();
@@ -12424,18 +12508,35 @@ impl CompiledCode {
                 self.needs_env_sync[slot] = true;
             }
         }
+        // A split package body writes its variables back to the package's store
+        // from the env. Another package of the unit may declare the name too:
+        // the lookups by name above found the last slot of it only (#23622).
+        let mut seeded = vec![false; n];
+        for op in &self.ops {
+            if let OpCode::SeedPackageBodySlots { slots_idx } = op {
+                for slot in self.const_int_list(*slots_idx) {
+                    seeded[slot] = true;
+                }
+            }
+        }
+        if seeded.contains(&true) {
+            self.mark_same_named_slot_peers(&mut seeded);
+            for (slot, _) in seeded.iter().enumerate().filter(|(_, seeded)| **seeded) {
+                self.needs_env_sync[slot] = true;
+            }
+        }
         // `our $x` binds the bare name in the env to the package variable's
         // cell, and the exit of its scope gives the name back to the variable
         // it shadowed from there: an enclosing `my $x` needs its mirror
-        // (#23620).
-        for op in &self.ops {
-            if let OpCode::DeclareOurScalar { slot, .. } = op
-                && let Some(name) = self.locals.get(*slot as usize)
-            {
-                for (peer, other) in self.locals.iter().enumerate() {
-                    if other == name && peer != *slot as usize {
-                        self.needs_env_sync[peer] = true;
-                    }
+        // (#23620). Not another `our` slot of the name (two packages with an
+        // `our $x` each): it would overwrite that mirror with its own value.
+        for (slot, _) in &self.our_locals {
+            let Some(name) = self.locals.get(*slot) else {
+                continue;
+            };
+            for (peer, other) in self.locals.iter().enumerate() {
+                if other == name && !self.our_locals.iter().any(|(s, _)| *s == peer) {
+                    self.needs_env_sync[peer] = true;
                 }
             }
         }

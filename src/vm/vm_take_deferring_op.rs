@@ -20,7 +20,7 @@ impl Interpreter {
     /// Run `f` (the body of a multi-take opcode) with take-limit suspension
     /// deferred to the end of the op.
     // Cost: O(1) plus `f`.
-    pub(super) fn run_take_deferring_op<T>(
+    pub(crate) fn run_take_deferring_op<T>(
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
@@ -46,10 +46,7 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
-        if self.async_state.take_defer_to_op_end
-            || self.async_state.lazy_take_boundary_defer
-            || !self.gather_suspend_boundary_reached()
-        {
+        if self.async_state.lazy_take_boundary_defer || !self.gather_suspend_boundary_reached() {
             return Ok(());
         }
         self.async_state.gather_suspend_pending = false;
@@ -69,10 +66,7 @@ impl Interpreter {
     /// suspended and pulled the infinite source forever (#20844).
     // Cost: O(1).
     pub(super) fn for_iteration_take_suspend(&mut self) -> Option<RuntimeError> {
-        if self.async_state.take_defer_to_op_end
-            || self.async_state.lazy_take_boundary_defer
-            || !self.gather_suspend_boundary_reached()
-        {
+        if self.async_state.lazy_take_boundary_defer || !self.gather_suspend_boundary_reached() {
             return None;
         }
         self.async_state.gather_suspend_pending = false;

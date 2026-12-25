@@ -184,6 +184,21 @@ pub(crate) fn live_recipe_is_live(supply: &Value) -> bool {
     }
 }
 
+/// The supply among the arguments `args` of `Supply.merge` and its like when
+/// it is the only one, options aside.
+// Cost: O(a), a = arguments, those of a list included.
+pub(crate) fn sole_supply(args: &[Value]) -> Option<Value> {
+    let mut flat = Vec::with_capacity(args.len());
+    super::types::flatten_into_slurpy(args, &mut flat);
+    flat.retain(|arg| !matches!(arg.view(), ValueView::Pair(..)));
+    let [only] = flat.as_slice() else {
+        return None;
+    };
+    matches!(only.view(), ValueView::Instance { class_name, .. }
+        if crate::value::supply_class::is_supply_class(class_name))
+    .then(|| only.clone())
+}
+
 /// `merge` / `zip` / `zip-latest` (`kind`) over `sources` plus the
 /// named `:with` / `:initial` in `args`, as a per-tap recipe
 /// (ADR-18443), when a source is live or a recipe and none is backed by a

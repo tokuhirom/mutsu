@@ -116,7 +116,11 @@ impl Compiler {
                 .filter(|name| name.starts_with('&'))
                 .cloned(),
         );
-        if Self::has_catch_or_control(body) {
+        let slots_opened = self.open_split_body_slots(body, lexicals);
+        let has_handler = Self::has_catch_or_control(body);
+        let outer_level = self.enter_package_body_level(body, has_handler);
+        let saved_split = std::mem::replace(&mut self.package_body_split, true);
+        if has_handler {
             // A body `CATCH`/`CONTROL` handles the body's own exceptions, as
             // a block's does (#22352).
             self.compile_implicit_try_sunk(body);
@@ -125,6 +129,11 @@ impl Compiler {
             for s in body {
                 self.compile_stmt_discarding_value(s);
             }
+        }
+        self.package_body_level = outer_level;
+        self.package_body_split = saved_split;
+        if slots_opened {
+            self.pop_local_scope();
         }
         self.class_body_static_code_vars = saved_static_code_vars;
         self.local_map.extend(shadowed);

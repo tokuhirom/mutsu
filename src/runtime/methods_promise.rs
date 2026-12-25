@@ -26,7 +26,7 @@ impl Interpreter {
         }
         let msg = value.to_string_value();
         let mut attrs = HashMap::new();
-        attrs.insert("payload".to_string(), Value::str(msg.clone()));
+        attrs.insert("payload".to_string(), value);
         attrs.insert("message".to_string(), Value::str(msg));
         Value::make_instance(crate::sym!("X::AdHoc"), attrs)
     }
@@ -178,7 +178,7 @@ impl Interpreter {
                 result
             } else {
                 let mut attrs = HashMap::new();
-                attrs.insert("payload".to_string(), Value::str(msg.clone()));
+                attrs.insert("payload".to_string(), result);
                 attrs.insert("message".to_string(), Value::str(msg.clone()));
                 Value::make_instance(crate::sym!("X::AdHoc"), attrs)
             };

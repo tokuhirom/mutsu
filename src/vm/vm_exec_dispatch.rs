@@ -6925,6 +6925,20 @@ impl Interpreter {
                     compiled_fns,
                 )?;
             }
+            // Cost: O(s), s = slots listed.
+            OpCode::ShadowedBodySlots { slots_idx, publish } => {
+                self.exec_shadowed_body_slots_op(code, *slots_idx, *publish);
+                *ip += 1;
+            }
+            // Cost: O(s), s = slots listed.
+            OpCode::SeedPackageBodySlots { slots_idx } => {
+                for slot in code.const_int_list(*slots_idx) {
+                    if let Some(value) = self.env().get(&code.locals[slot]).cloned() {
+                        self.locals[slot] = value;
+                    }
+                }
+                *ip += 1;
+            }
             // Cost: O(m), m = package name bytes.
             OpCode::RegisterPackage { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
@@ -8199,6 +8213,15 @@ impl Interpreter {
                 constraint_idx,
             } => {
                 self.exec_declare_our_scalar_op(code, *slot, *qualified_idx, *constraint_idx);
+                *ip += 1;
+            }
+            // Cost: O(1), or O(e) for the list assignment of an e-element initializer.
+            OpCode::RedeclareOurContainer {
+                slot,
+                qualified_idx,
+                assign,
+            } => {
+                self.exec_redeclare_our_container_op(code, *slot, *qualified_idx, *assign)?;
                 *ip += 1;
             }
             // Cost: O(1) amortized (name-index probes; see exec_set_var_dynamic_op), so a sub with
