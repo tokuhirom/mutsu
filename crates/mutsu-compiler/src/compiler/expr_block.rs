@@ -732,6 +732,7 @@ impl Compiler {
                     if preapply_default {
                         self.emit_state_store_into_defaulted(slot);
                     }
+                    self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                     let ip = self.code.ops.len();
                     let key_sym = if let Some((guard_idx, key_sym)) = state_guard {
                         // A taken guard lands on the `StateVarInit` below.

@@ -599,10 +599,14 @@ impl Interpreter {
                     for item in items.iter() {
                         mapped.push(apply_hyper_prefix(interp, routine, item.clone())?);
                     }
-                    Ok(Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(mapped)),
-                        kind,
-                    ))
+                    // `++«@a` steps a nested array where it is stored, so
+                    // every other holder of that array sees it.
+                    if kind.is_real_array() && matches!(routine, "prefix:<++>" | "prefix:<-->") {
+                        let stored = stepped_elements(&items, &mapped);
+                        Interpreter::array_inplace_reassign_inheriting_meta(&items, &stored, kind);
+                    }
+                    let mapped = crate::gc::Gc::new(crate::value::ArrayData::new(mapped));
+                    Ok(Value::array_with_kind(mapped, kind))
                 }
                 ValueView::Seq(items) => {
                     let mut mapped = Vec::with_capacity(items.len());
@@ -646,14 +650,14 @@ impl Interpreter {
             for item in items.iter() {
                 results.push(apply_hyper_prefix(self, &routine, item.clone())?);
             }
-            let result = Value::array_with_kind(
+            if mutating {
+                let stored = Value::array_with_kind(stepped_elements(&items, &results), kind);
+                self.overwrite_array_bindings_by_identity(&items, stored);
+            }
+            return Ok(Value::array_with_kind(
                 crate::gc::Gc::new(crate::value::ArrayData::new(results)),
                 kind,
-            );
-            if mutating {
-                self.overwrite_array_bindings_by_identity(&items, result.clone());
-            }
-            return Ok(result);
+            ));
         }
         let items = crate::runtime::value_to_list(&args[1]);
         let mut results = Vec::with_capacity(items.len());
@@ -662,6 +666,21 @@ impl Interpreter {
         }
         Ok(Value::array(results))
     }
+}
+
+/// What an array holds after `++«` or `--«` stepped its elements to `results`:
+/// a nested array was stepped where it is stored, so it stays the same array.
+// Cost: O(n), n = elements of the array.
+fn stepped_elements(
+    items: &[Value],
+    results: &[Value],
+) -> crate::gc::Gc<crate::value::ArrayData> {
+    let stored = items.iter().zip(results).map(|(item, result)| {
+        let nested =
+            matches!(item.view(), ValueView::Array(_, kind) if kind.is_real_array());
+        if nested { item.clone() } else { result.clone() }
+    });
+    crate::gc::Gc::new(crate::value::ArrayData::new(stored.collect()))
 }
 
 /// `|<< $operand`: the operand with `|` applied to each element, as any other

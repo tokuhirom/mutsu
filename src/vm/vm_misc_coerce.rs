@@ -608,6 +608,15 @@ impl Interpreter {
         if let Some(err) = self.failure_to_runtime_error_if_unhandled(&value) {
             return Err(err);
         }
+        // A List that has not run yet counts; a `Seq` is no endpoint.
+        if value.is_seq_value()
+            && matches!(value.view(), ValueView::Seq(body) if matches!(
+                body.view(),
+                crate::value::SeqView::List | crate::value::SeqView::ItemList
+            ))
+        {
+            return self.seq_operand_count(value);
+        }
         let candidate = match value.view() {
             ValueView::Instance { .. } => !value.is_match_instance(),
             ValueView::Mixin(inner, mixins) => {
@@ -638,6 +647,7 @@ impl Interpreter {
         // The bound is read by value: a `Proxy` (an element of a native
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
         let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
+        let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is

@@ -43,6 +43,10 @@ impl Interpreter {
                 positional[1].clone(),
             ));
         }
+        // `Range.new(1, 7, :excludes-max)` is the value `1 ..^ 7` is.
+        if let (Some(a), Some(b)) = (positional[0].as_int(), positional[1].as_int()) {
+            return Ok(crate::builtins::arith::range::int_range(a, b, excl_min, excl_max));
+        }
         Ok(Value::generic_range(
             positional[0].clone(),
             positional[1].clone(),
