@@ -985,11 +985,24 @@ pub fn make_signature_value(info: SigInfo, interp: Option<&dyn SubsetBases>) -> 
 }
 
 thread_local! {
-    /// The synthesized signature of a native method, one per owner: Rakudo
+    /// The signature of a native method, one per owner (a synthesized one) or
+    /// per spelling (`(Cool $:: *%)`, one of Rakudo's): Rakudo
     /// answers the same `Method` (hence one `Signature`) for every lookup, and
     /// each fresh value would stay in `SIG_REGISTRY` for the life of the process.
     static NATIVE_SIGNATURES: std::cell::RefCell<std::collections::HashMap<String, Value>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// The `Signature` this thread built for native methods spelled `gist`.
+// Cost: O(1).
+pub fn cached_native_signature(gist: &str) -> Option<Value> {
+    NATIVE_SIGNATURES.with(|c| c.borrow().get(gist).cloned())
+}
+
+/// Keep `value` as the signature of the native methods spelled `gist`.
+// Cost: O(1) amortized.
+pub fn cache_native_signature(gist: &str, value: Value) {
+    NATIVE_SIGNATURES.with(|c| c.borrow_mut().insert(gist.to_string(), value));
 }
 
 /// The `Signature` of a native method owned by `owner`, built once per owner

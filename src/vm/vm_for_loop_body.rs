@@ -841,6 +841,8 @@ impl Interpreter {
         // Set per iteration at the bind site below; the initial value is never
         // read.
         let mut writes_back_loop_var;
+        // The iteration's item, kept for the source variables' writeback.
+        let mut source_item: Option<Value> = None;
         let mut loop_items = match (live, stream) {
             (Some(array), _) => ForItemIter::Live {
                 array: array.clone(),
@@ -892,6 +894,7 @@ impl Interpreter {
         let source_registration = live
             .or(element_alias.indexed_array())
             .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
+        let has_source_vars = !spec.source_var_names.is_empty();
         'for_loop: loop {
             if let Some(reg) = &source_registration
                 && let Some(detached) = reg.take_detached()
@@ -909,6 +912,9 @@ impl Interpreter {
                     break;
                 }
             };
+            if has_source_vars {
+                source_item = Some(item.clone());
+            }
             let item = if let Some(bind) = &slot_only_bind {
                 rw_writeback = false;
                 writes_back_loop_var = false;
@@ -1540,7 +1546,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             if let Some(ref mut coll) = collected
                                 && self.stack.len() > stack_base
                             {
@@ -1606,7 +1619,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             break 'body_redo;
                         }
                         Err(e)
@@ -1680,7 +1700,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             if let Some(v) = e.return_value {
                                 if let Some(ref mut coll) = collected {
                                     crate::vm::vm_control_ops::collect_loop_value(coll, v);
@@ -1731,7 +1758,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             completed_all = false;
                             break 'for_loop;
                         }
@@ -1772,7 +1806,14 @@ impl Interpreter {
                                     &hash_keys_for_writeback,
                                 );
                             }
-                            self.write_back_to_source_vars(code, spec, &param_name, idx, arity);
+                            self.write_back_to_source_vars(
+                                code,
+                                spec,
+                                &param_name,
+                                idx,
+                                arity,
+                                source_item.as_ref(),
+                            );
                             break 'body_redo;
                         }
                         Err(e)

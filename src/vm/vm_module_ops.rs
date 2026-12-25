@@ -132,7 +132,7 @@ impl Interpreter {
         let module = crate::vm::vm_value_helpers::const_str(code, module_idx);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let value = self
-            .exported_var_value(module, name)
+            .block_imported_var_value(module, name)
             // An exported type the module declared outside any package.
             .or_else(|| {
                 if name.starts_with(['$', '@', '%', '&', '\\']) {

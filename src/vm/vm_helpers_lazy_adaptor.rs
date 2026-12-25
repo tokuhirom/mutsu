@@ -125,7 +125,7 @@ impl Interpreter {
     pub(crate) fn cross_operand_list(&mut self, v: &Value) -> Result<Vec<Value>, RuntimeError> {
         match v.view() {
             ValueView::LazyList(ll) => self.force_lazy_list_vm(&ll),
-            _ if is_item_seq(v) => Ok(vec![v.clone()]),
+            _ if is_item_seq(v) || v.is_quanthash() => Ok(vec![v.clone()]),
             _ => Ok(crate::runtime::value_to_list(v)),
         }
     }

@@ -530,7 +530,7 @@ impl Compiler {
     /// An `nqp::` loop whose value is used: `gather { LOOP { take BODY } }`,
     /// the same lazy Seq a `(while ...)` expression compiles to.
     fn compile_nqp_value_loop(&mut self, cond: &Expr, body: &Expr, is_until: bool, repeat: bool) {
-        let body = vec![Stmt::Take(body.clone(), false)];
+        let body = vec![Stmt::Take(body.clone(), crate::ast::TakeKind::LoopValue)];
         // `is_until` on the loop statements is only a marker: the parser has
         // already negated an `until` condition, so the negation is built here.
         let cond = if is_until {
@@ -563,7 +563,7 @@ impl Compiler {
                 is_bare_term: false,
             }
         };
-        self.compile_expr(&Expr::Gather(vec![inner]));
+        self.compile_loop_sequence(inner, crate::opcode::GatherMode::Loop);
     }
 
     /// Compile an `nqp::` VALUE op (`nqp::add_i`, `nqp::ordat`, ...) to the

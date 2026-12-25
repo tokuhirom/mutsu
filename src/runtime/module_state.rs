@@ -245,6 +245,10 @@ pub(crate) struct ModuleWorld {
     /// `is export` registration time so `import` can restore the `&name` env
     /// binding with the role mixed in, rather than just the plain FunctionDef.
     pub(crate) exported_sub_values: WorldTable<HashMap<String, ValueMap>>,
+    /// What each `EXPORT::<tag>` stash holds: module -> name -> `(tag, value)`
+    /// (`runtime/export_tag_values.rs`).
+    pub(crate) export_tag_values:
+        WorldTable<HashMap<String, HashMap<String, super::export_tag_values::TagValues>>>,
     /// Regex bodies of `token`/`rule`/`regex` declarations marked `is export`,
     /// keyed by the module being loaded and the declarator's name.
     ///
@@ -318,6 +322,7 @@ impl ModuleWorld {
             exported_scalar_vars: self.exported_scalar_vars.share(),
             reexported_var_owners: self.reexported_var_owners.share(),
             exported_sub_values: self.exported_sub_values.share(),
+            export_tag_values: self.export_tag_values.share(),
             exported_token_defs: self.exported_token_defs.share(),
             unit_module_exported_subs: self.unit_module_exported_subs.share(),
             module_export_hooks: self.module_export_hooks.share(),
@@ -794,6 +799,9 @@ pub(crate) struct ModuleState {
         std::sync::Arc<HashMap<u64, std::sync::Arc<crate::ast::FunctionDef>>>,
     /// What the `use` filling a lexical import set is importing, while it runs.
     pub(crate) lexical_import_capture: Option<super::lexical_imports::LexicalImportCapture>,
+    /// The tag whose stash a block's import of `(module, name)` reads
+    /// (`runtime/export_tag_values.rs`).
+    pub(crate) block_import_tags: HashMap<(String, String), String>,
     pub(crate) strict_mode: bool,
     pub(crate) fatal_mode: bool,
     /// Whether `use fatal` — explicit, or implied by an enclosing `try` body —
@@ -1031,6 +1039,7 @@ impl ModuleState {
             lexical_import_replays: Default::default(),
             lexical_operator_candidate_defs: Default::default(),
             lexical_import_capture: None,
+            block_import_tags: Default::default(),
             strict_mode: false,
             fatal_mode: false,
             lexical_fatal_mode: false,
@@ -1142,6 +1151,7 @@ impl ModuleState {
             lexical_import_replays: self.lexical_import_replays.clone(),
             lexical_operator_candidate_defs: self.lexical_operator_candidate_defs.clone(),
             lexical_import_capture: None,
+            block_import_tags: self.block_import_tags.clone(),
             strict_mode: self.strict_mode,
             fatal_mode: self.fatal_mode,
             lexical_fatal_mode: self.lexical_fatal_mode,

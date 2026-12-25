@@ -73,6 +73,10 @@ pub struct ParseDetail {
     /// The file that failed to parse and its source, for a failure inside a
     /// `use`d module rather than the entry point.
     pub source_file_text: Option<(String, String)>,
+    /// The other errors of the same compile, in the order they are reported.
+    pub grouped: Vec<ParseFailure>,
+    /// The worries reported next to the errors, as the report lists them.
+    pub other_worries: Vec<String>,
     /// The interpreter's own error, when parse-time code raised it. See the
     /// module documentation.
     pub host: Option<Box<dyn Any + Send>>,

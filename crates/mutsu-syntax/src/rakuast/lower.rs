@@ -762,14 +762,15 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                         .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
                 )),
                 // `take(1, 2)`: one list, as the parser keeps it (#16356).
-                "take" | "take-rw" if args.len() > 1 => {
-                    Ok(Stmt::Take(Expr::ArrayLiteral(args), name == "take-rw"))
-                }
+                "take" | "take-rw" if args.len() > 1 => Ok(Stmt::Take(
+                    Expr::ArrayLiteral(args),
+                    crate::ast::TakeKind::of_name(&name),
+                )),
                 "take" | "take-rw" => Ok(Stmt::Take(
                     args.into_iter()
                         .next()
                         .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
-                    name == "take-rw",
+                    crate::ast::TakeKind::of_name(&name),
                 )),
                 // Without arguments these are the control-flow statements;
                 // `proceed |c` / `succeed EXPR` stay calls, as the parser has them.
@@ -1547,6 +1548,7 @@ fn phaser_kind(node: &RakuAstNode) -> Result<crate::ast::PhaserKind, ParseFailur
 /// them where they were written, `nested_methods::unhoist`).
 pub(super) fn lower_package_body(mut body: Vec<Stmt>) -> Vec<Stmt> {
     super::nested_methods::hoist(&mut body);
+    crate::ast::bare_attributes::resolve_body(&mut body);
     body
 }
 
