@@ -11,14 +11,12 @@ struct LegacyArgScan {
 
 impl<'ast> Visit<'ast> for LegacyArgScan {
     fn visit_name(&mut self, name: &str, kind: NameKind) {
-        match (name, kind) {
-            // A write, `temp` or declaration names the variable with its sigil.
-            (
-                "@_" | "%_",
-                NameKind::VarDecl | NameKind::AssignTarget | NameKind::TempTarget | NameKind::Param,
-            ) => self.written = true,
-            _ => {}
-        }
+        // A write, `temp` or declaration names the variable with its sigil.
+        self.written |= matches!(name, "@_" | "%_")
+            && matches!(
+                kind,
+                NameKind::VarDecl | NameKind::AssignTarget | NameKind::TempTarget | NameKind::Param
+            );
     }
 }
 
