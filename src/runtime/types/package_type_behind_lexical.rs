@@ -36,9 +36,10 @@ impl Interpreter {
         } else if in_global {
             return None;
         } else {
-            // A name outside the running package, the common case, mostly
-            // shows in its first bytes.
-            if !name.starts_with(package.as_str()) {
+            // A name outside the running package, the common case, or the
+            // package's own shows in the text.
+            let text = package.as_str();
+            if !name.starts_with(text) || name.as_bytes().get(text.len()) != Some(&b':') {
                 return None;
             }
             let own = Symbol::intern(name);
