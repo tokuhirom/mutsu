@@ -107,7 +107,19 @@ impl Interpreter {
         let cell = Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
             held.clone(),
         )));
+        // The type `$_` was declared with is lifted for the loop; the cell is
+        // the declared variable, which keeps it.
+        let declared_type = outer_local
+            .as_ref()
+            .and_then(|saved| saved.declared_type.clone());
+        let lifted = declared_type.is_some();
+        if lifted {
+            self.set_var_type_constraint("_", declared_type);
+        }
         self.type_fresh_topic_cell(&cell, "_", None);
+        if lifted {
+            self.set_var_type_constraint("_", None);
+        }
         if let Some(slot) = self.find_topic_local_slot(code) {
             self.locals[slot] = cell.clone();
         }

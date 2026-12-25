@@ -3,7 +3,7 @@ use Test;
 # `for $_ { ... }` runs its block on the enclosing `$_` itself, so an assignment
 # in the block reaches it (#24108).
 
-plan 17;
+plan 18;
 
 $_ = 3; for $_ { $_ = 7 };        is $_, 7, 'an assignment';
 $_ = 3; for $_ { $_++ };          is $_, 4, 'an increment';
@@ -30,3 +30,5 @@ throws-like { for 1 { for $_ { $_ = 7 } } }, X::AdHoc, message => /immutable/, '
 throws-like { given 1 { $_ = 7 for $_ } }, X::AdHoc, message => /immutable/, 'and as a modifier';
 sub fixed($_) { for $_ { $_ = 7 } }
 dies-ok { fixed(3) }, 'over a read-only parameter';
+sub typed(Int $_ is copy) { for $_ { $_ = "a" } }
+throws-like { typed(3) }, X::TypeCheck::Assignment, 'and the declared type is checked';

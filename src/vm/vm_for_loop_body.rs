@@ -62,7 +62,7 @@ pub(super) struct SavedLoopTopic {
     pub(super) slot: usize,
     pub(super) value: Value,
     /// The type constraint the outer `$_` was declared with.
-    declared_type: Option<String>,
+    pub(super) declared_type: Option<String>,
 }
 
 impl Interpreter {
