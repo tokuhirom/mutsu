@@ -144,20 +144,6 @@ pub(crate) fn is_nominal_type_object_of(constraint: &str, val: &Value) -> bool {
     crate::value::is_nominal_type_object_of(constraint, val)
 }
 
-/// The `X::TypeCheck::Assignment` rakudo raises when a `:D`-constrained slot
-/// ends up holding a type object, e.g.
-/// `Type check failed in assignment to $!n; expected Int:D but got Int (Int)
-///  (perhaps Nil was assigned to a :D which had no default?)`.
-/// `constraint` carries the smiley (`Int:D`).
-pub(crate) fn definite_type_check_assignment_error(
-    var_name: &str,
-    constraint: &str,
-    val: &Value,
-) -> RuntimeError {
-    let msg = type_check_assignment_error(var_name, constraint, val);
-    assignment_error_with_message(var_name, constraint, val, msg)
-}
-
 /// The compile-time-shaped `X::TypeCheck::Attribute::Default` rakudo raises for
 /// an attribute default that can never satisfy the constraint. An initializer
 /// (`has Int:D $.n = "str"`) reports both sides as type names, `got` and

@@ -3,7 +3,7 @@ use Test;
 # "Malformed ..." names its line, and a failure of an `EVALFILE`d file names
 # that file (#23881).
 
-plan 9;
+plan 10;
 
 sub error-of($code) { try { EVAL $code; CATCH { default { return $_ } } } }
 
@@ -26,3 +26,5 @@ throws-like { my Array[Int] $x = [1] }, X::TypeCheck::Assignment,
     message => /'explicitly' \s 'typed array'/, 'the hint about a typed array';
 throws-like { my Hash $x = [1] }, X::TypeCheck::Assignment,
     message => /'explicitly typed hash'/, 'and about a typed hash';
+throws-like { my Array:D $x = Array }, X::TypeCheck::Assignment,
+    message => /'explicitly' \s 'typed array'/, 'also for a type with a smiley';
