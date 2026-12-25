@@ -6,7 +6,7 @@ use super::*;
 
 /// The support scan of [`super::vm_jit_compile::compile_range`]: the range's branch targets, or
 /// `None` when an op outside the supported set rejects it.
-// Cost: O(b), b = the range's opcodes.
+// Cost: O(b + t * r), b = the range's opcodes, t = targets, r = compound ops.
 pub(super) fn scan_range(
     code: &CompiledCode,
     start: usize,
@@ -15,11 +15,18 @@ pub(super) fn scan_range(
     // Static support scan + jump-target collection. Any opcode outside the
     // Tier A set rejects the whole range (no partial compilation).
     let mut targets: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    // The ranges the shims of compound ops run themselves, outermost only.
+    // The generated code has nothing for the ops inside them.
+    let mut shim_ranges: Vec<(usize, usize)> = Vec::new();
+    // Where the loop or `given` around the op being scanned ends.
+    let mut statement_end = start;
+    let mut refused = false;
     for (i, op) in code.ops[start..end]
         .iter()
         .enumerate()
         .map(|(k, op)| (start + k, op))
     {
+        let nested = shim_ranges.last().is_some_and(|&(_, until)| i < until);
         // A `push_s` run's shim may continue after the run's `NqpOp`
         // (`vm_jit_compile::push_s_lexfree_skip`), so that op is a target.
         if matches!(op, OpCode::GetLexFree { .. })
@@ -40,7 +47,9 @@ pub(super) fn scan_range(
             // user candidates in scope (status SKIP, continue at `i + 2`) or
             // leaves it to run as itself. Admitted for a straight-line
             // operator op only.
-            OpCode::LexImportBuiltinOp { .. }
+            // `LexImportInfix`, in front of an operator with no user candidate
+            // of its own, runs the bound routine instead of the op after it.
+            OpCode::LexImportBuiltinOp { .. } | OpCode::LexImportInfix { .. }
                 if i + 2 <= end
                     && code.ops.get(i + 1).is_some_and(|next| {
                         !matches!(
@@ -53,6 +62,7 @@ pub(super) fn scan_range(
                                 | OpCode::Return
                                 | OpCode::LexImportCall { .. }
                                 | OpCode::LexImportBuiltinOp { .. }
+                                | OpCode::LexImportInfix { .. }
                         ) && (noarg_shim(next).is_some() || step_supported(next))
                     }) =>
             {
@@ -107,18 +117,27 @@ pub(super) fn scan_range(
                 }
                 targets.insert(t);
             }
-            // A branch body declaring a block-local `my`: its shim runs the
-            // body and the generated code continues at `body_end`
-            // (`vm_jit_block_local_step`). The body's own ops are scanned
-            // like the rest of the range.
-            OpCode::BlockLocalScope { body_end, .. } => {
-                let t = *body_end as usize;
+            // A loop, a `given`, the right side of a `~~`, or a branch body
+            // declaring a block-local `my`: its shim runs the whole range and
+            // the generated code continues after it (`vm_jit_compound_step`).
+            // The ops inside are scanned like the rest of the range.
+            op if let Some((t, _)) = super::vm_jit_compound_step::compound_shim(op) => {
                 if t <= i || t > end {
                     crate::vm::vm_stats::record_jit_bailout(op);
                     return None;
                 }
                 targets.insert(t);
+                if !nested {
+                    shim_ranges.push((i, t));
+                }
+                if super::vm_jit_compound_step::is_loop_or_given(op) {
+                    statement_end = statement_end.max(t);
+                }
             }
+            // A `when`/`default` ends the body around it when it matches,
+            // which only the arm of that statement does: accepted where that
+            // arm runs it, not as an op of the generated code.
+            OpCode::When { .. } | OpCode::Default { .. } if i < statement_end => {}
             // The shim runs the in-place body and the generated code goes on
             // at `end`, or at `body_end` for the ordinary call
             // (`vm_protect_region`).
@@ -132,6 +151,9 @@ pub(super) fn scan_range(
                 }
                 targets.insert(call);
                 targets.insert(to);
+                if !nested {
+                    shim_ranges.push((i, call));
+                }
             }
             OpCode::StateVarInitGuard(_, jump_to) => {
                 let t = *jump_to as usize;
@@ -148,9 +170,15 @@ pub(super) fn scan_range(
             }
             other => {
                 crate::vm::vm_stats::record_jit_bailout(other);
-                return None;
+                // With the counters on, name every op that refuses the range,
+                // not only the first one.
+                if !crate::vm::vm_stats::enabled() {
+                    return None;
+                }
+                refused = true;
             }
         }
     }
-    Some(targets)
+    targets.retain(|&t| !shim_ranges.iter().any(|&(from, to)| from < t && t < to));
+    (!refused).then_some(targets)
 }

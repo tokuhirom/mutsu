@@ -226,7 +226,8 @@ fn while_driver_entry(
             if !crate::jit_flag::jit_enabled() {
                 return WhileEntry::Never;
             }
-            if st.calls.fetch_add(1, Ordering::Relaxed) + 1 < super::vm_jit::jit_threshold() {
+            let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
+            if super::vm_jit_heat::still_cold(code, cond_start, end, calls) {
                 return WhileEntry::Cold;
             }
             let arms = interp.jit_site_arms(code, cond_start, end);

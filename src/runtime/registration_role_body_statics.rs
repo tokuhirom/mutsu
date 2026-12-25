@@ -86,7 +86,10 @@ impl Interpreter {
 
     /// After a composition ran the declaration `stmt`, bind the variable to
     /// the role's static container when something already stored into it.
-    // Cost: O(1) amortized (one map lookup and one env insert).
+    /// Otherwise the composition has a container of its own, and the rest of
+    /// the body, which runs in the role's package, reads that one until
+    /// [`Self::restore_role_body_statics`].
+    // Cost: O(1) amortized (one map lookup and one env or store insert).
     pub(super) fn share_role_body_static_aggregate(&mut self, role_name: &str, stmt: &Stmt) {
         let Some(name) = static_aggregate_name(stmt) else {
             return;
@@ -101,7 +104,42 @@ impl Interpreter {
         };
         if aggregate_is_filled(&container) {
             self.env.insert(name.to_string(), container);
+        } else if let Some(own) = self.env.get(name).cloned() {
+            self.lexicals.package_lexicals_write(|table| {
+                if let Some(store) = table.get_mut(role_name) {
+                    store.insert(name.to_string(), own);
+                }
+            });
         }
+    }
+
+    /// When a composition of the role is over, the role's package names its
+    /// static containers again.
+    // Cost: O(b), b = deferred body statements; plus a store insert for each
+    // static aggregate among them.
+    pub(super) fn restore_role_body_statics(
+        &mut self,
+        role_name: &str,
+        deferred_body_ops: &[crate::opcode::DeferredBodyOp],
+    ) {
+        let statics: Vec<(String, Value)> = deferred_body_ops
+            .iter()
+            .filter_map(|op| static_aggregate_name(&op.raw))
+            .filter_map(|name| {
+                let key = (role_name.to_string(), name.to_string());
+                let registry = self.types.registry();
+                let container = registry.role_body_static_aggregates.get(&key)?.clone();
+                Some((key.1, container))
+            })
+            .collect();
+        if statics.is_empty() {
+            return;
+        }
+        self.lexicals.package_lexicals_write(|table| {
+            if let Some(store) = table.get_mut(role_name) {
+                store.extend(statics);
+            }
+        });
     }
 }
 

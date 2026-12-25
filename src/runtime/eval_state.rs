@@ -32,6 +32,10 @@ pub(crate) struct EvalState {
     pub(crate) repl_compiler: Box<repl_compiler::ReplCompilerState>,
     /// Last expression value from VM execution, used by REPL for auto-display.
     pub(crate) last_value: Option<Value>,
+    /// Which `EVAL` call of which running chunk (its address) ran last, as an
+    /// index into `CompiledCode::eval_scopes`: `OpCode::EvalSite` sets it just
+    /// before the call, for the checks that compile the snippet.
+    pub(crate) site: Option<(usize, u32)>,
     /// ADR-0037 §2.3: how `EVAL ..., context => $ctx` should classify the
     /// snippet's `return`, computed once by `builtin_eval` from `$ctx`'s
     /// stamped routine identity (`Interpreter::eval_context_routine`) and

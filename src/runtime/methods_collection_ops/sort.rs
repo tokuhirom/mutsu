@@ -746,7 +746,11 @@ impl Interpreter {
                 })
             }
             ValueView::Routine { .. } => {
-                let (params, _) = self.callable_signature(c);
+                let (params, param_defs) = self.callable_signature(c);
+                // `sort(&join)`: a routine that takes any number compares.
+                if param_defs.iter().any(|pd| pd.slurpy && !pd.name.starts_with('%')) {
+                    return Ok(2);
+                }
                 if params.is_empty() {
                     return Err(RuntimeError::new(
                         "sort requires a callable with at least 1 parameter".to_string(),

@@ -153,10 +153,8 @@ impl Interpreter {
         (hot, fresh): (bool, bool),
         compiled_fns: &CompiledFns,
     ) -> Result<LoopOutcome, RuntimeError> {
-        use std::sync::atomic::Ordering::Relaxed;
         if !super::vm_kernel::kernels_enabled()
-            || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || super::vm_jit::LOCAL_READ_SPOILERS.load(Relaxed) != 0
+            || super::vm_jit::user_infix_declared()
             // `state` variables are synced per iteration by the drivers.
             || !code.state_locals.is_empty()
             // The program is exiting, which the drivers unwind.
@@ -198,12 +196,22 @@ impl Interpreter {
                         str_appended: appended.into(),
                         str_assigned: assigned.into(),
                         val_slots: vals,
+                        names: crate::local_read_names::NameMask::of(
+                            code.locals
+                                .iter()
+                                .map(|name| name.as_str())
+                                .chain(code.upvalue_syms.iter().map(|name| name.as_str())),
+                        ),
                         variants: Vec::new(),
                     });
                     sites.len() - 1
                 }
             };
             let site = &mut sites[k];
+            // A variable of this code whose value may live outside its slot.
+            if site.names.any_possible() {
+                return Ok(LoopOutcome::Declined);
+            }
             let Some(carried) = site.carried.clone() else {
                 return Ok(LoopOutcome::Declined);
             };
@@ -412,12 +420,6 @@ impl Interpreter {
         if !self.kernel_types_plain(code, &info.type_consts, &info.param_types) {
             return Ok(LoopOutcome::Declined);
         }
-        // A `"prefix$i"` key is built as the built-in interpolation builds
-        // it, which a user `^find_method` could intercept (the plain-piece
-        // fast path of `exec_string_concat_plain` asks the same).
-        if info.str_keys && crate::runtime::find_method_intercept::any_user_find_method() {
-            return Ok(LoopOutcome::Declined);
-        }
         // A `~` over `Str` lanes is the plain-operand branch of `infix:<~>`.
         if info.str_concat && !self.strv_concat_ok() {
             return Ok(LoopOutcome::Declined);
@@ -571,7 +573,7 @@ impl Interpreter {
             binds_done: 0,
             undo: super::vm_loop_kernel_undo::UndoLog::EMPTY,
         };
-        LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);
+        LOOP_KERNEL_ENTRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this
         // region with exactly these carried slots (`vm_loop_kernel_compile`),
         // whose signature is `extern "C" fn(*mut LoopCtx, *mut u64) -> u32`;
@@ -633,7 +635,7 @@ impl Interpreter {
         }
         self.nqp_deferred_writeback(code, &info.objs, &buf)?;
         if status != 0 {
-            LOOP_KERNEL_BAILS.fetch_add(1, Relaxed);
+            LOOP_KERNEL_BAILS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             // An `nqp::create` object is the bailed iteration's starting
             // state too: the last completed iteration's (ADR-9291 K3).
             if iterations > 0 && !info.objs.nqp_virts.is_empty() {
@@ -759,7 +761,6 @@ impl Interpreter {
                 num_sites: typed.num_sites.clone().into_boxed_slice(),
                 elems_sites: typed.elems_sites.clone().into_boxed_slice(),
                 calls: typed.calls.clone().into_boxed_slice(),
-                str_keys: typed.str_keys,
                 elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
                 upvalue_index_reads: typed.upvalue_index_reads,
                 named_stores: typed.named_stores.clone().into_boxed_slice(),

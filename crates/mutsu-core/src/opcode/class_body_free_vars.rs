@@ -1,5 +1,5 @@
-//! The free variables of a class body's statement chunks, as seen by the code
-//! that declares the class.
+//! The free variables of a class or role body's statement chunks, as seen by
+//! the code that declares the type.
 use super::*;
 
 impl CompiledCode {
@@ -8,8 +8,9 @@ impl CompiledCode {
     /// { my class K { $log ~= 'body;' } }`). Each chunk is compiled as its
     /// own code, so the declaring code's op scan never sees the names it
     /// uses.
-    // Cost: O(c), c = statements across this code's class bodies.
-    pub(super) fn class_body_chunk_codes(&self) -> impl Iterator<Item = &CompiledCode> {
+    /// So is a role body's, which runs when the role is composed.
+    // Cost: O(c), c = statements across this code's class and role bodies.
+    pub(super) fn type_body_chunk_codes(&self) -> impl Iterator<Item = &CompiledCode> {
         self.class_decl_plans
             .iter()
             .flat_map(|plan| plan.body_plan.iter())
@@ -21,6 +22,13 @@ impl CompiledCode {
                 | ClassBodyOp::Other { chunk, .. } => chunk.as_ref(),
                 _ => None,
             })
+            .chain(
+                self.role_decl_plans
+                    .iter()
+                    .flat_map(|plan| plan.deferred_body_ops.iter())
+                    .filter(|op| op.kind == DeferredBodyOpKind::Plain)
+                    .filter_map(|op| op.chunk.as_ref()),
+            )
             .map(|chunk| chunk.code.as_ref())
     }
 }
