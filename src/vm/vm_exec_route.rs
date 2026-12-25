@@ -406,6 +406,7 @@ impl Interpreter {
             OpCode::AugmentClass { .. }
             | OpCode::BeginOnceExpr { .. }
             | OpCode::BlockLocalScope { .. }
+            | OpCode::BlockOnceExpr { .. }
             | OpCode::BlockScope { .. }
             | OpCode::CaptureNestedMethodEnv(..)
             | OpCode::CheckPhaser { .. }
@@ -430,7 +431,6 @@ impl Interpreter {
             | OpCode::NeedModule(..)
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
-            | OpCode::BlockOnceExpr { .. }
             | OpCode::PreloadModule(..)
             | OpCode::ProtectRegion { .. }
             | OpCode::RegisterDecl(..)
