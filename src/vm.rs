@@ -804,7 +804,6 @@ mod vm_index_capture;
 mod vm_index_from_end;
 mod vm_index_range_slice;
 mod vm_index_var_ref;
-mod vm_one_item_chain;
 mod vm_iterbuf_raw_args;
 mod vm_keyless_subscript;
 #[cfg(feature = "jit")]
@@ -819,6 +818,7 @@ mod vm_named_root_guard;
 mod vm_named_sub_lvalue_target;
 mod vm_object_hash_keys;
 mod vm_object_hash_path;
+mod vm_one_item_chain;
 pub(crate) mod vm_one_item_subscript;
 pub(crate) mod vm_op_diag;
 mod vm_proto_winner_light;

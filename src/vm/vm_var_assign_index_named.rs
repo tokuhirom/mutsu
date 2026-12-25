@@ -4129,8 +4129,10 @@ impl Interpreter {
                 code,
                 (name_idx, target_slot),
                 root,
-                &[inner_idx.clone(), outer_idx.clone()],
-                &[inner_positional, outer_positional],
+                (
+                    &[inner_idx.clone(), outer_idx.clone()],
+                    &[inner_positional, outer_positional],
+                ),
                 None,
                 &raw_val,
             )
@@ -5919,8 +5921,7 @@ impl Interpreter {
                 code,
                 (name_idx, target_slot),
                 root,
-                &indices_val,
-                &flags_for_token,
+                (&indices_val, &flags_for_token),
                 Some(positional_flags_idx),
                 &raw_val_for_junction,
             )

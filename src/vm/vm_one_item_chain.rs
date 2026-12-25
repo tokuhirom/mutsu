@@ -57,8 +57,7 @@ impl Interpreter {
         code: &CompiledCode,
         (name_idx, target_slot): (u32, Option<u32>),
         root: Value,
-        indices: &[Value],
-        positional: &[bool],
+        (indices, positional): (&[Value], &[bool]),
         flags_idx: Option<u32>,
         value: &Value,
     ) -> Option<Result<(), RuntimeError>> {
@@ -75,7 +74,13 @@ impl Interpreter {
             return Some(Ok(()));
         }
         if depth == 0 {
-            return Some(self.store_index_zero_into_var(code, name_idx, target_slot, 0, chain.value));
+            return Some(self.store_index_zero_into_var(
+                code,
+                name_idx,
+                target_slot,
+                0,
+                chain.value,
+            ));
         }
         if chain.through_values || depth > 2 && !(chain.is_prefix && flags_idx.is_some()) {
             return Some(self.store_through_values(code, root, chain));
@@ -168,12 +173,12 @@ impl Interpreter {
                         || matches!(index.view(), ValueView::Array(..))
                         || index.is_range();
                     through_values = match held.as_ref().map(Value::view) {
-                        Some(ValueView::Array(_, kind)) if slices => {
-                            !kind.is_real_array()
-                                || index.is_range()
-                                    && crate::vm::vm_var_assign_index_named::finite_int_range_as_list(index)
-                                        .is_none()
-                        }
+                        Some(ValueView::Array(_, kind)) if slices => !kind.is_real_array()
+                            || index.is_range()
+                                && crate::vm::vm_var_assign_index_named::finite_int_range_as_list(
+                                    index,
+                                )
+                                .is_none(),
                         _ => false,
                     };
                 }
@@ -241,7 +246,9 @@ impl Interpreter {
         };
         Ok(match element {
             Some(element) if element.is_proxy_value() => Step::Unknown,
-            Some(element) if crate::runtime::types::value_is_defined(&element.deref_container()) => {
+            Some(element)
+                if crate::runtime::types::value_is_defined(&element.deref_container()) =>
+            {
                 Step::Value(element)
             }
             _ => Step::Undefined,
