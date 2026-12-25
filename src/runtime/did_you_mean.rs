@@ -235,15 +235,17 @@ fn compute_suggestions(method: &str, type_name: &str, extra: &[String]) -> Vec<S
         // can match neither way, so it is skipped before the O(l^2) distance
         // (most of a user class's ~200 candidates are, #17693). Lengths are
         // of the lowercased spellings, which the matches below compare.
-        let name_len = if name.is_ascii() {
-            name.len()
+        // A private method (`!name`) is as similar as its bare name.
+        let bare = name.strip_prefix('!').unwrap_or(name);
+        let name_len = if bare.is_ascii() {
+            bare.len()
         } else {
-            name.chars().flat_map(char::to_lowercase).count()
+            bare.chars().flat_map(char::to_lowercase).count()
         };
         if name_len.abs_diff(folded_len) > max_length && !(long && name_len >= folded_len) {
             continue;
         }
-        let name_folded = name.to_lowercase();
+        let name_folded = bare.to_lowercase();
         if long && name_folded.contains(&folded) {
             found.insert(name, 0);
             continue;
@@ -327,6 +329,69 @@ pub(crate) fn method_not_found_message_with(
         }
     }
     naive_word_wrap(&msg, 72)
+}
+
+/// The text of Rakudo's `X::Method::NotFound.message` for a private method:
+/// where a public method of the name is, the similar names, and that a public
+/// call may be meant. `private` holds the private methods of the class,
+/// `public` the public ones that a user class declares, each with the class.
+// Cost: O((c + d) * l^2), c = built-in candidates, d = names given, l = longest
+// name (error path only).
+pub(crate) fn private_method_not_found_message(
+    method: &str,
+    type_name: &str,
+    private: &[String],
+    public: &[(String, String)],
+) -> String {
+    let mut tips = Vec::new();
+    let found_on = public
+        .iter()
+        .find(|(name, _)| name == method)
+        .map(|(_, owner)| owner.as_str())
+        .or_else(|| {
+            ["Any", "Mu"].into_iter().find(|owner| {
+                crate::builtins::method_introspection::snapshot_declared_base(owner)
+                    .contains(&method)
+            })
+        });
+    if let Some(owner) = found_on {
+        tips.push(format!("Found '{method}' on type '{owner}'"));
+    }
+    // A private name is spelled with its `!`, and is as far as without it.
+    let own: Vec<String> = private.iter().map(|name| format!("!{name}")).collect();
+    let extra: Vec<String> = public
+        .iter()
+        .map(|(name, _)| name.clone())
+        .chain(own)
+        .collect();
+    let similar = compute_suggestions(method, "Any", &extra);
+    match similar.as_slice() {
+        [] => {}
+        [one] => tips.push(format!("Did you mean '{one}'?")),
+        many => {
+            let quoted: Vec<String> = many.iter().map(|n| format!("'{n}'")).collect();
+            tips.push(format!("Did you mean any of these: {}?", quoted.join(", ")));
+        }
+    }
+    let special = matches!(method, "length" | "bytes" | "ceil" | "last");
+    if !similar.is_empty() && !special && !similar.iter().any(|name| name.starts_with('!')) {
+        tips.push("Perhaps a public method call must be used.".to_string());
+    }
+    let display_type = crate::value::user_facing_type_name(type_name);
+    let sentence =
+        format!("No such private method '!{method}' for invocant of type '{display_type}'");
+    match tips.as_slice() {
+        [] => naive_word_wrap(&sentence, 72),
+        [tip] => naive_word_wrap(&format!("{sentence}. {tip}"), 72),
+        tips => {
+            let mut text = naive_word_wrap(&format!("{sentence}. Possible causes are:"), 72);
+            for tip in tips {
+                text.push_str("\n    - ");
+                text.push_str(tip);
+            }
+            text
+        }
+    }
 }
 
 /// X::Method::NotFound - No such method

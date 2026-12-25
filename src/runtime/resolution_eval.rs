@@ -88,6 +88,20 @@ impl Interpreter {
         }
     }
 
+    /// The routines of the scopes around a regex literal that the literal holds
+    /// bindings of (`regex_routines_key`): its code calls those.
+    // Cost: O(d + n), d = env depth, n = the length of the name list.
+    pub(super) fn carrier_regex_routines(&self, is_eval_unit: bool) -> Vec<Symbol> {
+        if is_eval_unit {
+            return Vec::new();
+        }
+        self.env()
+            .get_sym(Self::regex_routines_key())
+            .and_then(Value::as_str)
+            .map(|names| names.split(' ').filter(|n| !n.is_empty()).map(Symbol::intern).collect())
+            .unwrap_or_default()
+    }
+
     /// Regex code belongs to its literal's package even when matched in a
     /// different caller. Other unowned bodies retain their dynamic package;
     /// EVAL uses its explicit context rule.
@@ -167,7 +181,7 @@ impl Interpreter {
     /// (`CompiledCode::eval_scopes`): those of the call's own scope, or of
     /// every scope the chunk calls `EVAL` in when the call did not say which.
     // Cost: O(1).
-    pub(crate) fn eval_scope_names(&self) -> &[Vec<String>] {
+    pub(crate) fn eval_scope_names(&self) -> &[crate::opcode::EvalScope] {
         let Some(code) = self.running_code() else {
             return &[];
         };
@@ -279,7 +293,14 @@ impl Interpreter {
             }
             if let Some(code) = self.running_code() {
                 compiler.seed_eval_caller_code_vars(
-                    self.eval_scope_names().iter().flatten().map(String::as_str),
+                    self.eval_scope_names()
+                        .iter()
+                        .flat_map(|scope| &scope.names)
+                        .map(String::as_str),
+                );
+                compiler.seed_eval_lexsubs(
+                    self.eval_scope_names().iter().flat_map(|scope| scope.routines.iter().copied()),
+                    body,
                 );
                 // The routines around the `EVAL` call are around the unit too:
                 // their bindings shadow a same-named class/package `my`, in the
@@ -295,6 +316,7 @@ impl Interpreter {
             // imported. A built-in operator's fallback evaluation sees no
             // operator candidates (`builtin_op_fallback_depth`).
             compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
+            compiler.seed_enclosing_lexsubs(self.carrier_regex_routines(is_eval_unit));
         }
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`
         // — see the field's doc comment on `Compiler`.
@@ -548,6 +570,7 @@ impl Interpreter {
             } else {
                 Vec::new()
             },
+            regex_routines: self.carrier_regex_routines(is_eval_unit),
             distribution: package.distribution,
             eval_context_routine: if is_eval_unit {
                 self.eval.context_routine
@@ -630,6 +653,23 @@ impl Interpreter {
             crate::parser::set_current_language_version(&caller);
         }
         result
+    }
+
+    /// Read the unread Lists an `EVAL` unit that declared routines returns: the
+    /// value itself, or the elements of a list. The unit's routines leave the
+    /// registry as it ends, and a block that runs later finds them there by
+    /// name, so `EVAL 'sub f {...}; (^3).map({ f $_ }).List'` runs its block now.
+    // Cost: O(n) plus the elements read, n = elements of `value`.
+    fn read_lists_of_ending_unit(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        if value.is_unread_list() {
+            return self.reify_unread_lists(value);
+        }
+        for item in value.as_list_items().unwrap_or_default().to_vec() {
+            if item.is_unread_list() {
+                self.reify_unread_lists(&item)?;
+            }
+        }
+        Ok(())
     }
 
     fn eval_block_value_in_revision(
@@ -787,7 +827,18 @@ impl Interpreter {
         } else {
             Some(self.env.get("_").cloned())
         };
-        let result = self.run_compiled_block(&code, &compiled_fns);
+        let mut result = self.run_compiled_block(&code, &compiled_fns);
+        if is_eval_unit
+            && self
+                .types
+                .registry_write_gen
+                .load(std::sync::atomic::Ordering::Relaxed)
+                != registry_gen_before
+            && let Ok(value) = &result
+            && let Err(err) = self.read_lists_of_ending_unit(value)
+        {
+            result = Err(err);
+        }
         if let Some(saved) = saved_topic {
             match saved {
                 Some(topic) => {
@@ -893,12 +944,21 @@ impl Interpreter {
                 // `restore_routine_registry` does (#13877): a module first
                 // `require`d inside this block keeps them (#22935).
                 let module_protos = self.module_protos_missing_from(&saved_proto_functions);
+                // And the `sub`s of the class bodies the block ran.
+                let added = self.routine_keys_missing_from(&saved_functions);
+                let class_body =
+                    self.class_body_routines_to_keep(&added, &saved_functions, &saved_proto_functions);
+                if !class_body.functions.is_empty() {
+                    crate::runtime::cow_table_mut(&mut saved_functions)
+                        .map_mut()
+                        .extend(class_body.functions);
+                }
                 {
                     let mut reg = self.types.routines_mut();
                     reg.functions = saved_functions;
                     reg.proto_subs_restore(saved_proto_subs);
                     reg.proto_functions = saved_proto_functions;
-                    for (key, def) in module_protos {
+                    for (key, def) in module_protos.into_iter().chain(class_body.protos) {
                         reg.proto_subs_insert(key.resolve());
                         reg.proto_functions_mut().insert(key, def);
                     }

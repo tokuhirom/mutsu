@@ -143,6 +143,7 @@ impl Interpreter {
             }));
         }
         let current = current.deref_container();
+        self.reify_unread_lists(assigned)?;
         let mut items = crate::runtime::value_to_list(assigned);
         if let Some(info) = self.types.container_type_metadata(&current) {
             for item in &items {
@@ -1432,6 +1433,22 @@ fn array_inplace_reassign_inner(
 /// (also used by `is copy` parameter binding).
 pub(super) fn detach_shared_container(val: Value) -> Value {
     val.detach_shared_container()
+}
+
+/// What `@y = LIST` / `%y = LIST` answers after a store through the variable's
+/// `cell`: the array or hash that was assigned to, not `written`, the one built
+/// from the list. `.map({ @y = $_, $_ })` collects one `@y` as often as it runs.
+// Cost: O(1).
+pub(super) fn stored_aggregate(
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+    written: Value,
+) -> Value {
+    let stored = cell.load();
+    if matches!(stored.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+        stored
+    } else {
+        written
+    }
 }
 
 /// Store a whole-container reassignment through a `ContainerRef` cell while

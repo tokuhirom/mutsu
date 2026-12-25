@@ -631,6 +631,10 @@ impl Interpreter {
                     }
                 }
             }
+            if !name.starts_with("@!") && !name.starts_with("@.") {
+                assigned =
+                    self.decay_nil_elements_for_store_into(&name, current_val.as_ref(), assigned)?;
+            }
             // `@a = list` used as an expression (the tail of an `if` block in a
             // closure) writes INTO the container `@a` already is, so its
             // declared/inherited element type (`array[int]`, `Array[Int]`) must
@@ -1001,6 +1005,7 @@ impl Interpreter {
             self.update_local_if_exists(code, &name, &cell_val);
             self.set_env_with_main_alias(&name, cell_val);
             self.sync_anon_state_value(&name, &val);
+            val = crate::vm::vm_var_assign_ops::stored_aggregate(cell, val);
             self.stack
                 .push(crate::vm::vm_run_loop::itemize_scalar_assign_result(
                     &name, val,
@@ -1360,9 +1365,14 @@ impl Interpreter {
         // container; boxing it would hide its STORE from the caller.
         // GetGlobal already FETCHed it for a captured (outer) variable, so look
         // the binding up by name too.
+        // A closure or sub that captured the variable reads it from a shared
+        // cell, which then holds the Proxy.
         let slot_hint = val.varref_slot();
-        let bound_proxy = Some(inner.clone())
-            .filter(Value::is_proxy_value)
+        let proxy_of = |v: &Value| {
+            let held = v.clone().into_deref();
+            held.is_proxy_value().then_some(held)
+        };
+        let bound_proxy = proxy_of(&inner)
             .or_else(|| {
                 slot_hint
                     .and_then(|hint| self.locals.get(hint as usize))
@@ -1371,8 +1381,7 @@ impl Interpreter {
                             code.locals.get(hint as usize) == Some(&source_name)
                         })
                     })
-                    .filter(|slot_val| slot_val.is_proxy_value())
-                    .cloned()
+                    .and_then(proxy_of)
             })
             .or_else(|| {
                 // The topic is never `:=`-bound to a `Proxy` by name.
@@ -1380,7 +1389,8 @@ impl Interpreter {
                     return None;
                 }
                 self.get_env_with_main_alias_sym(&source_name, name)
-                    .filter(Value::is_proxy_value)
+                    .as_ref()
+                    .and_then(proxy_of)
             });
         if let Some(proxy) = bound_proxy {
             self.stack.push(proxy);

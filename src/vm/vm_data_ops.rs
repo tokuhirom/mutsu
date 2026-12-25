@@ -671,6 +671,11 @@ impl Interpreter {
         if inner.is_container_ref() {
             return (inner, true);
         }
+        if name == "_"
+            && let Some(cell) = self.capture_topic_element(code, &inner)
+        {
+            return (cell, true);
+        }
         // The implicit topic bound to a bare (unitemized) List/Array/Hash
         // aliases the value itself -- it has no Scalar of its own -- so
         // `{ Pair.new('k', $_) }.((1, 2))` holds the plain list, not a

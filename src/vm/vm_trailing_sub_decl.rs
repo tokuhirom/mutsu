@@ -51,7 +51,7 @@ impl Interpreter {
         // its AST body if that too is unresolved.
         let single_key = crate::qualified::qualified(self.current_package_sym(), plan.name);
         let registered = self.types.routines().functions.get(&single_key).cloned();
-        Some(if let Some(def) = registered {
+        let declared = if let Some(def) = registered {
             // Flatten: a Sub returned as a value is dispatched cross-scope.
             let mut captured = self.clone_env();
             own_return_type(&mut captured, def.return_type.as_deref());
@@ -116,7 +116,12 @@ impl Interpreter {
                     plan_env(self),
                 ),
             }
-        })
+        };
+        // The routines beside it leave the registry as the call returns.
+        if code.inner_routine_escape == crate::opcode::InnerRoutineEscape::Bound {
+            return Some(self.capture_lexsub_activation(code, declared));
+        }
+        Some(declared)
     }
 }
 

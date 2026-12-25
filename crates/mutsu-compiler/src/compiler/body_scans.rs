@@ -140,7 +140,8 @@ impl<'ast> Visit<'ast> for StateScan {
             self.found = true;
             return;
         }
-        if crate::ast::flip_flop::is_flip_flop(expr) {
+        // A `once` is per clone of the block, as a `state` variable is.
+        if matches!(expr, Expr::Once { .. }) || crate::ast::flip_flop::is_flip_flop(expr) {
             self.found = true;
             return;
         }

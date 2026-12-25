@@ -13,7 +13,6 @@ throws-like 'sub g() { }; &g.unwrap', X::Routine::Unwrap,
 
 # A valid wrap/unwrap round-trip still works.
 lives-ok {
-    my $h = &?ROUTINE.WHO ?? Nil !! Nil;  # no-op to keep block non-empty
     sub h() { 1 }
     my $handle = &h.wrap(sub { callsame() + 10 });
     die "wrap broken" unless h() == 11;

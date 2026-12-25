@@ -23,7 +23,8 @@ pub(super) use arith::{
 };
 pub(super) use hyper_concat::concat_expr;
 pub use hyper_concat::hyper_assignment_after;
-pub(super) use infix_term::{InfixTermOp, infix_term_call, parse_infix_term_op};
+pub(in crate::parser) use infix_term::parse_infix_term_op;
+pub(super) use infix_term::{InfixTermOp, infix_term_call};
 pub(super) use meta_bracket::{
     BracketInfix, block_newline_terminates, cannot_meta_error,
     cannot_meta_loose_bracket_assign_error, cannot_meta_ternary_error, op_str_to_token_kind,

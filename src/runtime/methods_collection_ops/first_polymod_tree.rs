@@ -120,6 +120,9 @@ impl Interpreter {
             return Err(RuntimeError::match_bool(".first"));
         }
         let func = positional.first().cloned();
+        // Rakudo scans for `:end` by value: what the matcher accepted has no
+        // container, while `.first(:end)` alone is the last element itself.
+        let answers_value = has_k || has_kv || has_p || (has_end && func.is_some());
 
         // Supply.first returns a new Supply containing the matched value
         if let ValueView::Instance {
@@ -182,7 +185,7 @@ impl Interpreter {
             // `:k`/`:kv`/`:p` forms and a `List`/`Seq` answer values.
             // The scan hands the container over itself, which is no longer the
             // array's own once the matcher assigned the array (#23222).
-            if !(has_k || has_kv || has_p)
+            if !answers_value
                 && let ValueView::Array(_, kind) = target.view()
                 && !kind.is_immutable_list()
             {
@@ -195,7 +198,7 @@ impl Interpreter {
             }
             // A `.map`/`.grep` Seq holds the cells its callback returned; the
             // matched element's own cell is the answer (#17094).
-            if !(has_k || has_kv || has_p)
+            if !answers_value
                 && matches!(target.view(), ValueView::Seq(_))
                 && value.is_container_ref()
             {
