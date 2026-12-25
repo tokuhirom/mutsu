@@ -378,7 +378,10 @@ impl Interpreter {
         // below it would hold the thread, and a `take` below it could not
         // suspend the pull.
         let park = &self.async_state.task_park;
-        if park.root.as_ref().is_some_and(|root| root.sub_id == data.id)
+        if park
+            .root
+            .as_ref()
+            .is_some_and(|root| root.sub_id == data.id)
             || (!park.active.is_empty() && self.may_join_chain(&data.param_defs, cc, cc))
         {
             return None;
