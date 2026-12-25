@@ -4217,6 +4217,7 @@ mod body_local_names;
 pub mod call_result;
 mod chains;
 pub mod implicit_args;
+pub mod outer_placeholders;
 mod param_default_ref;
 pub mod param_display;
 mod replayable_default;
@@ -4271,6 +4272,7 @@ pub use signature_decl::{
     scope_statements,
 };
 pub mod attr_twigils;
+pub mod block_slurpies;
 pub mod regex_placeholders;
 pub mod result_decont;
 mod scope_members;

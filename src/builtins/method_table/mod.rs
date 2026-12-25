@@ -61,7 +61,7 @@ pub(crate) use instances::exception::formatted as exception_formatted_message;
 pub(crate) use instances::exception::no_message_text as exception_no_message_text;
 pub(crate) use instances::objat::objat_str;
 pub(crate) use instances::rakuast_node::child_items as rakuast_child_items;
-mod io_concurrency;
+pub(crate) mod io_concurrency;
 pub(crate) mod lazy_pull;
 mod lvalue;
 pub(crate) use lvalue::{LvalueCall, has_lvalue_row, invoke_lvalue};

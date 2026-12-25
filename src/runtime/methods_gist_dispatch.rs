@@ -5,6 +5,7 @@
 //! twins (`any_interp_twins`), reached through the late MRO walk.
 
 use super::*;
+use crate::value::gist::pair_key_gist;
 
 impl Interpreter {
     /// The `.gist` of `target`, rendered element by element through method
@@ -221,7 +222,7 @@ impl Interpreter {
                                 // while `%h{True} = 1` gisted correctly.
                                 format!(
                                     "{} => {}",
-                                    gist_item(interp, &map.typed_key(k), died),
+                                    pair_key_gist(&map.typed_key(k), |key| gist_item(interp, key, died)),
                                     gist_item(interp, &map[*k], died)
                                 )
                             })
@@ -236,7 +237,8 @@ impl Interpreter {
                     }
                     ValueView::Pair(k, v) => format!("{} => {}", k, gist_item(interp, v, died)),
                     ValueView::ValuePair(k, v) => {
-                        format!("{} => {}", gist_item(interp, k, died), gist_item(interp, v, died))
+                        let key = pair_key_gist(k, |key| gist_item(interp, key, died));
+                        format!("{} => {}", key, gist_item(interp, v, died))
                     }
                     _ => match interp.render_gist_value(value) {
                         Ok(v) => v,

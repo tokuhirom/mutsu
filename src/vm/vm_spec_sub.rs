@@ -277,7 +277,7 @@ impl Interpreter {
         // The body stores into no attribute, so nothing is ever buffered.
         let mut stores = SpecStores::new();
         // A type name in the body means what it does in the routine's unit.
-        let end = if spec.calls() || !spec.kind_memos.is_empty() {
+        let end = if spec.calls() || !spec.kind_memos.is_empty() || !spec.frees.is_empty() {
             self.run_sub_spec_framed(cf, func_name_sym, value_only_result, &run, &mut stores)
         } else {
             self.run_spec_body(&run, &mut stores)
@@ -448,7 +448,15 @@ impl Interpreter {
         // As the light frame: a panic in the body restores the caller's
         // state before it unwinds to an enclosing `try`.
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.run_spec_body(run, stores)
+            if run.spec.frees.is_empty() {
+                return self.run_spec_body(run, stores);
+            }
+            let upvalues = self.spec_free_bindings(run.body, &run.spec.frees);
+            let run = SpecRun {
+                upvalues: &upvalues,
+                ..*run
+            };
+            self.run_spec_body(&run, stores)
         }));
         self.pop_routine();
         self.restore_pragma_state(saved_pragmas);

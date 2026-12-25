@@ -1179,25 +1179,15 @@ impl Interpreter {
         {
             return Err(RuntimeError::cannot_lazy("elems"));
         }
-        // An empty positional subscript (`$parts[]`) asks a Positional object
-        // for all of its elements. IO::Path::Parts stores its three elements
-        // as named attributes, so materialize them in positional order rather
-        // than treating the object itself as a one-element value.
+        // `$parts[*]` lists the three part pairs, although `.elems` is 1.
         if is_positional
             && matches!(index.view(), ValueView::Whatever)
-            && let ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } = target.view()
-            && class_name.as_str() == "IO::Path::Parts"
+            && matches!(target.view(), ValueView::Instance { class_name, .. }
+                if class_name == crate::sym!("IO::Path::Parts"))
+            && let Some(pairs) =
+                crate::builtins::method_table::io_concurrency::io_path_parts::all_pairs(&target)
         {
-            let attrs = attributes.as_map();
-            let values = crate::runtime::utils::io_path_parts_keys()
-                .iter()
-                .map(|key| attrs.get(*key).cloned().unwrap_or(Value::NIL))
-                .collect();
-            self.stack.push(Value::array(values));
+            self.stack.push(Value::array(pairs));
             return Ok(());
         }
         // `Pkg::{*}` / `$stash{*}`: a stash is a Map of its symbols, so the
@@ -1482,9 +1472,8 @@ impl Interpreter {
         // those), reify only that bounded prefix — `words($fh, :close)[1,
         // 2]` must leave the handle open (`:close` only auto-closes on a read
         // that actually hits EOF), which a full reify would defeat. Every
-        // other shape (a plain `Seq.new($iterator)`, or a subscript this
-        // helper can't bound) falls back to reifying the whole source, same
-        // as any other consumer.
+        // other shape (a subscript this helper can't bound) falls back to
+        // reifying the whole source, same as any other consumer.
         // A `Str.comb` / `.lines` / `.words` Seq takes the same bounded path:
         // `$str.comb[0]` cuts one grapheme, not the whole string.
         let mut prefix_pulled = false;
@@ -3797,6 +3786,9 @@ impl Interpreter {
                     _ => Value::NIL,
                 }
             }
+            (ValueView::Uni(u), ValueView::Whatever) => {
+                Value::array(u.text().chars().map(|c| Value::int(c as i64)).collect())
+            }
             (ValueView::Uni(u), ValueView::Array(indices, ..)) => {
                 let chars: Vec<char> = u.text().chars().collect();
                 let len = chars.len() as i64;
@@ -4004,6 +3996,8 @@ impl Interpreter {
                     ValueView::Array(items, ..) => items.as_ref().clone(),
                     _ => crate::value::ArrayData::new(vec![index.clone()]),
                 };
+                let type_args =
+                    self.accepted_container_type_args(name.as_str(), type_args.to_vec())?;
                 let args = type_args
                     .into_iter()
                     .map(|v| match v.view() {
@@ -4029,7 +4023,9 @@ impl Interpreter {
                     })
                     .collect::<Vec<_>>()
                     .join(",");
-                Value::package(Symbol::intern(&format!("{}[{}]", name, args)))
+                let spelled = format!("{}[{}]", name, args);
+                self.types.register_written_parameterized_subclass(&spelled);
+                Value::package(Symbol::intern(&spelled))
             }
             // Pair subscript: $pair<key> returns value if key matches, Nil otherwise
             (ValueView::Pair(key, value), ValueView::Str(idx)) => {

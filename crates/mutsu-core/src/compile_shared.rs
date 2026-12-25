@@ -559,12 +559,12 @@ pub fn uname_const_value(name: &str) -> Option<i64> {
 }
 
 /// Whether a method of this name binds its invocant `is rw` to replace the
-/// value it holds (`Str.subst-mutate`): a receiver that is a subscript or an
+/// value it holds (`Str.subst-mutate`, `Str.substr-rw`): a receiver that is a subscript or an
 /// `is rw` accessor is then compiled as the element's or attribute's location,
 /// so the row can store the new value through it (ADR-13823's producers).
 // Cost: O(1), one name compare.
 pub fn writes_receiver_value(name: &str) -> bool {
-    name == "subst-mutate"
+    matches!(name, "subst-mutate" | "substr-rw")
 }
 
 /// Whether a method of this name appends elements to its receiver at either

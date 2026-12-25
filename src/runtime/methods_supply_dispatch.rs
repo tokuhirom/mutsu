@@ -332,12 +332,9 @@ impl Interpreter {
             match arg.view() {
                 ValueView::Int(i) => i as usize,
                 ValueView::Num(f) => f as usize,
-                ValueView::Str(s) => s.parse::<usize>().map_err(|_| {
-                    RuntimeError::new(format!(
-                        "X::Str::Numeric: Cannot convert string '{}' to a number",
-                        *s
-                    ))
-                })?,
+                ValueView::Str(s) => s
+                    .parse::<usize>()
+                    .map_err(|_| crate::builtins::methods_0arg::str_numeric_error(&s))?,
                 _ => arg.to_f64() as usize,
             }
         };
