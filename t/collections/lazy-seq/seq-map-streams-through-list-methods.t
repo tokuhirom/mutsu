@@ -3,7 +3,7 @@ use Test;
 # A list method on a `.map` or `.grep` nothing has read yet does not run the
 # block at the call: the block runs as the result is read (#24307).
 
-plan 65;
+plan 68;
 
 my $runs;
 sub source { $runs = 0; (1..5).map({ $runs++; $_ }) }
@@ -95,4 +95,12 @@ is-deeply <x1 y x2>.grep(/^x/).map({ .chars, 1 }).flat.List, (2, 1, 2, 1), 'a ch
     is @log.elems, 0, 'a user method named like a built-in one does not run at the call';
     $result.head;
     is @log.join(', '), 'uc 1', 'and runs for the element that is read';
+}
+
+# A reader that needs every element runs the block.
+{
+    my @two = 1, 2;
+    ok (3, 4).map({ $runs++; $_ }).unique == @two, '== compares the number of elements';
+    is (3, 4).map({ $runs++; $_ }).unique cmp (3, 4), Order::Same, 'cmp compares the elements';
+    is (1..3).map({ $_, start { $_ } }).flat.elems, 6, '.flat over lists with objects in them';
 }

@@ -9,3 +9,6 @@ block too. This covers `.flat`, `.lazy`, `.skip`, `.rotor`, `.batch`, `.unique`,
 
 The result of these methods on a `gather` is a proper `Seq` as well: reading it
 twice dies with `X::Seq::Consumed`.
+
+`.split` of a live Supply (`$supplier.Supply.split("a")`) emits its parts again.
+It had stopped with an exception.

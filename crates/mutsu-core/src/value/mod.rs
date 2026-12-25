@@ -4054,6 +4054,9 @@ pub struct MapGrepSpec {
     /// reads the whole stage makes that call on the source instead of stepping
     /// it (#24307). The arguments are plain numbers and `Pair`s of `Bool`s.
     pub whole_call: Option<(crate::symbol::Symbol, Vec<Value>)>,
+    /// The stage reads a `.map` / `.grep`, directly or through other stages,
+    /// so it ends, and a pure reader may run it as it runs the `.map` itself.
+    pub over_map_grep: bool,
 }
 
 /// A stateful iterator adaptor over one or more pull sources, carried by a

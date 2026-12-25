@@ -209,7 +209,7 @@ impl Interpreter {
                 && let Some(list) = stage.gather_source()
                 && let ValueView::LazyList(list) = list.view()
             {
-                super::vm_map_grep_silent::note_whole_call(&list, method, args);
+                super::vm_map_grep_silent::note_stage(&list, method, args);
             }
             return Some(flat);
         }

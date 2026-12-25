@@ -38,7 +38,7 @@ impl Interpreter {
         if let ValueView::LazyList(list) = stage.view()
             && !list.is_genuinely_lazy()
         {
-            crate::vm::vm_map_grep_silent::note_whole_call(&list, method, args);
+            crate::vm::vm_map_grep_silent::note_stage(&list, method, args);
             return Some(Value::seq_deferred(crate::value::SeqSource::Gather(
                 stage.clone(),
             )));

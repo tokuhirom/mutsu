@@ -194,39 +194,65 @@ fn called_method(code: &CompiledCode, op: &OpCode) -> Option<Symbol> {
     }
 }
 
-/// Record on the new stage `list` that it is `method(args)` of an unread
-/// `.map` / `.grep`, when its elements cannot run user code of their own
-/// (a `:as` or `:with` callback takes turns with the source's).
-// Cost: O(a), a = arguments.
-pub(crate) fn note_whole_call(list: &crate::value::LazyList, method: &str, args: &[Value]) {
+/// Record on the new stage `list`, which is `method(args)`, that it reads a
+/// `.map` / `.grep`; and the call itself, when the source is unread and the
+/// stage runs no user code of its own (a `:as` or `:with` callback takes turns
+/// with the source's).
+// Cost: O(a + p), a = arguments, p = the stages below.
+pub(crate) fn note_stage(list: &crate::value::LazyList, method: &str, args: &[Value]) {
     let plain = |value: &Value| matches!(value.view(), ValueView::Int(_) | ValueView::Bool(_));
     let plain_args = args.iter().all(|arg| match arg.view() {
         ValueView::Pair(_, value) => plain(value),
         _ => plain(arg),
     });
-    if !plain_args || unread_source(list).is_none() {
-        return;
-    }
+    let over_map_grep = reads_map_grep(list);
+    let whole = plain_args && unread_source(list).is_some();
     if let Some(spec) = &list.lazy_pipe {
-        spec.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .whole_call = Some((Symbol::intern(method), args.to_vec()));
+        let mut spec = spec
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        spec.over_map_grep = over_map_grep;
+        if whole {
+            spec.whole_call = Some((Symbol::intern(method), args.to_vec()));
+        }
     }
 }
 
-/// Whether `value` is a Seq, a lazy list or an object, which may iterate by a
-/// method of its own, or a list with one inside.
+/// Whether the source of the stage `list` is a `.map` / `.grep`, or a stage or
+/// pipe over one.
+// Cost: O(p), p = the pipes between.
+fn reads_map_grep(list: &crate::value::LazyList) -> bool {
+    let Some(spec) = &list.lazy_pipe else {
+        return false;
+    };
+    let source = spec
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .source
+        .clone();
+    if source.is_seq_value() {
+        return matches!(source.view(), ValueView::Seq(body) if body.is_map_grep_or_stage());
+    }
+    matches!(source.view(), ValueView::LazyList(pipe)
+        if !pipe.is_genuinely_lazy() && reads_map_grep(&pipe))
+}
+
+/// Whether `.flat` of `value` runs no code: a number, a string, or a list of
+/// such values. Anything else (a Seq, an object with an `iterator`) is
+/// flattened by the stage, as it is pulled.
 // Cost: O(n), n = nested elements.
-fn holds_unread(value: &Value) -> bool {
+fn flattens_plainly(value: &Value) -> bool {
     let value = value.deref_container();
-    matches!(
-        value.view(),
-        ValueView::LazyList(_) | ValueView::Instance { .. }
-    )
-        || value.is_seq_value()
-        || value
-            .as_list_items()
-            .is_some_and(|items| items.iter().any(holds_unread))
+    match value.view() {
+        ValueView::Int(_)
+        | ValueView::Str(_)
+        | ValueView::Num(_)
+        | ValueView::Rat(..)
+        | ValueView::Bool(_)
+        | ValueView::Pair(..) => true,
+        ValueView::Array(items, ..) => items.iter().all(flattens_plainly),
+        _ => false,
+    }
 }
 
 /// The `.map` / `.grep` Seq nothing has read that `list`, a stage nothing has
@@ -275,7 +301,7 @@ fn unread_source(list: &crate::value::LazyList) -> Option<Value> {
 
 impl Interpreter {
     /// Every element of the unread stage `list`, by the built-in call it
-    /// stands for ([`note_whole_call`]): the callback runs in one bulk loop,
+    /// stands for ([`note_stage`]): the callback runs in one bulk loop,
     /// then the call reads its results. `None` when the stage has to be
     /// stepped.
     // Cost: the callback's calls plus the built-in call's.
@@ -292,8 +318,8 @@ impl Interpreter {
         };
         let source = unread_source(list)?;
         if method == crate::sym!("flat") {
-            // A callback that answers a Seq of its own leaves it to the stage,
-            // which pulls it; the source has run in bulk either way.
+            // The stage flattens what may run code; the source has run in
+            // bulk either way.
             let ValueView::Seq(body) = source.view() else {
                 return None;
             };
@@ -301,7 +327,7 @@ impl Interpreter {
                 Ok(elements) => elements,
                 Err(e) => return Some(Err(e)),
             };
-            if elements.iter().any(holds_unread) {
+            if !elements.iter().all(flattens_plainly) {
                 return None;
             }
         }

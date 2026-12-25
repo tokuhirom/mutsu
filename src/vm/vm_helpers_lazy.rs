@@ -690,7 +690,7 @@ impl Interpreter {
             };
         }
         if let Some(body) = value.seq_body_of()
-            && body.is_map_grep_source()
+            && body.is_map_grep_or_stage()
         {
             self.pull_seq_body(&body)?;
         }
@@ -844,7 +844,7 @@ impl Interpreter {
     /// `.map`/`.grep` Seq (docs/adr/0058).
     pub(crate) fn sink_map_grep_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
         if let Some(body) = value.seq_body_of()
-            && body.is_map_grep_source()
+            && body.is_map_grep_or_stage()
         {
             self.sink_seq_body(&body)?;
         }
