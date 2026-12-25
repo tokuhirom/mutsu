@@ -367,7 +367,9 @@ impl Interpreter {
             }
             let flat_items = match attrs.get(attr_sym).map(Value::view) {
                 Some(ValueView::Slip(items)) => Some(items.to_vec()),
-                Some(ValueView::Seq(items)) => Some(items.to_vec()),
+                Some(
+ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items),
+) => Some(items.to_vec()),
                 _ => None,
             };
             if let Some(items) = flat_items {

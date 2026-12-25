@@ -111,6 +111,8 @@ pub(crate) fn strip_quanthash_mixin_elem(val: &Value) -> &Value {
         ValueView::Hash(_)
             | ValueView::Array(_, _)
             | ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
             | ValueView::Slip(_)
             | ValueView::Set(_, _)
             | ValueView::Bag(_, _)
@@ -193,7 +195,7 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
                     insert_set_elem(elems, originals, item);
                 }
             }
-            ValueView::Seq(items) => {
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 for item in items.iter() {
                     insert_set_elem(elems, originals, item);
                 }

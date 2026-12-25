@@ -4649,7 +4649,9 @@ impl Interpreter {
                     ValueView::Array(items, _) => {
                         Value::array_with_kind(items.clone(), crate::value::ArrayKind::List)
                     }
-                    ValueView::Seq(items) => Value::array_with_kind(
+                    ValueView::Seq(items)
+                    | ValueView::HyperSeq(items)
+                    | ValueView::RaceSeq(items) => Value::array_with_kind(
                         crate::gc::Gc::new(crate::value::ArrayData::new(items.to_vec())),
                         crate::value::ArrayKind::List,
                     ),

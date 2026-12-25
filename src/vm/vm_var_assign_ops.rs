@@ -223,6 +223,8 @@ impl Interpreter {
                 idx.view(),
                 ValueView::Array(..)
                     | ValueView::Seq(_)
+                    | ValueView::HyperSeq(_)
+                    | ValueView::RaceSeq(_)
                     | ValueView::Slip(_)
                     | ValueView::Range(..)
                     | ValueView::RangeExcl(..)

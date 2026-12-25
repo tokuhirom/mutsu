@@ -43,7 +43,7 @@ impl Interpreter {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(SliceKeyTree::Nested(children, false))
             }
-            ValueView::Seq(items) => {
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 let children = items
                     .iter()
                     .map(|item| self.build_slice_key_tree(item))
@@ -356,7 +356,12 @@ impl Interpreter {
         // (1..3).map({die}); say "alive"` prints "alive").
         let idx_is_slice = matches!(
             idx.view(),
-            ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever
+            ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::HyperSeq(_)
+                | ValueView::RaceSeq(_)
+                | ValueView::Slip(_)
+                | ValueView::Whatever
         ) || idx.is_range();
         if idx_is_slice {
             self.own_stack_top_seq_for_store('@')?;
@@ -782,7 +787,13 @@ impl Interpreter {
                 // one-element list) to the bare key/index.
                 let idx_arg = match idx.view() {
                     ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
-                    ValueView::Seq(items) if items.len() == 1 => items[0].clone(),
+                    ValueView::Seq(items)
+                    | ValueView::HyperSeq(items)
+                    | ValueView::RaceSeq(items)
+                        if items.len() == 1 =>
+                    {
+                        items[0].clone()
+                    }
                     ValueView::Slip(items) if items.len() == 1 => items[0].clone(),
                     _ => idx.clone(),
                 };
@@ -910,7 +921,9 @@ impl Interpreter {
             ValueView::Array(items, kind) => {
                 matches!(kind, crate::value::ArrayKind::ItemList) || items.len() == 1
             }
-            ValueView::Seq(items) => items.len() == 1,
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+                items.len() == 1
+            }
             ValueView::Slip(items) => items.len() == 1,
             ValueView::Scalar(inner) => {
                 !inner.is_range() && !matches!(inner.view(), ValueView::Array(..))
@@ -934,7 +947,11 @@ impl Interpreter {
         // bare `Int` -- and only the rvalue shape consults it.
         let idx_is_scalar_subscript = match idx.view() {
             ValueView::Array(_, kind) => kind.is_itemized(),
-            ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever => false,
+            ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
+            | ValueView::Slip(_)
+            | ValueView::Whatever => false,
             _ => true,
         };
         // An *itemized* list/Range subscript is a SINGLE subscript, not a slice
@@ -1043,10 +1060,12 @@ impl Interpreter {
                 );
         let finite_positional_range = |b: i64| expand_positional_range && b != i64::MAX && b >= 0;
         let idx = match idx.view() {
-            ValueView::Seq(items) => Value::array_with_kind(
-                crate::value::Value::array_arc(items.to_vec()),
-                crate::value::ArrayKind::List,
-            ),
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+                Value::array_with_kind(
+                    crate::value::Value::array_arc(items.to_vec()),
+                    crate::value::ArrayKind::List,
+                )
+            }
             ValueView::Slip(items) => Value::array_with_kind(
                 crate::value::Value::array_arc(items.to_vec()),
                 crate::value::ArrayKind::List,
@@ -1125,7 +1144,11 @@ impl Interpreter {
             && !var_name.starts_with(['@', '%'])
             && !matches!(
                 idx.view(),
-                ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..)
+                ValueView::Array(..)
+                    | ValueView::Seq(..)
+                    | ValueView::HyperSeq(..)
+                    | ValueView::RaceSeq(..)
+                    | ValueView::Slip(..)
             )
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize))
@@ -2029,6 +2052,8 @@ impl Interpreter {
                         k.view(),
                         ValueView::Array(..)
                             | ValueView::Seq(..)
+                            | ValueView::HyperSeq(..)
+                            | ValueView::RaceSeq(..)
                             | ValueView::Slip(..)
                             | ValueView::LazyList(..)
                     )
@@ -2887,6 +2912,8 @@ impl Interpreter {
                         ValueView::Array(..)
                             | ValueView::Hash(_)
                             | ValueView::Seq(_)
+                            | ValueView::HyperSeq(_)
+                            | ValueView::RaceSeq(_)
                             | ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -4286,7 +4313,9 @@ impl Interpreter {
                 let idx_u = crate::runtime::to_int(&outer_idx) as usize;
                 let elem = match inner.view() {
                     ValueView::Array(items, _) => items.get(idx_u).cloned(),
-                    ValueView::Seq(items) => items.get(idx_u).cloned(),
+                    ValueView::Seq(items)
+                    | ValueView::HyperSeq(items)
+                    | ValueView::RaceSeq(items) => items.get(idx_u).cloned(),
                     ValueView::Slip(items) => items.get(idx_u).cloned(),
                     _ => None,
                 };
@@ -6902,7 +6931,9 @@ hash.insert(
             ValueView::Array(items, kind) => {
                 matches!(kind, crate::value::ArrayKind::ItemList) || items.len() == 1
             }
-            ValueView::Seq(items) => items.len() == 1,
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+                items.len() == 1
+            }
             ValueView::Slip(items) => items.len() == 1,
             ValueView::Range(..)
             | ValueView::RangeExcl(..)

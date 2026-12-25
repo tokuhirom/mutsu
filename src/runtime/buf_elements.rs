@@ -77,6 +77,8 @@ fn is_list(v: &Value) -> bool {
         v.view(),
         ValueView::Array(..)
             | ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
             | ValueView::Slip(_)
             | ValueView::LazyList(_)
             | ValueView::Hash(_)
@@ -157,7 +159,9 @@ impl Interpreter {
         Ok(match v.view() {
             ValueView::LazyList(list) => self.force_lazy_list_vm(&list)?,
             ValueView::Array(items, _) => items.to_vec(),
-            ValueView::Seq(items) => items.to_vec(),
+ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+ items.to_vec()
+}
             ValueView::Slip(items) => items.to_vec(),
             _ => crate::runtime::utils::value_to_list(v),
         })
