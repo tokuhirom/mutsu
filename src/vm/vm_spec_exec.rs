@@ -631,10 +631,15 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(r)?;
             }
-            SOp::StrEq(negate) => {
-                let r = kv::str_eq(&KV::of(stack.peek(1)?)?, &KV::of(stack.peek(0)?)?, negate)?;
+            SOp::StrCmp(cmp) => {
+                let holds = super::vm_spec_str_cmp::str_cmp(cmp, stack.peek(1)?, stack.peek(0)?)?;
                 stack.pop()?;
-                stack.set_top(r.into_value())?;
+                stack.set_top(Value::truth(holds))?;
+            }
+            SOp::StrCmpRead { cmp, left, right } => {
+                let read = (cmp, left, right);
+                let holds = super::vm_spec_str_cmp::str_cmp_read(run, locals, read)?;
+                stack.push(Value::truth(holds))?;
             }
             SOp::Not => {
                 let t = self.kernel_truthy(&KV::of(stack.peek(0)?)?)?;
@@ -825,6 +830,7 @@ impl Interpreter {
                 let v = stack.pop()?;
                 stack.set_top(v)?;
             }
+            SOp::ReplaceBelow(n) => stack.replace_below(usize::from(n))?,
             SOp::NamedPair => Self::spec_named_pair(stack)?,
             SOp::MakeHash(n) => self.spec_make_hash(stack, n)?,
             SOp::FromEnd { k, upto, at } => self.spec_from_end(run.body, stack, (k, upto, at))?,

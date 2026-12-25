@@ -75,7 +75,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::Arith(_)
         | SOp::Divide(_)
         | SOp::NumCmp(_)
-        | SOp::StrEq(_)
+        | SOp::StrCmp(_)
         | SOp::Index
         | SOp::IndexKey
         | SOp::IndexRecv(_)
@@ -91,6 +91,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::CallAttrCode { arity, .. } => (usize::from(arity), 1),
         SOp::Dup => (1, 2),
         SOp::Nip => (2, 1),
+        SOp::StrCmpRead { .. } => (0, 1),
+        SOp::ReplaceBelow(n) => (usize::from(n) + 1, usize::from(n)),
         SOp::AccessorElemStore(_) => (5, 1),
         SOp::VarTarget => (1, 1),
         SOp::SubscriptAdverb(lexchain) => (5 + usize::from(lexchain), 1),

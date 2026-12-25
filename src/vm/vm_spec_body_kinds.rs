@@ -41,12 +41,14 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Arith(_)
         | SOp::Divide(_)
         | SOp::NumCmp(_)
-        | SOp::StrEq(_)
+        | SOp::StrCmp(_)
+        | SOp::StrCmpRead { .. }
         | SOp::Not
         | SOp::Truthy
         | SOp::Dup
         | SOp::Pop
         | SOp::Nip
+        | SOp::ReplaceBelow(_)
         | SOp::JumpIfFalse(_)
         | SOp::JumpIfTrue(_)
         | SOp::Jump(_)
@@ -132,7 +134,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Arith(_)
             | SOp::Divide(_)
             | SOp::NumCmp(_)
-            | SOp::StrEq(_)
+            | SOp::StrCmp(_)
+            | SOp::StrCmpRead { .. }
             | SOp::Not
             | SOp::Truthy
             | SOp::JumpIfFalse(_)

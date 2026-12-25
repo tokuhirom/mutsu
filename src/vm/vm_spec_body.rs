@@ -26,6 +26,7 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+use super::vm_operator_values::StrCmp;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
@@ -691,8 +692,25 @@ impl SpecBody {
                 OpCode::NumLe => SOp::NumCmp(NumCmp::Le),
                 OpCode::NumGt => SOp::NumCmp(NumCmp::Gt),
                 OpCode::NumGe => SOp::NumCmp(NumCmp::Ge),
-                OpCode::StrEq => SOp::StrEq(false),
-                OpCode::StrNe => SOp::StrEq(true),
+                OpCode::StrEq => SOp::StrCmp(StrCmp::Eq),
+                OpCode::StrNe => SOp::StrCmp(StrCmp::Ne),
+                OpCode::StrLt => SOp::StrCmp(StrCmp::Lt),
+                OpCode::StrGt => SOp::StrCmp(StrCmp::Gt),
+                OpCode::StrLe => SOp::StrCmp(StrCmp::Le),
+                OpCode::StrGe => SOp::StrCmp(StrCmp::Ge),
+                OpCode::StrEqLocalConst { .. } | OpCode::StrCmpLocals { .. }
+                    if let Some(s) = super::vm_spec_str_cmp::str_cmp_op(
+                        body,
+                        op,
+                        (&declared, &plan),
+                        (def, inv_offset),
+                    ) =>
+                {
+                    s
+                }
+                OpCode::ReplaceBelow(n) if (1..=depth).contains(&(*n as usize + 1)) => {
+                    SOp::ReplaceBelow(u8::try_from(*n).ok()?)
+                }
                 OpCode::Not => SOp::Not,
                 OpCode::BoolCoerce => SOp::Truthy,
                 OpCode::Dup => SOp::Dup,

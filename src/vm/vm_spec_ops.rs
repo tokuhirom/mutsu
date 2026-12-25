@@ -2,9 +2,11 @@
 //! ADR-22739).
 
 use super::vm_method_kernel_value::NumCmp;
+use super::vm_operator_values::StrCmp;
 use super::vm_spec_body::SpecReturn;
 use super::vm_spec_body_loop::SpecLoop;
 use super::vm_spec_body_shape::kind_fixes_type_check;
+use super::vm_spec_str_cmp::StrFrom;
 use crate::symbol::Symbol;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
@@ -258,8 +260,14 @@ pub(super) enum SOp {
     Divide(DivOp),
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
-    /// `eq` (`false`) or `ne` (`true`) of two plain strings.
-    StrEq(bool),
+    /// `eq`, `ne`, `lt`, `gt`, `le` or `ge` of two plain strings.
+    StrCmp(StrCmp),
+    /// The same on operands read in place (`vm_spec_str_cmp`).
+    StrCmpRead {
+        cmp: StrCmp,
+        left: StrFrom,
+        right: StrFrom,
+    },
     /// Prefix `!` / `not`.
     Not,
     /// `?v` / `so v`: the top value's truth.
@@ -408,6 +416,9 @@ pub(super) enum SOp {
     /// Drop the value below the top one: a `given`'s topic, once a clause
     /// has left its value (`vm_spec_body_given`).
     Nip,
+    /// Pop the top value into the place of the `n`th below it, unless a
+    /// container is there (`OpCode::ReplaceBelow`).
+    ReplaceBelow(u8),
     /// The `SmartMatchExpr` at body op `at` whose right side is numeric
     /// constants joined by `|` (`const_num_rhs`): a numeric test of the top
     /// value.
