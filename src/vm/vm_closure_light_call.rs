@@ -527,7 +527,10 @@ impl Interpreter {
                 Some(LightCallLegacy::Topic) => return None,
                 None => LightBind::Def(match filled {
                     Some(fill) => &fill.params,
-                    None => param_syms.light_def_params.as_deref()?,
+                    None => param_syms
+                        .light_def_params
+                        .as_deref()
+                        .or(param_syms.light_call_params.as_deref())?,
                 }),
             }
         };
@@ -575,14 +578,17 @@ impl Interpreter {
             // pointy block does.
             LightBind::Def(params) => {
                 params.iter().zip(args).all(|(p, a)| {
+                    if let Some(sigil) = p.aggregate() {
+                        return self.light_call_takes_aggregate(p, sigil, a);
+                    }
                     p.nominal()
                         .is_none_or(|n| self.light_nominal_admits(n.name(), n.admits(a)))
                         && (light_def_arg_is_plain_value(a)
                             || (!p.implicit_any() && light_def_arg_is_object(a)))
                 }) && !(sources_any
-                    && params
-                        .iter()
-                        .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep))
+                    && params.iter().any(|p| {
+                        p.bind() == crate::vm::ScalarParamBind::Keep && p.aggregate().is_none()
+                    }))
             }
             // A placeholder takes the general binder's `ParamDef` path, as
             // a plain `$` parameter does above (a block's `Mu` parameter, so
@@ -653,6 +659,9 @@ impl Interpreter {
         for i in 0..arity {
             let arg = arg_at(self, i);
             let val = match bind {
+                LightBind::Def(params) if params[i].aggregate().is_some() => {
+                    super::vm_light_aggregate_params::light_aggregate_value(arg)
+                }
                 LightBind::Def(params) => {
                     crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(params[i].bind(), arg)
                 }

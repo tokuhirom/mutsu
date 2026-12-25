@@ -179,6 +179,9 @@ pub struct LightDefParam {
     /// against the implicit `Any`. A block parameter defaults to `Mu` and is
     /// not checked, as is a declared `Mu $x`.
     implicit_any: bool,
+    /// The sigil of a plain `@x` or `%x`, which binds the argument's own
+    /// container ([`light_call_params`]).
+    aggregate: Option<char>,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -216,6 +219,10 @@ impl LightDefParam {
 
     pub fn nominal(&self) -> Option<CoreNominal> {
         self.nominal
+    }
+
+    pub fn aggregate(&self) -> Option<char> {
+        self.aggregate
     }
 }
 
@@ -339,7 +346,57 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
         mu_typed,
         nominal,
         implicit_any: !mu_typed && nominal.is_none() && !pd.block_param,
+        aggregate: None,
     })
+}
+
+/// The parameters of a signature with plain `@x` or `%x` ones among those
+/// [`light_def_params`] takes, or `None` for any other signature. Only the
+/// light closure *call* binds it, for arguments that are such containers.
+/// `names` is the signature of a closure that has no `ParamDef`s.
+// Cost: O(p + t), p = parameter count, t = the parameters' total trait count
+// and name lengths.
+pub fn light_call_params(
+    names: &[String],
+    param_defs: &[ParamDef],
+) -> Option<Box<[LightDefParam]>> {
+    if param_defs.is_empty() {
+        return names
+            .iter()
+            .map(|name| {
+                let sigil = name.chars().next().filter(|c| matches!(c, '@' | '%'))?;
+                (is_plain_scalar_param_name(&name[1..]) && !name[1..].starts_with('_'))
+                    .then(|| aggregate_param(name, sigil))
+            })
+            .collect::<Option<Box<[_]>>>()
+            .filter(|params| !params.is_empty());
+    }
+    let params: Box<[_]> = param_defs
+        .iter()
+        .map(
+            |pd| match crate::opcode::FastParamCheck::light_aggregate_sigil(pd) {
+                Some(sigil) => Some(aggregate_param(&pd.name, sigil)),
+                None => light_def_param(pd),
+            },
+        )
+        .collect::<Option<_>>()?;
+    params
+        .iter()
+        .any(|p| p.aggregate.is_some())
+        .then_some(params)
+}
+
+// Cost: O(n), n = the name's length.
+fn aggregate_param(name: &str, sigil: char) -> LightDefParam {
+    LightDefParam {
+        sym: Symbol::intern(name),
+        bind: ScalarParamBind::Keep,
+        readonly: ReadonlyKind::Alias,
+        mu_typed: false,
+        nominal: None,
+        implicit_any: false,
+        aggregate: Some(sigil),
+    }
 }
 
 /// Whether every `ParamDef` is a `$^name` placeholder with nothing else on it

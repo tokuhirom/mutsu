@@ -260,7 +260,8 @@ impl LightClosureShape {
                     declared |= 1u64 << slot;
                     needs_names = true;
                 }
-                // Element stores and pushes into one.
+                // Element stores and pushes into one, or into the container an
+                // `@x` or `%x` parameter shares.
                 OpCode::IndexAssignLocal { slot, name_idx, .. }
                 | OpCode::PostIncrementIndex(name_idx, Some(slot), _)
                 | OpCode::PostDecrementIndex(name_idx, Some(slot), _)
@@ -270,7 +271,14 @@ impl LightClosureShape {
                     target_name_idx: name_idx,
                     target_slot: Some(slot),
                     ..
-                } if slot_in(declared, *slot) && names_slot(cc, *name_idx, *slot) => {}
+                } if (*slot as usize) < cc.locals.len()
+                    && names_slot(cc, *name_idx, *slot)
+                    && cc
+                        .const_sym(*name_idx)
+                        .with_str(|n| n.starts_with(['@', '%'])) =>
+                {
+                    needs_names = true;
+                }
                 OpCode::MakeHash(0) => {}
                 OpCode::SetLocalDecl { slot, .. } | OpCode::SetLocal(slot)
                     if slot_in(declared, *slot) => {}
@@ -384,12 +392,35 @@ impl LightClosureShape {
                     upvalues.push(*index);
                     code_var_upvalues.push((*index, *name_idx));
                 }
+                // `&!name(...)` reads the attribute from the captured `self`.
+                OpCode::CallOnCodeVar {
+                    name_idx,
+                    upvalue: None,
+                    local_slot: None,
+                    ..
+                } if cc.const_sym(*name_idx).with_str(private_code_attribute)
+                    && !cc.locals_sym.contains(&crate::sym!("self")) =>
+                {
+                    needs_names = true;
+                    named_captures.push(crate::sym!("self"));
+                    sourced_captures.extend(captured_arg_sources(cc, ip));
+                }
+                // A callee may bind a variable the arguments name, which it
+                // finds in the frame's tier.
                 OpCode::CallOnValue {
                     arg_sources_idx, ..
                 } => {
                     if !call_args_unsourced(cc, *arg_sources_idx) {
-                        return None;
+                        needs_names = true;
+                        sourced_captures.extend(captured_arg_sources(cc, ip));
                     }
+                }
+                // The enclosing method's `self`.
+                OpCode::GetBareWordOverScalar(name_idx, _)
+                    if cc.const_sym(*name_idx) == crate::sym!("self")
+                        && !cc.locals_sym.contains(&crate::sym!("self")) =>
+                {
+                    named_captures.push(crate::sym!("self"));
                 }
                 // The element-container argument's gate asks the callee's
                 // signature: of a code value on the stack, or of a
@@ -646,6 +677,12 @@ fn plain_scalar_name(name: &str) -> bool {
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
         && name != "self"
+}
+
+/// Whether `name` is the storage name of a private `&!name` attribute.
+// Cost: O(|name|).
+fn private_code_attribute(name: &str) -> bool {
+    name.strip_prefix('!').is_some_and(plain_scalar_name)
 }
 
 /// Whether `slots` holds `slot`.
