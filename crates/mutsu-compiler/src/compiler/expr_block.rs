@@ -243,7 +243,10 @@ impl Compiler {
                         positional: is_positional,
                     });
                     self.fatalize_element_topic(topic);
-                } else if let Some(source) = self.symbolic_container_source(topic) {
+                } else if let Some(source) = self
+                    .symbolic_container_source(topic)
+                    .or_else(|| self.assigned_element_source(topic))
+                {
                     self.compile_choice_operand(&source, false);
                     tagged_source = true;
                     choice_topic = true;
@@ -395,7 +398,14 @@ impl Compiler {
                 {
                     self.with_tmp_sources.insert(name.clone(), source);
                 }
-                self.compile_expr(expr);
+                match self.assigned_element_source(expr) {
+                    // `with (@a[$i++] = 3) { $_ = 4 }`: the element.
+                    Some(element @ (Expr::Index { .. } | Expr::MultiDimIndex { .. })) => {
+                        self.compile_element_reference(&element);
+                    }
+                    Some(result) => self.compile_expr(&result),
+                    None => self.compile_expr(expr),
+                }
                 // A method call condition (`with $obj.attr`) asks an `is rw`
                 // accessor for the attribute's container, which the raw store
                 // keeps for the topic to alias (#20067), as `given` does.
@@ -1850,10 +1860,10 @@ impl Compiler {
         // the same block is writable when called with an lvalue.
         // The sources the VM binds `is rw` parameters from describe what is
         // passed, i.e. the element of an assignment argument (see
-        // `assign_arg_element`), not the assignment.
+        // `assign_arg_source`), not the assignment.
         let source_args: Vec<Expr> = args
             .iter()
-            .map(|a| Self::assign_arg_element(a).unwrap_or_else(|| a.clone()))
+            .map(|a| Self::assign_arg_source(a).unwrap_or_else(|| a.clone()))
             .collect();
         // A read-only scalar parameter (`sub f($x) { $b($x) }`) has no
         // container behind it either: the block's implicit `$_` is bound to
@@ -1922,7 +1932,7 @@ impl Compiler {
                 {
                     continue;
                 }
-                if let Some(element) = Self::assign_arg_element(arg) {
+                if Self::is_assigned_arg(arg, true) {
                     let callee = crate::opcode::RwArgCallee::CodeVar {
                         name_idx: code_var_idx,
                     };
@@ -1932,10 +1942,10 @@ impl Compiler {
                         positional_indices[i],
                         i as u32,
                         |s| s.compile_expr(arg),
-                        |s| {
-                            s.compile_expr(&element);
-                            s.maybe_promote_attr_arg_read(&element);
-                            s.mark_call_on_arg(callee, positional_indices[i], i as u32, &element);
+                        |s, element| {
+                            s.compile_expr(element);
+                            s.maybe_promote_attr_arg_read(element);
+                            s.mark_call_on_arg(callee, positional_indices[i], i as u32, element);
                         },
                     );
                 } else {
@@ -2013,7 +2023,7 @@ impl Compiler {
                 {
                     continue;
                 }
-                if let Some(element) = Self::assign_arg_element(arg) {
+                if Self::is_assigned_arg(arg, true) {
                     let callee = crate::opcode::RwArgCallee::Code;
                     self.compile_gated_assigned_arg(
                         arg,
@@ -2021,10 +2031,10 @@ impl Compiler {
                         positional_indices[i],
                         i as u32,
                         |s| s.compile_expr(arg),
-                        |s| {
-                            s.compile_expr(&element);
-                            s.maybe_promote_attr_arg_read(&element);
-                            s.mark_call_on_arg(callee, positional_indices[i], i as u32, &element);
+                        |s, element| {
+                            s.compile_expr(element);
+                            s.maybe_promote_attr_arg_read(element);
+                            s.mark_call_on_arg(callee, positional_indices[i], i as u32, element);
                         },
                     );
                 } else {

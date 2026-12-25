@@ -36,7 +36,9 @@ impl Compiler {
             self.compile_expr(arg);
             return;
         }
-        let source = self.symbolic_container_source(arg);
+        let source = self
+            .symbolic_container_source(arg)
+            .or_else(|| self.assigned_element_source(arg));
         let arg = source.as_ref().unwrap_or(arg);
         if matches!(arg.peel_parens(), Expr::Binary { .. })
             && self.compile_container_choice(arg, Self::compile_return_rw_arg)
@@ -814,6 +816,12 @@ impl Compiler {
             self.compile_call_arg_with_escape(&source, escaping);
             return;
         }
+        if self.bind_target_direct
+            && let Some(source) = self.assigned_element_source(arg)
+        {
+            self.compile_call_arg_with_escape(&source, escaping);
+            return;
+        }
         // `f(OUTER::<$x>)`, `my $r := $OUTER::x`: the variable, not its value.
         if Self::is_outer_entry(arg) {
             let is_bind = std::mem::take(&mut self.bind_target_direct);
@@ -1450,7 +1458,7 @@ impl Compiler {
         if let Some(callee_name) = callee
             && positional.is_some()
             && !callee_name.starts_with("__mutsu_")
-            && let Some(element) = Self::index_assign_arg_element(arg)
+            && Self::is_assigned_arg(arg, false)
         {
             let name_idx = self.code.add_constant(Value::str(callee_name.to_string()));
             self.compile_gated_assigned_arg(
@@ -1459,7 +1467,9 @@ impl Compiler {
                 positional,
                 0,
                 |s| s.compile_call_arg_with_escape(arg, escaping),
-                |s| s.compile_named_callee_index_arg(callee, positional, &element, escaping),
+                |s, element| {
+                    s.compile_named_callee_index_arg(callee, positional, element, escaping)
+                },
             );
             return;
         }

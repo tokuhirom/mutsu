@@ -163,6 +163,35 @@ pub(super) fn xor_as_conditional(expr: &Expr) -> Option<Expr> {
     Some(answer)
 }
 
+/// The element `target` of `@a[f()] += v`, named through the temporary in which
+/// `expanded` keeps the subscript.
+// Cost: O(n), n = nodes of `target`.
+fn element_of_held_subscript(target: &Expr, expanded: &Expr) -> Option<Expr> {
+    let Expr::Index {
+        target,
+        is_positional,
+        spelling,
+        ..
+    } = target.peel_parens()
+    else {
+        return None;
+    };
+    let Expr::DoBlock { body, .. } = expanded else {
+        return None;
+    };
+    let Some(crate::ast::Stmt::VarDecl { name, .. }) = body.first() else {
+        return None;
+    };
+    (name.starts_with("__mutsu_idx_")
+        && (is_aggregate_var(target) || Compiler::choice_reads_twice(target)))
+    .then(|| Expr::Index {
+        target: target.clone(),
+        index: Box::new(Expr::Var(name.clone())),
+        is_positional: *is_positional,
+        spelling: *spelling,
+    })
+}
+
 impl Compiler {
     /// Run `compile` as an expression of its own: what is asked of the bind
     /// source or the argument around it is not asked of `compile`'s operands.
@@ -429,8 +458,12 @@ impl Compiler {
                     return None;
                 };
                 let target = call.callable.peel_parens();
-                if matches!(target, Expr::CompoundAssign { .. }) {
-                    let source = self.compound_assigned_source(target)?;
+                if matches!(target, Expr::CompoundAssign { .. }) || Self::assigns_to_element(target)
+                {
+                    let source = match target {
+                        Expr::CompoundAssign { .. } => self.compound_assigned_source(target)?,
+                        _ => self.run_element_assign(target)?,
+                    };
                     return Some(crate::rakuast::lower_expression_assign(
                         crate::ast::parsed::Assign::written(source, args.get(2)?.clone()),
                     ));
@@ -465,6 +498,11 @@ impl Compiler {
             self.outside_container_position(|c| c.compile_expr(expr));
             self.code.emit(OpCode::Pop);
             return Some(result);
+        }
+        if let Some(element) = element_of_held_subscript(target, expanded) {
+            self.outside_container_position(|c| c.compile_expr(expr));
+            self.code.emit(OpCode::Pop);
+            return Some(element);
         }
         if !Self::reads_back(target, rhs) {
             return None;
@@ -664,6 +702,10 @@ impl Compiler {
         below: u32,
         arg: &Expr,
     ) -> bool {
+        if Self::is_assigned_arg(arg, false) {
+            self.compile_assigned_method_arg(method, positional, below, arg);
+            return true;
+        }
         if !self.may_choose_container(arg) {
             return false;
         }
@@ -887,7 +929,10 @@ impl Compiler {
             quoted: false,
             sugar: false,
         };
-        if let Some(source) = self.symbolic_container_source(target) {
+        if let Some(source) = self
+            .symbolic_container_source(target)
+            .or_else(|| self.assigned_element_source(target))
+        {
             self.compile_expr(&var_of(&source));
             return true;
         }
@@ -914,7 +959,10 @@ impl Compiler {
     /// any other element.
     // Cost: O(a), a = arms of the conditional, plus compiling them.
     pub(super) fn compile_list_choice_element(&mut self, elem: &Expr) -> bool {
-        if let Some(source) = self.symbolic_container_source(elem) {
+        if let Some(source) = self
+            .symbolic_container_source(elem)
+            .or_else(|| self.assigned_element_source(elem))
+        {
             self.compile_list_choice_arm(&source);
             return true;
         }
@@ -959,6 +1007,7 @@ impl Compiler {
             self.compile_list_choice_arm(expr.peel_parens());
             return true;
         }
-        self.may_choose_container(expr) && self.compile_list_choice_element(expr)
+        (self.may_choose_container(expr) || Self::assigns_to_element(expr))
+            && self.compile_list_choice_element(expr)
     }
 }

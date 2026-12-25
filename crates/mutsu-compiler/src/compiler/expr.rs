@@ -1089,12 +1089,13 @@ impl Compiler {
             Expr::UserRoutineCall { name, args, .. } => {
                 self.compile_expr_user_routine_call(name, args);
             }
-            // `($k //= 3) = 4` runs the first assignment, then writes its target.
+            // `($k //= 3) = 4`, `(@a[$i++] = 3) = 4` run the first assignment,
+            // then write its target.
             Expr::LvalueCall { args, .. }
-                if matches!(
-                    args.first().map(Expr::peel_parens),
-                    Some(Expr::CompoundAssign { .. })
-                ) && let Some(source) = self.symbolic_container_source(expr) =>
+                if args.first().is_some_and(|target| {
+                    matches!(target.peel_parens(), Expr::CompoundAssign { .. })
+                        || Self::assigns_to_element(target)
+                }) && let Some(source) = self.symbolic_container_source(expr) =>
             {
                 self.compile_expr(&source);
             }
@@ -1648,6 +1649,9 @@ impl Compiler {
                 expanded,
                 ..
             } => {
+                if self.compile_compound_on_assigned(target, op, rhs) {
+                    return;
+                }
                 if (op == ".=" && self.compile_pseudo_stash_method_assign(target, rhs))
                     || self.compile_pseudo_stash_logical_assign(target, op, rhs)
                 {
@@ -2075,7 +2079,11 @@ impl Compiler {
                 self.compile_expr(&Expr::IndexBindValue(else_expr.clone()));
                 self.code.patch_jump(jump_end);
             }
-            Expr::IndexBindValue(rhs) if let Some(source) = self.symbolic_container_source(rhs) => {
+            Expr::IndexBindValue(rhs)
+                if let Some(source) = self
+                    .symbolic_container_source(rhs)
+                    .or_else(|| self.assigned_element_source(rhs)) =>
+            {
                 self.compile_expr(&Expr::IndexBindValue(Box::new(source)));
             }
             Expr::IndexBindValue(rhs) => {
