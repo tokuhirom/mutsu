@@ -466,6 +466,7 @@ impl Compiler {
         // Hoist sub declarations within the sub body
         sub_compiler.mark_lexical_body(body);
         sub_compiler.hoist_sub_decls(body, true);
+        sub_compiler.note_registered_lexsubs(body);
         // ...and the body's typed `my` declarations, which are in effect for the
         // whole routine body, not just from their textual position (see
         // `hoist_typed_var_decls`).
@@ -684,9 +685,12 @@ impl Compiler {
             || self.in_closure_body
             || self.in_role_body);
         // A value-position block (`do { my sub h {...} }`) opens a nested
-        // declaration scope without setting `lexically_in_block` (#22076).
-        sub_compiler.code.declared_in_block =
-            self.lexically_in_block || self.in_closure_body || self.decl_scope_depth > 0;
+        // declaration scope without setting `lexically_in_block` (#22076). The
+        // scope of an `EVAL`'s unit ends like a block's.
+        sub_compiler.code.declared_in_block = self.lexically_in_block
+            || self.in_closure_body
+            || self.decl_scope_depth > 0
+            || self.in_eval_unit;
         // The import regions of the blocks the declaration sits in: the frame
         // does not hide what those blocks imported
         // (`hide_unit_names_from_frame`).
@@ -1742,6 +1746,7 @@ impl Compiler {
         }
         Self::force_param_chunk_captures(&mut sub_compiler, param_defs);
         Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
+        Self::note_param_chunk_lexsubs(&mut sub_compiler, param_defs);
         // A WhateverCode is a compiler-generated callable, not a source lexical
         // scope. Its `my` declarations therefore use captured slots belonging to
         // the surrounding source block.
@@ -1805,7 +1810,9 @@ impl Compiler {
         sub_compiler.hoist_sub_decls(body, true);
         // A method body's own routines are frame lexicals, like a sub body's:
         // a closure that captured one as a binding would disqualify it.
-        if !(is_routine && frame_lexicals) {
+        if is_routine && frame_lexicals {
+            sub_compiler.note_registered_lexsubs(body);
+        } else {
             sub_compiler.note_block_lexsubs(body);
         }
         // ...and the body's typed `my` declarations (see `hoist_typed_var_decls`).

@@ -300,6 +300,7 @@ impl Interpreter {
             }
         };
         drop(module_owned_exports_r);
+        let class_body = self.class_body_routines_to_keep(&touched_keys, &functions, &proto_functions);
         let module_protos = self.module_protos_missing_from(&proto_functions);
         let mut guard = self.types.routines_mut();
         let registry = guard.deref_mut_tables();
@@ -307,7 +308,7 @@ impl Interpreter {
         registry.proto_functions = proto_functions;
         registry.token_defs = token_defs;
         registry.proto_subs_restore(proto_subs);
-        for (key, def) in module_protos {
+        for (key, def) in module_protos.into_iter().chain(class_body.protos) {
             registry.proto_subs_insert(key.resolve());
             std::sync::Arc::make_mut(&mut registry.proto_functions).insert(key, def);
         }
@@ -348,7 +349,7 @@ impl Interpreter {
                 registry.functions_mut().insert(key, def);
             }
         }
-        for (key, def) in new_exported {
+        for (key, def) in new_exported.into_iter().chain(class_body.functions) {
             registry.functions_mut().insert(key, def);
         }
         drop(guard);

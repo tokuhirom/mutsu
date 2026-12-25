@@ -960,6 +960,12 @@ fn captured_lexical_cells(
                 .map(|cell| (*sym, cell.clone()))
         })
         .collect();
+    for name in &chunk.code.lexsub_refs {
+        let amp = super::dispatch_key::amp_sym(*name);
+        if let Some(value) = captured.get(&amp) {
+            cells.push((amp, value.clone()));
+        }
+    }
     // A constant the default names resolves through its declaring scope,
     // not a same-named one where `.new` runs (#20613).
     for key in bareword_term_keys(&chunk.code) {
@@ -1014,6 +1020,14 @@ impl Interpreter {
                 && value.is_container_ref()
             {
                 cells.insert(sym, value.clone());
+            }
+        }
+        // A routine of the declaring block is bound by the registration
+        // (`bind_attr_default_lexsubs`).
+        for name in &chunk.code.lexsub_refs {
+            let amp = super::dispatch_key::amp_sym(*name);
+            if let Some(value) = self.env.get_sym(amp) {
+                cells.insert(amp, value.clone());
             }
         }
         // A constant is bound once: its value is captured as it is now.

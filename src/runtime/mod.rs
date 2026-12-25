@@ -672,6 +672,8 @@ struct CarrierCompileCtxKey {
     /// The import sets a regex code block compiles under (empty for every
     /// other body): they change which routines its calls reach.
     import_chain: Vec<Symbol>,
+    /// The routines a regex literal's code reads as bindings of its scope.
+    regex_routines: Vec<Symbol>,
     distribution: Option<Value>,
     /// ADR-0037 §2.3's classification (only ever set when `is_eval_unit`),
     /// which affects the compiled bytecode beyond what `in_routine` alone
@@ -773,12 +775,16 @@ const CARRIER_COMPILE_CACHE_MAX_CONTEXTS_PER_ID: usize = 4;
 struct MapGrepCacheKey {
     origin: Arc<CompiledCode>,
     lexically_in_routine: bool,
+    /// Compiled for a reader that copies the value of the Pair the body ends
+    /// with (`resolution_map_grep::copied_pair_topic_block`).
+    copied_pairs: bool,
 }
 
 impl PartialEq for MapGrepCacheKey {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.origin, &other.origin)
             && self.lexically_in_routine == other.lexically_in_routine
+            && self.copied_pairs == other.copied_pairs
     }
 }
 
@@ -788,6 +794,7 @@ impl std::hash::Hash for MapGrepCacheKey {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         (Arc::as_ptr(&self.origin) as usize).hash(state);
         self.lexically_in_routine.hash(state);
+        self.copied_pairs.hash(state);
     }
 }
 
@@ -1995,7 +2002,7 @@ pub struct Interpreter {
     /// over-approximation, so it is consulted only when the compiler found a
     /// closure in the body (or in one of its routines) that names one of the
     /// body's routines, or runs `EVAL`
-    /// (`CompiledCode::closures_name_inner_routines`, #20997): a `.wrap`
+    /// (`CompiledCode::inner_routine_escape`, #20997): a `.wrap`
     /// wrapper or a `.map` block naming none of them no longer keeps them
     /// registered. A routine that declares no inner routines never pays for
     /// the snapshot at all (`declares_inner_routines` gates it).

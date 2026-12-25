@@ -1942,6 +1942,7 @@ fn postfix_expr_loop_from<'a>(
             let after_bang = &rest[1..];
             if let Some((r, name)) = parse_private_method_name(after_bang) {
                 let name = Symbol::intern(&name);
+                crate::parser::private_calls::note(after_bang, name);
                 // A slang's `methodop` token covers the `!` dotty too (rakudo's
                 // `privop` is `'!' <methodop>`): `self!method (args)` may be a
                 // private method call with the parenthesized args (Text::CSV's

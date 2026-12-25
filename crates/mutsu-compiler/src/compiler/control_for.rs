@@ -688,9 +688,9 @@ impl Compiler {
                     .emit(OpCode::TagContainerRef(source_idx, source_slot));
             }
         }
-        // If the for-loop parameter name already has a local slot (e.g. from a
-        // prior `my $i` in an enclosing scope), tell the VM so it can keep the
-        // local in sync with the env on each iteration and on redo.
+        // If the for-loop parameter name already has a local slot (a free
+        // variable's, say), tell the VM so it can keep the local in sync with
+        // the env on each iteration and on redo.
         // A scalar, array, hash or sigilless parameter with no slot yet gets
         // one for the loop (#17530): the VM binds it into `param_local` as well
         // as `env` on every
@@ -746,6 +746,22 @@ impl Compiler {
             } else {
                 self.alloc_local(p);
             }
+        }
+        // A parameter that shadows a variable an enclosing scope of this chunk
+        // declared gets a slot of its own too: the outer variable stays in its
+        // slot, where a sub or closure over it finds it during the loop
+        // (ADR-23781: a declaration is one place).
+        let shadowed_by_param = param
+            .as_ref()
+            .filter(|p| {
+                fresh_single_param.is_none()
+                    && Self::is_plain_lexical_name(p)
+                    && self.local_scopes.iter().any(|f| f.contains_key(p.as_str()))
+                    && !super::body_scans::loop_param_slot_hazard(&loop_body)
+            })
+            .and_then(|p| Some((p.clone(), self.local_map.get(p.as_str()).copied()?)));
+        if let Some((p, _)) = &shadowed_by_param {
+            self.alloc_fresh_local(p);
         }
         let param_local = param
             .as_ref()
@@ -1348,6 +1364,9 @@ impl Compiler {
             && !param_slot_only
         {
             self.retired_loop_param_slots.insert(name.clone(), slot);
+        }
+        if let Some((name, outer)) = shadowed_by_param {
+            self.local_map.insert(name, outer);
         }
         // So do slot-bound multi-parameters' hidden slots: after the loop the
         // names are the enclosing bindings again.

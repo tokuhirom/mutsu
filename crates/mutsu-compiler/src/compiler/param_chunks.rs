@@ -311,6 +311,9 @@ impl Compiler {
         // A bare `h()` reaches a `my &h` visible at the declaration exactly as
         // it would in the routine's body: as the `&h(...)` call (#22041).
         chunk_compiler.param_chunk_visible_amps = self.visible_amp_call_targets();
+        // And a routine of the scopes around the declaration as the binding
+        // the owner holds (`note_param_chunk_lexsubs`).
+        chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
         chunk_compiler.enclosing_package = Some(package.package.clone());
         chunk_compiler.set_current_package(package.scope.clone());
         chunk_compiler.is_routine = true;
@@ -391,6 +394,21 @@ impl Compiler {
                 sym.with_str(|name| child.note_forced_outer_scalar_capture(name, writes));
             }
         }
+    }
+
+    /// Make `child`, the compiler of the method or closure that owns
+    /// `param_defs`, hold the bindings of the enclosing scopes' routines that
+    /// the signature's chunks call.
+    // Cost: O(c * r), c = chunks in the signature, r = routines they call.
+    pub(super) fn note_param_chunk_lexsubs(
+        child: &mut Compiler,
+        param_defs: &[crate::ast::ParamDef],
+    ) {
+        Self::visit_param_chunks(param_defs, &mut |chunk| {
+            for name in &chunk.code.lexsub_refs {
+                child.note_lexsub_ref(*name);
+            }
+        });
     }
 
     // Cost: O(p), p = the parameters, sub-signatures included.
