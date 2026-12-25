@@ -581,7 +581,7 @@ impl Interpreter {
 
     /// [`crate::opcode::OpCode::ConsumeReifiedSeq`]: the invocant of an explicit
     /// `.list` call, on top of the stack, is consumed when it is a `Seq`
-    /// (#9930). The method dispatch's own `"list"` arm cannot do this, since
+    /// (#9930), and a hyper or race sequence gives its iterator (#24310). The method dispatch's own `"list"` arm cannot do this, since
     /// `@$s` reaches it under the same name and must keep re-reading a
     /// reified body; the compiler marks only the explicit call.
     // Cost: O(n) to move the n elements of a Seq into the replacement Seq, O(1) otherwise.
@@ -591,7 +591,14 @@ impl Interpreter {
                 "Interpreter stack underflow in ConsumeReifiedSeq",
             ));
         };
-        let listed = self.consume_seq_as_list(top)?;
+        // A hyper or race sequence gives its iterator; `@$s` caches it.
+        let held = top.descalarize();
+        let listed = if held.holds_seq_body() && !held.is_seq_value() {
+            self.read_hyper_seq(held, crate::value::HyperRead::List)?;
+            crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(held).unwrap_or(top)
+        } else {
+            self.consume_seq_as_list(top)?
+        };
         self.stack.push(listed);
         Ok(())
     }

@@ -1,5 +1,6 @@
 use super::list_assign_slices::{
-    SizedTargets, flatten_variable_lists, is_list_assign_target, is_variable_list, target_width,
+    SizedTargets, declared_variable, flatten_variable_lists, is_list_assign_target,
+    is_variable_list, target_width,
 };
 use super::*;
 use crate::lvalue_call::LvalueCallForm;
@@ -422,7 +423,7 @@ impl Compiler {
                     Expr::Var(_) | Expr::Whatever | Expr::Index { .. } => Some(false),
                     Expr::DoStmt(stmt) => match stmt.as_ref() {
                         Stmt::VarDecl { name, .. } => {
-                            Some(name.starts_with('@') || name.starts_with('%'))
+                            Some(!one_value && name.starts_with(['@', '%']))
                         }
                         _ => Some(false),
                     },
@@ -1202,18 +1203,10 @@ impl Compiler {
                 // for scalars (`x`).
                 let declared_target;
                 let target: &Expr = if let Expr::DoStmt(stmt) = target
-                    && let Stmt::VarDecl { name: vn, .. } = stmt.as_ref()
+                    && let Some(variable) = declared_variable(target)
                 {
                     self.compile_stmt(stmt);
-                    declared_target = if let Some(rest) = vn.strip_prefix('@') {
-                        Expr::ArrayVar(rest.to_string())
-                    } else if let Some(rest) = vn.strip_prefix('%') {
-                        Expr::HashVar(rest.to_string())
-                    } else if let Some(rest) = vn.strip_prefix('&') {
-                        Expr::CodeVar(rest.to_string())
-                    } else {
-                        Expr::Var(vn.clone())
-                    };
+                    declared_target = variable;
                     &declared_target
                 } else {
                     target
@@ -1465,36 +1458,18 @@ impl Compiler {
             // An inline `my $x` target was already declared+assigned in the loop
             // above; read it back as its plain Var/ArrayVar/HashVar so this does
             // NOT re-run the declaration (which would re-initialize it to Nil).
-            let mut assigned = targets.iter();
+            let mut assigned = targets
+                .iter()
+                .map(|t| declared_variable(t).unwrap_or_else(|| t.clone()));
             let result_targets: Vec<Expr> = written
                 .iter()
                 .map(|t| match t.peel_parens() {
                     Expr::ArrayLiteral(items) if is_variable_list(t) => {
-                        Expr::ArrayLiteral(assigned.by_ref().take(items.len()).cloned().collect())
+                        Expr::ArrayLiteral(assigned.by_ref().take(items.len()).collect())
                     }
-                    _ => assigned.next().cloned().unwrap_or(Expr::Whatever),
+                    _ => assigned.next().unwrap_or(Expr::Whatever),
                 })
                 .filter(|t| !matches!(t, Expr::Whatever))
-                .collect();
-            let result_targets: Vec<Expr> = result_targets
-                .iter()
-                .map(|t| {
-                    if let Expr::DoStmt(stmt) = t
-                        && let Stmt::VarDecl { name: vn, .. } = stmt.as_ref()
-                    {
-                        if let Some(rest) = vn.strip_prefix('@') {
-                            Expr::ArrayVar(rest.to_string())
-                        } else if let Some(rest) = vn.strip_prefix('%') {
-                            Expr::HashVar(rest.to_string())
-                        } else if let Some(rest) = vn.strip_prefix('&') {
-                            Expr::CodeVar(rest.to_string())
-                        } else {
-                            Expr::Var(vn.clone())
-                        }
-                    } else {
-                        t.clone()
-                    }
-                })
                 .collect();
             self.compile_expr(&Expr::ArrayLiteral(result_targets));
             return;
