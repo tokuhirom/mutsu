@@ -482,6 +482,17 @@ impl Interpreter {
                 c.deref_container()
             }
         });
+        // A value that is one item: `$x[0]++` steps the variable, and any other
+        // position is out of range.
+        if is_positional
+            && let Some(held) = container.as_ref().map(|c| c.descalarize().clone())
+            && let step = CompoundStore::step(!return_new, increment)
+            && let Some((old, new_val)) =
+                self.step_one_item(code, (name_idx, slot), &held, &idx_val, step)?
+        {
+            self.stack.push(if return_new { new_val } else { old });
+            return Ok(());
+        }
         // Resolve a WhateverCode / Whatever index (`@a[*-1]++`, `@a[*-2]--`)
         // against the container's length before using it as the key — otherwise
         // the raw closure stringifies to a bogus key and the increment is lost.

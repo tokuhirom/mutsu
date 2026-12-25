@@ -11,6 +11,7 @@ use super::vm_var_index_ops::{
     index_needs_target_elems, make_scalar_effective_index_failure, one_element_positional_read,
 };
 use super::*;
+use crate::opcode::compound_store_sites::CompoundStore;
 
 /// What a positional store into a value that is one item addresses.
 pub(super) enum OneItemStore {
@@ -30,6 +31,11 @@ impl Interpreter {
         target: &Value,
         index: &Value,
     ) -> Result<OneItemStore, RuntimeError> {
+        let index = index.deref_container();
+        let index = match index.descalarize().view() {
+            ValueView::Sub(_) => index.descalarize(),
+            _ => &index,
+        };
         let out_of_range = |what: &str, at: i64| {
             Err(RuntimeError::out_of_range_named(
                 what,
@@ -59,6 +65,67 @@ impl Interpreter {
             0 => Ok(OneItemStore::Item),
             at => out_of_range(what, at),
         }
+    }
+
+    /// The refusal of `target[...]:delete` for a defined `target` that is one
+    /// item, or a string of codepoints.
+    // Cost: O(1) for a core value; O(m) for an instance, m = classes and
+    // roles of its type.
+    pub(super) fn refuse_positional_delete(&mut self, target: &Value) -> Result<(), RuntimeError> {
+        let held = target.deref_container();
+        let held = held.descalarize();
+        let refused = match held.view() {
+            ValueView::Uni(_) => true,
+            ValueView::Instance { class_name, .. } => {
+                self.instance_is_one_item(held)
+                    && !self.has_user_method_including_role(class_name.as_str(), "DELETE-POS")
+            }
+            _ => held.is_one_element_under_positional_subscript(),
+        };
+        if refused && crate::runtime::types::value_is_defined(held) {
+            return Err(RuntimeError::new(format!(
+                "Can not remove elements from a {}",
+                crate::value::what_type_name(held)
+            )));
+        }
+        Ok(())
+    }
+
+    /// `$x[0]++`, `$x[*-1]--` where the variable holds the defined value
+    /// `held` that is one item: the values before and after the step. The hash
+    /// of a `%h` is no container, so it is refused. `None` for a variable
+    /// holding anything else, and for a slice.
+    // Cost: `one_item_store_target`'s, plus the step and the assignment.
+    pub(super) fn step_one_item(
+        &mut self,
+        code: &CompiledCode,
+        (name_idx, slot): (u32, Option<u32>),
+        held: &Value,
+        index: &Value,
+        step: CompoundStore,
+    ) -> Result<Option<(Value, Value)>, RuntimeError> {
+        if !crate::runtime::types::value_is_defined(held)
+            || !(held.is_one_element_under_positional_subscript()
+                || self.instance_is_one_item(held))
+        {
+            return Ok(None);
+        }
+        if let OneItemStore::Slice(_) = self.one_item_store_target(held, index)? {
+            return Ok(None);
+        }
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if name.starts_with('%')
+            || self
+                .check_readonly_for_modify_sym(name, code.const_sym(name_idx))
+                .is_err()
+        {
+            let op = step.step_routine().unwrap_or_default();
+            return Err(
+                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(op, Some(held)),
+            );
+        }
+        self.step_index_zero(code, name_idx, slot, held, step)
+            .map(Some)
     }
 
     /// The value of `target[index]` when `target` is one item and `index`
