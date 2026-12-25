@@ -4198,6 +4198,7 @@ pub mod parsed;
 mod placeholder_kind;
 pub mod placeholders;
 pub mod prefix_phaser_decls;
+pub mod react_close;
 pub mod role_our_scope;
 pub mod routine_trait;
 pub mod shaped_decl;
