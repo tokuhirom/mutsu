@@ -5272,6 +5272,12 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: O(a) plus the callee's body, a = arguments.
+            OpCode::RunAssignedCall(form) => {
+                self.sync_source_line(code, *ip);
+                self.exec_run_assigned_call_op(code, compiled_fns, *form)?;
+                *ip += 1;
+            }
             // Cost: O(a) plus the callee's body and the store, a = arguments.
             OpCode::AssignCallOnValue => {
                 self.sync_source_line(code, *ip);

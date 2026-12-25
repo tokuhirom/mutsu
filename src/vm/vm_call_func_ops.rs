@@ -1837,6 +1837,13 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        // `RunAssignedCall` made the call already: only the store is left.
+        if let Some((call, value)) = super::vm_assign_call_on_value::made_call(&name, &args) {
+            let result = loan_env!(self, store_into_assigned_call(call, value))?;
+            self.apply_pending_rw_writeback(code);
+            self.stack.push(result);
+            return Ok(());
+        }
         // Slice F (env<->locals coherence, docs/env-locals-coherence.md): the
         // lvalue-method writeback builtins (`$p.value = X` / `.value--`,
         // `@a.head = v`, `%h.AT-KEY(k) = v`, `@a.first(...) = v`, ...) mutate
@@ -2530,16 +2537,7 @@ impl Interpreter {
                 crate::lvalue_call_values::classify_values(name, &args)
             && let Some(callee) = call.routine.as_str()
         {
-            let ampname = format!("&{}", callee);
-            if let Some(callable) = self
-                .locals_get_by_name(code, &ampname)
-                .or_else(|| self.env().get(&ampname).cloned())
-                .filter(|v| {
-                    matches!(
-                        v.view(),
-                        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-                    )
-                })
+            if let Some(callable) = self.assigned_code_variable(code, callee)
             {
                 let call_args = Self::sub_call_args_from_value(Some(call.call_args));
                 let value = call.last.clone();

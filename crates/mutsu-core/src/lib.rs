@@ -14,6 +14,7 @@ pub(crate) use mutsu_syntax::ast_visit;
 pub(crate) use mutsu_syntax::builtin_enum_consts;
 use mutsu_syntax::builtin_types;
 use mutsu_syntax::char_escape;
+use mutsu_syntax::lvalue_call;
 use mutsu_syntax::compile_session;
 pub(crate) use mutsu_syntax::decl_doc;
 pub(crate) use mutsu_syntax::env_key_names;
