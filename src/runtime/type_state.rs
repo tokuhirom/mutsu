@@ -309,9 +309,6 @@ pub(crate) struct TypeState {
     /// registry state, as rakudo puns it once, instead of on every `R.new` /
     /// `R.method` (Monad's `Monad::Maybe.some`, #17331).
     pub(crate) default_role_parametrizations: HashMap<crate::symbol::Symbol, (u64, Value)>,
-    /// Metadata for Seq values produced by `squish` with callbacks, used to
-    /// provide callback-aware iterator behavior.
-    pub(crate) squish_iterator_meta: HashMap<usize, SquishIteratorMeta>,
     /// Metadata for custom types created by Metamodel::Primitives.create_type.
     pub(crate) custom_type_data: HashMap<u64, CustomTypeData>,
     /// Types whose finalization `Metamodel::Primitives.configure_destroy($type,
@@ -429,7 +426,6 @@ impl TypeState {
             core_pin_depth: 0,
             return_scope_pin_depth: 0,
             default_role_parametrizations: HashMap::new(),
-            squish_iterator_meta: HashMap::new(),
             custom_type_data: HashMap::new(),
             finalize_disabled: HashSet::new(),
             class_type_checks: HashMap::new(),
@@ -539,7 +535,6 @@ impl TypeState {
             core_pin_depth: 0,
             return_scope_pin_depth: 0,
             default_role_parametrizations: HashMap::new(),
-            squish_iterator_meta: HashMap::new(),
             custom_type_data: self.custom_type_data.clone(),
             finalize_disabled: self.finalize_disabled.clone(),
             class_type_checks: self.class_type_checks.clone(),

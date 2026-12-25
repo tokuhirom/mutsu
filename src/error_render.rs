@@ -5,7 +5,7 @@
 //! parse errors render as `===SORRY!===` with a caret snippet, runtime errors
 //! with a backtrace render Raku-style (`message\n  in block <unit> at ...`).
 
-use crate::value::RuntimeError;
+use crate::value::{RuntimeError, Value};
 
 /// Extract a short, human-readable summary from a verbose parse error message.
 /// The parser produces messages like:
@@ -155,6 +155,23 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
     }
 
     out
+}
+
+/// A program's compile error that rakudo raises as a plain `die` in the
+/// compiler: a bare heading and the message. A typed error is kept.
+// Cost: O(m), m = length of the message.
+pub(crate) fn untyped_compile_error(err: RuntimeError) -> RuntimeError {
+    if err.exception.is_some() {
+        return err;
+    }
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!("===SORRY!===\n{}", err.message)),
+    );
+    // A compile-time report has no frames to show.
+    attrs.insert("backtrace".to_string(), Value::NIL);
+    RuntimeError::from_exception_value(Value::make_instance(crate::sym!("X::Comp::Group"), attrs))
 }
 
 /// One compile error's message, `at FILE:LINE` and source snippet.

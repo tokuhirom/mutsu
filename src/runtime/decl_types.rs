@@ -1,7 +1,7 @@
 //! Declaration-metadata types for the class/role/method object model —
 //! `ClassDef`/`RoleDef`/`RoleCandidateDef`/`SubsetDef`/`MethodDef` and the
 //! dispatch-frame helpers (`MethodDispatchFrame`/`WrapDispatchFrame`,
-//! `ProtoMethodCtx`, `SquishIteratorMeta`).
+//! `ProtoMethodCtx`).
 //!
 //! Extracted verbatim from `runtime/mod.rs` (2026-07-21 hygiene re-slim).
 //! Previously module-private structs/fields are widened to `pub(crate)` so the
@@ -685,17 +685,6 @@ pub(crate) struct WrapDispatchFrame {
     pub(crate) arg_sources: Option<Vec<Option<String>>>,
     /// ADR-0019 E9b-0: see `MethodDispatchFrame::dispatch_token`.
     pub(crate) dispatch_token: u64,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct SquishIteratorMeta {
-    /// Keeps the table's address key from naming a different, newer `Seq`.
-    pub(crate) life: crate::value::seq_body::SeqLife,
-    pub(crate) source_items: Vec<Value>,
-    pub(crate) as_func: Option<Value>,
-    pub(crate) with_func: Option<Value>,
-    pub(crate) revert_values: ValueMap,
-    pub(crate) revert_remove: Vec<String>,
 }
 
 impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {
