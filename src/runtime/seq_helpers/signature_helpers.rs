@@ -186,9 +186,7 @@ impl Interpreter {
         if let Some(sub_params) = &param.sub_signature {
             let sub = SigInfo {
                 params: sub_params.clone(),
-                return_type: None,
-                param_defs: None,
-                binder: None,
+                ..SigInfo::default()
             };
             let pair = pair_capture(candidate);
             if !self.signature_accepts_value(pair.as_ref().unwrap_or(candidate), &sub) {

@@ -5,7 +5,7 @@
 /// sorted by owner for a binary search. Only the compiler reads it:
 /// `method_introspection` derives pointer-free statics from it, so the
 /// loader relocates no `&str` or slice pointer per owner (#19798).
-pub(super) const OWNERS: [(&str, &[(u32, u32)]); 345] = [
+pub const OWNERS: [(&str, &[(u32, u32)]); 345] = [
     (
         "Allomorph",
         &[
