@@ -330,7 +330,7 @@ impl Compiler {
         cc.package = Some(method_compiler.compile_time_package_sym());
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: None,
             params: method_params.into(),
             param_defs: effective_param_defs.into(),
@@ -380,8 +380,6 @@ impl Compiler {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         };

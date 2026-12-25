@@ -179,7 +179,7 @@ impl Interpreter {
                 method,
                 "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY" | "ASSIGN-KEY" | "BIND-KEY"
             )
-            || self.types.registry().method_sym_ever_wrapped(method)
+            || self.types.method_wrapped_on(class, method)
             || args
                 .iter()
                 .any(|a| a.is_varref() || a.needs_hllize_for_binding())

@@ -208,7 +208,7 @@ impl Interpreter {
     // Cost: O(1) when no `infix` is declared or wrapped; else a code variable
     // lookup.
     fn replaced_builtin_infix(&mut self, op: &str) -> Option<Value> {
-        let wrapped = crate::value::RoutineCell::any_rewrapped();
+        let wrapped = crate::runtime::wrap_tables::inlined_routine_rewrapped();
         if !wrapped
             && self.dispatch.lexical_operator_scopes.is_empty()
             && self.dispatch.user_declared_infix_ops.is_empty()

@@ -9,7 +9,7 @@ use super::*;
 /// The `=` of an assignment metaoperator at the start of `rest`, not `==`,
 /// `=>` or `=:=`.
 // Cost: O(1).
-pub(super) fn assign_sign_len(rest: &str) -> Option<usize> {
+pub fn assign_sign_len(rest: &str) -> Option<usize> {
     (rest.starts_with('=')
         && !["==", "=>", "=:=", "=~="]
             .iter()

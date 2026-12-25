@@ -101,7 +101,7 @@ impl Interpreter {
         (method, arity): (Symbol, usize),
         receiver: &Value,
     ) -> Option<Value> {
-        if arity != 0 || self.types.has_any_wrap_chains() {
+        if arity != 0 || self.types.method_wrapped_on(entry_key.1, method) {
             return None;
         }
         self.sync_source_line(code, ip);
@@ -133,14 +133,15 @@ impl Interpreter {
 
 impl crate::runtime::type_state::TypeState {
     /// Whether a `Plan` entry recorded under `write_generation` may still be
-    /// replayed for `method`.
+    /// replayed for `method` on a receiver of class `class`.
     // Cost: O(1).
     pub(super) fn method_site_ic_plan_current(
         &self,
+        class: Symbol,
         method: Symbol,
         write_generation: u64,
     ) -> bool {
         self.registry_write_generation() == write_generation
-            && !self.registry().method_sym_ever_wrapped(method)
+            && !self.method_wrapped_on(class, method)
     }
 }

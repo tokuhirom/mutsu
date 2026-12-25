@@ -299,6 +299,10 @@ fn positions(
         Ok(n) => n,
         Err(e) => return Some(Err(e)),
     };
+    if matches!(target.view(), ValueView::Sub(_)) {
+        // One count per parameter: `*-3 .. *-1` takes two.
+        return Some(interp.call_index_code(target, crate::runtime::to_int(&elems)));
+    }
     Some(interp.call_sub_value(target.clone(), vec![elems]))
 }
 
