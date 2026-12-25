@@ -13426,8 +13426,7 @@ impl CompiledCode {
                 .closure_compiled_codes
                 .iter()
                 .any(|c| c.static_name_lookup)
-            // A type body's statement runs in this frame, as a chunk of its own.
-            || self.type_body_chunk_codes().any(|c| c.static_name_lookup);
+            || self.type_chunks_name_lexicals_by_string();
         self.needs_reflective_capture |=
             own_reflective || self.static_name_lookup || self.chunk_reflective_capture_traits();
     }

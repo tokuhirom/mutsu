@@ -279,7 +279,7 @@ impl Interpreter {
                     return Some(Step::Next);
                 }
                 let next = spec.loops.get(usize::from(l))?.next;
-                lr.leave();
+                lr.leave(spec);
                 Some(Step::Jump(next + 1))
             }
             SOp::ForStart { l, end, .. } => self
@@ -287,7 +287,7 @@ impl Interpreter {
                 .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
             SOp::ForLast(l) => {
                 let next = spec.loops.get(usize::from(l))?.next;
-                lr.leave();
+                lr.leave(spec);
                 Some(Step::Jump(next + 1))
             }
             SOp::ForNext { l, body } => {
@@ -339,26 +339,16 @@ impl Interpreter {
         let (ip, for_resume) = match in_try {
             Some((ip, state)) => (ip, Some(state)),
             None => {
-                let held = items.len();
-                match Self::spec_loop_resume(
+                let looped = Self::spec_loop_resume(
                     run.body,
                     &run.spec.loops,
                     (locals.as_slice(), lr),
-                    (ip, held),
-                ) {
-                    Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                        let own = items.split_off(depth);
-                        if let Some(
-                            crate::value::ForLoopResumeState::IntRange { body_stack, .. }
-                            | crate::value::ForLoopResumeState::List { body_stack, .. }
-                            | crate::value::ForLoopResumeState::CStyleLoop { body_stack, .. },
-                        ) = &mut state
-                        {
-                            *body_stack = own;
-                        }
-                        (loop_ip, state)
-                    }
-                    _ => (ip, None),
+                    ip,
+                    &mut items,
+                );
+                match looped {
+                    Some((state, loop_ip)) => (loop_ip, state),
+                    None => (ip, None),
                 }
             }
         };
@@ -497,6 +487,13 @@ impl Interpreter {
                     stack.set_top(v)?;
                     return Some(Step::Next);
                 }
+                if name == crate::sym!("WHICH")
+                    && target.package_symbol().is_some()
+                    && let Some(v) = self.spec_builtin_type_which(target)
+                {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 // A method of a built-in Hash or Array (`.keys`): its call,
                 // where the body may make one.
                 if run.spec.calls()
@@ -516,6 +513,14 @@ impl Interpreter {
                     AccessorRead::NotHeld
                         if let Some(v) = self.spec_class_scoped_read(stack.peek(0)?, name) =>
                     {
+                        stack.set_top(v)?;
+                    }
+                    // A generated accessor the lane has not met.
+                    AccessorRead::NotHeld
+                        if let Some(Ok(v)) =
+                            self.try_plain_accessor_value(stack.peek(0)?, name) =>
+                    {
+                        self.note_accessor_lane(stack.peek(0)?, name);
                         stack.set_top(v)?;
                     }
                     AccessorRead::NotHeld if run.spec.calls() && !run.spec.is_leaf() => {
@@ -624,18 +629,26 @@ impl Interpreter {
             }
             SOp::LocalGet(k) => stack.push(locals.get(usize::from(k))?.clone())?,
             SOp::LocalSet(k) => {
-                // An item-ish value (an aggregate held in a scalar) reads
-                // back itemized from a real `my`: refuse it.
                 // An assignment stores the container's value.
                 let v = stack.peek(0)?.deref_container();
-                if !(v.is_inert_scalar_store_payload()
-                    || v.plain_instance_class().is_some()
+                let v = match v.view() {
+                    // Item context keeps the Array or List it is, itemized.
+                    ValueView::Array(a, kind)
+                        if !kind.is_lazy() && !a.is_lazy() && !a.composition.is_composed() =>
+                    {
+                        Self::itemize_scalar_store_value(v)
+                    }
                     // Itemized already: what the `my` would hold.
-                    || v.as_array().is_some_and(|(_, kind)| kind.is_itemized())
-                    || matches!(v.view(), ValueView::Sub(_)))
-                {
-                    return None;
-                }
+                    ValueView::Array(_, kind) if kind.is_itemized() => v,
+                    ValueView::Sub(_) => v,
+                    _ if v.is_inert_scalar_store_payload()
+                        || v.plain_instance_class().is_some() =>
+                    {
+                        v
+                    }
+                    // Any other aggregate is the frame's to itemize.
+                    _ => return None,
+                };
                 stack.pop()?;
                 *locals.get_mut(usize::from(k))? = v;
             }
@@ -650,6 +663,28 @@ impl Interpreter {
             SOp::SlipRefill(k) => {
                 self.spec_slip_refill(locals.get(usize::from(k))?, stack.peek(0)?)?;
                 stack.pop()?;
+            }
+            SOp::HashVar(name_idx) => stack.push(self.spec_hash_var(body, name_idx)?)?,
+            SOp::Concat => {
+                let right = self.spec_concat_operand(stack.peek(0)?)?;
+                // A plain left operand moves off the stack: a string nothing
+                // else holds grows in place.
+                let text = match stack.peek(1)? {
+                    v if super::vm_coerce_concat_ops::plain_concat_operand(v) => None,
+                    v => Some(self.spec_concat_operand(v)?),
+                };
+                stack.pop()?;
+                let left = stack.pop()?;
+                let left = text.unwrap_or(left);
+                stack.push(crate::builtins::str_prim::concat(left, &right))?;
+            }
+            SOp::HyperScalar(name) => {
+                let v = self.spec_hyper_scalar(body.const_sym(name), stack.peek(0)?)?;
+                stack.set_top(v)?;
+            }
+            SOp::ReduceSlip { op, import } => {
+                let v = self.spec_reduce_slip(body, (op, import), stack.peek(0)?)?;
+                stack.set_top(v)?;
             }
             SOp::TempSet(k) => {
                 let v = stack.peek(0)?;
@@ -768,6 +803,15 @@ impl Interpreter {
                 if self.spec_is_defined(stack.peek(0)?)? {
                     return Some(Step::Jump(t));
                 }
+            }
+            SOp::Destructure { n, to } => {
+                let to = to.get(..usize::from(n))?;
+                Self::spec_destructure(stack.peek(0)?, to, locals)?;
+                stack.pop()?;
+            }
+            SOp::ItemOf => {
+                let v = self.spec_item_of(stack.peek(0)?)?;
+                stack.set_top(v)?;
             }
             SOp::LocalStep(k, up) => {
                 let local = locals.get_mut(usize::from(k))?;

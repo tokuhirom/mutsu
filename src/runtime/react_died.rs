@@ -27,7 +27,7 @@ impl Interpreter {
         let ex = match inner.exception.as_deref() {
             Some(ex) if crate::runtime::promise_errors::is_exception_object(ex) => ex.clone(),
             Some(payload) => Self::as_exception_value(payload.clone()),
-            None => Self::as_exception_value(Value::str(inner.message.to_string())),
+            None => inner.exception_value(),
         };
         let ex = with_error_backtrace(ex, &inner);
         let role = Value::package(Symbol::intern(

@@ -316,7 +316,7 @@ impl Compiler {
         label: &Option<String>,
         is_until: bool,
     ) {
-        let inner = Self::taking_while(cond, body, label, is_until);
+        let inner = self.taking_while(cond, body, label, is_until);
         self.compile_loop_sequence(inner, GatherMode::Loop);
     }
 
@@ -338,15 +338,21 @@ impl Compiler {
                 crate::ast::DoBlockOrigin::Desugar,
             );
         };
-        let inner = Self::taking_while(cond, body, label, *is_until);
+        let inner = self.taking_while(cond, body, label, *is_until);
         self.compile_loop_sequence(Stmt::Block(vec![decl.clone(), inner]), GatherMode::Loop);
     }
 
     /// The `while` whose body hands over its value with `take`.
     // Cost: O(n), n = size of the loop.
-    fn taking_while(cond: &Expr, body: &[Stmt], label: &Option<String>, is_until: bool) -> Stmt {
+    fn taking_while(
+        &self,
+        cond: &Expr,
+        body: &[Stmt],
+        label: &Option<String>,
+        is_until: bool,
+    ) -> Stmt {
         Stmt::While {
-            cond: cond.clone(),
+            cond: self.value_loop_condition(cond),
             body: Self::wrap_loop_body_last_in_take(body),
             label: label.clone(),
             is_statement_modifier: false,
@@ -363,9 +369,13 @@ impl Compiler {
     pub(super) fn compile_do_loop_expr(&mut self, stmt: &Stmt) {
         let mut inner = stmt.clone();
         if let Stmt::Loop {
-            body, is_bare_term, ..
+            cond,
+            body,
+            is_bare_term,
+            ..
         } = &mut inner
         {
+            *cond = cond.as_ref().map(|cond| self.value_loop_condition(cond));
             *body = Self::wrap_loop_body_last_in_take(body);
             *is_bare_term = false;
         }

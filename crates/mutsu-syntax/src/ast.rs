@@ -4233,6 +4233,7 @@ pub mod decl_modifier;
 pub mod decl_tail;
 pub mod declared_root;
 mod default_at_begin;
+pub mod default_trait;
 pub mod does_target;
 pub mod dotty_assign;
 pub(crate) mod element_writes;

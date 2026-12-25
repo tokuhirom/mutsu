@@ -148,7 +148,7 @@ impl Interpreter {
         let scheduler = self
             .user_scheduler()
             .or_else(|| self.current_thread_scheduler());
-        self.start_callable_promise(block, crate::sym!("Promise"), scheduler)
+        self.start_callable_promise(block, crate::sym!("Promise"), scheduler, None)
     }
 
     /// Build the `RuntimeError` for a broken Promise observed by `await`.

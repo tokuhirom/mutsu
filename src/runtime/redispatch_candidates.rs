@@ -26,8 +26,10 @@ impl Interpreter {
     ) -> Result<Option<(usize, std::sync::Arc<FunctionDef>, bool)>, RuntimeError> {
         let selected_by = candidates.selected_by();
         for (i, cand) in candidates.iter() {
+            // The chain goes on after the candidate the call selected: one
+            // before it, `f(0)` for the call `f(1)`, had refused the call.
             if let Some(first_args) = &selected_by
-                && !self.accepts_nominally(first_args, cand)?
+                && (candidates.precedes_selected(i) || !self.accepts_nominally(first_args, cand)?)
             {
                 continue;
             }

@@ -10,6 +10,7 @@
 //! by-name read reshapes) stops the run, and the frame does that read.
 
 use super::vm_lexsub_free_slot::lex_free_servable;
+use super::vm_spec_body::SOp;
 use super::vm_spec_exec::SpecRun;
 use super::*;
 use crate::opcode::LexFreeKind;
@@ -55,7 +56,53 @@ pub(super) fn read_index(frees: &[SpecFree], (name_idx, kind): (u32, LexFreeKind
     u16::try_from(frees.iter().position(|f| *f == free)?).ok()
 }
 
+/// `GetHashVar` of a plain `%name` in a sub's compiled body: the read
+/// `SOp::HashVar` makes. A body reads its own `%` by slot, so the name is a
+/// variable of a scope around the sub.
+// Cost: O(l), l = the body's locals.
+pub(super) fn hash_var_read(
+    body: &CompiledCode,
+    name_idx: u32,
+    target: &super::vm_spec_target::SpecTarget<'_>,
+) -> Option<SOp> {
+    // Only a sub's run has its routine frame, unit and package in place from
+    // its first op on (`run_sub_spec_framed`).
+    if target.receiver || target.closure {
+        return None;
+    }
+    let name = crate::vm::vm_value_helpers::const_str(body, name_idx);
+    let plain = name
+        .strip_prefix('%')
+        .and_then(|n| n.chars().next())
+        .is_some_and(|c| c.is_alphabetic() || c == '_');
+    (plain && !crate::qualified::is_qualified_str(name) && !body.locals.iter().any(|l| l == name))
+        .then_some(SOp::HashVar(name_idx))
+}
+
 impl Interpreter {
+    /// The value `SOp::HashVar` pushes: a `my %h` of the package block or of
+    /// the file that declares the running sub, which `exec_get_hash_var_op`
+    /// asks for ahead of everything a frame's env could hold (the run has no
+    /// env of its own). `None` when that read would find the name elsewhere.
+    // Cost: O(1) expected.
+    pub(super) fn spec_hash_var(&self, body: &CompiledCode, name_idx: u32) -> Option<Value> {
+        let name = crate::vm::vm_value_helpers::const_str(body, name_idx);
+        self.eval_unit_package_capture(name)
+            .or_else(|| self.package_scope_lexical_in(body, name))
+            .or_else(|| {
+                // (A worker thread asks the cross-thread lane first, and a
+                // closure's capture is ahead of the file. The caller's code
+                // is still the running one here: where it binds the name,
+                // the read below answers nothing.)
+                let sym = Some(body.const_sym(name_idx));
+                let enclosing = !body.declared_in_routine
+                    && body.is_routine_scoped_free(body.const_sym(name_idx));
+                (!self.io.is_thread_clone() && !enclosing)
+                    .then(|| self.unit_scope_lexical(name, sym))?
+            })
+            .map(Value::into_deref)
+    }
+
     /// The bindings of `frees` for the running call, whose routine frame is
     /// pushed and whose cells are selected.
     // Cost: O(f * v), f = `frees`, v = the sub's free variables.

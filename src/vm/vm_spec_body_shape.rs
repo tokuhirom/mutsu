@@ -35,6 +35,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::AttrIndex { .. }
         | SOp::LocalGet(_)
         | SOp::BareWord(_)
+        | SOp::HashVar(_)
         | SOp::Capture(_)
         | SOp::AttrElems(_)
         | SOp::LocalMeta(..) => (0, 1),
@@ -64,6 +65,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Decont
         | SOp::Not
         | SOp::Truthy
+        | SOp::ReduceSlip { .. }
+        | SOp::HyperScalar(_)
         | SOp::PosArg
         | SOp::RoCell(_)
         | SOp::Defined
@@ -80,6 +83,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
         SOp::Arith(_)
+        | SOp::Concat
         | SOp::Divide(_)
         | SOp::NumCmp(_)
         | SOp::StrCmp(_)
@@ -111,6 +115,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::ForNext { .. } | SOp::ForLast(_) => (0, 0),
         SOp::JumpIfTrue(_) | SOp::JumpIfDefined(_) => (1, 1),
         SOp::LocalStep(..) => (0, 0),
+        SOp::Destructure { .. } => (1, 0),
+        SOp::ItemOf => (1, 1),
         SOp::RealArray(n) | SOp::CommaList(n) => (usize::from(n), 1),
         SOp::VarCell { .. } => (1, 1),
         SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),

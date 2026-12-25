@@ -607,9 +607,20 @@ impl Interpreter {
             .map(|((_, attr), arg)| (attr.clone(), arg.clone()))
             .collect();
         for (attr, arg) in role_default_exprs {
-            self.types.registry_mut()
-                .class_attribute_default_exprs
-                .insert_if_absent(cx.name, &attr, arg);
+            let mut registry = self.types.registry_mut();
+            // A class shelled ahead of the program took the expression from
+            // the role's shell. The role's declaration has since computed the
+            // one value every consumer shares.
+            let shell_left_expression = matches!(arg, crate::opcode::DeclTraitArg::Literal(_))
+                && matches!(
+                    registry.class_attribute_default_exprs.get(cx.name, &attr),
+                    Some(crate::opcode::DeclTraitArg::Compiled(_))
+                );
+            if shell_left_expression {
+                registry.class_attribute_default_exprs.insert(cx.name, &attr, arg);
+            } else {
+                registry.class_attribute_default_exprs.insert_if_absent(cx.name, &attr, arg);
+            }
         }
         // Carry each composed-role attribute's `is Type` container trait
         // (`has @.a is Array[TV]`, `has @.a is G::A`) onto the consuming

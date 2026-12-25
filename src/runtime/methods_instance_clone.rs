@@ -78,6 +78,18 @@ impl Interpreter {
                 && (self.types.is_attribute_buildable(&cn, key) || public_attrs.contains(key.as_str()))
             {
                 let sigil = sigil_map.get(key.as_str()).copied().unwrap_or('$');
+                // A container the declaration names (`has @.b is buf8`) takes
+                // the twiddle as it takes an assignment.
+                if matches!(sigil, '@' | '%')
+                    && let Some(type_name) = self.types.attribute_is_type_in_mro(&cn, key)
+                {
+                    let incoming = boxed.deref_container();
+                    match self.coerce_value_to_is_type(&type_name, sigil, incoming, false) {
+                        Ok(value) => attrs.insert(key.clone(), value),
+                        Err(err) => return Some(Err(err)),
+                    };
+                    continue;
+                }
                 // A twiddle is an assignment to the attribute: a typed one
                 // refuses a value of the wrong type (`X::TypeCheck::Assignment`).
                 //

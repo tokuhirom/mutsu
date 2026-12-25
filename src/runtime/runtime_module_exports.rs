@@ -1165,7 +1165,7 @@ impl Interpreter {
                 // into env by name, but a later bare reference (e.g. an imported
                 // `constant c`) may read a stale caller local slot when the
                 // reverse env->locals pull is disabled. Record the imported
-                // name (sigil stripped to match the local-slot key) so the
+                // name, spelled as the local slot (only `$` is dropped), so the
                 // ImportModule opcode writes it through to the caller slot.
                 //
                 // An enum key is skipped: it names no caller local slot, and
@@ -1173,10 +1173,7 @@ impl Interpreter {
                 // same-named lexical's slot on the next frame reconcile — the
                 // half of #7914 that turned the caller's `my $s` into `Any`.
                 if !crate::qualified::is_qualified_str(&target) && !is_enum_key && !is_term {
-                    let slot_name = match target.chars().next() {
-                        Some('$' | '@' | '%') => target[1..].to_string(),
-                        _ => target.clone(),
-                    };
+                    let slot_name = target.strip_prefix('$').unwrap_or(&target).to_string();
                     self.coherence.pending_rw_writeback_sources.push(slot_name);
                 }
                 // Part of the LOADING module's own lexical scope, whether or not

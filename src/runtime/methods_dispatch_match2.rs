@@ -74,6 +74,7 @@ impl Interpreter {
     /// call; returning a still-Seq value lets the redundant layer re-run
     /// `take` on an already-`Taken` body and throw `X::Seq::Consumed` on the
     /// FIRST real call — surfaced by `roast/S32-list/squish.t`).
+    // Cost: O(1) for a lazy source; O(n) to copy the elements of a list.
     pub(crate) fn dispatch_iterator_method(
         &mut self,
         target: Value,
@@ -81,6 +82,10 @@ impl Interpreter {
         if matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Iterator"))
         {
             return Ok(target);
+        }
+        // A Supply iterates over the values it emits, as its `.list` does.
+        if let Some(list) = self.supply_materialize(&target, false) {
+            return self.call_method_with_values(list?, "iterator", Vec::new());
         }
         // Consumption is handled centrally, before dispatch reaches here
         // (ADR-0034 §2.3: `.iterator` is a consuming method AND one of the

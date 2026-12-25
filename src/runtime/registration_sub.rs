@@ -2381,6 +2381,9 @@ impl Interpreter {
                     })
                 };
                 self.types.trait_capture.key = None;
+                // Taken whatever the handler returns: a mixin left here would
+                // become the `&name` of the next routine with a trait.
+                let captured_mixin = self.types.trait_capture.value.take();
                 if let Some(reg_fp) = deferrable_decl
                     && trait_name == "native"
                     && call_result.is_ok()
@@ -2412,7 +2415,7 @@ impl Interpreter {
                         self.env.insert(code_var_key, result.clone());
                     }
                     Ok(_) => {
-                        if let Some(mixin_val) = self.types.trait_capture.value.take() {
+                        if let Some(mixin_val) = captured_mixin {
                             self.env.insert(code_var_key, mixin_val);
                         }
                     }

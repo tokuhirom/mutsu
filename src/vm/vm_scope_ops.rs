@@ -28,13 +28,19 @@ impl Interpreter {
         // below — see `runtime::react_done_handler_depth`.
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
+        // What the body dies of becomes `X::React::Died` too: hide the CATCH
+        // of the code around the `react` until then.
+        self.push_catch_marker();
         let run_result = self.run_range(code, body_start, end, compiled_fns);
+        self.control.catch_handlers.pop();
         drop(_react_done_handler);
         self.stack.truncate(saved_depth);
 
         // If `done;` was called in the react body, skip the event loop —
         // the body already signaled that no further events should be processed.
-        let body_done = matches!(&run_result, Err(e) if e.is_react_done());
+        // `last` ends the react too, not a loop around it.
+        let body_done = matches!(&run_result, Err(e)
+            if e.is_react_done() || (e.is_last() && e.label.is_none()));
         // The react/supply drive loop runs Interpreter-side and dispatches every
         // whenever / LAST / QUIT / CLOSE callback as compiled bytecode
         // (Stage 2 #3038/#3039; QUIT handlers Interpreter-native in the Stage 3 follow-up).
@@ -61,12 +67,15 @@ impl Interpreter {
         // chain (ADR-0072): no handler outside the `react` sees the raw error
         // at its throw.
         self.push_catch_marker();
-        let event_result = if body_done {
-            // Drain any queued subscriptions so they don't leak
-            self.async_state.run_react_event_loop_drain();
-            Ok(())
-        } else {
+        let died = matches!(&run_result, Err(err)
+            if !err.is_fail() && super::vm_misc_block::is_exceptional_block_exit(err));
+        let event_result = if run_result.is_ok() {
             self.run_react_event_loop()
+        } else {
+            // The body did not reach its end: nothing it subscribed to is
+            // heard. `done` and an exception close its taps; a `return` or a
+            // loop control leaves them, as in rakudo.
+            self.drop_react_subscriptions(body_done || died)
         };
         self.control.catch_handlers.pop();
         // Slice F (react/whenever coherence): the `whenever` callbacks ran as
@@ -97,9 +106,15 @@ impl Interpreter {
 
         *ip = end;
         if let Err(err) = run_result
-            && !err.is_react_done()
+            && !body_done
         {
-            return Err(err);
+            // A body that dies is reported as one of its `whenever`s is; a
+            // control exception goes to the construct it is meant for.
+            return Err(if died {
+                self.wrap_react_died_if_needed(err)
+            } else {
+                err
+            });
         }
         if let Err(err) = event_result
             && !err.is_react_done()

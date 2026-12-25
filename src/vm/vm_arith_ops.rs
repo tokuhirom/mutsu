@@ -340,7 +340,7 @@ impl Interpreter {
     /// Skips the dynamic-var lookup entirely unless an operand is already
     /// Rat/BigRat -- an Int/Num/Str/FatRat op (FatRat never degrades, so
     /// `$*RAT-OVERFLOW` cannot apply to it) pays nothing extra.
-    fn rat_overflow_scope_for(
+    pub(super) fn rat_overflow_scope_for(
         &self,
         left: &Value,
         right: &Value,
@@ -353,7 +353,7 @@ impl Interpreter {
     /// under `$*RAT-OVERFLOW = FatRat` it is a FatRat, not a Num (#22466).
     /// Only a BigInt operand can do that (an i64 divisor bounds the reduced
     /// denominator), so a plain Int / Int still pays nothing extra.
-    fn rat_overflow_scope_for_div(
+    pub(super) fn rat_overflow_scope_for_div(
         &self,
         left: &Value,
         right: &Value,

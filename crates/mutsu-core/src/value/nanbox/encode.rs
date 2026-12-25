@@ -3,6 +3,12 @@
 use super::*;
 
 impl NanBox {
+    /// The word of a generic range box.
+    // Cost: O(1), one allocation.
+    pub(in crate::value) fn from_generic_range(range: GenericRangeBox) -> Self {
+        NanBox(pack_arc(Kind::GenericRange, Arc::new(range)))
+    }
+
     /// Pack a `ValueRepr` into one word, taking ownership of its payloads.
     /// Lossless: `into_repr` returns an equivalent `ValueRepr` (pointer
     /// payloads identical, multi-field payloads moved through one heap box).
@@ -88,6 +94,7 @@ impl NanBox {
                 Arc::new(GenericRangeBox {
                     start,
                     end,
+                    written: None,
                     excl_start,
                     excl_end,
                 }),

@@ -87,8 +87,11 @@ fn has_decl_list<'a>(
                 let (r, _) = ws(r)?;
                 if let Some(inner) = r.strip_prefix('(') {
                     let (inner, _) = ws(inner)?;
+                    let argument = inner;
                     let (inner, default_expr) =
                         crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
+                    let default_expr =
+                        super::default_trait::value_at_parse(argument, default_expr)?;
                     let (inner, _) = ws(inner)?;
                     let inner = inner
                         .strip_prefix(')')
@@ -605,11 +608,7 @@ fn attribute<'a>(
             };
             // `is default` without its argument is a no-op, and so is no trait.
             let is_container_type = (sigil == b'@' || sigil == b'%')
-                && (trait_name == "array"
-                    || trait_name
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_ascii_uppercase()));
+                && super::helpers::names_attribute_container(&trait_name, r);
             trait_order.extend(match trait_name.as_str() {
                 "rw" => Some(AttrTrait::Rw),
                 "readonly" => Some(AttrTrait::Readonly),
@@ -633,8 +632,11 @@ fn attribute<'a>(
                 let (r_ws, _) = ws(r)?;
                 if let Some(inner) = r_ws.strip_prefix('(') {
                     let (inner, _) = ws(inner)?;
+                    let argument = inner;
                     let (inner, default_expr) =
                         crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
+                    let default_expr =
+                        super::default_trait::value_at_parse(argument, default_expr)?;
                     let (inner, _) = ws(inner)?;
                     let inner = inner
                         .strip_prefix(')')
@@ -813,7 +815,7 @@ fn attribute<'a>(
                 }
                 is_built = Some(crate::ast::BuiltTrait::Yes);
             } else if is_container_type {
-                // Uppercase-starting trait name: `is Buf`, `is BagHash`,
+                // The name of a type: `is Buf`, `is buf8`, `is BagHash`,
                 // `is Array[Int]`, `is G::A`, etc. This is a container type trait
                 // for `@`/`%` attributes only — gated on sigil so a `$`/`&`
                 // attribute's uppercase custom trait (ASN::BER's `is
@@ -825,47 +827,8 @@ fn attribute<'a>(
                 // type still reaches its `trait_mod:<is>` candidate positionally
                 // — this branch existing at all is a native shortcut for the
                 // `@`/`%` container-shape idiom, not the only path to one.
-                // `ident` only captured the first segment,
-                // so pull in any `::`-qualified segments and a `[...]`
-                // parameterization to keep the full type name (`Array[Int]` /
-                // `R::G::A`); otherwise the trailing `[Int]` is misparsed as a
-                // separate statement.
-                let mut full = trait_name.to_string();
-                let mut tr = r;
-                while let Some(after) = tr.strip_prefix("::") {
-                    match ident(after) {
-                        Ok((r2, seg)) => {
-                            full.push_str("::");
-                            full.push_str(&seg);
-                            tr = r2;
-                        }
-                        Err(_) => break,
-                    }
-                }
-                if tr.starts_with('[') {
-                    let mut depth = 0u32;
-                    let mut end = None;
-                    for (i, ch) in tr.char_indices() {
-                        match ch {
-                            '[' => depth += 1,
-                            ']' => {
-                                depth -= 1;
-                                if depth == 0 {
-                                    end = Some(i);
-                                    break;
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    if let Some(end) = end {
-                        let inner = tr[1..end].trim();
-                        full.push('[');
-                        full.push_str(inner);
-                        full.push(']');
-                        tr = &tr[end + 1..];
-                    }
-                }
+                // `ident` only captured the first segment of the name.
+                let (full, tr) = super::helpers::attribute_container_type(&trait_name, r);
                 is_type = Some(full);
                 let (r2, _) = ws(tr)?;
                 rest = r2;

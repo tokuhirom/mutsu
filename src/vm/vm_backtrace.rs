@@ -8,7 +8,7 @@
 //! reads it. So a `die` inside a `try` that never asks for `.backtrace` no
 //! longer pays for the whole stack (#9172); Rakudo's backtraces are lazy too.
 
-use super::vm_backtrace_text::Outer;
+use super::vm_backtrace_text::{Outer, described, is_eval_unit, is_unit_frame};
 use crate::runtime::routine_stack::FrameNode;
 use crate::runtime::side_frames::{SideFrame, SideFrames};
 use crate::runtime::{Interpreter, RoutineFrame};
@@ -37,6 +37,20 @@ pub(crate) struct BacktraceCapture {
 
 pub(super) fn is_anonymous_block(frame: &RoutineFrame) -> bool {
     frame.is_block && (frame.name.is_empty() || frame.name == crate::sym!("<pointy-block>"))
+}
+
+/// The setting frames between an `EVAL`'s mainline and the code that called
+/// it, where rakudo 2026.11 has them. They are in `.list` only.
+// Cost: O(1).
+fn eval_setting_frames(frame: &RoutineFrame) -> impl Iterator<Item = Value> {
+    const FILE: &str = "SETTING::src/core.c/ForeignCode.rakumod";
+    let from_file = frame
+        .def_file
+        .is_some_and(|file| !file.as_str().starts_with("EVAL_"));
+    [("EVAL", 199), ("EVALFILE", 224)]
+        .into_iter()
+        .take(1 + usize::from(from_file))
+        .map(|(name, line)| setting_frame(name, Value::str_from(FILE), Value::int(line)))
 }
 
 impl Interpreter {
@@ -89,6 +103,13 @@ impl Interpreter {
         self.capture_backtrace().render_text()
     }
 
+    /// The line that names where a warning comes from: the innermost visible
+    /// frame alone, as rakudo's default `CONTROL` handler prints it.
+    // Cost: O(s), s = routine-stack depth.
+    pub(crate) fn warning_location(&self) -> String {
+        self.capture_backtrace().render_innermost()
+    }
+
     /// Build a structured Backtrace Value from the interpreter's routine stack.
     /// Returns a `Backtrace` instance whose `frames` attribute is a list of
     /// `Backtrace::Frame` instances (each with `.subname`, `.file`, `.line`)
@@ -138,6 +159,9 @@ pub(crate) fn setting_frame(subname: &str, file: Value, line: Value) -> Value {
 /// `p` in a backtrace, its `.subname` and its rendered line.
 // Cost: O(|name|).
 pub(super) fn routine_display_name(frame: &RoutineFrame) -> std::borrow::Cow<'static, str> {
+    if frame.name == crate::sym!("<anon>") {
+        return std::borrow::Cow::Borrowed("");
+    }
     let name = frame.name.resolve();
     if (frame.is_method || frame.is_submethod)
         && let Some(public) = name.strip_prefix('!')
@@ -177,6 +201,43 @@ fn frame_file_value(frames: &[Value]) -> Value {
 }
 
 impl BacktraceCapture {
+    /// The innermost visible frame as a backtrace line. A block that is called
+    /// (`.map({ ... })`) is a frame of its own (`in block  at ...`); one that
+    /// runs in place (`for`, `if`) is not.
+    // Cost: O(s), s = the captured stack's depth.
+    fn render_innermost(&self) -> String {
+        let stack = SideFrames::splice(FrameNode::frames(self.top.as_ref()), &self.side);
+        let mut line = self.current_line;
+        let mut file = self.executing_file.clone();
+        for frame in stack.iter().rev() {
+            let own_file = frame.def_file.map(|s| s.resolve()).or(file);
+            if !frame.is_hidden_from_backtrace && !frame.is_inlined_block {
+                return format!(
+                    "  in {}{}",
+                    if is_anonymous_block(frame) {
+                        "block ".to_string()
+                    } else {
+                        described(frame)
+                    },
+                    Self::format_location(own_file.as_deref(), line)
+                );
+            }
+            // An inlined block's lines are those of the frame it runs in.
+            if frame.is_hidden_from_backtrace {
+                line = frame.line;
+            }
+            file = frame.file.map(|s| s.resolve());
+        }
+        let file = stack
+            .first()
+            .and_then(|frame| frame.file.map(|s| s.resolve()))
+            .or_else(|| self.current_file.clone());
+        format!(
+            "  in block <unit>{}",
+            Self::format_location(file.as_deref(), line)
+        )
+    }
+
     /// Build a backtrace string from the interpreter's routine stack.
     /// Each frame is formatted as `  in sub <name> at <file> line <N>`.
     ///
@@ -201,7 +262,7 @@ impl BacktraceCapture {
         let executing_file = self.executing_file.clone();
         // Build reversed list: stack[last] is innermost, stack[0] is outermost
         let reversed: Vec<_> = stack.iter().rev().collect();
-        let shown = self.shown_frames(stack);
+        let mut shown = self.shown_frames(stack);
         let mut lines = Vec::new();
         for (i, frame) in reversed.iter().enumerate() {
             let (line, file) = if i == 0 {
@@ -217,8 +278,7 @@ impl BacktraceCapture {
             // A routine defined in another file (a `use`d module) displays at
             // its defining file; the call-site line is within that file.
             let file = frame.def_file.map(|s| s.resolve()).or(file);
-            let location = Self::format_location(file.as_deref(), line);
-            lines.extend(shown.line(stack.len() - 1 - i, stack, &location));
+            lines.extend(shown.line(stack.len() - 1 - i, stack, file.as_deref(), line));
         }
         // Add the <unit> frame at the bottom
         if stack.is_empty() {
@@ -228,8 +288,10 @@ impl BacktraceCapture {
             // The outermost routine frame's stored call-site is where
             // <unit> called it.
             let outermost = &stack[0];
-            let location =
-                Self::format_location(outermost.file.map(|s| s.as_str()), outermost.line);
+            let location = Self::format_location(
+                outermost.file.map(|s| s.as_str()),
+                shown.line_to_show(outermost.line),
+            );
             lines.push(format!("  in block <unit>{}", location));
         }
         lines.join("\n")
@@ -280,7 +342,7 @@ impl BacktraceCapture {
         let executing_file = self.executing_file.clone();
         let reversed: Vec<_> = stack.iter().rev().collect();
 
-        let shown = self.shown_frames(stack);
+        let mut shown = self.shown_frames(stack);
         let mut frames = Vec::new();
         let mut text_lines = Vec::new();
         // Where each frame of the stack is in `frames`.
@@ -341,20 +403,16 @@ impl BacktraceCapture {
             let is_anon_block = is_anonymous_block(frame);
             let subname = if is_anon_block {
                 String::new()
-            } else if (frame.name.is_empty() && !is_anonymous_routine(frame))
-                || frame.name == crate::sym!("<unit>")
-                || frame.name == crate::sym!("<pointy-block>")
-            {
+            } else if is_unit_frame(frame) {
                 "<unit>".to_string()
             } else {
                 routine_display_name(frame).to_string()
             };
 
-            let location = Self::format_location(file.as_deref(), line);
             // The rendered text (`.Str`/gist) is a concise view, like Raku's
             // `.nice`; every frame is in the structured `frames` below (so
             // `.list`/`.elems` count it).
-            text_lines.extend(shown.line(stack.len() - 1 - i, stack, &location));
+            text_lines.extend(shown.line(stack.len() - 1 - i, stack, file.as_deref(), line));
 
             let mut frame_attrs = HashMap::new();
             frame_attrs.insert("subname".to_string(), Value::str(subname));
@@ -383,6 +441,9 @@ impl BacktraceCapture {
                 crate::sym!("Backtrace::Frame"),
                 frame_attrs,
             ));
+            if is_eval_unit(frame) {
+                frames.extend(eval_setting_frames(frame));
+            }
             // Rakudo runs BUILD/TWEAK from `POPULATE`, itself called from the
             // setting's `Mu.new`; both sit under the submethod's frame in
             // `.list` (hidden from the rendered text). Code that locates its
@@ -455,7 +516,10 @@ impl BacktraceCapture {
             let location = if only_anonymous_blocks {
                 Self::format_location(current_file.as_deref(), current_line)
             } else {
-                Self::format_location(outermost.file.map(|s| s.as_str()), outermost.line)
+                Self::format_location(
+                    outermost.file.map(|s| s.as_str()),
+                    shown.line_to_show(outermost.line),
+                )
             };
             if !shown.unit_is_shown {
                 text_lines.push(format!("  in block <unit>{}", location));
@@ -496,7 +560,7 @@ impl BacktraceCapture {
     }
 
     /// Format a `" at <file> line <N>"` suffix for backtrace entries.
-    fn format_location(file: Option<&str>, line: Option<u32>) -> String {
+    pub(super) fn format_location(file: Option<&str>, line: Option<u32>) -> String {
         match (file, line) {
             (Some(f), Some(l)) => {
                 format!(" at {} line {}", crate::module_display_files::display(f), l)

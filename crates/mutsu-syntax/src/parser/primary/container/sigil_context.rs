@@ -51,15 +51,21 @@ pub fn item_statements_parts(expr: &Expr) -> Option<&[crate::ast::Stmt]> {
 /// `$(;)` holds only empty statements and is the empty list `$( )`, not the
 /// `Nil` of a bare `(;)`. Returns the input after `)` in that case.
 // Cost: O(n), n = length of the parens.
-fn only_empty_statements(paren: &str) -> Option<&str> {
+fn only_empty_statements(paren: &str) -> Option<(&str, Expr)> {
     let mut rest = paren.strip_prefix('(')?.trim_start();
     if !rest.starts_with(';') {
         return None;
     }
+    let mut count = 0;
     while let Some(after) = rest.strip_prefix(';') {
         rest = after.trim_start();
+        count += 1;
     }
-    rest.strip_prefix(')')
+    let after = rest.strip_prefix(')')?;
+    let nothing = Expr::spelled(Expr::ArrayLiteral(Vec::new()), || {
+        crate::ast::spelled::Spelling::OnlyEmptyStatements(count)
+    });
+    Some((after, nothing))
 }
 
 /// The parentheses of a contextualizer.
@@ -68,6 +74,28 @@ fn context_parens(input: &str) -> PResult<'_, Expr> {
     crate::parser::unclosed::bracketed(crate::parser::unclosed::CONTEXTUALIZER, input, || {
         paren_expr(input)
     })
+}
+
+/// The parentheses of `@(...)` and `%(...)`: an expression, or statements of
+/// which the last is the value (`@(1; 2)` is `(2,)`).
+// Cost: O(n), n = length of the contents, read a second time when they hold a
+// `;`.
+fn coercion_parens(paren: &str) -> PResult<'_, Expr> {
+    if let Some(empty) = only_empty_statements(paren) {
+        return Ok(empty);
+    }
+    let expression = context_parens(paren);
+    let contents = match &expression {
+        Ok((rest, _)) => &paren[..paren.len() - rest.len()],
+        Err(_) => paren,
+    };
+    if contents.contains(';')
+        && let Ok((rest, statements)) =
+            crate::parser::primary::var::parse_dollar_paren_block_pub(&paren[1..])
+    {
+        return Ok((rest, statements));
+    }
+    expression
 }
 
 /// Parse itemized parenthesized expression: `$(...)`.
@@ -101,7 +129,7 @@ pub(in crate::parser) fn item_parens(rest: &str) -> PResult<'_, Expr> {
         return Ok((block_rest, item_statements_expr(body)));
     }
     let (rest, inner) = match only_empty_statements(rest) {
-        Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
+        Some(empty) => empty,
         None => context_parens(rest)?,
     };
     // $(expr) compiles to expr.item — wraps the value in a Scalar container
@@ -152,10 +180,7 @@ pub fn list_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("list-context parenthesized expression"));
     }
-    let (rest, inner) = match only_empty_statements(rest) {
-        Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
-        None => context_parens(rest)?,
-    };
+    let (rest, inner) = coercion_parens(rest)?;
     Ok((
         rest,
         Expr::Contextualizer {
@@ -176,10 +201,7 @@ pub fn hash_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("hash-context parenthesized expression"));
     }
-    let (rest, inner) = match only_empty_statements(rest) {
-        Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
-        None => context_parens(rest)?,
-    };
+    let (rest, inner) = coercion_parens(rest)?;
     Ok((
         rest,
         Expr::Contextualizer {

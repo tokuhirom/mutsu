@@ -37,6 +37,14 @@ impl Interpreter {
             return Err(err);
         }
         let (excl_min, excl_max) = (adverb("excludes-min"), adverb("excludes-max"));
+        if positional.iter().any(|end| end.as_allomorph().is_some()) {
+            return crate::vm::vm_misc_typed_range::range_of_endpoints(
+                positional[0].clone(),
+                positional[1].clone(),
+                excl_min,
+                excl_max,
+            );
+        }
         if !excl_min && !excl_max {
             return Ok(crate::runtime::builtins_collection_minmax::make_inclusive_range_value(
                 positional[0].clone(),
@@ -763,7 +771,7 @@ impl Interpreter {
                             // assignment. In particular, `has @.x is List`
                             // must keep a supplied List as a List when
                             // `self.bless(|%args)` is used by a custom `new`.
-                            self.coerce_value_to_is_type(type_name, sigil, value.clone())?
+                            self.coerce_value_to_is_type(type_name, sigil, value.clone(), true)?
                         } else {
                             let value =
                                 self.attr_assignment_source(cn_resolved, key, sigil, value.clone())?;

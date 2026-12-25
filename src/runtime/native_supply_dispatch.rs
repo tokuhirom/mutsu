@@ -103,34 +103,6 @@ impl Interpreter {
                 Some(v) => Value::truth(v.truthy()),
                 None => Value::truth(attributes.contains_key("supplier_id")),
             }),
-            "migrate" => {
-                // `migrate` forwards values from the most-recently-emitted inner
-                // Supply of a supply-of-supplies. Requires a live source (a bare
-                // `Supply.migrate` class call has no supplier_id and dies here).
-                let source_sid = match attributes.get("supplier_id").map(Value::view) {
-                    Some(ValueView::Int(sid)) => sid as u64,
-                    // A finite or on-demand source is tapped by each tap of
-                    // the stage.
-                    _ if attributes.contains_key("values")
-                        || attributes.contains_key("on_demand_callback") =>
-                    {
-                        return Ok(Self::make_finite_migrate_supply(Self::supply_from_attrs(attributes)));
-                    }
-                    _ => {
-                        return Err(RuntimeError::new(
-                            "migrate can only be called on a live Supply",
-                        ));
-                    }
-                };
-                let downstream_sid = next_supplier_id();
-                let mut new_attrs = HashMap::new();
-                new_attrs.insert("values".to_string(), Value::array(Vec::new()));
-                new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                new_attrs.insert("live".to_string(), Value::TRUE);
-                new_attrs.insert("supplier_id".to_string(), Value::int(downstream_sid as i64));
-                new_attrs.insert("migrate_source".to_string(), Value::int(source_sid as i64));
-                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
-            }
             "encode" => {
                 let source_values = match attributes.get("values").map(Value::view) {
                     Some(ValueView::Array(items, ..)) => items.to_vec(),
@@ -814,8 +786,18 @@ impl Interpreter {
             // one-parameter `&by` means.
             "sort" => {
                 let list = Value::array(self.supply_get_values(attributes)?);
-                let sorted = self.call_method_with_values(list, "sort", args)?;
-                Ok(self.make_supply_from_values(Self::value_to_list(&sorted), attributes))
+                let sorted = self
+                    .with_catch_marker(|this| this.call_method_with_values(list, "sort", args));
+                match sorted {
+                    Ok(sorted) => {
+                        Ok(self.make_supply_from_values(Self::value_to_list(&sorted), attributes))
+                    }
+                    Err(err) => Ok(super::methods_supply_dispatch::static_supply_from_stage(
+                        Vec::new(),
+                        attributes,
+                        Some(super::methods_supply_dispatch::supply_stage_quit_reason(err)?),
+                    )),
+                }
             }
             "squish" => self.supply_unique(attributes, &args, true),
             "head" => {
@@ -1591,48 +1573,12 @@ impl Interpreter {
                     Ok(self.make_supply_from_values(zipped, attributes))
                 }
             }
+            // Rakudo's definition: `map` to a Supply that starts the block
+            // for each tap of it.
             "start" => {
-                // Supply.start: for each emitted value, run the block and wrap
-                // the result in a single-value Supply, emitting that Supply downstream.
-                let block = args.first().cloned().unwrap_or(Value::NIL);
-
-                // Over a live source the stage is a per-tap recipe
-                // (ADR-18443).
-                if Self::stage_is_live_recipe(attributes) {
-                    return Ok(Self::make_on_demand_buffer_supply(
-                        Self::supply_from_attrs(attributes),
-                        "start",
-                        block,
-                    ));
-                }
-                // For live (Supplier-backed) supplies, create a derived supplier
-                // and register a start-transform tap on the source.
-                if let Some(source_supplier_id) = supplier_id_from_attrs(attributes) {
-                    let output_supplier_id = next_supplier_id();
-                    register_supplier_start_tap(source_supplier_id, block, output_supplier_id);
-                    let mut new_attrs = HashMap::new();
-                    new_attrs.insert("values".to_string(), Value::array(Vec::new()));
-                    new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                    new_attrs.insert(
-                        "supplier_id".to_string(),
-                        Value::int(output_supplier_id as i64),
-                    );
-                    new_attrs.insert("live".to_string(), Value::TRUE);
-                    return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
-                }
-
-                // For non-live supplies, process all values eagerly
-                let source_values = self.supply_get_values(attributes)?;
-                let mut results = Vec::new();
-                for val in source_values {
-                    let result = self.call_supply_callback(block.clone(), vec![val])?;
-                    let mut inner_attrs = HashMap::new();
-                    inner_attrs.insert("values".to_string(), Value::array(vec![result]));
-                    inner_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                    inner_attrs.insert("live".to_string(), Value::FALSE);
-                    results.push(Value::make_instance(crate::sym!("Supply"), inner_attrs));
-                }
-                Ok(self.make_supply_from_values(results, attributes))
+                let startee = args.into_iter().next().unwrap_or(Value::NIL);
+                let source = Self::supply_from_attrs(attributes);
+                self.dispatch_supply_map(&source, attributes, &[Self::supply_start_mapper(startee)])
             }
             "wait" => {
                 // Supply.wait: block until the underlying live supplier is done

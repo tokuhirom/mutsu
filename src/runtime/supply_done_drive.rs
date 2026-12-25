@@ -19,7 +19,7 @@
 use super::*;
 use crate::runtime::native_methods::{
     ZipAction, close_supplier_channel_taps, flush_supplier_batch_taps, flush_supplier_line_taps,
-    flush_supplier_words_taps, get_classify_sub_supplier_ids, get_start_output_supplier_ids,
+    flush_supplier_words_taps, get_classify_sub_supplier_ids,
     get_supplier_merge_state_ids, get_supplier_zip_latest_state_ids, get_supplier_zip_state_ids,
     get_transform_output_supplier_ids, merge_source_done, register_supplier_done_callback, supplier_done, unless_supplier_done,
     take_supplier_done_callbacks, take_supplier_reduce_results, take_supplier_tail_results,
@@ -68,9 +68,6 @@ impl Interpreter {
             if self.invoke_done_callback_or_quit(done_cb, sid)? {
                 break;
             }
-        }
-        for out_sid in get_start_output_supplier_ids(sid) {
-            self.finish_derived_supplier(out_sid);
         }
         // grep/map/do/lines/words/head/... transform output suppliers.
         for out_sid in get_transform_output_supplier_ids(sid) {

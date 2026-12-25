@@ -548,15 +548,25 @@ pub fn parse_dollar_paren_block_pub(input: &str) -> PResult<'_, Expr> {
 }
 
 fn parse_dollar_paren_block(input: &str) -> PResult<'_, Expr> {
-    // Parse first statement
-    let (mut rest, _) = ws(input)?;
+    let (rest, _) = ws(input)?;
     let mut stmts = Vec::new();
+    // The statements that run, and whether a `;` stands for one that does not
+    // (`$(;1)`): either makes the contents a sequence, not an expression.
+    let mut written = 0;
+    let (mut rest, mut empties) = empty_statements(rest, false, &mut stmts)?;
     loop {
         if rest.starts_with(')') || rest.is_empty() {
             break;
         }
         let (r, stmt) = crate::parser::stmt::statement_pub(rest)?;
+        if crate::parser::primary::is_within_original_source(rest) {
+            stmts.push(crate::ast::Stmt::SetLine(
+                crate::parser::primary::current_line_number(rest),
+                crate::parser::primary::statement_span(rest, r),
+            ));
+        }
         stmts.push(stmt);
+        written += 1;
         // The statement parser may swallow the line break after the statement,
         // so look at the text from the statement's start up to the next term.
         let statement_start = rest;
@@ -578,16 +588,11 @@ fn parse_dollar_paren_block(input: &str) -> PResult<'_, Expr> {
                     .to_string(),
             ));
         }
-        // Consume semicolons
-        let mut r = r;
-        while r.starts_with(';') {
-            r = &r[1..];
-            let (r2, _) = ws(r)?;
-            r = r2;
-        }
+        let (r, empty) = empty_statements(r, !consumed.ends_with(';'), &mut stmts)?;
+        empties |= empty;
         rest = r;
     }
-    if stmts.len() < 2 {
+    if written < 2 && !(empties && written == 1) {
         return Err(PError::expected("statement block with multiple statements"));
     }
     let (rest, _) = parse_char(rest, ')')?;
@@ -598,6 +603,32 @@ fn parse_dollar_paren_block(input: &str) -> PResult<'_, Expr> {
     // only to carry the statement list, which is exactly what
     // `DoBlockOrigin::Desugar` marks.
     Ok((rest, Expr::desugar_block(stmts)))
+}
+
+/// Skip the `;`s at `input`, and say whether one of them stands for an empty
+/// statement: all do but the first when a statement before them is still open.
+/// A `.AST` parse keeps those as `Statement::Empty`.
+// Cost: O(n), n = length of the separators.
+fn empty_statements<'a>(
+    input: &'a str,
+    mut open: bool,
+    stmts: &mut Vec<crate::ast::Stmt>,
+) -> PResult<'a, bool> {
+    let mut rest = input;
+    let mut any = false;
+    while let Some(after) = rest.strip_prefix(';') {
+        if !std::mem::take(&mut open) {
+            any = true;
+            if crate::ast::spelled::kept() {
+                stmts.push(crate::ast::Stmt::Expr(Expr::spelled(
+                    Expr::Literal(crate::ast::Literal::NIL),
+                    || crate::ast::spelled::Spelling::EmptyStatement,
+                )));
+            }
+        }
+        rest = ws(after)?.0;
+    }
+    Ok((rest, any))
 }
 
 /// A compiler variable's folded literal, with its written name kept for a
