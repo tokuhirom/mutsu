@@ -207,8 +207,8 @@ struct SeqState {
     /// `source`/`cache_requested`, which is why it is its own flag rather
     /// than routed through `take`.
     hyper_iterator_claimed: bool,
-    /// A `HyperSeq`/`RaceSeq` whose elements a caching read (`.cache`, `.gist`,
-    /// a subscript) kept: it can be iterated any number of times.
+    /// `HyperSeq`/`RaceSeq` only: `.cache` keeps the elements, so what reads
+    /// them through the cached list may do so again.
     hyper_cached: bool,
     /// A `for`-loop's own single-use gate — see [`SeqBody::claim_single_use_once`]
     /// for why `for` needs its own flag rather than routing through `take`
@@ -339,6 +339,18 @@ struct SeqCore {
     /// `Deref` can settle it without taking the state lock on every read of
     /// every other Seq.
     pure_pending: std::sync::atomic::AtomicBool,
+}
+
+/// How a method reads the elements of a hyper or race sequence, which has one
+/// iterator (rakudo's `PositionalBindFailover`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HyperRead {
+    /// Through `.cache`, which keeps the elements.
+    Cache,
+    /// Through `.list`: the cached elements, or the iterator.
+    List,
+    /// With the iterator, also when the elements are cached.
+    Iterator,
 }
 
 /// The reification/consumption state of a `Seq`, `HyperSeq`, or `RaceSeq`.
@@ -1457,31 +1469,16 @@ impl SeqBody {
         }
     }
 
-    /// `HyperSeq`/`RaceSeq.iterator` (rakudo #4413): claim the single
-    /// allowed iterator, atomically. `Err` if already claimed, unless the
-    /// elements are cached ([`Self::cache_hyper`]).
-    pub fn claim_hyper_iterator_once(&self) -> Result<(), RuntimeError> {
-        let mut state = self.lock_state();
-        if state.hyper_cached {
-            return Ok(());
-        }
-        if state.hyper_iterator_claimed {
-            return Err(super::seq_consumed_error());
-        }
-        state.hyper_iterator_claimed = true;
-        Ok(())
-    }
-
-    /// A caching read of a `HyperSeq`/`RaceSeq`: its elements stay readable.
-    /// `Err` if its iterator was claimed before anything cached them.
+    /// Read a hyper or race sequence the way `read` says. `false` when its one
+    /// iterator is gone and `read` cannot do without it.
     // Cost: O(1).
-    pub fn cache_hyper(&self) -> Result<(), RuntimeError> {
+    pub fn read_hyper(&self, read: HyperRead) -> bool {
         let mut state = self.lock_state();
-        if state.hyper_iterator_claimed && !state.hyper_cached {
-            return Err(super::seq_consumed_error());
+        if state.hyper_cached && read != HyperRead::Iterator {
+            return true;
         }
-        state.hyper_cached = true;
-        Ok(())
+        state.hyper_cached |= read == HyperRead::Cache && !state.hyper_iterator_claimed;
+        !std::mem::replace(&mut state.hyper_iterator_claimed, true)
     }
 
     /// Every `Value` edge this body retains — used only by `Trace`, which

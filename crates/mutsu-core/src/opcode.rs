@@ -19631,4 +19631,6 @@ pub struct RegexLiteralFacts {
     /// Matching the literal's source tree can run no user code
     /// (`RegexTree::runs_no_user_code`); `false` when it has no tree.
     pub runs_no_user_code: bool,
+    /// The pattern calls a rule by a qualified name (`<In::t>`).
+    pub names_package_rule: bool,
 }

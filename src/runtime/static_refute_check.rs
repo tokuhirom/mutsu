@@ -64,6 +64,7 @@ mod args;
 mod callees;
 mod conditional;
 mod eval_unit;
+mod implicit_signature;
 mod outer;
 mod proto;
 mod report;
@@ -275,6 +276,18 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
 struct Declared<'ast> {
     params: &'ast [ParamDef],
     return_type: Option<&'ast str>,
+    /// The body of a `sub` of the unit.
+    body: Option<&'ast [Stmt]>,
+}
+
+impl Declared<'_> {
+    /// Whether the routine takes no argument at all. One written without a
+    /// signature takes what its body uses, which its parameter list does not
+    /// show.
+    // Cost: O(1) for a routine with parameters, else O(n), n = size of the body.
+    fn takes_nothing(&self) -> bool {
+        self.params.is_empty() && self.body.is_some_and(|body| !implicit_signature::uses_arguments(body))
+    }
 }
 
 impl Interpreter {
@@ -426,9 +439,17 @@ impl Interpreter {
                 Rules::CoreArray => args.first().is_some_and(never_binds_array),
                 Rules::Only => candidates
                     .iter()
-                    .all(|declared| self.only_refutes(declared.params, &args, &survey.type_decls)),
+                    .all(|declared| {
+                        !args.is_empty() && declared.takes_nothing()
+                            || self.only_refutes(declared.params, &args, &survey.type_decls)
+                    }),
                 Rules::Multi => {
-                    let params: Vec<_> = candidates.iter().map(|declared| declared.params).collect();
+                    // A candidate that takes nothing cannot match an argument.
+                    let params: Vec<_> = candidates
+                        .iter()
+                        .filter(|declared| args.is_empty() || !declared.takes_nothing())
+                        .map(|declared| declared.params)
+                        .collect();
                     self.multi_refutes(&params, &args, &survey.type_decls)
                 }
             };

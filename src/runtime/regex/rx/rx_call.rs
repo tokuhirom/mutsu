@@ -380,6 +380,10 @@ impl Interpreter {
         if crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex(spec) {
             return self.resolve_call_target(name, pkg);
         }
+        // Nor is a grammar that the executing routine's class declares.
+        if self.literal_qualified_spec(spec, pkg).is_some() {
+            return self.resolve_call_target(name, pkg);
+        }
         let generation =
             crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
         let (memo_sym, _) = crate::runtime::regex::regex_token_resolve::spec_resolution_key(spec);
