@@ -598,6 +598,44 @@ impl Interpreter {
         self.invalidate_fn_resolution_changing_keys(removed_keys);
     }
 
+    /// `is export` reaches every package around the declaration: `module M {
+    /// class C { constant K is export = 3 } }; import M` binds `K` (#24174).
+    /// The value stays with `package`, which the outer ones name as its owner.
+    /// A module being loaded gets its exports by `register_exported_var`.
+    // Cost: O(d * t), d = the packages around `package`, t = tags.
+    fn export_var_out_of_outer_packages(&mut self, package: &str, name: &str, tags: &[String]) {
+        let inner = crate::symbol::Symbol::intern(package);
+        if !self.module.module_load_stack.is_empty() || !crate::qualified::is_qualified(inner) {
+            return;
+        }
+        for outer in crate::qualified::package_ancestors(inner).skip(1) {
+            // A package's own export of the name stays.
+            let own = self
+                .module
+                .world
+                .exported_vars
+                .read()
+                .get(outer.as_str())
+                .is_some_and(|vars| vars.contains_key(name));
+            let key = (outer.resolve(), name.to_string());
+            if own && !self.module.world.reexported_var_owners.read().contains_key(&key) {
+                continue;
+            }
+            self.declare_export_namespaces(outer.as_str(), tags);
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.reexported_var_owners.write_guard(),
+            )
+            .insert(key, package.to_string());
+            crate::runtime::cow_table_mut(&mut self.module.world.exported_vars.write_guard())
+                .entry(outer.resolve())
+                .or_default()
+                .entry(name.to_string())
+                .or_default()
+                .extend(tags.iter().cloned());
+        }
+    }
+
+
 
 
 
@@ -631,6 +669,7 @@ impl Interpreter {
             }
             owners.insert((owner, name.clone()), package.clone());
         }
+        self.export_var_out_of_outer_packages(&package, &name, &tags);
         let mut exported_vars_w = self.module.world.exported_vars.write_guard();
         let entry = crate::runtime::cow_table_mut(&mut exported_vars_w)
             .entry(package)
