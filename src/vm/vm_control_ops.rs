@@ -606,7 +606,7 @@ impl Interpreter {
                     body_entry = Some(body_ip);
                 }
             }
-        } else if !code.state_locals.is_empty() {
+        } else if code.has_block_state() {
             // Fresh entry to the loop statement: state variables declared in
             // the condition or body re-initialize (fresh block clone per
             // statement execution — see `reset_state_locals_in_range`).
@@ -664,7 +664,7 @@ impl Interpreter {
                     compiled_fns,
                 ) {
                     Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {}
-                    Ok(super::vm_loop_kernel::LoopOutcome::Done) => break 'while_loop,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Done(_)) => break 'while_loop,
                     Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_, wait)) => {
                         kernel_at = iterations.checked_add(1 + wait);
                     }

@@ -141,11 +141,17 @@ struct Facts {
 impl<'ast> Visit<'ast> for Facts {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
-            Stmt::Ast(node) => {
-                if let ParsedStmt::SigillessDecl(source) = node.as_ref() {
+            Stmt::Ast(node) => match node.as_ref() {
+                ParsedStmt::SigillessDecl(source) => {
                     self.terms.insert(source.name.clone());
                 }
-            }
+                // `my (\e, \f) := ...`: each sigilless element is a term.
+                ParsedStmt::SignatureDecl(source) => {
+                    let sigilless = source.vars.iter().filter(|var| var.sigilless);
+                    self.terms.extend(sigilless.map(|var| var.name.clone()));
+                }
+                _ => {}
+            },
             Stmt::SubDecl { name, .. } => {
                 self.routines.insert(name.resolve());
             }

@@ -1,7 +1,7 @@
 use super::vm_control_ops::ForLoopSpec;
 use super::vm_for_loop_items::ForItemIter;
 #[cfg(feature = "jit")]
-use super::vm_for_loop_list_kernel::ListKernelRun;
+use super::vm_for_loop_list_kernel::{ListKernelRun, ListKernelStep};
 use super::vm_for_loop_map_grep::MapGrepStream;
 use super::*;
 
@@ -256,7 +256,7 @@ impl Interpreter {
                 )?,
             };
             match ran {
-                ListKernelRun::Done if iteration_end_at.is_none() => {
+                ListKernelRun::Done { left } if left || iteration_end_at.is_none() => {
                     // A named parameter's prior binding is restored by the
                     // `RestoreForParam` after the loop, from the entry the
                     // driver pushes on completion: push it here too. The
@@ -267,10 +267,10 @@ impl Interpreter {
                         let saved = self.save_for_param(name.as_str(), spec.param_local);
                         self.topic_state.for_param_restore_stack.push(saved);
                     }
-                    return Ok(true);
+                    return Ok(!left);
                 }
                 // The items end at a sentinel: the driver reports the early exit.
-                ListKernelRun::Done => items.len(),
+                ListKernelRun::Done { .. } => items.len(),
                 ListKernelRun::Bailed { at, retry } => {
                     kernel_retry = Some(retry);
                     at
@@ -929,12 +929,16 @@ impl Interpreter {
                     (body_start, loop_end),
                     compiled_fns,
                 ) {
-                    Ok(Some(done)) => {
+                    Ok(ListKernelStep::At(done)) => {
                         loop_items.skip_ahead(next_index, done);
                         next_index = done;
                         continue 'for_loop;
                     }
-                    Ok(None) => kernel_retry = None,
+                    Ok(ListKernelStep::Left) => {
+                        completed_all = false;
+                        break;
+                    }
+                    Ok(ListKernelStep::Declined) => kernel_retry = None,
                     Err(e) => {
                         pull_error = Some(e);
                         break;

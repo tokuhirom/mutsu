@@ -7754,6 +7754,11 @@ impl Interpreter {
                 self.sync_source_line(code, *ip);
                 self.exec_once_expr_op(code, *body_end, *candidate, ip, compiled_fns)?;
             }
+            // Cost: O(1) (a slot read) plus the body on the first run since the block was entered.
+            OpCode::BlockOnceExpr { body_end, slot } => {
+                self.sync_source_line(code, *ip);
+                self.exec_block_once_expr_op(code, *body_end, *slot, ip, compiled_fns)?;
+            }
             // Cost: O(1) (a hashed once-store claim keyed by the clone's state scope) plus the body on first run.
             OpCode::FirstPhaser { body_end } => {
                 if !self.take_running_clone_first_flag() {
