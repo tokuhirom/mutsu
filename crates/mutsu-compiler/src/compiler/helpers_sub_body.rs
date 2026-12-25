@@ -812,6 +812,7 @@ impl Compiler {
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(std::mem::take(&mut sub_compiler.code)),
             frame_needs_memo: Default::default(),
+            positional_prologue_memo: Default::default(),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
