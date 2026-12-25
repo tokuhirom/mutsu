@@ -707,6 +707,10 @@ pub struct ForLoopSpec {
     /// a `for @a` over a real array skips promoting every element to a
     /// `ContainerRef` cell (#14495).
     pub topic_alias_unobservable: bool,
+    /// The block has a `$_` of its own: no parameter is written for it, or one
+    /// is `$_` itself. Otherwise `$_` in the body is the one around the loop,
+    /// and an assignment to it stays after the loop (#24094).
+    pub owns_topic: bool,
     /// What a `Failure` in place of the source does.
     pub failed_source: FailedSource,
     /// The only parameter is a positional slurpy (`-> *@a`, a block's own

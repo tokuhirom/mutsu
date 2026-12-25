@@ -1103,6 +1103,10 @@ impl Compiler {
                             && !d.traits.iter().any(|t| t == "rw" || t == "copy")
                     }),
                 failed_source: self.for_failed_source(iterable),
+                owns_topic: match param {
+                    Some(name) => name == "_",
+                    None => params.is_empty() || params.iter().any(|name| name == "_"),
+                },
                 topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(
                     &loop_body,
                 ),

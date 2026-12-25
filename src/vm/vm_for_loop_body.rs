@@ -64,12 +64,20 @@ impl Interpreter {
     /// the value captured before the loop, or removes the key when there was
     /// none. `saved_local` additionally restores the topic's *local slot* when
     /// the frame has one — see [`Interpreter::save_loop_topic_local`].
+    ///
+    /// A loop whose block has a written parameter (`for @a -> $x`) has no `$_`
+    /// of its own: what its body assigned to `$_` is the outer one's value, so
+    /// nothing is put back (#24094).
     pub(super) fn restore_loop_topic(
         &mut self,
+        spec: &ForLoopSpec,
         saved: Option<Value>,
         saved_local: Option<(usize, Value)>,
         sink: LoopItemSink,
     ) {
+        if !spec.owns_topic {
+            return;
+        }
         if let Some((slot, v)) = saved_local {
             self.locals[slot] = v;
         }
@@ -1965,7 +1973,12 @@ impl Interpreter {
                             }
                             self.topic_state.restore_topic_source(saved_topic_source);
                             self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             self.suspend_loop_local_scope(code);
                             return Err(e);
                         }
@@ -1989,7 +2002,12 @@ impl Interpreter {
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
                             }
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             self.pop_loop_local_scope(code);
                             return Err(e);
                         }
@@ -2107,7 +2125,7 @@ impl Interpreter {
         }
         self.topic_state.restore_topic_source(saved_topic_source);
         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         if let Some(e) = pull_error {
             return Err(e);
         }
