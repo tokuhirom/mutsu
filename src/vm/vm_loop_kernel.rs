@@ -510,6 +510,7 @@ impl Interpreter {
             strv,
             objs: &info.objs,
             binds_done: 0,
+            undo: super::vm_loop_kernel_undo::UndoLog::EMPTY,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this
@@ -526,6 +527,10 @@ impl Interpreter {
             );
             f(&mut ctx, buf.as_mut_ptr())
         };
+        if status != 0 {
+            ctx.undo
+                .undo(self, &mut ctx.elem_stores, items.unwrap_or_default());
+        }
         ctx.elem_stores.release();
         // A `Str` buffer the run still holds goes back into its slot before
         // anything reads the slot (the bail's rollback included).

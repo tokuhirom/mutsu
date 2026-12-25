@@ -32,6 +32,7 @@
 
 use super::vm_kernel_elem::{ELEM_VIEWS, KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
 use super::vm_kernel_elem_node::{ArrayLane, array_lane, array_node_served};
+use super::vm_loop_kernel_undo::UndoLog;
 use super::*;
 use crate::gc::Gc;
 use crate::value::container_lane::LaneGuard;
@@ -170,6 +171,24 @@ impl StoreTable {
         Some(r)
     }
 
+    /// Take back `count` elements a bailed iteration pushed onto the array
+    /// under `key`, the first at index `at`. A guard that declines leaves them:
+    /// the array the binding held is out of the loop's reach then.
+    // Cost: O(count), plus the elements after them (another thread's pushes).
+    pub(super) fn unpush(&mut self, key: u32, at: usize, count: usize) {
+        self.with(key, |held| {
+            // SAFETY: as in `push_element`.
+            let data: &mut ArrayData = unsafe { crate::value::gc_contents_mut(&held.items) };
+            if data.len() == at + count {
+                data.truncate(at);
+            } else {
+                for _ in 0..count.min(data.len().saturating_sub(at)) {
+                    data.remove(at);
+                }
+            }
+        });
+    }
+
     /// Drop a value a store displaced, never under a guard.
     // Cost: O(1), plus the value's own drop.
     #[inline(always)]
@@ -224,60 +243,65 @@ unsafe fn store_element(table: *mut StoreTable, slot: u32, index: i64, value: Va
 /// not a row view or a bound slice. Nothing is written on a decline.
 ///
 /// # Safety
-/// As [`store_element`].
+/// As [`store_element`]; `undo` points to the run's log, another field of the
+/// same context.
 // Cost: O(1) amortized.
 #[inline(always)]
-unsafe fn push_element(table: *mut StoreTable, slot: u32, value: Value) -> u32 {
+unsafe fn push_element(table: *mut StoreTable, undo: *mut UndoLog, slot: u32, value: Value) -> u32 {
     // SAFETY: per this function's contract.
-    let table = unsafe { &mut *table };
+    let (table, undo) = unsafe { (&mut *table, &mut *undo) };
+    if !undo.has_room() {
+        return KERNEL_ELEM_DECLINE;
+    }
     let pushed = table.with(slot, |held| {
         let items = &held.items;
         if held.kind != ArrayKind::Array || items.row_view || items.bound_slice {
-            return false;
+            return None;
         }
         // SAFETY: as in `store_element`; the append the lean push makes.
         let data: &mut ArrayData = unsafe { crate::value::gc_contents_mut(items) };
+        let at = data.len();
         data.push(value);
-        true
+        Some(at)
     });
-    if pushed == Some(true) {
-        KERNEL_ELEM_OK
-    } else {
-        KERNEL_ELEM_DECLINE
-    }
+    let Some(at) = pushed.flatten() else {
+        return KERNEL_ELEM_DECLINE;
+    };
+    undo.pushed(slot, at);
+    KERNEL_ELEM_OK
 }
 
 /// `@a.push($v)` for an `Int` value. The index argument is unused: the
 /// helper shares the store signature.
 ///
 /// # Safety
-/// As [`store_element`].
+/// As [`push_element`].
 // Cost: O(1) amortized.
 pub(super) unsafe extern "C" fn kernel_elem_push_int(
     table: *mut StoreTable,
-    _unused: *const u8,
+    undo: *mut UndoLog,
     slot: u32,
     _index: i64,
     value: i64,
 ) -> u32 {
     // SAFETY: see the function's safety contract.
-    unsafe { push_element(table, slot, Value::int(value)) }
+    unsafe { push_element(table, undo, slot, Value::int(value)) }
 }
 
 /// `@a.push($v)` for a `Num` value.
 ///
 /// # Safety
-/// As [`store_element`].
+/// As [`push_element`].
 // Cost: O(1) amortized.
 pub(super) unsafe extern "C" fn kernel_elem_push_num(
     table: *mut StoreTable,
-    _unused: *const u8,
+    undo: *mut UndoLog,
     slot: u32,
     _index: i64,
     value: f64,
 ) -> u32 {
     // SAFETY: see the function's safety contract.
-    unsafe { push_element(table, slot, Value::num(value)) }
+    unsafe { push_element(table, undo, slot, Value::num(value)) }
 }
 
 /// `@name[$index] = $value` (`IndexAssignExprNamed`) for a plain `Int`, `key`
