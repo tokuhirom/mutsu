@@ -4402,6 +4402,9 @@ pub(super) fn def_is_otf_compilable_module_single(def: &crate::ast::FunctionDef)
     // Plus the `state` exclusion: a per-call OTF recompile would sever a
     // module sub's shared `state` cell (the cross-thread shared captured body,
     // `imported_state_body_for_def`, is the path that admits `state`).
+    // A routine that carries its declaration's bytecode is not recompiled, so
+    // its `state` keys are the same on every path that runs it.
     def_module_single_sig_body_ok_ignoring_state(def)
-        && !crate::runtime::Interpreter::routine_body_facts(def).declares_state
+        && (def.compiled_fn().is_some()
+            || !crate::runtime::Interpreter::routine_body_facts(def).declares_state)
 }

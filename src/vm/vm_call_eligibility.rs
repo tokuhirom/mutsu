@@ -128,7 +128,7 @@ impl Interpreter {
         fn_name: &str,
         fn_name_sym: crate::symbol::Symbol,
     ) -> Option<Option<crate::state_scope::StateScopeId>> {
-        if cf.code.state_locals.is_empty() || fn_name.is_empty() {
+        if (cf.code.state_locals.is_empty() && !cf.code.has_once) || fn_name.is_empty() {
             return None;
         }
         // Both halves are already interned (the routine's cached package
@@ -337,6 +337,8 @@ impl Interpreter {
 const FAST_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
     .with(FrameNeeds::PARAMS)
     .with(FrameNeeds::PLACEHOLDER_PARAMS)
+    // The samewith context.
+    .with(FrameNeeds::SAMEWITH)
     .with(FrameNeeds::CACHED)
     // The spec goes through the routine's cache (`finish_fast_return`).
     .with(FrameNeeds::RETURN_UNCACHED);
@@ -345,8 +347,6 @@ const FAST_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
 const LIGHT_FRAME_REFUSES: FrameNeeds = FrameNeeds::NONE
     // A pushed frame: introspection would resolve to the grand-caller.
     .with(FrameNeeds::CALLER_FRAME)
-    // The samewith context.
-    .with(FrameNeeds::SAMEWITH)
     // The recorded argument capture.
     .with(FrameNeeds::CALL_CAPTURE)
     // The registry snapshot that takes the declaration away on return

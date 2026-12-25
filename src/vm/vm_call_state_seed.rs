@@ -14,40 +14,71 @@
 
 use super::*;
 
+/// What [`Interpreter::enter_light_steps`] replaced, for the frame's exit.
+#[must_use]
+pub(super) struct LightSteps {
+    state_scope: Option<Option<crate::state_scope::StateScopeId>>,
+    /// Whether a samewith context was pushed.
+    samewith: bool,
+}
+
 impl Interpreter {
-    /// Frame entry of a light call whose routine has `state` variables: install
-    /// the scope their keys resolve in and load them. The answer goes to
-    /// [`Self::leave_light_state`].
+    /// Frame entry of a light call: the steps for what the body keeps or names
+    /// (ADR-23784 D2). Its `state` variables are loaded under the scope their
+    /// keys resolve in, and a body that calls `samewith` gets the context that
+    /// says which routine to call again. The answer goes to
+    /// [`Self::leave_light_steps`], or to [`Self::unwind_light_steps`].
     // Cost: O(1) without `state`; else as `load_routine_state_locals`.
     #[inline]
-    pub(super) fn enter_light_state(
+    pub(super) fn enter_light_steps(
         &mut self,
         cf: &CompiledFunction,
         func_name_sym: Symbol,
-    ) -> Option<Option<crate::state_scope::StateScopeId>> {
-        if cf.code.state_locals.is_empty() {
-            return None;
+    ) -> LightSteps {
+        // A candidate its family's dispatcher value runs keeps the dispatcher's
+        // context: the name may mean nothing here.
+        let samewith = cf.code.uses_samewith && !self.samewith_context_is_family_of(func_name_sym);
+        if samewith {
+            self.dispatch
+                .push_samewith_context(func_name_sym.as_str(), None, None);
+        }
+        // The flag of a `FIRST` is kept per state scope too.
+        if cf.code.state_locals.is_empty() && !cf.code.has_once {
+            return LightSteps {
+                state_scope: None,
+                samewith,
+            };
         }
         // A qualified call (`R::a(...)`) arrives under its spelled name.
         let short = crate::qualified::last_segment(func_name_sym);
-        let saved = self.enter_routine_state_scope(cf, short.as_str(), short);
+        let state_scope = self.enter_routine_state_scope(cf, short.as_str(), short);
         let seeded = cf.code.locals_sym.len() != cf.code.locals.len();
         self.load_routine_state_locals(&cf.code, seeded);
-        saved
+        LightSteps {
+            state_scope,
+            samewith,
+        }
     }
 
-    /// The exit of [`Self::enter_light_state`], while the callee's slots and
+    /// The exit of [`Self::enter_light_steps`], while the callee's slots and
     /// env are still in place.
     // Cost: O(1) without `state`; else as `sync_routine_state_locals`.
     #[inline]
-    pub(super) fn leave_light_state(
-        &mut self,
-        cf: &CompiledFunction,
-        saved: Option<Option<crate::state_scope::StateScopeId>>,
-    ) {
+    pub(super) fn leave_light_steps(&mut self, cf: &CompiledFunction, steps: LightSteps) {
         if !cf.code.state_locals.is_empty() {
             self.sync_routine_state_locals(&cf.code);
-            self.lexicals.leave_routine_state_scope(saved);
+        }
+        self.unwind_light_steps(steps);
+    }
+
+    /// Take the steps' contexts away without storing anything: a Rust panic
+    /// left the body, whose slots are gone.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn unwind_light_steps(&mut self, steps: LightSteps) {
+        self.lexicals.leave_routine_state_scope(steps.state_scope);
+        if steps.samewith {
+            self.dispatch.pop_samewith_context();
         }
     }
 
@@ -137,15 +168,16 @@ impl Interpreter {
     }
 }
 
-/// Whether `code` keeps values between its calls (`state`, `once`). They are
-/// keyed by the clone registered under the routine's name and by op position
-/// in the chunk that name resolves to. An entry that holds a code value (it
-/// may be a `.clone`) or another compilation of the routine leaves such a call
-/// to the paths that resolve the clone.
+/// Whether `code` depends on which clone of its routine is called: `state` and
+/// `once` values are keyed by the clone registered under the routine's name
+/// and by op position in the chunk that name resolves to, and `samewith` calls
+/// that name again. An entry that holds a code value (it may be a `.clone`) or
+/// another compilation of the routine leaves such a call to the paths that
+/// resolve the clone.
 // Cost: O(1).
 #[inline]
-pub(super) fn keeps_state(code: &CompiledCode) -> bool {
-    !code.state_locals.is_empty() || code.has_once
+pub(super) fn depends_on_clone(code: &CompiledCode) -> bool {
+    !code.state_locals.is_empty() || code.has_once || code.uses_samewith
 }
 
 /// Whether `slot` of `code` holds a `state` variable, so the by-name seed

@@ -29,7 +29,7 @@ impl Interpreter {
         };
         if def.deprecated_message.is_some()
             || def.is_test_assertion
-            || crate::vm::vm_call_state_seed::keeps_state(&cf.code)
+            || crate::vm::vm_call_state_seed::depends_on_clone(&cf.code)
             || self.stack.len() < arity
             || crate::vm::vm_light_aggregate_params::light_slurpy_needs_bare_args(cf)
         {

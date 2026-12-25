@@ -4,7 +4,7 @@ use Test;
 # call sees the same variable, a clone of the routine has its own, and an
 # interrupted call keeps what it stored.
 
-plan 38;
+plan 40;
 
 sub counts($by) { state $n = 10; $n += $by; $n }
 is (counts(1), counts(2), counts(3)).join(' '), '11 13 16', 'positional';
@@ -93,3 +93,13 @@ is (s-and-o(1), s-and-o(1)).join(' '), '101 202', 'both in one routine';
 is (^3).map({ counts-n() }).join(' '), '15 16 17', 'from a block';
 sub loops($x) { my @r; for ^3 { state $k = 0; @r.push(++$k) }; @r.join }
 is (loops(1), loops(1)).join(' '), '123 123', 'a state of an inner block restarts';
+
+# From inside MAIN, whose calls resolve their routines by definition.
+sub shared($x) { state $n = 0; $n += $x; $n }
+my $before = shared(1);
+sub MAIN() {
+    my @r;
+    @r.push(shared(1)) for ^3;
+    is "$before @r[]", '1 2 3 4', 'one variable for the mainline and for MAIN';
+    is (await (^4).map({ start { shared(0) } })).unique.join, '4', 'and for threads';
+}
