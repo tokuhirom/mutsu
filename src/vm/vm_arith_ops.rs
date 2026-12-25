@@ -897,6 +897,17 @@ impl Interpreter {
             self.stack.push(resumed);
             return Ok(());
         }
+        // A role mixed into a string (`-("2.5" but R)`) leaves its number alone.
+        let val = match val.view() {
+            ValueView::Mixin(inner, mixins)
+                if inner.is_str_value()
+                    && crate::value::types::computes_with_inner(inner, mixins)
+                    && !self.types.mixin_composes_method(&val, "Numeric") =>
+            {
+                inner.as_ref().clone()
+            }
+            _ => val,
+        };
         // For strings, first coerce to numeric (preserving Rat/Complex types and
         // producing X::Str::Numeric for invalid strings), then negate the result.
         if let Some(s) = val.as_str() {
