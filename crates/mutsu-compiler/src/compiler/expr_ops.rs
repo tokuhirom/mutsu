@@ -337,11 +337,7 @@ impl Compiler {
             if base_op != "=" {
                 self.code.note_compound_op(self.code.ops.len());
             }
-            self.code.emit(OpCode::HyperOp {
-                op: Symbol::intern(base_op),
-                dwim_left,
-                dwim_right,
-            });
+            self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
             if merge_into_array && let Expr::ArrayVar(name) = left {
                 // The expression's value is the hyper op's result (rakudo yields
                 // `(9 8)` for `@a «=« (9, 8)`), the store gets it merged.
@@ -439,6 +435,31 @@ impl Compiler {
         }
     }
 
+    /// The operator under a hyper assignment: `»[&op]=»` calls the routine
+    /// `&op`, which may be a parameter of this frame.
+    // Cost: O(1).
+    pub(super) fn emit_hyper_base_op(&mut self, base_op: &str, dwim_left: bool, dwim_right: bool) {
+        let routine = base_op
+            .strip_prefix('[')
+            .and_then(|inner| inner.strip_suffix(']'))
+            .unwrap_or(base_op);
+        let op = if let Some(name) = routine.strip_prefix('&') {
+            OpCode::HyperFuncOp {
+                name_idx: self.code.add_constant(Value::str(name.to_string())),
+                dwim_left,
+                dwim_right,
+                writeback: false,
+            }
+        } else {
+            OpCode::HyperOp {
+                op: Symbol::intern(base_op),
+                dwim_left,
+                dwim_right,
+            }
+        };
+        self.code.emit(op);
+    }
+
     /// Compile HyperFuncOp (`>>[&func]<<`).
     pub(super) fn compile_expr_hyper_func_op(
         &mut self,
@@ -519,6 +540,16 @@ impl Compiler {
         let written_right = right;
         let left = left.peel_parens();
         let right = right.peel_parens();
+        // The value of `@a[0] [&op]= v` is `@a[0] [&op] v`: a call of `&op`,
+        // which may be a parameter that no name lookup at run time finds.
+        if meta == "reduce"
+            && let Some(name) = op.strip_prefix('&')
+        {
+            return self.compile_expr(&Expr::CallOn {
+                target: Box::new(Expr::CodeVar(name.to_string())),
+                args: vec![left.clone(), right.clone()],
+            });
+        }
         // A grouped declaration used as an X/Z operand (`my ($a, $b) Z ...`)
         // declares its scalars in the surrounding scope and contributes a List
         // of those scalar values. The declaration is a scopeless
