@@ -250,7 +250,7 @@ impl Interpreter {
     /// `slot` is the variable's slot when it is a local of the running code.
     // Cost: O(1) for a cell that has a type; else one lookup of the
     // variable's declared type.
-    fn type_fresh_topic_cell(
+    pub(super) fn type_fresh_topic_cell(
         &mut self,
         cell: &Value,
         source: &str,

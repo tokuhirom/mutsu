@@ -60,9 +60,9 @@ impl LoopItemSink {
 /// slot (see [`Interpreter::save_loop_topic_local`]).
 pub(super) struct SavedLoopTopic {
     pub(super) slot: usize,
-    value: Value,
+    pub(super) value: Value,
     /// The type constraint the outer `$_` was declared with.
-    declared_type: Option<String>,
+    pub(super) declared_type: Option<String>,
 }
 
 impl Interpreter {
@@ -433,10 +433,10 @@ impl Interpreter {
         // A `for` block owns its topic (raku binds `$_` as the block's own
         // implicit parameter), so the enclosing `$_` is restored on every exit —
         // normal, `last`/`next`, and error.
-        let saved_topic = self.env().get("_").cloned();
+        let mut saved_topic = self.env().get("_").cloned();
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
-        let saved_topic_local = self.save_loop_topic_local(spec);
+        let mut saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let saved_topic_source = self.topic_state.take_topic_source();
         let saved_quanthash_bind = std::mem::take(&mut self.topic_state.quanthash_bind_params);
@@ -447,6 +447,20 @@ impl Interpreter {
         let container_binding_full = self.take_container_ref_for(code);
         let container_source_slot = container_binding_full.as_ref().and_then(|(_, s)| *s);
         let container_binding = container_binding_full.map(|(n, _)| n);
+        // `for $_ { $_ = 7 }`: the topic is the enclosing one's container.
+        let outer_topic_readonly =
+            self.outer_topic_readonly(container_binding.as_deref(), items, saved_topic.as_ref());
+        let outer_topic_item = self
+            .outer_topic_cell(
+                code,
+                spec,
+                container_binding.as_deref(),
+                items,
+                &mut saved_topic,
+                &mut saved_topic_local,
+            )
+            .map(|cell| [cell]);
+        let items: &[Value] = outer_topic_item.as_ref().map_or(items, |item| item);
         let mut chunk_mode = LoopItemSink::of(spec);
         // A slot-closed topic (ADR-19613 D1) over a tagged source or a
         // `($a, $b)` list keeps the env `_` too: an item the loop could not
@@ -762,10 +776,17 @@ impl Interpreter {
         // The `.values` of a Map or of a bare-valued hash are such items too:
         // `for %map.values { $_ = 5 }` dies in raku, and `.VAR` is the value's
         // own type (#19816).
+        let total_items = match live {
+            Some(array) => live_array_len(array),
+            None if batched => items.len().div_ceil(arity),
+            None => chunked_items.len(),
+        };
         let topic_readonly = topic_deep_readonly
             || (!spec.is_rw
                 && binds_implicit_topic
-                && (spec.source_items_are_bare || (spec.values_mode && source_immutable_map)));
+                && (spec.source_items_are_bare
+                    || (spec.values_mode && source_immutable_map)
+                    || outer_topic_readonly));
         // `for $x` over a read-only parameter: the topic is that variable.
         let readonly_scalar_source = topic_readonly
             && container_binding.as_deref().is_some_and(|source| {
@@ -779,11 +800,6 @@ impl Interpreter {
             container_binding.as_deref(),
             container_source_slot,
         );
-        let total_items = match live {
-            Some(array) => live_array_len(array),
-            None if batched => items.len().div_ceil(arity),
-            None => chunked_items.len(),
-        };
         // `is copy` loop param (is_rw set, do_writeback suppressed): the param
         // owns a DISTINCT container per iteration. Mutations write through the
         // shared backing node (container identity §3), so binding the element

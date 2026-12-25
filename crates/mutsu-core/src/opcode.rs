@@ -16784,11 +16784,16 @@ impl CompiledCode {
         // this code interns is a complete, conservative detector. A source
         // literal that merely *contains* `%_` trips it too; that is a harmless
         // false positive.
-        if !self.may_observe_named_slurpy
-            && let ValueView::Str(s) = value.view()
-            && crate::ascii_scan::has_ascii(&s, "%_")
-        {
-            self.may_observe_named_slurpy = true;
+        // A regex literal holds the source of its code blocks (`/ a { %_ } /`).
+        if !self.may_observe_named_slurpy {
+            self.may_observe_named_slurpy = match value.view() {
+                ValueView::Str(s) => crate::ascii_scan::has_ascii(&s, "%_"),
+                ValueView::Regex(p) => crate::ascii_scan::has_ascii(p.as_str(), "%_"),
+                ValueView::RegexWithAdverbs(a) => {
+                    crate::ascii_scan::has_ascii(a.pattern.as_str(), "%_")
+                }
+                _ => false,
+            };
         }
         if !compile_latches::dispatcher_settled()
             && let ValueView::Str(s) = value.view()
