@@ -206,8 +206,9 @@ fn substr_rw_row(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     // A `Str` or a `but`-mixed one (`"abc" but R`, whose roles may add an
-    // `AT-POS` that calls `SELF.substr-rw`).
+    // `AT-POS` that calls `SELF.substr-rw`). A number is read as its text.
     let is_str = match place.value().descalarize().view() {
+        ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_) | ValueView::Rat(..) => true,
         ValueView::Str(_) => true,
         ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Str(_)),
         _ => false,

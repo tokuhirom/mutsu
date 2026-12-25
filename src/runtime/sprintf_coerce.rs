@@ -13,12 +13,15 @@ impl Interpreter {
     /// float one for `.Numeric`; a type object is asked for `.Numeric` by both,
     /// which for a class without its own is 0 with a warning. An object that
     /// answers no number cannot feed the directive (`Directive %d not
-    /// applicable for value of type C`).
+    /// applicable for value of type C`): the message names the format `fmt` and
+    /// its arguments `args`.
     // Cost: O(1) plus the coercion method called.
     pub(super) fn sprintf_number(
         &mut self,
         arg: &Value,
         spec: char,
+        fmt: &str,
+        args: &[Value],
     ) -> Result<Option<Value>, RuntimeError> {
         let base = match spec {
             'a' | 'A' => 'a',
@@ -31,14 +34,14 @@ impl Interpreter {
         let arg = arg.deref_container();
         if is_plain_number(&arg, wants_int) || arg.is_str_value() {
             if base == 'c' && !arg.is_str_value() && code_point(&arg).is_none() {
-                return Err(directive_bad_type(base, &what_type_name(&arg), &arg));
+                return Err(directive_bad_type(base, &what_type_name(&arg), &arg, fmt, args));
             }
             return Ok(None);
         }
         if let ValueView::Package(name) = arg.view() {
             let class = name.resolve();
             if class == "Mu" {
-                return Err(directive_bad_type(base, "Mu", &arg));
+                return Err(directive_bad_type(base, "Mu", &arg, fmt, args));
             }
             if !self.has_user_method(&class, "Numeric") {
                 self.warn_type_object_numeric_context(&class)?;
@@ -66,14 +69,17 @@ impl Interpreter {
                 .and_then(|n| self.sprintf_truncated(n, (is_type_object && wants_int) || base == 'c'))
         };
         match number {
+            Some(n) if base == 'u' && super::sprintf::star_count(Some(&n)) < 0 => {
+                Err(directive_bad_type(base, &what_type_name(&arg), &arg, fmt, args))
+            }
             Some(n) if base == 'c' && code_point(&n).is_none() => {
-                Err(directive_bad_type(base, &what_type_name(&arg), &arg))
+                Err(directive_bad_type(base, &what_type_name(&arg), &arg, fmt, args))
             }
             Some(n) if wants_int && matches!(n.view(), ValueView::Int(_) | ValueView::BigInt(_)) => {
                 Ok(Some(n))
             }
             Some(n) if !wants_int && is_plain_number(&n, false) => Ok(Some(n)),
-            _ => Err(directive_bad_type(base, &what_type_name(&arg), &arg)),
+            _ => Err(directive_bad_type(base, &what_type_name(&arg), &arg, fmt, args)),
         }
     }
 

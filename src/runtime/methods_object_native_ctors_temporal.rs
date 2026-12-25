@@ -240,11 +240,6 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
             positional.push(arg);
         }
     }
-    if has_component_named && !positional.is_empty() {
-        return Err(RuntimeError::new(
-            "DateTime.new cannot mix positional and component named arguments",
-        ));
-    }
     // rakudo's positional candidates take one argument (an epoch, Instant,
     // Str or Date) or six (`$y, $mo, $d, $h, $mi, $s`); any other count
     // matches no candidate.

@@ -3,6 +3,7 @@
 //! `dispatch_core_repr` cascade share (ADR-11276, the rendering names).
 
 use crate::runtime;
+use crate::value::gist::pair_key_gist;
 use crate::value::{RuntimeError, Value, ValueView};
 
 use super::raku_repr::promise_raku_repr;
@@ -287,7 +288,7 @@ fn gist_item_node(v: &Value) -> String {
                     // An object hash stores `.WHICH` string keys;
                     // show the original key (`True`, not `Bool|1`).
                     let key_disp = if map.has_typed_keys() {
-                        gist_item(&map.typed_key(k))
+                        pair_key_gist(&map.typed_key(k), gist_item)
                     } else {
                         (*k).clone()
                     };
@@ -303,13 +304,7 @@ fn gist_item_node(v: &Value) -> String {
         }
         ValueView::Pair(k, v) => format!("{} => {}", k, gist_item(v)),
         ValueView::ValuePair(k, v) => {
-            // Parenthesize a Pair-valued key: `(red => 2) => apples`.
-            let key = match k.view() {
-                ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                    format!("({})", gist_item(k))
-                }
-                _ => gist_item(k),
-            };
+            let key = pair_key_gist(k, gist_item);
             format!("{} => {}", key, gist_item(v))
         }
         ValueView::Junction { kind, values } => {

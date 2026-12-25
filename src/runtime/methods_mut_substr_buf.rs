@@ -55,8 +55,10 @@ impl Interpreter {
             && self.substr_extract_range(first_arg, str_len)?.is_none()
         {
             let start_raw = self.substr_resolve_position(first_arg, str_len)?;
-            if start_raw > str_len as i64 || start_raw < -(str_len as i64) {
-                return Err(self.out_of_range_error(Value::int(start_raw)));
+            if start_raw > str_len as i64 || start_raw < 0 {
+                return Err(super::methods_string_substr::substr_start_out_of_range(
+                    start_raw, str_len,
+                ));
             }
         }
 
