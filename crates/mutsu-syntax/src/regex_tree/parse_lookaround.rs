@@ -350,7 +350,15 @@ impl Parser {
             return None;
         }
         let body_source: String = self.chars[body_start..self.pos].iter().collect();
-        let assertion = RegexTree::parse_lookaround_body(&body_source, self.in_unit_parse)?.body;
+        let mut nested = Parser::new(&body_source, false, true, None, self.in_unit_parse);
+        let assertion = nested.parse_whole()?.body;
+        if !self.sigspace {
+            for at in nested.spaces {
+                if !self.spaces.contains(&(body_start + at)) {
+                    self.spaces.push(body_start + at);
+                }
+            }
+        }
         if !is_supported_lookaround_body(&assertion) {
             self.pos = start;
             return None;
