@@ -11,6 +11,7 @@ impl Interpreter {
         pointy_param_idx: Option<u32>,
         restore_outer_topic: bool,
         has_pointy_topic_binding: bool,
+        pointy_rw: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -112,7 +113,7 @@ impl Interpreter {
             &topic,
             container_binding.as_deref(),
             container_source_slot,
-            has_pointy_topic_binding
+            (has_pointy_topic_binding && !pointy_rw)
                 || element_source.is_some()
                 || (topic_readonly && !sigilless_source),
         );
@@ -206,8 +207,13 @@ impl Interpreter {
         // The parameter then holds the cached List, not the topic itself, so
         // there is nothing to alias and no writeback (`$seq` keeps its Seq).
         let mut bound_through_failover = false;
+        // `given $x -> $v is rw`: the parameter is the topic's container, so a
+        // write through either name is seen through the other at once.
+        let pointy_container = Self::pointy_topic_container(pointy_rw, &body_topic);
+        let bound_to_container = pointy_container.is_some();
         if has_pointy_topic_binding {
-            let mut pointy_value = body_topic.clone().into_deref();
+            let mut pointy_value =
+                pointy_container.unwrap_or_else(|| body_topic.clone().into_deref());
             if pointy_param.as_deref().is_some_and(|p| p.starts_with('@'))
                 && let ValueView::Seq(body) = pointy_value.view()
             {
@@ -274,7 +280,9 @@ impl Interpreter {
         // enclosing topic by now, so a writeback would store that unrelated
         // value into the source element.
         let detached_pointy_copy =
-            (restore_outer_topic && pointy_param.is_none()) || bound_through_failover;
+            (restore_outer_topic && pointy_param.is_none())
+                || bound_through_failover
+                || bound_to_container;
         let restore = move |this: &mut Self, write_back: bool| {
             let write_back =
                 write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
@@ -478,6 +486,7 @@ impl Interpreter {
         code: &CompiledCode,
         body_end: u32,
         restore_outer_topic: bool,
+        pointy_rw: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -533,14 +542,6 @@ impl Interpreter {
                 self.topic_state.topic_container_source = Some(src.clone());
             }
         }
-        // A pointy block (`do given X -> $p { ... }`) reads the topic once for
-        // its synthetic parameter declaration via `GetGivenPointyTopic`, same
-        // as the statement-position `Given` (which pushes it when the body
-        // binds one). Pushing unconditionally is O(1) and harmless otherwise.
-        let given_pointy_topic_value_depth = self.topic_state.given_pointy_topic_values.len();
-        self.topic_state
-            .given_pointy_topic_values
-            .push(topic.clone().into_deref());
         // The generated declaration closes this save right after binding
         // (`ExitPointyTopic`); drained below if the body exits early.
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
@@ -554,7 +555,9 @@ impl Interpreter {
         }
         // `do given $x { ... }` binds `$_` to `$x`'s container, as the
         // statement form does (#19585).
-        let topic = if element_source.is_none() && !restore_outer_topic {
+        let topic = if element_source.is_none()
+            && (!restore_outer_topic || pointy_rw)
+        {
             let source = saved_container_ref.as_ref().map(|(n, s)| (n.as_str(), *s));
             self.given_topic_alias_cell(
                 code,
@@ -568,6 +571,16 @@ impl Interpreter {
             topic
         };
         let topic = element_cell.unwrap_or(topic);
+        // A pointy block (`do given X -> $p { ... }`) reads the topic once for
+        // its synthetic parameter declaration via `GetGivenPointyTopic`, same
+        // as the statement-position `Given` (which pushes it when the body
+        // binds one). Pushing unconditionally is O(1) and harmless otherwise.
+        let pointy_value = Self::pointy_topic_container(pointy_rw, &topic)
+            .unwrap_or_else(|| topic.clone().into_deref());
+        let given_pointy_topic_value_depth = self.topic_state.given_pointy_topic_values.len();
+        self.topic_state
+            .given_pointy_topic_values
+            .push(pointy_value);
         if let Some(slot) = topic_local_slot {
             self.locals[slot] = topic.clone();
         }

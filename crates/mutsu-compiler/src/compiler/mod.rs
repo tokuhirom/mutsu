@@ -1082,6 +1082,7 @@ mod parse_time_begin_value;
 mod proto_hoist;
 mod pure_unit;
 mod reduction_named_args;
+mod topic_container;
 mod topic_choice;
 mod topic_writing_matcher;
 mod topicless_with;
@@ -2146,6 +2147,12 @@ pub struct Compiler {
     /// from (`with obj { ... }`): the topicalizing `given` tags that source,
     /// so the topic aliases its container when it is bound to one (#20155).
     with_tmp_sources: std::collections::HashMap<String, String>,
+    /// The name constant of the writable pointy parameter about to be declared,
+    /// when its topic must hand over a container (`OpCode::GetGivenPointyTopic`).
+    pointy_param_must_hold: Option<u32>,
+    /// The `with` whose condition is being compiled binds a writable parameter
+    /// to it: an element condition leaves its container in the temp.
+    with_temp_holds_element: bool,
     /// The scalar names the compilation unit rebinds with `:=` anywhere
     /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
     /// by its nested compilers). A `my $x := <value>` declaration is readonly
@@ -2788,6 +2795,8 @@ impl Compiler {
             readonly_topic_slot: None,
             readonly_env_topic: false,
             with_tmp_sources: std::collections::HashMap::new(),
+            pointy_param_must_hold: None,
+            with_temp_holds_element: false,
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
             late_cells: Vec::new(),

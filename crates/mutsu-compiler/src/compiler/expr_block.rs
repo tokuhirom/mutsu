@@ -207,6 +207,7 @@ impl Compiler {
                 is_statement_modifier,
                 ..
             } => {
+                let topic = Self::topic_variable(topic);
                 // The value form of `with %h<a> { ... }`: the condition tagged
                 // the element the topic writes back to.
                 let element_tagged = std::mem::take(&mut self.with_element_tag_pending);
@@ -215,7 +216,11 @@ impl Compiler {
                 // that element rw, same as the statement-position Given arm
                 // (stmt.rs). Without this, the topic was pushed as a plain
                 // value and `.=Int`'s mutation of `$_` never reached `@a[i]`.
+                let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
+                let topic = Self::with_temp_topic(topic, pointy_rw);
+                let element_ref_topic = pointy_rw && self.is_element_loop_source(topic);
                 let element_source = match topic {
+                    _ if element_ref_topic => None,
                     Expr::Index {
                         target,
                         index,
@@ -254,14 +259,12 @@ impl Compiler {
                     self.compile_choice_topic(topic);
                     tagged_source = true;
                     choice_topic = true;
+                } else if element_ref_topic {
+                    self.compile_element_reference(topic);
                 } else {
                     self.compile_expr(topic);
                     if let Some(source_name) = topic.container_var_key() {
-                        tagged_source = true;
-                        let source_slot = self.local_map.get(source_name.as_str()).copied();
-                        let name_idx = self.code.add_constant(Value::str(source_name));
-                        self.code
-                            .emit(OpCode::TagContainerRef(name_idx, source_slot));
+                        tagged_source = self.tag_topic_source(&source_name, body, pointy_rw);
                     }
                 }
                 // A scalar placeholder in the body binds the topic, same as
@@ -285,6 +288,7 @@ impl Compiler {
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
+                self.pointy_param_must_hold = pointy_must_hold;
                 let restore_outer_topic = body
                     .first()
                     .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
@@ -321,6 +325,7 @@ impl Compiler {
                         body_end: 0,
                         restore_outer_topic,
                         topic_slot,
+                        pointy_rw,
                     })
                 };
                 let topic_scope = self.enter_topic_slot_scope(
@@ -404,6 +409,11 @@ impl Compiler {
                         self.compile_element_reference(&element);
                     }
                     Some(result) => self.compile_expr(&result),
+                    None if std::mem::take(&mut self.with_temp_holds_element)
+                        && self.is_element_loop_source(expr.peel_parens()) =>
+                    {
+                        self.compile_element_reference(expr.peel_parens());
+                    }
                     None => self.compile_expr(expr),
                 }
                 // A method call condition (`with $obj.attr`) asks an `is rw`

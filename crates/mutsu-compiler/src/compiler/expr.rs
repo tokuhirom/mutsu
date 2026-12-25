@@ -110,7 +110,8 @@ impl Compiler {
                 debug_assert!(false, "Expr::Ast reached the compiler");
             }
             Expr::GivenPointyTopic => {
-                self.code.emit(OpCode::GetGivenPointyTopic);
+                let must_hold = self.pointy_param_must_hold.take();
+                self.code.emit(OpCode::GetGivenPointyTopic { must_hold });
             }
             Expr::Whatever => {
                 let idx = self.code.add_constant(Value::WHATEVER);
