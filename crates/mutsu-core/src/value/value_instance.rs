@@ -523,15 +523,19 @@ impl InstanceAttrs {
                     inner
                 };
             }
-            // An `@`/`%` attribute nobody has filled yet is not vivified in
+            // An `@`/`%` attribute nobody has given or filled yet is not vivified in
             // Rakudo, so the clone and the original each vivify their own on
             // first use (Data::Dump::Tree's `self.clone` followed by
             // `@.kb_colors.append` leaves the original's list empty); a filled
             // one is shared. A scalar holding an array is itemized and stays
             // shared.
             let unfilled = match v.view() {
-                ValueView::Array(arc, kind) => !kind.is_itemized() && arc.items().is_empty(),
-                ValueView::Hash(arc) => !v.hash_is_itemized() && arc.is_empty(),
+                ValueView::Array(arc, kind) => {
+                    !kind.is_itemized() && arc.items().is_empty() && !arc.which_id.is_vivified()
+                }
+                ValueView::Hash(arc) => {
+                    !v.hash_is_itemized() && arc.is_empty() && !arc.which_id.is_vivified()
+                }
                 _ => false,
             };
             if unfilled

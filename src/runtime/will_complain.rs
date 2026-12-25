@@ -98,11 +98,19 @@ impl Interpreter {
         self.env.insert_sym(key, entry);
     }
 
-    /// `err`, a failed type check, with the message its variable's, attribute's
-    /// or type's complaint gives; `err` itself when none is declared.
-    // Cost: O(1) while no complaint exists; else O(d + m), d = env tiers, m =
-    // message length, plus the block's run.
+    /// `err`, a failed type check, as it is thrown: with the message its
+    /// variable's, attribute's or type's complaint gives, if one is declared,
+    /// after the report of the Failure it was handed, if it was one.
+    // Cost: O(1) while no complaint exists and the value is no Failure; else
+    // O(d + m), d = env tiers, m = message length, plus the block's run.
     pub(crate) fn with_complaint(&mut self, err: RuntimeError) -> RuntimeError {
+        let err = self.explained(err);
+        after_earlier_failure(self.with_declared_complaint(err))
+    }
+
+    /// [`Self::with_complaint`] without the Failure's report.
+    // Cost: as `with_complaint`.
+    fn with_declared_complaint(&mut self, err: RuntimeError) -> RuntimeError {
         if !complaint_possible() {
             return err;
         }
@@ -250,6 +258,33 @@ impl Interpreter {
         err.message = message.into();
         err
     }
+}
+
+/// `err`, a failed type check, its message led by the report of the Failure
+/// that was the value at fault (rakudo's `X::TypeCheck.priors`).
+// Cost: O(1) for any other value; else O(m), m = chars of the report.
+fn after_earlier_failure(mut err: RuntimeError) -> RuntimeError {
+    use crate::builtins::method_table::failure;
+    let Some(ValueView::Instance { attributes, .. }) = err.exception.as_deref().map(Value::view)
+    else {
+        return err;
+    };
+    let got = attributes.as_map().get("got").map(Value::deref_container);
+    let Some(report) = got
+        .filter(failure::is_failure)
+        .and_then(|got| failure::answer(&got, "mess"))
+        .and_then(Result::ok)
+    else {
+        return err;
+    };
+    let message = format!(
+        "Earlier failure:\n {}\nFinal error:\n {}",
+        report.to_string_value(),
+        err.message
+    );
+    attributes.insert("message", Value::str(message.clone()));
+    err.message = message.into();
+    err
 }
 
 /// What a failed type check says of itself.

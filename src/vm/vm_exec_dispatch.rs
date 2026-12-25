@@ -1870,15 +1870,6 @@ impl Interpreter {
                         };
                     } else {
                         if !val.is_nil() && !self.declared_type_accepts(&constraint, &val)? {
-                            // When assigning an unhandled Failure to a typed variable
-                            // that can't hold it, explode the Failure first (Raku behavior)
-                            if let ValueView::Instance { class_name, .. } = val.view()
-                                && crate::value::failure_class::is_failure_class(class_name)
-                                && !val.is_failure_handled()
-                                && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-                            {
-                                return Err(err);
-                            }
                             if is_bind_ctx || is_rebind {
                                 return Err(self.type_check_binding_failure(&constraint, &val));
                             }
@@ -3203,9 +3194,9 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(e), e = elements slipped (copied into the Slip; a deferred Seq or gather
-            // is pulled first).
+            // or a lazy list that ends is pulled first).
             OpCode::MakeSlip => {
-                self.exec_make_slip_op()?;
+                self.exec_make_argument_slip_op()?;
                 *ip += 1;
             }
             // Cost: O(1), plus O(p) for the p positionals of a capture or match.
@@ -3237,7 +3228,7 @@ impl Interpreter {
             // Cost: the callee lookup of `MarkRwArgRefContextCallee`, plus O(e) as
             // `ArrayElementCells` when the callee binds containers.
             OpCode::SlipArgCells(slip) => {
-                self.exec_slip_arg_cells_op(code, slip);
+                self.exec_slip_arg_cells_op(code, slip)?;
                 *ip += 1;
             }
             // Cost: O(e), e = elements of a multi-item returned Slip (copied into an Array).
@@ -4983,8 +4974,9 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
                 self.fetch_element_refs_on_top(*n);
-                if *n != 1 || !self.real_array_of_itemized_slip() {
-                    self.exec_make_array_op(code, *n, true)?;
+                let n = if self.try_comma_overload(*n)? { 1 } else { *n };
+                if n != 1 || !self.real_array_of_itemized_slip() {
+                    self.exec_make_array_op(code, n, true)?;
                 }
                 *ip += 1;
             }

@@ -7,7 +7,7 @@
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::token_kind::TokenKind;
-use crate::value::SubData;
+use crate::value::{SubData, Value, ValueView};
 
 /// Whether `data`, the callback of a `.map` over an Array, binds a sigilless
 /// parameter or a capture (`-> \x`, `-> |c`) whose container its body may
@@ -22,6 +22,37 @@ pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
             && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
             && uses_container(&data.body, &pd.name, pd.sigilless)
     })
+}
+
+/// Whether `func`, the callback of a `.map` or `.grep` over the Array
+/// `source`, may write elements that have a declared type. It is handed their
+/// containers, which check and convert what is stored; the values an untyped
+/// array's callback leaves in `$_` are put back as they are.
+// Cost: O(p), p = parameters; O(n) more for a callback without compiled code,
+// n = AST nodes of the body.
+pub(crate) fn callback_writes_typed_elements(source: &Value, func: &Value) -> bool {
+    let typed = match source.view() {
+        ValueView::Array(data, _) => data
+            .value_type
+            .as_deref()
+            .is_some_and(|ty| !matches!(ty, "" | "Any" | "Mu")),
+        _ => false,
+    };
+    if !typed {
+        return false;
+    }
+    let ValueView::Sub(data) = func.view() else {
+        return false;
+    };
+    match &data.compiled_code {
+        Some(code) if code.writes_topic => return true,
+        Some(_) => {}
+        None if crate::compiler::body_scans::writes_topic(&data.body) => return true,
+        None => {}
+    }
+    data.param_defs
+        .iter()
+        .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw" || t == "raw"))
 }
 
 /// Whether `body` uses the parameter `name` for anything but its value; a

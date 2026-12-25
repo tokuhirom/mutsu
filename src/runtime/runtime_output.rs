@@ -237,7 +237,7 @@ impl Interpreter {
             .map(|at| (&message[..at], message[at + 1..].to_string()));
         let (message, location) = match baked {
             Some(parts) => parts,
-            None => (message, self.build_backtrace_string()),
+            None => (message, self.warning_location()),
         };
         let location = match location.is_empty() {
             true => location,

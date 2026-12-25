@@ -70,6 +70,7 @@ impl ArrayData {
             if live == 0 {
                 self.items.clear();
                 self.head = 0;
+                self.which_id.note_vivified();
             } else if self.head > live {
                 self.compact_head();
             }
@@ -133,6 +134,8 @@ impl ArrayData {
         if self.head == self.items.len() {
             self.items.clear();
             self.head = 0;
+            // An attribute's container that was filled exists, also emptied.
+            self.which_id.note_vivified();
         }
         value
     }
@@ -260,6 +263,7 @@ impl ArrayData {
     // explicitly-assigned indices, when the array has holes. A `NativeBacking`
     // array is O(e + r).
     pub fn splice_live(&mut self, start: usize, end: usize, replacement: Vec<Value>) -> Vec<Value> {
+        self.which_id.note_vivified();
         let inserted = replacement.len();
         let removed: Vec<Value> = if self.native.is_some() {
             self.items_mut().splice(start..end, replacement).collect()

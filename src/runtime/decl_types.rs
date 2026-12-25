@@ -442,6 +442,17 @@ impl MultiRemaining {
             .filter(move |(_, c)| Some(c.body_fingerprint()) != skip_fp)
     }
 
+    /// Whether the candidate at absolute index `idx` stands before the one the
+    /// call selected, so that the call has already refused it.
+    // Cost: O(c), c = candidates from `idx` on.
+    pub(crate) fn precedes_selected(&self, idx: usize) -> bool {
+        self.skip_fp.is_some()
+            && self.next <= idx
+            && self.all[idx..]
+                .iter()
+                .any(|c| Some(c.body_fingerprint()) == self.skip_fp)
+    }
+
     /// The same chain, resumed after the candidate at absolute index `idx`.
     pub(crate) fn advanced_past(&self, idx: usize) -> Self {
         Self {

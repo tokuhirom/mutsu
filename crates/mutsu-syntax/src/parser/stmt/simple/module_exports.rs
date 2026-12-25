@@ -658,11 +658,7 @@ pub fn register_inline_module_exports(module: &str, exports: Vec<InlineModuleExp
         .into_iter()
         .map(|(name, precedence_trait, associativity)| {
             let precedence = precedence_trait.as_ref().and_then(|(trait_name, ref_op)| {
-                trait_reference_level(ref_op).map(|ref_level| match trait_name.as_str() {
-                    "tighter" => ref_level + 5,
-                    "looser" => ref_level - 5,
-                    _ => ref_level,
-                })
+                trait_reference_level(ref_op).map(|level| relative_precedence(trait_name, level))
             });
             InlineModuleExport {
                 name,
@@ -1433,11 +1429,7 @@ pub(super) fn sub_export_entry(
     is_test_assertion: bool,
 ) -> InlineModuleExport {
     let precedence = precedence_trait.and_then(|(trait_name, ref_op)| {
-        trait_reference_level(ref_op).map(|ref_level| match trait_name.as_str() {
-            "tighter" => ref_level + 5,
-            "looser" => ref_level - 5,
-            _ => ref_level,
-        })
+        trait_reference_level(ref_op).map(|level| relative_precedence(trait_name, level))
     });
     InlineModuleExport {
         name,

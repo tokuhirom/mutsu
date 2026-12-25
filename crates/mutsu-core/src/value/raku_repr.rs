@@ -86,6 +86,7 @@ pub fn raku_leaf_is_iterable(v: &Value) -> bool {
             attributes.contains_key(crate::symbol::wk::array_storage())
                 || attributes.contains_key(crate::symbol::wk::hash_storage())
         }
+        ValueView::LazyList(_) => true,
         _ => false,
     }
 }
@@ -138,6 +139,8 @@ pub fn needs_raku_dispatch(v: &Value) -> bool {
         // `[pp]`), which only method dispatch reaches (#21323). A CORE type
         // object keeps the pure rendering (`[Int].raku`).
         ValueView::Package(name) => !is_core_type_name(name.as_str()),
+        // Its elements are not there until something pulls them (`$supply.list`).
+        ValueView::LazyList(_) => true,
         _ => false,
     }
 }
@@ -255,7 +258,8 @@ pub fn is_adverbial_pair_key(s: &str) -> bool {
         }
         if c == '-' || c == '\'' {
             match chars.peek() {
-                Some(&n) if n.is_alphanumeric() || n == '_' => continue,
+                // A letter starts the next part: `k-5` is no identifier.
+                Some(&n) if n.is_alphabetic() || n == '_' => continue,
                 _ => return false,
             }
         }
@@ -1276,6 +1280,18 @@ fn raku_value_node(v: &Value) -> String {
             excl_start,
             excl_end,
         } => {
+            let plain = (start, end);
+            let (start, end) = match v.range_written_ends() {
+                Some((start, end)) => (start, end),
+                None => (start.as_ref(), end.as_ref()),
+            };
+            // `0 ..^ <3>` is shown as the `^3` it equals.
+            if excl_end
+                && !excl_start
+                && let (Some(0), Some(n)) = (plain.0.as_int(), plain.1.as_int())
+            {
+                return format!("^{n}");
+            }
             let start_repr = match start.view() {
                 ValueView::Whatever | ValueView::HyperWhatever => "-Inf".to_string(),
                 _ => raku_value(start),

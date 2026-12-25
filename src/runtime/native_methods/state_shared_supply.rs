@@ -45,7 +45,8 @@ impl Interpreter {
         self.native_supply_mut(
             attrs.clone(),
             "tap",
-            Vec::new(),
+            // `.share` hears a quit itself: the shared supplier quits.
+            vec![crate::value::Value::pair("quit".to_string(), crate::value::Value::NIL)],
             &mut super::AttrPublisher::detached(),
         )?;
         Ok(())

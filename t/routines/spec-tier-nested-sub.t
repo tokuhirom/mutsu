@@ -17,7 +17,7 @@ sub check($got, $expected, $desc) {
     }
 }
 
-say '1..30';
+say '1..39';
 
 # --- scalar, native and typed reads; the value is read at each call
 sub reads(Int $k) {
@@ -235,5 +235,109 @@ sub threaded() {
     (@seen.elems, @seen.tail, @seen[30])
 }
 check threaded(), (34, 205, 105), 'with a second thread' for ^2;
+
+# --- `my ($a, $b) = f()`
+sub takes($k) {
+    my $base = $k;
+    my sub two($x) { ($x + $base, "s$x") }
+    my sub odd($x) { $x %% 5 ?? ($x,) !! $x %% 7 ?? [$x, 'arr'] !! $x %% 3 ?? ($x, (8, 9), 1) !! ($x, Int) }
+    my sub user($x) { my ($a, $b) = two($x); $a = $a + 1; "$a$b" }
+    my sub shapes($x) { my ($a, $b) = odd($x); $b.raku ~ $a.raku }
+    my sub swaps($x, $y) { my ($a, $b) = $x, $y; ($a, $b) = $b, $a; ($a, $b) }
+    my @r;
+    for ^60 { @r = user($_), shapes($_), swaps($_, 'z') }
+    my @s = (shapes($_) for 1..8);
+    (@r.raku, @s.join(' '))
+}
+check takes(2), ('["62s59", "Int59", ("z", 59)]', 'Int1 Int2 $(8, 9)3 Int4 Any5 $(8, 9)6 "arr"7 Int8'),
+    'my ($a, $b) = f()' for ^2;
+
+# --- `%h.item` in a returned array holds the hash itself
+sub items() {
+    my %outer;
+    my sub f($x) { my %h; %h{$x} = $x; my @a = $x, 2; [%h.item, $x, @a.item] }
+    my $r;
+    for ^60 { $r = f("k$_"); }
+    $r[0]<more> = 1;
+    ($r[0].elems, $r.elems, $r[2].elems, f('z').raku, f(1)[0].^name)
+}
+check items(), (2, 3, 2, '[{:z("z")}, "z", ["z", 2]]', 'Hash'), '%h.item and @a.item' for ^2;
+
+# --- native arithmetic wraps, and stays exact below that
+sub native() {
+    my int $big = 9223372036854775807;
+    my sub f(Int $x) { my int $i = $x; my int $j = $i + 1; my int $k = $j - 3; my int $l = $k * 2; ($j, $l) }
+    my sub g(Int $x) { my int $i = $x; my int $j = $i + 1; $j }
+    my @r;
+    @r = f($_), g($_) for ^60;
+    (@r.raku, g($big), g(140737488355327), g(-140737488355329))
+}
+check native(), ('[(60, 114), 60]', -9223372036854775808, 140737488355328, -140737488355328), 'arithmetic of native ints' for ^2;
+
+# --- a loop over them all, as a tokenizer has it
+sub attributes(Str:D $html) {
+    my int $len = $html.chars;
+    my sub space(Str $c) { $c eq ' ' }
+    my sub name(Int:D $from) {
+        my int $p = $from;
+        $p++ while $p < $len && $html.substr($p, 1) ne '=' && !space($html.substr($p, 1));
+        ($html.substr($from, $p - $from).lc, $p)
+    }
+    my sub read(Int:D $from) {
+        my %attrs;
+        my Bool $closed = False;
+        my int $p = $from;
+        loop {
+            $p++ while $p < $len && space($html.substr($p, 1));
+            last if $p >= $len;
+            my $ch = $html.substr($p, 1);
+            if $ch eq '>' { $closed = True if $html.substr($p + 1, 1) eq '>'; $p++; last }
+            my ($name, $after) = name($p);
+            if $name eq '' { $p++; next }
+            $p = $after;
+            my $value = '';
+            if $html.substr($p, 1) eq '=' {
+                my int $start = $p + 1;
+                $p = $start;
+                $p++ while $p < $len && !space($html.substr($p, 1)) && $html.substr($p, 1) ne '>';
+                $value = $html.substr($start, $p - $start);
+            }
+            %attrs{$name} = $value unless %attrs{$name}:exists;
+        }
+        [%attrs.item, $closed, $p]
+    }
+    my $r;
+    $r = read($_ % 2) for ^60;
+    $r
+}
+check attributes(' A=1 b  a=3 =x c=zz >>'), [${ :a('1'), :b(''), :c('zz'), :x('') }, True, 21], 'a loop over names and values';
+
+# --- a captured variable, a method call and arithmetic as the arguments of a
+# nested call
+sub quoted(Str:D $html) {
+    my int $len = $html.chars;
+    my sub find(Str:D $needle, Int:D $from) { $html.index($needle, $from) // -1 }
+    my sub value(Int:D $probe) {
+        my $quote = $html.substr($probe, 1);
+        my int $end = find($quote, $probe + 1);
+        $end < 0 ?? 'open' !! $html.substr($probe + 1, $end - $probe - 1)
+    }
+    my sub upper(Str:D $s) { find($s.uc, $s.chars) }
+    my @r;
+    for ^60 { @r = value(0), value(4), value($len - 1), upper('q') }
+    @r
+}
+check quoted(Q{'a'="b c"Q"}), ['a', 'b c', 'open', 9], 'the arguments are read, called and computed';
+
+# --- the callee stores into the variable that was an argument
+sub stores-back() {
+    my $q = 'a';
+    my sub inner($x, Int:D $n) { $q = 'b' ~ $n; $x ~ $q }
+    my sub outer(Int:D $i) { inner($q, $i + 1) }
+    my @r;
+    for ^60 { $q = 'a'; @r = outer(1), outer(2), $q }
+    @r
+}
+check stores-back(), ['ab2', 'b2b3', 'b3'], 'an argument keeps the value it had at the call';
 
 exit $failed ?? 1 !! 0;

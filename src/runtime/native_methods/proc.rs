@@ -270,20 +270,12 @@ pub(crate) fn finalize_live_proc(pid: i64, close_stdin: bool) {
         bytes.extend(rest.unwrap_or_default());
         PipeBuffer::new(bytes)
     };
-    let captured_out = state.capture_out.then(|| {
-        let stdout = state.child.stdout.take();
-        collect(
-            false,
-            stdout.and_then(|s| crate::runtime::exit_aware_read::slurp_pipe(s).ok()),
-        )
-    });
-    let captured_err = state.capture_err.then(|| {
-        let stderr = state.child.stderr.take();
-        collect(
-            true,
-            stderr.and_then(|s| crate::runtime::exit_aware_read::slurp_pipe(s).ok()),
-        )
-    });
+    let stdout = state.capture_out.then(|| state.child.stdout.take()).flatten();
+    let stderr = state.capture_err.then(|| state.child.stderr.take()).flatten();
+    let (out, err) =
+        crate::runtime::exit_aware_read::slurp_pipes(stdout, stderr).unwrap_or_default();
+    let captured_out = state.capture_out.then(|| collect(false, out));
+    let captured_err = state.capture_err.then(|| collect(true, err));
     let (exitcode, signal): (i64, i64) =
         match crate::runtime::builtins_system_proc_wait::wait_child(&mut state.child)
             // A pending worker `exit` (#13092): the interpreter is

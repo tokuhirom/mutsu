@@ -637,6 +637,7 @@ impl Interpreter {
         pending_composes: &mut Vec<PendingAttrCompose>,
     ) -> Result<AttrCoreTraitEffects, RuntimeError> {
         let is_public = decl.is_public;
+        let mut container_type = None;
         for (kind, trait_name, trait_arg) in &decl.unknown_traits {
             // `has $.x does Foo` — record the role so construction mixes it into
             // the attribute's value (its container does the role). Not a
@@ -886,16 +887,49 @@ impl Interpreter {
                     Err(err) => return Err(err),
                 }
             }
+            // `has $.x is Buf` names the container of the attribute, which
+            // starts out as that type object, an initializer or not.
+            if kind == "is"
+                && trait_arg.is_none()
+                && decl.sigil == '$'
+                && let Some(type_obj) = self.scalar_container_trait_type(trait_name)
+            {
+                container_type = Some(type_obj);
+                continue;
+            }
             return Err(super::unknown_traits::unknown_trait_error(kind, trait_name, "an attribute"));
         }
         // A handler that re-dispatched to CORE's `:rw` / `:built` candidates
         // left the result on the attribute's meta-object.
-        Ok(self
+        let mut effects = self
             .types.registry()
             .class_attribute_trait_objects
             .get(&(owner.to_string(), attr_name_str.to_string()))
-            .map(|obj| AttrCoreTraitEffects::read(obj, is_public))
-            .unwrap_or_default())
+            .map(|obj| {
+                if let Some(type_obj) = &container_type {
+                    super::attribute_core_traits::record_core_default(obj, type_obj);
+                }
+                AttrCoreTraitEffects::read(obj, is_public)
+            })
+            .unwrap_or_default();
+        if container_type.is_some() {
+            effects.default = container_type;
+        }
+        Ok(effects)
+    }
+
+    /// The type `name` names in an `is NAME` trait: a declared one or a CORE
+    /// one.
+    // Cost: O(1) lookups.
+    fn scalar_container_trait_type(&self, name: &str) -> Option<Value> {
+        self.resolve_type_object(name).or_else(|| {
+            crate::known_types::is_known_type_constraint(name)
+                .then(|| {
+                    let canonical = crate::known_types::buf_type_alias(name)
+                        .filter(|_| !name.starts_with("utf"));
+                    Value::package(Symbol::intern(canonical.unwrap_or(name)))
+                })
+        })
     }
 }
 

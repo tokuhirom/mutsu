@@ -77,8 +77,23 @@ impl Compiler {
         left: &Expr,
         right: &Expr,
     ) {
-        use crate::rakuast::function_meta::{apply, list_routine, pair_callable};
+        use crate::rakuast::function_meta::{apply, declared_routine, list_routine, pair_callable};
         let metas = format!("{meta}{}", infix.metas);
+        // `$a R[&($f)] $b` is a call of `$f`, whose arguments the operands are
+        // as written. The routine is evaluated between them, which a call
+        // cannot do when both the first operand and the routine have effects.
+        if metas.bytes().all(|b| b == b'R')
+            && let Some((term, operand)) = declared_routine(&format!("&{}", infix.name), right)
+            && (Self::effect_free_read(left) || Self::effect_free_read(term))
+        {
+            return self.compile_expr(&apply(
+                &metas,
+                term,
+                infix.assigns,
+                left.clone(),
+                operand.clone(),
+            ));
+        }
         let routine = Expr::CodeVar(infix.name.to_string());
         let reversed = metas.len() - metas.trim_start_matches('R').len();
         let mut rest = metas[reversed..].chars();

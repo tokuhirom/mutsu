@@ -156,6 +156,10 @@ pub fn shown(id: u64) -> u64 {
 /// Source of the ids. Starts at 1 so `0` can mean "not yet minted".
 static NEXT_WHICH_ID: AtomicU64 = AtomicU64::new(1);
 
+/// An id not minted yet, of a container a program made exist
+/// ([`WhichId::note_vivified`]).
+const VIVIFIED: u64 = u64::MAX;
+
 /// A lazily assigned, never-reused object id, embedded in a container's data.
 #[derive(Debug, Default)]
 pub struct WhichId(AtomicU64);
@@ -168,12 +172,14 @@ impl WhichId {
     /// the first read onward.
     pub fn get(&self) -> u64 {
         match self.0.load(Ordering::Relaxed) {
-            0 => {
+            unminted @ (0 | VIVIFIED) => {
                 let minted = NEXT_WHICH_ID.fetch_add(1, Ordering::Relaxed);
-                match self
-                    .0
-                    .compare_exchange(0, minted, Ordering::Relaxed, Ordering::Relaxed)
-                {
+                match self.0.compare_exchange(
+                    unminted,
+                    minted,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
                     Ok(_) => minted,
                     Err(won) => won,
                 }
@@ -190,9 +196,35 @@ impl WhichId {
     // Cost: O(1).
     pub fn adopt(&self, source: &WhichId) {
         let id = source.get();
+        let held = self.0.load(Ordering::Relaxed);
+        if matches!(held, 0 | VIVIFIED) {
+            let _ = self
+                .0
+                .compare_exchange(held, id, Ordering::Relaxed, Ordering::Relaxed);
+        }
+    }
+}
+
+impl WhichId {
+    /// Note that a program made this container exist: it was given to a
+    /// constructor, assigned to, read by an accessor or emptied. Rakudo makes the container of an `@` or `%`
+    /// attribute on its first use, and a `clone` shares one that exists
+    /// (`InstanceAttrs::to_clone_map`, #24045).
+    // Cost: O(1).
+    pub fn note_vivified(&self) {
+        if self.is_vivified() {
+            return;
+        }
         let _ = self
             .0
-            .compare_exchange(0, id, Ordering::Relaxed, Ordering::Relaxed);
+            .compare_exchange(0, VIVIFIED, Ordering::Relaxed, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::note_vivified`] was called, or the container's identity
+    /// was asked for.
+    // Cost: O(1).
+    pub fn is_vivified(&self) -> bool {
+        self.0.load(Ordering::Relaxed) != 0
     }
 }
 
@@ -200,10 +232,12 @@ impl WhichId {
     /// Give this (fresh) id the identity `source` holds, minted or not, without
     /// minting one: an in-place refill of a live container (`@a = ...` storing
     /// into `@a`'s Array, #19758) writes new contents into the SAME object, so
-    /// the data it writes must keep that object's identity.
+    /// the data it writes must keep that object's identity. The refill makes
+    /// the container exist ([`Self::note_vivified`]).
     // Cost: O(1).
     pub fn inherit(&mut self, source: &WhichId) {
         *self.0.get_mut() = source.0.load(Ordering::Relaxed);
+        self.note_vivified();
     }
 }
 

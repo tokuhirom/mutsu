@@ -1,13 +1,19 @@
 use super::super::*;
 
 impl Interpreter {
-    /// Get raw bounds of a range as f64 (NOT adjusted for exclusivity).
+    /// Get raw bounds of a range as f64 (NOT adjusted for exclusivity). The
+    /// compact kinds write an open end as `i64::MAX`, an open start as
+    /// `i64::MIN`.
+    // Cost: O(1) for numeric ends, O(n) for strings, n = their length.
     pub(crate) fn range_raw_bounds_f64(v: &Value) -> (f64, f64) {
         match v.view() {
-            ValueView::Range(a, b) => (a as f64, b as f64),
-            ValueView::RangeExcl(a, b) => (a as f64, b as f64),
-            ValueView::RangeExclStart(a, b) => (a as f64, b as f64),
-            ValueView::RangeExclBoth(a, b) => (a as f64, b as f64),
+            ValueView::Range(a, b)
+            | ValueView::RangeExcl(a, b)
+            | ValueView::RangeExclStart(a, b)
+            | ValueView::RangeExclBoth(a, b) => (
+                if a == i64::MIN { f64::NEG_INFINITY } else { a as f64 },
+                if b == i64::MAX { f64::INFINITY } else { b as f64 },
+            ),
             ValueView::GenericRange { start, end, .. } => {
                 let s = match start.as_ref().view() {
                     ValueView::Whatever | ValueView::HyperWhatever => f64::NEG_INFINITY,
@@ -102,6 +108,9 @@ impl Interpreter {
             if !is_numeric_text(&start) || !is_numeric_text(&end) {
                 return false;
             }
+        }
+        if let Some(inside) = crate::builtins::arith::range::exact_range_in_range(l, r) {
+            return inside;
         }
         let (l_min, l_max) = Self::range_raw_bounds_f64(l);
         let (r_min, r_max) = Self::range_raw_bounds_f64(r);
@@ -235,7 +244,12 @@ impl Interpreter {
     }
 
     /// Check if a value is contained within a range.
+    // Cost: O(1) for numeric ends; O(n) for a string range, n = chars of the
+    // endpoints and the value.
     pub(crate) fn value_in_range(val: &Value, range: &Value) -> bool {
+        if let Some(inside) = crate::builtins::arith::range::exact_in_range(range, val) {
+            return inside;
+        }
         let (r_min, r_max) = Self::range_raw_bounds_f64(range);
         let (_, _, r_es, r_ee) = Self::range_exclusivity(range);
 

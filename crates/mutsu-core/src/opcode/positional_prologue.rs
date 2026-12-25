@@ -29,6 +29,9 @@ pub struct PrologueStep {
     /// own parameter, which a default sees as undefined: it needs no scoping
     /// of its own.
     pub simple_default: bool,
+    /// A [`Self::simple_default`] that only combines constants and variables
+    /// with built-in operators (`CompiledDeclExpr::is_operator_expression`).
+    pub operator_default: bool,
 }
 
 /// The positional parameters' user code, in binding order.
@@ -182,20 +185,23 @@ impl CompiledFunction {
         let mut steps = Vec::new();
         let mut reads_params = 0u64;
         for (i, pd) in defs.iter().enumerate() {
+            // An `is raw` parameter keeps the container a default gives.
+            let simple_chunk = pd
+                .code
+                .chunks()
+                .and_then(|chunks| chunks.default_chunk.as_ref())
+                .filter(|chunk| {
+                    pd.traits.iter().all(|t| t != "raw")
+                        && chunk.opens_no_scope()
+                        && !may_read_parameter(&chunk.code, pd)
+                });
             let step = PrologueStep {
                 param: i as u32,
                 runs_default: deferrable[i]
                     && self.param_const_fills.get(i).is_none_or(Option::is_none),
                 runs_where: positional_where_deferrable(defs, i),
-                // An `is raw` parameter keeps the container a default gives.
-                simple_default: pd.traits.iter().all(|t| t != "raw")
-                    && pd
-                        .code
-                        .chunks()
-                        .and_then(|chunks| chunks.default_chunk.as_ref())
-                        .is_some_and(|chunk| {
-                            chunk.opens_no_scope() && !may_read_parameter(&chunk.code, pd)
-                        }),
+                simple_default: simple_chunk.is_some(),
+                operator_default: simple_chunk.is_some_and(|c| c.is_operator_expression()),
             };
             if !step.runs_default && !step.runs_where {
                 continue;

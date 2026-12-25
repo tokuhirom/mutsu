@@ -417,7 +417,8 @@ impl Interpreter {
                     tc,
                     value,
                 )
-                .ok();
+                .ok()
+                .inspect(Value::note_vivified);
         }
         Some(if sigil == '$' {
             Self::itemize_attr_store_value('$', value)

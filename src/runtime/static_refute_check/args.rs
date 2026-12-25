@@ -30,6 +30,8 @@ pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option
         {
             Some(crate::value::Value::from(value.clone()))
         }
+        // What it interpolates is not known, but it makes a `Str`.
+        Expr::StringInterpolation(_) => core_type_object("Str"),
         // A core type object (`f(Str)`); a smiley (`Int:D`) is a run-time check.
         Expr::BareWord(name) => core_type_object(name),
         Expr::Var(name) => typed_vars
@@ -52,7 +54,10 @@ fn core_type_object(name: &str) -> Option<Value> {
 /// decided once the unit's declarations are known).
 // Cost: O(1).
 fn static_shaped(arg: &Expr) -> bool {
-    matches!(arg, Expr::Literal(_) | Expr::BareWord(_) | Expr::Var(_))
+    matches!(
+        arg,
+        Expr::Literal(_) | Expr::BareWord(_) | Expr::Var(_) | Expr::StringInterpolation(_)
+    )
 }
 
 /// Whether `arg` is the line marker the parser adds to a call (not an argument).

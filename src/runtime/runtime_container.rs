@@ -513,6 +513,24 @@ impl Interpreter {
         elem_type: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        // The conversion builds a new container for the one the program gave.
+        let vivified = value.is_vivified();
+        let value = self.typed_container_attr(owner, attr_name, sigil, elem_type, value)?;
+        if vivified {
+            value.note_vivified();
+        }
+        Ok(value)
+    }
+
+    // Cost: O(e), e = elements.
+    fn typed_container_attr(
+        &mut self,
+        owner: Option<crate::symbol::Symbol>,
+        attr_name: &str,
+        sigil: char,
+        elem_type: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
         // The attribute's elements are containers: a `Proxy` among them (a
         // `do while` over a NativeCall `CArray` yields them) is FETCHed on the
         // way in, so the element type check sees what it yields.

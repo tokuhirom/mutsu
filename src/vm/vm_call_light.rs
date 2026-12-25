@@ -1,4 +1,5 @@
 use super::vm_call_eligibility::LightBindTrust;
+use super::vm_return_check_frame::ReturningRoutine;
 use super::*;
 
 /// The value a positional argument's type constraint applies to: through the
@@ -264,9 +265,86 @@ impl Interpreter {
                 caller_code,
             )
         );
+        // The specializing tier's body, when the routine has one (ADR-23196
+        // C1), without the frame function's own native frame: a recursion
+        // through such bodies would hold one per level. A run it stopped
+        // continues in the frame below.
+        let mut spec_resume = None;
+        let specialized = Self::sub_spec_settled(cf);
+        if specialized
+            && let Some(done) = self.light_spec_front::<TRUST>(
+                (site, cf),
+                args_base,
+                (compiled_fns, func_name_sym),
+                &mut spec_resume,
+            )
+        {
+            return done;
+        }
+        self.call_compiled_function_positional_light_frame::<TRUST>(
+            (site, cf),
+            args_base,
+            compiled_fns,
+            (func_name, func_name_sym),
+            caller_code,
+            (specialized, spec_resume),
+        )
+    }
+
+    /// The specialized body's run of a light call, with what every light call
+    /// does first. `None`: the frame runs the call, from the start or from
+    /// `resume`.
+    // Cost: O(1) beyond the body.
+    #[inline(never)]
+    fn light_spec_front<const TRUST: u8>(
+        &mut self,
+        (site, cf): (&crate::runtime::call_site::CallSite, &CompiledFunction),
+        args_base: usize,
+        (compiled_fns, func_name_sym): (&CompiledFns, Symbol),
+        resume: &mut Option<Box<super::vm_spec_run::SpecResume>>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        crate::vm::vm_poll::poll(crate::gc::SafepointKind::Call, 0);
+        let _mark_context_guard = crate::vm::vm_call_state_guard::MarkContextGuard::new(self);
+        self.record_cf_deprecation(cf);
+        // The defaults and `where` clauses this call has to run before the
+        // body (ADR-23784 D3). The specialized body has no place for them.
+        let run_wheres = TRUST == LightBindTrust::None as u8;
+        if cf
+            .positional_prologue()
+            .runs(self.stack.len() - args_base, run_wheres)
+        {
+            return None;
+        }
+        self.try_sub_spec(
+            cf,
+            args_base,
+            (
+                compiled_fns,
+                func_name_sym,
+                site.static_args.value_only_result,
+            ),
+            resume,
+        )
+    }
+
+    /// The frame of a light call: `entered` when `light_spec_front` has begun
+    /// the call, with the state a specialized body it ran left off at.
+    // Cost: O(p) binds plus the body, p = parameters.
+    #[inline(never)]
+    fn call_compiled_function_positional_light_frame<const TRUST: u8>(
+        &mut self,
+        (site, cf): (&crate::runtime::call_site::CallSite, &CompiledFunction),
+        args_base: usize,
+        compiled_fns: &CompiledFns,
+        (func_name, func_name_sym): (&str, Symbol),
+        caller_code: Option<&CompiledCode>,
+        (entered, mut spec_resume): (bool, Option<Box<super::vm_spec_run::SpecResume>>),
+    ) -> Result<Value, RuntimeError> {
         // GC safepoint (§9.2a `call`): this fast path skips push_call_frame,
         // so it emits the call safepoint itself.
-        crate::vm::vm_poll::poll(crate::gc::SafepointKind::Call, 0);
+        if !entered {
+            crate::vm::vm_poll::poll(crate::gc::SafepointKind::Call, 0);
+        }
         // RAII (`MarkContextGuard`,
         // `todo/deep/mark-context-flags-leak-across-live-call-boundary.md`):
         // isolate the "mark context" one-shot flag family (bind_context et
@@ -274,29 +352,14 @@ impl Interpreter {
         // callee's own vardecl/store opcodes -- restored on every exit path,
         // including a Rust panic unwind through the body loop below.
         let _mark_context_guard = crate::vm::vm_call_state_guard::MarkContextGuard::new(self);
-        self.record_cf_deprecation(cf);
-        // The specializing tier's body, when the routine has one (ADR-23196
-        // C1). A run it stopped continues in the frame below.
-        let mut spec_resume = None;
+        if !entered {
+            self.record_cf_deprecation(cf);
+        }
         // The defaults and `where` clauses this call has to run before the
-        // body (ADR-23784 D3). The specialized body has no place for them.
+        // body (ADR-23784 D3).
         let prologue = cf.positional_prologue();
         let run_wheres = TRUST == LightBindTrust::None as u8;
         let run_prologue = prologue.runs(self.stack.len() - args_base, run_wheres);
-        if !run_prologue
-            && let Some(done) = self.try_sub_spec(
-                cf,
-                args_base,
-                (
-                    compiled_fns,
-                    func_name_sym,
-                    site.static_args.value_only_result,
-                ),
-                &mut spec_resume,
-            )
-        {
-            return done;
-        }
         let saved_unit = self.enter_compilation_unit(cf);
         let param_slots = cf.param_local_slots.as_ref().unwrap();
         let positional_count = param_slots.len();
@@ -941,14 +1004,10 @@ impl Interpreter {
                     val
                 } else {
                     let mut val = crate::runtime::types::unwrap_varref_value(val);
-                    // `f(|@a)` hands every element's container to a routine
-                    // that binds one; the other parameters take the value.
-                    if (cf.has_copy_positional_param
-                        || cf.has_rw_positional_param
-                        || cf.has_sigilless_positional_param)
-                        && val.is_container_ref()
-                        && cf.param_defs[param_idx].binds_scalar_value()
-                    {
+                    // `f(|@a)` hands over the container of an element that is
+                    // bound to one (`@a[0] := $v`), and every element's to a
+                    // routine that binds one; this parameter takes the value.
+                    if val.is_container_ref() && cf.param_defs[param_idx].binds_scalar_value() {
                         val = val.into_deref();
                     }
                     // Whether this parameter itemizes its bound value depends
@@ -1535,14 +1594,14 @@ impl Interpreter {
         // correct once such a call does arrive.
         self.current_unit = saved_unit;
 
-        let definite_value = match &cached_return {
+        let finished = match &cached_return {
             Some(spec) => self.light_finish_cached_return(
                 cf,
                 spec,
                 fail_bypass,
                 (&explicit_return, explicit_origin),
                 &ret_val,
-            )?,
+            ),
             None => self.light_finish_return(
                 cf,
                 result.is_ok(),
@@ -1550,8 +1609,11 @@ impl Interpreter {
                 &ret_val,
                 fail_bypass,
                 explicit_origin,
-            )?,
+            ),
         };
+        let definite_value = self.with_returning_frame(finished, || {
+            ReturningRoutine::of_function(cf, func_name_sym)
+        })?;
 
         // ADR-20111: the body returned a parameter bare under an owed site;
         // its result lands at `args_base` of the caller's operand stack, where

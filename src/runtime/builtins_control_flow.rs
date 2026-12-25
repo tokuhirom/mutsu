@@ -383,22 +383,8 @@ impl Interpreter {
         // (#13379); Rakudo prints that one frame only, not the callers. The
         // callsite line was set by the VM right before dispatching this
         // builtin; a warn with no live frame falls back to the unit.
-        let backtrace = self.build_backtrace_string();
-        let innermost = backtrace.lines().next().unwrap_or("");
-        if innermost.is_empty() {
-            let file = self
-                .io
-                .program_path
-                .clone()
-                .unwrap_or_else(|| "-e".to_string());
-            let line = self
-                .test_pending_callsite_line
-                .unwrap_or(self.cur_source_line);
-            message.push_str(&format!("\n  in block <unit> at {} line {}", file, line));
-        } else {
-            message.push('\n');
-            message.push_str(innermost);
-        }
+        message.push('\n');
+        message.push_str(&self.warning_location());
         // When no CONTROL handler is active (`control_handler_depth == 0`), this
         // warn's only possible fate is the default handler: print to stderr and
         // resume. Handle it inline here, at the raise site, rather than returning
