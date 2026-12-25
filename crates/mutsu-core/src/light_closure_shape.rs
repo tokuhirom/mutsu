@@ -382,8 +382,8 @@ impl LightClosureShape {
                 | OpCode::Negate
                 | OpCode::IntDiv
                 | OpCode::IntMod
-                | OpCode::InfixMin
-                | OpCode::InfixMax
+                | OpCode::InfixMin { .. }
+                | OpCode::InfixMax { .. }
                 | OpCode::Not
                 | OpCode::BoolCoerce
                 | OpCode::NumCoerce

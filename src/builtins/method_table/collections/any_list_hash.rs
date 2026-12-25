@@ -41,7 +41,8 @@ pub(crate) fn hash_of(target: &Value) -> Result<Value, RuntimeError> {
         ValueView::Array(items, _) => items.iter().cloned().collect(),
         ValueView::Seq(items) => items.iter().cloned().collect(),
         ValueView::Slip(items) => items.iter().cloned().collect(),
-        _ => crate::runtime::utils::value_to_list(target),
+        _ => crate::builtins::map_hash_coerce::number_string_items(target)
+            .unwrap_or_else(|| crate::runtime::utils::value_to_list(target)),
     };
     crate::runtime::utils::build_hash_from_items(items)
 }

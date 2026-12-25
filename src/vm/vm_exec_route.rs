@@ -146,8 +146,8 @@ impl Interpreter {
             | OpCode::Eqv
             | OpCode::FunctionCompose
             | OpCode::Gcd
-            | OpCode::InfixMax
-            | OpCode::InfixMin
+            | OpCode::InfixMax { .. }
+            | OpCode::InfixMin { .. }
             | OpCode::IntDiv
             | OpCode::IntMod
             | OpCode::Isa

@@ -316,6 +316,24 @@ pub(crate) fn quanthash_object_hash(target: &Value, typed: bool) -> Value {
     result
 }
 
+/// The numbers of a `Blob` or a `Uni`, which is a list of them to `.Hash` and
+/// one item to `.Map`; `None` for any other value.
+// Cost: O(e), e = elements; O(1) for any other value.
+pub(crate) fn number_string_items(value: &Value) -> Option<Vec<Value>> {
+    match value.view() {
+        ValueView::Uni(uni) => Some(
+            uni.codepoints()
+                .into_iter()
+                .map(|cp| Value::int(i64::from(cp)))
+                .collect(),
+        ),
+        ValueView::Instance { attributes, .. } if Interpreter::is_buf_value(value) => {
+            Some(crate::value::value_buf::buf_elems_or_empty(&attributes))
+        }
+        _ => None,
+    }
+}
+
 /// Coerce `target` to a `Hash`. `check_odd` controls the odd-element check for
 /// flat list receivers. Mirrors the interpreter's `dispatch_to_hash_impl`.
 /// Cost: O(e), e = elements (or pairs) of the invocant, one hash insert each;
@@ -324,6 +342,9 @@ pub(crate) fn to_hash(target: Value, check_odd: bool) -> Result<Value, RuntimeEr
     // A stash is a Map of its symbols (`Test::EXPORT::ALL::.Hash`).
     if let Some(symbols) = hash_contents(&target) {
         return to_hash(symbols, check_odd);
+    }
+    if let Some(numbers) = number_string_items(&target) {
+        return items_to_hash(&numbers, check_odd);
     }
     match target.view() {
         ValueView::Hash(map) => {
@@ -411,6 +432,9 @@ pub(crate) fn to_map(target: Value) -> Result<Value, RuntimeError> {
     // A stash is a Map of its symbols: `sub EXPORT(--> Map()) { Mod::EXPORT::ALL:: }`.
     if let Some(symbols) = hash_contents(&target) {
         return to_map(symbols);
+    }
+    if number_string_items(&target).is_some() {
+        return Err(make_odd_number_error(std::slice::from_ref(&target)));
     }
     let mut result = 'hash: {
         if let ValueView::Hash(map) = target.view() {

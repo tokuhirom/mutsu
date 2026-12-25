@@ -281,6 +281,18 @@ impl Interpreter {
                 acc = result;
                 break 'pair;
             }
+            // `infix:<max>($a, $b)` is `$a max $b`. More operands, or one list
+            // of two (no `plain`), are a list whose first extreme wins a tie.
+            if plain.is_some() && matches!(op, "min" | "max") {
+                let left = acc.unwrap_varref().deref_container();
+                let right = rhs.unwrap_varref().deref_container();
+                acc = if core_only {
+                    self.min_max_values_core(op == "min", false, left, right)?
+                } else {
+                    self.min_max_values(op == "min", false, left, right)?
+                };
+                break 'pair;
+            }
             // The string comparisons, `leg`, `before`/`after`, `===`/`!==` and
             // `min`/`max` have one body each, shared with their opcode and the
             // metaop leaf (`vm_operator_values.rs`, #9447).
@@ -337,7 +349,9 @@ impl Interpreter {
                 rhs = self.coerce_infix_operand_numeric(rhs)?;
             }
             Self::refuse_failure_operands(op, &lhs, &rhs)?;
-            if let Ok(value) = Self::apply_reduction_op(op, &lhs, &rhs) {
+            if op == "minmax" {
+                acc = crate::runtime::minmax_bounds::minmax_of([&lhs, &rhs].into_iter())?;
+            } else if let Ok(value) = Self::apply_reduction_op(op, &lhs, &rhs) {
                 acc = value;
             } else {
                 let (expr_op, expr_left, expr_right) =

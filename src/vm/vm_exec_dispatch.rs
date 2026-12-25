@@ -4109,14 +4109,14 @@ impl Interpreter {
             }
             // Cost: O(1) numeric; O(p) for Str operands, p = common prefix
             // (borrowed in spaceship_ordering).
-            OpCode::InfixMin => {
-                self.exec_infix_min_op()?;
+            OpCode::InfixMin { chained } => {
+                self.exec_min_max_op(true, *chained)?;
                 *ip += 1;
             }
             // Cost: O(1) numeric; O(p) for Str operands, p = common prefix
             // (borrowed in spaceship_ordering).
-            OpCode::InfixMax => {
-                self.exec_infix_max_op()?;
+            OpCode::InfixMax { chained } => {
+                self.exec_min_max_op(false, *chained)?;
                 *ip += 1;
             }
 

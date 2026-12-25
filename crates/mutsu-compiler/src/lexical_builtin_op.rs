@@ -338,8 +338,8 @@ pub fn infix_of_opcode(op: &OpCode) -> Option<&'static str> {
         OpCode::Gcd => "infix:<gcd>",
         OpCode::Lcm => "infix:<lcm>",
         OpCode::Eqv => "infix:<eqv>",
-        OpCode::InfixMin => "infix:<min>",
-        OpCode::InfixMax => "infix:<max>",
+        OpCode::InfixMin { .. } => "infix:<min>",
+        OpCode::InfixMax { .. } => "infix:<max>",
         OpCode::Concat => "infix:<~>",
         // A string interpolation folds its pieces through `~`'s candidates.
         OpCode::StringConcat(_) => "infix:<~>",
