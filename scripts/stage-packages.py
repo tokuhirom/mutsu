@@ -81,10 +81,15 @@ def stage(dest: Path) -> None:
     ).stdout.decode().split("\0")
     for name in sorted(set(filter(None, names))):
         source = ROOT / name
-        if not source.is_file():
+        if not source.exists():
             continue  # deleted, not committed yet
         target = dest / name
         target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            # A link to a directory: `crates/mutsu-core/bundled` is one, and
+            # its files belong to the archive.
+            shutil.copytree(source, target)
+            continue
         if name.startswith("src/") and name.endswith(".rs"):
             text = source.read_text(encoding="utf-8")
             try:

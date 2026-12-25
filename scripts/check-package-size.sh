@@ -161,6 +161,14 @@ status=0
 for c in "${crates[@]}"; do
     file="$packages/${c}-${version}.crate"
     [ -f "$file" ] || { echo "check-package-size: $file was not written" >&2; exit 1; }
+    # A file the copy misses would show only when a release builds the archive.
+    missed=$(comm -13 <(tar tzf "$file" | cut -d/ -f2- | LC_ALL=C sort) \
+        <(cargo package --list --allow-dirty -p "$c" | grep -vxF .cargo_vcs_info.json | LC_ALL=C sort))
+    if [ -n "$missed" ]; then
+        echo "check-package-size: scripts/stage-packages.py leaves files of $c out:" >&2
+        echo "$missed" >&2
+        exit 1
+    fi
     size=$(wc -c <"$file")
     awk -v c="$c" -v s="$size" -v l="$limit" \
         'BEGIN { printf "check-package-size: %-15s %5.2f MiB (limit %.0f MiB)\n", c, s / 1048576, l / 1048576 }'

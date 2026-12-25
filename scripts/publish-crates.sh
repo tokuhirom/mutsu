@@ -49,14 +49,13 @@ fi
 
 scripts/check-package-size.sh
 
-# The build of each archive still goes to this checkout's target directory.
-CARGO_TARGET_DIR=$(cargo metadata --format-version 1 --no-deps \
-    | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')
-export CARGO_TARGET_DIR
 staged=$(mktemp -d)
 trap 'rm -rf "$staged"' EXIT
 scripts/stage-packages.py "$staged"
 cd "$staged"
+# Build in the copy, not in `target/`: cargo takes a crate of the same version
+# it built from an earlier archive as up to date.
+export CARGO_TARGET_DIR=$staged/target
 
 # Whether crates.io already has `<crate>` at `<version>`.
 published() {
