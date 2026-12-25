@@ -563,6 +563,7 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         } else {
             as_ternary_then_branch(|| ternary_mode(input, mode))?
         };
+        let then_end = input;
         if mode == ExprMode::Full
             && let Expr::BareWord(name) = &then_expr
             && !is_complete_term_name(name)
@@ -639,6 +640,7 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 &spelled_assign_operator(else_src),
             ));
         }
+        crate::parser::primary::sunk_spans::note_branches((then_src, then_end), (else_src, input));
         let ternary_expr = Expr::Ternary {
             cond: Box::new(cond),
             then_expr: Box::new(then_expr),

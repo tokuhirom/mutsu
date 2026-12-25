@@ -2172,18 +2172,7 @@ impl Interpreter {
         // storage slot so a same-named `$!f` cannot answer for it (#17272).
         let binding = match binding {
             CodeVarBinding::ByName
-                if let Some(attr) =
-                    crate::vm::vm_value_helpers::const_str(code, name_idx).strip_prefix('!')
-                    && !attr.is_empty()
-                    && !crate::qualified::is_qualified_str(attr)
-                    && let Some(callable) = self.read_attr_cell_by_key(
-                        self.attr_access_self(code),
-                        None,
-                        Symbol::intern(attr),
-                        true,
-                        '&',
-                    )
-                    && !callable.is_nil() =>
+                if let Some(callable) = self.own_code_attribute(code, name_idx) =>
             {
                 CodeVarBinding::Bound(callable)
             }

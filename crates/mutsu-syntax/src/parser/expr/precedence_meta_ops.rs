@@ -37,6 +37,7 @@ pub use meta_bracket::{
     op_str_to_token_kind as infix_spelling_to_token, parse_meta_op as parse_meta_op_spelling,
     strip_sequence_op,
 };
+pub(in crate::parser) use reverse_assoc::is_list_associative;
 pub(super) use reverse_assoc::{
     ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix,
 };

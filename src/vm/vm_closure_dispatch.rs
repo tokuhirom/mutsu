@@ -356,7 +356,7 @@ impl Interpreter {
         // A body that can observe nothing below runs light (#8335).
         if explicit_topic.is_none()
             && !capture_rw_topic
-            && let Some(out) = self.try_call_closure_light(data, cc, &args, compiled_fns)
+            && let Some(out) = self.try_call_closure_light(data, cc, &args, compiled_fns, false)
         {
             return out;
         }
