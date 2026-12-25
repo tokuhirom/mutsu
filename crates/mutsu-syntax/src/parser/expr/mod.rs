@@ -446,9 +446,28 @@ pub(in crate::parser) fn item_assignment_value(input: &str) -> PResult<'_, Expr>
 }
 
 pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
+    expression_no_sequence_from(input, precedence::ternary_mode, |rest, pair| {
+        precedence::word_logical_after_pair(rest, pair)
+    })
+}
+
+/// [`expression_no_sequence`] that also stops before the loose word-logicals:
+/// an element of a list in parentheses.
+// Cost: O(n), n = length of the expression.
+pub(in crate::parser) fn expression_no_sequence_or_word_logical(input: &str) -> PResult<'_, Expr> {
+    expression_no_sequence_from(input, precedence::conditional_mode, |rest, pair| {
+        Ok((rest, pair))
+    })
+}
+
+fn expression_no_sequence_from<'a>(
+    input: &'a str,
+    entry: fn(&'a str, operators::ExprMode) -> PResult<'a, Expr>,
+    after_pair: fn(&'a str, Expr) -> PResult<'a, Expr>,
+) -> PResult<'a, Expr> {
     // Same as expression but skip memo and don't include sequence
     let mode = operators::ExprMode::NoSequence;
-    let (rest, expr) = precedence::ternary_mode(input, mode)?;
+    let (rest, expr) = entry(input, mode)?;
     let (rest, mut expr) = list_infix_after_conditional(input, rest, expr, mode)?;
     let (r, _) = ws(rest)?;
     if r.starts_with("=>") && !r.starts_with("==>") {
@@ -478,7 +497,7 @@ pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr
             form: Default::default(),
         };
         let result = fat_arrow_result(is_bareword, pair);
-        return precedence::word_logical_after_pair(r, result);
+        return after_pair(r, result);
     }
     expr = wrap_composition_checked(input, expr)?;
     // Keep bare `*` as Whatever (Inf). Only wrap true WhateverCode expressions.
