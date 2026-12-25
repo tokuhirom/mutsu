@@ -539,6 +539,9 @@ pub(super) struct TypeArgs<'a> {
     opaque: usize,
     /// The unit's own classes that take no parameters, declared so far.
     plain_classes: HashSet<String>,
+    /// The visible enums, subsets and constants naming a type without
+    /// parameters (`constant K = Int`), each with the name rakudo reports.
+    plain_aliases: std::collections::HashMap<String, String>,
     /// The `is` traits a handler of the unit takes, which name no parent.
     /// `None` when what `is Foo` means on a class is not known.
     class_traits: Option<HashSet<String>>,
@@ -622,6 +625,7 @@ impl<'a> TypeArgs<'a> {
             judge_declarations,
             opaque: 0,
             plain_classes: HashSet::new(),
+            plain_aliases: std::collections::HashMap::new(),
             class_traits: None,
             enclosing: Vec::new(),
             captures: Captures::default(),
@@ -700,17 +704,88 @@ impl<'a> TypeArgs<'a> {
                 continue;
             }
             let own = self.visible.contains(base)
+                || self.plain_aliases.contains_key(base)
                 || self.pending.contains(base)
                 || self.reached.contains(base);
+            // rakudo names the type a constant stands for.
             let plain = if own {
-                self.plain_classes.contains(base)
+                self.plain_aliases
+                    .get(base)
+                    .map(String::as_str)
+                    .or_else(|| self.plain_classes.contains(base).then_some(base))
             } else {
-                self.interp.is_non_parametric_type(base)
+                (self.interp.is_non_parametric_type(base)
+                    || self.interp.types.has_enum_type(base)
+                    || self.interp.types.is_subset_type_name(base))
+                .then_some(base)
             };
-            if plain {
-                self.report(UndeclaredType::NotParametric(base.to_string()));
+            if let Some(plain) = plain {
+                self.report(UndeclaredType::NotParametric(plain.to_string()));
                 return;
             }
+        }
+    }
+
+    /// The type name `expr` is, as the parser spells one.
+    // Cost: O(1).
+    fn written_type_name(expr: &Expr) -> Option<String> {
+        match expr {
+            Expr::BareWord(name) => Some(name.to_string()),
+            Expr::Literal(value) | Expr::ShadowableTermKeyword { value, .. } => match value.view() {
+                crate::ast::LitView::Package(name) => Some(name.resolve()),
+                // `Nil[0]`: rakudo names the parent of `Nil` that refuses.
+                crate::ast::LitView::Nil => Some("Any".to_string()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Records what `stmt` declares that takes no parameters: an enum, a
+    /// subset, or a constant naming such a type.
+    // Cost: O(1) plus a registry lookup for a constant.
+    fn note_plain_declaration(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::EnumDecl { name, is_my, .. } | Stmt::SubsetDecl { name, is_my, .. } => {
+                let bare = name.as_str().to_string();
+                let package = self.enclosing.last().filter(|_| !*is_my);
+                let Some(package) = package else {
+                    self.plain_aliases.insert(bare.clone(), bare);
+                    return;
+                };
+                let full = crate::qualified::qualified(*package, *name).as_str().to_string();
+                // rakudo knows an enum by its short name.
+                let shown = match stmt {
+                    Stmt::EnumDecl { .. } => bare.clone(),
+                    _ => full.clone(),
+                };
+                self.plain_aliases.insert(full, shown.clone());
+                self.plain_aliases.insert(bare, shown);
+            }
+            Stmt::VarDecl {
+                name,
+                expr,
+                constant,
+                ..
+            } if constant.is_some() && !name.starts_with(['$', '@', '%', '&']) => {
+                let Some(target) = Self::written_type_name(expr) else {
+                    return;
+                };
+                let target = crate::type_smiley::strip_type_smiley(&target);
+                let named = if let Some(named) = self.plain_aliases.get(target) {
+                    named.clone()
+                } else if self.plain_classes.contains(target)
+                    || super::runtime_class_query::is_non_parametric_builtin_type_name(target)
+                        && !self.visible.contains(target)
+                        && !self.pending.contains(target)
+                {
+                    target.to_string()
+                } else {
+                    return;
+                };
+                self.plain_aliases.insert(name.clone(), named);
+            }
+            _ => {}
         }
     }
 
@@ -737,17 +812,8 @@ impl<'a> TypeArgs<'a> {
             | Expr::ZenSlice(target) => &**target,
             _ => return,
         };
-        let name = match target {
-            Expr::BareWord(name) => name.to_string(),
-            Expr::Literal(value) | Expr::ShadowableTermKeyword { value, .. } => {
-                match value.view() {
-                    crate::ast::LitView::Package(name) => name.resolve(),
-                    // `Nil[0]`: rakudo names the parent of `Nil` that refuses.
-                    crate::ast::LitView::Nil => "Any".to_string(),
-                    _ => return,
-                }
-            }
-            _ => return,
+        let Some(name) = Self::written_type_name(target) else {
+            return;
         };
         // Any other type is judged when the subscript runs: what the word
         // names may be a sub of this unit (a session's `sub Out` beside the
@@ -862,6 +928,7 @@ impl<'a> TypeArgs<'a> {
     fn end_scope(&mut self, list: impl Fn(&mut Self) -> &mut Vec<String>, mark: usize) {
         for name in list(self).split_off(mark) {
             self.visible.remove(&name);
+            self.plain_aliases.remove(&name);
             self.pending.insert(name);
         }
     }
@@ -877,6 +944,7 @@ impl<'a> TypeArgs<'a> {
         let scope = type_decl_scope(stmt);
         for name in own.out.types {
             self.pending.remove(&name);
+            self.plain_aliases.remove(&name);
             self.reach(&name);
             if !self.visible.insert(name.clone()) {
                 continue;
@@ -887,6 +955,7 @@ impl<'a> TypeArgs<'a> {
                 _ => {}
             }
         }
+        self.note_plain_declaration(stmt);
         // `my ::K $x` declares the capture `K` in the scope.
         if let Stmt::VarDecl {
             type_constraint: Some(tc),
