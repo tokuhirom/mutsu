@@ -757,9 +757,9 @@ impl Interpreter {
                     // Coerce Instance values via Numeric()/Bridge() so that
                     // user-defined numeric types work (e.g. `[*] CustomNumify.new`).
                     // A Range's number is how many elements it has.
-                    let elem = if list[0].is_range() {
+                    let elem = if list[0].descalarize().is_range() {
                         self.try_compiled_method_or_interpret(
-                            list[0].clone(),
+                            list[0].descalarize().clone(),
                             "Numeric",
                             Vec::new(),
                         )?

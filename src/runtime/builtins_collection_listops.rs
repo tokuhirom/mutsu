@@ -180,7 +180,7 @@ impl Interpreter {
         }) {
             return threaded;
         }
-        let sep = self.join_separator_text(args.first())?;
+        let sep = self.join_separator_text(args.first(), false)?;
         // `join(sep, *@rest)` joins the flattened rest. Force any lazy lists
         // (join is eager over the flattened list) then run the single shared
         // `join_flat` helper — the same one the pure `native_function("join", ..)`
@@ -424,12 +424,23 @@ impl Interpreter {
     pub(crate) fn join_separator_text(
         &mut self,
         separator: Option<&Value>,
+        takes_any: bool,
     ) -> Result<String, RuntimeError> {
         let Some(separator) = separator else {
             return Ok(String::new());
         };
         let separator = separator.deref_container();
         let separator = separator.descalarize();
+        // `Str(Cool) $separator`, but `Str() $separator` for `Seq.join`
+        // (`takes_any`). `Nil` leaves the parameter at its default.
+        if !takes_any
+            && !separator.is_nil() && !self.type_matches_value("Cool", separator) {
+            return Err(self.typecheck_binding_parameter_failure(
+                "$separator",
+                "Str(Cool)",
+                separator,
+            ));
+        }
         Ok(match self.undefined_element_str(separator)? {
             Some(text) => text.to_string_value(),
             None => separator.to_string_value(),

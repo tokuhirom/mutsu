@@ -710,6 +710,7 @@ impl Interpreter {
             let written = match args[1].view() {
                 // Already an `Int` in `index`.
                 ValueView::Str(_) => Some(args[1].clone()),
+                _ if args[1].is_quanthash() => Some(args[1].clone()),
                 _ => indices.first().cloned(),
             };
             for idx in indices.iter_mut() {
