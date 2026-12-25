@@ -74,6 +74,7 @@ impl crate::runtime::lexical_state::LexicalState {
     }
 }
 
+mod open_class_changes;
 #[cfg(test)]
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;
@@ -2286,6 +2287,9 @@ pub struct Interpreter {
 /// Metadata stored per custom type created by Metamodel::Primitives.
 #[derive(Debug, Clone)]
 pub(crate) struct CustomTypeData {
+    /// The name `.^set_name` gave a type whose metaobject is a built-in
+    /// `Metamodel::ClassHOW`.
+    pub(crate) name: String,
     /// Type checking cache: list of types this type accepts.
     pub(crate) type_check_cache: Option<Vec<Value>>,
     /// Whether the type check cache is authoritative (no fallback to HOW.type_check).
@@ -2312,6 +2316,7 @@ impl CustomTypeData {
     /// A type with nothing installed yet.
     pub(crate) fn new() -> Self {
         CustomTypeData {
+            name: String::new(),
             type_check_cache: None,
             authoritative: false,
             call_accepts: false,

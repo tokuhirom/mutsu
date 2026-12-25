@@ -277,6 +277,9 @@ impl Interpreter {
 
     // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<..>", Self::exec_make_range_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
@@ -292,6 +295,9 @@ impl Interpreter {
 
     // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<..^>", Self::exec_make_range_excl_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
@@ -307,6 +313,9 @@ impl Interpreter {
 
     // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_start_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<^..>", Self::exec_make_range_excl_start_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
@@ -322,6 +331,9 @@ impl Interpreter {
 
     // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_both_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<^..^>", Self::exec_make_range_excl_both_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
