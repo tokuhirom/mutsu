@@ -41,12 +41,41 @@ impl Interpreter {
             let result = self.vm_call_on_value(callable, args, Some(compiled_fns))?;
             self.lexicals.refuse_readonly_rw_tail(&result)?;
             self.assign_through_rw_result(result, value)?
+        } else if let Some(sub) = callable.as_sub()
+            && sub.is_bare_block
+            && sub.params.is_empty()
+            && !args.is_empty()
+            && args.iter().all(is_bare_value)
+        {
+            // `$_` is bound to the value itself, which `$block(5) = 7` may
+            // not write to.
+            let site = super::vm_closure_dispatch::TopicArgSite {
+                bare: true,
+                ..Default::default()
+            };
+            let result = self.vm_call_on_value_at(callable, args, Some(compiled_fns), site)?;
+            self.assign_through_rw_result(result, value)?
         } else {
             self.assign_callable_lvalue_with_values(callable, args, value)?
         };
         self.stack.push(result);
         Ok(())
     }
+}
+
+/// Whether an argument is a value with no container to write to.
+// Cost: O(1).
+fn is_bare_value(arg: &Value) -> bool {
+    !matches!(
+        arg.view(),
+        ValueView::ContainerRef(_)
+            | ValueView::VarRef { .. }
+            | ValueView::HashEntryRef { .. }
+            | ValueView::Proxy { .. }
+            | ValueView::Array(..)
+            | ValueView::Hash(..)
+            | ValueView::Pair(..)
+    )
 }
 
 /// Whether calling `callable` means calling its `CALL-ME`: an object

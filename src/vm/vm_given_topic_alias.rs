@@ -30,9 +30,10 @@ impl Interpreter {
         }
         let source = source?;
         // A plain `$x` lexical: no sigil other than the scalar's (the
-        // compiler stores scalars bare), no twigil, not the topic itself.
+        // compiler stores scalars bare), no twigil. An outer topic counts when
+        // it is a `$_` parameter, a local with a declared type (#24130).
         if source.is_empty()
-            || source == "_"
+            || (source == "_" && source_slot.is_none_or(|slot| slot == u32::MAX))
             || source.starts_with("__")
             || source.starts_with(['@', '%', '&', '!', '.', '*', '?', '^', '='])
         {
@@ -229,6 +230,19 @@ impl Interpreter {
             return None;
         };
         crate::value::lookup_cell_constraint_unless_trivial(&cell).map(|c| c.ty.to_string())
+    }
+
+    /// Give the cell of `given $_` the type of the outer `$_`
+    /// (`sub f(Int $_ is copy) { given $_ { $_ = 'a' } }`, #24130), which the
+    /// block's own topic took out of the scope.
+    // Cost: O(1).
+    pub(super) fn type_outer_topic_cell(&mut self, cell: &Value, outer_type: Option<&String>) {
+        if let ValueView::ContainerRef(container) = cell.view()
+            && let Some(outer_type) = outer_type
+            && crate::value::lookup_container_constraint(&container).is_none()
+        {
+            self.seed_container_cell_constraint(&container, "_", Some(outer_type.clone()));
+        }
     }
 
     /// Give the cell a topic aliases the declared type of its variable, which

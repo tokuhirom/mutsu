@@ -7,7 +7,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 
-mod accepts;
+pub(super) mod accepts;
 pub(crate) mod accepts_open;
 pub(crate) mod any_coerce;
 mod any_coerce_late;

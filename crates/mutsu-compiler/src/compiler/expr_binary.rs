@@ -289,6 +289,11 @@ impl Compiler {
                     self.code.emit(multi_op(count as u32));
                     return;
                 }
+                let opcode = match opcode {
+                    OpCode::InfixMin { .. } => OpCode::InfixMin { chained: true },
+                    OpCode::InfixMax { .. } => OpCode::InfixMax { chained: true },
+                    other => other,
+                };
                 // `current` is the leftmost non-matching operand
                 if let Some(first) = operands.last() {
                     self.expect_late_writes(&[current, first]);
@@ -828,6 +833,12 @@ impl Compiler {
         // through the container-producing primitive while it still grew the
         // array eagerly would have extended the array at pair-construction
         // time for every out-of-range index.
+        if takes_container && Self::is_outer_entry(right) {
+            self.compile_expr(left);
+            self.compile_outer_entry_cell(right);
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
         if takes_container && matches!(right, Expr::Index { .. }) {
             self.compile_expr(left);
             let saved_av = self.scalar_bind_autovivify;

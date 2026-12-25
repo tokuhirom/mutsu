@@ -4,6 +4,16 @@ use crate::runtime::undefined_numeric::routine_no_match;
 use crate::token_kind::MetaAssignIdentity;
 use num_traits::ToPrimitive;
 
+/// Throws X::Str::Numeric for a string that is no number, where the operator
+/// has no `Failure` to answer (`+^"ab"`, `"ab" %% 2`).
+// Cost: O(c), c = chars of a string; O(1) for any other value.
+pub(super) fn throw_if_not_a_number(value: &Value) -> Result<(), RuntimeError> {
+    match crate::runtime::utils::str_numeric_operand_failure(value) {
+        Some(failure) => crate::vm::vm_var_ops::throw_if_failure(&failure),
+        None => Ok(()),
+    }
+}
+
 /// The operands of a mixed `Num`/`Int` pair as two `f64`s, or `None` for any
 /// other pair. `Num + Int` and its kin answer in `Num`, with the `Int` widened
 /// as `arith_add` / `arith_sub` / `arith_mul` widen it (`a as f64`), so the
@@ -897,13 +907,7 @@ impl Interpreter {
             if let Some(numeric) = crate::runtime::str_numeric::parse_raku_str_to_numeric(trimmed) {
                 self.stack.push(crate::builtins::arith_negate(numeric)?);
             } else {
-                return Err(RuntimeError::typed_msg(
-                    "X::Str::Numeric",
-                    format!(
-                        "Cannot convert string to number: base-10 number must begin with valid digits or '.' in '{}'",
-                        s
-                    ),
-                ));
+                return Err(crate::builtins::methods_0arg::str_numeric_error(s));
             }
             return Ok(());
         }
@@ -953,7 +957,7 @@ impl Interpreter {
     }
 
     pub(super) fn exec_int_bit_neg_op(&mut self) -> Result<(), RuntimeError> {
-        let mut val = self.stack.pop().unwrap();
+        let mut val = self.stack.pop().unwrap().into_deref();
         if let Some(threaded) = self.thread_prefix_over_junction(&val, Self::exec_int_bit_neg_op)? {
             self.stack.push(threaded);
             return Ok(());
@@ -974,6 +978,7 @@ impl Interpreter {
         crate::runtime::require_numeric_candidate(&val)?;
         let val = self.coerce_numeric_bridge_value(val)?;
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
+        throw_if_not_a_number(&val)?;
         self.stack.push(crate::builtins::int_bitneg(&val));
         Ok(())
     }
@@ -984,7 +989,7 @@ impl Interpreter {
     }
 
     pub(super) fn exec_str_bit_neg_op(&mut self) {
-        let val = self.stack.pop().unwrap();
+        let val = self.stack.pop().unwrap().into_deref();
         self.stack.push(Self::str_bit_neg(&val));
     }
 

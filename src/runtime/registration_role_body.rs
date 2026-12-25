@@ -98,7 +98,11 @@ impl Interpreter {
         if decl.is_my || decl.is_our {
             self.types.registry_mut().role_class_level_attrs.insert(
                 (cx.name.to_string(), attr_name_str.clone()),
-                decl.default.clone(),
+                crate::runtime::decl_types::RoleClassAttr {
+                    default: decl.default.clone(),
+                    sigil: decl.sigil,
+                    type_constraint: decl.type_constraint.clone(),
+                },
             );
             return Ok(());
         }
@@ -436,7 +440,7 @@ impl Interpreter {
         let names: Vec<String> = deferred_body_ops
             .iter()
             .filter_map(|op| match &op.raw {
-                Stmt::SubDecl { name, multi: false, .. } => Some(crate::qualified::qualified_text(role_name, name.as_str()).to_string()),
+                Stmt::SubDecl { name, .. } => Some(crate::qualified::qualified_text(role_name, name.as_str()).to_string()),
                 _ => None,
             })
             .collect();

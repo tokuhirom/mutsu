@@ -750,7 +750,8 @@ impl Interpreter {
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
             .and(unknown_traits)
-            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts));
+            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts))
+            .and(crate::runtime::static_default_check::check_static_defaults(&stmts));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
@@ -846,7 +847,10 @@ impl Interpreter {
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
         let forward_vars = Self::check_scope_variables(&body_main, false)
-            .and_then(|()| self.check_routine_forward_vars(&body_main));
+            .and_then(|()| self.check_routine_forward_vars(&body_main))
+            .map_err(|err| {
+                super::system_eval_vars::place_undeclared_variable(err, Some(&preprocessed))
+            });
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         // The plain declarations an ENTER may assign go ahead of it, but stay
         // behind the types of the prologue, which may type them.

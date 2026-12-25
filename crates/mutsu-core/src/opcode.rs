@@ -389,8 +389,8 @@ impl CompoundBaseOp {
             OpCode::IntMod => CompoundBaseOp::IntMod,
             OpCode::Gcd => CompoundBaseOp::Gcd,
             OpCode::Lcm => CompoundBaseOp::Lcm,
-            OpCode::InfixMin => CompoundBaseOp::InfixMin,
-            OpCode::InfixMax => CompoundBaseOp::InfixMax,
+            OpCode::InfixMin { .. } => CompoundBaseOp::InfixMin,
+            OpCode::InfixMax { .. } => CompoundBaseOp::InfixMax,
             OpCode::StringRepeat => CompoundBaseOp::StringRepeat,
             _ => return None,
         })
@@ -1421,6 +1421,11 @@ pub enum HeldCells {
     List,
     /// The same, with a `Buf` left as it is.
     ArrayList,
+    /// A Seq of the element cells of an Array, a List or a Seq; any other
+    /// value itself.
+    ListedSeq,
+    /// The same, as a List.
+    ListedList,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -2862,14 +2867,16 @@ pub enum OpCode {
     /// Shares `min_max_values` with the `[min]` reduction and the routine
     /// form: a user `infix:<min>` candidate first (ADR-0071), an `Any` type
     /// object yields the other operand, a `Failure` operand is passed
-    /// through, and otherwise the `cmp` order decides, the left operand
-    /// winning a tie.
-    InfixMin,
+    /// through, and otherwise the `cmp` order decides. The right operand wins
+    /// a tie, unless both are `Int`s or both `Num`s. `chained` is an operator
+    /// of a chain of three or more operands (`a min b min c`), which rakudo
+    /// answers as the list's `.min`: there the first one wins every tie.
+    InfixMin { chained: bool },
     /// Infix `max`. Stack: `[left, right] → [result]` (right on top).
     ///
     /// The twin of [`Self::InfixMin`] (same `min_max_values` body, the
-    /// larger operand by `cmp`, the left one on a tie).
-    InfixMax,
+    /// larger operand by `cmp`).
+    InfixMax { chained: bool },
 
     // -- Repetition --
     /// Infix `x` (string repetition). Stack: `[string, count] → [Str]`.
@@ -6109,6 +6116,17 @@ pub enum OpCode {
         callers: bool,
     },
 
+    /// The value a `GetCallerVar` or `GetCallersVar` of the same operands just
+    /// read, exchanged for the container of the variable that holds it:
+    /// `my $q := CALLER::<$x>`. A value that no variable of that frame holds
+    /// stays as it is. Stack: `[value] → [container]`.
+    CallerVarCell {
+        name_idx: u32,
+        depth: u32,
+        /// A frame further out answers for one without the name.
+        outward: bool,
+    },
+
     /// Get a variable from an outer lexical scope ($OUTER::varname).
     /// `depth` indicates how many OUTER:: prefixes (1 = $OUTER::x, 2 = $OUTER::OUTER::x).
     /// `slot` is the emit-point local slot of the binding visible `depth` lexical
@@ -6518,6 +6536,8 @@ impl CompiledDeclExpr {
                     name.starts_with(char::is_alphabetic) && !name.contains(':') && name != "self"
                 }),
                 OpCode::Index { .. }
+                | OpCode::ExistsIndexAdv(_)
+                | OpCode::MetaAssignIdentity(_)
                 | OpCode::IndexInvocantRef { .. }
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
                 | OpCode::ReadonlyParamCell
@@ -6795,6 +6815,10 @@ pub struct EvalScope {
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,
+    /// The names that a call by name reaches through a `&name` variable
+    /// there, not a routine: `f` where `my &f` or a `&f` parameter is nearer
+    /// than every `sub f`.
+    pub code_vars: Vec<Symbol>,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -9840,6 +9864,9 @@ pub struct CompiledCode {
     /// ([`Self::derive_topic_param_code`]); settled by the first `.map` loop
     /// over the block, `None` when the block is not one to run that way.
     pub topic_param_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// The same twin of a block that calls methods, which only a call of the
+    /// block runs; settled by its first call with one argument.
+    pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -10948,6 +10975,7 @@ impl CompiledCode {
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
+            topic_call_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             take_reach: std::sync::OnceLock::new(),
@@ -13220,6 +13248,11 @@ impl CompiledCode {
                     op_reads_caller = true;
                     true
                 }
+                OpCode::CallerVarCell { .. } => {
+                    op_reads_caller = true;
+                    deep_caller_read = true;
+                    true
+                }
                 // Under 6.e it searches outward from the immediate caller.
                 OpCode::GetCallersVar {
                     depth: 1,
@@ -13258,10 +13291,19 @@ impl CompiledCode {
                 }
                 // `DYNAMIC::<$x>` finds an `is dynamic` lexical in any calling
                 // frame, the immediate one first.
-                OpCode::GetPseudoStash(name_idx) | OpCode::GetPseudoStashKeyed(name_idx)
+                OpCode::GetPseudoStash(name_idx)
+                | OpCode::GetPseudoStashKeyed(name_idx)
+                | OpCode::SymbolicDerefStore(name_idx)
+                | OpCode::CallFunc { name_idx, .. }
                     if matches!(
                         self.constants.get(*name_idx as usize).map(Value::view),
-                        Some(ValueView::Str(name)) if name.as_str() == "DYNAMIC::"
+                        Some(ValueView::Str(name)) if matches!(
+                            name.as_str(),
+                            "DYNAMIC::"
+                                | "__mutsu_dynamic_entry"
+                                | "__mutsu_dynamic_bind"
+                                | "__mutsu_caller_entry"
+                        )
                     ) =>
                 {
                     op_reads_caller = true;
@@ -16006,7 +16048,10 @@ impl CompiledCode {
                 OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
                     if let Some(v) = self.constants.get(*name_idx as usize)
                         && let ValueView::Str(s) = v.view()
-                        && matches!(s.as_str(), "callframe" | "callframes")
+                        && matches!(
+                            s.as_str(),
+                            "callframe" | "callframes" | "__mutsu_caller_entry"
+                        )
                     {
                         self.uses_callframe = true;
                     }
@@ -16023,6 +16068,7 @@ impl CompiledCode {
                 }
                 OpCode::GetCallerVar { .. }
                 | OpCode::GetCallersVar { .. }
+                | OpCode::CallerVarCell { .. }
                 | OpCode::SetCallerVar { .. }
                 | OpCode::GetCallerOuterVar { .. } => {
                     self.uses_callframe = true;

@@ -213,9 +213,10 @@ impl Interpreter {
                 method, "NQPMu", false,
             ));
         }
-        if super::any_cool_method_gate::fmt_has_no_candidate(&target, method) {
-            return Err(super::methods_signature_errors::builtin_method_no_match(
-                &target, method, &args,
+        if matches!(method, "fmt" | "split") && self.any_text_proto_has_no_candidate(&target, method)
+        {
+            return Err(super::methods_signature_errors::make_no_candidates_error(
+                method, &target, &args,
             ));
         }
         // A buffer is not a `Cool` either (#13313): the by-name text
@@ -236,7 +237,7 @@ impl Interpreter {
         if let Some(result) = self.cool_type_object_default_fmt(&target, method, &args) {
             return result;
         }
-        if let Some(result) = self.cool_type_object_string_method(&target, method) {
+        if let Some(result) = self.cool_type_object_string_method(&target, method, &args) {
             return result;
         }
         if let Some(err) = self.inherited_temporal_refusal(&target, method, args.len()) {
@@ -1091,7 +1092,7 @@ impl Interpreter {
                 // A class-level (`my $.x`) role attribute is readable on the role
                 // type object directly (`R.x`), returning its recorded default —
                 // no instance punning (there is no per-instance storage for it).
-                let class_level_default = if args.is_empty() {
+                let class_level_decl = if args.is_empty() {
                     self.types.registry()
                         .role_class_level_attrs
                         .get(&(role_name.resolve(), method.to_string()))
@@ -1099,11 +1100,8 @@ impl Interpreter {
                 } else {
                     None
                 };
-                if let Some(default) = class_level_default {
-                    return match default {
-                        Some(arg) => self.eval_decl_trait_arg(&arg),
-                        None => Ok(Value::NIL),
-                    };
+                if let Some(decl) = class_level_decl {
+                    return self.role_class_attr_value(&decl, &role_name.resolve());
                 }
                 // An INDIVIDUAL parametric role (`my $r = role R { ... }`, or a
                 // role used as a type-parameter default) puns through the group

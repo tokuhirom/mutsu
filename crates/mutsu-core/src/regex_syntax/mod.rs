@@ -10,6 +10,7 @@
 pub mod arg_purity;
 pub mod assertion_scan;
 pub mod build;
+pub mod case_runs;
 pub mod code_interp;
 pub mod derived;
 pub mod grapheme;

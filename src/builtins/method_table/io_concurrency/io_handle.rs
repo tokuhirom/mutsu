@@ -47,9 +47,15 @@ macro_rules! row {
 
 pub(super) static ROWS: &[MethodRow] = &[
     row!("DESTROY", 0, destroy_row, RowFlags::NONE, &[]),
-    row!("open", 0, open_row, RowFlags::OWNER_ONLY, OPEN_NAMED),
-    row!("path", 0, path_row, RowFlags::NONE, &[]),
-    row!("IO", 0, path_row, RowFlags::NONE, &[]),
+    row!(
+        "open",
+        0,
+        open_row,
+        RowFlags::OWNER_ONLY.or(RowFlags::DEFINITE),
+        OPEN_NAMED
+    ),
+    row!("path", 0, path_row, RowFlags::DEFINITE, &[]),
+    row!("IO", 0, path_row, RowFlags::DEFINITE, &[]),
     row!("Str", 0, str_row, RowFlags::NONE, &[]),
     row!("gist", 0, gist_row, RowFlags::NONE, &[]),
     // `Mu.raku` as an `IO::Handle` renders it (`IO::Handle.new(path => ...)`,
@@ -64,60 +70,109 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::NONE,
         named: &[],
     },
-    row!("nl-out", 0, nl_out_row, RowFlags::NONE, &[]),
-    row!("nl-out", 1, nl_out_row, RowFlags::ANY_ARGS, &[]),
+    row!("nl-out", 0, nl_out_row, RowFlags::DEFINITE, &[]),
+    row!(
+        "nl-out",
+        1,
+        nl_out_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE),
+        &[]
+    ),
     row!("nl-in", 0, nl_in_row, RowFlags::NONE, &[]),
     row!("nl-in", 1, nl_in_row, RowFlags::ANY_ARGS, &[]),
-    row!("chomp", 0, chomp_row, RowFlags::NONE, &[]),
-    row!("chomp", 1, chomp_row, RowFlags::ANY_ARGS, &[]),
+    row!("chomp", 0, chomp_row, RowFlags::DEFINITE, &[]),
+    row!(
+        "chomp",
+        1,
+        chomp_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE),
+        &[]
+    ),
     row!("out-buffer", 0, out_buffer_row, RowFlags::NONE, &[]),
     row!("out-buffer", 1, out_buffer_row, RowFlags::ANY_ARGS, &[]),
-    row!("encoding", 0, encoding_row, RowFlags::NONE, &[]),
-    row!("encoding", 1, encoding_row, RowFlags::ANY_ARGS, &[]),
-    row!("close", 0, close_row, RowFlags::NONE, &[]),
-    row!("flush", 0, flush_row, RowFlags::NONE, &[]),
-    row!("tell", 0, tell_row, RowFlags::NONE, &[]),
-    row!("eof", 0, eof_row, RowFlags::NONE, &[]),
-    row!("t", 0, t_row, RowFlags::NONE, &[]),
-    row!("opened", 0, opened_row, RowFlags::NONE, &[]),
+    row!("encoding", 0, encoding_row, RowFlags::DEFINITE_MULTI, &[]),
+    row!(
+        "encoding",
+        1,
+        encoding_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE_MULTI),
+        &[]
+    ),
+    row!("close", 0, close_row, RowFlags::DEFINITE, &[]),
+    row!("flush", 0, flush_row, RowFlags::DEFINITE, &[]),
+    row!("tell", 0, tell_row, RowFlags::DEFINITE, &[]),
+    row!("eof", 0, eof_row, RowFlags::DEFINITE, &[]),
+    row!("EOF", 0, eof_primitive_row, RowFlags::NONE, &[]),
+    row!("t", 0, t_row, RowFlags::DEFINITE, &[]),
+    row!("opened", 0, opened_row, RowFlags::DEFINITE, &[]),
     row!(
         "native-descriptor",
         0,
         native_descriptor_row,
-        RowFlags::NONE,
+        RowFlags::DEFINITE,
         &[]
     ),
-    row!("seek", 1, seek_row, RowFlags::ANY_ARGS, &[]),
-    row!("seek", 2, seek_row, RowFlags::ANY_ARGS, &[]),
+    row!(
+        "seek",
+        1,
+        seek_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE_MULTI),
+        &[]
+    ),
+    row!(
+        "seek",
+        2,
+        seek_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE_MULTI),
+        &[]
+    ),
     row!(
         "lock",
         0,
         lock_row,
-        RowFlags::NONE,
+        RowFlags::DEFINITE,
         &["shared", "non-blocking"]
     ),
-    row!("unlock", 0, unlock_row, RowFlags::NONE, &[]),
-    row!("get", 0, get_row, RowFlags::NONE, &[]),
-    row!("getc", 0, getc_row, RowFlags::NONE, &[]),
+    row!("unlock", 0, unlock_row, RowFlags::DEFINITE, &[]),
+    row!("get", 0, get_row, RowFlags::DEFINITE, &[]),
+    row!("getc", 0, getc_row, RowFlags::DEFINITE, &[]),
     row!("readchars", 0, readchars_row, RowFlags::NONE, &[]),
     row!("readchars", 1, readchars_row, RowFlags::ANY_ARGS, &[]),
-    row!("lines", 0, lines_row, RowFlags::NONE, &["close", "chomp"]),
+    row!(
+        "lines",
+        0,
+        lines_row,
+        RowFlags::DEFINITE_MULTI,
+        &["close", "chomp"]
+    ),
     row!(
         "lines",
         1,
         lines_row,
-        RowFlags::ANY_ARGS,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE_MULTI),
         &["close", "chomp"]
     ),
-    row!("words", 0, words_row, RowFlags::NONE, &["close"]),
-    row!("words", 1, words_row, RowFlags::ANY_ARGS, &["close"]),
-    row!("read", 0, read_row, RowFlags::NONE, &[]),
-    row!("read", 1, read_row, RowFlags::ANY_ARGS, &[]),
+    row!("words", 0, words_row, RowFlags::DEFINITE_MULTI, &["close"]),
+    row!(
+        "words",
+        1,
+        words_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE_MULTI),
+        &["close"]
+    ),
+    row!("read", 0, read_row, RowFlags::DEFINITE, &[]),
+    row!(
+        "read",
+        1,
+        read_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE),
+        &[]
+    ),
     row!(
         "slurp",
         0,
         slurp_row,
-        RowFlags::NONE,
+        RowFlags::DEFINITE,
         &["close", "bin", "enc"]
     ),
     row!(
@@ -128,23 +183,39 @@ pub(super) static ROWS: &[MethodRow] = &[
         &["close", "bin", "enc"]
     ),
     row!("Supply", 0, supply_row, RowFlags::NONE, &["size"]),
-    row!("print-nl", 0, print_nl_row, RowFlags::NONE, &[]),
-    row!("write", 1, write_row, RowFlags::ANY_ARGS, &[]),
+    row!("print-nl", 0, print_nl_row, RowFlags::DEFINITE, &[]),
+    row!(
+        "write",
+        1,
+        write_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE),
+        &[]
+    ),
     row!("READ", 1, read_primitive_row, RowFlags::ANY_ARGS, &[]),
     row!("WRITE", 1, write_primitive_row, RowFlags::ANY_ARGS, &[]),
-    row!("spurt", 1, spurt_row, RowFlags::ANY_ARGS, &["close"]),
+    row!(
+        "spurt",
+        1,
+        spurt_row,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE_MULTI),
+        &["close"]
+    ),
     row!(
         "split",
         0,
         split_row,
-        RowFlags::ANY_ARGS.or(RowFlags::SLURPY),
+        RowFlags::ANY_ARGS
+            .or(RowFlags::SLURPY)
+            .or(RowFlags::DEFINITE),
         &["close"]
     ),
     row!(
         "comb",
         0,
         comb_row,
-        RowFlags::ANY_ARGS.or(RowFlags::SLURPY),
+        RowFlags::ANY_ARGS
+            .or(RowFlags::SLURPY)
+            .or(RowFlags::DEFINITE),
         &["close"]
     ),
     row!(
@@ -172,7 +243,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         "printf",
         0,
         printf_row,
-        RowFlags::ANY_ARGS.or(RowFlags::SLURPY),
+        RowFlags::ANY_ARGS
+            .or(RowFlags::SLURPY)
+            .or(RowFlags::DEFINITE),
         &[]
     ),
 ];
@@ -331,6 +404,18 @@ fn eof_row(
 ) -> Option<Result<Value, RuntimeError>> {
     matches!(target.view(), ValueView::Instance { .. })
         .then(|| interp.io_handle_eof(target, &joined_args(args, named.pairs())))
+}
+
+/// `IO::Handle.EOF`.
+// Cost: O(1) (one peek of the read buffer).
+fn eof_primitive_row(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    matches!(target.view(), ValueView::Instance { .. })
+        .then(|| interp.io_handle_eof_primitive(target, &joined_args(args, named.pairs())))
 }
 
 /// `IO::Handle.t`.

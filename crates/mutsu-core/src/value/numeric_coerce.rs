@@ -171,6 +171,9 @@ pub fn to_int(v: &Value) -> i64 {
         }
         ValueView::Array(items, ..) => items.len() as i64,
         ValueView::Hash(items) => items.len() as i64,
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            to_int(&super::radix_numeric::coerce_to_numeric(v.clone()))
+        }
         ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
             items.len() as i64
         }

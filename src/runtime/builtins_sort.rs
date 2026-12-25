@@ -63,6 +63,13 @@ impl Interpreter {
                 items.extend(crate::runtime::utils::shaped_array_leaves(arg));
             } else {
                 match arg.view() {
+                    // A lone `Blob` or `Uni` is the list of its numbers.
+                    _ if single
+                        && let Some(numbers) =
+                            crate::builtins::map_hash_coerce::number_string_items(arg) =>
+                    {
+                        items.extend(numbers);
+                    }
                     ValueView::Array(elems, ..) => items.extend(elems.iter().cloned()),
                     ValueView::Seq(elems) => items.extend(elems.iter().cloned()),
                     ValueView::Range(..)

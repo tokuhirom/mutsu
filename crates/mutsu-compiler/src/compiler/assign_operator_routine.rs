@@ -8,8 +8,11 @@
 
 use super::Compiler;
 use crate::ast::{Expr, ParamDef, Stmt};
-use crate::rakuast::compound::expansion::build_compound_assign_expr;
+use crate::rakuast::compound::expansion::{
+    build_compound_assign_expr, build_custom_compound_assign_expr,
+};
 use crate::rakuast::compound::op::CompoundAssignOp;
+use crate::rakuast::compound::set::{build_set_compound_assign_expr, set_op_from_spelling};
 use crate::token_kind::TokenKind;
 
 const TARGET: &str = "__mutsu_assign_op_target";
@@ -86,7 +89,12 @@ impl Compiler {
     // Cost: O(k), k = length of `name`, for any other name.
     pub(super) fn derived_assign_operator<'n>(&self, name: &'n str) -> Option<&'n str> {
         let base = self.ascii_operator(assigned_operator(name)?);
-        CompoundAssignOp::from_op_name(base)?;
+        if CompoundAssignOp::from_op_name(base).is_none()
+            && set_op_from_spelling(base).is_none()
+            && !mutsu_syntax::core_infix_names::rakudo_declares_infix(base)
+        {
+            return None;
+        }
         let derived = self.fold_ctx.derives_assign_operator(name)
             && !super::compile_inputs::is_imported_function(name);
         derived.then_some(base)
@@ -96,19 +104,22 @@ impl Compiler {
     /// program declares or imports a routine of that name.
     // Cost: O(k), k = length of `name`, for any other name.
     pub(super) fn assign_operator_block(&self, name: &str) -> Option<Expr> {
-        let op = CompoundAssignOp::from_op_name(self.derived_assign_operator(name)?)?;
+        let op = self.derived_assign_operator(name)?;
         let param = |name: &str| {
             let mut param = ParamDef::blank(name.to_string());
             param.sigilless = true;
             param.block_param = true;
             param
         };
-        let assignment = build_compound_assign_expr(
-            Expr::BareWord(TARGET.to_string()),
-            op,
-            Expr::BareWord(SOURCE.to_string()),
-        )
-        .ok()?;
+        let target = Expr::BareWord(TARGET.to_string());
+        let source = Expr::BareWord(SOURCE.to_string());
+        let assignment = if let Some(op) = CompoundAssignOp::from_op_name(op) {
+            build_compound_assign_expr(target, op, source).ok()?
+        } else if let Some(set_op) = set_op_from_spelling(op) {
+            build_set_compound_assign_expr(target, set_op, source)
+        } else {
+            build_custom_compound_assign_expr(target, op.to_string(), source).ok()?
+        };
         Some(Expr::AnonSubParams {
             params: vec![TARGET.to_string(), SOURCE.to_string()],
             param_defs: vec![param(TARGET), param(SOURCE)],

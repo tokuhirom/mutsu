@@ -212,7 +212,7 @@ pub(crate) fn is_dispatched_addend(value: &Value) -> bool {
         v.is_package_value()
             || v.is_nil()
             || matches!(v.view(), ValueView::Instance { .. })
-            || crate::runtime::utils::has_no_number(v)
+            || crate::runtime::require_numeric_candidate(v).is_err()
             || matches!(v.view(), ValueView::Str(s)
                 if crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none())
     };
@@ -282,9 +282,14 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
             let sum = crate::builtins::range_bounds_int::range_sum(target);
             Some(sum.map_or_else(
                 || {
-                    runtime::value_to_list(target)
-                        .into_iter()
-                        .try_fold(Value::int(0), crate::builtins::arith_add)
+                    // A string that is no number ends the sum.
+                    runtime::value_to_list(target).into_iter().try_fold(
+                        Value::int(0),
+                        |sum, item| {
+                            crate::runtime::utils::check_str_numeric(&item)?;
+                            crate::builtins::arith_add(sum, item)
+                        },
+                    )
                 },
                 Ok,
             ))

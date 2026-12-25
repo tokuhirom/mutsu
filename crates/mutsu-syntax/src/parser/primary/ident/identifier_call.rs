@@ -629,9 +629,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             // only the bare `new Foo` / `new Foo(...)` indirect form is C++ syntax.
             && (!tail.starts_with(':') || tail.starts_with("::"))
         {
-            return Err(PError::obsolete(
+            return Err(PError::obsolete_at(
                 "C++ constructor syntax",
                 "method call syntax",
+                tail,
             ));
         }
     }
@@ -729,9 +730,23 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // routine call instead (e.g. `sub undef {}; undef()`), so only flag the
     // bare-term use.
     if name == "undef" && !rest.starts_with('(') {
-        return Err(PError::obsolete(
+        let verb = rest.trim_start_matches([' ', '\t']);
+        if verb.len() < rest.len()
+            && verb.starts_with(['$', '@', '%', '&'])
+            && !verb.starts_with("&&")
+        {
+            return Err(PError::obsolete_at(
+                "undef as a verb",
+                "undefine() or assignment of Nil",
+                rest,
+            ));
+        }
+        return Err(PError::obsolete_at(
             "undef as a value",
-            "an appropriate type object such as Any",
+            "something more specific: an undefined type object such as Any or Int, \
+             :!defined as a matcher, Any:U as a type constraint, Nil as the absence of \
+             an expected value or fail() as a failure return ",
+            rest,
         ));
     }
 
@@ -994,6 +1009,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "do" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
+                let opens = opens_statement(input);
                 let (r, body) = parse_block_body(r)?;
                 let (r_ws, _) = ws(r)?;
                 // A `}` that ends its line ends the statement, so a loop
@@ -1002,7 +1018,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 let skipped = &r[..r.len() - r_ws.len()];
                 // Only a `do` that opens its statement is the idiom: rakudo
                 // takes `my $x = do { 1 } for 1` as the modifier (#22962).
-                if !skipped.contains('\n') && opens_statement(input) {
+                if !skipped.contains('\n') && opens {
                     for kw in &["while", "until", "for", "given"] {
                         if keyword(kw, r_ws).is_some() {
                             return Err(PError::obsolete_at(
@@ -2743,6 +2759,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // parentheses, but cannot gobble a following infix as a listop arg.
         && (!crate::parser::stmt::simple::is_user_declared_type(&name)
             || crate::parser::stmt::simple::is_user_declared_sub(&name))
+        // Nor can an enum's value: `A max 3`. The values of a block's enum are
+        // recorded for the whole unit, so one that shadows a core routine
+        // (`enum <all>`) stays a listop head: outside the block, it is one.
+        && (!crate::parser::stmt::simple::is_user_declared_enum_value(&name)
+            || crate::parser::stmt::simple::is_user_declared_sub(&name)
+            || crate::core_routine_names::is_core_routine(&name))
         // An infix word (`before`, `eq`, `and`, ...) is refused as a listop
         // head UNLESS a `sub` of that exact name is declared and in scope —
         // this is term position (a fresh term is being parsed), so a
@@ -3077,6 +3099,14 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     {
         let args = vec![callsite_line_arg(current_line_number(input))];
         let call = make_listop_expr(name.clone(), input, args);
+        // `foo , 1`: after whitespace the name is a list operator, whose
+        // arguments do not start with a comma.
+        if let Some(after) = rest_trimmed.strip_prefix(',')
+            && rest_trimmed.len() < rest.len()
+            && crate::parser::stmt::simple::is_user_declared_sub(&name)
+        {
+            return Err(PError::fatal_infix_in_term_position(",", after));
+        }
         return Ok((rest, export_term_or_call(&name, call)));
     }
 
@@ -3474,12 +3504,15 @@ fn opens_statement(input: &str) -> bool {
         return true;
     };
     // `unit_text_at` answers only for a suffix of the unit's text.
-    text.get(..text.len() - input.len())
+    let before = text
+        .get(..text.len() - input.len())
         .unwrap_or_default()
-        .trim_end()
-        .chars()
-        .last()
-        .is_none_or(|c| matches!(c, ';' | '{' | '}'))
+        .trim_end();
+    before.ends_with([';', '{', '}'])
+        || before.is_empty()
+        // Behind a comment, the statement parser knows where it started.
+        || (before.lines().next_back().is_some_and(|line| line.contains('#'))
+            && crate::parser::stmt::starts_at(input))
 }
 
 /// Whether `name(...)` invokes a type rather than a routine: rakudo reads the

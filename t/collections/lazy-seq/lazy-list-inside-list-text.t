@@ -90,6 +90,16 @@ my @rows =
     ｢print (1,2).map({ my $x = $_; (supply { emit $x }).list }), "\n"｣
         => ｢1 2
 ｣,
+    # An element whose `.gist` is a method call.
+    ｢class A { method gist { "g" } }; say ((supply { emit (A.new, 1) }).list, 2)｣
+        => ｢(((g 1)) 2)
+｣,
+    ｢class A { method gist { "g" } }; my %h = a => (supply { emit A.new }).list; say %h｣
+        => ｢{a => (g)}
+｣,
+    ｢class A { has $.x = 3 }; my $l = (supply { emit A.new }).list; say ($l,).gist｣
+        => ｢((A.new(x => 3)))
+｣,
 ;
 
 plan +@rows;

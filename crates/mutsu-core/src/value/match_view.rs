@@ -29,6 +29,10 @@ use super::*;
 /// site has to know about cursors. It shares the map with the other internal
 /// keys (`silent_caps`, `capture_alias_map`, `reduce_time_vars`,
 /// `__failed_match__`) and is never exposed through `.hash`/`.list`.
+///
+/// Its presence is what makes the instance a Match. Its value is `False` on
+/// what `Grammar.new` answers, a Match that has matched nothing, and `True` on
+/// every other.
 pub const CURSOR_MATCH_MARKER: &str = "__grammar_cursor__";
 
 /// [`CURSOR_MATCH_MARKER`] interned once, so asking an instance for it is an
@@ -72,6 +76,9 @@ pub fn is_capture_list_method(method: &str) -> bool {
             | "flat"
             | "cache"
             | "eager"
+            | "deepmap"
+            | "duckmap"
+            | "nodemap"
             | "reverse"
             | "sort"
             | "unique"
@@ -123,10 +130,16 @@ pub fn match_list_answers_itself(method: &str) -> bool {
 }
 
 /// The `Str` of a live cursor with these attributes: the text its rule has
-/// matched so far. `None` when they are not a live cursor's.
+/// matched so far; empty for what `Grammar.new` answers, whatever attribute
+/// called `str` the grammar declares. `None` for any other instance's.
 // Cost: O(1) for any other instance; else O(p), p = the cursor's position.
-pub fn live_cursor_text(attributes: &crate::value::InstanceAttrs) -> Option<String> {
-    let map = attributes.as_map();
+pub fn live_cursor_text(map: &AttrMap) -> Option<String> {
+    if map
+        .get(cursor_match_marker())
+        .is_some_and(|marker| !marker.truthy())
+    {
+        return Some(String::new());
+    }
     map.get(crate::sym!("__live_cursor__"))?;
     let place = |name: Symbol| match map.get(name).map(Value::view) {
         Some(ValueView::Int(at)) => usize::try_from(at).ok(),
@@ -166,6 +179,22 @@ impl Value {
             i.class_name == crate::sym!("Match")
                 || i.attributes.as_map().contains_key(cursor_match_marker())
         })
+    }
+
+    /// Whether this is a grammar's own object rather than the answer of a
+    /// match: a cursor a method called as a rule runs on, or what
+    /// `Grammar.new` built from no argument of `Match`'s.
+    // Cost: O(1).
+    pub fn is_bare_cursor(&self) -> bool {
+        self.0.as_match_node().is_none()
+            && self.0.is_instance()
+            && self.as_instance().is_some_and(|i| {
+                let map = i.attributes.as_map();
+                map.contains_key(crate::sym!("__live_cursor__"))
+                    || map
+                        .get(cursor_match_marker())
+                        .is_some_and(|marker| !marker.truthy())
+            })
     }
 
     /// Is this value an instance mutsu classifies as an exception purely from
@@ -238,7 +267,14 @@ impl Value {
     }
 
     /// The matched text (`.Str`) as a `Value`, usually `Value::Str`.
+    // Cost: O(1); O(p) for a live cursor, p = its position.
     pub fn match_str_value(&self) -> Option<Value> {
+        if self.0.as_match_node().is_none()
+            && let ValueView::Instance { attributes, .. } = self.view()
+            && let Some(text) = live_cursor_text(&attributes.as_map())
+        {
+            return Some(Value::str(text));
+        }
         self.match_attr("str")
     }
 

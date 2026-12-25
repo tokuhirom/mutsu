@@ -56,28 +56,31 @@ pub(crate) fn numify(target: &Value) -> Result<Cow<'_, Value>, Value> {
     })
 }
 
-/// The element count of a `Range` with numeric endpoints (`Range.Numeric` is
-/// `elems`): an `Int`, or `Inf` for an endless one. `None` for any other
-/// receiver, a string range included.
-// Cost: O(1) (O(b) for big-Int endpoints, b = size in bits).
+/// The element count of a `Range` (`Range.Numeric` is `elems`): an `Int`, or
+/// `Inf` for an endless one with numeric endpoints. `None` for any other
+/// receiver, an endless string range included (rakudo cannot count it).
+// Cost: O(1) for numeric endpoints (O(b) for big-Int ones, b = size in bits);
+// O(e) for others, e = elements.
 pub(crate) fn numeric_range_elems(target: &Value) -> Option<Value> {
-    match target.view() {
-        ValueView::Range(..)
-        | ValueView::RangeExcl(..)
-        | ValueView::RangeExclStart(..)
-        | ValueView::RangeExclBoth(..) => {}
-        ValueView::GenericRange { start, end, .. }
-            if [start.as_ref(), end.as_ref()].iter().all(|e| {
-                matches!(
-                    e.view(),
-                    ValueView::Int(_)
-                        | ValueView::BigInt(_)
-                        | ValueView::Num(_)
-                        | ValueView::Rat(..)
-                        | ValueView::FatRat(..)
-                )
-            }) => {}
-        _ => return None,
+    if let ValueView::GenericRange { start, end, .. } = target.view() {
+        let numeric = [start.as_ref(), end.as_ref()].iter().all(|e| {
+            matches!(
+                e.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Rat(..)
+                    | ValueView::FatRat(..)
+            )
+        });
+        if !numeric {
+            if crate::builtins::methods_0arg::is_infinite_range(target) {
+                return None;
+            }
+            return super::super::range::numeric_coercion(target, "Numeric").ok();
+        }
+    } else if !target.is_range() {
+        return None;
     }
     let elems = crate::runtime::Interpreter::range_elems_f64(target).max(0.0);
     Some(if elems.is_finite() {

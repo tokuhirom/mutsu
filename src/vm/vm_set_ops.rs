@@ -199,6 +199,8 @@ impl Interpreter {
     /// only their collection this way, their other operand is the element.
     // Cost: O(e) for a list or a user `Iterable` instance, e = its elements; O(1) otherwise.
     fn walk_set_operand(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        // What `f()` hands back for `$x` is the variable's container (#24116).
+        let operand = operand.into_deref();
         // An instance of a subclass of a built-in container is the container
         // it holds, unless its class iterates itself. One of a QuantHash stays
         // as it is: a folding operator's result is of its class.
@@ -215,6 +217,9 @@ impl Interpreter {
             Some(fetched) => fetched?,
             None => operand,
         };
+        // A `Blob` or a `Uni` is the list of its numbers.
+        let operand = crate::builtins::map_hash_coerce::number_string_items(&operand)
+            .map_or(operand, Value::array);
         // Every set operator walks its operands, and may run user code over
         // them (an element's `.WHICH`), so a shared Array/Hash operand is read
         // as a snapshot (ADR-0068 §20).

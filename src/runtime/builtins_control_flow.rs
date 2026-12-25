@@ -570,7 +570,10 @@ impl Interpreter {
             return Ok(crate::value::value_buf::buf_hyper_result(class, results));
         }
         let mut expanded;
-        let args = if self.is_positional_non_iterable_instance(&args[1]) {
+        let args = if self.is_positional_non_iterable_instance(&args[1])
+            || crate::builtins::method_table::receiver_step::is_supply(&args[1])
+            || args[1].is_match_instance()
+        {
             expanded = args.to_vec();
             expanded[1] = self.try_compiled_method_or_interpret(
                 args[1].deref_container(),
@@ -581,6 +584,9 @@ impl Interpreter {
         } else {
             args
         };
+        // The candidates iterate the operand: the item it was read from
+        // (`-«$list`) does not reach the result.
+        let args = &[args[0].clone(), args[1].clone().deitemize_element()][..];
         let op = args[0].to_string_value();
         let routine = format!("prefix:<{}>", op);
         if let Some(result) = self.hyper_prefix_quanthash(&op, &routine, &args[1])? {

@@ -4140,14 +4140,14 @@ impl Interpreter {
             }
             // Cost: O(1) numeric; O(p) for Str operands, p = common prefix
             // (borrowed in spaceship_ordering).
-            OpCode::InfixMin => {
-                self.exec_infix_min_op()?;
+            OpCode::InfixMin { chained } => {
+                self.exec_min_max_op(true, *chained)?;
                 *ip += 1;
             }
             // Cost: O(1) numeric; O(p) for Str operands, p = common prefix
             // (borrowed in spaceship_ordering).
-            OpCode::InfixMax => {
-                self.exec_infix_max_op()?;
+            OpCode::InfixMax { chained } => {
+                self.exec_min_max_op(false, *chained)?;
                 *ip += 1;
             }
 
@@ -6003,11 +6003,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PostIncrementIndex(name_idx, slot, is_positional) => {
-                // The plain declared-`%`-local step (`vm_var_incdec_lean`).
+                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
                 let lean = !*is_positional
-                    && slot.is_some_and(|slot| {
-                        self.try_lean_local_hash_incdec(code, slot, *name_idx, true, false)
-                    });
+                    && self.try_lean_hash_incdec(code, *slot, *name_idx, true, false);
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6025,11 +6023,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PostDecrementIndex(name_idx, slot, is_positional) => {
-                // The plain declared-`%`-local step (`vm_var_incdec_lean`).
+                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
                 let lean = !*is_positional
-                    && slot.is_some_and(|slot| {
-                        self.try_lean_local_hash_incdec(code, slot, *name_idx, false, false)
-                    });
+                    && self.try_lean_hash_incdec(code, *slot, *name_idx, false, false);
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6057,6 +6053,18 @@ impl Interpreter {
                 concat_append,
                 element_share,
             } => {
+                if !*concat_append
+                    && !*element_share
+                    && self.try_lean_captured_element_store(
+                        code,
+                        *name_idx,
+                        *is_positional,
+                        *index_first,
+                    )
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 if self.write_back_is_settled(code, *ip, *name_idx, None, *is_positional) {
                     // `[value, index]` → `[value]`.
                     self.stack.pop();
@@ -6305,11 +6313,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PreIncrementIndex(name_idx, slot, is_positional) => {
-                // The plain declared-`%`-local step (`vm_var_incdec_lean`).
+                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
                 let lean = !*is_positional
-                    && slot.is_some_and(|slot| {
-                        self.try_lean_local_hash_incdec(code, slot, *name_idx, true, true)
-                    });
+                    && self.try_lean_hash_incdec(code, *slot, *name_idx, true, true);
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6327,11 +6333,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PreDecrementIndex(name_idx, slot, is_positional) => {
-                // The plain declared-`%`-local step (`vm_var_incdec_lean`).
+                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
                 let lean = !*is_positional
-                    && slot.is_some_and(|slot| {
-                        self.try_lean_local_hash_incdec(code, slot, *name_idx, false, true)
-                    });
+                    && self.try_lean_hash_incdec(code, *slot, *name_idx, false, true);
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -8479,6 +8483,30 @@ impl Interpreter {
                 self.stack.push(val.into_deref());
                 *ip += 1;
             }
+            // Cost: O(s + c), s = caller frames searched, c = live call frames.
+            OpCode::CallerVarCell {
+                name_idx,
+                depth,
+                outward,
+            } => {
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                let depth = if *depth == crate::opcode::CLIENT_CALLER_DEPTH {
+                    self.client_frame_depth()
+                } else {
+                    *depth as usize
+                };
+                // `Nil` and the Failure of a variable that is not dynamic are
+                // no variable's value.
+                let read = self.stack.last().is_some_and(|value| {
+                    !value.is_nil() && crate::vm::vm_var_ops::throw_if_failure(value).is_ok()
+                });
+                if read && let Some(cell) = loan_env!(self, caller_var_cell(name, depth, *outward))
+                {
+                    self.stack.pop();
+                    self.stack.push(cell);
+                }
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::SetCallerVar {
                 name_idx,
@@ -8842,7 +8870,7 @@ impl Interpreter {
                 is_temp,
                 slot,
             } => {
-                self.exec_let_save_op(code, *name_idx, *is_temp, *slot);
+                self.exec_let_save_op(code, *name_idx, *is_temp, *slot)?;
                 *ip += 1;
             }
             // Cost: O(1) for one key; O(k) for a slice, k = its keys.

@@ -1162,10 +1162,7 @@ fn postfix_expr_loop_from<'a>(
             && !term_ends_with_ws
             && crate::parser::stmt::simple::match_user_declared_postfix_op(rest).is_none()
         {
-            return Err(PError::obsolete(
-                "-> as postfix",
-                "either . to call a method, or whitespace to delimit a pointy block",
-            ));
+            return Err(super::helpers::arrow_postfix_error(rest));
         }
         // A subscript adverb (`:exists`, `:!exists`, `:delete`, `:k`, ...) on a
         // bare named match capture (`$<foo>:exists`) is sugar for
@@ -1289,12 +1286,12 @@ fn postfix_expr_loop_from<'a>(
                     || after_dot_raw.starts_with('=')
                     || colon_leads_nowhere
                 {
-                    return Err(illegal_decimal_point_error());
+                    return Err(illegal_decimal_point_error().or_at(after_dot_raw));
                 }
             }
             if after_dot_raw.starts_with(' ') || after_dot_raw.starts_with('\t') {
                 if dot_target_is_integer_literal && !pending_dotty {
-                    return Err(illegal_decimal_point_error());
+                    return Err(illegal_decimal_point_error().or_at(after_dot_raw));
                 }
                 let trimmed = after_dot_raw.trim_start_matches([' ', '\t']);
                 if trimmed.starts_with("++") || trimmed.starts_with("--") {
@@ -1315,7 +1312,11 @@ fn postfix_expr_loop_from<'a>(
                 if trimmed.starts_with(['"', '\'', '$', '@', '%'])
                     || trimmed.starts_with(|c: char| c.is_ascii_digit())
                 {
-                    return Err(PError::obsolete(". to concatenate strings", "~"));
+                    return Err(PError::obsolete_at(
+                        ". to concatenate strings",
+                        "~",
+                        after_dot_raw,
+                    ));
                 }
             }
             expr = auto_invoke_bareword_method_target(expr);
@@ -3478,8 +3479,7 @@ fn postfix_expr_loop_from<'a>(
         // A vulgar fraction as a postfix: `1½` is `1 + ½` (rakudo's
         // `Postfix::Vulgar`).
         if let Some(c) = rest.chars().next()
-            && let Some((n, d)) = crate::ucd::numeric::unicode_rat_value(c)
-            && d != 1
+            && let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_value(c)
         {
             rest = &rest[c.len_utf8()..];
             expr = Expr::spelled(

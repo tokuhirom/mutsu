@@ -232,13 +232,8 @@ impl Interpreter {
                     )),
                     None => RegexPattern::capture_isolated(&parsed),
                 }),
-                // Under `:i` the subject was case-folded with its multi-char
-                // expansions (`ﬁ` -> `fi`), so the value's literals fold too.
                 Some(parsed) if markless => VarInterpTarget::Pattern(
                     super::regex_helpers::strip_marks_pattern(&parsed),
-                ),
-                Some(parsed) if ignore_case => VarInterpTarget::Pattern(
-                    super::regex_casefold::casefold_pattern_cached(&parsed),
                 ),
                 Some(parsed) => VarInterpTarget::Pattern(parsed),
                 None => VarInterpTarget::End(None),

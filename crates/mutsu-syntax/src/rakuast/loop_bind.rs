@@ -207,6 +207,15 @@ fn expand_loop(
     } else {
         (None, cond)
     };
+    // A plain `-> $_` holds the condition's value as one item (#24172).
+    let cond = match (&param_binding, &param_def) {
+        (Some(param), Some(def))
+            if param.trim_start_matches('$') == "_" && super::pointy_bind::holds_one_item(def) =>
+        {
+            Expr::Itemize(Box::new(cond))
+        }
+        _ => cond,
+    };
     let cond = if let Some(param) = &param_binding {
         Expr::AssignExpr {
             name: aggregate_tmp
