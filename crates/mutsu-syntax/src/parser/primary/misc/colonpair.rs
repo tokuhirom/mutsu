@@ -64,7 +64,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             && !after.starts_with('(')
             && !after.starts_with('[')
         {
-            return Err(PError::malformed("radix number"));
+            return Err(PError::malformed("radix number", after));
         }
     }
     // :[ ... ]: itemized array literal — `:[]` is `$[]`, `:[1,2]` is `$[1,2]`

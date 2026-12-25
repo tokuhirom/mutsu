@@ -77,7 +77,7 @@ pub(super) fn build_sigilless_bind_stmt(
     let expr = match expr {
         Expr::Grouped(inner)
             if matches!(inner.as_ref(), Expr::DoStmt(stmt)
-                if matches!(stmt.as_ref(), Stmt::VarDecl { .. })) =>
+                if matches!(stmt.as_ref(), Stmt::VarDecl { .. } | Stmt::DeclCompoundGroup(_))) =>
         {
             *inner
         }
@@ -126,6 +126,27 @@ pub(super) fn build_sigilless_bind_stmt(
         );
         return Stmt::SyntheticBlock(vec![inner_decl, bind]);
     }
+    // `my \foo = my $x += 3`: the same, with an assignment in between.
+    if let Expr::DoStmt(inner) = &expr
+        && let Some(Stmt::VarDecl {
+            name: inner_name,
+            is_our: false,
+            is_dynamic: false,
+            ..
+        }) = crate::ast::decl_compound_assign::declared(inner)
+        && !inner_name.starts_with(['@', '%', '&', '*'])
+    {
+        let source = Expr::Var(inner_name.clone());
+        let bind = build_sigilless_bind_stmt(
+            name,
+            source,
+            type_constraint,
+            is_state,
+            is_our,
+            is_value_term,
+        );
+        return Stmt::SyntheticBlock(vec![inner.as_ref().clone(), bind]);
+    }
     let binds_a_container = match &expr {
         Expr::Var(_)
         | Expr::Index { .. }
@@ -144,6 +165,7 @@ pub(super) fn build_sigilless_bind_stmt(
                     | Expr::Index { .. }
                     | Expr::MultiDimIndex { .. }
                     | Expr::MethodCall { .. }
+                    | Expr::AssignExpr { .. }
                     | Expr::CompoundAssign { .. }
             ) || binds_into_package_stash(inner)
                 || assigns_to_element(inner)

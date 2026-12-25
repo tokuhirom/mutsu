@@ -41,8 +41,8 @@ fn illegal_my_var_error(class: &str, message: &str, extra_attrs: &[(&str, &str)]
 /// The refusal of a declaration rakudo cannot read past its declarator
 /// (`Malformed my`).
 // Cost: O(1).
-pub(super) fn malformed_scope(scope_name: &str) -> PError {
-    PError::malformed(scope_name)
+pub(super) fn malformed_scope(scope_name: &str, at: &str) -> PError {
+    PError::malformed(scope_name, at)
 }
 
 /// State accumulated during `my_decl_inner` that is passed to the
@@ -331,7 +331,7 @@ fn my_decl_hoisting<'a>(
             .0
             .starts_with(['$', '@', '%', '&', '(', '\\'])
     {
-        return Err(malformed_scope(scope_name));
+        return Err(malformed_scope(scope_name, rest));
     }
     let (mut rest, mut type_constraint) = if type_constraint.is_some() {
         (rest, type_constraint)
@@ -464,7 +464,7 @@ fn my_decl_hoisting<'a>(
             // combining mark, and Raku reports the declarator itself as
             // malformed rather than blaming the character.
             if after.starts_with(unicode_normalization::char::is_combining_mark) {
-                return Err(malformed_scope(scope_name));
+                return Err(malformed_scope(scope_name, after));
             }
             // `my $<a>` — match variables cannot be declared.
             if after.starts_with('<') {
@@ -785,7 +785,8 @@ fn parse_variable_traits<'a>(
             // type — parameterizes, as in `is Array[Int]`.
             let mut trait_name = trait_name;
             let mut bracket_arg: Option<Expr> = None;
-            let r2 = if r2.starts_with('[') && !is_uppercase_start {
+            // The native `array` is a type all the same.
+            let r2 = if r2.starts_with('[') && !is_uppercase_start && trait_name != "array" {
                 let (r3, arg) = crate::parser::primary::container::array_literal(r2)?;
                 let (r3, _) = ws(r3)?;
                 bracket_arg = Some(arg);
@@ -819,19 +820,12 @@ fn parse_variable_traits<'a>(
             } else {
                 r2
             };
-            if is_hash
-                && type_constraint.is_none()
-                && hash_key_constraint.is_none()
-                && let Some(implied) = crate::ast::keyed_hash::from_is_trait(&trait_name)
-            {
-                marks.type_from_trait = true;
-                *type_constraint = Some(implied);
-            }
             let r2 = strip_variable_trait_smiley(r2);
             let include_in_traits = !is_builtin
                 || trait_name == "default"
                 || is_buf_trait
                 || is_list_trait
+                || trait_name.starts_with("array[")
                 || is_uppercase_start;
             if let Some(arg) = bracket_arg {
                 if include_in_traits {
@@ -881,6 +875,14 @@ fn parse_variable_traits<'a>(
         }
         r
     };
+    let sigil = if is_array {
+        '@'
+    } else if is_hash {
+        '%'
+    } else {
+        '$'
+    };
+    marks.imply_element_type(sigil, &custom_traits, type_constraint);
 
     // Parse one or more `will <phaser> { ... }` traits
     let mut will_phasers: Vec<(crate::ast::PhaserKind, Vec<Stmt>)> = Vec::new();

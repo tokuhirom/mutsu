@@ -1,19 +1,8 @@
 use Test;
 
-# ADR-0019 C6e-2: a `take` that fires inside a routine CALLED from a gather
-# body (rather than in the body's own code) cannot suspend the lazy-pull
-# coroutine soundly — the driver snapshots only its own frame, so the old
-# suspension signal unwound the callee and corrupted the saved ip/stack
-# ("Interpreter stack underflow in CallFunc" for a compiled callee, silently
-# missing elements for an interpreter-arm one). `take_value` therefore does
-# not raise the signal when the take arrives from a nested call frame
-# (`lazy_pull_entry_call_depth`), so these shapes produce every element.
-#
-# It does still park `gather_suspend_pending` there, so an UNBOUNDED body
-# whose takes all come from a callee stops at the next iteration boundary of
-# a loop in the driver's own frame instead of collecting forever — see
-# `gather-take-in-callee-infinite-loop.t`. Every gather below is finite, so
-# that deferral never fires here and the expected contents are unchanged.
+# A `take` in a routine called from a gather body. A lazy pull suspends in the
+# callee and rebuilds its frame on the next one (#23779). Every gather below is
+# finite; `gather-suspends-in-callee.t` has the endless ones.
 
 plan 6;
 

@@ -411,12 +411,11 @@ impl Interpreter {
                 // same error a later `$i = Nil` reassignment gets.
                 let nominal = loan_env!(self, nominal_type_object_name_for_constraint(constraint));
                 let reset_value = Value::package(Symbol::intern(&nominal));
-                let err = runtime::utils::definite_type_check_assignment_error(
+                return Err(self.type_check_assignment_failure(
                     var_name.unwrap_or("variable"),
                     constraint,
                     &reset_value,
-                );
-                return Err(self.with_complaint(err));
+                ));
             }
             // A subset (named or anon-from-`where`) whose base is `:D` does not
             // require an initializer — only an explicit `:D` smiley on the declared
@@ -567,13 +566,7 @@ impl Interpreter {
                         ));
                     }
                     return Err(if let Some(var_name) = var_name {
-                        if self.is_definite_constraint(constraint) {
-                            crate::runtime::utils::definite_type_check_assignment_error(
-                                var_name, constraint, &value,
-                            )
-                        } else {
-                            self.type_check_assignment_failure(var_name, constraint, &value)
-                        }
+                        self.type_check_assignment_failure(var_name, constraint, &value)
                     } else {
                         self.typecheck_assignment_failure(constraint, &value, None)
                     });

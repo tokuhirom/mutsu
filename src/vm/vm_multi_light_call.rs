@@ -248,7 +248,7 @@ impl Interpreter {
             let fetches_proxy = Self::def_fetches_returned_proxy(&hit.def);
             // By the name the site spells: this call may cache the routine
             // under it, which the bare name of a `Mod::f` must not get.
-            let result = self.compile_and_call_function_def_named(
+            let result = self.compile_and_call_function_def_named::<true>(
                 &hit.def,
                 args,
                 caller_fns,

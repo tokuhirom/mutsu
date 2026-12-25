@@ -2910,7 +2910,7 @@ impl Interpreter {
                     );
                     let mut attrs = std::collections::HashMap::new();
                     attrs.insert("message".to_string(), Value::str(msg.clone()));
-                    attrs.insert("operation".to_string(), Value::str_from("bind"));
+                    attrs.insert("operation".to_string(), Value::str_from("binding"));
                     attrs.insert("got".to_string(), idx.clone());
                     attrs.insert(
                         "expected".to_string(),

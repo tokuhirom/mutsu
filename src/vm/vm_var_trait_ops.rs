@@ -1100,10 +1100,8 @@ impl Interpreter {
             // For uppercase type-like traits (e.g. `is Map`, `is Set`), silently
             // accept them even if trait_mod:<is> is not defined. These are type
             // container traits that may not have runtime trait_mod:<is> handlers.
-            if trait_name
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_uppercase())
+            if trait_name.starts_with(|c: char| c.is_ascii_uppercase())
+                || trait_name.starts_with("array[")
             {
                 return None;
             }
