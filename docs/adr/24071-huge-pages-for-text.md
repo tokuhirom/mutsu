@@ -83,6 +83,19 @@ startup instead costs 35 ms on each run, which rules it out.
 measures 16, 32 and all again on a current PGO build and keeps the smallest size within 1% of the
 best, because PGO decides which functions come first.
 
+Measured with the implementation (PGO build of 2026-12-25, 7 or 6 interleaved runs, median wall
+seconds, peak memory in MB):
+
+| program | off | 16 MiB | 32 MiB | all (72 MiB) |
+| --- | --- | --- | --- | --- |
+| 1D-integrals | 3.678 (160) | 3.490 (161) | 3.432 (161) | 3.429 (190) |
+| File-imports | 0.965 (114) | 0.888 (130) | 0.887 (147) | 0.886 (192) |
+| Quantile | 3.391 (246) | 3.207 (248) | 3.202 (248) | 3.209 (271) |
+| nD-integrals | 0.814 (126) | 0.814 (127) | 0.804 (143) | 0.811 (191) |
+| `1` | 0.003 (37) | 0.003 (37) | 0.003 (37) | 0.003 (37) |
+
+16 MiB is 1.8% behind the best on 1D-integrals, so the size stays at 32 MiB.
+
 ### D3. When it does nothing
 
 - Not Linux on x86_64 (aarch64 can follow once it is measured there), or a wasm or library build:

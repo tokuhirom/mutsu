@@ -80,7 +80,7 @@ fn the_code_is_on_huge_pages() {
         return;
     }
     let kib: u64 = huge.trim().parse().unwrap();
-    assert!(kib % 2048 == 0 && kib <= 32 * 1024, "{kib} KiB");
+    assert!(kib.is_multiple_of(2048) && kib <= 32 * 1024, "{kib} KiB");
 }
 
 #[test]
