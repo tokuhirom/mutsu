@@ -137,14 +137,12 @@ fn get_local_tier_b_eligible(code: &CompiledCode, idx: usize) -> bool {
     code.local_read_plain(idx)
 }
 
-/// The word and bit of the atomic-name set that the emitted inline read of
+/// The word and bit of `crate::local_read_names` that the emitted inline read of
 /// slot `idx` tests (see `TierB::emit_get_local`): the slot's own name, as the
-/// interpreter's `GetLocal` arm asks `atomic_name_possible`.
+/// interpreter's `GetLocal` arm asks `possible`.
 // Cost: O(m), m = name bytes, once per compiled read.
 fn get_local_atomic_probe(code: &CompiledCode, idx: usize) -> (usize, u64) {
-    crate::runtime::atomic_names::atomic_name_probe(
-        code.locals.get(idx).map_or("", |name| name.as_str()),
-    )
+    crate::local_read_names::probe(code.locals.get(idx).map_or("", |name| name.as_str()))
 }
 
 /// Helper-call signatures used by the emitted code, imported once per
@@ -889,6 +887,30 @@ fn build_in(
                 b.ins().jump(after, &[]);
                 b.switch_to_block(after);
             }
+            OpCode::ProtectRegion { body_end, end, .. } => {
+                // The shim runs the body itself (SKIP: continue at `end`; 0:
+                // the ordinary call at `body_end`); the body's own ops are
+                // unreachable here.
+                let opidx = b.ins().iconst(types::I32, i as i64);
+                let status = call_helper(
+                    &mut b,
+                    sigs.s_call,
+                    super::vm_protect_region::protect_region_step as *const () as usize,
+                    &[interp, codep, opidx, fnsp],
+                )?;
+                let skip = b.ins().icmp_imm_u(
+                    cranelift_codegen::ir::condcodes::IntCC::Equal,
+                    status,
+                    super::vm_jit::JIT_STATUS_SKIP as i64,
+                );
+                let next = b.create_block();
+                b.ins()
+                    .brif(skip, block_at[&(*end as usize)], &[], next, &[]);
+                b.switch_to_block(next);
+                check_status(&mut b, status);
+                b.ins().jump(block_at[&(*body_end as usize)], &[]);
+                open = false;
+            }
             OpCode::BlockLocalScope { body_end, .. } => {
                 // The shim runs the body itself (SKIP: continue at
                 // `body_end`, a target registered by the scan); the body's
@@ -1001,18 +1023,19 @@ fn build_in(
                     helpers::jump_if_true_cond as *const () as usize,
                 );
             }
-            OpCode::JumpIfNotNil(t) => {
-                // `//`'s condition shim answers with a status, because a
-                // `Proxy` operand's FETCH can throw (#19611): `JIT_STATUS_TAKEN`
-                // branches, `JIT_STATUS_OK` falls through, anything else is an
-                // error status the function returns.
+            OpCode::JumpIfNotNil(t) | OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
+                // The condition shims answer with a status, because the test
+                // can throw (`//` in a `Proxy`'s FETCH (#19611), the others in
+                // the value's own `Bool`): `JIT_STATUS_TAKEN` branches,
+                // `JIT_STATUS_OK` falls through, anything else is an error
+                // status the function returns.
+                let cond_fn = match op {
+                    OpCode::JumpIfFalse(_) => helpers::jump_if_false_cond as *const () as usize,
+                    OpCode::JumpIfTrue(_) => helpers::jump_if_true_cond as *const () as usize,
+                    _ => helpers::jump_if_not_nil_cond as *const () as usize,
+                };
                 let t = *t as usize;
-                let status = call_helper(
-                    &mut b,
-                    sigs.s1,
-                    helpers::jump_if_not_nil_cond as *const () as usize,
-                    &[interp],
-                )?;
+                let status = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
                 let taken = b.ins().icmp_imm_u(
                     cranelift_codegen::ir::condcodes::IntCC::Equal,
                     status,
@@ -1030,28 +1053,6 @@ fn build_in(
                 }
                 b.switch_to_block(fall);
                 check_status(&mut b, status);
-            }
-            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
-                // Conditional branch: the cond helper returns 1 when the jump
-                // must be taken (JumpIfFalse pops the tested value; JumpIfTrue
-                // peeks, mirroring their interpreter arms).
-                let cond_fn = match op {
-                    OpCode::JumpIfFalse(_) => helpers::jump_if_false_cond as *const () as usize,
-                    _ => helpers::jump_if_true_cond as *const () as usize,
-                };
-                let t = *t as usize;
-                let cond = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
-                let next = b.create_block();
-                if t <= i {
-                    let poll = b.create_block();
-                    b.ins().brif(cond, poll, &[], next, &[]);
-                    b.switch_to_block(poll);
-                    let _ = emit_safepoint(&mut b, safepoint_fn, i as u32);
-                    b.ins().jump(block_at[&t], &[]);
-                } else {
-                    b.ins().brif(cond, block_at[&t], &[], next, &[]);
-                }
-                b.switch_to_block(next);
             }
             OpCode::StateVarInitGuard(_, jump_to)
                 if (*jump_to as usize) > i && block_at.contains_key(&(*jump_to as usize + 1)) =>

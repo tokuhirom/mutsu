@@ -9,6 +9,7 @@ mod escape_codepoint;
 mod escapes;
 mod helpers;
 mod heredoc;
+mod interp_args;
 mod interp_code_call;
 mod interp_content;
 mod interp_contextualizer;

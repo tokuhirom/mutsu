@@ -757,7 +757,7 @@ impl Interpreter {
             if normalized_op.starts_with("infix:<") {
                 // A value of any signature, and none of its candidates is
                 // known to have been declared under the operator's name.
-                self.note_infix_decl(false, &[]);
+                self.note_infix_decl(&normalized_op, false, &[]);
             }
             // A compunit-scoped family the value belongs to becomes visible
             // to the importing unit, as an `is export` import makes it (#11004).

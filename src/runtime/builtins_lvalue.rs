@@ -473,9 +473,8 @@ impl Interpreter {
                     .replace_container_contents(&coerced)
                     .then(|| result.clone())
             }
-            // `Buf.STORE`: assigning to the `Buf` an accessor hands back
-            // (`self.buffer = buf8.new` on a `has buf8 $.buffer`) replaces its
-            // contents in place. A `Blob` is immutable and has no STORE.
+            // Assigning to the `Buf` an accessor hands back (`self.buffer =
+            // buf8.new` on a `has buf8 $.buffer`). A `Blob` has no STORE.
             ValueView::Instance {
                 class_name,
                 attributes,
@@ -483,14 +482,29 @@ impl Interpreter {
             } if crate::value::value_buf::has_buf_elems(&attributes)
                 && !crate::runtime::utils::is_blob_like_class(class_name.as_str()) =>
             {
-                // The source is another Buf, a list of elements or one element
-                // (`Buf.STORE(Blob)`, `(Iterable)`, `(Any:D)`).
-                let elems = self.buf_new_elements(class_name.as_str(), std::slice::from_ref(&value))?;
-                crate::value::value_buf::replace_buf_elems(&attributes, class_name, elems);
+                self.buf_store(result, &value)?;
                 Some(result.clone())
             }
             _ => None,
         })
+    }
+
+    /// `Buf.STORE`: replace the contents of the `Buf` instance `buf` in place
+    /// with `value`, another Buf, a list of elements or one element. Any other
+    /// `buf` is left alone.
+    // Cost: O(e + n), e = old elements, n = new ones.
+    pub(crate) fn buf_store(&mut self, buf: &Value, value: &Value) -> Result<(), RuntimeError> {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = buf.view()
+        else {
+            return Ok(());
+        };
+        let elems = self.buf_new_elements(class_name.as_str(), std::slice::from_ref(value))?;
+        crate::value::value_buf::replace_buf_elems(&attributes, class_name, elems);
+        Ok(())
     }
 
     /// Refuse `values` the element type of the Array or Hash `target` does not
@@ -783,15 +797,10 @@ impl Interpreter {
             let was_lvalue = self.in_lvalue_assignment;
             self.in_lvalue_assignment = true;
             self.lexicals.readonly_rw_tail = None;
-            // A user routine named like a builtin (`sub get($x is rw) is rw`)
-            // is what the call resolved to: `call_function` would match the
-            // builtin's arm first (`get` -> `IO::Handle.get`), so run the
-            // resolved definition itself.
-            let result = if Self::is_builtin_function(name) {
-                self.call_routine_def(&def, call_args)
-            } else {
-                self.call_function(name, call_args)
-            };
+            // What the call resolved to is run itself: `call_function` would
+            // match a built-in's arm first for a user routine named like one
+            // (`sub get($x is rw) is rw`, `sub item($a) is rw`).
+            let result = self.call_routine_def(&def, call_args);
             self.in_lvalue_assignment = was_lvalue;
             let result = result?;
             if rw_capable {
@@ -810,7 +819,7 @@ impl Interpreter {
         // A built-in routine runs like any other, and what it answers is
         // assigned to: `push(@a, 1) = 7, 8` stores into `@a`, and `uc($s) = 1`
         // names the immutable value (#23819).
-        if Self::is_builtin_function(name) {
+        if crate::runtime::setting_routine_names::is_setting_routine(name) {
             let result = self.call_function(name, call_args)?;
             return self.assign_through_rw_result(result, value);
         }

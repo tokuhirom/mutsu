@@ -1,5 +1,4 @@
 use super::*;
-use crate::vm::vm_undefined_operands::is_undefined_operand;
 
 impl Interpreter {
     /// Apply :k, :v, :kv, :p adverbs to min/max result.
@@ -149,7 +148,26 @@ impl Interpreter {
             return crate::runtime::minmax_bounds::minmax_of(positional.iter());
         };
         let by_arity = self.extrema_callable_arity(&by);
-        minmax_by(&positional, &by, by_arity, |c, a| self.call_sub_value(c.clone(), a))
+        // `+args`: a lone list or Range is its elements, one in a `$` variable
+        // is a value of its own, and a Range among others is its endpoints.
+        let values = match &positional[..] {
+            [one] if value_is_rangey(one) => crate::runtime::utils::value_to_list(one),
+            [one] => match one.as_list_items() {
+                Some(items) => items.to_vec(),
+                None => positional,
+            },
+            _ => positional,
+        };
+        crate::runtime::minmax_bounds::minmax_by(values.iter(), &mut |left, right| {
+            if by_arity == 1 {
+                let left = self.call_sub_value(by.clone(), vec![left.clone()])?;
+                let right = self.call_sub_value(by.clone(), vec![right.clone()])?;
+                Ok(crate::runtime::compare_values(&left, &right))
+            } else {
+                let order = self.call_sub_value(by.clone(), vec![left.clone(), right.clone()])?;
+                Ok(order_to_int(&order))
+            }
+        })
     }
 
 
@@ -203,56 +221,6 @@ pub(crate) fn make_inclusive_range_value(left: Value, right: Value) -> Value {
         // variable reported a misleading missing-initializer error.
         _ => Value::generic_range(left, right, false, false),
     }
-}
-
-/// `minmax` with a `:by` block, which `call` runs: `by_arity` 1 is a sort-key
-/// mapper, otherwise a comparator. Without one,
-/// [`minmax_of`](crate::runtime::minmax_bounds::minmax_of) answers.
-// Cost: O(e) calls of `by`, e = elements of the arguments, ranges included.
-fn minmax_by<F>(
-    positional: &[Value],
-    by: &Value,
-    by_arity: usize,
-    mut call: F,
-) -> Result<Value, RuntimeError>
-where
-    F: FnMut(&Value, Vec<Value>) -> Result<Value, RuntimeError>,
-{
-    let mut candidates = Vec::new();
-    for arg in positional {
-        if value_is_rangey(arg) {
-            candidates.extend(crate::runtime::utils::value_to_list(arg));
-        } else if let Some(items) = arg.as_list_items() {
-            candidates.extend(items.iter().cloned());
-        } else {
-            candidates.push(arg.clone());
-        }
-    }
-    candidates.retain(|value| !is_undefined_operand(value));
-    let Some(first) = candidates.first() else {
-        return crate::runtime::minmax_bounds::minmax_of(std::iter::empty());
-    };
-    let mut order = |left: &Value, right: &Value| -> Result<i32, RuntimeError> {
-        if by_arity == 1 {
-            let left = call(by, vec![left.clone()])?;
-            let right = call(by, vec![right.clone()])?;
-            Ok(crate::runtime::compare_values(&left, &right))
-        } else {
-            Ok(order_to_int(&call(by, vec![left.clone(), right.clone()])?))
-        }
-    };
-    let (mut min, mut max) = (first, first);
-    for value in &candidates[1..] {
-        let below = order(value, min)?;
-        let above = order(value, max)?;
-        if below < 0 {
-            min = value;
-        }
-        if above > 0 {
-            max = value;
-        }
-    }
-    crate::vm::vm_misc_typed_range::range_of_endpoints(min.clone(), max.clone(), false, false)
 }
 
 /// Convert an Order/Int/Num value from a comparator callback to an integer.

@@ -12,6 +12,9 @@
 //! condition's result). A value may sit on the stack across such a join; its
 //! kind must agree on every edge.
 
+use super::vm_loop_kernel_decl::{
+    UNASSIGNED_DECL_LEN, kernel_type, typed_carried, unassigned_decl,
+};
 use super::*;
 use crate::opcode::kernel_slot::{ElemSlot, SlotKind};
 
@@ -152,7 +155,7 @@ pub(super) fn plain_decl(op: &OpCode) -> Option<u32> {
             dynamic: false,
             local_slot: Some(slot),
             reset: crate::opcode::DeclReset::Fresh | crate::opcode::DeclReset::SeedIfUnbound,
-            type_follows: false,
+            type_follows: _,
             bind_declaration: false,
             shadows_by_name: false,
             ..
@@ -179,10 +182,12 @@ pub(super) fn plain_range_spec(spec: &crate::opcode::ForLoopSpec) -> bool {
         || spec.source_container_local.is_some()
         || spec.block_callable_local.is_some()
         || spec.body_declares_routines
-        || spec.param_type_constraint.is_some()
+        || spec
+            .param_type_constraint
+            .as_deref()
+            .is_some_and(|t| !matches!(t, "int" | "Int"))
         || !spec.multi_param_names.is_empty()
         || !spec.source_var_names.is_empty()
-        || spec.autothread_junctions
         || spec.fatal_items
         || spec.values_mode
         || spec.param_sigilless
@@ -228,6 +233,13 @@ pub(super) fn nested_while(code: &CompiledCode, i: usize) -> Option<(usize, usiz
             body_end,
             collect: false,
             isolate_topic: false,
+            ..
+        }
+        | OpCode::CStyleLoop {
+            cond_end,
+            body_end,
+            collect: false,
+            label: None,
             ..
         } => Some((i + 1, *cond_end as usize, *body_end as usize)),
         _ => None,
@@ -447,6 +459,8 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
     // `$t := @a` binds (ADR-9291 D7) and whether the region calls anything.
     let mut binds: Vec<(usize, u32, u32)> = Vec::new();
     let mut calls = false;
+    // `next` / `last` (ADR-18034 D2).
+    let mut leaves_early = false;
     // The targets of the stores of object-valued nqp results (ADR-9291 D9),
     // one entry per store.
     let mut val_stores: Vec<u32> = Vec::new();
@@ -586,6 +600,14 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                 }
                 continue;
             }
+            // `my Int $m;` (ADR-18034 D1).
+            if let Some((slot, ..)) = unassigned_decl(code, i)
+                && i + UNASSIGNED_DECL_LEN <= end
+            {
+                declared.push(slot);
+                k = i + UNASSIGNED_DECL_LEN - start;
+                continue;
+            }
             if matches!(op, OpCode::CallFunc { .. } | OpCode::CallOnCodeVar { .. }) {
                 calls = true;
             }
@@ -596,6 +618,9 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                 | OpCode::MakeRangeExcl
                 | OpCode::RestoreForParam
                 | OpCode::WhileLoop { .. }
+                | OpCode::CStyleLoop { .. }
+                | OpCode::Not
+                | OpCode::LoadTrue
                 | OpCode::ContainerizePair
                 | OpCode::WrapVarRef { .. }
                 | OpCode::CallFunc { .. }
@@ -612,6 +637,7 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                     kind: crate::opcode::LexFreeKind::Scalar,
                     ..
                 } => {}
+                OpCode::Last(None) | OpCode::Next(None) => leaves_early = true,
                 OpCode::IndexUpvalue { .. } => upvalue_index = true,
                 // `@name[$i] = $v` on a captured, thread-shared array: the
                 // shared in-range store's helper (`vm_kernel_upvalue`).
@@ -708,6 +734,19 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                     matcher_kind: crate::opcode::WhenMatcherKind::Literal,
                 } => used.push(*slot),
                 OpCode::GivenLeave => {}
+                // The hoisted form registers at the block's start what the
+                // declaration registers again; no op of a kernel reads it.
+                OpCode::SetVarTypeScoped { tc_idx, .. }
+                | OpCode::SetVarTypeHoisted {
+                    tc_idx,
+                    scoped: true,
+                    ..
+                } => {
+                    kernel_type(code, *tc_idx)?;
+                }
+                OpCode::TypeCheck(tc, ..) => {
+                    kernel_type(code, *tc)?;
+                }
                 OpCode::SetLocalDecl { .. }
                 | OpCode::LoadConst(_)
                 | OpCode::Add
@@ -770,6 +809,11 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
     if named_store && upvalue_index {
         return None;
     }
+    // A bind and a scalar-replaced construction stand for the last iteration's
+    // when the run ends, so none of an iteration may be skipped.
+    if leaves_early && !(binds.is_empty() && virt_slots.is_empty()) {
+        return None;
+    }
     let named: Vec<u32> = (used.iter().chain(&declared).chain(&loop_vars))
         .chain(&ladder_slots)
         .chain(&virt_slots)
@@ -824,7 +868,9 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
     out.sort_unstable();
     out.dedup();
     // A typed variable's store checks its constraint, which a kernel would
-    // skip: only untyped slots are written or declared. A carried slot the
+    // skip: only untyped slots are written, and those whose type a kernel slot
+    // can hold (`typed_carried`), which keep their kind (an object's lane has
+    // no kind to keep). A carried slot the
     // region only reads (an enclosing loop's parameter, whose constraint is
     // `Unrecorded`) is never stored into, so any constraint it has holds.
     // A carried `int` / `int64` slot is written too (#8819): the region
@@ -833,14 +879,13 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
     // identity at that width. The narrow widths (`int8`, `uint`, ...) wrap
     // and stay `NonNative`.
     use crate::binding_desc::DeclaredConstraint;
-    let untyped = |s: &u32| code.declared_constraint(*s as usize) == DeclaredConstraint::Untyped;
     let writable = |s: &u32| {
         matches!(
             code.declared_constraint(*s as usize),
             DeclaredConstraint::Untyped | DeclaredConstraint::NativeInt
-        )
+        ) || (typed_carried(code, *s).is_some() && !vals.contains(s))
     };
-    if !out.iter().filter(|s| written.contains(s)).all(writable) || !declared.iter().all(untyped) {
+    if !out.iter().filter(|s| written.contains(s)).all(writable) {
         return None;
     }
     Some((out, elems, obj_sites, vals, aliases))
