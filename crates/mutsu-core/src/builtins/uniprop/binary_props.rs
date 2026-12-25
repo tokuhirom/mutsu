@@ -3,7 +3,7 @@ fn check_changes_when_nfkc_casefolded(ch: char) -> bool {
     use unicode_normalization::UnicodeNormalization;
     let s = ch.to_string();
     // NFKC_Casefold: fold, compose, and leave out what is ignorable.
-    let folded = crate::builtins::methods_0arg::unicode_foldcase(&s);
+    let folded = crate::builtins::unicode::unicode_foldcase(&s);
     folded
         .nfkc()
         .filter(|&c| !check_binary_property(c, "Default_Ignorable_Code_Point"))
@@ -32,13 +32,13 @@ fn check_full_composition_exclusion(ch: char) -> bool {
 /// per *call* -- [#8999](https://github.com/tokuhirom/mutsu/issues/8999));
 /// it is now a binary search over the class's ranges (#10439).
 // Cost: O(log R), R = ranges in the class (after its first resolution).
-pub(crate) fn check_binary_property(ch: char, prop: &str) -> bool {
+pub fn check_binary_property(ch: char, prop: &str) -> bool {
     crate::builtins::unicode_prop_class::in_property_class(prop, ch).unwrap_or(false)
 }
 
 /// Check a binary Unicode property by name, returning Some(bool) if it's
 /// a known binary property, None otherwise.
-pub(crate) fn try_binary_property(ch: char, prop: &str) -> Option<bool> {
+pub fn try_binary_property(ch: char, prop: &str) -> Option<bool> {
     // The segmenter's table is of a newer Unicode than the `\p{...}` classes.
     if matches!(prop, "Extended_Pictographic" | "ExtPict") {
         return Some(crate::grapheme_break::is_pictographic(ch));

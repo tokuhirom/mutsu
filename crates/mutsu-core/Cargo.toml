@@ -26,6 +26,22 @@ num-integer = "0.1"
 unicode-normalization = "0.1"
 wasm-bindgen = { version = "0.2", optional = true }
 rustc-hash = "2.1.1"
+# KEEP (a): resolves a `\p{..}` Unicode property class to its codepoint
+# ranges (`builtins::unicode_prop_class`), so property tests are a binary
+# search with no regex engine (#10439). It has no dependencies of its own.
+# TRIM: only the Unicode property tables are used. `unicode-case` (simple case
+# folding, for `(?i)` patterns this crate never parses) is off: its 2,938-row
+# `(char, &[char])` table was 70 KB of `.data.rel.ro` the loader relocated at
+# every start (#19798).
+regex-syntax = { version = "0.8", default-features = false, features = [
+    "std",
+    "unicode-age",
+    "unicode-bool",
+    "unicode-gencat",
+    "unicode-perl",
+    "unicode-script",
+    "unicode-segment",
+] }
 crossbeam-epoch = "=0.9.21"
 foldhash = "0.2"
 serde = { version = "1", features = ["derive", "rc"] }

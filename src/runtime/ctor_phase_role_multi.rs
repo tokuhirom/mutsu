@@ -43,7 +43,7 @@ impl Interpreter {
         // does not list: the error names them directly.
         let sigs = || {
             defs.iter()
-                .map(|def| crate::runtime::class::format_method_def_signature(def, class_name))
+                .map(|def| crate::runtime::class::format_method_def_signature(def, class_name, None))
                 .collect::<Vec<_>>()
         };
         if ambiguous {
