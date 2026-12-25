@@ -354,13 +354,21 @@ impl Interpreter {
         // user `only` sub is what this call resolves to at all (GH #8064 —
         // without it `sub pick(Int, Int)` lost `pick(1, "two")` to the native
         // `pick`, turning a binding failure into a silent success).
-        let user_shadows_builtin = !site.invokes_type && (((Self::is_builtin_function(name)
-            || Self::is_core_code_ref_function(name))
+        //
+        // Candidates of the program that tie, or one whose `where` died, end
+        // the call: the builtin of the name is no way out (#24026).
+        if !site.invokes_type
+            && let Some(crate::runtime::fallback_prefailed::NoWinner::Raised(e)) =
+                prefailed.take_if(|failed| failed.raised())
+        {
+            return Err(e);
+        }
+        let user_routine_answers = !site.invokes_type
+            && (Self::is_builtin_function(name) || Self::is_core_code_ref_function(name))
             && prefailed.is_none()
-            && self
-                .resolve_function_with_alias(name, args, site)
-                .is_ok_and(|def| def.is_some()))
-            || self.user_only_sub_hides_builtin(name, args));
+            && self.resolve_function_with_alias(name, args, site)?.is_some();
+        let user_shadows_builtin = !site.invokes_type
+            && (user_routine_answers || self.user_only_sub_hides_builtin(name, args));
         if !user_shadows_builtin {
             // A core routine can be wrapped through its first-class code value
             // (`&term:<time>.wrap: { ... }`). Check the wrap chain before the

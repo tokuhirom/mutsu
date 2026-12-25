@@ -585,7 +585,9 @@ impl Interpreter {
                     ValueView::Array(_, kind) if kind.is_real_array() => "Array",
                     ValueView::Array(_, _) => "List",
                     ValueView::Nil => "Nil",
-                    _ => "Mu",
+                    // A value has the metaobject of its type (`(1..2).HOW` is
+                    // `Range.HOW`).
+                    _ => value_type_name(target),
                 };
                 tn.to_string()
             }
@@ -661,7 +663,7 @@ impl Interpreter {
             } else if self.types.registry().enum_types.contains_key(&type_name)
                 // `Bool` is the core enumeration (`Bool.^name` is `Bool`, its HOW
                 // `EnumHOW`), though mutsu keeps it as a builtin class.
-                || (is_type_object && type_name == "Bool")
+                || type_name == "Bool"
             {
                 "Metamodel::EnumHOW".to_string()
             } else if self.types.registry().subsets.contains_key(&type_name)

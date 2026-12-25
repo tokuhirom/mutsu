@@ -632,7 +632,11 @@ impl Interpreter {
                         // MRO dispatch path (`resolve_method_with_owner_impl`). Without
                         // this, a punned role's `:D:` candidate never won over `:U:`
                         // because this filter never looked at the invocant at all.
-                        let binds = sole_private
+                        //
+                        // An only method takes the call whatever its
+                        // arguments: one that does not bind raises its own
+                        // binding error, not `X::Multi::NoMatch` (#24026).
+                        let binds = sole_non_multi
                             || match self.method_args_match_for_invocant(
                                 role_name,
                                 &def,
