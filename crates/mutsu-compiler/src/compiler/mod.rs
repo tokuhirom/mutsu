@@ -5426,10 +5426,9 @@ impl Compiler {
                     is_our: false,
                     ..
                 } = stmt.as_ref()
+                && self.shadows_outer_local(name)
             {
-                if self.shadows_outer_local(name) {
-                    self.declare_local(name);
-                }
+                self.declare_local(name);
             }
             let bare_named = matches!(arg, Expr::Binary { op: TokenKind::FatArrow, right, .. }
                 if self.reads_bare_binding(right));
