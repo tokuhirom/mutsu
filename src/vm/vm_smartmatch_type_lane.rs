@@ -412,7 +412,8 @@ pub(super) fn is_junction_var_against_mu(
 /// Whether the variable `name` (without its `$`) has no twigil and no package.
 // Cost: O(n), n = length of the name.
 fn is_plain_scalar_name(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_alphabetic() || c == '_') && !name.contains("::")
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && !crate::qualified::is_qualified_str(name)
 }
 
 /// A bare word's name constant and the import chain it is probed through.
