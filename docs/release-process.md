@@ -72,8 +72,7 @@ during v2.0). Three neighbours hold the rest, and this file does not repeat them
 - **`Closes #N` does nothing** in a pull request into a branch other than the default one. Close
   the issue by hand once the fix is on `main`.
 - **Two pull requests that pass on their own can fail together** when a check compares one shared
-  number. Keep such limits per file, as `scripts/panic-surface-baseline.txt` and
-  `scripts/slow-path-baseline.txt` do, and merge the branch in again when a check that your change
+  number. Keep such limits per file, as `scripts/panic-surface-baseline.txt` does, and merge the branch in again when a check that your change
   did not touch goes red.
 
 ## 3. The release

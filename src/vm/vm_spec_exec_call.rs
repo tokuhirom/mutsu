@@ -47,7 +47,9 @@ impl Interpreter {
         };
         let site_plan = match self.method_site_ic_entry(key, class_name, method) {
             Some((super::vm_method_site_ic::MethodSiteIcAction::Plan { arg_keys, plan }, wg))
-                if self.types.method_site_ic_plan_current(method, wg)
+                if self
+                    .types
+                    .method_site_ic_plan_current(class_name, method, wg)
                     && arg_keys.len() == n
                     && self.spec_call_args_keyed(args, &arg_keys) =>
             {
