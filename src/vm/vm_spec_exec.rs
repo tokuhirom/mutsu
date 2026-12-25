@@ -464,6 +464,11 @@ impl Interpreter {
                         return None;
                     }
                 }
+                // The same of a string or number (`$ch.ord`).
+                if let Some(v) = self.spec_scalar_row(run.body, usize::from(at), target, name) {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 // A pure built-in method of a list (`@!stack.tail`): the
                 // row the frame's own call remembered, with no effect.
                 if let Some(v) = self.list_row_front_value(run.body, usize::from(at), target) {

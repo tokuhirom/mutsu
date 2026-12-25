@@ -10,6 +10,7 @@
 //! `S`. The condition modifier applies first: `S if C for L` loops over
 //! `S if C`.
 
+use super::placeholder_block::{plain_block, takes_value};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{
     BlockParams, Conditional, ConditionalKind, Modified, ModifierKind, ParsedBlock,
@@ -172,10 +173,6 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, P
                 Ok(block) => return pointy_conditional(kind, expr, block),
                 Err(stmt) => *stmt,
             };
-            let stmt = match placeholder_block(stmt) {
-                Ok(block) => return pointy_conditional(kind, expr, block),
-                Err(stmt) => rewrite_placeholder_block(*stmt, &expr),
-            };
             // A declaration takes effect unconditionally; only its
             // initializer is gated.
             if let Some(split) =
@@ -228,10 +225,7 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, P
             };
             match pointy_block(stmt) {
                 Ok(block) => pointy_conditional(kind, expr, block),
-                Err(stmt) => match placeholder_block(*stmt) {
-                    Ok(block) => pointy_conditional(kind, expr, block),
-                    Err(stmt) => with_modifier(is_without, expr, *stmt),
-                },
+                Err(stmt) => with_modifier(is_without, expr, *stmt),
             }
         }
         _ => unreachable!("a loop modifier is not a condition modifier"),
@@ -242,14 +236,6 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, P
 // Cost: O(n), n = size of `stmt` and the topic.
 fn with_modifier(is_without: bool, topic: Expr, stmt: Stmt) -> Result<Stmt, ParseFailure> {
     let is_expression = matches!(stmt, Stmt::Expr(_));
-    // A bare block's placeholders take the tested value: the topic for
-    // `with`, the written operand for `without`.
-    let placeholder_value = if is_without {
-        topic.clone()
-    } else {
-        Expr::Var("_".to_string())
-    };
-    let stmt = rewrite_placeholder_block(stmt, &placeholder_value);
     let defined = Expr::MethodCall {
         target: Box::new(Expr::Var("_".to_string())),
         name: Symbol::intern("defined"),
@@ -315,16 +301,11 @@ fn loop_modifier(modifier: StatementModifier, stmt: Stmt) -> Stmt {
             }
         }
         ModifierKind::Given => {
-            let stmt = match placeholder_block(stmt) {
-                Ok(block) => {
-                    return Stmt::Given {
-                        topic: expr,
-                        body: block.body,
-                        is_statement_modifier: false,
-                        with_kind: None,
-                    };
+            let stmt = match stmt {
+                Stmt::Block(body) if takes_value(&body) => {
+                    return super::conditional_lower::given_block(expr, plain_block(body));
                 }
-                Err(stmt) => rewrite_placeholder_block(*stmt, &expr),
+                other => other,
             };
             Stmt::Given {
                 topic: expr,
@@ -372,72 +353,14 @@ fn negate_if(expr: Expr, negate: bool) -> Expr {
 // Cost: O(1).
 fn while_body(stmt: Stmt) -> Stmt {
     match stmt {
+        // A block that takes arguments is called with none.
+        Stmt::Block(body) if takes_value(&body) => Stmt::Expr(Expr::CallOn {
+            target: Box::new(crate::ast::make_anon_sub(body)),
+            args: Vec::new(),
+        }),
         Stmt::Block(body) => Stmt::Expr(Expr::DoStmt(Box::new(Stmt::Block(body)))),
         other => other,
     }
-}
-
-/// The bare block whose first placeholder is a positional scalar (`$^x`) that
-/// is the modified statement, as the block of the written statement: a
-/// modifier calls such a block with its value, so `{ ... $^x ... } given V` is
-/// `given V { ... $^x ... }`. Any other statement comes back unchanged.
-// Cost: O(n), n = size of the block.
-fn placeholder_block(stmt: Stmt) -> Result<ParsedBlock, Box<Stmt>> {
-    match stmt {
-        Stmt::Block(body)
-            if crate::ast::collect_placeholders_shallow(&body)
-                .first()
-                .is_some_and(|name| name.starts_with('^')) =>
-        {
-            Ok(ParsedBlock {
-                params: BlockParams::None,
-                body,
-                span: SrcSpan::NONE,
-                blockoid: SrcSpan::NONE,
-                list: SrcSpan::NONE,
-            })
-        }
-        other => Err(Box::new(other)),
-    }
-}
-
-/// A bare block under a modifier binds its other placeholders (`@^x`, `$:x`,
-/// `@_`): the first takes `value`, the rest are declared undefined.
-// Cost: O(n), n = size of the block.
-fn rewrite_placeholder_block(stmt: Stmt, value: &Expr) -> Stmt {
-    let Stmt::Block(body) = stmt else {
-        return stmt;
-    };
-    let placeholders = crate::ast::collect_placeholders_shallow(&body);
-    if placeholders.is_empty() {
-        return Stmt::Block(body);
-    }
-    let mut rewritten = Vec::with_capacity(placeholders.len() + body.len());
-    for (idx, name) in placeholders.into_iter().enumerate() {
-        rewritten.push(Stmt::VarDecl {
-            marks: Default::default(),
-            anonymous: false,
-            name,
-            expr: if idx == 0 {
-                value.clone()
-            } else {
-                Expr::Literal(crate::ast::Literal::NIL)
-            },
-            type_constraint: None,
-            is_state: false,
-            is_our: false,
-            is_dynamic: false,
-            is_export: false,
-            export_tags: Vec::new(),
-            custom_traits: Vec::new(),
-            has_initializer: false,
-            constant: None,
-            bind: None,
-            where_constraint: None,
-        });
-    }
-    rewritten.extend(body);
-    Stmt::Block(rewritten)
 }
 
 /// The `(param, param_def, params, params_def, rw_block, explicit_zero_params)`
@@ -533,6 +456,8 @@ fn for_modifier(iterable: Expr, stmt: Stmt) -> Stmt {
 // Cost: O(p), p = parameters (the body is moved).
 fn pointy_block(stmt: Stmt) -> Result<ParsedBlock, Box<Stmt>> {
     let (params, body) = match stmt {
+        // `{ $^a } if C` hands its block the value `if C { $^a }` does.
+        Stmt::Block(body) if takes_value(&body) => return Ok(plain_block(body)),
         Stmt::Expr(Expr::Lambda {
             param,
             body,

@@ -91,7 +91,7 @@ struct ArmEntry {
 }
 
 /// Whether the slots of `site`'s frame are all its reads have to look at: none
-/// of its names is an atomic variable or a twigil-less attribute
+/// of its names is an atomic variable
 /// (`crate::local_read_names`). Marking a name moves the spec gate epoch, so
 /// the answer holds for an arm as long as its epoch is current.
 // Cost: O(1) (at most 16 loads).
@@ -280,10 +280,8 @@ impl Interpreter {
         {
             return None;
         }
-        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
-        if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
-            || (!args.is_empty() && !self.lean_args_ok(&plan.def, args))
-        {
+        target.as_instance()?;
+        if !args.is_empty() && !self.lean_args_ok(&plan.def, args) {
             return None;
         }
         self.try_method_kernel_folded(kernel, body, target, args)

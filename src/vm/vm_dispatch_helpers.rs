@@ -949,6 +949,7 @@ impl Interpreter {
     ) -> bool {
         cf.code.links_frame_to_unit()
             && !cf.code.declared_in_block
+                && !crate::vm::vm_call_state_seed::depends_on_clone(&cf.code)
                 // The body resolves nothing through the env (#18083): no free
                 // variable and no lexical sub. A routine declared in a block
                 // or loop body reads that block's lexicals only through the

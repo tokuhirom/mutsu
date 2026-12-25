@@ -466,7 +466,7 @@ handler!(deepmap, "deepmap", |interp, target, args| Some(
 ));
 handler!(duckmap, "duckmap", |interp, target, args| Some(
     interp
-        .duckmap_iterate(&args[0], &target)
+        .duckmap_checked(&args[0], &target)
         .map(|mapped| interp.single_item_result(&target, mapped))
 ));
 handler!(nodemap, "nodemap", |interp, target, args| Some(

@@ -112,6 +112,46 @@ impl RegexParser<'_> {
         s.len() - trimmed.len() + 1 + modifier
     }
 
+    /// The characters of the interpolation or back-reference that `chars`
+    /// starts with: `$sep`, `$*sep`, `$!sep`, `$kebab-name`, `@seps`, `@$ref`,
+    /// `$(…)`, `@(…)`, `$<name>`, `$0`. `None` for a `$` that is an anchor.
+    // Cost: O(n), n = its length.
+    pub fn interpolation_len(chars: &[char]) -> Option<usize> {
+        let starts_name = |c: &char| c.is_alphabetic() || *c == '_';
+        let name_end = |mut j: usize| {
+            while let Some(c) = chars.get(j) {
+                let kebab = matches!(c, '-' | '\'') && chars.get(j + 1).is_some_and(starts_name);
+                if !(c.is_alphanumeric() || *c == '_' || kebab) {
+                    break;
+                }
+                j += 1;
+            }
+            j
+        };
+        match *chars.get(1)? {
+            '(' => {
+                let mut depth = 0usize;
+                let mut quote = None;
+                chars.iter().skip(1).enumerate().find_map(|(at, &c)| {
+                    match (quote, c) {
+                        (Some(open), _) if open == c => quote = None,
+                        (Some(_), _) => {}
+                        (None, '\'' | '"') => quote = Some(c),
+                        (None, '(') => depth += 1,
+                        (None, ')') => depth -= 1,
+                        _ => {}
+                    }
+                    (depth == 0 && quote.is_none()).then_some(at + 2)
+                })
+            }
+            '<' => chars.iter().position(|&c| c == '>').map(|at| at + 1),
+            c if starts_name(&c) || c.is_ascii_digit() => Some(name_end(2)),
+            '$' if chars[0] == '@' => Self::interpolation_len(&chars[1..]).map(|len| len + 1),
+            '*' | '?' | '!' | '.' if chars.get(2).is_some_and(starts_name) => Some(name_end(3)),
+            _ => None,
+        }
+    }
+
     /// Split a regex source into its first atom, quantifier included, and the
     /// rest: the separator of `%` / `%%` is a single atom.
     // Cost: O(n), n = length of `s`.
@@ -169,27 +209,9 @@ impl RegexParser<'_> {
                 .iter()
                 .position(|&m| m == Self::NON_DECLARATIVE_INTERP_MARK)
                 .map_or(chars.len(), |close| close + 2),
-            // A variable (`$sep`, `$*sep`, `$kebab-name`): one interpolation
-            // atom, read at match time, not the `$` end anchor followed by a
-            // name.
-            '$' if chars
-                .get(1)
-                .is_some_and(|c| c.is_alphabetic() || matches!(c, '_' | '*' | '?')) =>
-            {
-                let mut j = 2;
-                while j < chars.len() {
-                    let kebab = chars[j] == '-'
-                        && chars
-                            .get(j + 1)
-                            .is_some_and(|n| n.is_alphabetic() || *n == '_');
-                    if chars[j].is_alphanumeric() || chars[j] == '_' || kebab {
-                        j += 1;
-                    } else {
-                        break;
-                    }
-                }
-                j
-            }
+            // An interpolation (`$sep`, `@seps`, `$(…)`) or a back-reference:
+            // one atom, not the `$` end anchor followed by a name.
+            '$' | '@' => Self::interpolation_len(&chars).unwrap_or(1),
             // Single character atom
             _ => 1,
         };

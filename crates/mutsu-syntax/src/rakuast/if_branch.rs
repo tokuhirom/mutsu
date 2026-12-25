@@ -283,7 +283,12 @@ fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stm
     if param_defs.is_empty() {
         return else_clause.body;
     }
-    if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0]) {
+    // An `@` or `%` parameter refuses a value that is not one, which the
+    // signature binder checks.
+    if param_defs.len() == 1
+        && is_simple_if_binding(&param_defs[0])
+        && !param_defs[0].name.starts_with(['@', '%'])
+    {
         if param_defs[0].name.trim_start_matches('$') == "_" && !param_defs[0].sigilless {
             // `else -> $_ { }` topicalizes through `given` for the same reason
             // as the then-branch form — see `lower_if_clause_binding`.
@@ -355,11 +360,8 @@ pub fn lower_if_chain(
 
 fn lower_else_clause(
     clauses: &mut [IfChainClause],
-    mut else_clause: ElseClause,
+    else_clause: ElseClause,
 ) -> Result<Vec<Stmt>, ParseFailure> {
-    if else_clause.binding_params.is_none() {
-        else_clause.binding_params = placeholder_param(&else_clause.body);
-    }
     if else_clause.binding_params.is_none() {
         return Ok(else_clause.body);
     }
@@ -368,19 +370,6 @@ fn lower_else_clause(
         return Ok(else_clause.body);
     };
     lower_else_binding(&source_binding, else_clause)
-}
-
-/// The signature `$^x` gives an `else` / `unless` block that has no other
-/// positional placeholder: the block is called with the value that was tested,
-/// as `-> $x` there is. With more placeholders the call dies, which the
-/// compiler sees to.
-// Cost: O(n), n = size of the block.
-fn placeholder_param(body: &[Stmt]) -> Option<Vec<ParamDef>> {
-    let placeholders = crate::ast::collect_placeholders_shallow(body);
-    match placeholders.as_slice() {
-        [name] if name.starts_with('^') => Some(vec![ParamDef::blank(name.clone())]),
-        _ => None,
-    }
 }
 
 /// Expand the written unless clause through the same conditional binder.
@@ -403,15 +392,17 @@ fn expand_unless_clause(
     // the *else* branch of an un-negated `if`, which is exactly the machinery
     // `if COND { } else -> $x { }` already uses to hand the else clause the
     // condition value — rather than negating the condition and binding that.
-    if let Some(params) = binding_params.or_else(|| placeholder_param(&body)) {
+    // A block that reads `@_` takes the same value.
+    if binding_params.is_some() || crate::ast::implicit_args::auto_signature_uses(&body).0 {
         let clauses = vec![IfChainClause {
             cond,
-            then_branch: Vec::new(),
+            // The value of an `unless` that does not run its block.
+            then_branch: vec![Stmt::Expr(Expr::BareWord("Empty".to_string()))],
             binding_var: None,
             with_kind: None,
         }];
         let else_clause = ElseClause {
-            binding_params: Some(params),
+            binding_params,
             body,
         };
         return lower_if_chain(clauses, Some(else_clause));

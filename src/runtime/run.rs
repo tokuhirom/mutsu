@@ -1837,8 +1837,10 @@ impl Interpreter {
         self.run_pending_instance_destroys()?;
         // Print deprecation report to stderr at program exit
         if let Some(report) = super::deprecation::take_report() {
-            self.io.output_sink_mut().stderr_output.push_str(&report);
-            self.io.output_sink_mut().stderr_output.push('\n');
+            let stderr = &mut self.io.output_sink_mut().stderr_output;
+            stderr.push_str(&report);
+            stderr.push('\n');
+            stderr.push_str(super::deprecation::REPORT_REQUEST);
         }
         mainline_leave
     }

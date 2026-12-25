@@ -16,11 +16,17 @@ pub(in crate::parser) fn comma_list_ends_here(r: &str) -> bool {
 
 /// Parse a comma expression (may produce a list).
 pub(in crate::parser) fn parse_comma_or_expr(input: &str) -> PResult<'_, Expr> {
-    parse_comma_or_expr_impl(input, false)
+    comma_list_of(input, false, expression)
 }
 
-fn parse_comma_or_expr_impl(input: &str, item_context: bool) -> PResult<'_, Expr> {
-    let (rest, first) = expression(input)?;
+/// A comma list whose elements `element` parses.
+// Cost: O(n), n = length of the list.
+fn comma_list_of(
+    input: &str,
+    item_context: bool,
+    element: fn(&str) -> PResult<'_, Expr>,
+) -> PResult<'_, Expr> {
+    let (rest, first) = element(input)?;
     let (r, _) = ws(rest)?;
     if r.starts_with(',') && !r.starts_with(",,") {
         let (r, _) = parse_char(r, ',')?;
@@ -37,22 +43,20 @@ fn parse_comma_or_expr_impl(input: &str, item_context: bool) -> PResult<'_, Expr
         let mut items = vec![first];
         let mut sigil =
             crate::ast::left_sigil::after(crate::ast::left_sigil::LeftSigil::Unset, &items[0]);
-        let (mut r, second) = crate::ast::left_sigil::inherit(r, sigil, || expression(r))?;
+        let (mut r, second) = crate::ast::left_sigil::inherit(r, sigil, || element(r))?;
         sigil = crate::ast::left_sigil::after(sigil, &second);
         items.push(second);
         loop {
             let (r2, _) = ws(r)?;
             if !r2.starts_with(',') {
-                let items = normalize_comma_list_items(items);
-                return Ok((r2, finalize_list(items)));
+                return Ok((r2, finish_comma_list(items)));
             }
             let (r2, _) = parse_char(r2, ',')?;
             let (r2, _) = ws(r2)?;
             if comma_list_ends_here(r2) {
-                let items = normalize_comma_list_items(items);
-                return Ok((r2, finalize_list(items)));
+                return Ok((r2, finish_comma_list(items)));
             }
-            let (r2, next) = crate::ast::left_sigil::inherit(r2, sigil, || expression(r2))?;
+            let (r2, next) = crate::ast::left_sigil::inherit(r2, sigil, || element(r2))?;
             sigil = crate::ast::left_sigil::after(sigil, &next);
             items.push(next);
             r = r2;
@@ -81,49 +85,26 @@ pub(in crate::parser) fn parse_comma_or_expr_item_no_word_logical(
 }
 
 fn parse_comma_or_expr_no_wl_impl(input: &str, item_context: bool) -> PResult<'_, Expr> {
-    let (rest, first) = expression_no_word_logical(input)?;
-    let (r, _) = ws(rest)?;
-    if r.starts_with(',') && !r.starts_with(",,") {
-        let (r, _) = parse_char(r, ',')?;
-        let (r, _) = ws(r)?;
-        if comma_list_ends_here(r) {
-            if item_context {
-                return Ok((r, first));
-            }
-            return Ok((r, Expr::ArrayLiteral(vec![first])));
-        }
-        let mut items = vec![first];
-        let mut sigil =
-            crate::ast::left_sigil::after(crate::ast::left_sigil::LeftSigil::Unset, &items[0]);
-        let (mut r, second) =
-            crate::ast::left_sigil::inherit(r, sigil, || expression_no_word_logical(r))?;
-        sigil = crate::ast::left_sigil::after(sigil, &second);
-        items.push(second);
-        loop {
-            let (r2, _) = ws(r)?;
-            if !r2.starts_with(',') {
-                let items = normalize_comma_list_items(items);
-                return Ok((r2, finalize_list(items)));
-            }
-            let (r2, _) = parse_char(r2, ',')?;
-            let (r2, _) = ws(r2)?;
-            if comma_list_ends_here(r2) {
-                let items = normalize_comma_list_items(items);
-                return Ok((r2, finalize_list(items)));
-            }
-            let (r2, next) =
-                crate::ast::left_sigil::inherit(r2, sigil, || expression_no_word_logical(r2))?;
-            sigil = crate::ast::left_sigil::after(sigil, &next);
-            items.push(next);
-            r = r2;
-        }
-    }
+    let (rest, list) = comma_list_of(input, item_context, expression_no_word_logical)?;
     // `my @x = 1 ... 4 ... 1`: one list-associative chain, not a sequence of a
     // sequence.
     Ok((
         rest,
-        crate::rakuast::list_infix::normalize_sequence_waypoints(first),
+        crate::rakuast::list_infix::normalize_sequence_waypoints(list),
     ))
+}
+
+/// One operand of a feed operator: everything tighter than the feed, which is
+/// a comma list with its word logicals.
+// Cost: O(n), n = length of the operand.
+pub(in crate::parser) fn parse_feed_operand(input: &str) -> PResult<'_, Expr> {
+    comma_list_of(input, false, crate::parser::expr::expression_no_feed)
+}
+
+/// The expression a comma list of `items` is.
+// Cost: O(n), n = number of items.
+fn finish_comma_list(items: Vec<Expr>) -> Expr {
+    finalize_list(normalize_comma_list_items(items))
 }
 
 /// If the list has exactly one item, return it directly instead of wrapping
@@ -154,9 +135,12 @@ pub fn normalize_comma_list_items(items: Vec<Expr>) -> Vec<Expr> {
     // the bracket/assign spellings now agree with the parenthesised one by
     // construction. It also brings the `minmax` lift with it, which this site
     // never had (`my @m = 1, 2 minmax 3, 4` is `1..4`, not `1, 2..3, 4`).
-    crate::parser::lift_feed_in_list(merge_sequence_seeds(
-        crate::parser::primary::lift_list_infix_in_arg_list(items),
-    ))
+    match crate::parser::lift_feed_in_list(items, finish_comma_list) {
+        Ok(feed) => vec![feed],
+        Err(items) => {
+            merge_sequence_seeds(crate::parser::primary::lift_list_infix_in_arg_list(items))
+        }
+    }
 }
 
 /// In a comma-separated list, if the last item is a sequence expression
@@ -219,12 +203,7 @@ fn is_sequence_binary(expr: &Expr) -> bool {
 }
 
 /// Fold `seeds` into the LHS of the sequence at (or inside) `last`.
-///
-/// A feed is the loosest operator in Raku, so it sits *outside* the sequence:
-/// `$[1], -> @p {...} ... * ==> f()` is `(($[1], -> @p {...}) ... *) ==> f()`. The
-/// comma-list splitter sees the whole `-> @p {...} ... * ==> f()` as one element, so
-/// the sequence to merge into is one level down, under the feed's source.
-// ast-walkers: allow -- a rewrite along the source spine of a feed
+// Cost: O(s), s = number of seeds.
 fn merge_seeds_into_sequence(last: &Expr, seeds: &[Expr]) -> Option<Expr> {
     match last {
         Expr::Binary {
@@ -237,20 +216,6 @@ fn merge_seeds_into_sequence(last: &Expr, seeds: &[Expr]) -> Option<Expr> {
                 op: op.clone(),
                 right: right.clone(),
                 form: Default::default(),
-            })
-        }
-        Expr::Feed {
-            source,
-            sink,
-            append,
-            left_is_source,
-        } if *left_is_source => {
-            let merged_source = merge_seeds_into_sequence(source, seeds)?;
-            Some(Expr::Feed {
-                source: Box::new(merged_source),
-                sink: sink.clone(),
-                append: *append,
-                left_is_source: *left_is_source,
             })
         }
         _ => None,
