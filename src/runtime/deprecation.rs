@@ -50,7 +50,7 @@ pub(crate) fn record_deprecation(
         let key = DeprecationKey {
             kind: kind.to_string(),
             name: name.to_string(),
-            package: package.to_string(),
+            package: crate::value::user_facing_type_name(package).into_owned(),
             message: message.to_string(),
         };
         // Find existing entry for this key+file

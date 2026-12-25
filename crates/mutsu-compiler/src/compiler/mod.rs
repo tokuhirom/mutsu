@@ -1473,6 +1473,10 @@ pub struct Compiler {
     /// it learns its target name too late to be answered any other way. Empty for a
     /// compilation unit's own compiler. See [`lex_scope::LexScopeChain`].
     enclosing_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// `CompiledCode::writable_free_scalars` of the closure whose body this
+    /// compile repeats on its own: the scopes that say so are not among
+    /// `enclosing_scopes` then. Handed on to nested compiles.
+    origin_writable_scalars: Vec<Symbol>,
     /// The static scopes around the declaration that a chunk of its own (an
     /// attribute's default, a statement of a class body) belongs to. Names
     /// resolve without them there; they only tell an `EVAL` in the chunk which
@@ -2731,6 +2735,7 @@ impl Compiler {
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
+            origin_writable_scalars: Vec::new(),
             declaring_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
             eval_caller_vars: Default::default(),
@@ -3998,6 +4003,7 @@ impl Compiler {
             }
         }
         sub.enclosing_scopes = self.full_scope_chain();
+        sub.origin_writable_scalars = self.origin_writable_scalars.clone();
         sub.declaring_scopes = self.declaring_scopes.clone();
         self.inherit_my_over_our(sub);
         sub.enclosing_unit_root = self.unit_root_index();
@@ -7151,6 +7157,9 @@ impl Compiler {
             self.code.needs_env_sync[slot as usize] = true;
             let name = Symbol::intern(&self.code.locals[slot as usize]);
             self.code.shadowed_body_lexicals.push(name);
+        }
+        if !self.origin_writable_scalars.is_empty() {
+            self.record_writable_free_scalars();
         }
         self.take_compiled()
     }

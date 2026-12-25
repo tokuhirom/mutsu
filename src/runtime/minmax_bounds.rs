@@ -30,9 +30,16 @@ fn range_bounds(value: &Value) -> Option<Bounds> {
 /// The endpoints as the Range holds them, and its exclusions.
 // Cost: O(1).
 fn held_bounds(value: &Value) -> Option<Bounds> {
+    // An open end is held as the extreme of `i64`.
     let ints = |a, b, excludes_lo, excludes_hi| Bounds {
-        lo: Value::int(a),
-        hi: Value::int(b),
+        lo: match a {
+            i64::MIN => Value::num(f64::NEG_INFINITY),
+            _ => Value::int(a),
+        },
+        hi: match b {
+            i64::MAX => Value::num(f64::INFINITY),
+            _ => Value::int(b),
+        },
         excludes_lo,
         excludes_hi,
     };
@@ -47,13 +54,22 @@ fn held_bounds(value: &Value) -> Option<Bounds> {
             excl_start,
             excl_end,
         } => Bounds {
-            lo: (**start).clone(),
-            hi: (**end).clone(),
+            lo: written_end(start, f64::NEG_INFINITY),
+            hi: written_end(end, f64::INFINITY),
             excludes_lo: excl_start,
             excludes_hi: excl_end,
         },
         _ => return None,
     })
+}
+
+/// An endpoint, a `*` being the infinity it stands for.
+// Cost: O(1).
+fn written_end(end: &Value, infinity: f64) -> Value {
+    match end.view() {
+        ValueView::Whatever | ValueView::HyperWhatever => Value::num(infinity),
+        _ => end.clone(),
+    }
 }
 
 /// `left cmp right` as a sign, or the ambiguity of a `Real` and a `Code`.

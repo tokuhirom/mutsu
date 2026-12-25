@@ -277,8 +277,9 @@ impl Compiler {
     /// with a declaration of its own, from the closure compile `origin` of the
     /// same body: past that block the name is the enclosing variable again
     /// (`gather { { my $x = 5 }; take $x }`), which a fresh compiler of the
-    /// body alone takes for the block's slot (#23440).
-    // Cost: O(f), f = such names (almost always none).
+    /// body alone takes for the block's slot (#23440). The enclosing scalars
+    /// known to be writable stay so.
+    // Cost: O(f), f = such names and scalars.
     pub fn seed_enclosing_variables_from(&mut self, origin: &crate::opcode::CompiledCode) {
         self.enclosing_local_names.extend(
             origin
@@ -286,6 +287,7 @@ impl Compiler {
                 .iter()
                 .map(|sym| sym.as_str().to_string()),
         );
+        self.origin_writable_scalars = origin.writable_free_scalars.clone();
     }
 
     /// Compile the code as a statement of a role body that composition runs
