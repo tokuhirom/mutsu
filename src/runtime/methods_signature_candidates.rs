@@ -46,7 +46,9 @@ impl Interpreter {
 
 
     pub(crate) fn capture_to_call_args(value: &Value) -> Vec<Value> {
-        match value.view() {
+        // An itemized Capture (`$c.item`, an element of an Array) is still
+        // the Capture.
+        match value.descalarize().view() {
             ValueView::Capture { positional, named } => {
                 // A positional Pair travels as the positional (`ValuePair`)
                 // flavour, as a call site's `ContainerizePair` makes it;

@@ -657,7 +657,7 @@ impl Interpreter {
     pub(crate) fn build_upto_range(&mut self, bound: Value) -> Result<Value, RuntimeError> {
         // The bound is read by value: a `Proxy` (an element of a native
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
-        let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
+        let bound = loan_env!(self, auto_fetch_proxy(&bound))?.into_deref();
         Self::unhandled_failure_error(&bound)?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;

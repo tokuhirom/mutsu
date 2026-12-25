@@ -535,10 +535,14 @@ impl Value {
     /// callers that already own the value). Canonical replacement for the former
     /// `runtime::methods_mut::strip_scalar`.
     pub fn into_descalarized(self) -> Value {
-        match self.into_repr() {
-            ValueRepr::Scalar(inner) => inner.into_descalarized(),
-            other => Value::from_repr(other),
+        // A value that is no `Scalar` is handed back as it is: rebuilt from its
+        // parts it can lose what they do not carry (an instance's identity,
+        // the endpoints of an allomorph Range).
+        let held = self.descalarize();
+        if std::ptr::eq(held, &self) {
+            return self;
         }
+        held.clone()
     }
     pub fn set(s: HashSet<String>) -> Self {
         Value::Set(crate::gc::Gc::new(SetData::new(s)), false)

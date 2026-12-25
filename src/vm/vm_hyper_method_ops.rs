@@ -497,6 +497,7 @@ impl Interpreter {
             self.stack.push(Value::array(result));
             return Ok(());
         }
+        let target = self.hyper_self_list(target)?;
         self.consume_hyper_seq_target(&target)?;
         // A not-yet-forced lazy list (`gather { take 1 }`, a finite `.map` pipe,
         // or an explicitly `lazy`-marked but finite list) carries an EMPTY
@@ -1681,6 +1682,18 @@ impl Interpreter {
         )
     }
 
+    /// The target of a hyper, a `Supply` or a `Channel` being the list of
+    /// what it emits or receives.
+    // Cost: O(1) for any other target; else as its `.list`.
+    fn hyper_self_list(&mut self, target: Value) -> Result<Value, RuntimeError> {
+        if crate::builtins::method_table::receiver_step::is_supply(&target)
+            || matches!(target.view(), ValueView::Channel(_))
+        {
+            return self.try_compiled_method_or_interpret(target, "list", vec![]);
+        }
+        Ok(target)
+    }
+
     /// Whether a hyper hands `callable` whole elements: a routine declared
     /// `is nodal`, or a core routine that is.
     // Cost: O(1).
@@ -1731,6 +1744,7 @@ impl Interpreter {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCallDynamic target")
         })?;
         let (target, _target_was_itemized) = hyper_target(target);
+        let target = self.hyper_self_list(target)?;
         self.consume_hyper_seq_target(&target)?;
         // Force a not-yet-cached lazy list before reading its items (mirrors
         // the non-dynamic `exec_hyper_method_call_op`; see its comment).
@@ -1756,6 +1770,10 @@ impl Interpreter {
             keys.iter()
                 .map(|k| map.get(k).cloned().unwrap_or(Value::NIL))
                 .collect()
+        } else if matches!(target.view(), ValueView::Instance { .. })
+            && let Some(elems) = self.try_iterable_instance_items(&target)?
+        {
+            elems
         } else {
             hyper_source_items(&target)
         };
@@ -1867,9 +1885,18 @@ impl Interpreter {
 /// Returns the unwrapped container and whether it *was* itemized, which a
 /// mutating hyper needs to restore when it writes the result back to a
 /// scalar-held target (`$q>>++` leaves `$q` itemized).
+///
+/// A `Match` is the list of its positional captures (`$/».Str`).
 fn hyper_target(target: Value) -> (Value, bool) {
+    if target.is_match_instance() {
+        return (target.match_list_view(), false);
+    }
     let was_itemized = matches!(target.view(), ValueView::Scalar(..));
-    (target.into_descalarized(), was_itemized)
+    let target = target.into_descalarized();
+    if was_itemized && target.is_match_instance() {
+        return (target.match_list_view(), true);
+    }
+    (target, was_itemized)
 }
 
 /// The elements an `Iterable` instance's `iterator` produced, as a List.

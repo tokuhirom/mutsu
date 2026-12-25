@@ -1070,6 +1070,12 @@ impl Interpreter {
                         batch_elems = Some(arg.to_f64() as usize);
                     }
                 }
+                // `:elems` is 0 by default: without a time each value is a
+                // batch of its own.
+                batch_elems = batch_elems.filter(|&elems| elems > 0);
+                if batch_elems.is_none() && batch_seconds.is_none() {
+                    batch_elems = Some(1);
+                }
 
                 // Over a live source the stage is a per-tap recipe
                 // (ADR-18443).
