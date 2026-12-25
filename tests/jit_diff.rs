@@ -223,3 +223,45 @@ fn unsupported_opcode_bails_out_cleanly() {
         );
     }
 }
+
+/// Every statement shape of the t/ file about hot routines with loops, with
+/// each chunk compiled at its first call.
+#[test]
+fn statements_in_hot_routines_run_natively() {
+    let src = include_str!("../t/routines/jit-loops-in-hot-routines.t");
+    let (out, err, ok) = run(src, &[("MUTSU_JIT", "on"), ("MUTSU_JIT_THRESHOLD", "1")]);
+    assert!(ok, "a test failed natively:\n{out}\n{err}");
+}
+
+/// A routine around a loop compiles later than a straight-line one: at
+/// threshold `t` it waits for `20t - 19` calls (`vm_jit_heat`).
+#[test]
+fn function_around_a_loop_compiles_later() {
+    let compiles = |calls: u32| {
+        let src = format!(
+            "sub sum($n) {{ my $s = 0; my $i = 0; while $i < $n {{ $s = $s + $i; $i = $i + 1 }}; $s }}\n\
+             my $r; $r = sum(0) for ^{calls};\nsay $r;"
+        );
+        let (out, err, ok) = run(
+            &src,
+            &[
+                ("MUTSU_JIT", "on"),
+                ("MUTSU_JIT_THRESHOLD", "20"),
+                ("MUTSU_VM_STATS", "1"),
+            ],
+        );
+        assert!(ok, "run failed: {err}");
+        assert_eq!(out, "0\n");
+        err.lines()
+            .find_map(|l| l.split("jit: compiles=").nth(1))
+            .and_then(|l| l.split(' ').next())
+            .and_then(|n| n.parse::<u32>().ok())
+            .expect("no jit stats line")
+    };
+    if cfg!(feature = "jit") {
+        assert!(
+            compiles(450) > compiles(300),
+            "the routine did not compile once it was hot"
+        );
+    }
+}

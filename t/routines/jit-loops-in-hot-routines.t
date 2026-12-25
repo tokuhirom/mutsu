@@ -1,7 +1,7 @@
 use Test;
 
 # #23855: a routine that contains loops and `given` runs natively once hot;
-# each shape here is called often enough to be compiled.
+# `tests/jit_diff.rs` runs this file with every routine compiled at its first call.
 
 plan 37;
 

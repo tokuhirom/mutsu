@@ -1,11 +1,11 @@
 //! When an op range is hot enough to compile.
 //!
 //! Most ranges compile at [`jit_threshold`] entries. A range around a loop, a
-//! `given`, a `do` block or a `~~` waits ten times longer: a shim runs such a
+//! `given`, a `do` block or a `~~` waits twenty times longer: a shim runs such a
 //! statement as one step (`vm_jit_compound_step`), and its body compiles in its
 //! own right, so native code around it saves only the dispatch of the ops in
-//! between. One `for` body of the grammar-actions footprint workload cost 3.3M
-//! instructions to compile and ran 240 times.
+//! between. Compiling costs about 50,000 instructions an op, which that saving
+//! takes a few thousand entries to earn back.
 
 use super::vm_jit::jit_threshold;
 use crate::opcode::CompiledCode;
@@ -15,7 +15,7 @@ use crate::opcode::CompiledCode;
 // Cost: O(1).
 pub(super) fn statement_threshold() -> u32 {
     let t = jit_threshold();
-    t.saturating_add(t.saturating_sub(1).saturating_mul(9))
+    t.saturating_add(t.saturating_sub(1).saturating_mul(19))
 }
 
 /// Whether `[start, end)` holds an op that runs a statement of its own.
