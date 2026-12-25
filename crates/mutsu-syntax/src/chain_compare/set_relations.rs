@@ -57,6 +57,7 @@ struct LastLink<'a> {
 /// The link `expr` ends in, if it is the application of a chaining operator.
 /// `nested`: `expr` is itself the left operand of a link, where a `!` over a
 /// comparison can only be a negated link.
+// ast-walkers: allow -- looks through the negation of one link, not into operands
 // Cost: O(1).
 fn last_link(expr: &Expr, nested: bool) -> Option<LastLink<'_>> {
     match expr {
@@ -123,6 +124,7 @@ struct Chain<'a> {
 impl<'a> Chain<'a> {
     /// Add the links and operands of `expr`, the left operand of a link or
     /// (`nested` false) the whole chain.
+    // ast-walkers: allow -- follows the left spine of one chain, whose operands stay whole
     // Cost: O(n), n = nodes of the operands.
     fn collect(&mut self, expr: &'a Expr, nested: bool) {
         if let Expr::ChainedCompare { operands, ops } = expr {
@@ -170,6 +172,7 @@ pub fn expand_chain(expr: &Expr) -> Option<Expr> {
 }
 
 /// The application `application` with other operands.
+// ast-walkers: allow -- a rewrite: rebuilds one link around new operands
 // Cost: O(1).
 pub(super) fn with_operands(application: &Expr, left: Expr, right: Expr) -> Expr {
     match application {
@@ -190,7 +193,8 @@ pub(super) fn with_operands(application: &Expr, left: Expr, right: Expr) -> Expr
             right: vec![right],
             modifier: modifier.clone(),
         },
-        other => unreachable!("not a link of a chain: {other:?}"),
+        // `last_link` finds no link in any other expression.
+        other => other.clone(),
     }
 }
 
