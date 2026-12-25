@@ -526,7 +526,9 @@ impl Compiler {
             });
             self.emit_slice_fatalize(None);
         } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
-            && let Some(source) = self.symbolic_container_source(iterable)
+            && let Some(source) = self
+                .symbolic_container_source(iterable)
+                .or_else(|| self.assigned_element_source(iterable))
         {
             // `for $::($n) { $_ = 5 }`: the variable the name spells.
             self.compile_choice_operand(&source, true);

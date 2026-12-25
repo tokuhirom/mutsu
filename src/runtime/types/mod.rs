@@ -41,9 +41,10 @@ mod role_mixin_class;
 mod role_set;
 pub(in crate::runtime) use role_set::{
     anonymous_role_display, attribute_conflict_error, attribute_spelling, only_and_multi_message,
-    unresolved_method_error, unresolved_multi_error,
+    unimplemented_multi_error, unresolved_method_error, unresolved_multi_error,
 };
 mod roles;
+mod role_application;
 pub(crate) mod running_package;
 mod signature;
 pub(crate) mod slurpy_lazy;

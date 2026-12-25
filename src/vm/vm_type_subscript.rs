@@ -56,7 +56,9 @@ impl Interpreter {
     // parameterization.
     pub(super) fn exec_type_name_subscript_op(
         &mut self,
+        code: &CompiledCode,
         grouped: bool,
+        name_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         let [.., target, _] = self.stack.as_slice() else {
             return Ok(());
@@ -65,6 +67,9 @@ impl Interpreter {
         let ValueView::Package(name) = target.view() else {
             return Ok(());
         };
+        if name_idx.is_some_and(|idx| self.bare_word_is_call(code, idx, name)) {
+            return Ok(());
+        }
         if name == crate::symbol::wk::any() {
             return Err(crate::runtime::runtime_class_query::not_parametric_error(
                 name,
@@ -92,6 +97,21 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Whether the bareword of constant `name_idx`, which answered the type
+    /// `ty`, was the call of a sub (`sub f { Int }; f[0]`) and not a type's
+    /// name or a constant that holds one.
+    // Cost: O(1) when the word is the type's own name, else a few probes.
+    fn bare_word_is_call(&mut self, code: &CompiledCode, name_idx: u32, ty: Symbol) -> bool {
+        let word = code.const_sym(name_idx);
+        let bare = crate::type_smiley::strip_type_smiley(word.as_str());
+        ty != word
+            && !self.has_type(bare)
+            && !self.env().contains_key(bare)
+            && (self.env().contains_key(&format!("&{bare}"))
+                || self.has_function(bare)
+                || self.has_multi_function(bare))
+    }
+
     /// The operands of the positional subscript op at `ip` are on the stack:
     /// note whether the target is a type object that no container holds, by
     /// what the compiler recorded about the target
@@ -117,9 +137,9 @@ impl Interpreter {
     // Cost: O(k), k = items of the List an element was read from, else O(1).
     fn op_reads_bare_value(&self, code: &CompiledCode, at: usize) -> bool {
         match code.ops.get(at) {
-            Some(OpCode::GetBareWord(_) | OpCode::LoadConst(_)) => true,
+            Some(OpCode::GetBareWord(..) | OpCode::LoadConst(_)) => true,
             // The topic of a `map` block, which reads it by name.
-            Some(OpCode::GetGlobal(name_idx)) => {
+            Some(OpCode::GetGlobal(name_idx, _)) => {
                 self.env_topic_is_readonly_value(u32::MAX, code.const_sym(*name_idx))
             }
             Some(OpCode::GetLocal(slot) | OpCode::GetLocalDeferred(slot)) => {

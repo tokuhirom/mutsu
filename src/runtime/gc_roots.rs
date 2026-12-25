@@ -120,6 +120,9 @@ impl Interpreter {
         // Walk the whole nested-resume chain: any level may be a List holding
         // Values (see ForLoopResumeState::inner_state).
         visit_slice(visitor, &self.async_state.gather_resume_body_stack);
+        for value in self.async_state.gather_resume_kept.values() {
+            visitor.visit_value(value);
+        }
         if let Some(collected) = &self.async_state.gather_resume_collected {
             visit_slice(visitor, collected);
         }
@@ -139,9 +142,16 @@ impl Interpreter {
                     visit_slice(visitor, body_stack);
                     visit_slice(visitor, collected);
                 }
-                ForLoopResumeState::IntRange { body_stack, .. }
-                | ForLoopResumeState::TryCatch { body_stack, .. } => {
+                ForLoopResumeState::IntRange { body_stack, .. } => {
                     visit_slice(visitor, body_stack);
+                }
+                ForLoopResumeState::TryCatch {
+                    body_stack, kept, ..
+                } => {
+                    visit_slice(visitor, body_stack);
+                    for value in kept.values() {
+                        visitor.visit_value(value);
+                    }
                 }
                 _ => {}
             }
@@ -337,7 +347,9 @@ impl Interpreter {
         for inner in self.lexicals.unit_lexicals.read().values() {
             visit_map_values(visitor, inner);
         }
-        visit_map_values(visitor, &self.lexicals.escaped_our_lexical_cells);
+        for cells in self.lexicals.escaped_our_lexical_cells.values() {
+            visit_map_values(visitor, cells);
+        }
         visit_map_values(visitor, &self.lexicals.state_vars);
         self.control
             .once_values

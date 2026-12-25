@@ -82,7 +82,7 @@ fn ctor_bare(code: &CompiledCode, call_ip: usize, slot: u32) -> Option<(usize, u
         .rev()
         .find(|&d| plain_decl(&code.ops[d]) == Some(slot))?;
     match code.ops.get(decl + 1)? {
-        OpCode::GetBareWord(name_idx) if decl + 1 < call_ip => Some((decl + 1, *name_idx)),
+        OpCode::GetBareWord(name_idx, _) if decl + 1 < call_ip => Some((decl + 1, *name_idx)),
         _ => None,
     }
 }

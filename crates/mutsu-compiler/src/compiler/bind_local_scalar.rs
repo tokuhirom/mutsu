@@ -82,7 +82,7 @@ impl super::Compiler {
         // slot (`apply_lexsub_free_slot_plan` fills `source`). The source's
         // own checks (its type, its readonly verdict) are the op's, at run
         // time.
-        if let OpCode::GetGlobal(read_name) = read
+        if let OpCode::GetGlobal(read_name, _) = read
             && *read_name == name_idx
             && *slot == u32::MAX
         {

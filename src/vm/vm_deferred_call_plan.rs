@@ -119,18 +119,7 @@ impl Interpreter {
             invocant.clone(),
             (lean_args, resume),
         );
-        // `call_compiled_method`'s report of a binder error: inside the
-        // method, as rakudo gives it.
-        Ok(result.map_err(|mut err| {
-            if !err.has_backtrace()
-                && err.control.is_none()
-                && !err.is_leave
-                && let Some(cc) = plan.def.compiled_code.as_ref()
-            {
-                self.attach_method_frame_backtrace(&mut err, owner, method_sym, &plan.def, cc);
-            }
-            err
-        }))
+        Ok(result)
     }
 
     /// The plan for a deferred call of `def`, or `None` when its shape is

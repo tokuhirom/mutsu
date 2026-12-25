@@ -6,6 +6,8 @@
 use super::registration_class_body::{ClassBodyCx, ClassBodyFlow};
 use super::*;
 
+use super::registration_role_arguments::insert_own_attribute;
+
 impl Interpreter {
     /// The `is required` trait of `decl` as its attribute keeps it: a reason
     /// that is no constant string runs now, as the class is composed, which
@@ -97,7 +99,7 @@ impl Interpreter {
             .declared_shape
             .clone()
             .or_else(|| self.resolve_dynamic_attr_shape(decl));
-        class_def.attributes.push(ClassAttributeDef {
+        let own = ClassAttributeDef {
             name: attr_name.clone(),
             is_public: decl.is_public,
             default: decl.default.clone(),
@@ -118,7 +120,8 @@ impl Interpreter {
             source_file: self.current_source_file_sym(),
             default_is_seed: decl.default_is_seed,
             default_is_trait: decl.default_is_trait,
-        });
+        };
+        insert_own_attribute(&mut class_def.attributes, own);
         if let Some(tc) = &decl.type_constraint {
             let resolved_tc =
                 self.resolve_parameterized_alias_base(&tc.replace("::?CLASS", class_name), &[]);
@@ -149,7 +152,7 @@ impl Interpreter {
     /// ("Can never assign default value ..."). The decidable case is a *defined*
     /// literal default: of the wrong type, any defined value under `:U`, or a
     /// type object under `:D` (`has Int:D $.n = Int`).
-    fn validate_static_attribute_default(
+    pub(super) fn validate_static_attribute_default(
         &mut self,
         attr_name: &str,
         sigil: char,
@@ -390,10 +393,14 @@ impl Interpreter {
         {
             self.set_current_package(cx.saved_package.clone());
             self.env = cx.saved_env.clone();
-            return Err(RuntimeError::new(format!(
-                "X::Comp::Trait::Duplicate: attribute '{}' already exists in class '{}' (possibly from role composition)",
-                attr_name_str, cx.name,
-            )));
+            return Err(RuntimeError::typed_msg(
+                "X::Role::Attribute::Exists",
+                format!(
+                    "Attribute '{}!{attr_name_str}' already exists in the class '{}', but a role also wishes to compose it",
+                    decl.sigil,
+                    crate::value::user_facing_type_name(cx.name),
+                ),
+            ));
         }
         // Rakudo complains only when it would have to generate the accessor:
         // a method of that name declared in the class body suppresses the
@@ -422,7 +429,7 @@ impl Interpreter {
             .declared_shape
             .clone()
             .or_else(|| self.resolve_dynamic_attr_shape(&decl));
-        cx.class_def.attributes.push(ClassAttributeDef {
+        let own = ClassAttributeDef {
             name: attr_name_str.clone(),
             is_public: decl.is_public,
             default: decl.default.clone(),
@@ -456,7 +463,8 @@ impl Interpreter {
             source_file: self.current_source_file_sym(),
             default_is_seed: decl.default_is_seed,
             default_is_trait: decl.default_is_trait,
-        });
+        };
+        insert_own_attribute(&mut cx.class_def.attributes, own);
         // `has C[T] $.a` where `C` declares `^parameterize` (NativeCall's
         // `CArray[uint8]`): evaluate the type once, in the declaring scope, under
         // the spelling the attribute stores, so `Attribute.type` can answer the
@@ -551,8 +559,11 @@ impl Interpreter {
                 // its starting value: X itself, evaluated this once as rakudo
                 // does, not again per `.new` (#23043).
                 if decl.default_is_trait
-                    && let Some(attr) = cx.class_def.attributes.last_mut()
-                    && attr.name == attr_name_str
+                    && let Some(attr) = cx
+                        .class_def
+                        .attributes
+                        .iter_mut()
+                        .find(|attr| attr.name == attr_name_str && attr.sigil == decl.sigil)
                 {
                     attr.default = Some(crate::opcode::DeclTraitArg::Literal(val.clone()));
                 }

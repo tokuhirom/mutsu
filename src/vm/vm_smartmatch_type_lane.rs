@@ -33,17 +33,21 @@ impl Interpreter {
         rhs_end: usize,
     ) -> Option<Value> {
         match code.ops.get(rhs_start..rhs_end)? {
-            [OpCode::GetBareWord(name_idx)] => self.smartmatch_rhs_word_type(code, *name_idx, None),
+            [OpCode::GetBareWord(name_idx, _)] => {
+                self.smartmatch_rhs_word_type(code, *name_idx, None)
+            }
             // A type name the compiler resolved to a lexical term (an
             // imported `CArray`): reading it runs no code.
-            [OpCode::GetGlobal(name_idx)] if code.const_sym(*name_idx).with_str(is_term_name) => {
+            [OpCode::GetGlobal(name_idx, _)]
+                if code.const_sym(*name_idx).with_str(is_term_name) =>
+            {
                 global_type_term(self, code, *name_idx)
             }
             // The same term the compiler gave a local slot.
             [OpCode::GetLocal(slot)] => self.local_type_term(code, *slot),
             [
                 OpCode::LexImportCall { chain_idx },
-                OpCode::GetBareWord(name_idx),
+                OpCode::GetBareWord(name_idx, _),
             ] => self.smartmatch_rhs_word_type(code, *name_idx, Some(*chain_idx)),
             [
                 rest @ ..,
@@ -62,7 +66,7 @@ impl Interpreter {
                     words => words,
                 };
                 let (base, rest) = match rest {
-                    [OpCode::GetGlobal(name), rest @ ..] => {
+                    [OpCode::GetGlobal(name, _), rest @ ..] => {
                         (global_type_term(self, code, *name)?, rest)
                     }
                     [OpCode::GetLocal(slot), rest @ ..] => {
@@ -395,10 +399,10 @@ fn bare_word_prefix(ops: &[OpCode]) -> Option<(BareWordSite, &[OpCode])> {
     match ops {
         [
             OpCode::LexImportCall { chain_idx },
-            OpCode::GetBareWord(name),
+            OpCode::GetBareWord(name, _),
             rest @ ..,
         ] => Some(((*name, Some(*chain_idx)), rest)),
-        [OpCode::GetBareWord(name), rest @ ..] => Some(((*name, None), rest)),
+        [OpCode::GetBareWord(name, _), rest @ ..] => Some(((*name, None), rest)),
         _ => None,
     }
 }

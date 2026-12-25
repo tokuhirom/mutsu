@@ -3,7 +3,6 @@
 
 use super::methods_classhow_dispatch::{mop_absent_method};
 use super::*;
-use crate::meta_ns::MetaNs;
 
 impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
@@ -99,34 +98,9 @@ impl Interpreter {
             } = role_arg.view()
             {
                 let base = base_name.resolve();
-                if let ValueView::Mixin(_, mixins) = invocant.view() {
-                    let key = MetaNs::RoleTypeargs.owned_key_for_str(&base);
-                    let has_role = invocant.does_check(&base);
-                    let args_match = if let Some(ValueView::Array(actual_args, ..)) =
-                        mixins.get(&key).map(Value::view)
-                    {
-                        actual_args.len() == type_args.len()
-                            && actual_args
-                                .iter()
-                                .zip(type_args.iter())
-                                .all(|(a, e)| self.parametric_arg_subtypes(a, e))
-                    } else {
-                        type_args.is_empty()
-                    };
-                    return Ok(Value::truth(has_role && args_match));
-                }
-                // A class composed through the MOP (`^add_role: R[T]`) keeps
-                // the parameterisation in its composed roles, as the
-                // smartmatch arm reads it.
-                let class = match invocant.view() {
-                    ValueView::Package(pkg) => Some(pkg.resolve()),
-                    ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
-                    _ => None,
-                };
-                if let Some(class) = class
-                    && self.class_composes_parameterised_role(&class, &base, type_args)
-                {
-                    return Ok(Value::TRUE);
+                let positional = crate::value::positional_role_args(type_args);
+                if let Some(does) = self.does_parameterized_role(&base, &positional, invocant) {
+                    return Ok(Value::truth(does));
                 }
                 return Ok(Value::truth(self.type_matches_value(
                     &format!(

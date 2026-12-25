@@ -210,7 +210,10 @@ impl Compiler {
     /// aliases: a variable, an element, or what a nested choice picks.
     // Cost: O(n), n = AST nodes of the operand.
     pub(super) fn compile_choice_operand(&mut self, operand: &Expr, as_item: bool) {
-        if let Some(source) = self.symbolic_container_source(operand) {
+        if let Some(source) = self
+            .symbolic_container_source(operand)
+            .or_else(|| self.assigned_element_source(operand))
+        {
             self.compile_choice_operand(&source, as_item);
         } else if Self::is_choice_topic(operand) {
             self.compile_choice_topic_as(operand, as_item);

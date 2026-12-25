@@ -330,7 +330,7 @@ impl Compiler {
                 let name = format!("__mutsu_tmp_hyper_rhs_{}", self.code.constants.len());
                 let idx = self.code.add_constant(Value::str(name));
                 self.code.emit(OpCode::Dup);
-                self.code.emit(OpCode::SetGlobal(idx));
+                self.emit_store_by_name(idx);
                 idx
             });
             self.emit_lex_import_meta(Symbol::intern(base_op));
@@ -344,13 +344,13 @@ impl Compiler {
                 let tmp_name = format!("__mutsu_tmp_hyper_assign_{}", self.code.constants.len());
                 let tmp_idx = self.code.add_constant(Value::str(tmp_name));
                 self.code.emit(OpCode::Dup);
-                self.code.emit(OpCode::SetGlobal(tmp_idx));
+                self.emit_store_by_name(tmp_idx);
                 let name_idx = self
                     .code
                     .add_constant(Value::str("__mutsu_hyper_assign_merge".to_string()));
                 let mut merge_arity = 2;
                 if let Some(rhs_idx) = merge_right_tmp {
-                    self.code.emit(OpCode::GetGlobal(rhs_idx));
+                    self.emit_read_by_name(rhs_idx);
                     let op_idx = self.code.add_constant(Value::str(base_op.to_string()));
                     self.code.emit(OpCode::LoadConst(op_idx));
                     merge_arity = 4;
@@ -367,7 +367,7 @@ impl Compiler {
                 // the result's length (rakudo: `@a «+=« (1, 2, 3)` over `[1, 2]`
                 // yields `(5 4 5)`, the last slot twice).
                 self.compile_expr(left);
-                self.code.emit(OpCode::GetGlobal(tmp_idx));
+                self.emit_read_by_name(tmp_idx);
                 let view_idx = self
                     .code
                     .add_constant(Value::str("__mutsu_hyper_assign_view".to_string()));
@@ -545,10 +545,18 @@ impl Compiler {
         if meta == "reduce"
             && let Some(name) = op.strip_prefix('&')
         {
-            return self.compile_expr(&Expr::CallOn {
-                target: Box::new(Expr::CodeVar(name.to_string())),
-                args: vec![left.clone(), right.clone()],
-            });
+            return self.compile_expr(&crate::rakuast::function_meta::assigned_value_of(
+                &Expr::CodeVar(name.to_string()),
+                left.clone(),
+                right.clone(),
+            ));
+        }
+        // `@a Z[&op] @b`: the calls of `&op` it stands for.
+        if matches!(meta, "R" | "X" | "Z")
+            && let Some(infix) = crate::rakuast::function_meta::routine_infix(op)
+        {
+            self.compile_routine_meta_op(meta, infix, written_left, written_right);
+            return;
         }
         // A grouped declaration used as an X/Z operand (`my ($a, $b) Z ...`)
         // declares its scalars in the surrounding scope and contributes a List
@@ -580,7 +588,7 @@ impl Compiler {
         // `@b R»-=« @a` is `@a »-=« @b`.
         if meta == "R"
             && let Some((marks, inner)) = hyper_infix_parts(op)
-            && Self::is_meta_assign_op(inner)
+            && crate::rakuast::function_meta::is_assignment_op(inner)
         {
             self.compile_expr_hyper_op(
                 inner,
@@ -910,7 +918,7 @@ impl Compiler {
         let spelled;
         let op = match hyper {
             Some(_) if inner == "=" => "=",
-            Some(([l, r], _)) if Self::is_meta_assign_op(inner) => {
+            Some(([l, r], _)) if crate::rakuast::function_meta::is_assignment_op(inner) => {
                 let [l, r] = if reversed {
                     [r.mirrored(), l.mirrored()]
                 } else {
@@ -946,7 +954,7 @@ impl Compiler {
         // back across the individual containers. Stash that value temporarily,
         // reuse the regular list-lvalue assignment compiler, and discard the
         // assignment helper's value so the original per-op Seq remains.
-        if Self::is_meta_assign_op(op)
+        if crate::rakuast::function_meta::is_assignment_op(op)
             && let Expr::ArrayLiteral(targets) = left
             // Literals alone are no lvalues: the general path refuses them.
             && !targets.iter().all(|t| matches!(t, Expr::Literal(_)))
@@ -960,10 +968,10 @@ impl Compiler {
             });
             let tmp_name = format!("__mutsu_meta_assign_tmp_{}", self.code.constants.len());
             let tmp_idx = self.code.add_constant(Value::str(tmp_name.clone()));
-            self.code.emit(OpCode::SetGlobal(tmp_idx));
+            self.emit_store_by_name(tmp_idx);
             let result_name = format!("__mutsu_meta_assign_result_{}", self.code.constants.len());
             let result_idx = self.code.add_constant(Value::str(result_name));
-            self.code.emit(OpCode::SetGlobal(result_idx));
+            self.emit_store_by_name(result_idx);
             let assign_call = crate::lvalue_call::assign_callable(
                 Expr::ArrayLiteral(targets.clone()),
                 Vec::new(),
@@ -971,12 +979,12 @@ impl Compiler {
             );
             self.compile_expr(&assign_call);
             self.code.emit(OpCode::Pop);
-            self.code.emit(OpCode::GetGlobal(result_idx));
+            self.emit_read_by_name(result_idx);
             return true;
         }
         // Any other left side (`@a.values X+= 1`, `$c.a Z= 1, 2`) is a list of
         // containers the operator assigns through (#23204).
-        if op == "=" || Self::is_meta_assign_op(op) {
+        if op == "=" || crate::rakuast::function_meta::is_assignment_op(op) {
             self.compile_assign_targets(left, false);
             self.code.emit(OpCode::Dup);
             self.compile_expr(right);
@@ -999,18 +1007,8 @@ impl Compiler {
     /// end in `=` (`==`, `<=`, `=~=`, …) are not assignments. Returns `None`
     /// when the op is not an assignment or the left operand is not a plain
     /// variable lvalue.
-    fn is_meta_assign_op(op: &str) -> bool {
-        op.ends_with('=')
-            && op.len() > 1
-            // `XR==`: a metaoperator over a comparison is no assignment.
-            && !matches!(
-                op.trim_start_matches('R'),
-                "==" | "!=" | "<=" | ">=" | "===" | "!==" | "<=>" | "=~=" | "=:=" | "!=:="
-            )
-    }
-
     fn meta_assign_writeback_target(op: &str, left: &Expr) -> Option<String> {
-        if !Self::is_meta_assign_op(op) {
+        if !crate::rakuast::function_meta::is_assignment_op(op) {
             return None;
         }
         match left {
@@ -1263,6 +1261,6 @@ fn hyper_infix_parts(op: &str) -> Option<([HyperArrow; 2], &str)> {
 fn reversed_assign_op(op: &str) -> Option<(&str, bool)> {
     let base = op.trim_start_matches('R');
     let reversals = op.len() - base.len();
-    (reversals > 0 && (base == "=" || Compiler::is_meta_assign_op(base)))
+    (reversals > 0 && (base == "=" || crate::rakuast::function_meta::is_assignment_op(base)))
         .then_some((base, !reversals.is_multiple_of(2)))
 }

@@ -34,7 +34,7 @@ fn isa(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
         // A built-in class with a shape (`Date`) knows its own type chain.
         ValueView::Instance { .. } if target.dispatch_shape().is_none() => return None,
-        ValueView::Package(_) => return None,
+        ValueView::Package(_) | ValueView::ParametricRole { .. } => return None,
         // A Proxy subclass's class chain is the registry's (`mu_isa_late`).
         ValueView::Proxy {
             subclass: Some(_), ..

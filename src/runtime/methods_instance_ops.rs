@@ -387,6 +387,18 @@ impl Interpreter {
         {
             return Some(Ok(src.clone()));
         }
+        if matches!(method, "raku" | "perl") && self.types.is_method_object_class(class_name.as_str()) {
+            let class = match mixin {
+                Some((_, name)) => name.to_string(),
+                None => self.code_class_name(target),
+            };
+            return Some(Ok(Value::str(Self::method_object_raku(
+                class_name,
+                &class,
+                &attributes,
+                target_id,
+            ))));
+        }
         // A declarator block's `gist` is its row (`method_table::runtime_objects`),
         // which answers before this renderer.
         if method == "gist" && self.types.is_pod_block_instance(target)

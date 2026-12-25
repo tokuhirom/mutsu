@@ -224,7 +224,7 @@ impl Interpreter {
 
     pub(in crate::runtime) fn native_scheduler(
         &mut self,
-        _attributes: &AttrMap,
+        attributes: &AttrMap,
         method: &str,
         args: Vec<Value>,
         is_current_thread: bool,
@@ -271,7 +271,10 @@ impl Interpreter {
                 let times_explicit = scheduler_times_arg(&args)?;
                 let delay = scheduler_delay(&args)?;
                 let every = scheduler_every(&args)?;
-                let catch_cb = crate::runtime::call_helpers::named_value(&args, "catch");
+                let mut catch_cb = crate::runtime::call_helpers::named_value(&args, "catch");
+                if is_current_thread && catch_cb.is_none() {
+                    catch_cb = own_uncaught_handler(attributes);
+                }
                 let stop_cb = crate::runtime::call_helpers::named_value(&args, "stop");
 
                 // When :every is set without :times, repeat indefinitely
@@ -365,12 +368,18 @@ impl Interpreter {
             }
             "uncaught_handler" => {
                 // Getter: return current uncaught_handler or Nil
+                if is_current_thread {
+                    return Ok(own_uncaught_handler(attributes).unwrap_or(Value::NIL));
+                }
                 Ok(state_scheduler::get_uncaught_handler().unwrap_or(Value::NIL))
             }
             "loads" => {
                 // Number of outstanding (spawned-but-unfinished) scheduled tasks.
-                // A CurrentThreadScheduler cue runs inline (never increments), so
-                // this is 0 once the scheduler is idle.
+                // The pool's count says nothing of a CurrentThreadScheduler,
+                // whose cue runs inline: it never has a load.
+                if is_current_thread {
+                    return Ok(Value::int(0));
+                }
                 Ok(Value::int(state_scheduler::scheduler_loads() as i64))
             }
             // Cost: O(1), cores = the process CPU count.
@@ -614,7 +623,7 @@ impl Interpreter {
             if scheduler_is_cancelled(&p.cancel_flag) {
                 break;
             }
-            if p.catch_cb.is_some() || state_scheduler::get_uncaught_handler().is_some() {
+            if p.catch_cb.is_some() {
                 self.scheduler_call_with_catch(&p.callback, &p.catch_cb)?;
             } else {
                 // The code runs inside `cue` itself: what it throws is
@@ -797,7 +806,8 @@ fn scheduler_sleep(delay: f64) -> bool {
 /// Mutable dispatch for Scheduler: handles uncaught_handler setter.
 /// Returns (result_value, updated_attributes).
 pub(in crate::runtime) fn native_scheduler_mut(
-    attributes: AttrMap,
+    is_current_thread: bool,
+    mut attributes: AttrMap,
     method: &str,
     args: Vec<Value>,
     _publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
@@ -805,7 +815,11 @@ pub(in crate::runtime) fn native_scheduler_mut(
     match method {
         "uncaught_handler" => {
             let handler = args.into_iter().next().unwrap_or(Value::NIL);
-            state_scheduler::set_uncaught_handler(handler.clone());
+            if is_current_thread {
+                attributes.insert("uncaught_handler".to_string(), handler.clone());
+            } else {
+                state_scheduler::set_uncaught_handler(handler.clone());
+            }
             Ok((handler, attributes))
         }
         _ => Err(RuntimeError::new(format!(
@@ -813,6 +827,16 @@ pub(in crate::runtime) fn native_scheduler_mut(
             method
         ))),
     }
+}
+
+/// The `uncaught_handler` given to this very `CurrentThreadScheduler`; the
+/// pool's is process-wide (`state_scheduler`).
+// Cost: O(1).
+fn own_uncaught_handler(attributes: &AttrMap) -> Option<Value> {
+    attributes
+        .get("uncaught_handler")
+        .filter(|handler| !handler.is_nil())
+        .cloned()
 }
 
 /// Check if cancelled

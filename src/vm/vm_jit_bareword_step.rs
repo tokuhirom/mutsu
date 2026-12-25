@@ -30,7 +30,7 @@ pub(super) unsafe extern "C" fn bareword_step(
         // `step` re-derives its own.
         let (vm, chunk) = unsafe { (&mut *interp, &*code) };
         let ip = op_idx as usize;
-        if let Some(&OpCode::GetBareWord(name_idx)) = chunk.ops.get(ip) {
+        if let Some(&OpCode::GetBareWord(name_idx, _)) = chunk.ops.get(ip) {
             // As the interpreter arm: a callsite line left pending by an
             // earlier call must not outlive this op.
             vm.sync_source_line(chunk, ip);
