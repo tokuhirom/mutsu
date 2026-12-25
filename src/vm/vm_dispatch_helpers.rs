@@ -214,7 +214,7 @@ impl Interpreter {
                 && (crate::builtins::arith::is_temporal_operand(left)
                     || crate::builtins::arith::is_temporal_operand(right))
             {
-                return Interpreter::apply_reduction_op(normalized_op, left, right);
+                return self.temporal_add_sub(normalized_op, left.clone(), right.clone());
             }
             if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
                 .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
@@ -617,6 +617,8 @@ impl Interpreter {
             return self.instance_truthy(val, class_name, error);
         }
         match val.view() {
+            // `so permutations(12)` counts them instead of making them.
+            ValueView::Seq(body) if let Some(count) = body.unread_known_count() => count.truthy(),
             ValueView::Package(name) => {
                 let class_name = name.as_str();
                 // A role's type object boolifies through `Mu`, never through a

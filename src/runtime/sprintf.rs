@@ -205,6 +205,8 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
         // Determine which argument to use
         let effective_arg_index = if let Some(pa) = positional_arg {
             pa
+        } else if spec == '%' {
+            args.len()
         } else {
             let idx = arg_index;
             arg_index += 1;
@@ -318,6 +320,8 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
             _ => 0.0,
         };
         let rendered = match spec {
+            // `%5%`: a percent sign in a field.
+            '%' => "%".to_string(),
             's' => match arg {
                 Some(v) => {
                     let s = v.to_string_value();

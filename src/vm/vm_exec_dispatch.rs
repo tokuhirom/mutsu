@@ -841,6 +841,7 @@ impl Interpreter {
                     && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
                 {
                     self.own_stack_top_seq_for_store(sigil)?;
+                    self.hint_stack_top_seq_copied(sigil);
                 }
                 if !is_bind_ctx
                     && !is_rebind
@@ -3196,7 +3197,7 @@ impl Interpreter {
                 self.exec_bool_bit_neg_op();
                 *ip += 1;
             }
-            // Cost: O(n), n = chars (or bytes of a Buf) of the operand.
+            // Cost: O(n), n = bytes of a Buf operand.
             OpCode::StrBitNeg => {
                 self.exec_str_bit_neg_op();
                 *ip += 1;
@@ -7115,6 +7116,11 @@ impl Interpreter {
                     *trait_idx,
                     *explicit_argument,
                 )?;
+                *ip += 1;
+            }
+            // Cost: O(1), plus one name lookup of the handler in a shell.
+            OpCode::ClaimTypeTraits { site_idx, shell } => {
+                self.exec_claim_type_traits_op(code, *site_idx, *shell);
                 *ip += 1;
             }
             // Cost: O(m), m = bytes of the name (copied and interned), plus O(1) avg table inserts

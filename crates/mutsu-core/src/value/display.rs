@@ -1009,22 +1009,13 @@ impl Value {
                 .map(|v: &Value| user_facing_type_name(&v.to_string_value()).into_owned())
                 .unwrap_or_default(),
             ValueView::Instance { attributes, .. }
-                if attributes.contains_key("year")
-                    && attributes.contains_key("month")
-                    && attributes.contains_key("day")
-                    && !attributes.contains_key("hour") =>
+                if crate::value::temporal_core::is_date(&attributes.as_map()) =>
             {
                 let (y, m, d) = crate::value::temporal_core::date_attrs(&(attributes).as_map());
                 crate::value::temporal_core::format_date(y, m, d)
             }
             ValueView::Instance { attributes, .. }
-                if attributes.contains_key("year")
-                    && attributes.contains_key("month")
-                    && attributes.contains_key("day")
-                    && attributes.contains_key("hour")
-                    && attributes.contains_key("minute")
-                    && attributes.contains_key("second")
-                    && attributes.contains_key("timezone") =>
+                if crate::value::temporal_core::is_datetime(&attributes.as_map()) =>
             {
                 let parts = crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
                 crate::value::temporal_core::format_datetime(&parts)
@@ -1122,9 +1113,14 @@ impl Value {
             // objects stringify (and so `eq`) differently even with equal attributes.
             // A storage name (a lexical class's `K\0<id>`, a role pun's `R\0pun`)
             // shows its user-facing spelling, as `.^name` does.
-            ValueView::Instance { class_name, id, .. } => {
+            // A grammar's cursor is a `Match`: its `Str` is the text matched.
+            ValueView::Instance {
+                class_name,
+                attributes,
+                id,
+            } => crate::value::match_view::live_cursor_text(&attributes).unwrap_or_else(|| {
                 format!("{}<{}>", user_facing_type_name(class_name.as_str()), id)
-            }
+            }),
             ValueView::Junction { kind, values } => {
                 let kind_str = match kind {
                     JunctionKind::Any => "any",

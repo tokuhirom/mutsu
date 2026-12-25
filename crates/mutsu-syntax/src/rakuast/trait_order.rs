@@ -28,24 +28,37 @@ fn type_trait(names: &NameScope, class: RakuAstClass, name: &str) -> Result<Item
     })))
 }
 
-/// The `traits` of an `enum`: its `does` roles and `is export`, as written.
+/// The trait clauses of an `enum`, but `is export`: its roles, its `is` traits
+/// and the block of `will complain`.
+pub(super) struct EnumClauses<'a>(
+    pub(super) &'a [String],
+    pub(super) &'a [(String, Option<Expr>)],
+    pub(super) &'a Option<Box<Expr>>,
+);
+
+/// The `traits` of an `enum`: its `does` roles, `is` traits and `is export`, as
+/// written, and its `will complain`.
 // Cost: O(t log t), t = traits.
 pub(super) fn enum_traits(
     names: &NameScope,
-    roles: &[String],
+    clauses: EnumClauses<'_>,
     export: Option<Item>,
-    spans: Option<&TypeDeclSpans>,
+    spans: &Option<Box<TypeDeclSpans>>,
 ) -> Result<Vec<Item>, ParseFailure> {
-    let does = roles
+    let EnumClauses(roles, custom_traits, complaint) = clauses;
+    let mut others = roles
         .iter()
         .map(|role| type_trait(names, RakuAstClass::TraitDoes, role))
         .collect::<Result<Vec<_>, _>>()?;
-    // Without the spans, `is export` follows the roles.
-    let at = spans.map_or(u8::MAX, |s| s.order.export);
-    Ok(interleave(
-        does,
-        export.into_iter().map(|e| (at, e)).collect(),
-    ))
+    // Not kept: a role written after an `is` trait is rendered ahead of it.
+    others.extend(super::decl_traits::view_node(names, custom_traits)?);
+    // Without the spans, `is export` follows the others.
+    let at = spans.as_ref().map_or(u8::MAX, |s| s.order.export);
+    let mut traits = interleave(others, export.into_iter().map(|e| (at, e)).collect());
+    if let Some(block) = complaint {
+        traits.push(super::will_trait::complain_node(names, block)?);
+    }
+    Ok(traits)
 }
 
 /// The `traits` of a `subset`: `is export`, its own `is` traits and the `of`

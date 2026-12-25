@@ -336,6 +336,7 @@ impl Interpreter {
                 lhs = self.coerce_infix_operand_numeric(lhs)?;
                 rhs = self.coerce_infix_operand_numeric(rhs)?;
             }
+            Self::refuse_failure_operands(op, &lhs, &rhs)?;
             if let Ok(value) = Self::apply_reduction_op(op, &lhs, &rhs) {
                 acc = value;
             } else {

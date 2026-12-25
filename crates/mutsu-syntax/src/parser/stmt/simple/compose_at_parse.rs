@@ -747,11 +747,13 @@ pub(in crate::parser) fn enum_composes_at_parse(decl: &Stmt) -> bool {
             is_my: false,
             base_type,
             roles,
+            custom_traits,
             ..
         } => {
             !name.resolve().is_empty()
                 && !crate::qualified::is_qualified(*name)
                 && roles.is_empty()
+                && custom_traits.is_empty()
                 && base_type.as_deref().is_none_or(type_resolves)
                 && variants
                     .iter()

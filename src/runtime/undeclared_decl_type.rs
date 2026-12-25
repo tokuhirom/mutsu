@@ -275,6 +275,7 @@ impl crate::runtime::type_state::TypeState {
                 " in parameter declaration",
                 in_scope,
             ),
+            UndeclaredType::Parent { child, parent } => self.unknown_parent_error(&child, &parent),
             UndeclaredType::Return(constraint) => {
                 let mut attrs = ValueMap::default();
                 for (name, value) in self.undeclared_type_attrs(written_name(&constraint), in_scope) {

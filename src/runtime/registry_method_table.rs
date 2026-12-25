@@ -463,6 +463,24 @@ impl Registry {
         Some(entry.user_candidates.make_mut().as_mut_slice())
     }
 
+    /// Put back the `rows` whose name has no user candidate of `owner` now.
+    // Cost: O(r), r = rows.
+    pub(crate) fn restore_missing_methods(
+        &mut self,
+        owner: Symbol,
+        rows: Vec<(Symbol, Vec<MethodDef>)>,
+    ) {
+        for (name, defs) in rows {
+            let present = self
+                .method_entries
+                .get(&MethodEntryKey { owner, name })
+                .is_some_and(|entry| !entry.user_candidates.is_empty());
+            if !present && !defs.is_empty() {
+                self.set_user_methods(owner, name, defs);
+            }
+        }
+    }
+
     /// Snapshots every user-owned row `owner` currently has, for rollback
     /// (ADR-0019 F4c design note (4)'s `ClassRegSnapshot`/EVAL-rollback
     /// mechanisms). `MethodDef` clones are shallow (`body` is an `Arc`).
