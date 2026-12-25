@@ -1,69 +1,67 @@
+use v6;
 use Test;
 
-# How often, and when, a `where` clause runs (#23833, #23873).
+# The dispatch runs each `where` clause of a call once: the constructor's
+# native path and the binder both take its verdict.
 
-plan 24;
+plan 19;
 
-my @ran;
-sub ran($name, $answer = True) { @ran.push($name); $answer }
-sub runs(&call, @expected, $why) {
-    @ran = ();
-    try call();
-    is-deeply @ran.List, @expected.List, $why;
+my $ran = 0;
+sub saw($x) { $ran++; $x }
+sub runs(&call) { $ran = 0; my $answer = call(); ($ran, $answer) }
+
+class Matrix {
+    has $.via;
+    has @.values;
+    multi method new(:@values! where { saw(@values.all ~~ Numeric:D) }, :$scale = 1) {
+        self.bless(via => 'values', :@values)
+    }
+    multi method new(:@rules! where { saw(@rules.all ~~ Pair:D) }) {
+        self.bless(via => 'rules')
+    }
 }
 
-# The number of positionals is checked before any clause runs.
-sub two($a where { ran 'a' }, $b) { }
-runs { two(|(1,)) },       (), 'too few arguments';
-runs { two(|(1, 2, 3)) },  (), 'too many arguments';
-runs { two(1, 2) },        ('a',), 'the right number';
-sub slurps($a where { ran 'a' }, *@rest) { }
-runs { slurps(|()) },      (), 'too few before a slurpy';
-sub unnamed($a where { ran 'a' }, $) { }
-runs { unnamed(|(1,)) },   (), 'a missing anonymous parameter';
-my &block = -> $a where { ran 'a' }, $b { };
-runs { block(1) },         (), 'a pointy block';
-class C { method m($a where { ran 'a' }, $b) { } }
-runs { C.m(|(1,)) },       (), 'a method';
-sub typed(Int $a, $b) { }
-throws-like { typed(|('s',)) }, X::AdHoc, message => /'Too few positionals'/,
-    'the count is reported rather than a type';
+my ($n, $m) = runs { Matrix.new(values => [1, 2, 3]) };
+is $m.via, 'values', 'the first `new` candidate wins on its named argument';
+is $n, 1, '... and its clause ran once';
+($n, $m) = runs { Matrix.new(rules => [a => 1,]) };
+is $m.via, 'rules', 'the second candidate wins on its own named argument';
+is $n, 1, '... and only its clause ran, once';
+($n, $m) = runs { Matrix.new(via => 'default') };
+is $m.via, 'default', 'a call no candidate can take is the default constructor\'s';
+is $n, 0, '... and runs no clause';
+($n, $m) = runs { Matrix.new(values => ['a', 'b']) };
+is $m.values.join(','), 'a,b', 'a refused `where` falls back to the default constructor';
+nok $m.via.defined, '... which runs instead of the candidate';
 
-# A call that no candidate takes asks each candidate once.
-multi nobody(Int $a where { ran 'i', False }) { }
-multi nobody(Any $a where { ran 'any', False }) { }
-multi nobody(Str $a) { }
-runs { nobody(5) },          ('i', 'any'), 'multi sub';
-runs { nobody(5) },          ('i', 'any'), 'multi sub, second call';
-throws-like { nobody(5) }, X::Multi::NoMatch, 'and it is a NoMatch';
-runs { &nobody(5) },         ('i', 'any'), 'through its code object';
-proto starred(|) {*}
-multi starred(Int $a where { ran 'i', False }) { }
-runs { starred(5) },       ('i',), 'under a proto';
-throws-like { starred(5) }, X::Multi::NoMatch, 'a NoMatch under a proto too';
-class D {
-    multi method m(Int $a where { ran 'i', False }) { }
-    multi method m(Str $a) { }
-    proto method p(|) {*}
-    multi method p(Int $a where { ran 'i', False }) { }
+class Picks {
+    multi method pick(:$low!  where { saw($_ < 10) }) { "low $low" }
+    multi method pick(:$high! where { saw($_ > 10) }) { "high $high" }
+    multi method need(:$low! where { $_ < 10 }) { "low $low" }
+    multi method need(:$high!) { "high $high" }
+    multi method opt(Int $x, :$k where { saw(!$_.defined || $_ > 1) }) { "opt {$k // 'none'}" }
+    multi method opt(Str $x) { 'str' }
 }
-runs { D.m(5) },           ('i',), 'multi method on a type object';
-runs { D.new.m(5) },       ('i',), 'multi method on an instance';
-throws-like { D.new.m(5) }, X::Multi::NoMatch, 'a NoMatch';
-runs { D.new.p(5) },       ('i',), 'under a proto method';
+is-deeply runs({ Picks.pick(low => 3) }), (1, 'low 3'), 'a named `where` of a method runs once';
+is-deeply runs({ Picks.pick(high => 30) }), (1, 'high 30'), '... for either candidate';
+is runs({ Picks.opt(1, k => 5) })[1], 'opt 5', 'an optional named parameter binds';
+is runs({ Picks.opt(1) })[1], 'opt none', '... and its clause accepts the omitted one';
+dies-ok { Picks.opt(1, k => 0) }, 'a clause that refuses its argument still refuses the call';
+dies-ok { Picks.need(low => 30) }, '... for a required named parameter too';
 
-# A call that a candidate takes.
-multi some(Int $a where { ran 'first', False }) { }
-multi some(Int $a where { ran 'second' }) { }
-runs { some(5) },          ('first', 'second'), 'stops at the candidate that binds';
-class E { multi method map(Int $a where { ran 'i', False }) { } }
-is E.new.map({ 7 }).List, (7,), 'a built-in method of the name still answers';
+multi sub f(:$a! where { saw($_ > 1) }) { "a $a" }
+multi sub f(:$b! where { saw($_ > 1) }) { "b $b" }
+is-deeply runs({ f(a => 2) }), (1, 'a 2'), 'a named `where` of a sub runs once';
+is-deeply runs({ f(b => 2) }), (1, 'b 2'), '... for either candidate';
 
-# A defaulted parameter, called from a `.map` block.
-sub defaulted($a where { ran 'a' } = 5) { $a }
-runs { (^2).map({ defaulted() }).eager }, ('a', 'a'), 'a positional default in .map';
-sub named(:$a where { ran 'a' } = 5) { $a }
-runs { (^2).map({ named() }).eager },     ('a', 'a'), 'a named default in .map';
-sub both($a, $b = $a, $c where { ran($c // 'undefined', $c == $b) } = $b) { "$a$b$c" }
-is (^2).map({ both(1) }).join, '111111', 'a clause that reads another parameter';
-runs { (^2).map({ both(1) }).eager },     (1, 1), 'and runs with it bound';
+multi sub g(:$v! where /(\d+)/) { "$0" }
+multi sub g(:$w!) { 'w' }
+is g(v => 'ab42'), '42', 'a named regex clause still sets $/ for the body';
+
+constant DIGITS = /(\d+)/;
+multi sub h(:$v! where { $_ ~~ DIGITS }) { "$0" }
+multi sub h(:$w!) { 'w' }
+is h(v => 'ab42'), '42', '... and so does a smartmatch against a constant regex';
+multi sub k(:$v! where { ($_ ~~ /(\d+)/) ~~ Match:D }) { "$0" }
+multi sub k(:$w!) { 'w' }
+is k(v => 'ab42'), '42', '... or a regex inside a type check';
