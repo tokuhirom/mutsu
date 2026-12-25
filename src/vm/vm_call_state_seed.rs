@@ -102,8 +102,20 @@ impl Interpreter {
             let scoped_key = self.lexicals.scoped_state_key(*key);
             // The declaration has not run yet (the call returned before it):
             // what the slot or the env holds is another variable of the name.
-            if self.lexicals.get_state_var(scoped_key).is_none() {
-                continue;
+            // While the slot still holds the stored cell there is nothing to
+            // write back, and a by-name probe could find such a variable too.
+            match self.lexicals.get_state_var(scoped_key) {
+                None => continue,
+                Some(stored)
+                    if stored.is_container_ref()
+                        && self
+                            .locals
+                            .get(*slot)
+                            .is_some_and(|held| stored.same_binding(held)) =>
+                {
+                    continue;
+                }
+                Some(_) => {}
             }
             let env_free = code.state_env_free.get(*slot).copied().unwrap_or(false);
             let current = if env_free {
@@ -123,6 +135,17 @@ impl Interpreter {
             self.sync_state_var(scoped_key, val);
         }
     }
+}
+
+/// Whether `code` keeps values between its calls (`state`, `once`). They are
+/// keyed by the clone registered under the routine's name and by op position
+/// in the chunk that name resolves to. An entry that holds a code value (it
+/// may be a `.clone`) or another compilation of the routine leaves such a call
+/// to the paths that resolve the clone.
+// Cost: O(1).
+#[inline]
+pub(super) fn keeps_state(code: &CompiledCode) -> bool {
+    !code.state_locals.is_empty() || code.has_once
 }
 
 /// Whether `slot` of `code` holds a `state` variable, so the by-name seed
