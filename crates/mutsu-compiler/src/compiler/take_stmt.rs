@@ -3,6 +3,32 @@
 use super::*;
 
 impl Compiler {
+    /// The arguments of the call `take EXPR` is, when they are more than one
+    /// positional: a flattened list, or a list with a pair written as a named
+    /// argument (`take 1, a => 2`).
+    // Cost: O(a), a = arguments.
+    fn take_call_args(expr: &Expr, is_rw: bool) -> Option<Vec<Expr>> {
+        let named = |arg: &Expr| {
+            matches!(
+                arg.peel_spelled(),
+                Expr::Binary {
+                    op: crate::token_kind::TokenKind::FatArrow,
+                    left,
+                    ..
+                } if matches!(left.as_ref(), Expr::Literal(key) if key.as_str().is_some())
+            )
+        };
+        match expr.peel_spelled() {
+            Expr::ArrayLiteral(items) if items.iter().any(named) => Some(items.clone()),
+            Expr::Unary {
+                op: crate::token_kind::TokenKind::Pipe,
+                ..
+            } if !is_rw => Some(vec![expr.clone()]),
+            single if named(single) => Some(vec![expr.clone()]),
+            _ => None,
+        }
+    }
+
     /// Compile a [`Stmt::Take`]; with `value` the taken value stays on the
     /// stack (`take` answers it, so a block that ends in one has it).
     // Cost: as compiling the operand.
@@ -13,19 +39,14 @@ impl Compiler {
         // ordinary call path so multiple positional arguments are
         // bundled by the `take` builtin into one List item. The direct
         // Take opcode must remain for `take EXPR`, where a Slip is
-        // intentionally flattened into the gather.
-        if kind == crate::ast::TakeKind::Take
-            && matches!(
-                expr,
-                Expr::Unary {
-                    op: crate::token_kind::TokenKind::Pipe,
-                    ..
-                }
-            )
+        // intentionally flattened into the gather. So is `take a => 1`, whose
+        // pair is a named argument `take` drops.
+        if kind != crate::ast::TakeKind::LoopValue
+            && let Some(args) = Self::take_call_args(expr, is_rw)
         {
             let call = Expr::Call {
-                name: Symbol::intern("take"),
-                args: vec![expr.clone()],
+                name: Symbol::intern(if is_rw { "take-rw" } else { "take" }),
+                args,
                 listop: false,
             };
             self.compile_expr(&call);

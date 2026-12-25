@@ -88,7 +88,7 @@ impl Interpreter {
         source: Option<&str>,
         items: &[Value],
         outer: &mut Option<Value>,
-        outer_local: &mut Option<(usize, Value)>,
+        outer_local: &mut Option<super::vm_for_loop_body::SavedLoopTopic>,
     ) -> Option<Value> {
         let ([item], Some("_"), Some(held)) = (items, source, outer.as_ref()) else {
             return None;
@@ -114,7 +114,7 @@ impl Interpreter {
         self.env_mut()
             .insert_sym(crate::symbol::wk::topic(), cell.clone());
         *outer = Some(cell.clone());
-        if let Some((_, value)) = outer_local {
+        if let Some(super::vm_for_loop_body::SavedLoopTopic { value, .. }) = outer_local {
             *value = cell.clone();
         }
         Some(cell)

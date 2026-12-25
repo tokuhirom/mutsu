@@ -56,6 +56,15 @@ impl LoopItemSink {
     }
 }
 
+/// The `$_` of the frame around a `for` loop that binds its own in the same
+/// slot (see [`Interpreter::save_loop_topic_local`]).
+pub(super) struct SavedLoopTopic {
+    pub(super) slot: usize,
+    pub(super) value: Value,
+    /// The type constraint the outer `$_` was declared with.
+    declared_type: Option<String>,
+}
+
 impl Interpreter {
     /// Put the enclosing `$_` back after a `for` loop. A `for` block owns its
     /// topic — raku binds `$_` as the block's own implicit parameter — so the
@@ -72,14 +81,17 @@ impl Interpreter {
         &mut self,
         spec: &ForLoopSpec,
         saved: Option<Value>,
-        saved_local: Option<(usize, Value)>,
+        saved_local: Option<SavedLoopTopic>,
         sink: LoopItemSink,
     ) {
         if !spec.owns_topic {
             return;
         }
-        if let Some((slot, v)) = saved_local {
-            self.locals[slot] = v;
+        if let Some(saved) = saved_local {
+            self.locals[saved.slot] = saved.value;
+            if saved.declared_type.is_some() {
+                self.set_var_type_constraint("_", saved.declared_type);
+            }
         }
         // A loop that bound its topic only in its own slot never touched the
         // env's `_`: restoring it would be a write, which in a light call
@@ -109,9 +121,24 @@ impl Interpreter {
     ///
     /// `code.locals` positions never move within a frame, so the slot index
     /// stays valid across the body.
-    pub(super) fn save_loop_topic_local(&mut self, spec: &ForLoopSpec) -> Option<(usize, Value)> {
+    ///
+    /// The type a parameter `Int $_` declares is not the loop topic's, which is
+    /// another variable of the same name: it is lifted until
+    /// [`Interpreter::restore_loop_topic`].
+    pub(super) fn save_loop_topic_local(&mut self, spec: &ForLoopSpec) -> Option<SavedLoopTopic> {
         let slot = spec.topic_local? as usize;
-        Some((slot, self.locals.get(slot)?.clone()))
+        let value = self.locals.get(slot)?.clone();
+        let declared_type = self
+            .own_var_type_constraint_record(crate::symbol::wk::topic())
+            .and_then(|stored| stored.as_str().map(str::to_owned));
+        if spec.owns_topic && declared_type.is_some() {
+            self.set_var_type_constraint("_", None);
+        }
+        Some(SavedLoopTopic {
+            slot,
+            value,
+            declared_type,
+        })
     }
 
     /// Put the topic's read-only marking back to what it was before a `for`
@@ -410,7 +437,7 @@ impl Interpreter {
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let mut saved_topic_local = self.save_loop_topic_local(spec);
-        let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
+        let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let saved_topic_source = self.topic_state.take_topic_source();
         let saved_quanthash_bind = std::mem::take(&mut self.topic_state.quanthash_bind_params);
         // The tagged source name plus its compile-time-baked local slot (§1.5):

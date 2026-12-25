@@ -4685,6 +4685,9 @@ impl Interpreter {
                 self.env_mut().insert_sym(name_sym, default);
             }
         }
+        if dynamic {
+            self.note_gather_body_dynamic(code, name_sym);
+        }
         // Track this variable as declared within the current block scope.
         // BlockScope restoration uses this to avoid propagating block-local
         // variable values back to the outer scope.

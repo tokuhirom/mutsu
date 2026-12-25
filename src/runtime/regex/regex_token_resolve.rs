@@ -184,7 +184,7 @@ impl Interpreter {
             if !crate::runtime::regex_parse::regex_pattern_is_static(sub_pat) {
                 all_static = false;
             }
-            let parsed = self.parse_candidate_in_pkg(sub_pat, *sub_pkg)?;
+            let parsed = self.parse_candidate_in_pkg(sub_pat, *sub_pkg, *owner_pkg)?;
             parsed_list.push((parsed, *sub_pkg, *owner_pkg, sym_key.clone()));
         }
         let arc = std::sync::Arc::new(if dispatch_failed {
@@ -276,11 +276,14 @@ impl Interpreter {
 
     /// Parse a candidate's pattern in its OWN package so nested unqualified
     /// token references (notably char-class `<+name>` items) resolve against
-    /// the grammar that defines them, not the outer caller's package.
+    /// the grammar that defines them, not the outer caller's package. The
+    /// variables it interpolates are those of `owner_pkg`, the package its code
+    /// runs in (`rule_code_package`).
     pub(crate) fn parse_candidate_in_pkg(
         &mut self,
         sub_pat: &str,
         sub_pkg: Symbol,
+        owner_pkg: Symbol,
     ) -> Option<std::sync::Arc<RegexPattern>> {
         let saved_pkg = self.current_package_sym();
         let switch_pkg = saved_pkg != sub_pkg;
@@ -299,8 +302,19 @@ impl Interpreter {
         // silently resolves to Nil during interpolation and the array
         // vanishes from the compiled pattern instead of becoming its declared
         // alternation.
+        // The parameters the call bound (declared in the text,
+        // `mark_rule_params`) are nearer than those.
+        let params: Vec<(Symbol, Option<Value>)> =
+            super::regex_rule_params::split_rule_params(sub_pat)
+                .into_iter()
+                .flat_map(|(names, _)| names)
+                .map(Symbol::intern)
+                .map(|name| (name, self.env.get_sym(name).cloned()))
+                .collect();
         self.inject_class_body_statics(sub_pkg.as_str());
-        let parsed = self.parse_regex_for_match(sub_pat);
+        self.restore_class_body_statics(params.into_iter());
+        let parsed =
+            self.with_declaring_body_statics(owner_pkg, |this| this.parse_regex_for_match(sub_pat));
         if let Some(parsed) = &parsed
             && sub_pat.trim_start().starts_with(":ratchet")
         {
@@ -408,7 +422,7 @@ impl Interpreter {
                 let raw_empty = raw.is_empty();
                 let mut parsed_list = Vec::with_capacity(raw.len());
                 for (sub_pat, sub_pkg, owner_pkg, sym_key) in raw {
-                    if let Some(parsed) = self.parse_candidate_in_pkg(&sub_pat, sub_pkg) {
+                    if let Some(parsed) = self.parse_candidate_in_pkg(&sub_pat, sub_pkg, owner_pkg) {
                         parsed_list.push((parsed, sub_pkg, owner_pkg, sym_key));
                     }
                 }
@@ -693,7 +707,7 @@ impl Interpreter {
                     out.push((
                         super::regex_rule_params::mark_rule_params(names, &pattern),
                         def.package,
-                        def.package,
+                        interp.types.rule_code_package(def),
                         sym_val,
                     ));
                     return Ok(out);
@@ -719,7 +733,8 @@ impl Interpreter {
                 let pattern = interp.interpolate_bound_regex_scalars(&pattern);
                 let instantiated = interp.bake_bound_params_into_regex_arguments(&pattern, &param_names);
                 let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(def.name.as_str());
-                out.push((instantiated, def.package, def.package, sym_val));
+                let code_package = interp.types.rule_code_package(def);
+                out.push((instantiated, def.package, code_package, sym_val));
             }
             Ok(out)
         })

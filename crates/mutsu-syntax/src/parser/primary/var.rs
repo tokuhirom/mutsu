@@ -29,8 +29,8 @@ pub use ident::{
     is_identifier_spelling, is_pseudo_package, parse_ident_with_hyphens,
     parse_qualified_ident_with_hyphens,
 };
-pub use perl5::detect_perl5_scalar_var;
 pub use perl5::{brace_deref_text, is_brace_contextualizer};
+pub use perl5::{detect_perl5_scalar_var, perl5_scalar_var_error};
 pub use scalar::fresh_anon_state_name;
 pub(in crate::parser) use scalar::parse_symbolic_deref_segments;
 pub(in crate::parser) use scalar::{bare_dollar_is_assign_target, mint_anon_state_name};
@@ -38,7 +38,7 @@ pub use sigil_vars::is_known_word_infix;
 
 // ── pub(super): accessible from parser::primary (the parent of `var`)
 //    and all its descendants via `crate::parser::primary::var::` paths ──────
-pub(super) use scalar::{parse_dollar_paren_block_pub, parse_var_name_from_str};
+pub(super) use scalar::{parse_var_name_from_str, statement_sequence};
 pub use sigil_vars::fresh_anon_array_name;
 
 macro_rules! source_variable {

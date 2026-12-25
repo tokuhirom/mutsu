@@ -86,6 +86,10 @@ impl Interpreter {
             .or_else(|| {
                 // Fallback: check bare name in env (for closures capturing params)
                 name.strip_prefix('@')
+                    // `$*x` is another variable than `@*x`.
+                    .filter(|bare| {
+                        !bare.starts_with('*') || runtime::utils::is_builtin_dynamic_var(name)
+                    })
                     .and_then(|bare| self.env().get(bare).cloned())
             })
             .or_else(|| {
@@ -145,19 +149,10 @@ impl Interpreter {
                 // A builtin dynamic (`@*ARGS`, ...) is always
                 // "declared" by the setting, so it is exempted the
                 // same way the scalar fallback and the assignment-side
-                // `CheckDynamicVarDeclared` check are -- and so is a
-                // name this exact chunk `my @*x`-declares later on
-                // (`dynamic_declared_sym`), deferring to that
-                // declaration's own X::Dynamic::Postdeclaration throw
-                // instead of exploding on the earlier read (see the
-                // scalar `GetGlobal` fallback's fuller comment).
+                // `CheckDynamicVarDeclared` check are. A `my @*x` later in the
+                // scope is refused at compile time and needs no exception.
                 if name.strip_prefix('@').is_some_and(|n| n.starts_with('*'))
                     && !runtime::utils::is_builtin_dynamic_var(name)
-                    && !code
-                        .dynamic_declared_sym
-                        .contains(&crate::symbol::Symbol::intern(
-                            name.trim_start_matches(['$', '@', '%', '&']),
-                        ))
                 {
                     self.missing_dynamic_read(name)
                 } else if crate::qualified::is_package_array(code.const_sym(name_idx)) {
@@ -288,6 +283,10 @@ impl Interpreter {
             .or_else(|| self.get_local_by_bare_name(code, name))
             .or_else(|| {
                 name.strip_prefix('%')
+                    // `$*x` is another variable than `%*x`.
+                    .filter(|bare| {
+                        !bare.starts_with('*') || runtime::utils::is_builtin_dynamic_var(name)
+                    })
                     .and_then(|bare| self.env().get(bare).cloned())
             })
             .or_else(|| {
@@ -331,7 +330,7 @@ impl Interpreter {
             // is still `env`-live (mutated in place across calls)
             // keeps resolving through that live binding instead of
             // this store's one-time declaration-time snapshot.
-            .or_else(|| self.package_scope_lexical(name));
+            .or_else(|| self.package_scope_lexical_in(code, name));
         match val {
             // Decontainerize a top-level `ContainerRef` cell from a
             // whole-container `:=` bind (`my %h2 := %h`); the read
@@ -350,16 +349,9 @@ impl Interpreter {
                 // and `//` still falls through to its RHS. A builtin
                 // dynamic (`%*ENV`, ...) is always "declared" by the
                 // setting, exempted the same way the scalar/array
-                // fallbacks are -- and so is a name this exact chunk
-                // `my %*x`-declares later on (see the scalar
-                // `GetGlobal` fallback's fuller comment).
+                // fallbacks are.
                 if name.strip_prefix('%').is_some_and(|n| n.starts_with('*'))
                     && !runtime::utils::is_builtin_dynamic_var(name)
-                    && !code
-                        .dynamic_declared_sym
-                        .contains(&crate::symbol::Symbol::intern(
-                            name.trim_start_matches(['$', '@', '%', '&']),
-                        ))
                 {
                     let value = self.missing_dynamic_read(name)?;
                     self.stack.push(value);

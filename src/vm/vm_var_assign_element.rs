@@ -875,8 +875,15 @@ impl Interpreter {
             self.stack.truncate(self.stack.len() - 2);
             match self.one_item_store_target(&target, &index)? {
                 OneItemStore::Item => {}
+                OneItemStore::Slice(0) => {
+                    self.stack.push(Value::array_with_kind(
+                        Value::array_arc(Vec::new()),
+                        crate::value::ArrayKind::List,
+                    ));
+                    return Ok(());
+                }
                 // The slice holds the hash itself, which is no container.
-                OneItemStore::Slice(_) => {
+                OneItemStore::Slice(_) | OneItemStore::Pairs => {
                     return Err(RuntimeError::new("Cannot assign to an immutable value"));
                 }
             }
