@@ -841,6 +841,7 @@ impl Interpreter {
                     && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
                 {
                     self.own_stack_top_seq_for_store(sigil)?;
+                    self.hint_stack_top_seq_copied(sigil);
                 }
                 if !is_bind_ctx
                     && !is_rebind

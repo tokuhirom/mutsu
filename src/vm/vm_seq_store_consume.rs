@@ -45,6 +45,26 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Tell the not yet run `Seq` on top of the stack that the assignment to a
+    /// container with `sigil` about to read it copies the values out, so a
+    /// `.grep` need not alias its matches to the source, nor the Pairs of a
+    /// `.map` that fills a hash their values. Nothing for a `Seq` held
+    /// elsewhere too.
+    // Cost: O(1).
+    pub(super) fn hint_stack_top_seq_copied(&self, sigil: char) {
+        if let Some(ValueView::Seq(body)) = self
+            .stack
+            .last()
+            .filter(|top| top.is_seq_value())
+            .map(Value::view)
+        {
+            crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+            if sigil == '%' {
+                crate::value::SeqBody::copy_pair_values_if_unshared(&body);
+            }
+        }
+    }
+
     /// Make the `Seq` on top of the stack one that two stores into a container
     /// with `sigil` can both read (`our @a = s` fills the local slot and the
     /// package's variable): a private body that keeps its elements.
