@@ -87,7 +87,7 @@ fn how(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer
 /// `Mu.WHY` of a receiver whose MRO declares nothing closer.
 // Cost: as `Interpreter::dispatch_why`.
 fn why(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    Some(interp.dispatch_why(t))
+    Some(interp.why_or_suggestion(t))
 }
 
 /// `Mu.VAR` for a method call: the call reaches the decontainerized

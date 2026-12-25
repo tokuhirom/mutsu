@@ -1142,7 +1142,15 @@ impl Interpreter {
                 bare_args,
             },
         );
-        bound.map_err(|e| self.with_parameter_complaint(param_defs, e))
+        bound.map_err(|e| {
+            // Rakudo counts the positionals before it checks any type.
+            if is_parameter_type_error(&e)
+                && let Some(surplus) = surplus_positional_error(param_defs, args, false)
+            {
+                return surplus;
+            }
+            self.with_parameter_complaint(param_defs, e)
+        })
     }
 
     /// [`Self::bind_param_value_sym`] for the parameter `pd`. A method's
@@ -3660,7 +3668,12 @@ impl Interpreter {
                         args[positional_idx].unwrap_varref().view(),
                     ) {
                         (Some(source_name), ValueView::Package(package)) => {
-                            args[positional_idx].varref_slot() == Some(u32::MAX) || {
+                            // A term of an outer frame; a captured `$` variable
+                            // may hold a type object too (`my Int $s`).
+                            (args[positional_idx].varref_slot() == Some(u32::MAX)
+                                && crate::runtime::term_names::term_spelling(source_name)
+                                    .is_some())
+                                || {
                                 let package_name = package.as_str();
                                 package_name
                                     .strip_prefix(source_name)
@@ -5291,6 +5304,18 @@ fn normalize_coercion_binding_error(
         let message = err.message.to_string();
         parameter_binding_error(message, pd, interp)
     }
+}
+
+/// Whether `err` says that an argument does not fit its parameter's type.
+// Cost: O(1).
+fn is_parameter_type_error(err: &RuntimeError) -> bool {
+    err.exception.as_deref().is_some_and(|ex| {
+        matches!(ex.view(), ValueView::Instance { class_name, .. }
+            if crate::sym_in!(
+                class_name,
+                "X::TypeCheck::Binding::Parameter" | "X::Parameter::InvalidConcreteness"
+            ))
+    })
 }
 
 /// Whether `pd` takes one positional argument, which the call must pass.

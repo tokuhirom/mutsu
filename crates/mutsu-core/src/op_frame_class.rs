@@ -218,6 +218,7 @@ impl OpCode {
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
             | OpCode::OnceExpr { .. }
+            | OpCode::BlockOnceExpr { .. }
             | OpCode::FirstPhaser { .. }
             | OpCode::BeginOnceExpr { .. }
             | OpCode::PhaserEnd { .. }

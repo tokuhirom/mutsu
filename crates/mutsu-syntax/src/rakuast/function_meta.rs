@@ -258,7 +258,7 @@ pub fn named_routine(routine: Expr, right: Expr) -> (String, Expr) {
 /// the program.
 // Cost: O(k), k = length of `op`.
 pub fn declared_routine<'e>(op: &str, right: &'e Expr) -> Option<(&'e Expr, &'e Expr)> {
-    let routine = routine_infix(op)?.name;
+    let routine = routine_infix(op.trim_start_matches('\\'))?.name;
     let Expr::DoBlock { body, .. } = right else {
         return None;
     };
@@ -270,6 +270,19 @@ pub fn declared_routine<'e>(op: &str, right: &'e Expr) -> Option<(&'e Expr, &'e 
         }
         _ => None,
     }
+}
+
+/// `[[&(TERM)]] LIST` with the declaration that [`named_routine`] put in front
+/// of the list around the whole reduction, which then has its list as written;
+/// `None` for the reduction of a named operator.
+// Cost: O(n), n = size of the term and the list.
+pub fn declared_around_reduction(op: &str, expr: &Expr) -> Option<Expr> {
+    let (_, list) = declared_routine(op, expr)?;
+    let reduction = Expr::Reduction {
+        op: op.to_string(),
+        expr: Box::new(list.clone()),
+    };
+    Some(declare_before(expr.clone(), reduction))
 }
 
 /// `declaring`, the right operand [`named_routine`] built, with `right` as the
@@ -287,10 +300,16 @@ pub(super) fn declare_before(mut declaring: Expr, right: Expr) -> Expr {
 /// `FunctionInfix(Var::Lexical("&op"))`, the infix node of the routine `name`.
 // Cost: O(k), k = length of `name`.
 pub(super) fn infix_node(name: &str) -> RakuAstNode {
+    infix_over(var_lexical("&", name))
+}
+
+/// `FunctionInfix(TERM)`, the infix node of the routine that `term` is.
+// Cost: O(1).
+pub(super) fn infix_over(term: RakuAstNode) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::FunctionInfix,
-        fields: vec![node_field(None, var_lexical("&", name))],
+        fields: vec![node_field(None, term)],
     }
 }
 

@@ -887,12 +887,8 @@ impl Interpreter {
         // its `self` parameter, a local of the running code.
         // One that names its invocant binds the term `self` to it
         // (`compile_shared::body_with_self`).
-        let self_sym = crate::symbol::wk::self_();
         if let Some(code) = self.running_code()
-            && let Some(&slot) = code.local_slots_of(self_sym).first().or_else(|| {
-                code.local_slots_of(crate::term_names::term_key_sym(self_sym))
-                    .first()
-            })
+            && let Some(slot) = code.self_slot()
             && let Some(value) = self.locals.get(slot as usize)
             && !value.is_nil()
         {

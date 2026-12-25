@@ -30,10 +30,13 @@
 //! block returned: `my $x := ENTER { my $q = 5; $q }` makes a writable `$x`.
 
 use super::bind_decl::{self, BindKind};
+use super::default_at_begin;
 use super::outer_topic::{is_outer_topic, outer_topic_name};
 use super::var_marks::{TermMark, VarMarks};
-use super::{AssignOp, DoBlockOrigin, Expr, Literal, PhaserKind, Stmt};
-use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr_mut, walk_stmt, walk_stmt_mut};
+use super::{AssignOp, DoBlockOrigin, Expr, Literal, ParamDef, PhaserKind, Stmt};
+use crate::ast_visit::{
+    NameKind, Visit, VisitMut, walk_expr_mut, walk_param_mut, walk_stmt, walk_stmt_mut,
+};
 
 /// Move the declarations of the prefix phasers in a unit's top-level `stmts`,
 /// and in every block below, to the scope each phaser stands in.
@@ -74,7 +77,7 @@ pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
             where_constraint: None,
             custom_traits,
             ..
-        } => custom_traits.iter().all(is_nameless_default),
+        } => custom_traits.iter().all(is_fixed_default),
         Stmt::VarDecl {
             constant: Some(super::ConstantSigil::Code),
             expr: Expr::Literal(_) | Expr::Host(_),
@@ -91,10 +94,11 @@ pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
     }
 }
 
-/// Whether a variable's trait is an `is default` whose value names nothing, so
-/// it is the same wherever in the scope the declaration runs.
+/// Whether a variable's trait is an `is default` whose value is the same
+/// wherever in the scope the declaration runs: a compile-time one, or one that
+/// names nothing but a type.
 // Cost: O(n), n = size of the value.
-fn is_nameless_default((name, value): &(String, Option<Expr>)) -> bool {
+fn is_fixed_default((name, value): &(String, Option<Expr>)) -> bool {
     struct Names(bool);
     impl Visit<'_> for Names {
         fn visit_name(&mut self, _: &str, _: NameKind) {
@@ -110,6 +114,23 @@ fn is_nameless_default((name, value): &(String, Option<Expr>)) -> bool {
     }
     name == "default"
         && value.as_ref().is_some_and(|value| {
+            // `default_at_begin` leaves a lone word only when it is a type or
+            // a constant; the unit's prologue left its value in a slot.
+            match value {
+                Expr::BareWord(_)
+                | Expr::PhaserExpr {
+                    kind: PhaserKind::Begin,
+                    ..
+                } => return true,
+                Expr::ZenSlice(slot) => {
+                    if let Expr::Var(name) = &**slot
+                        && crate::anon_names::is_begin_value_slot(name)
+                    {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
             let mut names = Names(false);
             names.visit_expr(value);
             !names.0
@@ -217,6 +238,9 @@ struct Hoist {
     enter_only: bool,
     /// Whether the walk met an `$OUTER::_`.
     outer_topic: bool,
+    /// The names a `BEGIN` cannot reach where the walk is
+    /// ([`default_at_begin`]).
+    unreachable: Vec<default_at_begin::Unreachable>,
     around: Around,
 }
 
@@ -580,6 +604,61 @@ impl VisitMut for Hoist {
     /// A statement list with a scope of its own: what a phaser in one of its
     /// statements declares is declared around that statement.
     fn visit_stmts_mut(&mut self, stmts: &mut Vec<Stmt>) {
+        let reachable = self.unreachable.len();
+        let is_scope = !self.no_scope;
+        self.visit_scope(stmts);
+        if is_scope {
+            self.unreachable.truncate(reachable);
+        }
+    }
+
+    fn visit_param_mut(&mut self, param: &mut ParamDef) {
+        default_at_begin::opened_by_param(param, &mut self.unreachable);
+        walk_param_mut(self, param);
+    }
+
+    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        if !self.enter_only {
+            super::placeholder_names::bind_in_stmt(stmt);
+        }
+        let reachable = self.unreachable.len();
+        default_at_begin::opened_by(stmt, self.depth > 1, &mut self.unreachable);
+        self.visit_scope_stmt(stmt);
+        // What a sequence declares is declared in the scope around it.
+        if !matches!(stmt, crate::ast::sequence!(_)) {
+            self.unreachable.truncate(reachable);
+        }
+        if let Stmt::VarDecl {
+            name,
+            marks,
+            custom_traits,
+            ..
+        } = stmt
+        {
+            if !self.enter_only {
+                default_at_begin::wrap(custom_traits, &self.unreachable);
+            }
+            if marks.sigilless_decl {
+                self.unreachable
+                    .push(default_at_begin::Unreachable::Name(name.clone()));
+            }
+        }
+    }
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        if !self.enter_only {
+            super::placeholder_names::bind_in_expr(expr);
+        }
+        let reachable = self.unreachable.len();
+        self.visit_scope_expr(expr);
+        self.unreachable.truncate(reachable);
+    }
+}
+
+impl Hoist {
+    /// The body of [`VisitMut::visit_stmts_mut`].
+    // Cost: O(n), n = size of `stmts`.
+    fn visit_scope(&mut self, stmts: &mut Vec<Stmt>) {
         if std::mem::take(&mut self.no_scope) {
             for stmt in stmts {
                 self.visit_stmt_mut(stmt);
@@ -614,7 +693,9 @@ impl VisitMut for Hoist {
         self.depth -= 1;
     }
 
-    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+    /// The body of [`VisitMut::visit_stmt_mut`].
+    // Cost: O(n), n = size of `stmt`.
+    fn visit_scope_stmt(&mut self, stmt: &mut Stmt) {
         if let Stmt::Assign { name, .. } = stmt {
             self.outer_topic |= is_outer_topic(name);
         }
@@ -718,7 +799,9 @@ impl VisitMut for Hoist {
         }
     }
 
-    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+    /// The body of [`VisitMut::visit_expr_mut`].
+    // Cost: O(n), n = size of `expr`.
+    fn visit_scope_expr(&mut self, expr: &mut Expr) {
         self.outer_topic |= match expr {
             Expr::AssignExpr { name, .. } => is_outer_topic(name),
             _ => outer_topic_name(expr).is_some(),

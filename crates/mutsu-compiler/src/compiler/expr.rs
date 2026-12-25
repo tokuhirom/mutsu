@@ -53,6 +53,9 @@ impl Compiler {
             return;
         }
         self.expr_depth += 1;
+        if !self.enclosing_lexsubs.is_empty() {
+            self.note_metaop_lexsubs(expr);
+        }
         if self.implicit_underscore || self.implicit_named_underscore {
             self.note_implicit_slurpy_read(expr);
         }
@@ -1879,6 +1882,12 @@ impl Compiler {
                     op,
                     expr: expr.clone(),
                 });
+            }
+            Expr::Reduction { op, expr }
+                if let Some(declared) =
+                    crate::rakuast::function_meta::declared_around_reduction(op, expr) =>
+            {
+                self.compile_expr(&declared);
             }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {

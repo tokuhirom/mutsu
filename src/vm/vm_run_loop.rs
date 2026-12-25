@@ -1054,6 +1054,9 @@ impl Interpreter {
             let scoped_key = self.lexicals.scoped_state_key(code.state_locals[i].1);
             self.remove_state_var(scoped_key);
         });
+        code.for_each_block_once_in_range(start, end, |slot| {
+            self.locals[slot as usize] = Value::NIL;
+        });
     }
 
     /// Execute opcodes in [start..end), used by loop compound opcodes.

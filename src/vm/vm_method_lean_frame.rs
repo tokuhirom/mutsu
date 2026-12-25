@@ -504,7 +504,7 @@ impl Interpreter {
         drop(args);
 
         let class_val = Value::package(owner_sym);
-        self.inject_class_body_statics_sym(owner_sym);
+        self.inject_method_body_statics(owner_sym, method_def);
         self.insert_fast_param_values_by_name(
             &param_values,
             method_def,
@@ -711,12 +711,16 @@ impl Interpreter {
         } else {
             let current_env = self.take_env();
             let class_body_static_names = self.lexicals.class_body_static_names.snapshot();
+            let statics_owner = self
+                .types
+                .role_method_scope(owner_sym, method_def)
+                .unwrap_or(owner_sym);
             let carried = self
                 .coherence
                 .carried_runtime_name_writes(&current_env, &|s: &str| {
                     lean_frame_owns_name(s, method_def, cc)
                         || class_body_static_names
-                            .get(owner_class)
+                            .get(statics_owner.as_str())
                             .is_some_and(|names| names.contains(s))
                         || attrs_cell.as_ref().is_some_and(|c| {
                             super::vm_method_dispatch::attr_twigil_local(&c.as_map(), s)

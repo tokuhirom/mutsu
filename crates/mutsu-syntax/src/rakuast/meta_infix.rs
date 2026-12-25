@@ -287,6 +287,26 @@ fn view_assign(
     })
 }
 
+/// `left !OP right`, which the parser reads as the negation of `left OP right`.
+// Cost: O(n), n = nodes of the operands.
+pub(super) fn view_negated(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFailure> {
+    if let Expr::Unary {
+        op: crate::token_kind::TokenKind::Bang,
+        expr: relation,
+        word: false,
+    } = expr
+        && let Expr::Binary {
+            left, op, right, ..
+        } = relation.as_ref()
+    {
+        let op = crate::op_names::token_kind_to_op_name(op);
+        return view_node(names, "!", &op, left, right, expr);
+    }
+    Err(super::view::unsupported(
+        "negated infix spelling without a negated binary operator",
+    ))
+}
+
 /// An [`Expr::MetaOp`] as its `ApplyListInfix` / `ApplyInfix`.
 // Cost: O(n), n = nodes of the operands.
 pub(super) fn view_node(

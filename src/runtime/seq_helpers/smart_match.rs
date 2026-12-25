@@ -587,7 +587,7 @@ impl Interpreter {
             // below, where `Nil` stringifies to "" and so matched `''`, `[]`
             // and `{}`.
             (_, ValueView::Nil) => match left.view() {
-                ValueView::Nil => true,
+                _ if left.is_nil_object() => true,
                 ValueView::Instance { class_name, .. } => {
                     crate::value::failure_class::is_failure_class(class_name)
                         || self.types.class_mro(class_name.as_str()).iter().any(|c| *c == crate::sym!("Nil"))
@@ -599,6 +599,11 @@ impl Interpreter {
                 }
                 _ => false,
             },
+            // `Nil but R` is undefined, so it matches as the type it is.
+            (_, ValueView::Mixin(..)) if right.is_nil_object() => {
+                left.is_nil_object()
+                    && crate::value::what_type_name(left) == crate::value::what_type_name(right)
+            }
             // A Match on the RHS is an already-decided match result, so it
             // passes through like a Bool regardless of the topic. This is
             // used by dispatch-time `where $<capture>` predicates, where the

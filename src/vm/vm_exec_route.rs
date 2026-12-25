@@ -407,6 +407,7 @@ impl Interpreter {
             OpCode::AugmentClass { .. }
             | OpCode::BeginOnceExpr { .. }
             | OpCode::BlockLocalScope { .. }
+            | OpCode::BlockOnceExpr { .. }
             | OpCode::BlockScope { .. }
             | OpCode::CaptureNestedMethodEnv(..)
             | OpCode::CheckPhaser { .. }
