@@ -467,7 +467,7 @@ impl Compiler {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
             }
         });
-        let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        let name_idx = self.add_method_name_constant(name, args);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         // Use CallMethod (non-mut) for read-only special variables like $!
@@ -1164,7 +1164,7 @@ impl Compiler {
                 .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             return;
         }
-        let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        let name_idx = self.add_method_name_constant(name, args);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         self.note_coercion_receiver(Some(&name.resolve()), args, target);
@@ -1332,7 +1332,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching `compile_expr_method_on_var`/`_generic`.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
@@ -1421,7 +1421,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
@@ -1468,7 +1468,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);

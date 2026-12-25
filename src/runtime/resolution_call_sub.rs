@@ -375,7 +375,7 @@ impl Interpreter {
         candidates: &[Value],
         family_name: Option<&str>,
         call_args: Vec<Value>,
-        arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+        arg_sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
         picked: Option<(Value, super::MultiRemaining, bool)>,
     ) -> Result<Value, RuntimeError> {
         if let Some((candidate, remaining, key_decided)) = picked {
