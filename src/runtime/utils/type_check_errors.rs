@@ -250,6 +250,9 @@ pub(crate) fn type_check_assignment_error(var_name: &str, expected: &str, val: &
     type_check_assignment_error_with_repr(var_name, expected, val, &value_short_repr(val))
 }
 
+/// rakudo's hint when a `:D` slot was handed its own type object.
+const PERHAPS_NIL: &str = " (perhaps Nil was assigned to a :D which had no default?)";
+
 /// [`type_check_assignment_error`] with the `(repr)` suffix supplied by the
 /// caller (`""` for none), for a value whose repr needs the interpreter.
 pub(crate) fn type_check_assignment_error_with_repr(
@@ -275,7 +278,7 @@ pub(crate) fn type_check_assignment_error_with_repr(
     // rakudo's hint when a `:D` slot was handed its own type object (what `Nil`
     // resets an undefaulted container to).
     if is_nominal_type_object_of(&expected, val) {
-        msg.push_str(" (perhaps Nil was assigned to a :D which had no default?)");
+        msg.push_str(PERHAPS_NIL);
     }
     msg
 }
@@ -347,6 +350,38 @@ pub(crate) fn type_check_assignment_typed_error_with_repr(
     assignment_error_with_message(var_name, expected, val, msg)
 }
 
+/// [`type_check_assignment_typed_error_with_repr`] with rakudo's beginner
+/// `hint` about containers, which wraps the explanation at 72 columns.
+// Cost: O(n), n = length of the message.
+pub(crate) fn type_check_assignment_error_with_hint(
+    var_name: &str,
+    expected: &str,
+    val: &Value,
+    repr: &str,
+    hint: Option<&str>,
+) -> RuntimeError {
+    let Some(hint) = hint else {
+        return type_check_assignment_typed_error_with_repr(var_name, expected, val, repr);
+    };
+    let shown = expected_type_display(expected);
+    let mut explain = format!("expected {shown} but got {}", got_type_name(val));
+    if !repr.is_empty() {
+        explain.push(' ');
+        explain.push_str(repr);
+    }
+    explain.push_str(". ");
+    explain.push_str(hint);
+    let mut msg = format!(
+        "Type check failed in assignment to {}; {}",
+        format_var_name_for_error(var_name),
+        crate::word_wrap::naive_word_wrap(&explain, 72)
+    );
+    if is_nominal_type_object_of(&shown, val) {
+        msg.push_str(PERHAPS_NIL);
+    }
+    assignment_error_with_message(var_name, expected, val, msg)
+}
+
 /// The `X::Comp::TypeCheck` for `constant &f = 5`, its message naming the
 /// value by `repr` (`""` for none).
 pub(crate) fn type_check_constant_error_with_repr(
@@ -414,7 +449,7 @@ fn type_check_element_error(var_name: &str, expected: &str, val: &Value, repr: &
     // The same hint an assignment gets when a `:D` element is handed its own
     // type object (what `Nil` resets an undefaulted element to).
     if is_nominal_type_object_of(expected, val) {
-        msg.push_str(" (perhaps Nil was assigned to a :D which had no default?)");
+        msg.push_str(PERHAPS_NIL);
     }
     msg
 }

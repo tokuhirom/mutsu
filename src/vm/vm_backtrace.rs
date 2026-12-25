@@ -158,6 +158,13 @@ fn routine_display_name(frame: &RoutineFrame) -> std::borrow::Cow<'static, str> 
     std::borrow::Cow::Owned(name.to_string())
 }
 
+/// Whether the frame is a routine written without a name (`sub { }`), which
+/// rakudo lists as `in sub  at FILE`.
+// Cost: O(1).
+fn is_anonymous_routine(frame: &RoutineFrame) -> bool {
+    frame.name.is_empty() && !frame.is_block && frame.callable_id != 0
+}
+
 /// Where rakudo 2026.11's CORE setting declares the routine behind a synthetic
 /// leading frame: `Exception.throw` and the `die` sub.
 // Cost: O(1).
@@ -232,7 +239,7 @@ impl BacktraceCapture {
             // its defining file; the call-site line is within that file.
             let file = frame.def_file.map(|s| s.resolve()).or(file);
             let location = Self::format_location(file.as_deref(), line);
-            if frame.name.is_empty()
+            if (frame.name.is_empty() && !is_anonymous_routine(frame))
                 || frame.name == crate::sym!("<unit>")
                 || frame.name == crate::sym!("<pointy-block>")
             {
@@ -374,7 +381,7 @@ impl BacktraceCapture {
             let is_anon_block = is_anonymous_block(frame);
             let subname = if is_anon_block {
                 String::new()
-            } else if frame.name.is_empty()
+            } else if (frame.name.is_empty() && !is_anonymous_routine(frame))
                 || frame.name == crate::sym!("<unit>")
                 || frame.name == crate::sym!("<pointy-block>")
             {
