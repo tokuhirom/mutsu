@@ -142,26 +142,8 @@ impl Interpreter {
                 base_name,
                 type_args,
             } => {
-                let base = base_name.resolve();
-                let has_role = target.does_check(&base)
-                    || mixins.contains_key(&base)
-                    || mixins.contains_key(MetaNs::Role.str_key_for_str(&base));
-                if has_role {
-                    let key = MetaNs::RoleTypeargs.owned_key_for_str(&base);
-                    if let Some(ValueView::Array(actual_args, ..)) =
-                        mixins.get(&key).map(Value::view)
-                    {
-                        actual_args.len() == type_args.len()
-                            && actual_args
-                                .iter()
-                                .zip(type_args.iter())
-                                .all(|(a, e)| self.parametric_arg_subtypes(a, e))
-                    } else {
-                        type_args.is_empty()
-                    }
-                } else {
-                    false
-                }
+                let positional = crate::value::positional_role_args(type_args);
+                self.does_parameterized_role(base_name.as_str(), &positional, target) == Some(true)
             }
             ValueView::Package(name) => {
                 let n = name.resolve();

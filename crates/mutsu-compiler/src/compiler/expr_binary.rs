@@ -820,7 +820,8 @@ impl Compiler {
             && (self.is_container_choice(right)
                 || self.is_symbolic_name(right)
                 || matches!(right.peel_parens(), Expr::CompoundAssign { .. })
-                || Self::is_accessor_shaped_source(right.peel_parens()))
+                || Self::is_accessor_shaped_source(right.peel_parens())
+                || Self::assigns_to_element(right))
         {
             self.compile_expr(left);
             if !self.compile_kept_container(right) {

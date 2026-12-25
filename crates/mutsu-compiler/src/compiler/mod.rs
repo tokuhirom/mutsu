@@ -511,7 +511,7 @@ mod declaration_plan_tests {
                 my $will-be-static will leave { 1 } = 1;
                 sub f { has $.w }
                 method g() { if True { has $.v } }
-                my ($p, $q) := (1, 2);
+                our ($p, $q) := (1, 2);
             }
             "#,
         )
@@ -589,7 +589,7 @@ mod declaration_plan_tests {
             typed[10],
             ClassBodyOp::Attr { name, .. } if *name == crate::sym!("v")
         ));
-        // `my ($p, $q) := ...` nests its bind group inside the outer
+        // `our ($p, $q) := ...` nests its bind group inside the outer
         // destructuring `SyntheticBlock`: the outer one is looked through, the
         // bind group stays one `Other` op so it compiles with its context.
         let bind_groups = plan_a
@@ -1088,6 +1088,7 @@ mod topicless_with;
 mod typed_scalar_container;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
+mod assigned_element;
 mod atomic_elem_forms;
 mod atomic_target;
 pub mod begin_use;
