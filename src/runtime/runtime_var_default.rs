@@ -128,6 +128,10 @@ impl Interpreter {
             return;
         }
         let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+        // Most names never had a default: one load, no key to build.
+        if !crate::symbol::maybe_decl_cleared_meta(sym) {
+            return;
+        }
         let key = MetaNs::VarDefault.key(sym);
         // A default registered for some other name latched the program-wide
         // flag; this name's key, never an env key anywhere, needs no probe.

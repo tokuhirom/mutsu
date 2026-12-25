@@ -78,23 +78,15 @@ impl Interpreter {
         {
             return None;
         }
-        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if !(unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
-            || !code.local_read_plain_aggregate(idx)
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
+        if !code.local_read_plain_aggregate(idx)
             || self.io.is_thread_clone()
-            || !(unspoiled
-                || code
-                    .locals
-                    .get(idx)
-                    .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
+            || !crate::local_read_names::slot_is_whole(&code.locals, idx)
         {
             return None;
         }
         // The lane's per-call guards (`site_lane_answer`).
         if !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.accessor_ref().get()
             || self.dispatch.native_base_bypass.is_some()
         {

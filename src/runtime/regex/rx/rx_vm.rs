@@ -447,6 +447,20 @@ impl Interpreter {
                                     ),
                                 )
                             }),
+                            RegexAtom::ClosureInterpolation { code, body } => self
+                                .with_regex_rule_package_context(
+                                    frame.and_then(|f| frames[f as usize].owner_pkg),
+                                    |interp| {
+                                        interp.regex_closure_interp_parsed(
+                                            code,
+                                            body.as_ref(),
+                                            chars,
+                                            pos,
+                                            levels.top().caps(),
+                                            program.atom_ic[i as usize],
+                                        )
+                                    },
+                                ),
                             atom @ (RegexAtom::VarInterp(name)
                             | RegexAtom::VarInterpMarkless(name)
                             | RegexAtom::VarAssertion(name)) => match self.var_interp_target(

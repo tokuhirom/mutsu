@@ -207,6 +207,7 @@ impl Compiler {
                 is_statement_modifier,
                 ..
             } => {
+                let topic = Self::topic_variable(topic);
                 // The value form of `with %h<a> { ... }`: the condition tagged
                 // the element the topic writes back to.
                 let element_tagged = std::mem::take(&mut self.with_element_tag_pending);
@@ -215,7 +216,11 @@ impl Compiler {
                 // that element rw, same as the statement-position Given arm
                 // (stmt.rs). Without this, the topic was pushed as a plain
                 // value and `.=Int`'s mutation of `$_` never reached `@a[i]`.
+                let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
+                let topic = Self::with_temp_topic(topic, pointy_rw);
+                let element_ref_topic = pointy_rw && self.is_element_loop_source(topic);
                 let element_source = match topic {
+                    _ if element_ref_topic => None,
                     Expr::Index {
                         target,
                         index,
@@ -254,14 +259,12 @@ impl Compiler {
                     self.compile_choice_topic(topic);
                     tagged_source = true;
                     choice_topic = true;
+                } else if element_ref_topic {
+                    self.compile_element_reference(topic);
                 } else {
                     self.compile_expr(topic);
                     if let Some(source_name) = topic.container_var_key() {
-                        tagged_source = true;
-                        let source_slot = self.local_map.get(source_name.as_str()).copied();
-                        let name_idx = self.code.add_constant(Value::str(source_name));
-                        self.code
-                            .emit(OpCode::TagContainerRef(name_idx, source_slot));
+                        tagged_source = self.tag_topic_source(&source_name, body, pointy_rw);
                     }
                 }
                 // A scalar placeholder in the body binds the topic, same as
@@ -285,6 +288,7 @@ impl Compiler {
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
+                self.pointy_param_must_hold = pointy_must_hold;
                 let restore_outer_topic = body
                     .first()
                     .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
@@ -321,6 +325,7 @@ impl Compiler {
                         body_end: 0,
                         restore_outer_topic,
                         topic_slot,
+                        pointy_rw,
                     })
                 };
                 let topic_scope = self.enter_topic_slot_scope(
@@ -329,7 +334,8 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let is_statement_modifier = *is_statement_modifier;
-                self.compile_if_value_branch(body, |c| {
+                // The `given` op itself is where a clause of the body ends.
+                self.with_value_let_frame(body, |c| {
                     if is_statement_modifier {
                         c.compile_modifier_body_value(body)
                     } else {
@@ -404,6 +410,11 @@ impl Compiler {
                         self.compile_element_reference(&element);
                     }
                     Some(result) => self.compile_expr(&result),
+                    None if std::mem::take(&mut self.with_temp_holds_element)
+                        && self.is_element_loop_source(expr.peel_parens()) =>
+                    {
+                        self.compile_element_reference(expr.peel_parens());
+                    }
                     None => self.compile_expr(expr),
                 }
                 // A method call condition (`with $obj.attr`) asks an `is rw`
@@ -732,6 +743,7 @@ impl Compiler {
                     if preapply_default {
                         self.emit_state_store_into_defaulted(slot);
                     }
+                    self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                     let ip = self.code.ops.len();
                     let key_sym = if let Some((guard_idx, key_sym)) = state_guard {
                         // A taken guard lands on the `StateVarInit` below.
@@ -1560,18 +1572,7 @@ impl Compiler {
             } => {
                 self.compile_do_while_expr(cond, body, label, *is_until);
             }
-            Stmt::Loop {
-                init,
-                cond,
-                step,
-                body,
-                repeat,
-                label,
-                is_until,
-                ..
-            } if !*repeat => {
-                self.compile_do_loop_expr(init, cond, step, body, label, *is_until);
-            }
+            Stmt::Loop { .. } => self.compile_do_loop_expr(stmt),
             Stmt::ClassDecl { .. }
             | Stmt::RoleDecl { .. }
             | Stmt::SubsetDecl { .. }
@@ -1812,6 +1813,10 @@ impl Compiler {
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.code.emit(OpCode::GetCodeVar(name_idx));
             }
+            stmt if self.compile_tail_builtin_value(stmt) => {}
+            Stmt::Label { .. } => {
+                self.compile_stmts_value(std::slice::from_ref(stmt));
+            }
             _ => {
                 self.compile_stmt(stmt);
                 self.code.emit(OpCode::LoadNil);
@@ -1924,6 +1929,11 @@ impl Compiler {
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
             let code_var_idx = self.code.add_constant(Value::str(name.clone()));
+            let code_var_callee = crate::opcode::RwArgCallee::CodeVar {
+                name_idx: code_var_idx,
+                upvalue: None,
+                local_slot: self.local_map.get(format!("&{name}").as_str()).copied(),
+            };
             let positional_indices = Self::arg_positional_indices(args);
             // A slip flattens once the arguments after it ran (#19135).
             let deferred_slips = Self::deferred_slips(args);
@@ -1957,9 +1967,7 @@ impl Compiler {
                 // `compile_gated_assigned_arg`).
                 if self.may_choose_container(arg)
                     && self.compile_choice_arg(
-                        &crate::opcode::RwArgCallee::CodeVar {
-                            name_idx: code_var_idx,
-                        },
+                        &code_var_callee,
                         positional_indices[i],
                         i as u32,
                         arg,
@@ -1969,9 +1977,7 @@ impl Compiler {
                     continue;
                 }
                 if Self::is_assigned_arg(arg, true) {
-                    let callee = crate::opcode::RwArgCallee::CodeVar {
-                        name_idx: code_var_idx,
-                    };
+                    let callee = code_var_callee.clone();
                     self.compile_gated_assigned_arg(
                         arg,
                         callee.clone(),
@@ -1991,9 +1997,7 @@ impl Compiler {
                     self.tag_scalar_arg_before_closure(args, i);
                     self.maybe_promote_attr_arg_read(arg);
                     self.mark_call_on_arg(
-                        crate::opcode::RwArgCallee::CodeVar {
-                            name_idx: code_var_idx,
-                        },
+                        code_var_callee.clone(),
                         positional_indices[i],
                         i as u32,
                         arg,
@@ -2004,11 +2008,7 @@ impl Compiler {
                 }
             }
             self.reread_late_written_args(None, args, &deferred_slips);
-            self.emit_deferred_slip_args(&deferred_slips, args, |_| {
-                crate::opcode::RwArgCallee::CodeVar {
-                    name_idx: code_var_idx,
-                }
-            });
+            self.emit_deferred_slip_args(&deferred_slips, args, |_| code_var_callee.clone());
             let name_idx = self.code.add_constant(Value::str(name.clone()));
             // A `&name` local in scope here is the callee's home, read through
             // ITS slot (see `OpCode::CallOnCodeVar::local_slot`).

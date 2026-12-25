@@ -364,7 +364,7 @@ pub(crate) fn push_map_value(result: &mut Vec<Value>, val: Value) {
 
 /// Normalize the last non-`SetLine` statement of a `.map`/`.grep` block `body`
 /// so the re-compiled block leaves its value on the stack (otherwise the map/grep
-/// result wrongly falls back to the topic `$_`). Two statement shapes compile as
+/// result wrongly falls back to the topic `$_`). These statement shapes compile as
 /// value-discarding statements and need rewriting into their expression form:
 ///
 /// - a bare `Stmt::Call` carrying named/slip args (`f(k => v)`) → `Stmt::Expr(Call)`
@@ -372,8 +372,9 @@ pub(crate) fn push_map_value(result: &mut Vec<Value>, val: Value) {
 ///   `Stmt::Expr(AssignExpr)`, so `(1, 2, 3).map({ $x = 9 })` yields the assigned
 ///   value, not the topic. Using the assignment *expression* keeps the normal
 ///   store (readonly / type-constraint checks) intact.
+/// - a loop, which has no value → a `Nil` after it
 pub(super) fn normalize_tail_stmt_for_value(body: &[crate::ast::Stmt]) -> Vec<crate::ast::Stmt> {
-    use crate::ast::{AssignOp, Expr, Stmt};
+    use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
     let Some(last_idx) = crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
     else {
         return body.to_vec();
@@ -410,6 +411,19 @@ pub(super) fn normalize_tail_stmt_for_value(body: &[crate::ast::Stmt]) -> Vec<cr
                 expr: Box::new(expr.clone()),
                 is_bind: false,
             });
+            out
+        }
+        // A loop or a loop phaser has no value: the block answers Nil.
+        Stmt::For { .. }
+        | Stmt::While { .. }
+        | Stmt::Loop { .. }
+        | Stmt::Use { .. }
+        | Stmt::Phaser {
+            kind: PhaserKind::Next | PhaserKind::Last,
+            ..
+        } => {
+            let mut out = body.to_vec();
+            out.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL)));
             out
         }
         _ => body.to_vec(),
@@ -626,6 +640,9 @@ impl Interpreter {
                 &mut code, origin,
             );
             code.package = origin.package;
+            // A closure the body creates freezes the callback's read-only
+            // `&` parameters, as one created by a call of the callback does.
+            code.readonly_code_params = origin.readonly_code_params.clone();
         }
         let code = std::sync::Arc::new(code);
         let fns = std::sync::Arc::new(fns);

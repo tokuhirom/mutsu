@@ -167,7 +167,7 @@ impl OpCode {
             | OpCode::BoxOuterRef { .. }
             | OpCode::ShareLaterDecl { .. } => FrameOpClass::Closure,
             OpCode::SetTopic
-            | OpCode::GetGivenPointyTopic
+            | OpCode::GetGivenPointyTopic { .. }
             | OpCode::SaveTopic
             | OpCode::RestoreTopic
             | OpCode::EnterPointyTopic
@@ -369,6 +369,7 @@ impl OpCode {
             | OpCode::CallDefined
             | OpCode::XorXor
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::MarkPromiseSink
             | OpCode::StartPrefix
             | OpCode::SinkPop(..)
@@ -488,6 +489,7 @@ impl OpCode {
             | OpCode::ExistsIndexNamedAdv { .. }
             | OpCode::Reduction(..)
             | OpCode::Take
+            | OpCode::TakeLoopValue
             | OpCode::PackageScope { .. }
             | OpCode::RegisterPackage { .. }
             | OpCode::ApplyPackageTrait { .. }

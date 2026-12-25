@@ -442,7 +442,7 @@ pub fn ternary_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> 
 }
 
 /// One operand of [`ternary_no_assign_mode`]: a conditional, or what is tighter.
-fn conditional_no_assign(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+pub fn conditional_no_assign(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, cond) = not_expr_mode(input, mode)?;
     let (rest_ws, _) = ws(rest)?;
     if ternary_question(rest_ws).is_ok() {

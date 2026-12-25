@@ -91,16 +91,11 @@ pub(super) fn kernel_elem_entry_ok(
 }
 
 /// The aggregate `GetLocal` fast path's dynamic half for slot `idx`: no
-/// `$CALLER::` alias, sigilless attribute alias or atomic variable that could
-/// answer this name instead of the slot.
-// Cost: O(1) (two latch loads; a name probe once an atomic exists).
+/// sigilless attribute or atomic variable could answer this name instead of
+/// the slot.
+// Cost: O(1) (a latch load; a name probe once such a name exists).
 pub(super) fn local_read_unspoiled_for(code: &CompiledCode, idx: usize) -> bool {
-    crate::vm::vm_jit::local_read_unspoiled()
-        || (crate::vm::vm_jit::local_read_unspoiled_by_any_name()
-            && code
-                .locals
-                .get(idx)
-                .is_some_and(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
+    crate::local_read_names::slot_is_whole(&code.locals, idx)
 }
 
 /// Whether the core subscript answers a kernel's accesses: no user
@@ -380,7 +375,7 @@ mod tests {
         // The process latches are shared by every test in this binary (a
         // test elsewhere may have declared an atomic or started a thread), so
         // the positive answer is only required while they are all clear.
-        let latches_clear = crate::vm::vm_jit::local_read_unspoiled();
+        let latches_clear = !crate::local_read_names::any();
         if latches_clear {
             assert!(kernel_elem_entry_ok(&interp, &code, slot, name_idx, false));
             assert!(kernel_elem_entry_ok(&interp, &code, slot, name_idx, true));

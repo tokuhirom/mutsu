@@ -1083,6 +1083,7 @@ mod proto_hoist;
 mod pure_unit;
 mod reduction_named_args;
 mod topic_choice;
+mod topic_container;
 mod topic_writing_matcher;
 mod topicless_with;
 mod typed_scalar_container;
@@ -1119,6 +1120,7 @@ mod dd_call;
 mod decl_plan;
 mod decl_reset;
 mod destructure_lane;
+mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
 mod expr;
@@ -1160,6 +1162,7 @@ mod helpers_dynamic;
 mod helpers_method_body;
 mod inner_routine_escape;
 mod junction_arg;
+mod list_assign_slices;
 mod list_item_cells;
 mod literal_index_assign;
 mod loop_condition_decls;
@@ -1189,15 +1192,18 @@ mod lazy_body_env_sync;
 mod lazy_body_reads;
 mod loop_last_state;
 mod phaser_import_scope;
+mod used_ahead;
 pub use mutsu_core::lex_scope;
 mod bind_local_scalar;
 mod caller_stash_store;
 mod lexical_stash;
 mod lexsub_aliases;
+mod method_sub_forms;
 mod method_values;
 mod mixin_rhs;
 mod module_unit_sets;
 mod module_variable;
+mod native_args;
 mod native_str_coercion;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
@@ -1247,6 +1253,7 @@ mod stmt_synthetic;
 mod subscript_target;
 mod subset_decl;
 mod subst_thunk;
+mod take_stmt;
 mod temp_method;
 mod term_constants;
 mod trir_call;
@@ -2158,9 +2165,16 @@ pub struct Compiler {
     /// from (`with obj { ... }`): the topicalizing `given` tags that source,
     /// so the topic aliases its container when it is bound to one (#20155).
     with_tmp_sources: std::collections::HashMap<String, String>,
+    /// The name constant of the writable pointy parameter about to be declared,
+    /// when its topic must hand over a container (`OpCode::GetGivenPointyTopic`).
+    pointy_param_must_hold: Option<u32>,
+    /// The `with` whose condition is being compiled binds a writable parameter
+    /// to it: an element condition leaves its container in the temp.
+    with_temp_holds_element: bool,
     /// The scalar names the compilation unit rebinds with `:=` anywhere
     /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
-    /// by its nested compilers). A `my $x := <value>` declaration is readonly
+    /// by its nested compilers, each of which scans its own body when the unit
+    /// as a whole cannot tell). A `my $x := <value>` declaration is readonly
     /// as a call argument only while nothing rebinds `$x` (ADR-19693 D2).
     rebound_scalars: std::sync::Arc<rebound_scalars::ReboundScalars>,
     /// The variables the unit's routines and closures write without declaring
@@ -2803,6 +2817,8 @@ impl Compiler {
             readonly_topic_slot: None,
             readonly_env_topic: false,
             with_tmp_sources: std::collections::HashMap::new(),
+            pointy_param_must_hold: None,
+            with_temp_holds_element: false,
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
             late_cells: Vec::new(),
@@ -5218,7 +5234,7 @@ impl Compiler {
             .enumerate()
             .take(crate::opcode::LITERAL_MASK_SHIFT as usize)
         {
-            if self.is_declared_native_arg(arg) {
+            if self.is_declared_native_arg(arg) || self.is_native_arithmetic_arg(arg) {
                 mask |= 1 << i;
             } else if self.is_native_literal_arg(arg) {
                 mask |= 1 << (i as u32 + crate::opcode::LITERAL_MASK_SHIFT);
@@ -5242,7 +5258,7 @@ impl Compiler {
     ///
     /// An assignment or a step is its variable, and so is a declaration:
     /// `f($x = 5)`, `f($x += 1)`, `f($x++)`, `f(my int $x = 5)`.
-    // Cost: O(1).
+    // Cost: O(d), d = dimensions of a subscript.
     fn is_declared_native_arg(&self, arg: &Expr) -> bool {
         let native = |name: &str, type_constraint: &str| {
             !name.starts_with(['@', '%', '&'])
@@ -5270,6 +5286,10 @@ impl Compiler {
                 Expr::Var(name) => name,
                 _ => return false,
             },
+            // `f(@a[0])` over `my int @a`: the element, read as a native value.
+            element @ (Expr::Index { .. } | Expr::MultiDimIndex { .. }) => {
+                return self.is_native_element_arg(element);
+            }
             _ => return false,
         };
         self.local_types
@@ -5305,7 +5325,7 @@ impl Compiler {
                     | crate::value::ValueView::Str(_)
             )
         };
-        if self.is_declared_native_arg(arg) {
+        if self.is_declared_native_arg(arg) || self.is_native_arithmetic_arg(arg) {
             return true;
         }
         // The literal shapes are recognised without folding, so they still
@@ -6951,11 +6971,14 @@ impl Compiler {
                         }
                         // A statement-form I/O builtin tail prints and the unit's
                         // value is `True`, as for a routine body.
-                        Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_)
+                        Stmt::Say(_)
+                        | Stmt::Put(_)
+                        | Stmt::Print(_)
+                        | Stmt::Note(_)
+                        | Stmt::Take(..)
                             if self.unit_tail_on_stack =>
                         {
-                            self.compile_stmt(stmt);
-                            self.code.emit(OpCode::LoadOutputResult);
+                            self.compile_tail_builtin_value(stmt);
                             self.emit_unit_tail_result();
                             continue;
                         }
@@ -7148,6 +7171,7 @@ impl Compiler {
             )
         });
         if has_enter {
+            self.emit_enter_type_shells(stmts);
             for s in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
                 self.compile_stmt(s);
             }

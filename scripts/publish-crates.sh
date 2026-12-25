@@ -8,6 +8,9 @@
 # else. cargo reads the token from CARGO_REGISTRY_TOKEN (the `release`
 # environment's secret); this script never takes one as an argument.
 #
+# The archives are made from the copy `stage-packages` writes: `mutsu` ships
+# without its `//` comments, which keeps it under the crates.io size limit.
+#
 # --dry-run packages and verifies each crate (builds it from its packaged
 # sources) without uploading. A crate whose version is already on crates.io
 # is skipped, so a run that stopped half-way can be repeated.
@@ -45,6 +48,14 @@ if [ -z "$dry" ]; then
 fi
 
 scripts/check-package-size.sh
+
+staged=$(mktemp -d)
+trap 'rm -rf "$staged"' EXIT
+scripts/stage-packages "$staged"
+cd "$staged"
+# Build in the copy, not in `target/`: cargo takes a crate of the same version
+# it built from an earlier archive as up to date.
+export CARGO_TARGET_DIR=$staged/target
 
 # Whether crates.io already has `<crate>` at `<version>`.
 published() {

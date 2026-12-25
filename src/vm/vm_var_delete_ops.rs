@@ -33,6 +33,25 @@ impl Interpreter {
         }
     }
 
+    /// The keys a range names under `{ }` (`%h{'a'..'c'}:delete`), as a list.
+    /// Any other index is left as it is, and so is a range without an end.
+    // Cost: O(k), k = keys of the range.
+    fn range_as_keys(target: &Value, idx: Value) -> Value {
+        let keyed = target.with_deref(|v| {
+            matches!(
+                v.view(),
+                ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
+        });
+        if keyed
+            && idx.is_range()
+            && !crate::runtime::Interpreter::range_elems_f64(&idx).is_infinite()
+        {
+            return Value::array(crate::runtime::utils::value_to_list(&idx));
+        }
+        idx
+    }
+
     /// Trim trailing "holes" from a named array variable after deletion.
     /// A hole is a deleted slot or an uninitialized `Package("Any")`/typed
     /// gap marker — the same predicate `ArrayData::hole_at` implements.
@@ -341,6 +360,14 @@ impl Interpreter {
             .place_env_get(place, &var_name)
             .map(|v| matches!(v.deref_container().view(), ValueView::Hash(_)))
             .unwrap_or(false);
+        let target_is_array = self
+            .place_env_get(place, &var_name)
+            .is_some_and(|v| matches!(v.deref_container().view(), ValueView::Array(..)));
+        let idx = if target_is_array {
+            self.aggregate_index_to_int(idx)?
+        } else {
+            idx
+        };
         let idx = match idx.view() {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if !target_is_hash => {
                 Value::int(items.len() as i64)
@@ -360,6 +387,10 @@ impl Interpreter {
                 crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray,
             ) if target_is_hash => Value::scalar(idx.clone()),
             _ => idx,
+        };
+        let idx = match self.place_env_get(place, &var_name) {
+            Some(target) => Self::range_as_keys(target, idx),
+            None => idx,
         };
         // A positional `@a[$i]:delete` with a type-object index (`$i`
         // undefined) is not a hash lookup, and — unlike an `Instance`/`Mixin`
@@ -578,18 +609,7 @@ impl Interpreter {
             && let Some(elem) = dt.strip_prefix("array[").and_then(|s| s.strip_suffix(']'))
             && crate::runtime::native_types::is_native_array_element_type(elem)
         {
-            return Err(RuntimeError::typed(
-                "X::Delete",
-                [(
-                    "message".to_string(),
-                    Value::str(format!(
-                        "Cannot delete from a native {} array",
-                        crate::runtime::native_types::native_family_name(elem)
-                    )),
-                )]
-                .into_iter()
-                .collect(),
-            ));
+            return Err(native_array_delete_error(elem));
         }
         // Note: Bag/Set immutability checks for :delete are intentionally
         // omitted here because Bag/BagHash and Set/SetHash share the same
@@ -872,7 +892,10 @@ impl Interpreter {
         }
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
-        let idx = self.itemized_seq_subscript(idx)?;
+        let mut idx = self.itemized_seq_subscript(idx)?;
+        if kind == SubscriptKind::Positional {
+            idx = self.aggregate_index_to_int(idx)?;
+        }
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
@@ -938,6 +961,7 @@ impl Interpreter {
         // a `$` (`Map.new(...)`, which reaches this op rather than the named
         // one) refuses here just as `my %h is Map` does there.
         crate::runtime::refuse_map_removal(&target)?;
+        let idx = Self::range_as_keys(&target, idx);
         self.validate_object_hash_index(&target, &idx)?;
         let idx = self.object_hash_delete_key(&target, idx);
         let result = Self::delete_from_container(&mut target, idx, "Any")?;
@@ -1121,6 +1145,68 @@ fn names_positions(idx: &Value) -> bool {
         ValueView::Array(keys, ..) => keys.iter().all(|k| matches!(k.view(), ValueView::Int(_))),
         _ => false,
     }
+}
+
+/// Empty the slots `leaves` of the array `container`, for a `:delete` whose
+/// subscript is not on an `@` variable. The array's storage is shared, so its
+/// owner sees the change. Dies for a value whose elements cannot be removed.
+// Cost: O(k + n), k = `leaves`, n = array length (the first delete
+// materializes the `initialized` set; the trim walks the tail).
+pub(crate) fn delete_unnamed_array_slots(
+    container: &Value,
+    leaves: &[i64],
+) -> Result<(), RuntimeError> {
+    let mut container = container.deref_container().descalarize().clone();
+    let is_list = matches!(container.view(), ValueView::Array(_, kind) if !kind.is_real_array());
+    if is_list || has_unremovable_elements(&container) {
+        return Err(RuntimeError::new(format!(
+            "Can not remove elements from a {}",
+            crate::runtime::value_type_name(&container)
+        )));
+    }
+    container
+        .with_array_mut(|items, kind| {
+            // Container identity (§3): write through the shared node.
+            let data = crate::value::gc_data_mut(items);
+            let elem_type = data.value_type.as_deref().unwrap_or("Any").to_string();
+            if crate::runtime::native_types::is_native_array_element_type(&elem_type) {
+                return Err(native_array_delete_error(&elem_type));
+            }
+            let hole = Value::package(crate::symbol::Symbol::intern(&elem_type));
+            let len = data.len();
+            for i in leaves.iter().filter_map(|i| usize::try_from(*i).ok()) {
+                if i < len {
+                    data.replace_elem_raw(i, hole.clone());
+                    data.initialized
+                        .get_or_insert_with(|| (0..len).collect())
+                        .remove(&i);
+                }
+            }
+            // A shaped array is fixed-size: a delete never shortens it.
+            if *kind != ArrayKind::Shaped {
+                data.trim_trailing_holes();
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
+/// The `X::Delete` for a `:delete` on an array of the native type `elem`,
+/// which has no empty slots.
+// Cost: O(1).
+fn native_array_delete_error(elem: &str) -> RuntimeError {
+    RuntimeError::typed(
+        "X::Delete",
+        [(
+            "message".to_string(),
+            Value::str(format!(
+                "Cannot delete from a native {} array",
+                crate::runtime::native_types::native_family_name(elem)
+            )),
+        )]
+        .into_iter()
+        .collect(),
+    )
 }
 
 /// Whether `container` is a defined value with elements that `:delete` cannot

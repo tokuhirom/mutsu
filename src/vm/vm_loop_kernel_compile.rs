@@ -107,6 +107,12 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
         (*ctx).str_held.put_back(&mut *(*ctx).interp);
     }
     crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
+    // SAFETY: as above.
+    unsafe {
+        if (*(*ctx).interp).control.is_halted() {
+            (*ctx).poll = 0;
+        }
+    }
 }
 
 /// The buffer words a slot of kind `k` takes: a `Rat` two (ADR-22521 D1).
@@ -399,6 +405,7 @@ fn build(
     let header = b.create_block();
     let bail = b.create_block();
     let exit = b.create_block();
+    let last = b.create_block();
     b.ins().jump(header, &[]);
 
     // -- header: snapshot, poll, the loop test --
@@ -417,6 +424,9 @@ fn build(
         code,
         vars,
         bail,
+        bails: typed.bails.clone(),
+        call_conv: module.isa().default_call_conv(),
+        exits: vec![last],
         var: shape.loop_var(),
         str_var: match (*shape, shape.loop_var()) {
             (
@@ -530,6 +540,14 @@ fn build(
     let it = em.b.ins().iadd_imm_s(it, 1);
     em.b.def_var(iters, it);
     em.b.ins().jump(header, &[]);
+
+    // -- last: the iteration that ran it counts, and commits --
+    em.b.switch_to_block(last);
+    em.nqp_commit();
+    let it = em.b.use_var(iters);
+    let it = em.b.ins().iadd_imm_s(it, 1);
+    em.b.def_var(iters, it);
+    em.b.ins().jump(exit, &[]);
 
     // -- exit: the final state out --
     em.b.switch_to_block(exit);

@@ -189,6 +189,23 @@ impl Interpreter {
                     Some(Value::NIL)
                 }
             }
+            // A candidate of a multi method: its class's dispatcher.
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } if crate::sym_in!(class_name, "Method" | "Submethod") => {
+                let map = attributes.as_map();
+                if !map.get("multi").is_some_and(Value::truthy) {
+                    return Some(Value::NIL);
+                }
+                let owner = Symbol::intern(&map.get("__mutsu_lookup_class")?.to_string_value());
+                let name = map.get("__mutsu_lookup_method")?.to_string_value();
+                Some(
+                    self.classhow_lookup(&Value::package(owner), &name)
+                        .unwrap_or(Value::NIL),
+                )
+            }
             _ => None,
         }
     }

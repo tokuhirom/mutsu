@@ -36,13 +36,14 @@ impl Interpreter {
         // enclosing clause.
         let clause =
             (!statement_modifier).then(crate::runtime::when_clause_depth::WhenClauseGuard::new);
-        let run = self.run_range(code, run_start, end, compiled_fns);
+        let run =
+            self.as_resumable_construct(|vm| vm.run_range(code, run_start, end, compiled_fns));
         drop(clause);
         match run {
             Ok(()) => {}
             // A coroutine suspension, not an exit: park where the body goes
             // on (#20566).
-            Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) => {
+            Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                 match self.park_clause_gather_suspend(code, when_ip, end, e, stack_base) {
                     Ok(e) => return Err(e),
                     Err(e) => {

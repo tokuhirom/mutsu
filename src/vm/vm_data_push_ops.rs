@@ -188,41 +188,18 @@ impl Interpreter {
             // sees the append. Previously this fell through to the plain
             // method dispatch with the raw cell as invocant and failed with
             // "No such method 'push'" once the cell was non-empty.
+            // An itemized Array in the cell (`@b := $z`) grows the same way.
             if let ValueView::ContainerRef(cell) = target.view() {
-                let is_cell_array = matches!(
-                    cell.lock().unwrap_or_else(|e| e.into_inner()).view(),
-                    ValueView::Array(..)
-                );
-                if is_cell_array {
+                let pushed = Self::cell_array_mutate(&cell, |data, _| match val.view() {
                     // ADR-0040 slice 1: itemize per element, after Slip
                     // expansion, so arity is unaffected and only the stored
                     // value gains the Scalar-container property.
-                    let items: Vec<Value> = match val.view() {
-                        ValueView::Slip(items) => {
-                            items.iter().cloned().map(Self::itemize_value).collect()
-                        }
-                        _ => vec![Self::itemize_value(val)],
-                    };
-                    // The cell the alias chain ends at, under its and its
-                    // node's stripes (ADR-0068 §17), and the write lands in
-                    // place so every holder of the node sees it (#13078; see
-                    // `celled_array_mutate`).
-                    let cell = Self::value_cell_of(&cell);
-                    let _structure =
-                        crate::value::container_lock::ContainerStructGuard::acquire_for_celled(
-                            &cell,
-                        );
-                    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
-                    (*guard).with_array_mut(|arc, _| {
-                        // SAFETY: the cell's and the node's stripes and the
-                        // cell's mutex are held, so no other thread mutates or
-                        // walks the node through a guarded reader, and no
-                        // borrow into it is live on this thread.
-                        let data = unsafe { crate::value::gc_contents_mut(arc) };
-                        data.extend(items);
-                    });
-                    let result = guard.clone();
-                    drop(guard);
+                    ValueView::Slip(items) => {
+                        data.extend(items.iter().cloned().map(Self::itemize_value))
+                    }
+                    _ => data.push(Self::itemize_value(val.clone())),
+                });
+                if let Some((_, result)) = pushed {
                     self.stack.push(result);
                     return Ok(());
                 }
@@ -405,8 +382,10 @@ impl Interpreter {
                 // Collapse the chain, or the push dispatches on a container
                 // instead of the Array it holds and dies with "No such method
                 // 'push'" (#8759). `into_deref` is a no-op for every other
-                // shape.
-                let inner = inner.into_deref();
+                // shape. An `@` name rebound to an itemized Array (`@b := $z`,
+                // `@b := %h<b>`) shares the scalar's cell, whose content is
+                // the item: the Array inside it is what grows.
+                let inner = inner.into_deref().into_descalarized();
                 // Container identity (§3): write through the shared backing
                 // node so by-value holders of the same array observe the push.
                 let mut val_slot = Some(val);
@@ -428,8 +407,18 @@ impl Interpreter {
                 }
                 // Non-array inner (e.g. Hash): generic clone-and-write-back.
                 let val = val_slot.take().expect("push value present");
+                // An object keeps its place: what its `push` returns is only the
+                // value of the call.
+                let is_object = matches!(
+                    inner.view(),
+                    ValueView::Instance { .. }
+                        | ValueView::Mixin(..)
+                        | ValueView::CustomTypeInstance(..)
+                );
                 let result = self.try_compiled_method_or_interpret(inner, "push", vec![val])?;
-                cell.store(result.clone());
+                if !is_object {
+                    cell.store(result.clone());
+                }
                 self.stack.push(result);
                 return Ok(());
             }

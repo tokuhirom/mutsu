@@ -1040,7 +1040,15 @@ impl Interpreter {
         if self.multi_dispatch_where_plan_cacheable(class_sym, method_sym, cn, method)
             && let Some(mkey) = self.where_plan_key(class_sym, method_sym, args, target)
         {
-            return self.resolve_via_where_plan(cn, method_sym, mkey, args, target);
+            let resolved = self.resolve_via_where_plan(cn, method_sym, mkey, args, target)?;
+            // Settled here, where the clauses ran: a caller that goes on to
+            // the by-name dispatch would run them again (#23833).
+            if resolved.is_none()
+                && let Some(refusal) = self.refused_by_every_candidate(cn, method, args, target)
+            {
+                return Err(refusal);
+            }
+            return Ok(resolved);
         }
         // 4. Resolve fresh; cache the result when it is non-multi.
         // ADR-0019 E3: resolve via the cached candidate sequence instead of a

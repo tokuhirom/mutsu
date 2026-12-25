@@ -1,3 +1,4 @@
+use super::declaration_scan::body_declares;
 use super::topic_scan::{body_has_placeholder_vars, body_references_topic};
 use super::*;
 use crate::ast::{Expr, make_anon_sub};
@@ -42,6 +43,19 @@ pub fn capture_literal(input: &str) -> PResult<'_, Expr> {
 /// Parse `-> $param { body }` or `-> $a, $b { body }` arrow lambda.
 /// Also handles `<-> $a, $b { body }` (rw pointy block) where all params get `is rw`.
 ///
+/// `-> $x 5 { }`: what follows the parameters is neither the block nor a
+/// return type.
+// Cost: O(1).
+fn refuse_after_parameter(rest: &str) -> Result<(), PError> {
+    if rest.is_empty() || rest.starts_with('{') || rest.starts_with("-->") {
+        return Ok(());
+    }
+    Err(PError::fatal_at(
+        "X::Syntax::Malformed: Malformed parameter".to_string(),
+        rest,
+    ))
+}
+
 /// A pointy block ALWAYS has an explicit signature — even `-> { … }`, which
 /// declares zero parameters — so a placeholder written directly in its body
 /// cannot become its parameter the way it would in a bare `{ … }` block.
@@ -259,6 +273,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             r = r2;
         }
         crate::parser::stmt::sub::validate_signature_params(&param_defs)?;
+        refuse_after_parameter(r)?;
         let (r, return_type) = skip_pointy_return_type(r)?;
         let (r, mut body) = parse_block_body_with_sigilless(&param_defs, r)?;
         if arrow_is_original {
@@ -293,6 +308,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             inject_rw_trait(std::slice::from_mut(&mut first));
         }
         crate::parser::stmt::sub::validate_signature_params(std::slice::from_ref(&first))?;
+        refuse_after_parameter(r)?;
         let (r, return_type) = skip_pointy_return_type(r)?;
         let (r, mut body) = parse_block_body_with_sigilless(std::slice::from_ref(&first), r)?;
         if arrow_is_original {
@@ -728,7 +744,8 @@ fn parse_block_body_with_sigilless<'a>(
 ///
 /// Heuristic: if we see `ident =>`, `"str" =>`, `'str' =>` or a leading
 /// `%hash`, it is a hash. Placeholder variables (`$^x`, `@^x`, `%^x`) and a
-/// reference to the topic force it back to a block.
+/// reference to the topic force it back to a block, and so does a variable
+/// declared in the braces.
 fn body_is_hash_composer(input: &str) -> bool {
     // Check the block's topic references before the structural hash probe.
     // `is_hash_literal_start` may parse an arbitrary expression to distinguish
@@ -737,6 +754,7 @@ fn body_is_hash_composer(input: &str) -> bool {
     // wrong state-bearing AST before the real block scope is pushed.
     !body_has_placeholder_vars(input)
         && !body_references_topic(input)
+        && !body_declares(input)
         && is_hash_literal_start(input)
 }
 

@@ -59,7 +59,7 @@ impl Interpreter {
             | OpCode::Div
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
-            | OpCode::GetGivenPointyTopic
+            | OpCode::GetGivenPointyTopic { .. }
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
             | OpCode::ItemArgContainer(..)
@@ -214,6 +214,7 @@ impl Interpreter {
             | OpCode::DecontBelow(..)
             | OpCode::Dup
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::ListToSeq
             | OpCode::MarkPromiseSink
             | OpCode::MopMacro(..)
@@ -367,6 +368,7 @@ impl Interpreter {
             | OpCode::ShadowedBodySlots { .. }
             | OpCode::Subst { .. }
             | OpCode::Take
+            | OpCode::TakeLoopValue
             | OpCode::Transliterate { .. } => self.exec_ops_group_12(code, ip, compiled_fns),
             OpCode::AssignTargets { .. }
             | OpCode::AssignThroughTargets(..)

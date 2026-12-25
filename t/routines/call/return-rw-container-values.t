@@ -61,7 +61,7 @@ plan 44;
 }
 
 {
-    class C { has $.value is rw = 1 }
+    my class C { has $.value is rw = 1 }
     my $c = C.new;
     is $c.value.VAR.WHAT, Scalar, 'explicit attribute .VAR.WHAT still reflects its container';
 }
@@ -84,7 +84,7 @@ plan 44;
 
 # --- return-rw of an attribute ---------------------------------------------
 {
-    class C {
+    my class C {
         has $.n is rw = 1;
         method slot() { return-rw $!n }
     }

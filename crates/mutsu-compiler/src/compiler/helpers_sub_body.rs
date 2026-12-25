@@ -246,6 +246,14 @@ impl Compiler {
                     .cloned(),
             )
             .chain(self.code.outer_code_var_names.iter().cloned())
+            // The `&` parameters of a callback body compiled on its own
+            // (`.map(-> &f { -> { f() } })`), which are bound in the env.
+            .chain(
+                self.prebound_amp_params
+                    .iter()
+                    .filter(|name| name.starts_with('&'))
+                    .cloned(),
+            )
             .collect()
     }
 
@@ -298,6 +306,10 @@ impl Compiler {
         deprecated_info: Option<(String, String, String, String)>,
     ) -> Option<crate::symbol::Symbol> {
         let outer_args = std::mem::take(&mut self.next_body_outer_args);
+        let candidate = match state_group {
+            Some(group) => crate::ast::stable_hash::stable_hash(group),
+            None => signature_identity(param_defs),
+        };
         // A parameter type naming a `constant T = Type` alias is its target
         // (#13728); the compiled function's own signature carries it too, so
         // the binder and the call-site checks judge the target (#21605).
@@ -319,6 +331,7 @@ impl Compiler {
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
+        sub_compiler.narrow_rebound_scalars(body);
         self.inherit_deferred_unit_sets(&mut sub_compiler);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         // Known before the body compiles: a routine nested in another one
@@ -366,22 +379,12 @@ impl Compiler {
             if let Some(group) = state_group {
                 format!("{}::&{}/shared:{}", self.current_package, name, group)
             } else {
-                let type_sig: Vec<String> = param_defs
-                    .iter()
-                    .filter(|pd| !pd.named && (!pd.slurpy || pd.name == "_capture"))
-                    .map(|pd| pd.type_constraint.clone().unwrap_or_default())
-                    .collect();
-                if !type_sig.is_empty() {
-                    format!(
-                        "{}::&{}/{}:{}",
-                        self.current_package,
-                        name,
-                        arity,
-                        type_sig.join(",")
-                    )
-                } else {
-                    format!("{}::&{}/{}", self.current_package, name, arity)
-                }
+                // The whole signature: candidates may differ only in a
+                // literal, a `where`, a smiley or a named parameter (#23940).
+                format!(
+                    "{}::&{}/{}:{candidate:x}",
+                    self.current_package, name, arity
+                )
             }
         } else {
             format!("{}::&{}/{}", self.current_package, name, arity)
@@ -518,6 +521,9 @@ impl Compiler {
                     }
                 )
             });
+            if routine_has_enter {
+                sub_compiler.emit_enter_type_shells(body);
+            }
             for stmt in body.iter() {
                 if routine_has_enter && Compiler::is_enter_hoistable_decl(stmt) {
                     sub_compiler.compile_stmt(stmt);
@@ -659,6 +665,7 @@ impl Compiler {
         // Named subs are always routines — mark the compiled code so
         // call_compiled_closure catches CX::Return at the right boundary.
         sub_compiler.code.is_routine = true;
+        sub_compiler.code.mark_once_sites(|| candidate);
         // The routine's declaration line, i.e. the line the `sub`/`method`
         // keyword sits on: this is the ENCLOSING compiler's `last_source_line`
         // (the last `Stmt::SetLine` seen before the declaration statement), not
@@ -1031,7 +1038,12 @@ impl Compiler {
                     index.peel_parens(),
                     Expr::Var(_) | Expr::Literal(_) | Expr::BareWord(_)
                 ),
-                _ => false,
+                // `{ %cache{$k} //= compute() }`: the element it assigned to.
+                Expr::CompoundAssign { target, .. } => match target.peel_parens() {
+                    Expr::Var(name) => Self::is_plain_lexical_name(name),
+                    _ => Self::assigns_to_variable_element(expr),
+                },
+                _ => Self::assigns_to_variable_element(expr),
             };
         }
         !self.rw_tail_elems_only
@@ -1170,8 +1182,10 @@ impl Compiler {
             }
         ) && (name == "__ANON_STATE#"
             || crate::ast::anon_state::is_scalar(name));
+        // A Block hands out the container of the variable it assigned to; one
+        // it declared itself is out of reach, and stays a value.
         if self.rw_tail
-            && !self.rw_tail_block
+            && (!self.rw_tail_block || matches!(stmt, Stmt::Assign { .. }))
             && !is_bind_decl
             && (Self::is_plain_lexical_name(name) || anonymous_scalar)
         {
@@ -1358,12 +1372,12 @@ impl Compiler {
                         sub_compiler.compile_let_stmt_as_value(stmt, &name);
                         continue;
                     }
-                    Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
-                        // A statement-form I/O builtin tail (`say`/`put`/`print`/
-                        // `note`) prints and returns True, so leave True on the
-                        // stack as the routine's implicit return.
-                        sub_compiler.compile_stmt(stmt);
-                        sub_compiler.code.emit(OpCode::LoadOutputResult);
+                    Stmt::Say(_)
+                    | Stmt::Put(_)
+                    | Stmt::Print(_)
+                    | Stmt::Note(_)
+                    | Stmt::Take(..) => {
+                        sub_compiler.compile_tail_builtin_value(stmt);
                         continue;
                     }
                     _ => {}
@@ -1530,7 +1544,9 @@ impl Compiler {
             rw_tail: is_rw,
             ..BodyKind::default()
         };
-        self.compile_closure_body_of_kind(params, param_defs, body, kind)
+        let mut code = self.compile_closure_body_of_kind(params, param_defs, body, kind);
+        code.mark_once_sites(|| signature_identity(param_defs));
+        code
     }
 
     /// [`Self::compile_routine_closure_body`] for a method body: its call-only
@@ -1552,7 +1568,9 @@ impl Compiler {
             definite_return_marks_nested: Self::definite_return_marks_nested(return_type),
             ..BodyKind::default()
         };
-        self.compile_closure_body_of_kind(params, param_defs, body, kind)
+        let mut code = self.compile_closure_body_of_kind(params, param_defs, body, kind);
+        code.mark_once_sites(|| signature_identity(param_defs));
+        code
     }
 
     /// Whether a `return` compiled here stops at this body (`OpCode::Return`).
@@ -1615,6 +1633,7 @@ impl Compiler {
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
+        sub_compiler.narrow_rebound_scalars(body);
         self.inherit_block_lexsubs(&mut sub_compiler);
         self.inherit_block_lexical_types(&mut sub_compiler);
         self.inherit_enclosing_enum_keys(&mut sub_compiler);
@@ -1843,6 +1862,7 @@ impl Compiler {
                 )
             });
             if closure_has_enter {
+                sub_compiler.emit_enter_type_shells(body);
                 for stmt in body.iter().filter(|s| Compiler::is_enter_hoistable_decl(s)) {
                     sub_compiler.compile_stmt(stmt);
                 }
@@ -1917,16 +1937,7 @@ impl Compiler {
                         continue;
                     }
                 }
-                if is_value
-                    && matches!(
-                        stmt,
-                        Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_)
-                    )
-                {
-                    // A statement-form I/O builtin tail (`say`/`put`/`print`/`note`)
-                    // prints and returns True — leave True as the implicit return.
-                    sub_compiler.compile_stmt(stmt);
-                    sub_compiler.code.emit(OpCode::LoadOutputResult);
+                if is_value && sub_compiler.compile_tail_builtin_value(stmt) {
                     continue;
                 }
                 // The same value-position statement forms `compile_routine_body_stmts`
@@ -2103,12 +2114,12 @@ impl Compiler {
                             sub_compiler.compile_let_stmt_as_value(stmt, &name);
                             continue;
                         }
-                        Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
-                            // A statement-form I/O builtin tail (`say`/`put`/
-                            // `print`/`note`) prints and returns True, so leave True
-                            // on the stack as the closure's implicit return.
-                            sub_compiler.compile_stmt(stmt);
-                            sub_compiler.code.emit(OpCode::LoadOutputResult);
+                        Stmt::Say(_)
+                        | Stmt::Put(_)
+                        | Stmt::Print(_)
+                        | Stmt::Note(_)
+                        | Stmt::Take(..) => {
+                            sub_compiler.compile_tail_builtin_value(stmt);
                             continue;
                         }
                         _ => {}
@@ -2265,4 +2276,11 @@ pub fn block_value_param_names(
         }
     }
     names
+}
+
+/// What tells a candidate of a multi from the others of its name: its whole
+/// signature, the same in every compilation of one declaration.
+// Cost: O(n) in the size of the parameter ASTs.
+fn signature_identity(param_defs: &[crate::ast::ParamDef]) -> u64 {
+    crate::ast::stable_hash::stable_hash(param_defs)
 }

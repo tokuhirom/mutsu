@@ -72,6 +72,10 @@ fn strip_internal_location(msg: &str) -> String {
             continue;
         }
         let rest = &result[start + " at line ".len()..];
+        // The line of the opening bracket is part of the message.
+        if result[..start].ends_with(" was") {
+            break;
+        }
         let digit_end = rest
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());
@@ -112,13 +116,17 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
 
     // Several sorrows of one compile (rakudo's `X::Comp::Group`): a bare
     // header, then each error with its own position.
-    if !err.grouped().is_empty() {
+    if !err.grouped().is_empty() || !err.other_worries().is_empty() {
         out.push_str("===SORRY!===\n");
         for (i, one) in std::iter::once(err).chain(err.grouped()).enumerate() {
             if i > 0 {
                 out.push('\n');
             }
             push_positioned(&mut out, one, source, program_name);
+        }
+        if !err.other_worries().is_empty() {
+            out.push_str("\nOther potential difficulties:\n");
+            out.push_str(&err.other_worries().join("\n"));
         }
         return out;
     }
