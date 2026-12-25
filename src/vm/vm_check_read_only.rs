@@ -129,10 +129,15 @@ impl Interpreter {
             // not has no slot to hold a rebound cell.
             let sym = code.const_sym(name_idx);
             let decision = match code.local_slots_of(sym) {
-                [] => self.free_var_nonlocal_decision(
-                    crate::vm::vm_value_helpers::const_str(code, name_idx),
-                    sym,
-                ),
+                [] => match self.lexsub_frame_cell(code, name_idx) {
+                    Some(cell) => {
+                        crate::vm::vm_check_read_only_binding::binding_chain_decision(cell.clone())
+                    }
+                    None => self.free_var_nonlocal_decision(
+                        crate::vm::vm_value_helpers::const_str(code, name_idx),
+                        sym,
+                    ),
+                },
                 [slot] => self.slot_rebind_decision(*slot),
                 _ => None,
             };
@@ -605,7 +610,8 @@ pub(super) fn readonly_binding_error(
         ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep => RuntimeError::immutable_value(),
         ReadonlyKind::ImmutableValue => RuntimeError::assignment_ro_value(bound.clone()),
         ReadonlyKind::TypeObject => {
-            let type_name = match bound.view() {
+            // A closure that captured the variable holds it in a cell.
+            let type_name = match bound.deref_container().view() {
                 ValueView::Package(sym) => sym.to_string(),
                 _ => "Any".to_string(),
             };

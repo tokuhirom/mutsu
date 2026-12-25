@@ -435,13 +435,7 @@ impl RegexParser<'_> {
             if quote.is_none() && ch == ':' {
                 let rest: String = chars_vec[i + 1..].iter().collect();
                 if mutsu_syntax::regex_source_scan::regex_declarator(&rest).is_some() {
-                    while i < chars_vec.len() {
-                        let c = chars_vec[i];
-                        i += 1;
-                        if c == ';' {
-                            break;
-                        }
-                    }
+                    i = crate::regex_code_nested::decl_clause_end(&chars_vec, i);
                     continue;
                 }
             }
