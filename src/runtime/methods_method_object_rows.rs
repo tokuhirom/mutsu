@@ -38,6 +38,10 @@ impl Interpreter {
             && args.is_empty()
             && matches!(class_name.as_str(), "Method" | "Submethod")
         {
+            let candidates = self.built_in_method_candidates(&target);
+            if candidates.len() > 1 {
+                return Some(Ok(Value::array(candidates)));
+            }
             let (items, _) = attributes.as_map().get(crate::sym!("candidates")).cloned()?.into_array()?;
             return Some(Ok(Value::array(items.to_vec())));
         }
