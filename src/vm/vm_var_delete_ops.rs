@@ -383,6 +383,7 @@ impl Interpreter {
         }
         if target_is_array {
             idx = self.aggregate_index_to_int(idx)?;
+            idx = self.object_index_as_int(idx)?;
         }
         let idx = match idx.view() {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if !target_is_hash => {

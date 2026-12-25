@@ -826,6 +826,10 @@ impl Interpreter {
             return Ok(Value::junction(kind, results));
         }
         if let ValueView::Sub(data) = func.view() {
+            // The terminal of a wrapped regex value (`$str ~~ &g`).
+            if let Some(regex) = Self::wrapped_regex_of_terminal(&data.env) {
+                return Ok(self.run_wrapped_regex_terminal(&regex, args.first()));
+            }
             // The terminal of a wrapped grammar token/rule/regex is a
             // synthetic Sub created by `regex_token_method`. It must bypass
             // ordinary Sub binding and run the token against the cursor that
@@ -842,22 +846,6 @@ impl Interpreter {
                 )
                 .map(|(pkg, name)| (pkg.to_string(), name.to_string()));
             if let Some((pkg, name)) = token_terminal {
-                // A wrapped regex matched through its code object.
-                if let Some((subject, regex)) = data
-                    .env
-                    .get_sym(crate::sym!("__mutsu_token_method_wrapper_match_subject"))
-                    .zip(
-                        data.env
-                            .get_sym(crate::sym!("__mutsu_token_method_wrapper_match_regex")),
-                    )
-                {
-                    let matched = self.run_wrapped_match_terminal(subject, regex)?;
-                    return Ok(crate::runtime::regex::regex_token_method::token_wrap_result_or_failure(
-                        "Match",
-                        args.first(),
-                        matched,
-                    ));
-                }
                 // A wrapped `.parse` start rule: re-run the whole parse.
                 if let Some(method) = data
                     .env

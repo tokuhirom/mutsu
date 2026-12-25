@@ -64,6 +64,9 @@ pub struct BlockRangeFacts {
     /// The slots the range's own declarations (`SetLocalDecl`, a block-scoped
     /// `DeclareOurScalar`) own.
     pub owned_slots: rustc_hash::FxHashSet<usize>,
+    /// The slots of the variables the range declares by a bind (`my $x := …`),
+    /// which has no `SetLocalDecl`.
+    pub bound_slots: rustc_hash::FxHashSet<usize>,
     /// The slots of the range's `state` declarations (`StateVarInit`).
     pub state_slots: rustc_hash::FxHashSet<usize>,
     /// Whether the range binds a topic of its own anywhere: an opcode that can
@@ -100,9 +103,13 @@ impl BlockRangeFacts {
                 OpCode::SetVarDynamic {
                     name_idx,
                     bind_declaration,
+                    local_slot,
                     ..
                 } => {
                     facts.note_declared(code.const_sym(*name_idx), *bind_declaration);
+                    if let (true, Some(slot)) = (*bind_declaration, local_slot) {
+                        facts.bound_slots.insert(*slot as usize);
+                    }
                 }
                 OpCode::MarkVarReadonly(name_idx, ..) => {
                     facts.note_declared(code.const_sym(*name_idx), true);

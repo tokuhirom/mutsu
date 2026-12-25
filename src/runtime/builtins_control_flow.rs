@@ -147,7 +147,7 @@ impl Interpreter {
     }
 
     // Cost: O(n), n = number of arguments (copied into the payload List).
-    pub(super) fn builtin_succeed(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_succeed(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `succeed(5, 6)` leaves the whole argument List, as rakudo's
         // `succeed(| --> Nil)` candidate does; one argument is passed as is.
         Err(self.succeed_error(match args {

@@ -1602,6 +1602,19 @@ impl Interpreter {
             // a routine resolves it ahead of a same-named type the importer
             // binds (`Interpreter::module_own_type_shadowing_global`, #18677).
             if let Some(unit) = unit_name.as_deref() {
+                // A type beside a scalar of its name is bound under the
+                // type-only key alone (#24180).
+                let beside_scalars: Vec<(String, Value)> = self
+                    .env
+                    .iter()
+                    .filter(|(key, value)| {
+                        key.with_str(crate::runtime::term_names::is_lexical_type_key)
+                            && matches!(value.view(), ValueView::Package(target)
+                                if package_is_owned_by(target.as_str(), module)
+                                    && self.types.is_my_scoped_package_item(target.as_str()))
+                    })
+                    .map(|(key, value)| (key.resolve(), value.clone()))
+                    .collect();
                 let own_lexical_types: Vec<(String, Value)> = leaked_packages
                     .iter()
                     .filter_map(|name| {
@@ -1619,7 +1632,7 @@ impl Interpreter {
                         })
                     })
                     .collect();
-                for (key, value) in own_lexical_types {
+                for (key, value) in beside_scalars.into_iter().chain(own_lexical_types) {
                     self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string()).or_default().insert(key, value);
                     });

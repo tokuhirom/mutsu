@@ -970,6 +970,10 @@ impl Interpreter {
             if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
                 self.stack[at].descalarize(),
             ) {
+                crate::runtime::methods_hyper_seq_rows::note_hyper_read(
+                    self.stack[at].descalarize(),
+                    "cache",
+                )?;
                 self.stack[at] = list;
             }
         }

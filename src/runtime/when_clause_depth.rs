@@ -40,7 +40,8 @@ impl super::Interpreter {
     /// flattened ladder (`OpCode::GivenEnter`) runs its clause bodies inline,
     /// so its open scope record stands for the clause.
     // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
-    pub(crate) fn succeed_error(&self, value: Option<Value>) -> RuntimeError {
+    pub(crate) fn succeed_error(&mut self, value: Option<Value>) -> RuntimeError {
+        self.note_control_raise();
         let in_clause = WHEN_CLAUSE_DEPTH.with(Cell::get) > 0
             || self
                 .topic_state

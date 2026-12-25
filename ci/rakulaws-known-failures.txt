@@ -23,7 +23,6 @@ both	S02-magicals/variables-in-use	$*RAKU lists the kernels, distros and VMs it 
 both	S02-names-vars/names-in-use	and the metaobject itself when it is run
 both	S02-names-vars/names-in-use	or with a postcircumfix:<[ ]> method
 #23520	S02-names-vars/names-in-use	set in a BEGIN block, its first value is the one from there
--	S02-names/default	a typed variable rejects a default of another type
 both	S02-names/lookup	MY:: finds the built-ins too: the same routine
 both	S02-names/more-lookups	$*DYNAMIC::x is $*x, wherever it was declared, and undefined when it was not
 both	S02-names/more-lookups	$::{"bear"} and $::<bear> are $bear, as ::<$bear> is
@@ -90,7 +89,6 @@ both	S03-feeds/basic	the fed list goes after the arguments already given, into t
 both	S03-feeds/double	a feed into * is kept for @(*)
 both	S03-feeds/double	and a second feed with ==>> adds to it
 both	S03-feeds/double	f(<== LIST) is f with the elements as its arguments
-#23535	S03-junctions/calls	junctions in named arguments: every combination once, of a sub, a multi and a method
 #23505	S03-metaops/hyper-calls	prefix and postfix operators go down to the numbers too
 #23505	S03-metaops/reduce-edges	[\X~] and [\Z~] give what the first one, two and three lists come to; one list is joined by itself
 both	S03-operators/assign-forms	an assignment to ($a, *) gives back every value
@@ -153,7 +151,6 @@ both	S04-statements/leave-in-full	the LEAVE phasers run
 both	S05-capture/alias	@x= puts the matches into a variable, declared with my or our, and captures nothing
 both	S05-capture/captures	a block that writes to another name leaves an alias as it is
 both	S05-capture/captures	a reference in a later group is to the capture before the group
-#23498	S05-capture/captures	a subrule keeps its own captures
 both	S05-capture/hash-alias	%x= puts the keys into a variable, declared with our or my
 both	S05-capture/hash-alias	a hash alias in the group of another: the words outside, the gaps under the inner name
 both	S05-capture/hash-alias	two hash aliases share out the repetitions
@@ -184,7 +181,6 @@ both	S05-mass/cut	so it does where the other alternative matches later in the te
 both	S05-mass/cut	when the piece behind :: does not match, the alternatives of the group are gone
 both	S05-mass/properties	a code that is not assigned is Cn, and Cn is one of C
 both	S05-mass/property-members	a code that will never be a character is Cn, and no letter
-#23498	S05-mass/recursive	each level is a capture in the one above
 #23498	S05-match/cases	after m:g, $/ starts where the first did and ends where the last did
 both	S05-match/cases	using a capture that is not there warns
 both	S05-metasyntax/alternation	a capture around an alternative does not change which one wins
@@ -227,7 +223,6 @@ both	S06-multi/proto	the signature of the proto is checked too
 both	S06-operator-overloading/odd-names	a prefix and a postfix that bind equally tight: assoc<left> takes the prefix first, assoc<right> the postfix
 both	S06-operator-overloading/odd-names	an infix named # is an operator where it is declared, and # is a comment elsewhere
 both	S06-operator-overloading/operators-in-full	and to the left without a trait
-#23531	S06-other/main-in-full	what a program with a MAIN prints, where, and how it ends
 both	S06-other/main-options	a multi MAIN: an option given once goes to the scalar, given twice to the array
 both	S06-parameters/smiley	a written smiley is stronger than the pragma
 both	S06-parameters/smiley	no parameters is an error: the pragma cannot be taken back
@@ -263,10 +258,8 @@ both	S09-typed-arrays/lists-of-type	@a.values of an array of a type is of that t
 #23510	S09-typed-arrays/native-more	what a loop or a map does to $_ it does to the element, and the map gives the new values
 #23510	S09-typed-arrays/native-shaped	a range in a scalar is one index, the number of its elements
 #23519	S10-packages/basic	::P for a package that is not there does not stop the program in an odd way
-#23519	S10-packages/basic	a sub is called by its short name inside its package
-#23519	S10-packages/basic	code that runs while a package is made, and a module used before its text
+#24242	S10-packages/basic	a sub in a package sees the variables around the package, and may change them
 #23519	S10-packages/basic	subsets and enums take long names too
-#23519	S10-packages/basic	use works in a package of any kind, and brings its names only there
 #23530	S10-packages/files	a class from a file is made, read, written and augmented as any other
 #23530	S10-packages/files	a package in a file: its subs by the long name, its exports by the short one, its our packages and not its my ones
 #23530	S10-packages/files	what a file exports is seen by the block that uses it and by no other
@@ -277,15 +270,11 @@ both	S09-typed-arrays/lists-of-type	@a.values of an array of a type is of that t
 #23530	S11-modules/files	what comes in a block goes with it: subs and classes
 both	S11-modules/inline-import	import (module B { ... }) imports what the module exports, and nothing else
 #23530	S11-modules/module	a unit module gives the rest of the file its name
-#23534	S12-attributes/definiteness	an attribute takes the defaults its smiley allows: its own, else that of the pragma
-#23534	S12-attributes/definiteness	an attribute written without a twigil is checked the same way
-#23534	S12-attributes/definiteness	the error of a default that is missing or wrong names the type or the attribute
 #23519	S12-attributes/inside	a class attribute of its own class holds an object of it
 both	S12-attributes/inside	an array or hash attribute that is not rw cannot be assigned whole through its accessor
 #23519	S12-attributes/more	a method made outside the class reaches no private attribute
 both	S12-attributes/more	an array or hash attribute that is not rw refuses an assignment and keeps its elements
 #23519	S12-class/inside	a rule of a grammar inside a package is called by its long name
-#23519	S12-class/inside	a stub of any kind can be defined later
 both	S12-class/inside	the type object of an anonymous class is written as ()
 both	S12-class/more	the error of an unknown class in a package says the whole name
 both	S12-class/one-engine	a class that is open can be augmented without a pragma
@@ -402,7 +391,6 @@ both	S32-io/io-path	succ and pred change the basename only
 both	S32-io/io-path-win	succ and pred change the basename only
 both	S32-io/io-spec-unix	abs2rel of a path from itself is "."
 #23513	S32-io/open-modes	chomp, nl-in, nl-out and encoding given to open are what the handle says, whatever it was made with
-#23514	S32-io/path-tables	volume, dirname, basename, and the string itself
 #23516	S32-list/by-hand	flat takes lists apart to any depth and leaves what an item or an Array holds, as method and as sub
 #23482	S32-list/by-hand-in-order	&& through all orders of a list is true with nothing false among them; a routine is asked for its answer
 both	S32-list/by-hand-in-order	a List that is sorted stays as it was
@@ -482,7 +470,6 @@ both	S32-list/rotor	a gap after a group that went back over the one before it is
 both	S32-num/angles	both take whatever is Cool by its number, also a Complex one
 both	S32-num/angles	from-radians(UNIT) turns it back
 both	S32-num/angles	to-radians(UNIT) turns an angle into radians
-#23502	S32-num/integers	div and % by zero throw, native or not, when the result is used
 both	S32-num/log	log(10**n) is n * log(10), however large
 both	S32-num/log	log10 of 10**n is n, however large n
 both	S32-num/rounders	a Num closer to zero than 0.5 rounds to 0

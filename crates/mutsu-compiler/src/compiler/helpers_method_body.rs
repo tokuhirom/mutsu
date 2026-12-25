@@ -65,7 +65,10 @@ impl Compiler {
         return_type: Option<&String>,
         decl_line: Option<i64>,
     ) -> Option<Symbol> {
+        let outer_line = self.last_source_line;
+        self.last_source_line = decl_line.or(outer_line);
         self.attach_param_chunks_in_package(param_defs, Some(package_name), method_name);
+        self.last_source_line = outer_line;
         let effective_param_defs =
             crate::method_signature_shared::effective_method_param_defs(param_defs, is_hidden);
         let effective_params: Vec<String> = effective_param_defs
