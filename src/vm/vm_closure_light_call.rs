@@ -74,6 +74,25 @@ struct LightAdmission<'a> {
     returns: bool,
 }
 
+/// Make `frame`, the env of a call of `data`, resolve a lexical through the
+/// closure's capture ahead of the callers, as `call_compiled_closure_in_unit`
+/// does. An argument's container is looked up with static links suppressed, so
+/// the captured variables the body passes on are the frame's own entries.
+// Cost: O(s), s = captured variables passed as containers.
+fn link_closure_capture(
+    frame: &mut crate::env::Env,
+    data: &crate::value::SubData,
+    shape: &LightClosureShape,
+) {
+    frame.set_capture_fallback(data.env.capture_view());
+    frame.mark_outer_is_capture();
+    for sym in shape.sourced_captures.iter() {
+        if let Some(value) = data.env.get_sym(*sym) {
+            frame.insert_sym(*sym, value.clone());
+        }
+    }
+}
+
 /// `data` and its body, when the light call can run that body.
 // Cost: O(1) after the body's first call.
 fn light_closure_of(
@@ -359,6 +378,15 @@ impl Interpreter {
                 return None;
             }
         }
+        // The outer scope of these is not the capture alone
+        // (`call_compiled_closure_in_unit`).
+        if shape.named_calls
+            && (cc.static_name_lookup
+                || data.env.is_activation_capture()
+                || data.env.is_eval_unit_capture())
+        {
+            return None;
+        }
         let upvalues = self.light_upvalues(data, cc, shape)?;
         // A `&name(...)` callee is called by index only when it is a plain
         // code value: a `multi` family's dispatcher is re-resolved by name.
@@ -593,9 +621,10 @@ impl Interpreter {
         // One expression over the parameters and captures is left to the
         // bytecode JIT, which runs the whole body in this frame for less than
         // the tier's own entry costs.
-        let tiered = shape.declares(cc)
-            || !shape.lexical_calls.is_empty()
-            || !shape.code_var_upvalues.is_empty();
+        let tiered = !shape.named_calls
+            && (shape.declares(cc)
+                || !shape.lexical_calls.is_empty()
+                || !shape.code_var_upvalues.is_empty());
         let spec = if tiered {
             self.try_closure_spec(data, cc, upvalues, params, compiled_fns, false)
         } else {
@@ -617,15 +646,23 @@ impl Interpreter {
         // (`call_compiled_function_positional_light`): an env tier the
         // declaration's by-name clears stay in, a readonly scope that journals
         // the mark it lifts, and store marks apart from the caller's.
-        let declares = shape.declares(cc);
+        // So does one that calls by name, over the closure's capture.
+        let declares = shape.declares(cc) || shape.named_calls;
         let _mark_context_guard =
             declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
         let caller_env = declares.then(|| {
-            let frame = crate::env::Env::scoped_child(self.env().clone());
+            let mut frame = crate::env::Env::scoped_child(self.env().clone());
+            if shape.named_calls {
+                link_closure_capture(&mut frame, data, shape);
+            }
             std::mem::replace(self.env_mut(), frame)
         });
         let _readonly_guard =
             declares.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
+        if shape.named_calls {
+            self.lexicals
+                .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
+        }
 
         let saved_line = self.cur_source_line;
         let saved_stack_depth = self.stack.len();
