@@ -102,7 +102,7 @@ impl Compiler {
         // parameter; without it a closure over one of them captures it by
         // value and never sees the writeback.
         let arg_sources_idx = self.add_arg_sources_constant(args);
-        let static_arg_types = self.static_arg_types(args);
+        let static_arg_types = self.static_arg_types(*name, args);
         let static_var_types = static_arg_types.var_type_names(&self.code);
         let site_idx = self.code.trir_call_sites.len() as u32;
         self.code.trir_call_sites.push(TrCallSite {

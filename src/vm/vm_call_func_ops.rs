@@ -3121,7 +3121,7 @@ impl Interpreter {
                         let fetches_proxy = Self::def_fetches_returned_proxy(&def);
                         self.dispatch
                             .set_pending_call_arg_sources_shared(arg_sources.clone());
-                        let result = self.compile_and_call_function_def_named(
+                        let result = self.compile_and_call_function_def_named::<true>(
                             &def,
                             args,
                             compiled_fns,
@@ -3208,7 +3208,7 @@ impl Interpreter {
                             // variable from these (mutsu#10520).
                             self.dispatch
                                 .set_pending_call_arg_sources_shared(arg_sources.clone());
-                            let result = self.compile_and_call_function_def_named(
+                            let result = self.compile_and_call_function_def_named::<false>(
                                 &def,
                                 args,
                                 compiled_fns,
@@ -3296,7 +3296,7 @@ impl Interpreter {
                     // (mutsu#10520).
                     self.dispatch
                         .set_pending_call_arg_sources_shared(arg_sources);
-                    let result = self.compile_and_call_function_def_named(
+                    let result = self.compile_and_call_function_def_named::<true>(
                         &def,
                         args,
                         compiled_fns,
