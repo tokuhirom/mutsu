@@ -725,7 +725,9 @@ impl Interpreter {
         self.async_state.rw_map_topic_capture = saved_rw_map_topic_capture;
         self.current_code = saved_current_code;
         self.async_state.lazy_take_boundary_defer = saved_lazy_take_boundary_defer;
-        self.async_state.gather_suspend_pending = saved_gather_suspend_pending;
+        // A `take` in `f` that reached the pull's limit still waits for the
+        // next boundary outside it. (A pull run inside `f` cleared its own.)
+        self.async_state.gather_suspend_pending |= saved_gather_suspend_pending;
 
         // The nested run shares `self.env` and may have mutated outer lexicals
         // (e.g. a deferred role-body statement writing an enclosing `my $x`).

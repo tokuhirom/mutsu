@@ -28,6 +28,7 @@
 //! [#19244]: https://github.com/tokuhirom/mutsu/issues/19244
 
 use super::RoutineFrame;
+use mutsu_core::routine_frame::FrameDisplay;
 use crate::symbol::Symbol;
 
 /// One side frame: the routine-stack depth it was made at, and the frame it
@@ -76,6 +77,7 @@ fn side_frame(
         unit_scoped: false,
         fixtures_floor: 0,
         value_only_result: false,
+        display: Default::default(),
     }
 }
 
@@ -108,7 +110,10 @@ impl SideFrames {
         line: Option<u32>,
         file: Option<Symbol>,
     ) -> usize {
-        let frame = side_frame(package, crate::sym!("<unit>"), line, file, Some(unit), false);
+        let frame = RoutineFrame {
+            display: FrameDisplay::EvalUnit,
+            ..side_frame(package, crate::sym!("<unit>"), line, file, Some(unit), false)
+        };
         self.push(depth, frame, true)
     }
 

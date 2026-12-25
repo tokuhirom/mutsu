@@ -25,9 +25,11 @@ impl Interpreter {
                     continue;
                 }
                 let unknown = || {
-                    RuntimeError::new(format!(
-                        "Can't use unknown trait 'is' -> '{trait_name}' in a parameter declaration."
-                    ))
+                    crate::runtime::unknown_traits::unknown_trait_error(
+                        "is",
+                        trait_name,
+                        "a parameter",
+                    )
                 };
                 if !self.has_trait_mod_handler("trait_mod:<is>") {
                     return Err(unknown());
