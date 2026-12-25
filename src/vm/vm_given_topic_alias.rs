@@ -129,6 +129,17 @@ impl Interpreter {
         (pointy_rw && Self::holds_container(topic)).then(|| topic.clone())
     }
 
+    /// The value a read-only scalar parameter (`given %h<k> -> $v`) is bound to.
+    /// An element that is not there yet reads as the value it would have: the
+    /// parameter bound to the element itself would create it.
+    // Cost: O(k), k = the levels of a missing element's path; O(1) otherwise.
+    pub(super) fn pointy_topic_value(topic: &Value) -> Value {
+        match topic.view() {
+            ValueView::HashEntryRef { .. } => topic.hash_entry_read(),
+            _ => topic.clone().into_deref(),
+        }
+    }
+
     /// Whether `topic` is a location a parameter can be bound to: a cell, an
     /// element still to be made, or a `Proxy`.
     // Cost: O(1).
@@ -144,18 +155,22 @@ impl Interpreter {
     /// `given @a[0]` for a typed `@a`: the deferred element a write through `$_` creates, `$x`'s own container
     /// included. The root is on the stack top (`GetLocalDeferred` leaves a
     /// cell there only for a variable holding `Any`) and is replaced by that
-    /// topic;
+    /// topic. So is any element of a plain Array or Hash whose container the
+    /// body can observe (`observed`).
     /// `false` leaves the stack alone.
     // Cost: O(k), k = path length.
     pub(super) fn push_vivifying_element_topic(
         &mut self,
         path: &[(Value, bool)],
+        observed: bool,
     ) -> Result<bool, RuntimeError> {
         let root = self.stack.last();
         // An element with a declared type is the topic as its container,
         // which checks what `$_` is assigned.
         let typed = path.len() == 1 && self.bound_container_element_constraint(root).is_some();
-        if !typed && !root.is_some_and(holds_undefined_container) {
+        let element =
+            observed && root.is_some_and(holds_containers) && path.iter().all(names_one_element);
+        if !typed && !element && !root.is_some_and(holds_undefined_container) {
             return Ok(false);
         }
         for (depth, (index, positional)) in path.iter().enumerate() {
@@ -239,6 +254,28 @@ impl Interpreter {
             }
             None => self.register_container_cell_constraint_for_name(cell, source),
         }
+    }
+}
+
+/// Whether `value` is an Array or a Hash, whose elements are containers.
+// Cost: O(1).
+fn holds_containers(value: &Value) -> bool {
+    let value = value.deref_container();
+    match value.descalarize().view() {
+        ValueView::Array(_, kind) => kind.is_real_array(),
+        ValueView::Hash(data) => data.declared_type.as_deref() != Some("Map"),
+        _ => false,
+    }
+}
+
+/// Whether the subscript `index` names one element, not a slice.
+// Cost: O(1).
+fn names_one_element((index, positional): &(Value, bool)) -> bool {
+    let index = index.deref_container();
+    match index.view() {
+        ValueView::Int(_) | ValueView::Str(_) | ValueView::Bool(_) => true,
+        ValueView::Sub(_) => *positional,
+        _ => false,
     }
 }
 

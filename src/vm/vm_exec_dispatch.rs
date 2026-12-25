@@ -841,6 +841,7 @@ impl Interpreter {
                     && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
                 {
                     self.own_stack_top_seq_for_store(sigil)?;
+                    self.hint_stack_top_seq_copied(sigil);
                 }
                 if !is_bind_ctx
                     && !is_rebind
@@ -1869,15 +1870,6 @@ impl Interpreter {
                         };
                     } else {
                         if !val.is_nil() && !self.declared_type_accepts(&constraint, &val)? {
-                            // When assigning an unhandled Failure to a typed variable
-                            // that can't hold it, explode the Failure first (Raku behavior)
-                            if let ValueView::Instance { class_name, .. } = val.view()
-                                && crate::value::failure_class::is_failure_class(class_name)
-                                && !val.is_failure_handled()
-                                && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-                            {
-                                return Err(err);
-                            }
                             if is_bind_ctx || is_rebind {
                                 return Err(self.type_check_binding_failure(&constraint, &val));
                             }
@@ -3211,7 +3203,7 @@ impl Interpreter {
                 self.exec_bool_bit_neg_op();
                 *ip += 1;
             }
-            // Cost: O(n), n = chars (or bytes of a Buf) of the operand.
+            // Cost: O(n), n = bytes of a Buf operand.
             OpCode::StrBitNeg => {
                 self.exec_str_bit_neg_op();
                 *ip += 1;
@@ -3602,9 +3594,7 @@ impl Interpreter {
                 );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
-                    *name_idx,
-                    *slot,
-                    *upvalue,
+                    (*name_idx, *slot, *upvalue),
                     named_arg,
                     captures_topic,
                     scalar_bind_source,
@@ -3910,14 +3900,6 @@ impl Interpreter {
             // Cost: O(a), a = length of the name's `:=` alias chain.
             OpCode::ContainerEqDeconted { name_idx } => {
                 self.exec_container_eq_deconted_op(code, *name_idx);
-                *ip += 1;
-            }
-            // Cost: O(1) (one env probe and one element read per side).
-            OpCode::ContainerEqIndexed {
-                left_name_idx,
-                right_name_idx,
-            } => {
-                self.exec_container_eq_indexed_op(code, *left_name_idx, *right_name_idx);
                 *ip += 1;
             }
             _ => unreachable!("opcode routed to the wrong exec_ops group"),
@@ -5010,8 +4992,9 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
                 self.fetch_element_refs_on_top(*n);
-                if *n != 1 || !self.real_array_of_itemized_slip() {
-                    self.exec_make_array_op(code, *n, true)?;
+                let n = if self.try_comma_overload(*n)? { 1 } else { *n };
+                if n != 1 || !self.real_array_of_itemized_slip() {
+                    self.exec_make_array_op(code, n, true)?;
                 }
                 *ip += 1;
             }
@@ -5792,6 +5775,7 @@ impl Interpreter {
             OpCode::TagElementSource {
                 container_idx,
                 positional,
+                observed,
             } => {
                 let container =
                     crate::vm::vm_value_helpers::const_str(code, *container_idx).to_string();
@@ -5809,7 +5793,7 @@ impl Interpreter {
                 // Read the element value `container[index]` and push it as the
                 // topic, reusing the standard index op so all container shapes
                 // (Array/Hash/ContainerRef/typed) are handled uniformly.
-                if self.push_vivifying_element_topic(&[(index.clone(), positional)])? {
+                if self.push_vivifying_element_topic(&[(index.clone(), positional)], *observed)? {
                     self.topic_state.element_source = Some((container, vec![(index, positional)]));
                     *ip += 1;
                     return Ok(());
@@ -5831,6 +5815,7 @@ impl Interpreter {
             OpCode::TagElementSourcePath {
                 container_idx,
                 positionals,
+                observed,
             } => {
                 let container =
                     crate::vm::vm_value_helpers::const_str(code, *container_idx).to_string();
@@ -5850,7 +5835,7 @@ impl Interpreter {
                     .cloned()
                     .zip(positionals.iter().copied())
                     .collect();
-                if self.push_vivifying_element_topic(&path)? {
+                if self.push_vivifying_element_topic(&path, *observed)? {
                     self.topic_state.element_source = Some((container, path));
                     *ip += 1;
                     return Ok(());
@@ -7141,6 +7126,11 @@ impl Interpreter {
                     *trait_idx,
                     *explicit_argument,
                 )?;
+                *ip += 1;
+            }
+            // Cost: O(1), plus one name lookup of the handler in a shell.
+            OpCode::ClaimTypeTraits { site_idx, shell } => {
+                self.exec_claim_type_traits_op(code, *site_idx, *shell);
                 *ip += 1;
             }
             // Cost: O(m), m = bytes of the name (copied and interned), plus O(1) avg table inserts

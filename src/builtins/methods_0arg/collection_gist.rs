@@ -3,6 +3,7 @@
 //! `dispatch_core_repr` cascade share (ADR-11276, the rendering names).
 
 use crate::runtime;
+use crate::value::gist::pair_key_gist;
 use crate::value::{RuntimeError, Value, ValueView};
 
 use super::raku_repr::promise_raku_repr;
@@ -230,6 +231,10 @@ fn gist_item_into(v: &Value, out: &mut String) {
             let (open, close) = super::gist_array_brackets(kind);
             gist_items_into(inner.iter(), open, close, gist_item_into, out);
         }
+        // An unread `Seq` over a lazy iterator is not pulled to be shown.
+        ValueView::Seq(body) if body.gists_as_lazy_placeholder() => {
+            out.push_str(&crate::value::lazy_list_placeholder("gist", false))
+        }
         ValueView::Seq(inner) => gist_items_into(inner.iter(), "(", ")", gist_item_into, out),
         ValueView::Slip(inner) => gist_items_into(inner.iter(), "(", ")", gist_item_into, out),
         _ => out.push_str(&gist_item_node(v)),
@@ -287,7 +292,7 @@ fn gist_item_node(v: &Value) -> String {
                     // An object hash stores `.WHICH` string keys;
                     // show the original key (`True`, not `Bool|1`).
                     let key_disp = if map.has_typed_keys() {
-                        gist_item(&map.typed_key(k))
+                        pair_key_gist(&map.typed_key(k), gist_item)
                     } else {
                         (*k).clone()
                     };
@@ -303,13 +308,7 @@ fn gist_item_node(v: &Value) -> String {
         }
         ValueView::Pair(k, v) => format!("{} => {}", k, gist_item(v)),
         ValueView::ValuePair(k, v) => {
-            // Parenthesize a Pair-valued key: `(red => 2) => apples`.
-            let key = match k.view() {
-                ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                    format!("({})", gist_item(k))
-                }
-                _ => gist_item(k),
-            };
+            let key = pair_key_gist(k, gist_item);
             format!("{} => {}", key, gist_item(v))
         }
         ValueView::Junction { kind, values } => {
@@ -452,12 +451,7 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
         // (`(red => 2) => apples`), matching raku's gist and the `gist_value`
         // fast path.
         ValueView::ValuePair(k, v) => {
-            let key_gist = match k.view() {
-                ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                    format!("({})", runtime::gist_value(k))
-                }
-                _ => runtime::gist_value(k),
-            };
+            let key_gist = pair_key_gist(k, runtime::gist_value);
             Value::str(format!("{} => {}", key_gist, runtime::gist_value(v)))
         }
         // An immutable `Map` gists as `Map.new((...))`, its first 100 sorted
@@ -469,7 +463,7 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
                 .iter()
                 .take(GIST_ELEM_CAP)
                 .map(|k| {
-                    let key_disp = runtime::gist_value(&map.typed_key(k));
+                    let key_disp = pair_key_gist(&map.typed_key(k), runtime::gist_value);
                     format!("{} => {}", key_disp, runtime::gist_value(&map[*k]))
                 })
                 .collect();
@@ -486,7 +480,7 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
                 .map(|k| {
                     // Object hashes store `.WHICH` string keys; show the original
                     // typed key (e.g. `a`, not `Str|a`).
-                    let key_disp = runtime::gist_value(&map.typed_key(k));
+                    let key_disp = pair_key_gist(&map.typed_key(k), runtime::gist_value);
                     format!("{} => {}", key_disp, runtime::gist_value(&map[*k]))
                 })
                 .collect();

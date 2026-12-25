@@ -698,53 +698,11 @@ impl Interpreter {
             .map(|name| self.save_for_param(name, spec.param_local));
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures). Balanced by pop on every exit.
-        //
-        // ADR-0023: the loop's own parameter name(s) are fresh, readonly,
-        // per-iteration bindings independent of value type — recording them
-        // here lets `block_captured_scalars` keep a spawned `start {}`'s
-        // capture of the loop parameter off the cross-thread bare-name lane
-        // even when the item is not a "plain" scalar type (e.g. an Instance).
-        // Gate on `is_rw`: an `<->`/rw loop param writes back to the source
-        // element, so keep it on its pre-ADR path.
-        let loop_param_names: rustc_hash::FxHashSet<String> = if spec.is_rw {
-            Default::default()
-        } else {
-            param_name
-                .iter()
-                .cloned()
-                .chain(
-                    spec.multi_param_names
-                        .iter()
-                        .map(|name| name.trim_start_matches('$').to_string()),
-                )
-                .filter(|name| {
-                    !name.starts_with('&')
-                        && !name.starts_with('@')
-                        && !name.starts_with('%')
-                        && name != "_"
-                })
-                .collect()
-        };
-        // The parameters that ALIAS the source element (`is rw` / `<->` /
-        // sigilless `\v` / a `.kv` value slot). A closure over one of these
-        // reads through the element container, so it must not be frozen into a
-        // per-iteration snapshot -- see
-        // `Interpreter::active_loop_rw_param_names`. Disjoint from
-        // `loop_param_names` above, which is the non-rw (copying) set.
-        let loop_rw_param_names: rustc_hash::FxHashSet<String> = spec
-            .rw_param_names
-            .iter()
-            .filter(|name| !name.is_empty())
-            .map(|name| name.trim_start_matches('$').to_string())
-            .filter(|name| {
-                !name.starts_with('&')
-                    && !name.starts_with('@')
-                    && !name.starts_with('%')
-                    && name != "_"
-            })
-            .collect();
+        let (loop_param_names, loop_rw_param_names) =
+            super::vm_loop_scope_suspend::loop_param_name_sets(spec, param_name.as_deref());
         self.topic_state
             .push_loop_local_scope(loop_param_names.clone(), loop_rw_param_names);
+        self.resume_loop_scope_dynamics(code, body_start - 1);
         // ADR-0027: the for-loop's own pointy parameter(s) are a genuine
         // per-iteration fresh binding but, unlike an ordinary loop-body `my`
         // declaration, are bound via a direct env/slot store (below) that
@@ -2000,7 +1958,7 @@ impl Interpreter {
                             self.topic_state.restore_topic_source(saved_topic_source);
                             self.topic_state.quanthash_bind_params = saved_quanthash_bind;
                             self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
-                            self.suspend_loop_local_scope(code);
+                            self.suspend_loop_local_scope(code, body_start - 1);
                             return Err(e);
                         }
                         Err(e) => {

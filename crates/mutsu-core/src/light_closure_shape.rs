@@ -16,8 +16,7 @@ const LIGHT_CLOSURE_REFUSES: FrameNeeds = FrameNeeds::NONE
     .with(FrameNeeds::CALL_CAPTURE)
     .with(FrameNeeds::TOPIC_WRITE)
     .with(FrameNeeds::ROUTINE_STATE)
-    .with(FrameNeeds::STATE)
-    .with(FrameNeeds::FREE_VAR_WRITE);
+    .with(FrameNeeds::STATE);
 
 /// A closure body the light call can run, and what the call must supply.
 #[derive(Debug, Clone)]
@@ -74,6 +73,18 @@ pub struct LightClosureShape {
     pub named_calls: bool,
     /// The captured variables the body hands to such a call as containers.
     pub sourced_captures: Box<[Symbol]>,
+    /// The captured `$` variables the body reads or writes by name: one it
+    /// hands out as its value (`{ $x }`), and one it assigns. The light call
+    /// makes each an entry of the frame's env tier.
+    pub named_captures: Box<[Symbol]>,
+    /// Those of [`Self::named_captures`] the body writes. Each must be
+    /// captured as a shared cell, so the store reaches the variable itself
+    /// and nothing has to be copied back.
+    pub written_captures: Box<[Symbol]>,
+    /// The body is neither a pointy block's nor a WhateverCode's. The light
+    /// call runs it only for a bare block called with no argument, whose `$_`
+    /// (which the body does not mention) stays the enclosing one.
+    pub bare: bool,
 }
 
 /// A name whose call needs more of the frame than a routine lookup: a
@@ -97,6 +108,14 @@ impl LightClosureShape {
         self.params as usize != cc.locals.len()
     }
 
+    /// Whether the body resolves names in the closure's capture, for which the
+    /// light call gives it an env tier of its own over that capture.
+    // Cost: O(1).
+    #[inline]
+    pub fn uses_capture_env(&self) -> bool {
+        self.named_calls || !self.named_captures.is_empty()
+    }
+
     /// The shape of `cc`'s body, or `None` when the light call cannot run it.
     // Cost: O(n + l + a), n = ops, l = locals, a = the call sites' argument
     // descriptors.
@@ -113,8 +132,8 @@ impl LightClosureShape {
         // scan below admits only the call ops whose callee and arguments reach
         // no name of this frame, and none of the other ops that set
         // `has_env_writes`.
-        if !(cc.is_pointy_block || cc.is_whatever_code)
-            || cc.is_routine
+        let bare = !(cc.is_pointy_block || cc.is_whatever_code);
+        if cc.is_routine
             || cc.is_supply_block_body
             || cc.frame_needs().any_of(LIGHT_CLOSURE_REFUSES)
             // A callee's `CALLER::UNIT::` reaches the EVAL unit through such a
@@ -145,6 +164,8 @@ impl LightClosureShape {
         let mut param_method_sites = Vec::new();
         let mut named_calls = false;
         let mut sourced_captures = Vec::new();
+        let mut named_captures = Vec::new();
+        let mut written_captures = Vec::new();
         // The slots declared so far, those an op named while they were not,
         // and the furthest target of the forward jumps so far.
         let (mut declared, mut undeclared) = (0u64, 0u64);
@@ -203,6 +224,33 @@ impl LightClosureShape {
                 OpCode::CheckReadOnly(name_idx)
                     if matches!(cc.ops.get(ip + 1), Some(OpCode::SetLocal(slot))
                         if slot_in(declared, *slot) && names_slot(cc, *name_idx, *slot)) => {}
+                // A captured `$` variable read by its name: the value the body
+                // ends with, whose container is handed out, or one the body
+                // also writes.
+                OpCode::GetGlobal(name_idx, _)
+                    if op.names_enclosing_lexical()
+                        && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
+                {
+                    named_captures.push(cc.const_sym(*name_idx));
+                }
+                // A store to one, which its shared cell takes.
+                OpCode::SetGlobal(name_idx, _)
+                | OpCode::CheckReadOnlyModify(name_idx)
+                | OpCode::AtomicCompoundVar { name_idx, .. }
+                | OpCode::PostIncrement(name_idx, None)
+                | OpCode::PostDecrement(name_idx, None)
+                | OpCode::PreIncrement(name_idx, None)
+                | OpCode::PreDecrement(name_idx, None)
+                    if (op.names_enclosing_lexical() || !matches!(op, OpCode::SetGlobal(..)))
+                        && cc.const_sym(*name_idx).with_str(plain_scalar_name)
+                        && !cc.locals_sym.contains(&cc.const_sym(*name_idx)) =>
+                {
+                    written_captures.push(cc.const_sym(*name_idx));
+                }
+                OpCode::CheckReadOnly(name_idx)
+                    if matches!(cc.ops.get(ip + 1),
+                        Some(next @ OpCode::SetGlobal(stored, _))
+                            if stored == name_idx && next.names_enclosing_lexical()) => {}
                 // Names the source of the store that follows, for an array's
                 // sake; the store reads no variable by it.
                 OpCode::MarkArrayShareSource(_)
@@ -226,6 +274,9 @@ impl LightClosureShape {
                     sourced_captures.push(cc.const_sym(*name_idx));
                 }
                 OpCode::Decont => {}
+                // The value of a body that ends with a variable is marked for
+                // the assignment that may follow the call.
+                OpCode::MarkReadonlyRwTail => {}
                 OpCode::CaptureVarCell
                     if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) => {}
                 OpCode::Jump(target)
@@ -333,9 +384,29 @@ impl LightClosureShape {
                 _ => return None,
             }
         }
-        // Only a by-name call looks for an argument's container.
-        if !named_calls && !sourced_captures.is_empty() {
+        // Only a by-name call and a read by name look for the container.
+        if !named_calls && sourced_captures.iter().any(|s| !named_captures.contains(s)) {
             return None;
+        }
+        // Every store to an enclosing variable is one of those above.
+        if !cc.free_var_container_writes.is_empty()
+            || cc
+                .free_var_writes
+                .iter()
+                .any(|s| !written_captures.contains(s))
+        {
+            return None;
+        }
+        named_captures.extend(written_captures.iter().copied());
+        for names in [&mut named_captures, &mut written_captures] {
+            let mut seen: Vec<Symbol> = Vec::new();
+            names.retain(|s| {
+                let new = !seen.contains(s);
+                if new {
+                    seen.push(*s);
+                }
+                new
+            });
         }
         // The parameters are the leading slots, and a declared slot is read
         // only after its declaration.
@@ -344,7 +415,10 @@ impl LightClosureShape {
         } else {
             declared.trailing_zeros()
         };
-        if declared.count_ones() + params != cc.locals.len() as u32 || undeclared & declared != 0 {
+        if declared.count_ones() + params != cc.locals.len() as u32
+            || undeclared & declared != 0
+            || (bare && params != 0)
+        {
             return None;
         }
         upvalues.sort_unstable();
@@ -361,6 +435,9 @@ impl LightClosureShape {
             topic_param,
             named_calls,
             sourced_captures: sourced_captures.into_boxed_slice(),
+            named_captures: named_captures.into_boxed_slice(),
+            written_captures: written_captures.into_boxed_slice(),
+            bare,
         })
     }
 
@@ -439,6 +516,17 @@ impl LightClosureShape {
                 | OpCode::DeitemizeZen
         )
     }
+}
+
+/// The storage name of an ordinary `$` variable: no sigil, twigil, package or
+/// internal mark, and not the topic.
+// Cost: O(|name|).
+fn plain_scalar_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic())
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        && name != "self"
 }
 
 /// Whether `slots` holds `slot`.

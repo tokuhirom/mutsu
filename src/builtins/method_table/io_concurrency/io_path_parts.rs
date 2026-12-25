@@ -70,7 +70,7 @@ pub(crate) fn pairs(target: &Value) -> Option<Vec<Value>> {
 
 /// The three part pairs of the receiver, in order.
 // Cost: O(1).
-fn all_pairs(target: &Value) -> Option<Vec<Value>> {
+pub(crate) fn all_pairs(target: &Value) -> Option<Vec<Value>> {
     (0..io_path_parts_keys().len())
         .map(|idx| pair_at(target, idx))
         .collect()

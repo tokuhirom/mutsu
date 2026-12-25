@@ -92,14 +92,18 @@ pub(crate) fn positional_store_index(index: Value) -> Result<Value, RuntimeError
     }
 }
 
-/// `v` as the one `[ ]` subscript it is when it is a Hash in a `$` or a Set,
-/// Bag or Mix: none of them is a list there, so each names the element its
-/// number does (`@a[set(7)]` is `@a[1]`). `None` for any other value.
-// Cost: O(1) for a Hash or a Set; O(k) for a Bag or a Mix of k keys.
+/// `v` as the one `[ ]` subscript it is when it is an Array, a List or a Hash
+/// in a `$`, or a Set, Bag or Mix: none of them is a list there, so each names
+/// the element its number does (`@a[set(7)]` is `@a[1]`). `None` for any other
+/// value.
+// Cost: O(1) for all but a Bag or a Mix; O(k) for one of k keys.
 fn counted_subscript(v: &Value) -> Option<Value> {
     let v = v.deref_container();
     let v = v.descalarize();
     let is_counted = match v.view() {
+        ValueView::Array(items, kind) if kind.is_itemized() && items.lazy_tail.is_none() => {
+            return Some(Value::int(items.len() as i64));
+        }
         ValueView::Hash(_) => v.hash_is_itemized(),
         _ => v.is_quanthash(),
     };
@@ -159,7 +163,7 @@ impl Interpreter {
         )
     }
 
-    /// A `[ ]` subscript that is a Hash, a Set, a Bag or a Mix, or a slice
+    /// A `[ ]` subscript that is a Hash, a Set, a Bag, a Mix or a list in a `$`, or a slice
     /// that holds one, as the `Int` each of them is
     /// ([`counted_subscript`]). A bare Hash is the slice of its pairs, and a
     /// `Pair` has no `Int`. Every other subscript passes unchanged.
@@ -167,7 +171,7 @@ impl Interpreter {
     pub(crate) fn aggregate_index_to_int(&self, index: Value) -> Result<Value, RuntimeError> {
         let holds_one = match index.view() {
             ValueView::Array(items, kind) => {
-                !kind.is_itemized() && items.iter().any(|item| counted_subscript(item).is_some())
+                kind.is_itemized() || items.iter().any(|item| counted_subscript(item).is_some())
             }
             ValueView::Hash(_) => true,
             ValueView::Scalar(_) => counted_subscript(&index).is_some(),

@@ -140,6 +140,14 @@ extern "C" fn spec_native_attr(ctx: *mut NativeCtx, idx: u32) -> u64 {
     }))
 }
 
+/// `SOp::Free(i)`.
+// Cost: that of `spec_free_read`.
+extern "C" fn spec_native_free(ctx: *mut NativeCtx, i: u32) -> u64 {
+    into_word(read_env(ctx, |env| {
+        env.interp.spec_free_read(env.run, u16::try_from(i).ok()?)
+    }))
+}
+
 /// `SOp::AttrIndex` of attribute `idx` at `i`.
 // Cost: O(1).
 extern "C" fn spec_native_attr_index(ctx: *mut NativeCtx, idx: u32, i: i64) -> u64 {
@@ -248,6 +256,18 @@ impl Emit {
             b,
             (self.reads.attr, spec_native_attr as *const ()),
             &[self.ctxp, idx],
+        );
+        Self::guard(b, word, slow);
+        Word::Any(word)
+    }
+
+    /// `Free(i)`.
+    pub(super) fn free_read(&self, b: &mut FunctionBuilder, i: u16, slow: Block) -> Word {
+        let i = b.ins().iconst(types::I32, i64::from(i));
+        let word = self.call_read(
+            b,
+            (self.reads.attr, spec_native_free as *const ()),
+            &[self.ctxp, i],
         );
         Self::guard(b, word, slow);
         Word::Any(word)

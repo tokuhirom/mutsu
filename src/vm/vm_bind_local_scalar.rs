@@ -198,9 +198,7 @@ impl Interpreter {
         let wrap_slot = if lex_free { u32::MAX } else { source };
         self.exec_wrap_var_ref_op_fetching(
             code,
-            name_idx,
-            wrap_slot,
-            u32::MAX,
+            (name_idx, wrap_slot, u32::MAX),
             false,
             false,
             false,

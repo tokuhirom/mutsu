@@ -111,6 +111,9 @@ OVERRIDES: dict[str, str] = {
     # A variable's `is default(...)` trait following its declaration's lexical
     # scope is a scoping question, not a parameter-default one (#10796).
     "is-default-scoped-to-declaration": "vm/scope",
+    # When the `is default(...)` of an attribute or variable is evaluated, not a
+    # parameter default (#24050).
+    "is-default-evaluated-at-compile-time": "oo/attribute",
     # A Junction operand autothreading through a user `infix:<eq>` multi is a
     # Junction question, not a threading (`concurrency`) one.
     "junction-threads-through-user-infix-eq": "types",

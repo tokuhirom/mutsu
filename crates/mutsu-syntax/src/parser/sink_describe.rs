@@ -207,21 +207,21 @@ pub(super) fn is_type_name(s: &str) -> bool {
 /// The operand a short-circuit operator yields: with the result sunk, only
 /// that one is useless, the left decides.
 // Cost: O(1).
-pub(super) fn short_circuit_value(expr: &Expr) -> Option<&Expr> {
+pub(super) fn short_circuit_value(expr: &Expr) -> Option<(&TokenKind, &Expr)> {
     match expr {
         Expr::Binary {
             op:
-                TokenKind::AndAnd
+                op @ (TokenKind::AndAnd
                 | TokenKind::OrOr
                 | TokenKind::SlashSlash
                 | TokenKind::AndWord
                 | TokenKind::OrWord
                 | TokenKind::AndThen
                 | TokenKind::OrElse
-                | TokenKind::NotAndThen,
+                | TokenKind::NotAndThen),
             right,
             ..
-        } => Some(right),
+        } => Some((op, right)),
         _ => None,
     }
 }

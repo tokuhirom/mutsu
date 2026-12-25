@@ -4,28 +4,68 @@
 
 use super::*;
 
-/// Whether the class name `parent` is a parameterized `base` (`Array[Int]` for `Array`).
-// Cost: O(1).
-fn is_parameterized(parent: &str, base: &str) -> bool {
-    parent
-        .strip_prefix(base)
-        .is_some_and(|rest| rest.starts_with('[') && rest.ends_with(']'))
+/// What parameterizes the `Array` or `Hash` a class inherits from.
+pub(crate) struct TypedContainerParent {
+    /// The arguments as written: `Int` for `is Array[Int]`.
+    pub(crate) arguments: String,
+    /// Whether `Array[Int]` itself is a parent. The arguments of `L[Int]`
+    /// (`class L is Array`) type its elements, but it is no `Array[Int]`.
+    pub(crate) inherited: bool,
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The nearest class in the MRO of `class_name` that gives `base` (`Array`
+    /// or `Hash`) its type arguments: `Array[T]`, or `L[T]` for a user class
+    /// `L` that inherits from `base`.
+    // Cost: O(m), m = classes in the MRO, times the MRO of `L` for each
+    // parameterized user class in it.
+    pub(crate) fn typed_container_parent(
+        &self,
+        class_name: &str,
+        base: &str,
+    ) -> Option<TypedContainerParent> {
+        self.class_mro(class_name).iter().find_map(|class| {
+            let (head, rest) = class.as_str().split_once('[')?;
+            let arguments = rest.strip_suffix(']')?;
+            let inherited = head == base;
+            let types_elements = inherited
+                || self.registry().classes.contains_key(head)
+                    && self.class_mro(head).iter().any(|parent| parent.as_str() == base);
+            types_elements.then(|| TypedContainerParent {
+                arguments: arguments.to_string(),
+                inherited,
+            })
+        })
+    }
 }
 
 impl Interpreter {
-    /// The parameterized `Array[T]` / `Hash[V, K]` the class `class_key`
-    /// inherits from, nearest first. `base` is `Array` or `Hash`.
-    // Cost: O(m), m = classes in the MRO.
+    /// The parameterized `Array[T]` / `Hash[V, K]` that holds the elements of
+    /// an instance of `class_key`. `base` is `Array` or `Hash`.
+    // Cost: as `typed_container_parent`.
     pub(crate) fn parameterized_container_parent(
         &mut self,
         class_key: &str,
         base: &str,
     ) -> Option<Symbol> {
-        self.types
-            .class_mro(class_key)
-            .iter()
-            .copied()
-            .find(|parent| is_parameterized(parent.as_str(), base))
+        let typed = self.types.typed_container_parent(class_key, base)?;
+        Some(Symbol::intern(&format!("{base}[{}]", typed.arguments)))
+    }
+
+    /// Whether `value` is of a class like `L[Int]` (`class L is Array`), whose
+    /// elements are typed without it being an `Array[Int]`.
+    // Cost: as `typed_container_parent`.
+    pub(crate) fn is_parameterized_user_container(&self, value: &Value) -> bool {
+        let class = match value.view() {
+            ValueView::Instance { class_name, .. } => class_name,
+            ValueView::Package(name) => name,
+            _ => return false,
+        };
+        ["Array", "Hash"].iter().any(|base| {
+            self.types
+                .typed_container_parent(class.as_str(), base)
+                .is_some_and(|typed| !typed.inherited)
+        })
     }
 
     /// The backing array of a fresh `is Array` / `is List` instance holding
@@ -67,7 +107,14 @@ impl Interpreter {
     pub(crate) fn typed_container_behind(&mut self, value: &Value) -> Option<Value> {
         let class = match value.view() {
             ValueView::Instance { class_name, .. } => class_name,
-            ValueView::Package(name) if !name.as_str().ends_with(']') => name,
+            ValueView::Package(name)
+                if name
+                    .as_str()
+                    .split_once('[')
+                    .is_none_or(|(head, _)| self.types.has_class(head)) =>
+            {
+                name
+            }
             _ => return None,
         };
         if !self.has_type_direct(class.as_str()) {

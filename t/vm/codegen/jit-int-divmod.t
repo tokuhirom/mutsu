@@ -35,16 +35,18 @@ is 0 div 5, 0, 'zero dividend';
 is 0 mod 5, 0, 'zero dividend mod';
 
 # A zero divisor must not be handled by the native path -- it falls to the
-# interpreter, which produces a Failure rather than a wrong number.
+# interpreter, where `div` produces a Failure. `mod` throws: it is defined by
+# way of `div`, whose Failure it uses in an addition.
 {
     my $v = 1 div 0;
     ok $v ~~ Failure, 'div by zero yields a Failure';
     $v.so;  # mark handled
 }
 {
-    my $v = 1 mod 0;
-    ok $v ~~ Failure, 'mod by zero yields a Failure';
-    $v.so;  # mark handled
+    my $zero = 0;
+    my $died = 0;
+    for ^200 { try { my $r = 1 mod $zero; CATCH { when X::Numeric::DivideByZero { $died++ } } } }
+    is $died, 200, 'mod by zero throws in a hot loop';
 }
 
 # Values beyond the small-Int (48-bit) range fall to the interpreter's BigInt arm.

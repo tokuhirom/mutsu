@@ -70,6 +70,8 @@ pub(super) fn simple_region_op(op: &OpCode) -> bool {
             | OpCode::CStyleLoop { .. }
             | OpCode::DoGivenExpr { .. }
             | OpCode::Given { .. }
+            // Its own region, which a frame starts again (`topic_resume`).
+            | OpCode::GivenEnter { .. }
     )
 }
 

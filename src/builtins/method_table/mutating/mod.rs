@@ -120,6 +120,9 @@ pub(crate) fn owners_of(value: &Value) -> Option<&'static [&'static str]> {
         ValueView::Package(name) if crate::runtime::utils::is_buf_like_class(name.as_str()) => {
             Some(&["Buf"])
         }
+        ValueView::Package(name) if crate::runtime::utils::is_blob_like_class(name.as_str()) => {
+            Some(&["Blob"])
+        }
         _ => None,
     }
 }

@@ -2381,6 +2381,9 @@ impl Interpreter {
                     })
                 };
                 self.types.trait_capture.key = None;
+                // Taken whatever the handler returns: a mixin left here would
+                // become the `&name` of the next routine with a trait.
+                let captured_mixin = self.types.trait_capture.value.take();
                 if let Some(reg_fp) = deferrable_decl
                     && trait_name == "native"
                     && call_result.is_ok()
@@ -2412,7 +2415,7 @@ impl Interpreter {
                         self.env.insert(code_var_key, result.clone());
                     }
                     Ok(_) => {
-                        if let Some(mixin_val) = self.types.trait_capture.value.take() {
+                        if let Some(mixin_val) = captured_mixin {
                             self.env.insert(code_var_key, mixin_val);
                         }
                     }
@@ -2977,7 +2980,13 @@ impl Interpreter {
         if self.types.registry().package_kinds.contains_key(name) {
             self.types.registry_mut().package_kinds.remove(name);
         }
-        if self.types.registry().class_how_values.contains_key(name) {
+        // What the enum's own traits mixed into it stays: they ran once.
+        let (EnumSite::My(id) | EnumSite::Package(id) | EnumSite::Shell(id)) = site;
+        let traits_ran = {
+            let registry = self.types.registry();
+            registry.nested_shell_traits_applied.contains(&id)
+        };
+        if !traits_ran && self.types.registry().class_how_values.contains_key(name) {
             self.types.registry_mut().class_how_values.remove(name);
         }
         // Handle dynamic enum body: `enum Stuff (@variable)`

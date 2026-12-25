@@ -36,4 +36,51 @@ impl CompiledCode {
             )
             .map(|chunk| chunk.code.as_ref())
     }
+
+    /// Whether a chunk of a class or role declared in this code (a statement
+    /// of its body, an attribute's default) names a lexical by string, as an
+    /// `EVAL` does. The chunk finds the lexicals of this code by name, so this
+    /// code has to keep them where a name finds them.
+    // Cost: O(c), c = the chunks of this code's class and role declarations.
+    pub(super) fn type_chunks_name_lexicals_by_string(&self) -> bool {
+        let attributes = self
+            .class_decl_plans
+            .iter()
+            .flat_map(|plan| plan.attr_decls.iter())
+            .chain(
+                self.role_decl_plans
+                    .iter()
+                    .flat_map(|plan| plan.attr_decls.iter()),
+            );
+        self.type_body_chunk_codes()
+            .any(|code| code.static_name_lookup)
+            || attributes
+                .flat_map(|(_, decl)| decl.declaration_args())
+                .any(|arg| {
+                    matches!(arg, DeclTraitArg::Compiled(chunk) if chunk.code.static_name_lookup)
+                })
+    }
+
+    /// The names the scopes around the `EVAL` calls of this chunk and of the
+    /// closures in it declare: an `EVAL`'d string may use any of them.
+    // Cost: O(c + n), c = the closures at every depth, n = those names; O(1)
+    // for a chunk that names no lexical by string.
+    pub fn eval_reachable_syms(&self) -> impl Iterator<Item = Symbol> + '_ {
+        let mut pending = Vec::new();
+        if self.static_name_lookup {
+            pending.push(self);
+        }
+        std::iter::from_fn(move || {
+            let code = pending.pop()?;
+            pending.extend(
+                code.closure_compiled_codes
+                    .iter()
+                    .map(|closure| closure.as_ref())
+                    .filter(|closure| closure.static_name_lookup),
+            );
+            Some(code)
+        })
+        .flat_map(|code| code.eval_scopes.iter().flat_map(|scope| &scope.names))
+        .map(|name| Symbol::intern(name))
+    }
 }

@@ -8,7 +8,93 @@ impl Interpreter {
         value: &Value,
     ) -> Result<(), RuntimeError> {
         let mut seen = SeenNodes::default();
-        self.reify_nested_map_grep_for_read_inner(value, false, &mut seen)
+        self.reify_nested_map_grep_for_read_inner(value, false, &mut seen)?;
+        self.pull_nested_lists(value, false, &mut Default::default())
+    }
+
+    /// [`Self::reify_nested_map_grep_for_read`] for the elements `method`
+    /// reads. `.flat` stays lazy, so it pulls no list.
+    // Cost: as `reify_nested_map_grep_for_read`.
+    pub(crate) fn reify_nested_for_method(
+        &mut self,
+        value: &Value,
+        method: &str,
+    ) -> Result<(), RuntimeError> {
+        if method == "flat" {
+            let mut seen = SeenNodes::default();
+            return self.reify_nested_map_grep_for_read_inner(value, false, &mut seen);
+        }
+        self.reify_nested_map_grep_for_read(value)
+    }
+
+    /// Read `value` and every list below it that pulls its elements from a
+    /// source to the end, for a string context.
+    // Cost: as `pull_nested_lists`.
+    #[inline]
+    pub(crate) fn pull_lists_for_str(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        if !crate::value::LazyList::any_pull_list() {
+            return Ok(());
+        }
+        self.reify_nested_map_grep_for_read_inner(value, false, &mut SeenNodes::default())?;
+        self.pull_nested_lists(value, true, &mut Default::default())
+    }
+
+    /// Read every list below `value` that pulls its elements from a source
+    /// (`Channel.list`, a supply's `.list`) to its end, so that a pure reader
+    /// finds them. The value itself is left to its reader.
+    // Cost: O(1) until the program makes such a list; then O(n), n = nested
+    // elements, plus the pulls.
+    fn pull_nested_lists(
+        &mut self,
+        value: &Value,
+        nested: bool,
+        seen: &mut std::collections::HashSet<usize>,
+    ) -> Result<(), RuntimeError> {
+        if !crate::value::LazyList::any_pull_list() {
+            return Ok(());
+        }
+        crate::vm::vm_stack_guard::check_now()?;
+        if value.is_scalar_leaf() || value.is_lazy_match_value() {
+            return Ok(());
+        }
+        let below: Vec<Value> = match value.view() {
+            ValueView::LazyList(ll) if nested && ll.is_unfinished_pull() => {
+                self.force_lazy_list_vm(&ll)?
+            }
+            ValueView::Array(items, _) if seen.insert(crate::gc::Gc::as_ptr(&items) as usize) => {
+                let _guard =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, value);
+                items
+                    .iter()
+                    .filter(|item| reify_walk_may_descend(item))
+                    .cloned()
+                    .collect()
+            }
+            // The elements of a `.map` that made such lists.
+            ValueView::Seq(body) if seen.insert(body.identity()) => body.iter().cloned().collect(),
+            ValueView::Hash(h) if seen.insert(crate::gc::Gc::as_ptr(&*h) as *const () as usize) => {
+                let _guard =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, value);
+                h.map.values().cloned().collect()
+            }
+            ValueView::Scalar(inner) => return self.pull_nested_lists(inner, nested, seen),
+            ValueView::Pair(_, inner) => vec![inner.clone()],
+            ValueView::ValuePair(key, inner) => vec![key.clone(), inner.clone()],
+            ValueView::ContainerRef(cell)
+                if seen.insert(crate::gc::Gc::as_ptr(&cell) as *const () as usize) =>
+            {
+                let inner = cell.lock().ok().map(|held| held.clone());
+                return match inner {
+                    Some(inner) => self.pull_nested_lists(&inner, nested, seen),
+                    None => Ok(()),
+                };
+            }
+            _ => return Ok(()),
+        };
+        for item in &below {
+            self.pull_nested_lists(item, true, seen)?;
+        }
+        Ok(())
     }
 
     /// [`Self::reify_nested_map_grep_for_read`] for one element of a
@@ -44,7 +130,14 @@ impl Interpreter {
                 // A plain gather nested in a collection (ADR-11678): run it so
                 // pure readers see its elements. The value itself is left to
                 // its reader (`nested`).
-                if nested && body.is_gather_source() {
+                // The same for a `Seq.new($iterator)`, unless its iterator is lazy.
+                if nested
+                    && (body.is_gather_source()
+                        || body.unpulled_iterator().is_some()
+                            && !crate::builtins::method_table::seq_touch::lazy_unpulled_iterator(
+                                self, &body,
+                            )?)
+                {
                     let body = std::sync::Arc::clone(&body);
                     self.pull_seq_body(&body)?;
                 }

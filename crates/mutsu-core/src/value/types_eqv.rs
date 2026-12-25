@@ -448,20 +448,8 @@ impl Value {
                     ..
                 },
             ) if cn_a == cn_b
-                && a_attrs.contains_key("year")
-                && a_attrs.contains_key("month")
-                && a_attrs.contains_key("day")
-                && a_attrs.contains_key("hour")
-                && a_attrs.contains_key("minute")
-                && a_attrs.contains_key("second")
-                && a_attrs.contains_key("timezone")
-                && b_attrs.contains_key("year")
-                && b_attrs.contains_key("month")
-                && b_attrs.contains_key("day")
-                && b_attrs.contains_key("hour")
-                && b_attrs.contains_key("minute")
-                && b_attrs.contains_key("second")
-                && b_attrs.contains_key("timezone") =>
+                && crate::value::temporal_core::is_datetime(&a_attrs.as_map())
+                && crate::value::temporal_core::is_datetime(&b_attrs.as_map()) =>
             {
                 // Rakudo's `eqv` of two DateTimes is `==`: the same moment,
                 // whatever the time zones.
@@ -485,14 +473,8 @@ impl Value {
                     ..
                 },
             ) if cn_a == cn_b
-                && a_attrs.contains_key("year")
-                && a_attrs.contains_key("month")
-                && a_attrs.contains_key("day")
-                && !a_attrs.contains_key("hour")
-                && b_attrs.contains_key("year")
-                && b_attrs.contains_key("month")
-                && b_attrs.contains_key("day")
-                && !b_attrs.contains_key("hour") =>
+                && crate::value::temporal_core::is_date(&a_attrs.as_map())
+                && crate::value::temporal_core::is_date(&b_attrs.as_map()) =>
             {
                 let (ay, am, ad) = crate::value::temporal_core::date_attrs(&(a_attrs).as_map());
                 let (by, bm, bd) = crate::value::temporal_core::date_attrs(&(b_attrs).as_map());
@@ -877,6 +859,9 @@ fn range_parts(range: &Value) -> Option<(Value, Value, (bool, bool))> {
             excl_start,
             excl_end,
         } => {
+            if let Some((start, end)) = range.range_written_ends() {
+                return Some((start.clone(), end.clone(), (excl_start, excl_end)));
+            }
             let open = |endpoint: &Value, inf: f64| match endpoint.view() {
                 ValueView::Whatever => Value::num(inf),
                 _ => endpoint.clone(),

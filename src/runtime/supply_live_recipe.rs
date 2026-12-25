@@ -124,19 +124,6 @@ impl Interpreter {
 
 
 
-    /// A `migrate` switched away from the inner supplier `sid`: if the
-    /// migration tapped it itself, close that tap. A supplier the program
-    /// emitted (`$supplier.Supply`) is left alone.
-    // Cost: O(c), c = the close callbacks.
-    pub(crate) fn migrate_release_inner(&mut self, sid: u64) -> Result<(), RuntimeError> {
-        let owned = migrate_owned().lock().is_ok_and(|mut owned| owned.remove(&sid));
-        if owned {
-            for closer in crate::runtime::native_methods::take_supplier_close_callbacks(sid) {
-                self.call_sub_value(closer, vec![])?;
-            }
-        }
-        Ok(())
-    }
 }
 
 /// The attributes of the source a live per-tap recipe ultimately taps.
@@ -172,7 +159,7 @@ pub(crate) fn live_recipe_is_live(supply: &Value) -> bool {
         }
         if attrs
             .get("derive_mode")
-            .is_some_and(|m| !matches!(m.to_string_value().as_str(), "map" | "grep" | "do" | "start"))
+            .is_some_and(|m| !matches!(m.to_string_value().as_str(), "map" | "grep" | "do"))
         {
             return false;
         }
@@ -239,25 +226,4 @@ pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
         any_live |= crate::runtime::Interpreter::stage_is_live_recipe(&attrs);
     }
     any_live.then(|| crate::runtime::Interpreter::make_multi_source_recipe(kind, sources, with_fn, initial))
-}
-
-/// Record `sid`, a supplier a `migrate` tapped an inner supply into
-/// ([`crate::runtime::Interpreter::tap_supply_into`]), with that `tap`, so switching away from
-/// it releases the inner supply.
-// Cost: O(c), c = the close callbacks.
-pub(crate) fn migrate_own_inner(sid: u64, tap: Value) {
-    crate::runtime::native_methods::register_supplier_close_callback(
-        sid,
-        crate::runtime::native_methods::native_method_shim(tap, "close", false),
-    );
-    if let Ok(mut owned) = migrate_owned().lock() {
-        owned.insert(sid);
-    }
-}
-
-/// The inner suppliers a `migrate` tapped for itself.
-fn migrate_owned() -> &'static std::sync::Mutex<std::collections::HashSet<u64>> {
-    static SET: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<u64>>> =
-        std::sync::OnceLock::new();
-    SET.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
 }

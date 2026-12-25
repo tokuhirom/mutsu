@@ -1,0 +1,375 @@
+//! The compile-time refusal of an attribute its class does not declare
+//! (`class A { method m { $!nope } }`), and of one used where no `self` is
+//! (`class A { has $.a; say $!a }`) (#24056).
+//!
+//! Rakudo resolves `$!nope` when the class is composed, so the program never
+//! starts. The classes of a module are judged when they are registered
+//! (`registration_class_attr.rs`).
+
+use super::registration_class::AttrValidationCtx;
+use super::registration_class_attr::undeclared_attr_symbol_error;
+use super::*;
+use crate::ast::{ParamDef, PhaserKind, attr_twigils};
+use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
+
+/// The setting's roles that declare no attribute. Others do: `Enumeration` has
+/// `$!key`, `Rational` has `$!numerator`, `Dateish` has `$!year`.
+const BARE_ROLES: &[&str] = &[
+    "Positional",
+    "Associative",
+    "Callable",
+    "Iterable",
+    "Iterator",
+    "PredictiveIterator",
+    "Numeric",
+    "Real",
+    "Stringy",
+    "Sequence",
+    "PositionalBindFailover",
+];
+
+/// What a class or role body says about the attributes its code may name.
+#[derive(Default)]
+struct DeclaredAttributes {
+    /// The attributes by sigil and bare name.
+    names: HashSet<(char, String)>,
+    /// The roles the body composes.
+    roles: Vec<String>,
+    /// The unit declares the type, and does not only augment it: the
+    /// attributes of a core type are not known.
+    declared: bool,
+    /// Something in it may add attributes the walk cannot see.
+    open: bool,
+}
+
+impl<'ast> Visit<'ast> for DeclaredAttributes {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::HasDecl {
+                name,
+                sigil,
+                unknown_traits,
+                ..
+            } => {
+                self.names.insert((*sigil, name.resolve().to_string()));
+                // Its handler gets the class.
+                self.open |= !unknown_traits.is_empty();
+            }
+            Stmt::DoesDecl {
+                name,
+                from_is: false,
+                ..
+            } => self.roles.push(name.resolve().to_string()),
+            Stmt::Phaser {
+                kind: PhaserKind::Begin,
+                ..
+            } => self.open = true,
+            // A nested type has attributes of its own.
+            Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } | Stmt::AugmentClass { .. } => return,
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+}
+
+/// Collects the attributes of the unit's classes and roles, by plain name.
+/// Types of one name in several scopes are merged, which only widens what the
+/// check accepts.
+#[derive(Default)]
+struct UnitAttributes {
+    by_type: HashMap<String, DeclaredAttributes>,
+}
+
+impl UnitAttributes {
+    // Cost: O(b), b = size of `body`.
+    fn add(&mut self, name: &str, body: &[Stmt], composes: &[String]) -> &mut DeclaredAttributes {
+        let entry = self.by_type.entry(plain_name(name)).or_default();
+        walk_stmts(entry, body);
+        entry.roles.extend(composes.iter().cloned());
+        entry
+    }
+
+    /// The attributes the code of the type `name` may use, its roles'
+    /// included; `None` when they are not all known.
+    // Cost: O(r + a), r = roles reached, a = their attributes.
+    fn visible_in(&self, name: &str) -> Option<HashSet<(char, String)>> {
+        let mut names = HashSet::new();
+        let mut seen = HashSet::new();
+        let mut queue = vec![plain_name(name)];
+        while let Some(name) = queue.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            match self.by_type.get(&name) {
+                Some(found) if found.open || !found.declared => return None,
+                Some(found) => {
+                    names.extend(found.names.iter().cloned());
+                    queue.extend(found.roles.iter().map(|role| plain_name(role)));
+                }
+                None if BARE_ROLES.contains(&name.as_str()) => {}
+                None => return None,
+            }
+        }
+        Some(names)
+    }
+}
+
+/// The last part of a type's name, without its parameters.
+// Cost: O(n), n = the length of `name`.
+fn plain_name(name: &str) -> String {
+    let base = name.split('[').next().unwrap_or(name);
+    let facing = crate::value::user_facing_type_name(base);
+    crate::qualified::unqualified_part(Symbol::intern(&facing))
+        .as_str()
+        .to_string()
+}
+
+impl<'ast> Visit<'ast> for UnitAttributes {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::ClassDecl {
+                name,
+                parents,
+                does_parents,
+                body,
+                marks,
+                ..
+            } => {
+                // A module's declarator, or a trait whose handler gets the class.
+                let open = marks.declarator.is_some()
+                    || parents.iter().any(|parent| {
+                        !does_parents.contains(parent)
+                            && !parent.starts_with(char::is_uppercase)
+                            && !crate::qualified::is_qualified_str(parent)
+                    });
+                let entry = self.add(name.as_str(), body, does_parents);
+                entry.declared = true;
+                entry.open |= open;
+            }
+            Stmt::RoleDecl {
+                name,
+                body,
+                custom_traits,
+                marks,
+                ..
+            } => {
+                let open = marks.declarator.is_some() || !custom_traits.is_empty();
+                let entry = self.add(name.as_str(), body, &[]);
+                entry.declared = true;
+                entry.open |= open;
+            }
+            Stmt::AugmentClass {
+                name,
+                body,
+                does_roles,
+                ..
+            } => {
+                let composes: Vec<String> =
+                    does_roles.iter().map(|role| role.resolve().to_string()).collect();
+                self.add(name.as_str(), body, &composes);
+            }
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+}
+
+/// Whether `stmt` holds an attribute declaration of the class it stands in.
+// Cost: O(n), n = size of `stmt`.
+fn declares_attribute(stmt: &Stmt) -> bool {
+    let mut own = DeclaredAttributes::default();
+    own.visit_stmt(stmt);
+    !own.names.is_empty()
+}
+
+/// The class or role whose body the walk is in.
+struct Enclosing {
+    /// `None` when its attributes are not all known.
+    attributes: Option<HashSet<(char, String)>>,
+    name: String,
+    kind: &'static str,
+}
+
+/// Finds the first use of an attribute the enclosing class does not declare.
+struct UndeclaredAttributes {
+    unit: UnitAttributes,
+    enclosing: Option<Enclosing>,
+    /// The full names of the packages the walk is in.
+    packages: Vec<String>,
+    line: i64,
+    found: Option<RuntimeError>,
+}
+
+impl UndeclaredAttributes {
+    fn report(&mut self, mut error: RuntimeError) {
+        if self.found.is_none() {
+            error.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+            if self.line > 0 {
+                error.set_line(Some(self.line as usize));
+            }
+            self.found = Some(error);
+        }
+    }
+
+    /// Judges the attribute `name` (spelled with its `!`) of sigil `sigil`.
+    // Cost: O(1) expected.
+    fn check(&mut self, sigil: char, name: &str) {
+        let Some(bare) = name.strip_prefix('!').filter(|bare| !bare.is_empty()) else {
+            return;
+        };
+        let Some(Enclosing {
+            attributes: Some(attributes),
+            name,
+            kind,
+        }) = &self.enclosing
+        else {
+            return;
+        };
+        if !attributes.contains(&(sigil, bare.to_string())) {
+            let ctx = AttrValidationCtx {
+                attrs: &HashSet::new(),
+                pkg_name: name,
+                pkg_kind: kind,
+            };
+            let error = undeclared_attr_symbol_error(&ctx, format!("{sigil}!{bare}"));
+            self.report(error);
+        }
+    }
+
+    /// The name of the type declared as `name` here, with the packages it is in.
+    // Cost: O(n), n = the length of the names.
+    fn full_name(&self, name: &Symbol, lexical: bool) -> String {
+        let name = name.resolve();
+        match self.packages.last() {
+            Some(package) if !lexical && !crate::qualified::is_qualified_str(&name) => {
+                crate::qualified::qualified_text(package, &name).resolve().to_string()
+            }
+            _ => name.to_string(),
+        }
+    }
+
+    /// Walks the body of the type `name` with its attributes in force, then
+    /// judges the body's own statements, which have no `self`.
+    // Cost: O(b), b = size of `body`.
+    fn enter(&mut self, name: String, kind: &'static str, stmt: &Stmt, body: &[Stmt]) {
+        let entered = Enclosing {
+            attributes: self.unit.visible_in(&name),
+            name: name.clone(),
+            kind,
+        };
+        let outer = self.enclosing.replace(entered);
+        self.packages.push(name);
+        walk_stmt(self, stmt);
+        self.packages.pop();
+        self.enclosing = outer;
+        for stmt in body {
+            if let Stmt::SetLine(line, _) = stmt {
+                self.line = *line;
+            }
+            // An attribute's default has a `self`, also written `has $.a //= 5`.
+            if self.found.is_none()
+                && !declares_attribute(stmt)
+                && let Some(variable) = attr_twigils::attr_twigil_in_stmt(stmt)
+            {
+                self.report(super::system_eval_vars::no_self_error(variable));
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for UndeclaredAttributes {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if self.found.is_some() {
+            return;
+        }
+        match stmt {
+            Stmt::ClassDecl {
+                name,
+                body,
+                is_grammar,
+                is_lexical,
+                ..
+            } => {
+                let kind = if *is_grammar { "grammar" } else { "class" };
+                self.enter(self.full_name(name, *is_lexical), kind, stmt, body);
+                return;
+            }
+            Stmt::RoleDecl {
+                name,
+                body,
+                is_lexical,
+                ..
+            } => {
+                self.enter(self.full_name(name, *is_lexical), "role", stmt, body);
+                return;
+            }
+            // Only a class of the unit: a core type's attributes are not known.
+            Stmt::AugmentClass { name, body, .. } => {
+                self.enter(name.resolve().to_string(), "class", stmt, body);
+                return;
+            }
+            Stmt::Package { name, is_unit: false, .. } => {
+                self.packages.push(self.full_name(name, false));
+                walk_stmt(self, stmt);
+                self.packages.pop();
+                return;
+            }
+            Stmt::SetLine(line, _) => self.line = *line,
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if self.found.is_none() {
+            walk_expr(self, expr);
+        }
+    }
+
+    fn visit_param(&mut self, param: &'ast ParamDef) {
+        // `:$!x` is spelled `!x`, `:@!x` with its sigil.
+        self.check_spelled(&param.name);
+        walk_param(self, param);
+    }
+
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        match kind {
+            NameKind::Var => self.check('$', name),
+            NameKind::ArrayVar => self.check('@', name),
+            NameKind::HashVar => self.check('%', name),
+            NameKind::CodeVar => self.check('&', name),
+            NameKind::AssignTarget | NameKind::TempTarget => self.check_spelled(name),
+            _ => {}
+        }
+    }
+}
+
+impl UndeclaredAttributes {
+    /// [`Self::check`] for a name that carries its sigil unless it is `$`.
+    // Cost: O(1) expected.
+    fn check_spelled(&mut self, name: &str) {
+        match name.chars().next() {
+            Some(sigil @ ('@' | '%' | '&')) => self.check(sigil, &name[1..]),
+            _ => self.check('$', name),
+        }
+    }
+}
+
+/// Refuses a unit whose classes use attributes they do not declare.
+// Cost: O(n), n = size of the unit's AST.
+pub(crate) fn check_undeclared_attributes(stmts: &[Stmt]) -> Result<(), RuntimeError> {
+    let mut unit = UnitAttributes::default();
+    walk_stmts(&mut unit, stmts);
+    if unit.by_type.is_empty() {
+        return Ok(());
+    }
+    let mut checker = UndeclaredAttributes {
+        unit,
+        enclosing: None,
+        packages: Vec::new(),
+        line: 0,
+        found: None,
+    };
+    walk_stmts(&mut checker, stmts);
+    checker.found.map_or(Ok(()), Err)
+}

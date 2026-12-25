@@ -53,7 +53,14 @@ impl Interpreter {
         match self.eval.context_routine {
             Some(EvalContextRoutineState::Live(_)) => true,
             Some(EvalContextRoutineState::Mainline) | Some(EvalContextRoutineState::Dead) => false,
-            None => self.enclosing_routine_exists(),
+            // A block a routine merely calls (`law { EVAL 'return 5' }`) lies
+            // in no routine unless one encloses it where it is written.
+            None => {
+                self.enclosing_routine_exists()
+                    && self
+                        .running_code()
+                        .is_none_or(|code| code.is_routine || code.lexically_in_routine)
+            }
         }
     }
 

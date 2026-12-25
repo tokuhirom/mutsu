@@ -61,7 +61,7 @@ pub(crate) use instances::exception::formatted as exception_formatted_message;
 pub(crate) use instances::exception::no_message_text as exception_no_message_text;
 pub(crate) use instances::objat::objat_str;
 pub(crate) use instances::rakuast_node::child_items as rakuast_child_items;
-mod io_concurrency;
+pub(crate) mod io_concurrency;
 pub(crate) mod lazy_pull;
 mod lvalue;
 pub(crate) use lvalue::{LvalueCall, has_lvalue_row, invoke_lvalue};
@@ -130,7 +130,7 @@ pub(crate) use io_concurrency::promise_channel::{
 pub(crate) use io_concurrency::supplier_scheduler;
 pub(crate) use io_concurrency::systemic::names as systemic_names;
 pub(crate) use mutating::autoviv::{
-    appends_elements, vivifies_as_hash, vivifies_undefined_receiver,
+    appends_elements, containerless_type_object, vivifies_as_hash, vivifies_undefined_receiver,
 };
 pub(crate) use mutating::subscript_bind::{bind_key_in, binds_argument_source};
 pub(crate) use mutating::text::writes_receiver_value;

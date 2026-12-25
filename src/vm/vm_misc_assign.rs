@@ -1120,9 +1120,7 @@ impl Interpreter {
     pub(super) fn exec_wrap_var_ref_op_fetching(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
-        slot: u32,
-        upvalue: u32,
+        (name_idx, slot, upvalue): (u32, u32, u32),
         named_arg: bool,
         captures_topic: bool,
         scalar_bind_source: bool,
@@ -1137,9 +1135,7 @@ impl Interpreter {
         }
         self.exec_wrap_var_ref_op(
             code,
-            name_idx,
-            slot,
-            upvalue,
+            (name_idx, slot, upvalue),
             named_arg,
             captures_topic,
             scalar_bind_source,
@@ -1150,9 +1146,7 @@ impl Interpreter {
     pub(super) fn exec_wrap_var_ref_op(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
-        slot: u32,
-        upvalue: u32,
+        (name_idx, slot, upvalue): (u32, u32, u32),
         named_arg: bool,
         captures_topic: bool,
         scalar_bind_source: bool,
@@ -1190,6 +1184,11 @@ impl Interpreter {
         // readonly marker): an `is rw` parameter must refuse it, not box
         // the caller's slot (#17677).
         if self.marked_readonly_term(code, slot, sym) {
+            return;
+        }
+        // Nor when the frame that declared the term boxed its value for a
+        // nested routine (`my \c := 5; sub f { c }`, #24058).
+        if self.boxed_term_holds_value(slot, sym) {
             return;
         }
         // Nor has a `$` variable bound to a value or a readonly alias (#19694).
@@ -1350,7 +1349,7 @@ impl Interpreter {
                 self.stack.push(cell);
             }
             None => {
-                self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, u32::MAX, false, false, false)
+                self.exec_wrap_var_ref_op(code, (name_idx, u32::MAX, u32::MAX), false, false, false)
             }
         }
     }

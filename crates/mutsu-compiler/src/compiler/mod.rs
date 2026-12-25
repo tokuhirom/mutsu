@@ -1067,6 +1067,7 @@ mod amp_scope;
 mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
+mod class_body_order;
 mod code_var_direct_call;
 mod deferred_slip;
 mod expr_call_result;
@@ -1298,6 +1299,9 @@ pub struct Compiler {
     /// `CompiledFunction::captured_fatal_mode` at each sub/method body's own
     /// compile site.
     fatal_pragma_active: bool,
+    /// Whether a `no fatal` after them switches the `use fatal`s of the scope
+    /// being compiled off (`Compiler::own_fatal_pragma`).
+    fatal_pragma_cancelled: bool,
     /// Whether the code being compiled is lexically inside a `try` block's
     /// body (rakudo's `set-fatalize-failures`), including nested closures
     /// and routines, so each call result passes `OpCode::FatalizeCallResult`
@@ -1467,6 +1471,11 @@ pub struct Compiler {
     /// it learns its target name too late to be answered any other way. Empty for a
     /// compilation unit's own compiler. See [`lex_scope::LexScopeChain`].
     enclosing_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// The static scopes around the declaration that a chunk of its own (an
+    /// attribute's default, a statement of a class body) belongs to. Names
+    /// resolve without them there; they only tell an `EVAL` in the chunk which
+    /// names are declared ([`Self::note_eval_scope_names`]).
+    declaring_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
     /// The `&name` bindings a bare `name(...)` call reaches at the site that
     /// declares the routine owning a precompiled signature chunk
     /// ([`Compiler::compile_param_chunk`]). The chunk is compiled with no
@@ -2407,7 +2416,7 @@ pub struct Compiler {
     /// While compiling a `with`/`without` condition, replace the ordinary
     /// index read with `TagElementSource` so the topicalizing `given` can write
     /// back the element without evaluating an effectful index twice.
-    with_element_source_capture: Option<(String, Vec<bool>)>,
+    with_element_source_capture: Option<(String, Vec<bool>, bool)>,
     /// The condition of the `with` whose block compiles next tagged its
     /// element, and that block's `given` is to consume the tag (or, when it
     /// binds no topic, to clear it: `topicless_with.rs`).
@@ -2663,6 +2672,7 @@ impl Compiler {
             local_map: HashMap::new(),
             loop_exit_guards: Vec::new(),
             fatal_pragma_active: false,
+            fatal_pragma_cancelled: false,
             fatalize_calls: false,
             fatalize_exempt: Vec::new(),
             fatal_slice_indices: Vec::new(),
@@ -2701,6 +2711,7 @@ impl Compiler {
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
+            declaring_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
             eval_caller_vars: Default::default(),
             outer_write_names: Default::default(),
@@ -3962,6 +3973,7 @@ impl Compiler {
             }
         }
         sub.enclosing_scopes = self.full_scope_chain();
+        sub.declaring_scopes = self.declaring_scopes.clone();
         self.inherit_my_over_our(sub);
         sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
@@ -6291,6 +6303,18 @@ impl Compiler {
         match iterable {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => iterable.container_var_key(),
             Expr::ArrayLiteral(items) if items.len() == 1 => items[0].container_var_key(),
+            // The items of `@a.pairs.reverse` are pairs, not elements of `@a`:
+            // written back, they replaced the elements.
+            Expr::MethodCall { target, .. }
+                if matches!(
+                    target.peel_parens(),
+                    Expr::MethodCall { name, args, .. }
+                        if args.is_empty()
+                            && (*name == crate::sym!("pairs") || *name == crate::sym!("kv"))
+                ) =>
+            {
+                None
+            }
             // Handle @a.values, @a.kv, @a.pairs, $pair.value → source is @a / $pair
             Expr::MethodCall {
                 target, name, args, ..
@@ -6740,6 +6764,9 @@ impl Compiler {
         } else {
             stmts
         };
+        // A unit is a code object like a routine: its own `use fatal` covers
+        // all of it.
+        self.enter_fatal_scope(stmts);
         // A placeholder variable ($^x, @_, ...) directly in the mainline is
         // outside any sub or block -> X::Placeholder::Mainline. Emit the Die
         // first so it fires before any other statement runs. An attribute

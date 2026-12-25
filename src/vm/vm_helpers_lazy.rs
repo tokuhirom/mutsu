@@ -322,7 +322,8 @@ impl Interpreter {
     /// only enough of `body` to serve a subscript up to `needed` — a full
     /// [`Self::reify_seq_body`] for every source EXCEPT one that can be
     /// pulled a prefix at a time: a deferred `.map`/`.grep` (its callback runs
-    /// only up to the element read), a not-yet-exhausted `IoLines` read, which
+    /// only up to the element read), a `Seq.new($iterator)`, which pulls the
+    /// iterator only that far, a not-yet-exhausted `IoLines` read, which
     /// reads just the missing prefix so `:close`'s close-on-exhaust only
     /// fires when the read genuinely reaches EOF, or a `Str.comb` / `.lines`
     /// / `.words` cursor, which cuts just the missing prefix.
@@ -353,6 +354,13 @@ impl Interpreter {
                 })?;
             }
             return Ok(());
+        }
+        // `Seq.new($iterator)`: the iterator may be endless, and keeps its own
+        // position for the next read (#24074).
+        if body.unpulled_iterator().is_some() {
+            return body.extend_from_iterator(needed, |iterator, count, out| {
+                self.pull_iterator_prefix_into(iterator, count, out)
+            });
         }
         let private_io = body
             .peek_io_lines_parts()
@@ -1035,7 +1043,7 @@ impl Interpreter {
         // A renderer or `.flat` reads the elements' elements: a nested
         // not-yet-run `.map`/`.grep` Seq is reified for reading first.
         if crate::builtins::method_table::seq_touch_call::reads_nested(&target, method) {
-            self.reify_nested_map_grep_for_read(&target)?;
+            self.reify_nested_for_method(&target, method)?;
         }
         Ok(target)
     }

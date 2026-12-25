@@ -152,6 +152,7 @@ impl Compiler {
             deferred_container_decl = deferred;
             self.compile_condition_expr(&desugared_cond);
         } else {
+            self.exempt_condition(cond);
             has_element_source_capture =
                 self.with_element_capture(then_branch, cond, |c| c.compile_condition_expr(cond));
         }
@@ -375,7 +376,14 @@ impl Compiler {
             .iter()
             .any(|stmt| matches!(stmt, Stmt::Given { .. }) && !bound_to_param)
             .then(|| crate::with_desugar::condition_element_source(cond))
-            .flatten();
+            .flatten()
+            .map(|(container, positionals)| {
+                let observed = then_branch.iter().any(|stmt| {
+                    matches!(stmt, Stmt::Given { body, .. }
+                        if !topic_container::attribute_topic_unobservable(body))
+                });
+                (container, positionals, observed)
+            });
         let captured = capture.is_some();
         self.with_element_source_capture = capture;
         compile(self);

@@ -237,6 +237,31 @@ impl TopicState {
         Self::default()
     }
 
+    /// Record that `$_` of the `.map` body `code` is bound to `element`, an
+    /// array and an index into it. A loop binds one element of the same array
+    /// after another, so only the index changes: a new handle on the array per
+    /// element would offer it to the cycle collector each time.
+    // Cost: O(1).
+    pub(crate) fn set_topic_element(
+        &mut self,
+        element: Option<(&Value, usize)>,
+        code: &crate::opcode::CompiledCode,
+    ) {
+        let code = std::ptr::from_ref(code) as usize;
+        if let (Some(bound), Some((array, index))) = (&mut self.topic_element, element)
+            && bound.code == code
+            && bound.array.nanbox_bits() == array.nanbox_bits()
+        {
+            bound.index = index;
+            return;
+        }
+        self.topic_element = element.map(|(array, index)| crate::value::TopicElement {
+            array: array.clone(),
+            index,
+            code,
+        });
+    }
+
     /// Whether any `for` loop of the running call binds a parameter by name
     /// right now. A callee does not see its caller's loops (`ScopeStack`
     /// hides them).

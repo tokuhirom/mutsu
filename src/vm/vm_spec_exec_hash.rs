@@ -212,7 +212,9 @@ impl Interpreter {
         let [key, val] = stack.top(2)? else {
             return None;
         };
-        if !self.spec_element_store_ok() || !storable(val) {
+        // An itemized Array is what an element holds of an `[...]`.
+        let array = || val.as_array().is_some_and(|(_, kind)| kind.is_itemized());
+        if !self.spec_element_store_ok() || !(storable(val) || array()) {
             return None;
         }
         let guard = LaneGuard::node(container_node_addr(hash)?)?;
