@@ -211,8 +211,11 @@ impl Interpreter {
         // string the symbol already resolves to, and the guard skips both the
         // switch and its restore while the callee's package is the one already
         // current — the shape of every same-package sibling call.
-        let pkg_guard = (!crate::qualified::is_global_package(def_package_sym))
-            .then(|| self.enter_package_guarded_sym(def_package_sym));
+        // From GLOBAL into GLOBAL there is nothing to enter; from a module's
+        // package (a block passed to its routine called this one) there is.
+        let pkg_guard = (!crate::qualified::is_global_package(def_package_sym)
+            || !crate::qualified::is_global_package(self.current_package_sym()))
+        .then(|| self.enter_package_guarded_sym(def_package_sym));
         // A class-body `my` static is the whole scope of its name for the class's
         // routines, a class-scoped `sub` included: a same-named lexical of the
         // calling frame (visible only because the env is flattened) must not
