@@ -429,6 +429,7 @@ mod vm_hoist_capture_cells;
 pub(crate) mod vm_hyper_func;
 mod vm_hyper_iterable_instance;
 mod vm_hyper_method_ops;
+mod vm_hyper_numeric;
 pub(crate) mod vm_hyper_ops;
 pub(crate) mod vm_hyper_quanthash;
 mod vm_hyper_race_parallel;
@@ -582,6 +583,8 @@ mod vm_loop_kernel_types;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_typing;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_undo;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_val;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_virt;
@@ -604,6 +607,7 @@ mod vm_pair_accessor_lane;
 mod vm_plain_value_element_store;
 mod vm_positional_subclass_producers;
 mod vm_refused_element;
+mod vm_topic_pair_value;
 mod vm_topic_read_gate;
 mod vm_var_delete_lean;
 mod vm_var_incdec_lean;

@@ -656,8 +656,16 @@ impl Interpreter {
             candidates.retain(|(_, def)| self.operator_candidate_visible(name_sym, def));
         }
         candidates.sort_by_key(|(_, def)| def.decl_order);
-        for (_, def) in candidates {
-            let sig_str = format!("    {}", Self::build_signature_string(&def.param_defs));
+        let candidates: Vec<_> = candidates.into_iter().map(|(_, def)| def.clone()).collect();
+        // Rendering looks subsets up in the same registry.
+        drop(registry);
+        for def in candidates {
+            let signature = Self::build_signature_string(
+                &def.param_defs,
+                def.return_type.as_deref(),
+                Some(self),
+            );
+            let sig_str = format!("    {signature}");
             if seen_sigs.insert(sig_str.clone()) {
                 sig_lines.push(sig_str);
             }

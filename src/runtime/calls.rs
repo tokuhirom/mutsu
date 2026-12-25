@@ -1,4 +1,3 @@
-use crate::value::ExprConstantExt;
 use super::*;
 use crate::ast::FunctionDef;
 use crate::value::ValueMap;
@@ -72,82 +71,19 @@ impl Interpreter {
             .collect()
     }
 
-    /// Build the Raku signature string `(Type $name, ...)` from parameter
-    /// definitions, used for the `signature` attribute of
-    /// `X::TypeCheck::Argument` and in enhanced error messages.
-    pub(crate) fn build_signature_string(param_defs: &[crate::ast::ParamDef]) -> String {
-        let parts = Self::signature_parts(param_defs).map(crate::value::signature::gist_param);
-        format!("({})", parts.collect::<Vec<_>>().join(", "))
-    }
-
-    /// The same as Raku code, where an anonymous `Int $` keeps its `$`.
+    /// A routine's parameters as an error message shows them (`(Int, Str $x)`),
+    /// without a method's invocant.
     // Cost: O(p), p = parameters.
-    pub(crate) fn build_signature_code(param_defs: &[crate::ast::ParamDef]) -> String {
-        let parts = Self::signature_parts(param_defs);
-        format!(":({})", parts.collect::<Vec<_>>().join(", "))
-    }
-
-    /// Each parameter a signature string shows, as Raku code.
-    // Cost: O(p), p = parameters.
-    fn signature_parts(param_defs: &[crate::ast::ParamDef]) -> impl Iterator<Item = String> + '_ {
-        param_defs
-            .iter()
-            .filter(|pd| !pd.is_invocant)
-            .map(|pd| {
-                let sigil = if pd.name.starts_with('@')
-                    || pd.name.starts_with('%')
-                    || pd.name.starts_with('&')
-                {
-                    ""
-                } else if pd.sigilless {
-                    "\\"
-                } else {
-                    "$"
-                };
-                if pd.is_type_only() {
-                    // Type-only param: show just the type constraint
-                    return pd.type_constraint.as_deref().unwrap_or("Any").to_string();
-                }
-                let name_part = if pd.name == "__ANON_STATE#" {
-                    "$".to_string()
-                } else {
-                    format!("{sigil}{}", pd.name.replacen(['^', ':'], "", 1))
-                };
-                let mut part = String::new();
-                if pd.slurpy {
-                    part.push('*');
-                }
-                // rakudo prints a `::T` capture before the type, and its empty
-                // type as a second space (`::T  $a`, `::T Int $a`).
-                if let Some(capture) = &pd.type_capture {
-                    part.push_str(&format!("::{capture} "));
-                    if pd.type_constraint.is_none() {
-                        part.push(' ');
-                    }
-                }
-                if let Some(tc) = &pd.type_constraint {
-                    part.push_str(tc);
-                    part.push(' ');
-                }
-                if pd.named {
-                    part.push(':');
-                }
-                part.push_str(&name_part);
-                if pd.named && pd.required {
-                    part.push('!');
-                } else if !pd.named && pd.optional_marker {
-                    part.push('?');
-                }
-                // rakudo shows a `where` constraint as a placeholder block.
-                if pd.where_constraint.is_some() {
-                    part.push_str(" where { ... }");
-                }
-                if let Some(value) = pd.default.as_ref().and_then(crate::ast::Expr::constant_value) {
-                    part.push_str(" = ");
-                    part.push_str(&crate::builtins::methods_0arg::raku_repr::raku_value(&(value)));
-                }
-                part
-            })
+    pub(crate) fn build_signature_string(
+        param_defs: &[crate::ast::ParamDef],
+        return_type: Option<&str>,
+        interp: Option<&Interpreter>,
+    ) -> String {
+        use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_gist};
+        let mut info =
+            param_defs_to_sig_info(param_defs, return_type.map(str::to_string), SigHome::Routine);
+        info.params.retain(|p| !p.is_invocant);
+        signature_gist(&info, interp.map(|i| i as _))
     }
 
 
@@ -393,7 +329,7 @@ pub(crate) fn enhance_binding_error(
     let call_profile = format!("{}({})", func_name, arg_types.join(", "));
 
     // Build signature string: (Type $name, ...)
-    let signature = crate::runtime::Interpreter::build_signature_string(param_defs);
+    let signature = crate::runtime::Interpreter::build_signature_string(param_defs, None, None);
 
     // Enhance the error message, preserving the original for exception type matching
     // Rakudo's compile-time message is this one line; the binder's own

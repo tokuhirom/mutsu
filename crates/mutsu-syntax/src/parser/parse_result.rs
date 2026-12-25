@@ -257,8 +257,9 @@ impl PError {
     ///
     /// These are always *fatal*: the construct's opener is the commit point, so
     /// letting the alternative backtrack only loses the diagnosis to the
-    /// parser's generic "Confused."
-    pub fn malformed(what: &str) -> Self {
+    /// parser's generic "Confused." `at` is the text that cannot be read.
+    // Cost: O(n), n = length of `what`.
+    pub fn malformed(what: &str, at: &str) -> Self {
         let message = format!("X::Syntax::Malformed: Malformed {}", what);
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
@@ -273,7 +274,7 @@ impl PError {
             crate::symbol::Symbol::intern("X::Syntax::Malformed"),
             attrs,
         );
-        PError::fatal_with_exception(message, Box::new(exception))
+        PError::fatal_with_exception_at(message, Box::new(exception), at)
     }
 
     /// Build the fatal `X::Comp::Group` rakudo throws when one construct draws

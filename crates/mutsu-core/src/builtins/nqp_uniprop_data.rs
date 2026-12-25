@@ -18,7 +18,7 @@
 /// MoarVM's General_Category property value codes, in its enumeration order.
 /// The index into this table *is* the value `nqp::getuniprop_int` returns;
 /// the second field is the long value name `unipvalcode` also accepts.
-pub(super) const GENERAL_CATEGORY_VALUES: [(&str, &str); 30] = [
+pub const GENERAL_CATEGORY_VALUES: [(&str, &str); 30] = [
     ("Cn", "Unassigned"),
     ("Lu", "Uppercase_Letter"),
     ("Ll", "Lowercase_Letter"),
@@ -53,11 +53,11 @@ pub(super) const GENERAL_CATEGORY_VALUES: [(&str, &str); 30] = [
 
 /// The two further General_Category value aliases MoarVM resolves (the
 /// one-letter groups `L`, `P`, ... are NOT values to it: they answer 0).
-pub(super) const GENERAL_CATEGORY_ALIASES: [(&str, i64); 2] = [("cntrl", 15), ("digit", 9)];
+pub const GENERAL_CATEGORY_ALIASES: [(&str, i64); 2] = [("cntrl", 15), ("digit", 9)];
 
 /// MoarVM's Script property values: the index is the value code, then the
 /// long name (what `getuniprop_str` answers) and its short aliases.
-pub(super) static SCRIPT_VALUES: [(&str, &[&str]); 175] = [
+pub static SCRIPT_VALUES: [(&str, &[&str]); 175] = [
     ("Unknown", &[]),
     ("Common", &["Zyyy"]),
     ("Latin", &["Latn"]),
@@ -238,7 +238,7 @@ pub(super) static SCRIPT_VALUES: [(&str, &[&str]); 175] = [
 /// The binary properties mutsu can answer (`builtins::uniprop`'s
 /// `try_binary_property` set), with MoarVM's property code for each. The
 /// first name is the canonical one, the rest its aliases. Sorted by code.
-pub(super) static BINARY_PROPERTIES: [(i64, &[&str]); 60] = [
+pub static BINARY_PROPERTIES: [(i64, &[&str]); 60] = [
     (26, &["ASCII_Hex_Digit", "AHex"]),
     (33, &["Alphabetic", "Alpha"]),
     (36, &["Bidi_Control", "Bidi_C"]),
