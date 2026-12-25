@@ -1077,6 +1077,9 @@ impl Interpreter {
                         .registry_mut()
                         .restore_missing_methods(class_sym, shell_methods);
                 }
+                if !is_hoisted_shell {
+                    self.repeat_open_class_changes(&storage_name)?;
+                }
                 deferred
             };
             // The real declaration composes the class here, in source order. An

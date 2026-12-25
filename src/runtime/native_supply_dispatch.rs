@@ -1559,6 +1559,17 @@ impl Interpreter {
                             other_values.push(self.supply_get_values(&(attributes).as_map())?);
                         }
                     }
+                    if is_latest {
+                        let tuples = latest_tuples(source_values, other_values, initial);
+                        let emitted = match with_fn {
+                            Some(with) => tuples
+                                .into_iter()
+                                .map(|tuple| self.call_supply_callback(with.clone(), tuple))
+                                .collect::<Result<Vec<_>, _>>()?,
+                            None => tuples.into_iter().map(Value::array).collect(),
+                        };
+                        return Ok(self.make_supply_from_values(emitted, attributes));
+                    }
                     let min_len = std::iter::once(source_values.len())
                         .chain(other_values.iter().map(|v| v.len()))
                         .min()

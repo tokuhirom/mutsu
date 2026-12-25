@@ -93,7 +93,7 @@ impl Interpreter {
                 }
                 // The set relations: a user candidate that lost to the core
                 // `(Any, Any)` one (`core_infix_verdict`) lands here.
-                "(<=)" | "⊆" | "(>=)" | "⊇" | "(<)" | "⊂" | "(>)" | "⊃" => {
+                "(<=)" | "⊆" | "(>=)" | "⊇" | "(<)" | "⊂" | "(>)" | "⊃" | "(==)" | "≡" => {
                     let (left, right) = self.walk_set_operands(
                         unwrap_operand_value(call_args[0].clone()),
                         unwrap_operand_value(call_args[1].clone()),
@@ -117,6 +117,11 @@ impl Interpreter {
                             Ok(Value::truth(
                                 crate::vm::vm_set_ops::quant_hash_strict_subset(&l, &r),
                             ))
+                        },
+                        "(==)" | "≡" => |_, l, r| {
+                            Ok(Value::truth(crate::runtime::ops_set::apply_set_equality(
+                                &l, &r,
+                            )?))
                         },
                         _ => |_, l, r| {
                             Ok(Value::truth(

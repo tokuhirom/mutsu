@@ -91,6 +91,18 @@ pub(super) fn parse_io_requirements(args: &[Value]) -> (bool, bool, bool, bool) 
     (require_dir, require_read, require_write, require_exec)
 }
 
+/// `X::NoZeroArgMeaning` for the call `name` (`rmdir()`).
+// Cost: O(|name|).
+pub(super) fn no_zero_arg_error(name: &str) -> RuntimeError {
+    let mut attrs = crate::value::ValueMap::default();
+    attrs.insert("name".to_string(), Value::str(name.to_string()));
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!("No zero-argument meaning for: {name}")),
+    );
+    RuntimeError::typed("X::NoZeroArgMeaning", attrs)
+}
+
 impl Interpreter {
     /// Resolve a `slurp`/`spurt`-family positional path argument to an
     /// absolute filesystem `PathBuf`, plus the display string used in error
@@ -234,6 +246,9 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if let Err(err) = crate::runtime::io_env::refuse_empty_paths(name, args) {
+            return Some(Err(err));
+        }
         let r = match name {
             "slurp" => self.builtin_slurp(args),
             "spurt" => self.builtin_spurt(args),
@@ -348,6 +363,9 @@ impl Interpreter {
         // path whose removal failed for another reason (e.g. it is a directory)
         // is silently dropped from the result, and the sub never throws. (The
         // `.unlink` method form fails softly instead — handled separately.)
+        if args.is_empty() {
+            return Err(no_zero_arg_error("unlink()"));
+        }
         let mut names = Vec::new();
         // `unlink <a b c>` passes a single list argument; flatten so each path
         // is removed individually rather than stringifying the whole list.

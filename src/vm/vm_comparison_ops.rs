@@ -875,6 +875,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_approx_eq_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<=~=>", Self::exec_approx_eq_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let result = self.approx_eq_values(left, right)?;
@@ -891,6 +894,11 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         crate::runtime::require_numeric_candidate(&left)?;
         crate::runtime::require_numeric_candidate(&right)?;
+        for operand in [&left, &right] {
+            if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(operand) {
+                crate::vm::vm_var_ops::throw_if_failure(&failure)?;
+            }
+        }
         let (left, right) = self.coerce_numeric_bridge_pair(left, right)?;
         let tolerance = loan_env!(self, current_tolerance());
         // Extract Complex components, treating Real as Complex with im=0

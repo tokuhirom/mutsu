@@ -118,6 +118,16 @@ pub(super) fn seed_meta_assign_identity(
     }
 }
 
+/// The `Failure` of an enum value that is text and no number
+/// (`enum G (p => "q"); +p`).
+// Cost: O(n), n = length of the text; O(1) for any other value.
+pub(super) fn text_enum_failure(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::Enum { .. } => crate::runtime::utils::str_numeric_operand_failure(value),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// Execute a compiler-proven native integer `+`, `-`, or `*`. Native
     /// declarations use machine-width registers for arithmetic: signed values
@@ -920,6 +930,9 @@ impl Interpreter {
         // which must keep treating such an operand as simply unequal — see
         // the note in `coerce_numeric_bridge_pair_strict`).
         crate::runtime::require_numeric_candidate(&val)?;
+        if let Some(failure) = text_enum_failure(&val) {
+            crate::vm::vm_var_ops::throw_if_failure(&failure)?;
+        }
         if crate::builtins::arith::is_duration(&val) {
             self.stack.push(crate::builtins::arith_negate(val)?);
             return Ok(());

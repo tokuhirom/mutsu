@@ -233,6 +233,14 @@ impl Interpreter {
     }
 
     pub(super) fn exec_before_after_op(&mut self, is_before: bool) -> Result<(), RuntimeError> {
+        let threaded = if is_before {
+            self.thread_infix("infix:<before>", |vm| vm.exec_before_after_op(true))?
+        } else {
+            self.thread_infix("infix:<after>", |vm| vm.exec_before_after_op(false))?
+        };
+        if threaded {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let result = self.before_after_values(is_before, left, right)?;
@@ -525,6 +533,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_cmp_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<cmp>", Self::exec_cmp_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap().hllize_operand();
         let left = self.stack.pop().unwrap().hllize_operand();
         // `cmp` also has user multi candidates. An exported first-class
@@ -540,6 +551,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_coll_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<coll>", Self::exec_coll_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // A declared `multi infix:<coll>` is a candidate of the core operator.
@@ -561,6 +575,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_unicmp_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<unicmp>", Self::exec_unicmp_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // A declared `multi infix:<unicmp>` is a candidate of the core operator.

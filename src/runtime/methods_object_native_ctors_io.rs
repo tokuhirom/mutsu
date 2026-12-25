@@ -159,9 +159,7 @@ impl Interpreter {
             (None, None) => String::new(),
         };
         if path.is_empty() {
-            return Err(RuntimeError::new(
-                "Must specify a non-empty string as a path",
-            ));
+            return Err(crate::runtime::io_env::empty_path_error());
         }
         if path.contains('\0') {
             return Err(crate::runtime::null_in_path());
