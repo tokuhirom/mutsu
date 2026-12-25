@@ -1,0 +1,152 @@
+//! The method calls a light closure body may make
+//! (`light_closure_shape`, ADR-23784 step 5).
+//!
+//! A call whose receiver is one of the closure's own variables, or the value
+//! of an expression, needs nothing the light call does not have, as long as
+//! the frame has an env tier of its own: the call path looks the receiver up
+//! by name, and a callee binds an `is rw` parameter to the variable an
+//! argument names.
+
+use crate::opcode::arg_descriptor::arg_source_variable;
+use crate::opcode::{CompiledCode, OpCode};
+use crate::symbol::Symbol;
+
+/// What the light call must supply for one method call.
+pub(crate) enum LightMethodSite {
+    /// A 0-argument call right after the read of parameter `slot`. It needs no
+    /// env tier when the site's memoized pure row answers it.
+    Param { slot: u32 },
+    /// Any other call. `captured`: the enclosing variable that is the
+    /// receiver.
+    Framed { captured: Option<Symbol> },
+}
+
+/// How the light call runs the method call at `ip`, `None` when it cannot.
+// Cost: O(|name|).
+pub(crate) fn light_method_site(
+    cc: &CompiledCode,
+    ip: usize,
+    topic_param: bool,
+) -> Option<LightMethodSite> {
+    let (name_idx, receiver) = match cc.ops[ip] {
+        OpCode::CallMethodMut {
+            name_idx,
+            target_name_idx,
+            target_slot,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        } => (name_idx, Some((target_name_idx, target_slot))),
+        OpCode::CallMethod {
+            name_idx,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        } => (name_idx, None),
+        _ => return None,
+    };
+    if !cc.const_sym(name_idx).with_str(plain_method_name) {
+        return None;
+    }
+    let Some((target_name_idx, target_slot)) = receiver else {
+        return Some(LightMethodSite::Framed { captured: None });
+    };
+    let target = cc.const_sym(target_name_idx);
+    let slot = match target_slot {
+        Some(slot) if (slot as usize) < cc.locals.len() => slot,
+        Some(_) => return None,
+        None if topic_param && target == crate::symbol::wk::topic() => 0,
+        None => {
+            return target
+                .with_str(captured_receiver_name)
+                .then_some(LightMethodSite::Framed {
+                    captured: Some(target),
+                });
+        }
+    };
+    let bare_call = matches!(
+        cc.ops[ip],
+        OpCode::CallMethodMut {
+            arity: 0,
+            arg_sources_idx: None,
+            named_spec_idx: None,
+            ..
+        }
+    );
+    let just_read = ip > 0 && matches!(cc.ops[ip - 1], OpCode::GetLocal(s) if s == slot);
+    Some(if bare_call && just_read {
+        LightMethodSite::Param { slot }
+    } else {
+        LightMethodSite::Framed { captured: None }
+    })
+}
+
+/// The enclosing variables the arguments of the call at `ip` are, which the
+/// callee may bind.
+// Cost: O(a), a = the call's arguments.
+pub(crate) fn captured_arg_sources(cc: &CompiledCode, ip: usize) -> Vec<Symbol> {
+    let (OpCode::CallMethodMut {
+        arg_sources_idx: Some(idx),
+        ..
+    }
+    | OpCode::CallMethod {
+        arg_sources_idx: Some(idx),
+        ..
+    }) = cc.ops[ip]
+    else {
+        return Vec::new();
+    };
+    let Some(items) = cc.constants[idx as usize].as_array_data() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(arg_source_variable)
+        .map(|name| Symbol::intern(&name))
+        .filter(|sym| !cc.locals_sym.contains(sym))
+        .collect()
+}
+
+/// A method that acts on nothing of the frame calling it: a plain name, and
+/// not one of the built-ins that read the caller's variables or leave its
+/// frame.
+// Cost: O(|name|).
+fn plain_method_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && !name.contains(':')
+        && !matches!(
+            name,
+            "VAR"
+                | "WHAT"
+                | "EVAL"
+                | "EVALFILE"
+                | "CALL-ME"
+                | "return"
+                | "return-rw"
+                | "fail"
+                | "throw"
+                | "rethrow"
+                | "resume"
+                | "take"
+                | "take-rw"
+                | "emit"
+                | "done"
+                | "callsame"
+                | "nextsame"
+                | "callwith"
+                | "nextwith"
+                | "samewith"
+        )
+}
+
+/// The storage name of an ordinary `$`, `@` or `%` variable: no twigil,
+/// package or internal mark, and neither the topic nor `self`.
+// Cost: O(|name|).
+fn captured_receiver_name(name: &str) -> bool {
+    let bare = name.strip_prefix(['@', '%']).unwrap_or(name);
+    bare.starts_with(|c: char| c.is_alphabetic())
+        && bare
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        && name != "self"
+}

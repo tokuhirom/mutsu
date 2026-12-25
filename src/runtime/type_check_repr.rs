@@ -171,6 +171,12 @@ impl Interpreter {
         expected: &str,
         value: &Value,
     ) -> RuntimeError {
+        // Rakudo iterates what an `@` parameter is given, and a Failure throws.
+        if expected == "Positional"
+            && let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
+        {
+            return error;
+        }
         let expected_is = self.expected_container_kind(expected);
         // Rakudo's `X::TypeCheck.gotn` names the argument by its type alone
         // when the expected type is Associative.

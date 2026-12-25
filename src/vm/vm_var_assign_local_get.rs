@@ -147,7 +147,15 @@ impl Interpreter {
                                 .or_else(|| {
                                     self.package_chain_var_fallback(code.const_sym(name_idx))
                                 })
-                                .unwrap_or(Value::NIL)
+                                .unwrap_or_else(|| {
+                                    // The routine that declares it has not run
+                                    // yet: an uninitialized scalar.
+                                    if crate::env::is_plain_user_lexical(name) {
+                                        Value::package(crate::symbol::wk::any())
+                                    } else {
+                                        Value::NIL
+                                    }
+                                })
                         }
                     }
                 }

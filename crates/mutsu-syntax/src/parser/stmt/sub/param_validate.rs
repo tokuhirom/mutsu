@@ -196,10 +196,12 @@ pub fn static_default_type(expr: &Expr) -> Option<String> {
             crate::ast::LitView::Bool(_) => Some("Bool".to_string()),
             crate::ast::LitView::Str(_) => Some("Str".to_string()),
             crate::ast::LitView::Package(name) => Some(name.resolve()),
+            crate::ast::LitView::Nil => Some("Nil".to_string()),
             _ => None,
         };
     }
     match expr {
+        Expr::BareWord(name) if name == "Nil" => Some("Nil".to_string()),
         // ADR-0033: a Whatever-curried default (`$x = * + 1`) compiles to a
         // Callable closure just like a hand-written one.
         Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::WhateverCurry(..) => {
@@ -225,6 +227,41 @@ pub fn literal_value_from_expr(expr: &Expr) -> Option<crate::ast::Literal> {
     }
 }
 
+/// `X::Parameter::Default::TypeCheck`: a parameter of type `constraint` whose
+/// default, of type `default_type`, no call could bind.
+// Cost: O(|constraint| + |default|).
+fn default_type_error(constraint: &str, default_type: &str, default: &Expr) -> PError {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let expected = match constraint_base_type(constraint) {
+        "UInt" => "Int",
+        base => base,
+    };
+    let got = literal_value_from_expr(default).unwrap_or_else(|| match default_type {
+        "Nil" => crate::ast::Literal::NIL,
+        name => crate::ast::Literal::package(crate::symbol::Symbol::intern(name)),
+    });
+    let shown = match got.view() {
+        crate::ast::LitView::Package(name) => format!("({})", name.resolve()),
+        crate::ast::LitView::Nil => "Nil".to_string(),
+        _ => got.to_string_value(),
+    };
+    let message =
+        format!("Default value '{shown}' will never bind to a parameter of type {expected}");
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("got", ErrAttr::Lit(got));
+    attrs.insert(
+        "expected",
+        ErrAttr::package(crate::symbol::Symbol::intern(expected)),
+    );
+    attrs.insert("what", ErrAttr::str_from("parameter"));
+    attrs.insert("message", ErrAttr::str(message.clone()));
+    let ex = CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Parameter::Default::TypeCheck"),
+        attrs,
+    );
+    PError::fatal_with_exception(message, Box::new(ex))
+}
+
 pub fn constraint_base_type(constraint: &str) -> &str {
     let bytes = constraint.as_bytes();
     let mut end = bytes.len();
@@ -248,11 +285,7 @@ pub fn constraint_base_type(constraint: &str) -> &str {
     &constraint[..end]
 }
 
-pub fn default_type_matches_constraint(
-    constraint: &str,
-    default_type: &str,
-    default_value: Option<&crate::ast::Literal>,
-) -> Option<bool> {
+pub fn default_type_matches_constraint(constraint: &str, default_type: &str) -> Option<bool> {
     let base = constraint_base_type(constraint);
     // Coercion type `Target(From)`: raku performs no compile-time default check
     // for coercion-typed parameters (`IO::Path(Str) $p = 42` compiles fine and
@@ -273,14 +306,8 @@ pub fn default_type_matches_constraint(
         return Some(true);
     }
     if base == "UInt" {
-        if let Some(value) = default_value {
-            return Some(match value.view() {
-                crate::ast::LitView::Int(n) => n >= 0,
-                crate::ast::LitView::BigInt(n) => n.sign() != num_bigint::Sign::Minus,
-                _ => false,
-            });
-        }
-        return Some(default_type == "Int");
+        // Its `where` is asked when a call binds the default.
+        return Some(matches!(default_type, "Int" | "Bool"));
     }
     if base == default_type {
         return Some(true);
@@ -298,12 +325,13 @@ pub fn default_type_matches_constraint(
         // above) parameter -- e.g. `Int :$wrap = False` is valid (used by zef's
         // CLI). It does NOT conform to `Num` or `Rat`.
         "Int" => Some(default_type == "Bool"),
-        "UInt" | "Bool" | "Str" | "List" | "Array" | "Hash" | "Pair" | "Junction" | "Complex"
+        "Bool" | "Str" | "List" | "Array" | "Hash" | "Pair" | "Junction" | "Complex"
         | "Signature" | "Capture" => Some(false),
-        "Numeric" | "Real" => Some(matches!(default_type, "Int" | "Num" | "Rat" | "Bool")),
+        // A role is asked when a call binds the default.
+        "Numeric" | "Real" | "Callable" => Some(true),
         "Num" => Some(matches!(default_type, "Int" | "Num" | "Rat")),
         "Rat" => Some(matches!(default_type, "Int" | "Rat")),
-        "Callable" | "Code" | "Block" => Some(default_type == "Callable"),
+        "Code" | "Block" => Some(default_type == "Callable"),
         _ => None,
     }
 }
@@ -518,21 +546,14 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
                 return Err(PError::fatal_with_exception(message, Box::new(ex)));
             }
         }
+        // The type of an `@`, `%` or `&` parameter speaks of what it holds or
+        // returns: a call checks its default.
         if let (Some(constraint), Some(default_expr)) = (&pd.type_constraint, &pd.default)
+            && !pd.name.starts_with(['@', '%', '&'])
             && let Some(default_type) = static_default_type(default_expr)
-            && matches!(
-                default_type_matches_constraint(
-                    constraint,
-                    &default_type,
-                    literal_value_from_expr(default_expr).as_ref(),
-                ),
-                Some(false)
-            )
+            && default_type_matches_constraint(constraint, &default_type) == Some(false)
         {
-            return Err(PError::fatal(format!(
-                "X::Parameter::Default::TypeCheck: Default value type '{}' does not satisfy '{}'",
-                default_type, constraint
-            )));
+            return Err(default_type_error(constraint, &default_type, default_expr));
         }
         // Parameter ordering: a positional parameter may not appear after an
         // optional positional, a named, or a variadic (slurpy) parameter.

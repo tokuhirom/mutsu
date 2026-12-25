@@ -117,6 +117,13 @@ pub fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
                 _ => {}
             }
             crate::ast_visit::walk_expr_mut(self, expr);
+            // `@(;)`: with its empty statements gone, the sequence is the
+            // empty list, not the `Nil` of an empty block.
+            if let Expr::Contextualizer { inner, .. } = expr
+                && crate::parser::context_statements(inner).is_some_and(<[Stmt]>::is_empty)
+            {
+                **inner = Expr::ArrayLiteral(Vec::new());
+            }
         }
     }
     Strip.visit_stmts_mut(stmts);

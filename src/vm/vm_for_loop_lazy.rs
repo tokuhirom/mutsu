@@ -59,7 +59,7 @@ impl Interpreter {
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
-        let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
+        let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let chunk_mode = LoopItemSink::of(spec);
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let saved_topic_source = self.topic_state.take_topic_source();
@@ -460,7 +460,7 @@ impl Interpreter {
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
-        let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
+        let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let chunk_mode = LoopItemSink::of(spec);
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let saved_topic_source = self.topic_state.take_topic_source();

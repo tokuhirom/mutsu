@@ -42,11 +42,6 @@ pub fn walk_parsed<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedS
         }
         return;
     }
-    if let ParsedStmt::TakeLogicalTail { value, right, .. } = node {
-        v.visit_expr(value);
-        v.visit_expr(right);
-        return;
-    }
     if let ParsedStmt::InlineProtoUse { proto, use_stmt } = node {
         v.visit_stmt(proto);
         v.visit_stmt(use_stmt);
@@ -215,10 +210,6 @@ pub fn walk_parsed_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut ParsedStmt) {
             super::walk_stmt_mut(v, stmt)
         }
         ParsedStmt::RoutineTraits(_) => {}
-        ParsedStmt::TakeLogicalTail { value, right, .. } => {
-            v.visit_expr_mut(value);
-            v.visit_expr_mut(right);
-        }
         ParsedStmt::InlineProtoUse { proto, use_stmt } => {
             v.visit_stmt_mut(proto);
             v.visit_stmt_mut(use_stmt);

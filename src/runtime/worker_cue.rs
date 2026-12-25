@@ -59,4 +59,20 @@ impl Interpreter {
     pub(crate) fn fork_for_callback(&mut self) -> Interpreter {
         self.spawn_clone()
     }
+
+    /// A fork for a body with a dynamic scope of its own: what a scheduler is
+    /// cued with and a `Thread`'s code see no `my $*x` of the code that made
+    /// them (#24166). A `start` block does see them, and takes its fork itself.
+    /// The built-in ones (`$*OUT`) stay: the env does not tell a `my $*OUT`
+    /// from the process's own.
+    // Cost: the fork, O(e), e = the env entries it copies.
+    pub(crate) fn fork_for_new_dynamic_scope(&mut self) -> Interpreter {
+        let mut fork = self.fork_for_callback();
+        for (key, _) in fork.env().tier_dynamic_entries() {
+            if !crate::runtime::utils::is_builtin_dynamic_var(key.as_str()) {
+                fork.env_mut().remove_sym(key);
+            }
+        }
+        fork
+    }
 }

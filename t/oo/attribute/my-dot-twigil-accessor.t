@@ -3,7 +3,7 @@ use Test;
 # `my $.x` inside a method declares a lexical and generates an accessor
 # method returning it; it is not an attribute declaration (#20845).
 
-plan 14;
+plan 15;
 
 {
     class C {
@@ -30,6 +30,11 @@ plan 14;
     is D.new.n, 3, 'the accessor closes over the latest run';
     D.new.m(4);
     is D.new.n, 4, 'a later run replaces it';
+}
+
+{
+    class J { method m { my $v = 5; method b { $v } } }
+    is J.new.b.raku, 'Any', 'so does a method written in a method';
 }
 
 {
