@@ -149,7 +149,6 @@ pub(crate) const EVAL_KNOWN_ROUTINE_NAMES: &[&str] = &[
     "lines",
     "link",
     "list",
-    "local",
     "log",
     "log10",
     "log2",
