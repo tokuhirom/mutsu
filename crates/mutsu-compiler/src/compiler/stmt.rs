@@ -1830,7 +1830,7 @@ impl Compiler {
                         // element's own cell, like `$x := p` (#14797).
                         let src_idx = self.code.add_constant(Value::str(format!("\\{src}")));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
-                    } else {
+                    } else if !self.compile_accessor_assign_container(expr) {
                         self.compile_call_arg(expr);
                     }
                     self.scalar_bind_autovivify = false;
@@ -1839,6 +1839,8 @@ impl Compiler {
                 } else if scalar_bind_decont
                     && (item_source.is_some()
                         || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+                        // `my $k := $x = 4` binds `$x`'s container.
+                        || crate::ast::bind_decl::assigns_a_container(expr)
                         || matches!(expr, Expr::DoStmt(s) if matches!(s.as_ref(), Stmt::VarDecl { .. }))
                         // A parenthesized or block-valued source (`(%h<k>)`,
                         // `do { ...; %h<k> }`) denotes the container of its
@@ -1875,7 +1877,9 @@ impl Compiler {
                     self.scalar_bind_autovivify = true;
                     self.bind_terminal = true;
                     self.bind_target_direct = true;
-                    self.compile_call_arg(expr);
+                    if !self.compile_accessor_assign_container(expr) {
+                        self.compile_call_arg(expr);
+                    }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;
                 } else {

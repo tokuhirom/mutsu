@@ -4421,12 +4421,14 @@ impl Interpreter {
         // key, so the assignment was silently dropped.) `outer_idx` is the trailing
         // `[...]` subscript; `inner_key` is the container it indexes into.
         let outer_idx = if matches!(outer_idx.view(), ValueView::Sub(_)) {
+            // (A variable a closure captured is read through its cell.)
             let root = self.place_env_get_sym(place, var_sym).map(|root| {
+                let root = root.deref_container();
                 crate::vm::vm_storage_backed_instance::storage_backed_step_target(
-                    root,
+                    &root,
                     inner_positional,
                 )
-                .unwrap_or_else(|| root.clone())
+                .unwrap_or(root)
             });
             let inner_container: Option<Value> = match root.as_ref().map(Value::view) {
                 Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),

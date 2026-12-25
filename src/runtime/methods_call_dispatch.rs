@@ -1109,7 +1109,9 @@ impl Interpreter {
                     None
                 };
                 if let Some(decl) = class_level_decl {
-                    return self.role_class_attr_value(&decl, &role_name.resolve());
+                    return self
+                        .role_class_level_value(method, &decl, &role_name.resolve())
+                        .map(Value::into_deref);
                 }
                 // An INDIVIDUAL parametric role (`my $r = role R { ... }`, or a
                 // role used as a type-parameter default) puns through the group

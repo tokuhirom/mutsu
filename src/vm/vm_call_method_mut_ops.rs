@@ -132,6 +132,7 @@ impl Interpreter {
         call_args.extend(args);
         let site = super::vm_closure_dispatch::TopicArgSite {
             written_call: true,
+            value_decides: true,
             bare_slurpy,
             ..Default::default()
         };
