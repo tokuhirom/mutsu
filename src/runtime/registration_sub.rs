@@ -2275,10 +2275,7 @@ impl Interpreter {
                     // because the handler may not be visible yet.
                     let in_eval = self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy());
                     if in_eval {
-                        return Err(RuntimeError::new(format!(
-                            "Can't use unknown trait 'is' -> '{}' in sub declaration.",
-                            trait_name
-                        )));
+                        return Err(super::unknown_traits::unknown_trait_error("is", trait_name, "sub"));
                     }
                     continue;
                 }
@@ -2414,10 +2411,7 @@ impl Interpreter {
                         if trait_name != "test-assertion"
                             && self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy())
                         {
-                            return Err(RuntimeError::new(format!(
-                                "Can't use unknown trait 'is' -> '{}' in sub declaration.",
-                                trait_name
-                            )));
+                            return Err(super::unknown_traits::unknown_trait_error("is", trait_name, "sub"));
                         }
                     }
                     // A real error raised from inside a handler that DID
