@@ -88,7 +88,7 @@ pub fn smart_single_quoted_string(input: &str) -> PResult<'_, Expr> {
     let (dba, goal): (&str, &str) = match first {
         '\u{201A}' => ("low curly single quotes", "<[\u{2019}\u{2018}]>"),
         // `\u{2018}`/`\u{2019}` both report as plain curly single quotes.
-        _ => ("curly single quotes", "'\u{2019}'"),
+        _ => ("curly single quotes", "\"\u{2019}\""),
     };
     let nests = quote_pair_nests(first, closers);
     let input = &input[first.len_utf8()..];
@@ -97,9 +97,10 @@ pub fn smart_single_quoted_string(input: &str) -> PResult<'_, Expr> {
     let mut depth: usize = 0;
     loop {
         if rest.is_empty() {
-            return Err(crate::parser::primary::container::fail_goal_error_at(
+            return Err(crate::parser::primary::container::fail_goal_error(
                 dba,
                 goal,
+                crate::parser::primary::current_line_number(input),
                 Some(rest),
             ));
         }
@@ -155,7 +156,12 @@ pub fn corner_bracket_string(input: &str) -> PResult<'_, Expr> {
         let after = &rest[pos + '｣'.len_utf8()..];
         Ok((after, Expr::Literal(literal_str(content.to_string()))))
     } else {
-        Err(PError::expected("closing ｣"))
+        Err(crate::parser::primary::container::fail_goal_error(
+            "corner quotes",
+            "'｣'",
+            crate::parser::primary::current_line_number(input),
+            Some(&rest[rest.len()..]),
+        ))
     }
 }
 
@@ -219,9 +225,10 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
             // X::Comp::FailGoal "couldn't find final '\"'" (#19957), which
             // a REPL reads as incomplete input. A backtrackable failure here
             // let the statement parser report a generic Confused instead.
-            return Err(crate::parser::primary::container::fail_goal_error_at(
+            return Err(crate::parser::primary::container::fail_goal_error(
                 "double quotes",
                 "'\"'",
+                crate::parser::primary::current_line_number(input),
                 Some(rest),
             ));
         }
@@ -410,9 +417,10 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
             {
                 return Err(error);
             }
-            return Err(crate::parser::primary::container::fail_goal_error_at(
+            return Err(crate::parser::primary::container::fail_goal_error(
                 "double quotes",
                 "'\"'",
+                crate::parser::primary::current_line_number(input),
                 Some(&rest[rest.len()..]),
             ));
         }
@@ -475,9 +483,10 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
 
     loop {
         if rest.is_empty() {
-            return Err(crate::parser::primary::container::fail_goal_error_at(
+            return Err(crate::parser::primary::container::fail_goal_error(
                 dba,
                 goal,
+                crate::parser::primary::current_line_number(input),
                 Some(rest),
             ));
         }

@@ -393,6 +393,8 @@ impl Interpreter {
                 | "isa"
                 | "does"
                 | "FALLBACK"
+                // `IO::Path.dir(Mu :$test)` asks the junction about each name.
+                | "dir"
                 // IO and output
                 | "say"
                 | "print"

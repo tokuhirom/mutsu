@@ -78,6 +78,7 @@ pub(crate) fn typecheck_binding_parameter_with_hint(
     );
     let mut attrs = ValueMap::default();
     attrs.insert("parameter".to_string(), Value::str(param.to_string()));
+    attrs.insert("symbol".to_string(), Value::str(param.to_string()));
     attrs.insert("expected".to_string(), expected_type_object(expected));
     attrs.insert("got".to_string(), value.clone());
     attrs.insert("message".to_string(), Value::str(msg));

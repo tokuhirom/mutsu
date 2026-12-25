@@ -31,7 +31,7 @@ use super::call_args::{
     has_unescaped_statement_boundary, parse_call_arg_list, parse_colon_method_arg,
 };
 use super::rakuast_adverbs::rakuast_regex_adverbs;
-use super::scan::{scan_to_delim, scan_to_delim_replacement, scan_to_delim_subst_pattern};
+use super::scan::{scan_to_delim, scan_to_delim_replacement};
 use super::subst::{subst_compound_thunk, try_strip_subst_compound_assign};
 use super::subst_source::{dynamic_match_expr, subst_expr};
 use super::trans::{TransHead, parse_trans_adverbs, process_trans_escapes};
@@ -430,7 +430,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 // never `$/`, since the delimiter always separates pattern from
                 // replacement (`s/foo$/.bar/`). Use the subst-pattern scanner so
                 // the separator is not swallowed.
-                let scan_fn = scan_to_delim_subst_pattern;
+                let scan_fn = scan_to_delim;
                 if let Some((pattern, after_pat)) = scan_fn(r, open_ch, close_ch, is_paired) {
                     let r2 = if is_paired {
                         let (r2, _) = ws(after_pat)?;
@@ -541,7 +541,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 // never `$/`, since the delimiter always separates pattern from
                 // replacement (`s/foo$/.bar/`). Use the subst-pattern scanner so
                 // the separator is not swallowed.
-                let scan_fn = scan_to_delim_subst_pattern;
+                let scan_fn = scan_to_delim;
                 if let Some((pattern, after_pat)) = scan_fn(r, open_ch, close_ch, is_paired) {
                     // For paired delimiters, skip optional whitespace and opening delimiter
                     let r2 = if is_paired {
@@ -696,7 +696,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 // never `$/`, since the delimiter always separates pattern from
                 // replacement (`s/foo$/.bar/`). Use the subst-pattern scanner so
                 // the separator is not swallowed.
-                let scan_fn = scan_to_delim_subst_pattern;
+                let scan_fn = scan_to_delim;
                 if let Some((pattern, after_pat)) = scan_fn(r, open_ch, close_ch, is_paired) {
                     let r2 = if is_paired {
                         let (r2, _) = ws(after_pat)?;
