@@ -722,12 +722,11 @@ impl Interpreter {
         if self.has_multi_function_cached_sym(name, name_sym) {
             self.args_match_multi_candidate_in_scope(args, &def, site)
         } else {
-            // In the sub's declaring package and compunit, as a multi
-            // candidate is matched: a `where` clause (or the default it checks)
-            // calls the module's own lexical subs, which the caller of
-            // `Mod::f()` cannot see (AWS::Pricing's
-            // `:$region where { ... valid-region($region) } = ''`).
-            self.args_match_param_types_in_scope(args, &def)
+            // An `only` sub hides a builtin of its name whatever the arguments
+            // are ([`Self::user_only_sub_hides_builtin`]): the bind checks
+            // them. Matching here would run a `where` clause the bind runs
+            // again (#23873).
+            Ok(true)
         }
     }
 
