@@ -83,7 +83,7 @@ impl Interpreter {
 
     /// [`Self::eval_param_default_scoped`] for a readonly parameter's default
     /// that does not name the parameter
-    /// (`opcode::positional_prologue::PrologueStep::simple_default`).
+    /// (`crate::param_code::DefaultRun::Simple`).
     // Cost: O(1) beyond running the default itself (a precompiled chunk).
     pub(crate) fn eval_param_simple_default(
         &mut self,

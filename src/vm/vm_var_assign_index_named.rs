@@ -5525,7 +5525,7 @@ impl Interpreter {
         // scalar-held container whose mutating methods reach here under the
         // bare name `a`, which `our_package_container_mut` skips (it gates on
         // an `@`/`%` sigil). Same position and same reason as the read side's
-        // `our_package_scalar` (`get_env_with_main_alias`), so the write
+        // `our_package_scalar_for` (`get_env_with_main_alias`), so the write
         // chokepoint now mirrors the read chokepoint exactly.
         if let Some(root) = self.our_package_scalar_mut(var_name) {
             let root = root as *mut Value;
