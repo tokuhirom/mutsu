@@ -169,7 +169,9 @@ fn reverse_call(body: &CompiledCode, op: Option<&OpCode>) -> bool {
 /// The local slot `my %h` declares at body op `at` (its `SetVarDynamic`)
 /// when its `my %h = e` store can be the tier's own (`SOp::HashDecl`): an
 /// untyped plain `%` lexical the static half of the declaration lane admits
-/// (`ENV_FREE_DECL_HASH`) and nothing reads by name.
+/// (`ENV_FREE_DECL_HASH`) and nothing reads by name. One a closure captures
+/// (`ENV_FREE_DECL_CELLED`) serves too: the tier makes no closure, and a frame
+/// that continues the body puts it in its cell first (`apply_spec_resume`).
 // Cost: O(1).
 pub(super) fn hash_decl_slot(
     body: &CompiledCode,
@@ -196,7 +198,7 @@ pub(super) fn hash_decl_slot(
             .get(idx)
             .is_some_and(|d| d.flags.simple_hash_local())
         && body.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::Untyped
-        && flags & crate::opcode::ENV_FREE_DECL_HASH != 0
+        && flags & (crate::opcode::ENV_FREE_DECL_HASH | crate::opcode::ENV_FREE_DECL_CELLED) != 0
         && matches!(
             locals.get(idx),
             Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)

@@ -24,11 +24,49 @@ impl Interpreter {
         if let Some(current) = Self::routine_current_view(&candidate) {
             return current;
         }
-        let Some(cell) = self.types.method_object_cell(&candidate) else {
+        let Some(cell) = self.declaration_cell_of(&candidate) else {
             return candidate;
         };
         let (inner, layers) = crate::value::peel_mixins(&candidate);
         view_through_cell(&inner, &layers, &cell).unwrap_or(candidate)
+    }
+
+    /// The composition cell of the declaration a method object or a named regex
+    /// (`&r`) stands for: neither value holds the cell itself.
+    // Cost: as `TypeState::method_object_cell`; a regex costs one table probe
+    // or one name resolution.
+    pub(crate) fn declaration_cell_of(&self, value: &Value) -> Option<RoutineCell> {
+        self.types.method_object_cell(value).or_else(|| {
+            let inner = crate::value::peel_mixins(value).0;
+            let ValueView::Routine {
+                package,
+                name,
+                is_regex: true,
+                ..
+            } = inner.view()
+            else {
+                return None;
+            };
+            self.types
+                .regex_declaration_cell(package.resolve().as_str(), name.resolve().as_str())
+                .or_else(|| {
+                    let defs = self.resolve_token_defs(name.resolve().as_str())?;
+                    defs.first().map(|def| def.routine_cell().clone())
+                })
+        })
+    }
+
+    /// `regex`, just built for a named regex, with the roles its declaration
+    /// was given (#24029).
+    // Cost: O(1) while no routine of the program has a role; else as
+    // [`Self::declaration_cell_of`].
+    pub(crate) fn regex_with_declared_roles(&self, regex: Value) -> Value {
+        if !RoutineCell::any_composed() {
+            return regex;
+        }
+        self.declaration_cell_of(&regex)
+            .and_then(|cell| cell.composed_view(regex.clone()))
+            .unwrap_or(regex)
     }
 
     /// `$method does R` on a method object: compose onto the declaration's
@@ -222,6 +260,15 @@ pub(crate) fn store_composition(
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// The composition cell of the regex `name` declared in `package`.
+    // Cost: O(1) expected.
+    fn regex_declaration_cell(&self, package: &str, name: &str) -> Option<RoutineCell> {
+        let key = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
+        let routines = self.routines();
+        let def = routines.token_defs.get(&key)?.first()?;
+        Some(def.routine_cell().clone())
+    }
+
     /// The composition cell of the declaration a `Method`/`Submethod` object
     /// stands for (#12287). A lookup (`.^find_method`, `.^lookup`, `.^methods`)
     /// builds a fresh object per call, so the object only carries the identity
@@ -242,10 +289,15 @@ impl crate::runtime::type_state::TypeState {
             return None;
         };
         let class_name = class_name.resolve();
+        let map = attributes.as_map();
+        if class_name == "Regex" {
+            let owner = map.get("__mutsu_lookup_class")?.to_string_value();
+            let name = map.get("__mutsu_lookup_method")?.to_string_value();
+            return self.regex_declaration_cell(&owner, &name);
+        }
         if !matches!(class_name.as_str(), "Method" | "Submethod") {
             return None;
         }
-        let map = attributes.as_map();
         let owner = map.get("__mutsu_lookup_class")?.to_string_value();
         let name = map.get("__mutsu_lookup_method")?.to_string_value();
         // A `proto`'s dispatcher object composes onto the proto's own cell,

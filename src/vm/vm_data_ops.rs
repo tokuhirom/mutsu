@@ -193,7 +193,7 @@ impl Interpreter {
                 && (is_real_array || !(body.is_gather_source() || body.is_map_grep_source()))
             {
                 let body = std::sync::Arc::clone(&body);
-                self.reify_seq_body(&body)?;
+                self.pull_seq_body(&body)?;
                 val.clone()
             } else if is_real_array && let Some(forced) = self.force_finite_lazy_element(&val)? {
                 // Array literals (`[...]`) are eager: a finite gather/take or

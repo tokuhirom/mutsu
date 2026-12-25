@@ -1,5 +1,19 @@
 use super::super::*;
 
+/// The number an allomorph (`<1>`) holds; any other value unchanged. A
+/// sequence steps from it, and only its seeds keep their text.
+// Cost: O(1).
+pub(in crate::runtime) fn allomorph_number(val: &Value) -> Value {
+    match val.view() {
+        ValueView::Mixin(inner, mixins)
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
+        {
+            inner.as_ref().clone()
+        }
+        _ => val.clone(),
+    }
+}
+
 impl Interpreter {
     pub(in crate::runtime) fn seq_value_to_f64(v: &Value) -> Option<f64> {
         match v.view() {
@@ -208,7 +222,8 @@ impl Interpreter {
         radix: u32,
     ) -> Result<String, RuntimeError> {
         if s.is_empty() || !(2..=10).contains(&radix) {
-            return Self::string_pred(s);
+            return crate::value::str_increment::string_pred_checked(s)
+                .ok_or_else(|| RuntimeError::new("Decrement out of range"));
         }
         let mut chars: Vec<char> = s.chars().collect();
         let mut borrow = true;
@@ -217,7 +232,8 @@ impl Interpreter {
                 break;
             }
             if !ch.is_ascii_digit() {
-                return Self::string_pred(s);
+                return crate::value::str_increment::string_pred_checked(s)
+                .ok_or_else(|| RuntimeError::new("Decrement out of range"));
             }
             let mut digit = (*ch as u8 - b'0') as u32;
             if digit == 0 {
@@ -235,64 +251,9 @@ impl Interpreter {
         Ok(chars.into_iter().collect())
     }
 
-    // Compute the predecessor of a string (decrement the last character).
-    // For multi-char alphabetic/digit strings, the leftmost character is never
-    // removed; underflow (e.g. "AA".pred) is an error.
-    pub(in crate::runtime) fn string_pred(s: &str) -> Result<String, RuntimeError> {
-        if s.is_empty() {
-            return Ok(String::new());
-        }
-        let mut chars: Vec<char> = s.chars().collect();
-        // For single-char strings, just decrement the codepoint
-        if chars.len() == 1 {
-            let ch = chars[0];
-            if let Some(prev) = char::from_u32(ch as u32 - 1) {
-                return Ok(prev.to_string());
-            }
-            return Ok(s.to_string());
-        }
-        // Multi-char: decrement from end with borrow
-        let mut borrow = true;
-        for ch in chars.iter_mut().rev() {
-            if !borrow {
-                break;
-            }
-            if ch.is_ascii_lowercase() {
-                if *ch == 'a' {
-                    *ch = 'z';
-                } else {
-                    *ch = (*ch as u8 - 1) as char;
-                    borrow = false;
-                }
-            } else if ch.is_ascii_uppercase() {
-                if *ch == 'A' {
-                    *ch = 'Z';
-                } else {
-                    *ch = (*ch as u8 - 1) as char;
-                    borrow = false;
-                }
-            } else if ch.is_ascii_digit() {
-                if *ch == '0' {
-                    *ch = '9';
-                } else {
-                    *ch = (*ch as u8 - 1) as char;
-                    borrow = false;
-                }
-            } else {
-                if let Some(prev) = char::from_u32(*ch as u32 - 1) {
-                    *ch = prev;
-                }
-                borrow = false;
-            }
-        }
-        if borrow && chars.len() > 1 {
-            return Err(RuntimeError::new("Decrement out of range"));
-        }
-        Ok(chars.into_iter().collect())
-    }
-
     // Add step to a sequence value, preserving type where possible
     pub(in crate::runtime) fn seq_add(val: &Value, step: f64) -> Value {
+        let val = &allomorph_number(val);
         let whole = step == step.floor() && step.abs() < i64::MAX as f64;
         // What a machine integer cannot hold, or is no plain Int/Rat/Num,
         // is the ordinary addition.
@@ -374,6 +335,7 @@ impl Interpreter {
     /// counterpart of [`Self::seq_add`], used for arithmetic sequences whose step is a
     /// genuine fraction so exactness is not lost to float accumulation.
     pub(in crate::runtime) fn seq_add_rat(val: &Value, num: i64, den: i64) -> Value {
+        let val = &allomorph_number(val);
         match val.view() {
             ValueView::Int(i) => {
                 // i + num/den = (i*den + num) / den
@@ -401,6 +363,7 @@ impl Interpreter {
 
     // Multiply a sequence value by a rational ratio (num/den), preserving Rat type
     pub(crate) fn seq_mul_rat(val: &Value, num: i64, den: i64) -> Value {
+        let val = &allomorph_number(val);
         use num_bigint::BigInt;
 
         match val.view() {
@@ -451,6 +414,7 @@ impl Interpreter {
 
     // Multiply a sequence value by ratio, preserving type where possible
     pub(in crate::runtime) fn seq_mul(val: &Value, ratio: f64) -> Value {
+        let val = &allomorph_number(val);
         match val.view() {
             ValueView::Int(i) => {
                 let result = i as f64 * ratio;
