@@ -103,7 +103,7 @@ pub(in crate::runtime) use state_supply_child_taps::register_supply_child_tap;
 pub(in crate::runtime) use state_supplier::{
     SupplierEmitAction, TransformMode, ZipAction, acquire_supply_serialize,
     bump_supplier_done_count, close_all_supplier_taps, close_supplier_channel_taps,
-    create_whenever_done_group, flush_supplier_batch_taps, flush_supplier_line_taps,
+    block_done_group, create_whenever_done_group, flush_supplier_batch_taps, flush_supplier_line_taps,
     flush_supplier_words_taps, get_classify_state, get_classify_sub_supplier_ids,
     get_direct_transform_output_supplier_ids,
     get_supplier_zip_latest_state_ids, get_supplier_zip_state_ids,
