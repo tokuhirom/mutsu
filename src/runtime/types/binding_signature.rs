@@ -3212,6 +3212,7 @@ impl Interpreter {
                                 // As in the positional arm: the parameter is
                                 // the caller's container (#11196).
                                 crate::value::name_container_cell(&bound_value, &descriptor);
+                                bound_value = Self::bound_container(bound_value);
                             } else if matches!(
                                 bound_value.view(),
                                 ValueView::ContainerRef(cell) if !(named_is_rw && cell.is_readonly())
@@ -4711,7 +4712,7 @@ impl Interpreter {
                                 self.caller_slot_promote(cell_key, slot, &args[positional_idx])
                         {
                             crate::value::name_container_cell(&cell, cell_key);
-                            value = cell;
+                            value = Self::bound_container(cell);
                             rw_shared_cell_key = None;
                             // The parameter holds the caller's container, so
                             // a later `:=` from it binds that container. An
@@ -4839,6 +4840,10 @@ impl Interpreter {
                                 // whose descriptor names the caller's variable
                                 // (`$x.VAR.name` is `$a`, #11196).
                                 crate::value::name_container_cell(&value, &descriptor);
+                                // Not the cell its closures share the binding
+                                // through, which a `:=` of the parameter
+                                // would rebind.
+                                value = Self::bound_container(value);
                             }
                         }
                         // Plain `$` params are item bindings (raku: `f([1,2])`

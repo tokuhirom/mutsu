@@ -3,7 +3,7 @@ use Test;
 # A sub whose body mentions `callframe` (or `CALLER::`) is called with a full
 # frame rather than the short one most subs get. What the call does must not
 # depend on that. `$*NEVER` keeps `callframe` from running.
-plan 38;
+plan 42;
 
 my $*NEVER = False;
 
@@ -95,3 +95,18 @@ sub is-plain($x) { callframe if $*NEVER; $x + 1 }
 }
 ok any(1, 2) == 2, 'the core junction routines still build junctions';
 ok all(1|2, 1) == 1, '... from junctions too';
+
+# Binding the parameter again leaves the caller's variable alone, also when that
+# variable shares a binding with a closure.
+sub rebind-rw($p is rw)      { callframe if $*NEVER; $p := 5; $p }
+sub write-rw($p is rw)       { callframe if $*NEVER; $p = 6 }
+{
+    my $x = 1;
+    my &r = { $x };
+    is rebind-rw($x), 5, 'is rw: the parameter is bound again';
+    is $x, 1, '... and the variable is not';
+    write-rw($x);
+    is "$x {r()}", '6 6', 'an assignment still reaches both';
+    $x := 9;
+    is r(), 9, 'the closure follows the variable';
+}
