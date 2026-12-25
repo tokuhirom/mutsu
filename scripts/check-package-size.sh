@@ -12,6 +12,9 @@
 #   under `#[cfg(test)]`: the published crate would not build, and only a
 #   release packages with verification.
 #
+# The archives are made from the copy `stage-packages.py` writes, as
+# `publish-crates.sh` makes them: `mutsu` ships without its `//` comments.
+#
 # `cargo package --no-verify` only lists and compresses; it builds nothing
 # (about 5 s). Pass --verify to also build each crate from its packaged
 # sources, which catches a file the `include` list leaves out.
@@ -141,6 +144,10 @@ fi
 packages=$(cargo metadata --format-version 1 --no-deps \
     | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/package
 
+staged=$(mktemp -d)
+trap 'rm -rf "$staged"' EXIT
+scripts/stage-packages.py "$staged"
+
 args=()
 for c in "${crates[@]}"; do
     args+=(-p "$c")
@@ -148,7 +155,7 @@ for c in "${crates[@]}"; do
     rm -f "$packages/${c}-${version}.crate"
 done
 # shellcheck disable=SC2086
-cargo package --quiet --allow-dirty $verify "${args[@]}"
+(cd "$staged" && CARGO_TARGET_DIR="${packages%/package}" cargo package --quiet --locked $verify "${args[@]}")
 
 status=0
 for c in "${crates[@]}"; do
