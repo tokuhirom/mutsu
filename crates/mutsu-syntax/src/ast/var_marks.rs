@@ -66,8 +66,8 @@ pub struct VarMarks {
     /// such a native element as the native type, unlike a single `my int $x`. Not part of
     /// [`VarMarks::is_plain`].
     pub signature_element: bool,
-    /// The declaration reads the new topic exactly once; after it the block's `$_` is the
-    /// enclosing topic again, so the compiler emits the matching `ExitPointyTopic`.
+    /// The declaration binds a written parameter to the topic of a `given`, whose block
+    /// then has no `$_` of its own: the `given` op leaves the enclosing `$_` in place.
     pub restore_pointy_given_topic: bool,
     /// Built from `my \name = ...` / `my \name := ...`: the declaration is the sigilless term,
     /// which binds its initializer whichever spelling was written.
@@ -277,8 +277,8 @@ pub fn with_term_mark(mut decl: super::Stmt, term: TermMark) -> super::Stmt {
 }
 
 /// `binding`, a pointy `given`/`with` parameter's binding, with its
-/// declaration marked [`VarMarks::restore_pointy_given_topic`]: the compiler
-/// restores the enclosing `$_` right after it (`given 5 -> $x { $_ }` sees
+/// declaration marked [`VarMarks::restore_pointy_given_topic`]: the `given`
+/// leaves the enclosing `$_` in place (`given 5 -> $x { $_ }` sees and assigns
 /// the outer topic). A binding that is not a statement sequence is wrapped in
 /// one, so the mark is always on a member of a sequence that
 /// [`restores_pointy_given_topic`] reads.

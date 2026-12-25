@@ -229,11 +229,18 @@ impl Interpreter {
                 .given_pointy_topic_values
                 .push(pointy_value);
         }
-        if let Some(slot) = topic_local_slot {
-            self.locals[slot] = body_topic.clone();
+        if restore_outer_topic {
+            // The block's parameter takes the topic; `$_` in the block is the
+            // one around it, and so is what that stands for (#24094).
+            self.topic_state
+                .restore_topic_source(saved_topic_source.clone());
+        } else {
+            if let Some(slot) = topic_local_slot {
+                self.locals[slot] = body_topic.clone();
+            }
+            self.env_mut()
+                .insert_sym(crate::symbol::wk::topic(), body_topic);
         }
-        self.env_mut()
-            .insert_sym(crate::symbol::wk::topic(), body_topic);
         loan_env!(self, topic_state.set_when_matched(false));
         // A read-only topic (`given @a` / `given 42` / `given expr()`) forbids
         // `$_ = ...`; container *mutation* (`.push`) is still allowed and is
@@ -266,20 +273,7 @@ impl Interpreter {
         // element writeback below would flush THAT (not the real topic) back to the
         // source. Drain any such leftover scopes here, restoring `$_` and
         // `topic_source_var` to the given's own topic before the writeback reads it.
-        // A named pointy parameter reads the new topic once, for its synthetic
-        // declaration, then leaves `$_` and its source at the enclosing values.
-        // The generated declaration closes this save immediately after binding;
-        // if binding exits early (for example, a type check fails), this restore
-        // closure owns it instead.
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
-        if restore_outer_topic {
-            self.topic_state.topic_source_save_stack.push((
-                saved_topic
-                    .clone()
-                    .unwrap_or_else(|| Value::package(crate::symbol::wk::any())),
-                saved_topic_source.clone(),
-            ));
-        }
         // A named `is copy` pointy param (`with $h<k> -> $v is copy`) is a
         // detached copy: it records no param name above, and `$_` is back at the
         // enclosing topic by now, so a writeback would store that unrelated
@@ -561,7 +555,6 @@ impl Interpreter {
         let saved_topic_rebound =
             std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
         self.topic_state.given_topic_depth += 1;
-        let saved_source_for_restore = saved_topic_source.clone();
         self.note_element_topic(&topic, element_source.as_ref());
         let saved_container_source = self.topic_state.topic_container_source.take();
         if let Some((src, _)) = &saved_container_ref
@@ -572,17 +565,7 @@ impl Interpreter {
                 self.topic_state.topic_container_source = Some(src.clone());
             }
         }
-        // The generated declaration closes this save right after binding
-        // (`ExitPointyTopic`); drained below if the body exits early.
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
-        if restore_outer_topic {
-            self.topic_state.topic_source_save_stack.push((
-                saved_topic
-                    .clone()
-                    .unwrap_or_else(|| Value::package(crate::symbol::wk::any())),
-                saved_source_for_restore.clone(),
-            ));
-        }
         // `do given $x { ... }` binds `$_` to `$x`'s container, as the
         // statement form does (#19585).
         let topic = if element_source.is_none() && (!restore_outer_topic || pointy_rw) {
@@ -609,10 +592,16 @@ impl Interpreter {
         self.topic_state
             .given_pointy_topic_values
             .push(pointy_value);
-        if let Some(slot) = topic_local_slot {
-            self.locals[slot] = topic.clone();
+        if restore_outer_topic {
+            // The block's parameter takes the topic (see `exec_given_op`).
+            self.topic_state
+                .restore_topic_source(saved_topic_source.clone());
+        } else {
+            if let Some(slot) = topic_local_slot {
+                self.locals[slot] = topic.clone();
+            }
+            self.env_mut().insert_sym(crate::symbol::wk::topic(), topic);
         }
-        self.env_mut().insert_sym(crate::symbol::wk::topic(), topic);
         loan_env!(self, topic_state.set_when_matched(false));
 
         let mut last = Value::NIL;
