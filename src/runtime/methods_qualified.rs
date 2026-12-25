@@ -1219,7 +1219,14 @@ impl Interpreter {
                 if actual_method == "new" && qualifier != inst_cn_str && !qualifier_has_user_new {
                     None
                 } else {
-                    match self.resolve_method_with_owner(qualifier, actual_method, &args) {
+                    // With the invocant, as in the instance form: a `:U`
+                    // candidate is the type object's, a `:D` one is not.
+                    match self.resolve_method_with_owner_invocant(
+                        qualifier,
+                        actual_method,
+                        &args,
+                        target,
+                    ) {
                         Ok(resolved) => resolved,
                         Err(e) => return Some(Err(e)),
                     }
@@ -1355,11 +1362,32 @@ impl Interpreter {
                 if actual_method == "new" && qualifier != pkg_name && !qualifier_has_user_new {
                     None
                 } else {
-                    match self.resolve_method_with_owner(qualifier, actual_method, &args) {
+                    match self.resolve_method_with_owner_invocant(
+                        qualifier,
+                        actual_method,
+                        &args,
+                        target,
+                    ) {
                         Ok(resolved) => resolved,
                         Err(e) => return Some(Err(e)),
                     }
                 };
+            // The ancestor has candidates and none accepts the call. The
+            // unqualified dispatch below would ask the receiver's own class,
+            // whose override may be what made this call.
+            if resolved.is_none()
+                && actual_method != "new"
+                && qualifier != pkg_name
+                && self.types.has_visible_user_method(qualifier, actual_method)
+            {
+                return Some(self.user_multi_no_match(
+                    qualifier,
+                    actual_method,
+                    args,
+                    target.clone(),
+                    None,
+                ));
+            }
             if let Some((_owner, def)) = resolved {
                 let res = self.run_resolved_method_compiled_or_treewalk(
                     &pkg_name,
