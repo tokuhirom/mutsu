@@ -17,6 +17,9 @@ impl Interpreter {
                 &target, "contains", args,
             ));
         }
+        if let Some(done) = self.method_through_regex_wrappers(&target, "contains", args, 0) {
+            return done;
+        }
         let mut positional: Vec<Value> = Vec::new();
         let mut ignore_case = false;
         let mut ignore_mark = false;
@@ -72,7 +75,7 @@ impl Interpreter {
             let found = self
                 .regex_find_first_from_with_all_captures_in_value(&needle, &target, min_pos)
                 .is_some();
-            return Ok(Value::truth(found));
+            return crate::runtime::runtime_init::surface_regex_error(Ok(Value::truth(found)));
         }
         Ok(crate::builtins::str_prim::contains(
             &text,

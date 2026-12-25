@@ -104,6 +104,8 @@ RULES = [
 # Basename (without `.t`) -> category. Judgment calls and rule mistakes.
 # Keep sorted; every entry should be obvious from the file's subject.
 OVERRIDES: dict[str, str] = {
+    # HyperSeq and RaceSeq, not the hyper operators.
+    "hyper-sequence-read-once": "concurrency",
     # The slurpy parameter `*@_` of a block, not the `slurp` of a file.
     "block-own-slurpy": "routines/signature",
     # One row per small difference; most of them are about the language itself.
@@ -234,6 +236,7 @@ OVERRIDES: dict[str, str] = {
     # compatibility test; the basename does not otherwise identify its type
     # category.
     "qualified-rat-new": "types/coercion",
+    "object-as-count-or-position": "types/coercion",
     # The object-hash key identity regression belongs with associative
     # collection behavior, despite the basename's stringification wording.
     "object-hash-distinct-stringification": "collections/hash",

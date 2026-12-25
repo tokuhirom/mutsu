@@ -126,6 +126,40 @@ fn make_confused_error(reason: &str) -> PError {
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
+/// Rakudo's worry about `literal`, a decimal number that starts with a 0 as an
+/// octal one of C does; `rest` is the text after it.
+// Cost: O(l), l = length of the line.
+fn worry_leading_zero(literal: &str, rest: &str) {
+    if crate::parser::stmt::simple::worries_suppressed() {
+        return;
+    }
+    let digits = match literal.trim_start_matches('0') {
+        "" => "0",
+        digits => digits,
+    };
+    let octal = if digits.contains(['8', '9']) {
+        format!("'0o' prefix, but note that {digits} is not a valid octal number")
+    } else {
+        format!("'0o' prefix; like, '0o{digits}'")
+    };
+    let message = format!(
+        "Leading 0 has no meaning. If you meant to create an octal number, use {octal}. \
+         If you meant to create a string, please add quotation marks."
+    );
+    let at = crate::parser::primary::source_span(rest, rest).from;
+    crate::parser::add_parse_worry(
+        crate::word_wrap::naive_word_wrap(&message, 72).replace('\n', "\n    "),
+        super::current_line_number(literal),
+        crate::parser::primary::span_text::here_pointer(at),
+    );
+}
+
+/// rakudo's sorrow for `0b12`: `digits` has one that the radix does not have.
+// Cost: O(n), n = length of `digits`.
+fn invalid_number_error(digits: &str) -> PError {
+    PError::comp_adhoc(format!("'{digits}' is not a valid number"))
+}
+
 /// rakudo's sorrow for `1__0` and `0x1__0`.
 fn multi_underscore_error() -> PError {
     const COMPLAINT: &str = "Only isolated underscores are allowed inside numbers";
@@ -178,7 +212,7 @@ fn check_multi_underscore(input: &str) -> Result<(), PError> {
         let run_len = i - run_start;
         let followed_by_digit = bytes.get(i).is_some_and(u8::is_ascii_digit);
         if run_len >= 2 && saw_digit && followed_by_digit {
-            return Err(multi_underscore_error());
+            return Err(multi_underscore_error().or_at(&input[run_start..]));
         }
         if !followed_by_digit {
             break;
@@ -329,6 +363,14 @@ fn parse_prefixed_radix<'a>(
         }
         break;
     }
+    if clean.is_empty() && rest.starts_with(|c: char| c.is_ascii_digit()) {
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '_')
+            .map_or(rest, |n| &rest[..n]);
+        return Some(Err(
+            invalid_number_error(digits).or_at(&rest[digits.len()..])
+        ));
+    }
     // No digit after the prefix: it was not a radix literal at all, but the
     // integer `0` with what follows it (`0dB` is `0` and a user
     // `postfix:<dB>`), as rakudo's grammar backtracks to a plain integer.
@@ -338,6 +380,14 @@ fn parse_prefixed_radix<'a>(
     // A vulgar fraction (`0xF½`) and a superscript power (`0xF²`) are postfixes
     // of the number; any other Unicode numeral is no digit of this radix.
     let remaining = &rest[end..];
+    // `0b12`, `0o8`: a digit the radix does not have.
+    if remaining.starts_with(|c: char| c.is_ascii_digit()) {
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '_')
+            .map_or(rest, |n| &rest[..n]);
+        let after = &rest[digits.len()..];
+        return Some(Err(invalid_number_error(digits).or_at(after)));
+    }
     if let Some(next_ch) = remaining.chars().next()
         && next_ch.is_numeric()
         && !next_ch.is_ascii_digit()
@@ -478,24 +528,12 @@ fn integer_impl(input: &str, warn: bool) -> PResult<'_, Expr> {
     {
         return Err(PError::expected("integer (not decimal)"));
     }
-    if warn && input.starts_with('0') && clean.len() > 1 {
+    // `0_7` and `01e3` draw no worry.
+    if warn && input.starts_with('0') && clean.len() > 1 && !rest.starts_with(['e', 'E']) {
         let literal = &input[..input.len() - rest.len()];
-        let suggested_digits = clean.trim_start_matches('0');
-        let suggested = format!(
-            "0o{}",
-            if suggested_digits.is_empty() {
-                "0"
-            } else {
-                suggested_digits
-            }
-        );
-        super::super::add_parse_warning(
-            format!(
-                "Potential difficulties:\n    Leading 0 does not indicate octal in Raku; use {} for octal values (found {}).",
-                suggested, literal
-            ),
-            super::current_line_number(input),
-        );
+        if !literal.contains('_') {
+            worry_leading_zero(literal, rest);
+        }
     }
     // Check for scientific notation on integer: 42e0 → Num(42.0)
     if rest.starts_with('e') || rest.starts_with('E') {
@@ -778,6 +816,14 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
         }
     } else {
         (body, 10_u32, 0_i64)
+    };
+    // A prefix says the radix of its digits, whatever `base` is: `:8<0xFF>`.
+    let (base, digits_body) = match digits_body.get(..2) {
+        Some("0b") => (2, &digits_body[2..]),
+        Some("0o") => (8, &digits_body[2..]),
+        Some("0d") => (10, &digits_body[2..]),
+        Some("0x") => (16, &digits_body[2..]),
+        _ => (base, digits_body),
     };
     if !is_radix_body(digits_body) {
         return Err(malformed_radix_number());

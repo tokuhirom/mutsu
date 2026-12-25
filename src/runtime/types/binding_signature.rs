@@ -309,7 +309,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, true)
-                .map(|v| self.smart_match(&bound_val, &v)),
+                .and_then(|v| self.try_smart_match(&bound_val, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -357,7 +357,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, true)
-                .map(|v| self.smart_match(value, &v)),
+                .and_then(|v| self.try_smart_match(value, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -463,7 +463,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)
-                .map(|v| self.smart_match(value, &v)),
+                .and_then(|v| self.try_smart_match(value, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -534,9 +534,9 @@ impl Interpreter {
     /// `.iterator` and keep using it.
     pub(crate) fn coerce_positional_bind_failover(&mut self, value: Value) -> Result<Value, RuntimeError> {
         // A hyper or race sequence binds through `.cache`, as rakudo's binder
-        // does: its body is reified from birth, so the cached List is read
-        // without claiming the sequence's one-shot iterator, and the same
-        // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
+        // does, so the same HyperSeq binds again later (roast
+        // S06-signature/passing-arrays.t).
+        self.read_hyper_seq(&value, crate::value::HyperRead::Cache)?;
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }
@@ -1220,7 +1220,7 @@ impl Interpreter {
             });
         if !skip_at_underscore {
             self.env
-                .insert_sym(args_key, Value::array(plain_args.clone()));
+                .insert_sym(args_key, Value::real_array(plain_args.clone()));
         }
         // Single-argument rule: when exactly one positional arg is a Seq/List
         // and the function expects multiple positional params, flatten the Seq/List
@@ -1641,7 +1641,10 @@ impl Interpreter {
             if owns_args_array {
                 self.env.insert_sym(
                     crate::symbol::wk::positional_slurpy(),
-                    Value::array(if bare_args.positional {
+                    Value::real_array(if bare_args.positional
+                        && crate::runtime::callback_containers::all_bare_scalars(
+                            &positional_args[positional_idx..],
+                        ) {
                         positional_args[positional_idx..]
                             .iter()
                             .cloned()
@@ -1902,6 +1905,7 @@ impl Interpreter {
                     // empty seed and answered `()`. Tag-probed, so this is one
                     // relaxed check for every other argument shape.
                     self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&single))?;
+                    self.read_hyper_seq(&single, crate::value::HyperRead::Iterator)?;
                     // A plain gather is read whole here too (ADR-11678).
                     self.pulling_for_binding(|vm| vm.reify_gather_seq(&single))?;
                     // The `gather` / sequence-operator twin of the `.map`/`.grep`
@@ -1941,7 +1945,9 @@ impl Interpreter {
                                 }
                             }
                             ValueView::Slip(arr) => arr.to_vec(),
-                            ValueView::Seq(arr) => arr.to_vec(),
+                            ValueView::Seq(arr)
+                            | ValueView::HyperSeq(arr)
+                            | ValueView::RaceSeq(arr) => arr.to_vec(),
                             ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -2225,7 +2231,7 @@ impl Interpreter {
                             }
                             _ => self
                                 .eval_param_where_value(pd, false)
-                                .map(|v| self.smart_match(&capture_value, &v)),
+                                .and_then(|v| self.try_smart_match(&capture_value, &v)),
                         };
                         if let Some(previous) = saved_topic {
                             self.env.insert("_".to_string(), previous);
@@ -2492,6 +2498,12 @@ impl Interpreter {
                     // branch above binds it lazily and `continue`s.
                     for arg in &args[positional_idx..] {
                         self.pulling_for_binding(|vm| vm.reify_map_grep_seq(arg))?;
+                        if matches!(
+                            arg.view(),
+                            ValueView::HyperSeq(_) | ValueView::RaceSeq(_)
+                        ) {
+                            self.read_hyper_seq(arg, crate::value::HyperRead::Cache)?;
+                        }
                         self.pulling_for_binding(|vm| vm.reify_gather_seq(arg))?;
                         self.pulling_for_binding(|vm| {
  vm.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)
@@ -2660,6 +2672,8 @@ impl Interpreter {
                             | ValueView::RangeExclBoth(..)
                             | ValueView::GenericRange { .. }
                             | ValueView::Seq(..)
+                            | ValueView::HyperSeq(..)
+                            | ValueView::RaceSeq(..)
                             | ValueView::Slip(..) => {
                                 flatten_into_slurpy(std::slice::from_ref(&arg), &mut items);
                             }
@@ -2704,7 +2718,10 @@ impl Interpreter {
                             &lazy_slots,
                             true,
                         )
-                    } else if bare_args.positional && pd.elems_exposed {
+                    } else if bare_args.positional
+                        && pd.elems_exposed
+                        && crate::runtime::callback_containers::all_bare_scalars(call_args)
+                    {
                         // No argument has a container, and the body may
                         // observe that (#23118).
                         Value::real_array(
@@ -2746,7 +2763,7 @@ impl Interpreter {
                             }
                             _ => self
                                 .eval_param_where_value(pd, false)
-                                .map(|v| self.smart_match(&slurpy_value, &v)),
+                                .and_then(|v| self.try_smart_match(&slurpy_value, &v)),
                         };
                         if let Some(previous) = saved_topic {
                             self.env.insert("_".to_string(), previous);
@@ -5310,7 +5327,7 @@ fn surplus_positional_error(
 
 /// Whether the parameter `pd` takes the named argument `key`: a named
 /// parameter of that name, bare or behind a sigil/twigil (`:@l` is `@l`,
-/// `:$*x` is `*x`), or a colon placeholder of any sigil (`$:key`, `@:key`).
+/// `:@*A` answers to `A`), or a colon placeholder of any sigil (`$:key`, `@:key`).
 /// Compared by prefix, so checking a call's named arguments allocates
 /// nothing (it used to build eight candidate names per parameter).
 // Cost: O(len(name)).
@@ -5319,14 +5336,10 @@ fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
     if key.is_empty() {
         return pd.named && crate::ast::is_anonymous_param_name(name);
     }
-    (pd.named && name == key)
-        || [":", "@:", "%:", "&:"]
-            .iter()
-            .any(|prefix| name.strip_prefix(prefix) == Some(key))
-        || (pd.named
-            && ["*", "@", "%", "&"]
-                .iter()
-                .any(|prefix| name.strip_prefix(prefix) == Some(key)))
+    [":", "@:", "%:", "&:"]
+        .iter()
+        .any(|prefix| name.strip_prefix(prefix) == Some(key))
+        || (pd.named && crate::ast::named_param_external_key(name) == key)
 }
 
 /// The parameter a named argument's declared type is checked as. A named

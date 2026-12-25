@@ -59,9 +59,9 @@ impl Interpreter {
                 End::Closure(closure_val) => self
                     .call_sub_value(closure_val.clone(), vec![elem.clone()])?
                     .truthy(),
-                End::Regex(pat) => self
+                End::Regex(pat) => crate::runtime::runtime_init::surface_regex_error(Ok(self
                     .regex_find_first(pat, &elem.to_string_value())
-                    .is_some(),
+                    .is_some()))?,
                 End::Value(ep) if matches!(ep.view(), ValueView::Instance { .. }) => {
                     self.object_endpoint_accepts(&elem, ep)?
                 }
@@ -388,6 +388,19 @@ impl Interpreter {
             && let Some(result) = self.eval_endless_object_sequence(&seeds)?
         {
             return Ok(result);
+        }
+
+        // Pairs without an end fail in the same way.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && endpoint_kind.is_none()
+            && !seeds.is_empty()
+            && seeds.iter().all(super::sequence_objects::is_pair)
+        {
+            let end = Value::num(f64::INFINITY);
+            if let Some(result) = self.eval_object_sequence(&seeds, &end, exclusive)? {
+                return Ok(result);
+            }
         }
 
         // The first seed that is the endpoint ends the sequence, whatever the
@@ -741,7 +754,8 @@ impl Interpreter {
             if let Some(EndpointKind::Regex(ref pat)) = endpoint_kind {
                 for (i, seed) in seeds.iter().enumerate() {
                     let s = seed.to_string_value();
-                    if self.regex_find_first(pat, &s).is_some() {
+                    let found = self.regex_find_first(pat, &s).is_some();
+                    if crate::runtime::runtime_init::surface_regex_error(Ok(found))? {
                         let end = if exclusive { i } else { i + 1 };
                         let mut result: Vec<Value> = seeds[..end].to_vec();
                         result.extend(extra_rhs);

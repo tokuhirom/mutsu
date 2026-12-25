@@ -49,6 +49,10 @@ impl Compiler {
         {
             return;
         }
+        if Self::is_outer_entry(arg) {
+            self.compile_outer_entry_cell(arg);
+            return;
+        }
         let saved_rw = self.rw_return_operand;
         self.rw_return_operand = true;
         match arg {
@@ -88,6 +92,15 @@ impl Compiler {
                 self.scalar_bind_autovivify = saved_av;
                 self.bind_terminal = saved_terminal;
                 self.raw_list_elem_terminal = saved_raw_list_elem;
+            }
+            Expr::Grouped(inner) => {
+                self.rw_return_operand = saved_rw;
+                self.compile_return_rw_arg(inner);
+            }
+            // `{ $c ?? $_ !! 0 }`, `{ $_ || 0 }`: each arm is a tail of its own.
+            choice if self.rw_tail_block && self.is_container_choice(choice) => {
+                self.rw_return_operand = saved_rw;
+                self.compile_container_choice(choice, |c, arm| c.compile_routine_tail_expr(arm));
             }
             // `$flag ?? c<x> !! c<y>`: the condition is an ordinary value read;
             // each arm is itself a location the routine may hand back, so both
@@ -146,8 +159,8 @@ impl Compiler {
                 self.compile_expr(arg);
                 self.mark_trailing_method_call_as_accessor_ref();
             }
-            // `try { $z }`: the tail of the block.
-            Expr::Try { .. } => {
+            // `try { $z }`, `do { $z }`: the tail of the block.
+            Expr::Try { .. } | Expr::DoBlock { label: None, .. } => {
                 self.rw_return_operand = saved_rw;
                 self.compile_bind_through_block(arg, false, false);
             }
@@ -158,9 +171,17 @@ impl Compiler {
                 let readonly_param = Self::scalar_container_alias_name(arg)
                     .is_some_and(|n| self.is_readonly_scalar_param(n));
                 self.compile_expr(arg);
-                if let Some(name) = cell_name {
+                // The parameter is a value also where a closure that outlives
+                // its routine hands it out, and nothing there would say so.
+                if let Some(name) = cell_name.filter(|_| !readonly_param) {
                     self.emit_wrap_var_ref(&name);
                     self.code.emit(OpCode::CaptureVarCell);
+                } else if let Expr::Var(name) = arg.peel_parens()
+                    && name.starts_with('*')
+                    && !self.rw_tail_block
+                    && !self.rw_tail_elems_only
+                {
+                    self.emit_dynamic_variable_cell(name);
                 }
                 if readonly_param {
                     self.code.emit(OpCode::MarkReadonlyRwTail);
@@ -242,6 +263,7 @@ impl Compiler {
     /// `ContainerRef` past the consumers that only decontainerize at the scalar
     /// chokepoints.
     pub(super) fn return_rw_container_name(&self, arg: &Expr) -> Option<String> {
+        let arg = arg.peel_parens();
         if let Some(name) = Self::scalar_container_alias_name(arg)
             && (Self::is_plain_lexical_name(name)
                 || Self::is_minted_anon_state_name(name)
@@ -1139,7 +1161,9 @@ impl Compiler {
             let name_idx = self.code.add_constant(Value::str(tmp));
             self.code
                 .emit(OpCode::wrap_var_ref(name_idx, crate::opcode::NOT_A_LOCAL));
-        } else if is_call_arg && self.is_readonly_param_operand(arg) {
+        } else if is_call_arg && self.is_readonly_param_operand(arg)
+            || !is_bind_target && self.reads_scalar_constant(arg)
+        {
             // A readonly `$` parameter is a value, not a container: tagging it
             // would let an `is rw` parameter bind it and write into this frame
             // (#13782). Untagged, the binder refuses it with
@@ -1980,138 +2004,59 @@ impl Compiler {
         }
     }
 
-    /// Check for placeholder variable conflicts in a block/sub body.
-    /// Returns a Value to die with if a conflict is found.
-    /// `decl_kind` is Some("sub") for named subs, None for blocks.
+    /// The `X::Redeclaration` of a placeholder after its plain name is
+    /// declared, or the `X::Undeclared` of a scalar `$name` that `body` uses before its
+    /// placeholder `$^name` (one of `params`), or whose placeholder only a
+    /// block inside `body` has (`{ for 1 { $^b }; say $b }`).
+    ///
+    /// The parser and the scan for undeclared variables refuse all of them
+    /// ahead of the run; this is for a unit they do not judge.
+    // Cost: O(p * n), p = placeholders in `body`, n = size of `body`.
     pub(super) fn check_placeholder_conflicts(
         &self,
         params: &[String],
         body: &[Stmt],
-        decl_kind: Option<&str>,
     ) -> Option<Value> {
         use crate::ast::has_var_decl;
         use crate::placeholder_order::{
             bare_name_shadowed_by_nested_placeholder, bare_precedes_placeholder,
         };
-        for param in params {
-            let bare_name = if let Some(b) = param.strip_prefix("&^") {
-                b
-            } else if let Some(b) = param.strip_prefix('^') {
-                b
-            } else {
-                continue;
-            };
-            // Check for `my $name` in the same scope → X::Redeclaration.
-            // rakudo names the placeholder as the redeclared symbol and says
-            // what kind of redeclaration it is in `.postfix`, which the message
-            // repeats ("Redeclaration of symbol '$^foo' as a placeholder
-            // parameter."). Spelling this as a bare `"X::Type: text"` string
-            // instead lost the class: `$!` saw an `X::AdHoc`, and only the
-            // native `throws-like`'s message sniffing kept
-            // `roast/S06-signature/positional-placeholders.t` green.
-            if has_var_decl(body, bare_name) {
-                let symbol = format!("$^{}", bare_name);
-                let postfix = "as a placeholder parameter";
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
-                attrs.insert("what".to_string(), Value::str("symbol".to_string()));
-                attrs.insert("postfix".to_string(), Value::str(postfix.to_string()));
-                attrs.insert(
-                    "message".to_string(),
-                    Value::str(format!("Redeclaration of symbol '{symbol}' {postfix}.")),
-                );
-                return Some(Value::make_instance(
-                    Symbol::intern("X::Redeclaration"),
-                    attrs,
-                ));
-            }
-            // Check if bare var precedes placeholder in the body
-            if bare_precedes_placeholder(body, bare_name) {
-                // If outer scope has this variable → X::Placeholder::NonPlaceholder
-                if self.local_map.contains_key(bare_name) {
-                    let decl = decl_kind.unwrap_or("block");
-                    let message = format!(
-                        "'${}' has already been used as a non-placeholder in the surrounding {}, \
-                         so you will confuse the reader if you suddenly declare $^{} here",
-                        bare_name, decl, bare_name
-                    );
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert(
-                        "variable_name".to_string(),
-                        Value::str(format!("${}", bare_name)),
-                    );
-                    attrs.insert(
-                        "placeholder".to_string(),
-                        Value::str(format!("$^{}", bare_name)),
-                    );
-                    attrs.insert("decl".to_string(), Value::str(decl.to_string()));
-                    attrs.insert("message".to_string(), Value::str(message));
-                    return Some(Value::make_instance(
-                        Symbol::intern("X::Placeholder::NonPlaceholder"),
-                        attrs,
-                    ));
-                } else {
-                    // No outer declaration → X::Undeclared. Verified against
-                    // `raku`: a bare `$name` preceding its own `$^name` does
-                    // NOT get a "Did you mean" suggestion (the placeholder is
-                    // not a candidate the suggestion mechanism considers) —
-                    // it falls to the same default message as the
-                    // nested-placeholder-shadow case below.
-                    let symbol = format!("${}", bare_name);
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert("name".to_string(), Value::str(symbol.clone()));
-                    attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
-                    attrs.insert("post".to_string(), Value::str(symbol.clone()));
-                    attrs.insert("highexpect".to_string(), Value::array(vec![]));
-                    attrs.insert("suggestions".to_string(), Value::array(vec![]));
-                    attrs.insert(
-                        "message".to_string(),
-                        Value::str(format!(
-                            "Variable '{}' is not declared. Perhaps you forgot a 'sub' if this was\nintended to be part of a signature?",
-                            symbol
-                        )),
-                    );
-                    return Some(Value::make_instance(Symbol::intern("X::Undeclared"), attrs));
-                }
-            }
+        let redeclared = params
+            .iter()
+            .find_map(|param| Self::placeholder_redeclaration(param, body));
+        if redeclared.is_some() {
+            return redeclared;
         }
-        // A bare `$name` used in THIS block's own scope, where `$^name` is
-        // declared only by a block STRICTLY NESTED inside this one (a nested
-        // `if`/`for`/`given` BLOCK body, `whenever`, or closure) — e.g.
-        // `{ for 1 { $^b }; say $b }`. The inner block owns that placeholder;
-        // it does not make `$b` this block's parameter, so `$b` here was
-        // simply never declared — the same generic X::Undeclared rakudo
-        // raises for any undeclared bare variable (unrelated to the nested
-        // `$^name`, which is why the message does not mention it).
-        if let Some(bare_name) = bare_name_shadowed_by_nested_placeholder(body, params)
-            && !has_var_decl(body, &bare_name)
-            && !self.local_map.contains_key(bare_name.as_str())
-            // `bare_name` may also be legitimately declared as THIS block's own
-            // (non-placeholder) signature parameter, e.g. `-> $b, $i { ... }`
-            // where a totally separate nested closure happens to use `$^b` —
-            // that inner closure's placeholder does not conflict with the
-            // outer pointy block's own `$b` (see
-            // `t/placeholder-nested-block-scope.t`'s "bitwise placeholder
-            // blocks, slipped arguments" case).
-            && !params.iter().any(|p| p == &bare_name)
-        {
-            let symbol = format!("${}", bare_name);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("name".to_string(), Value::str(symbol.clone()));
-            attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
-            attrs.insert("post".to_string(), Value::str(symbol.clone()));
-            attrs.insert("highexpect".to_string(), Value::array(vec![]));
-            attrs.insert("suggestions".to_string(), Value::array(vec![]));
-            attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
-                    "Variable '{}' is not declared. Perhaps you forgot a 'sub' if this was\nintended to be part of a signature?",
-                    symbol
-                )),
-            );
-            return Some(Value::make_instance(Symbol::intern("X::Undeclared"), attrs));
+        let undeclared = |name: &str| {
+            !self.local_map.contains_key(name)
+                && !has_var_decl(body, name)
+                && !params.iter().any(|param| param == name)
+        };
+        let name = params
+            .iter()
+            .filter_map(|param| param.strip_prefix('^'))
+            .find(|name| undeclared(name) && bare_precedes_placeholder(body, name))
+            .map(str::to_string)
+            .or_else(|| {
+                bare_name_shadowed_by_nested_placeholder(body, params)
+                    .filter(|name| undeclared(name))
+            })?;
+        let symbol = Value::str(format!("${name}"));
+        let mut attrs = std::collections::HashMap::new();
+        attrs.insert(
+            "message".to_string(),
+            Value::str(crate::value::exception_message::undeclared_message(
+                "Variable",
+                &format!("${name}"),
+                &[],
+            )),
+        );
+        for attr in ["name", "symbol", "post"] {
+            attrs.insert(attr.to_string(), symbol.clone());
         }
-        None
+        attrs.insert("highexpect".to_string(), Value::array(vec![]));
+        attrs.insert("suggestions".to_string(), Value::array(vec![]));
+        Some(Value::make_instance(Symbol::intern("X::Undeclared"), attrs))
     }
 
     /// Whether `arg` declares a native scalar and initializes it.

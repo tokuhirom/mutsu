@@ -975,6 +975,12 @@ impl Interpreter {
         // is callable through its lexical short-name alias.  Otherwise
         // `.&skip` resolves its CodeVar to core `skip` before reaching the
         // imported Test multi.
+        // A plain `sub` of a block that shadows the `proto` family of a scope
+        // around it (#24149).
+        let shadows_proto = def.as_ref().is_some_and(|def| {
+            self.resolve_proto_function(lookup_name)
+                .is_some_and(|proto| proto.decl_order < def.decl_order)
+        });
         let has_multi_keys =
             def.is_none() && !self.resolve_all_multi_candidates(lookup_name).is_empty();
         if has_multi_keys {
@@ -1031,7 +1037,7 @@ impl Interpreter {
                 }
                 None => dispatcher,
             }
-        } else if self.has_proto(lookup_name)
+        } else if self.has_proto(lookup_name) && !shadows_proto
             || self.resolve_token_defs(lookup_name).is_some()
             || self.has_proto_token(lookup_name)
         {
@@ -1041,7 +1047,16 @@ impl Interpreter {
             // nothing to capture by value instead.
             let is_regex_ref =
                 self.resolve_token_defs(lookup_name).is_some() || self.has_proto_token(lookup_name);
-            let package = Symbol::intern(&self.current_package());
+            // A rule's package is the one that declares it; a method of a class
+            // outside any package runs in `GLOBAL` (#24241).
+            let package = is_regex_ref
+                .then(|| self.resolve_token_defs(lookup_name))
+                .flatten()
+                .and_then(|defs| {
+                    defs.first()
+                        .map(|def| crate::runtime::lexical_tokens::rule_declaring_package(def))
+                })
+                .unwrap_or_else(|| self.current_package_sym());
             let name = Symbol::intern(lookup_name);
             // A plain (non-proto/multi) token/rule name resolves to exactly
             // one declaration right now -- capture a direct pointer to its

@@ -729,7 +729,7 @@ impl Interpreter {
         }
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
+            && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
         {
             self.stack.push(Value::str(rendered));
             return Ok(());
@@ -1018,6 +1018,11 @@ impl Interpreter {
         } else {
             target
         };
+        let args = if skip_native {
+            args
+        } else {
+            self.counts_read_ahead(&target, method_sym, args)?
+        };
         // An `Array` with a lazy tail reads its elements through its lazy
         // view, and answers identity questions itself (ADR-19760 §6).
         let receiver = target.clone();
@@ -1123,20 +1128,11 @@ impl Interpreter {
             return Ok(());
         }
         // Convert HyperSeq/RaceSeq to List for method dispatch
+        self.run_hyper_stage_for(&target, method)?;
         let target = if target.is_lazy_match_value() {
             target
         } else {
-            match target.view() {
-                ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
-                    if !crate::builtins::method_table::hyper_seq_answers_as_itself(method) =>
-                {
-                    Value::array_with_kind(
-                        crate::value::Value::array_arc(items.to_vec()),
-                        crate::value::ArrayKind::List,
-                    )
-                }
-                _ => target,
-            }
+            crate::builtins::method_table::hyper_seq_invocant(target, name.hyper_read_name(method))?
         };
         // `.+WHAT` / `.*WHAT` on a MOP macro is refused by the parser
         // (ADR-22082 D3); a quoted or dynamic name is an ordinary method.
@@ -1608,6 +1604,20 @@ impl<'a> MethodName<'a> {
             raw: crate::vm::vm_value_helpers::const_str(code, idx),
             sym: code.const_sym(idx),
             quoted,
+        }
+    }
+
+    /// The name that says how this call, of `method` with its modifier
+    /// applied (`^name`), reads a hyper or race sequence. An
+    /// explicit `.list` has had its receiver listed by
+    /// `OpCode::ConsumeReifiedSeq`, so an unquoted `list` that still finds the
+    /// sequence is the contextualizer `@$s`, which caches it (#24310).
+    // Cost: O(1).
+    pub(super) fn hyper_read_name<'m>(&self, method: &'m str) -> &'m str {
+        if method == "list" && !self.quoted {
+            "cache"
+        } else {
+            method
         }
     }
 

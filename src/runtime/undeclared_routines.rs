@@ -34,6 +34,7 @@ mod package_scope;
 mod resolve;
 pub(crate) use begin_order::EarlyUse;
 use names::{COMPILER_SPECIAL_CALL_NAMES, NATIVE_TYPE_NAMES};
+pub(crate) use names::bare_name;
 pub(crate) use names::CORE_TERM_CONSTANTS;
 
 mod scan;
@@ -719,7 +720,8 @@ impl Interpreter {
         let registered = !found.body_scoped.contains(name)
             && (self.has_function(name)
                 || self.has_multi_function_unindexed(name)
-                || self.has_proto(name));
+                || self.has_proto(name)
+                || self.resolve_token_defs(name).is_some());
         if registered
             // A routine an enclosing block's `use` bound lexically
             // (ADR-8751): an `EVAL` in that block calls it.

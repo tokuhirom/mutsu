@@ -134,9 +134,11 @@ impl Interpreter {
                 .cloned()
                 .ok_or_else(|| RuntimeError::new(format!("Unknown class: {class_name}")))?;
             if !class_def.parents.iter().any(|parent| parent == &role_name) {
-                class_def.parents.push(role_name);
+                class_def.parents.push(role_name.clone());
                 class_def.mro = [].into();
             }
+            self.types
+                .record_builtin_role(class_name, &mut class_def, &role_name);
             self.types.registry_mut()
                 .classes
                 .insert(class_name.to_string(), class_def);
@@ -881,12 +883,7 @@ impl Interpreter {
             // package, where the role's private helpers (`SL::FS::ser`)
             // are out of reach of its body (Shareable via Storable::Lite).
             let runs_in_role_package = role_lexical_package.is_none()
-                && op.kind == crate::opcode::DeferredBodyOpKind::Plain
-                && !(is_lexical_sub_decl
-                    && matches!(
-                        op.raw,
-                        Stmt::SubDecl { multi: true, .. }
-                    ));
+                && op.kind == crate::opcode::DeferredBodyOpKind::Plain;
             let lexical_sub_name = match &op.raw {
                 Stmt::SubDecl {
                     name,

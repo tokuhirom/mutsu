@@ -1,5 +1,6 @@
 pub mod comment_log;
 pub mod core_type_fold;
+mod dangling_prefix;
 pub mod decl_doc;
 mod expr;
 mod fatal_worries;
@@ -158,7 +159,7 @@ pub fn is_raku_identifier(input: &str) -> bool {
 }
 pub use expr::atomic_elem_update;
 pub use expr::precedence::build_compound_assign_target_expr;
-pub use outer_redecl::{find_scope_diagnostic, scope_diagnostic_error};
+pub use outer_redecl::{find_scope_diagnostic, non_placeholder_error, scope_diagnostic_error};
 pub use parse_result::PError;
 pub use stmt::assign::DOTTY_ASSIGN_OP;
 pub use stmt::class::token_body::finalize_anon_declarator_pattern;
@@ -1279,6 +1280,47 @@ fn names_missing_operand_after_operator(message: &str) -> bool {
     })
 }
 
+/// The length of the assignment metaoperator (`+=`, `//=`, `.=`) `text` starts
+/// with, when there is nothing to assign before the statement or its bracket ends.
+// Cost: O(k), k = length of the operator and the whitespace after it.
+fn dangling_assignment(text: &str) -> Option<usize> {
+    let eq = text.find('=')?;
+    let (op, after) = (&text[..eq], &text[eq + 1..]);
+    let is_op = matches!(
+        op,
+        "+" | "-"
+            | "*"
+            | "/"
+            | "%"
+            | "**"
+            | "~"
+            | "x"
+            | "xx"
+            | "."
+            | ","
+            | "||"
+            | "&&"
+            | "^^"
+            | "//"
+            | "+&"
+            | "+|"
+            | "+^"
+            | "+<"
+            | "+>"
+            | "~&"
+            | "~|"
+            | "~^"
+            | "min"
+            | "max"
+            | "div"
+            | "mod"
+            | "gcd"
+            | "lcm"
+    );
+    let after = after.trim_start();
+    (is_op && (after.is_empty() || after.starts_with([';', ')', ']', '}']))).then_some(eq + 1)
+}
+
 /// Whether `before` (the source up to the parse failure) ends in an infix
 /// operator that has no operand after it. Word operators must stand alone
 /// (`1 and`, not `1 band`), and a plain `=` after a declarator is rakudo's
@@ -1287,7 +1329,8 @@ fn names_missing_operand_after_operator(message: &str) -> bool {
 // the current statement.
 fn source_ends_with_infix(before: &str) -> bool {
     const SYMBOLS: &[&str] = &[
-        "&&", "||", "^^", "//", ":=", "=>", "...^", "^...", "...", "R-", "R+", "R*", "=",
+        "&&", "||", "^^", "//", ":=", "=>", "!!", ".=", "..", "...^", "^...", "...", "R-", "R+",
+        "R*", "=",
     ];
     const WORDS: &[&str] = &[
         "and",
@@ -1318,13 +1361,12 @@ fn source_ends_with_infix(before: &str) -> bool {
         let Some(head) = before.strip_suffix(op) else {
             continue;
         };
-        // `==`, `<=`, `!=`, `+=` and friends are other operators ending in `=`.
-        if *op == "="
-            && head
-                .chars()
-                .next_back()
-                .is_some_and(|c| "=<>!~+-*/%&|^?:.x".contains(c))
-        {
+        // `==`, `<=`, `!=` and friends are other operators ending in `=`; `+=`
+        // and friends assign.
+        if *op == "=" && head.ends_with(['+', '-', '*', '/', '%', '&', '|', '^', '~']) {
+            return true;
+        }
+        if *op == "=" && head.ends_with(['=', '<', '>', '!', '?', ':', '.', 'x']) {
             continue;
         }
         if *op == "=" {
@@ -1417,6 +1459,15 @@ fn symbol_after_term(source: &str, at: usize) -> Option<&'static str> {
 /// The caller decides what a *fatal* diagnosis means; this only builds the
 /// error.
 fn render_parse_error(source: &str, e: PError) -> ParseFailure {
+    // `my $x = + ;`, whose initializer committed to a term.
+    if e.messages
+        .first()
+        .is_some_and(|message| message.ends_with("Malformed initializer"))
+        && let Some(at) = e.consumed_from(source.len())
+        && let Some(dangling) = dangling_prefix::error_at(source, source.floor_char_boundary(at))
+    {
+        return render_parse_error(source, dangling);
+    }
     if e.is_fatal() {
         // Fatal parse errors (e.g. bare say/print/put) pass through directly
         let mut message = format!("{}", e);
@@ -1435,8 +1486,7 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             // A failure in text the parser copied (an unescaped quote body)
             // counts from the end of the copy.
             let consumed = source.floor_char_boundary(consumed);
-            let tail = &source[consumed..];
-            let near_offset = consumed + leading_ws_bytes(tail);
+            let near_offset = consumed;
             let (line_num, col_num) = line_col_at_offset(source, near_offset);
             err.set_line(Some(line_num));
             err.set_column(Some(col_num));
@@ -1501,6 +1551,11 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         {
             return render_parse_error(source, PError::fatal_at(TWO_TERMS.to_string(), tail));
         }
+        if e.typed_convention_message().is_none()
+            && let Some(dangling) = dangling_prefix::error_at(source, consumed)
+        {
+            return render_parse_error(source, dangling);
+        }
         let near_offset = consumed + leading_ws_bytes(tail);
         let (line_num, col_num) = line_col_at_offset(source, near_offset);
         // One of the alternatives that failed here may have diagnosed the
@@ -1534,6 +1589,14 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
                 .iter()
                 .any(|m| names_missing_operand_after_operator(m))
                 || source_ends_with_infix(&source[..consumed]));
+        // The operator of `$x += ;` was not consumed: the error is after it.
+        let operator = (e.typed_convention_message().is_none()
+            && source_ends_with_term(&source[..consumed]))
+        .then(|| dangling_assignment(tail))
+        .flatten();
+        let missing_term_after_infix = missing_term_after_infix || operator.is_some();
+        let operator = operator.unwrap_or(0);
+        let (consumed, col_num) = (consumed + operator, col_num + operator);
         let missing_term_message = "X::Comp::AdHoc: Missing required term after infix";
         let typed_message = if missing_term_after_infix {
             Some(missing_term_message)
@@ -1599,6 +1662,17 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
         with_parse_hint(err)
     }
+}
+
+/// The failure `error` of parsing `part`, a piece of code with an end of its own
+/// (the body of an interpolated closure), as a refusal with the message the
+/// unit's own error would have.
+// Cost: O(n), n = length of `part`.
+fn refused_part(part: &str, error: PError) -> PError {
+    let remaining_len = error.remaining_len;
+    let mut refused = PError::from_runtime(render_parse_error(part, error));
+    refused.remaining_len = remaining_len;
+    refused
 }
 
 /// Split `input` at its `=finish` line: the code before it, and the text after
@@ -1767,11 +1841,16 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
                 let near_offset = consumed + leading_ws_bytes(rest);
                 let (line_num, col_num) = line_col_at_offset(source, near_offset);
                 let context: String = rest_trimmed.chars().take(60).collect();
-                let mut err = ParseFailure::with_location(
+                let message = if context.starts_with('}') {
+                    parse_result::UNEXPECTED_CLOSER.to_string()
+                } else {
                     format!(
                         "Confused. parse error: unparsed input at line {}, column {}: {:?}",
                         line_num, col_num, context
-                    ),
+                    )
+                };
+                let mut err = ParseFailure::with_location(
+                    message,
                     RuntimeErrorCode::ParseUnparsed,
                     line_num,
                     col_num,
@@ -2143,8 +2222,7 @@ mod tests {
     #[test]
     fn parse_program_reports_line_and_column_for_unparsed_input() {
         let err = parse_program("}").unwrap_err();
-        assert!(err.message.contains("line 1, column 1"));
-        assert!(err.message.contains("unparsed input"));
+        assert!(err.message.contains("Unexpected closing bracket"));
         assert!(matches!(err.code(), Some(RuntimeErrorCode::ParseUnparsed)));
         assert_eq!(err.line(), Some(1));
         assert_eq!(err.column(), Some(1));
@@ -2168,7 +2246,7 @@ mod tests {
         // has its own diagnosis (`X::Syntax::InfixInTermPosition`, pinned by
         // `parse_program_reports_infix_in_term_position` below), so this case
         // needs input that genuinely has no better description than "confused".
-        let err = parse_program("say 1;\nsay 1 ]").unwrap_err();
+        let err = parse_program("say 1;\nsay 5 !! 3").unwrap_err();
         assert!(err.message.contains("line 2"));
         assert!(err.message.contains("column"));
         assert!(err.message.contains("parse error"));
@@ -2191,7 +2269,7 @@ mod tests {
     #[test]
     fn parse_program_unparsed_column_skips_leading_whitespace() {
         let err = parse_program("say 1;\n   }").unwrap_err();
-        assert!(err.message.contains("line 2, column 4"));
+        assert_eq!((err.line(), err.column()), (Some(2), Some(4)));
     }
 
     #[test]

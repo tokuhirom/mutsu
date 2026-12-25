@@ -217,7 +217,7 @@ fn samemark_per_word(target: &str, source: &str) -> String {
 
 /// Apply samespace: replace whitespace runs in the replacement with corresponding
 /// whitespace runs from the matched text.
-fn samespace_replace(replacement: &str, matched: &str) -> String {
+pub(crate) fn samespace_replace(replacement: &str, matched: &str) -> String {
     // Split matched text into whitespace runs
     let mut ws_runs: Vec<&str> = Vec::new();
     let mut i = 0;
@@ -245,7 +245,7 @@ fn samespace_replace(replacement: &str, matched: &str) -> String {
     while j < repl_bytes.len() {
         let ch = replacement[j..].chars().next().unwrap();
         if ch.is_whitespace() {
-            // Skip the whitespace run in the replacement
+            let start = j;
             while j < repl_bytes.len() && replacement[j..].starts_with(|c: char| c.is_whitespace())
             {
                 j += replacement[j..].chars().next().map_or(1, |c| c.len_utf8());
@@ -255,7 +255,8 @@ fn samespace_replace(replacement: &str, matched: &str) -> String {
                 result.push_str(ws_runs[ws_idx]);
                 ws_idx += 1;
             } else {
-                result.push(' ');
+                // No run left in the matched text: the run stays.
+                result.push_str(&replacement[start..j]);
             }
         } else {
             result.push(ch);

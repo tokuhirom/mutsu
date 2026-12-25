@@ -519,8 +519,19 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
         walk_expr(self, expr);
     }
 
-    // See `PlaceholderCollector::visit_regex_node`.
-    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+    // The `$^a` of a pattern come from its source (`visit_expr`); a code block
+    // in it is one of its own.
+    fn visit_regex_node(&mut self, node: &'ast RegexNode) {
+        match node {
+            RegexNode::ArrayInterpolation { name, .. } if name == "_" => {
+                push_unique("@_".to_string(), &mut self.out);
+            }
+            RegexNode::CodeAssertion { .. }
+            | RegexNode::CodeBlock { .. }
+            | RegexNode::InterpolatedBlock { .. } => {}
+            _ => crate::ast_visit::walk_regex_node(self, node),
+        }
+    }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
         let sigil = match kind {

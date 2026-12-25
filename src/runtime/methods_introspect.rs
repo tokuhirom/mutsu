@@ -581,6 +581,7 @@ impl Interpreter {
                     ValueView::Rat(_, _) | ValueView::BigRat(_, _) => "Rat",
                     ValueView::FatRat(_, _) => "FatRat",
                     ValueView::Complex(_, _) => "Complex",
+                    ValueView::Hash(_) if target.is_immutable_map() => "Map",
                     ValueView::Hash(_) => "Hash",
                     ValueView::Array(_, kind) if kind.is_real_array() => "Array",
                     ValueView::Array(_, _) => "List",

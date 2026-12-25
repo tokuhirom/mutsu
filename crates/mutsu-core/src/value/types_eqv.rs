@@ -247,7 +247,9 @@ impl Value {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.eqv_inner(y, seen))
             }
             // Seqs: recursively use eqv for elements
-            (ValueView::Seq(a), ValueView::Seq(b)) => {
+            (ValueView::Seq(a), ValueView::Seq(b))
+            | (ValueView::HyperSeq(a), ValueView::HyperSeq(b))
+            | (ValueView::RaceSeq(a), ValueView::RaceSeq(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.eqv_inner(y, seen))
             }
             // RakuAST nodes are model objects: eqv compares their complete
@@ -550,17 +552,8 @@ impl Value {
                     ..
                 },
             ) if a_class == crate::sym!("IO::Handle") && b_class == crate::sym!("IO::Handle") => {
-                const COMPARABLE_KEYS: &[&str] =
-                    &["path", "chomp", "nl-in", "nl-out", "encoding", "bin"];
-                let a_map = a_attrs.as_map();
-                let b_map = b_attrs.as_map();
-                COMPARABLE_KEYS
-                    .iter()
-                    .all(|key| match (a_map.get(*key), b_map.get(*key)) {
-                        (Some(a), Some(b)) => a.eqv_inner(b, seen),
-                        (None, None) => true,
-                        _ => false,
-                    })
+                super::value_eq::handle_settings(&a_attrs.as_map())
+                    == super::value_eq::handle_settings(&b_attrs.as_map())
             }
             // Duration values are numeric quantities. The arithmetic path may
             // retain a Num while the constructor retains an exact Rat, but

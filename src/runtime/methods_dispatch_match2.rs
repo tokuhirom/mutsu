@@ -130,6 +130,10 @@ impl Interpreter {
             Some(c) => c,
             None => return Some(Err(RuntimeError::new("produce expects a callable"))),
         };
+        // As for `reduce`: `Any.produce` of an undefined invocant is `Nil`.
+        if !crate::runtime::types::value_is_defined(&target) {
+            return Some(Ok(Value::NIL));
+        }
         if !matches!(
             target.view(),
             ValueView::Array(_, _)
@@ -194,7 +198,12 @@ impl Interpreter {
             }
             return Ok(Value::truth(all));
         }
-        let items = Self::value_to_list(&target);
+        // A `Blob` is no `Iterable`: the reduction has one value, the Blob.
+        let items = if Self::is_buf_value(&target) {
+            vec![target]
+        } else {
+            Self::value_to_list(&target)
+        };
         self.reduce_list(callable, items)
     }
 
@@ -471,13 +480,16 @@ impl Interpreter {
             mode,
             // An immutable `List`, and the `.values` Seq of a `Map` or a
             // bare-valued hash (#19839), hold values rather than containers.
-            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
-                bare_values_source
-                    || matches!(
-                        target.view(),
-                        ValueView::Array(_, crate::value::ArrayKind::List)
-                    ),
-            ),
+            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot {
+                range_source: target.is_range(),
+                ..crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
+                    bare_values_source
+                        || matches!(
+                            target.view(),
+                            ValueView::Array(_, crate::value::ArrayKind::List)
+                        ),
+                )
+            },
         }))
     }
     /// Dispatch "min" and "max" methods.

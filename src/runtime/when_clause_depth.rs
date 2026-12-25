@@ -40,19 +40,36 @@ impl super::Interpreter {
     /// flattened ladder (`OpCode::GivenEnter`) runs its clause bodies inline,
     /// so its open scope record stands for the clause.
     // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
-    pub(crate) fn succeed_error(&self, value: Option<Value>) -> RuntimeError {
-        let in_clause = WHEN_CLAUSE_DEPTH.with(Cell::get) > 0
-            || self
-                .topic_state
-                .inline_given_scopes
-                .iter()
-                .any(|scope| scope.ladder_ip.is_some());
-        if !in_clause {
+    pub(crate) fn succeed_error(&mut self, value: Option<Value>) -> RuntimeError {
+        self.note_control_raise();
+        if !self.in_when_clause() {
             return RuntimeError::control_flow_illegal(Control::Succeed, "succeed", "when clause");
         }
         let mut signal = RuntimeError::succeed_signal();
         signal.control = Some(Control::SucceedCall);
         signal.return_value = value;
         signal
+    }
+    /// What a `proceed` raises: the signal under a `when`/`default` body, the
+    /// catchable `X::ControlFlow` otherwise.
+    // Cost: that of [`Self::succeed_error`].
+    pub(crate) fn proceed_error(&mut self) -> RuntimeError {
+        self.note_control_raise();
+        if self.in_when_clause() {
+            RuntimeError::proceed_signal()
+        } else {
+            RuntimeError::control_flow_illegal(Control::Proceed, "proceed", "when clause")
+        }
+    }
+
+    /// Whether a `when`/`default` body is running.
+    // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
+    fn in_when_clause(&self) -> bool {
+        WHEN_CLAUSE_DEPTH.with(Cell::get) > 0
+            || self
+                .topic_state
+                .inline_given_scopes
+                .iter()
+                .any(|scope| scope.ladder_ip.is_some())
     }
 }

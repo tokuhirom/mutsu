@@ -1,5 +1,5 @@
 mod range_helpers;
-mod regex_captures;
+pub(in crate::runtime) mod regex_captures;
 mod role_type;
 mod dateish_accepts;
 pub(crate) mod flip_flop;
@@ -8,6 +8,7 @@ mod seq_arithmetic;
 pub(in crate::runtime) use seq_arithmetic::allomorph_number;
 mod signature_binder;
 mod signature_helpers;
+pub(crate) mod match_aside;
 mod smart_match;
 mod smart_match_nth;
 mod smart_match_regex_single;

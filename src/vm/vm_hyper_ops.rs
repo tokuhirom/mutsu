@@ -248,6 +248,10 @@ impl Interpreter {
             .or_else(|| crate::value::value_buf::buf_hyper_operand(&right))
             .map(|(class, _)| class);
         let (left, right) = self.hyper_positional_instance_operands(left, right)?;
+        self.read_hyper_seq(&left, crate::value::HyperRead::Cache)?;
+        self.read_hyper_seq(&right, crate::value::HyperRead::Cache)?;
+        let left = self.types.mixed_in_elements(&left).unwrap_or(left);
+        let right = self.types.mixed_in_elements(&right).unwrap_or(right);
         let left_itemized = is_itemized_operand(&left);
         let right_itemized = is_itemized_operand(&right);
         let right = deitemize_hyper_operand(&right);
@@ -642,7 +646,7 @@ impl Interpreter {
             return Ok(right.clone());
         }
         if op.as_plain() == Some("~~") {
-            return Ok(Value::truth(self.vm_try_smart_match(left, right)?));
+            return self.match_element_value(left, right);
         }
         // Try user-defined infix dispatch first when either operand is an
         // instance, to avoid built-in ops silently coercing objects.
@@ -653,6 +657,10 @@ impl Interpreter {
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
                 return Ok(v);
             }
+        }
+        if let Some(name @ ("min" | "max")) = op.as_plain() {
+            let (left, right) = (left.deref_container(), right.deref_container());
+            return self.min_max_values(name == "min", false, left, right);
         }
         self.eval_infix_shape(op, left, right)
     }
@@ -846,6 +854,9 @@ pub(super) fn deitemize_hyper_operand(v: &Value) -> Value {
     match v.view() {
         ValueView::Array(items, kind) if kind.is_itemized() => {
             Value::array_with_kind(items.clone(), kind.decontainerize())
+        }
+        ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {
+            crate::vm::vm_gather_seq::hyper_seq_elements(v)
         }
         ValueView::Scalar(inner) => (*inner).clone(),
         // An Array element's own container (`@a.head`, `.tail`) hypers as

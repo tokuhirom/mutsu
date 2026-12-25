@@ -8,6 +8,7 @@
 mod escapes;
 mod helpers;
 mod heredoc;
+mod heredoc_margin;
 mod interp_args;
 mod interp_code_call;
 mod interp_content;
@@ -15,6 +16,7 @@ mod interp_contextualizer;
 mod interp_error;
 mod interp_helpers;
 mod interp_hyper_subscript;
+mod interp_item_context;
 mod interp_var;
 pub(crate) use interp_var::split_top_level_commas;
 mod q_string;
@@ -26,8 +28,8 @@ mod word_result;
 
 pub(super) use escapes::process_escape_sequence;
 pub(super) use helpers::{
-    is_closing_bracket, non_variable_dollar_perror, read_bracketed, unicode_bracket_close_pub,
-    unrecognized_backslash_perror, word_quote_text_is_plain, word_quote_text_is_plain_mode,
+    is_closing_bracket, read_bracketed, unicode_bracket_close_pub, unrecognized_backslash_perror,
+    word_quote_text_is_plain, word_quote_text_is_plain_mode,
 };
 pub(super) use interp_content::{finalize_interpolation, parse_closure_part};
 pub(in crate::parser::primary) use interp_content::{

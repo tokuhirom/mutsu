@@ -241,7 +241,9 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
         if has_malformed_angle_interpolation(rest) {
             return Err(PError::expected("closing '>' in interpolated index"));
         }
-        if let Some(r) = interpolate_var(rest, &mut parts, &mut current)? {
+        if let Some(r) =
+            interpolate_var(rest, &mut parts, &mut current).map_err(|e| e.or_at(rest))?
+        {
             rest = r;
             continue;
         }
@@ -314,10 +316,9 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                     &rest[end + 1..],
                 );
                 if let Some((code, tail)) = pulled
-                    && let Ok(Some(block)) =
-                        crate::parser::primary::string::parse_interpolation_block(Box::leak(
-                            code.into_boxed_str(),
-                        ))
+                    && let Ok(block) = crate::parser::primary::string::parse_interpolation_block(
+                        Box::leak(code.into_boxed_str()),
+                    )
                 {
                     parts.push(block);
                     rest = tail;
@@ -328,29 +329,30 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 // leak, and a bare `$` is a `state` of THIS block (see
                 // `parse_interpolation_block`). An empty `{ }` is still a block
                 // (rakudo: `Block`, and `Nil` in string context).
-                let parsed = crate::parser::primary::string::parse_interpolation_block(block_src)
-                    .map_err(|error| error.within(rest, block_src))?;
-                if parsed.is_none() {
-                    // The body did not parse as sliced at the brace that
-                    // matched by count. rakudo parses the closure in place,
-                    // so its first error is the one the unsliced text gives
-                    // (`"a { inside string" }"`: "Two terms in a row" at the
-                    // quote, #19957). Report that one when it is fatal.
-                    if let Err(error) = crate::parser::stmt::stmt_list_pub(&rest[1..])
-                        && error.is_fatal()
-                    {
-                        return Err(error);
-                    }
-                }
-                if let Some(block) = parsed {
-                    // Where the block is written: the statement its terms
-                    // belong to in the RakuAST view.
-                    crate::parser::term_origins::note(
-                        &block,
-                        crate::parser::primary::source_span(rest, &rest[end + 1..]),
-                    );
-                    parts.push(block);
-                }
+                let block =
+                    match crate::parser::primary::string::parse_interpolation_block(block_src) {
+                        Ok(block) => block,
+                        Err(error) => {
+                            // The body did not parse as sliced at the brace that
+                            // matched by count. rakudo parses the closure in place,
+                            // so its first error is the one the unsliced text gives
+                            // (`"a { inside string" }"`: "Two terms in a row" at the
+                            // quote, #19957). Report that one when it is fatal.
+                            if let Err(in_place) = crate::parser::stmt::stmt_list_pub(&rest[1..])
+                                && in_place.is_fatal()
+                            {
+                                return Err(in_place);
+                            }
+                            return Err(error.within(rest, block_src));
+                        }
+                    };
+                // Where the block is written: the statement its terms
+                // belong to in the RakuAST view.
+                crate::parser::term_origins::note(
+                    &block,
+                    crate::parser::primary::source_span(rest, &rest[end + 1..]),
+                );
+                parts.push(block);
                 rest = &rest[end + 1..];
                 continue;
             }
@@ -373,27 +375,6 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 crate::parser::primary::current_line_number(input),
                 Some(&rest[rest.len()..]),
             ));
-        }
-        // A `$` that reached here did not introduce a variable or `${...}`/
-        // `{...}` interpolation, so it is a non-variable dollar and must be
-        // backslashed (Raku: "Non-variable $ must be backslashed"). A `$`
-        // immediately followed by another sigil (`$@arr`, `$$aref`, `$%hash`,
-        // `$&code`) is a contextualizer prefix on the following sigil-variable,
-        // not a bare dollar — leave it so the sigil-variable interpolates on
-        // the next iteration.
-        // `"$::('a')"`: a symbolic variable lookup interpolates (#22962).
-        if rest.starts_with("$::(")
-            && let Ok((after, expr)) = crate::parser::primary::primary(rest)
-        {
-            if !current.is_empty() {
-                parts.push(Expr::Literal(literal_str(std::mem::take(&mut current))));
-            }
-            parts.push(expr);
-            rest = after;
-            continue;
-        }
-        if rest.starts_with('$') && !rest[1..].starts_with(['$', '@', '%', '&']) {
-            return Err(non_variable_dollar_perror());
         }
         let ch = rest.chars().next().unwrap();
         current.push(ch);
@@ -485,7 +466,9 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
         if has_malformed_angle_interpolation(rest) {
             return Err(PError::expected("closing '>' in interpolated index"));
         }
-        if let Some(r) = interpolate_var(rest, &mut parts, &mut current)? {
+        if let Some(r) =
+            interpolate_var(rest, &mut parts, &mut current).map_err(|e| e.or_at(rest))?
+        {
             rest = r;
             continue;
         }
@@ -516,10 +499,9 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
                     &rest[end + 1..],
                 );
                 if let Some((code, tail)) = pulled
-                    && let Ok(Some(block)) =
-                        crate::parser::primary::string::parse_interpolation_block(Box::leak(
-                            code.into_boxed_str(),
-                        ))
+                    && let Ok(block) = crate::parser::primary::string::parse_interpolation_block(
+                        Box::leak(code.into_boxed_str()),
+                    )
                 {
                     parts.push(block);
                     rest = tail;
@@ -530,18 +512,15 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 // leak, and a bare `$` is a `state` of THIS block (see
                 // `parse_interpolation_block`). An empty `{ }` is still a block
                 // (rakudo: `Block`, and `Nil` in string context).
-                if let Some(block) =
-                    crate::parser::primary::string::parse_interpolation_block(block_src)
-                        .map_err(|error| error.within(rest, block_src))?
-                {
-                    // Where the block is written: the statement its terms
-                    // belong to in the RakuAST view.
-                    crate::parser::term_origins::note(
-                        &block,
-                        crate::parser::primary::source_span(rest, &rest[end + 1..]),
-                    );
-                    parts.push(block);
-                }
+                let block = crate::parser::primary::string::parse_interpolation_block(block_src)
+                    .map_err(|error| error.within(rest, block_src))?;
+                // Where the block is written: the statement its terms
+                // belong to in the RakuAST view.
+                crate::parser::term_origins::note(
+                    &block,
+                    crate::parser::primary::source_span(rest, &rest[end + 1..]),
+                );
+                parts.push(block);
                 rest = &rest[end + 1..];
                 continue;
             }

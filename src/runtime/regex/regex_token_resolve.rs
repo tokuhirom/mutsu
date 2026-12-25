@@ -341,14 +341,21 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> (std::sync::Arc<TokenCandidates>, bool) {
+        if let Some(own) = self.literal_qualified_spec(spec, pkg) {
+            return self.parsed_registry_subrule_candidates(&own, pkg, arg_values);
+        }
         let (candidates, raw_empty) = self.parsed_registry_subrule_candidates(spec, pkg, arg_values);
         // No rule of the name: a `my regex` of the executing method's class
         // body is the lexical `<name>` calls (#21432).
         if raw_empty
             && let Some(amp) = self.frame_lexical_spec(spec)
-            && let Some(hit) = self.lexical_regex_subrule_candidates(&amp, pkg, arg_values)
         {
-            return (hit, false);
+            if !amp.token_lookup {
+                return self.parsed_registry_subrule_candidates(&amp, pkg, arg_values);
+            }
+            if let Some(hit) = self.lexical_regex_subrule_candidates(&amp, pkg, arg_values) {
+                return (hit, false);
+            }
         }
         (candidates, raw_empty)
     }
@@ -480,7 +487,7 @@ impl Interpreter {
     /// The `<Pkg::rule>` half of [`Self::resolve_token_defs_in_pkg`]: every
     /// candidate registered under this exact qualified name, including the proto
     /// variants and the ones the qualifier's ancestors contribute.
-    fn collect_qualified_token_defs(&self, name_sym: Symbol) -> Vec<Arc<FunctionDef>> {
+    pub(super) fn collect_qualified_token_defs(&self, name_sym: Symbol) -> Vec<Arc<FunctionDef>> {
         let name_sym = self.qualified_token_identity(name_sym);
         let name = name_sym.as_str();
         let mut out = Vec::new();
@@ -746,15 +753,23 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
+        if let Some(own) = self.literal_qualified_spec(spec, pkg) {
+            return self.resolve_registry_regex_candidates_in_pkg(&own, pkg, arg_values);
+        }
         let out = self.resolve_registry_regex_candidates_in_pkg(spec, pkg, arg_values);
         // No rule of the name: a `my regex` of the executing method's class
         // body is the lexical `<name>` calls (#21432).
         if out.is_empty()
             && let Some(amp) = self.frame_lexical_spec(spec)
-            && let Some(value) = self.frame_lexical_regex(&amp.lookup_name[1..])
-            && let Some(pattern) = self.instantiate_regex_value_with_args(&value, arg_values)
         {
-            return vec![(pattern, pkg, pkg, None)];
+            if !amp.token_lookup {
+                return self.resolve_registry_regex_candidates_in_pkg(&amp, pkg, arg_values);
+            }
+            if let Some(value) = self.frame_lexical_regex(&amp.lookup_name[1..])
+                && let Some(pattern) = self.instantiate_regex_value_with_args(&value, arg_values)
+            {
+                return vec![(pattern, pkg, pkg, None)];
+            }
         }
         out
     }

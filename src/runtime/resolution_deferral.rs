@@ -1,10 +1,10 @@
 //! ADR-0019 Phase E box E9a: the flat deferral expansion.
 //!
-//! [`resolve_deferral_expansion`](crate::runtime::Interpreter::resolve_deferral_expansion) replaces [`resolve_all_methods_with_owner`](crate::runtime::Interpreter::resolve_all_methods_with_owner)
+//! [`resolve_deferral_expansion`](crate::runtime::Interpreter::resolve_deferral_expansion) replaces the former per-level MRO walk
 //! as the ordering source for a method dispatch's `nextsame`/`callsame`/`nextwith`/`callwith`
 //! "remaining" candidate list. The two functions answer the same question (every candidate a
 //! deferral from `class_name.method_name` can still reach) but order it differently:
-//! `resolve_all_methods_with_owner` walks the MRO once, per-level, in stored declaration order;
+//! the former per-level MRO walk walks the MRO once, per-level, in stored declaration order;
 //! this box instead builds the ordering raku itself uses — one block per MRO class, where a
 //! class with `multi method` candidates contributes its *governing proto's specificity-ranked
 //! candidate block* rather than its own bare declaration order. See "E9 design decision 2 —
@@ -27,7 +27,7 @@
 //! (more-derived first) then declaration order breaking ties. Per-call argument matching still
 //! happens exactly where it always has — the caller of [`resolve_deferral_expansion`](crate::runtime::Interpreter::resolve_deferral_expansion)
 //! filters this list with [`method_args_match_for_invocant`](crate::runtime::Interpreter::method_args_match_for_invocant), same as it filtered
-//! `resolve_all_methods_with_owner`'s output.
+//! the former per-level MRO walk's output.
 //!
 //! The same candidate can legitimately occur more than once in the expansion (once per governing
 //! block it is merged into) — this is not a dedup bug. A parent's multi candidate that also
@@ -95,6 +95,8 @@ impl Interpreter {
     /// more-derived first), stably preserving each entry's incoming relative order (declaration
     /// order within one owner, or the already-ranked order of a merged-in ancestor block) as the
     /// final tie-break.
+    // Cost: O(c log c) plus `narrower_first`, c = the block's candidates; the
+    // expansion it is part of is memoized.
     fn rank_deferral_block(
         &mut self,
         mro_depth: &HashMap<Symbol, usize>,
@@ -116,6 +118,24 @@ impl Interpreter {
                 .cmp(&scored[a].0)
                 .then(scored[a].1.cmp(&scored[b].1))
         });
+        // The sums say nothing about roles (`Real` and `Numeric` have MROs of
+        // one length) and let one deep type outweigh two others: of a pair
+        // ordered by its declared types, the narrower one goes first. The
+        // declaring class counts as the first parameter's type.
+        let slots: Vec<_> = indexed
+            .iter()
+            .map(|&i| {
+                let (owner, def) = &block[i];
+                let params = super::resolution_method_rank::method_rank_params(def);
+                self.deferral_slots(&params).map(|mut slots| {
+                    slots.insert(0, (*owner, false));
+                    slots
+                })
+            })
+            .collect();
+        if let Some(order) = self.narrower_first(&slots) {
+            indexed = order.into_iter().map(|at| indexed[at]).collect();
+        }
         let reordered: Vec<(Symbol, MethodDef)> =
             indexed.into_iter().map(|i| block[i].clone()).collect();
         block.clone_from_slice(&reordered);
@@ -123,7 +143,7 @@ impl Interpreter {
 
     /// Build the flat deferral expansion for `(class_name, method_name)` — see the module doc.
     /// Structural (no argument filtering): the caller matches this against a specific call's
-    /// `arg_values` exactly as it did `resolve_all_methods_with_owner`'s output.
+    /// `arg_values` exactly as it did the former per-level MRO walk's output.
     /// [`Self::resolve_deferral_expansion`], built once per `(class, method)`
     /// and registry `type_stamp` and handed out shared: the expansion is
     /// structural (a function of the registry alone), and rebuilding it cloned
@@ -227,12 +247,12 @@ impl Interpreter {
 
 impl crate::runtime::type_state::TypeState {
     /// The overloads `class_name` declares directly for `method_name` (not inherited) —
-    /// identical read to [`crate::runtime::Interpreter::resolve_all_methods_with_owner`]'s per-level lookup (class
+    /// identical read to the former per-level MRO walk's per-level lookup (class
     /// table, falling back to the role table for an MRO entry that is a punned role rather than
     /// a class): [`crate::runtime::registry::Registry::get_method_overloads_with_role_fallback`].
     /// Deliberately NOT the bare `user_method_overloads`/`get_method_overloads`: that table has
     /// a known gap for a role that was never punned (see `resolution_sequence.rs`'s module doc)
-    /// which `resolve_all_methods_with_owner` does not share, and this function must not
+    /// which the former per-level MRO walk does not share, and this function must not
     /// regress it.
     // Cost: O(1) probe + O(overload count) copy; both names arrive interned (ADR-15737 D2b).
     fn own_overloads_at_level(&mut self, owner: Symbol, method: Symbol) -> Option<Vec<MethodDef>> {

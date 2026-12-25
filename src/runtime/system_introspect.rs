@@ -39,7 +39,7 @@ impl Interpreter {
         if depth == 0 {
             // Current frame: use current env, current file/line, current code
             let line = callsite_line.unwrap_or(0);
-            let code = self.current_routine_sub_value();
+            let code = self.current_frame_code();
             let my_hash = self.build_lexical_hash(&self.env, None, self.current_package_sym());
             let mut attrs = ValueMap::default();
             attrs.insert("line".to_string(), Value::int(line));
@@ -80,14 +80,19 @@ impl Interpreter {
         let code = entry
             .code
             .as_ref()
-            .filter(|frame| !self.frame_code_is_other_multi_body(frame, entry))
+            .filter(|frame| !self.frame_code_is_another_routines(frame, entry))
             .map(|frame| self.code_frame_value(frame))
             .unwrap_or_else(|| self.routine_frame_code(entry));
         let env = self.caller_entry_env(entry);
         // `.my` is the frame's own lexpad, as in rakudo: an outer scope's
         // lexical is not visible through it (#21699).
-        let own = self.calling_frame_local_names(entry);
-        let my_hash = self.build_lexical_hash_in(&env, Some(depth), entry.package, own);
+        let own = self.calling_frame_local_names(entry).map(|names| {
+            let mut names = names.to_vec();
+            names.extend_from_slice(self.implicit_lexicals_of_frame(entry));
+            names
+        });
+        let my_hash =
+            self.build_lexical_hash_in(&env, Some(depth), entry.package, own.as_deref());
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(entry.line));
         attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(entry.file.resolve())));
@@ -153,20 +158,43 @@ impl Interpreter {
         std::borrow::Cow::Owned(out)
     }
 
-    /// Whether `frame` is a lazy frame of a multi whose compiled body is not
+    /// The definition of the frame-lexical routine (ADR-0113) `entry` stands
+    /// for: one a block declares, which no name in the registry answers.
+    // Cost: O(l), l = frame-lexical routines this interpreter has derived.
+    fn frame_lexical_code(
+        &self,
+        entry: &CallFrameEntry,
+    ) -> Option<&std::sync::Arc<crate::ast::FunctionDef>> {
+        let frame = entry.routine.filter(|f| f.code != 0 && !f.is_block)?;
+        self.lexicals
+            .frame_lexical_routines
+            .values()
+            .find(|target| {
+                target.name == frame.name
+                    && std::sync::Arc::as_ptr(&target.cf.code) as usize == frame.code
+            })?
+            .def
+            .as_ref()
+    }
+
+    /// Whether `frame` is not the code of the entry's routine: that routine ran
+    /// without a code frame of its own and `frame` belongs to one around it, or
+    /// `frame` is a lazy frame of a multi whose compiled body is not
     /// the one the entry's routine ran: a candidate dispatched from a proto
     /// with a block body runs inside the proto's code frame, so that frame
     /// names the proto while the routine record names the candidate. The
     /// routine record wins (#21662).
     // Cost: O(1) unless the frame is a lazy routine frame of a multi.
-    fn frame_code_is_other_multi_body(&self, frame: &CodeFrame, entry: &CallFrameEntry) -> bool {
+    fn frame_code_is_another_routines(&self, frame: &CodeFrame, entry: &CallFrameEntry) -> bool {
         let (CodeFrame::Lazy(l), Some(f)) = (frame, entry.routine) else {
             return false;
         };
+        // Not every call path pushes a code frame, so the innermost one can
+        // belong to a routine further out.
         f.code != 0
-            && f.name == l.name
+            && !f.is_block
             && std::sync::Arc::as_ptr(&l.cf.code) as usize != f.code
-            && self.has_multi_candidates_unindexed(l.name.as_str())
+            && (l.name != f.name || self.has_multi_candidates_unindexed(l.name.as_str()))
     }
 
     /// `callframe_stack` with each light-call stub (ADR-7565) rebuilt into the
@@ -246,6 +274,17 @@ impl Interpreter {
                 );
             }
         };
+        if let Some(def) = self.frame_lexical_code(entry) {
+            let value = self.sub_value_from_function_def((**def).clone());
+            if let ValueView::Sub(data) = value.view() {
+                // It closes over the scopes around the frame, not over those
+                // of the code that asks.
+                let mut data = (**data).clone();
+                data.env = self.caller_entry_env(entry).flattened();
+                return Value::sub_value(crate::gc::Gc::new(data));
+            }
+            return value;
+        }
         // The registered routine of that name, when it is one with a body: a
         // frame reached through a frameless call path still names a routine
         // its caller can call (`callframe(1).code()(...)`, Self::Recursion).
@@ -359,6 +398,46 @@ impl Interpreter {
         Value::make_instance(crate::sym!("CallFrame"), attrs)
     }
 
+
+    /// The code object of the running routine for `callframe(0)`. A routine
+    /// that pushed no code frame (a method, or one whose parameters are still
+    /// being bound) is found by its routine record: the innermost code frame
+    /// is then the caller's.
+    // Cost: O(b), b = code frames, plus one routine lookup by name.
+    fn current_frame_code(&self) -> Value {
+        let code = self.current_routine_sub_value();
+        let Some(frame) = self
+            .routine_stack
+            .last()
+            .filter(|f| !f.is_block && !f.is_inlined_block && !f.name.is_empty())
+        else {
+            return code;
+        };
+        let names_frame = match code.view() {
+            ValueView::Sub(data) => data.name == frame.name,
+            ValueView::Mixin(inner, _) => {
+                matches!(inner.view(), ValueView::Sub(data) if data.name == frame.name)
+            }
+            _ => false,
+        };
+        if names_frame {
+            return code;
+        }
+        self.routine_frame_code(&CallFrameEntry {
+            file: frame.file.unwrap_or_else(|| crate::sym!("")),
+            line: 0,
+            code: None,
+            env: self.env.clone(),
+            package: frame.package,
+            routine: Some(*frame),
+            synthetic: false,
+            eval_frame: false,
+            routine_depth: self.routine_stack.len(),
+            flushed: Vec::new(),
+            flushed_frame: None,
+            flush_deferred: false,
+        })
+    }
 
     fn current_routine_sub_value(&self) -> Value {
         // Try to find the current routine as a Sub value from the block stack

@@ -84,7 +84,7 @@ impl Interpreter {
                     // `a R, b` is the two-element list `b, a`.
                     Value::array(vec![right, left])
                 } else if op == "~~" {
-                    Value::truth(self.vm_try_smart_match(&right, &left)?)
+                    self.smart_match_value(&right, &left)?
                 } else if matches!(op, ".." | "..^" | "^.." | "^..^") {
                     // `a R.. b` == `b .. a`: build the range with operands
                     // reversed. Reuse the dedicated range builders (which pop
@@ -100,6 +100,9 @@ impl Interpreter {
                         _ => unreachable!(),
                     }
                     return Ok(());
+                } else if let Some(name @ ("min" | "max")) = op_shape.as_ref().as_plain() {
+                    let (left, right) = (left.deref_container(), right.deref_container());
+                    self.min_max_values(name == "min", false, right, left)?
                 } else {
                     self.eval_infix_shape(op_shape.as_ref(), &right, &left)?
                 }
@@ -110,7 +113,8 @@ impl Interpreter {
             // pair produced, as in Rakudo (#9159).
             MetaKind::Cross => {
                 let columns = [left, right];
-                match Self::lazy_cross_pipe(&columns, meta_row_combine(op_sym, false)) {
+                let combine = self.captured_row_combine(meta_row_combine(op_sym, false));
+                match Self::lazy_cross_pipe(&columns, combine) {
                     Some(pipe) => pipe,
                     None => {
                         let [left, right] = columns;
@@ -127,7 +131,7 @@ impl Interpreter {
                                 Vec::with_capacity(left_list.len() * right_list.len());
                             for l in &left_list {
                                 for r in &right_list {
-                                    results.push(Value::truth(self.vm_try_smart_match(l, r)?));
+                                    results.push(self.match_element_value(l, r)?);
                                 }
                             }
                             Value::seq(results)
@@ -151,7 +155,8 @@ impl Interpreter {
             // produced, as in Rakudo (#9159).
             MetaKind::Zip => {
                 let columns = [left, right];
-                match Self::lazy_zip_pipe(&columns, meta_row_combine(op_sym, true)) {
+                let combine = self.captured_row_combine(meta_row_combine(op_sym, true));
+                match Self::lazy_zip_pipe(&columns, combine) {
                     Some(pipe) => pipe,
                     None => {
                         let rows = if op.is_empty() || op == "," {
@@ -376,7 +381,7 @@ impl Interpreter {
 
         let result = match meta {
             MetaKind::Cross => {
-                let combine = meta_row_combine(op_sym, false);
+                let combine = self.captured_row_combine(meta_row_combine(op_sym, false));
                 match Self::lazy_cross_pipe(&operands, combine.clone()) {
                     Some(pipe) => pipe,
                     None => {
@@ -426,7 +431,7 @@ impl Interpreter {
             MetaKind::Zip => {
                 // `=>` is not list-associative, so an n-ary zip folds it
                 // like any other infix.
-                let combine = meta_row_combine(op_sym, n == 2);
+                let combine = self.captured_row_combine(meta_row_combine(op_sym, n == 2));
                 match Self::lazy_zip_pipe(&operands, combine.clone()) {
                     Some(pipe) => pipe,
                     None => {
@@ -489,6 +494,34 @@ impl Interpreter {
         self.stack.extend(operands);
         self.exec_meta_op_nary(meta, crate::sym!(""), count)?;
         Ok(self.stack.pop().unwrap_or(Value::NIL))
+    }
+}
+
+impl Interpreter {
+    /// `combine` with an operator only the program declares replaced by its
+    /// routine. A lazy `Z`/`X` computes its rows wherever it is read, and
+    /// there the name may mean nothing: an `infix:<op>` declared in a class
+    /// body, read by a method of the parent class.
+    // Cost: O(1) for a built-in operator, else one code-variable lookup.
+    fn captured_row_combine(
+        &mut self,
+        combine: crate::value::RowCombine,
+    ) -> crate::value::RowCombine {
+        let crate::value::RowCombine::Infix(op) = &combine else {
+            return combine;
+        };
+        if mutsu_syntax::op_names::is_builtin_infix(op.as_str()) {
+            return combine;
+        }
+        let name = format!("infix:<{op}>");
+        if !self.user_infix_override(&name) {
+            return combine;
+        }
+        let func = loan_env!(self, resolve_code_var(&name));
+        if matches!(func.view(), ValueView::Sub(_) | ValueView::Routine { .. }) {
+            return crate::value::RowCombine::With { func };
+        }
+        combine
     }
 }
 

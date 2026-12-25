@@ -148,7 +148,7 @@ impl Interpreter {
             || accessor_base_override;
         // Fast path: a name with at most one *structural* dispatch candidate across
         // the MRO has no user candidate to defer to (arg-matching only reduces the
-        // candidate count), so skip the per-call `resolve_all_methods_with_owner`
+        // candidate count), so skip the per-call the former per-level MRO walk
         // MRO walk + MethodDef clones. It still needs an empty boundary so a
         // deferral in this method cannot consume an enclosing call's frame.
         // The structural shape depends only on
@@ -165,10 +165,10 @@ impl Interpreter {
             ));
         }
         // ADR-0019 E9a: the flat deferral expansion (`resolution_deferral.rs`) replaces
-        // `resolve_all_methods_with_owner` as the ordering source — see its module doc for why
+        // the former per-level MRO walk as the ordering source — see its module doc for why
         // a raw MRO walk in declaration order does not reproduce raku's own deferral order once
         // a `multi method` spans MRO levels. The expansion is structural (unfiltered); apply the
-        // same per-call argument match as `resolve_all_methods_with_owner` used to
+        // same per-call argument match as the former per-level MRO walk used to
         // apply internally, with the actual invocant available to `where` clauses.
         // The flat deferral expansion bounds every candidate list built below
         // (`matched_deferral_candidates` only filters it), so an expansion of

@@ -145,8 +145,9 @@ impl Interpreter {
                 // Same captured-outer writeback as the class arm below:
                 // the doc idiom `($b + 1) does role { method sink { $b++
                 // } }` mutates a caller lexical from inside sink.
-                let _ = self.dispatch_mixin_method_call(&val, "sink", Vec::new());
+                let sunk = self.dispatch_mixin_method_call(&val, "sink", Vec::new());
                 self.apply_pending_caller_var_writeback(code);
+                sunk.transpose()?;
                 *ip += 1;
                 return Ok(());
             }
@@ -160,8 +161,9 @@ impl Interpreter {
                 && let ValueView::Instance { class_name, .. } = val.view()
                 && !self.has_user_method(class_name.as_str(), "STORE")
             {
-                let _ = self.try_user_find_method_dispatch(&val, "sink", &[]);
+                let sunk = self.try_user_find_method_dispatch(&val, "sink", &[]);
                 self.apply_pending_caller_var_writeback(code);
+                sunk.transpose()?;
                 *ip += 1;
                 return Ok(());
             }
@@ -176,9 +178,10 @@ impl Interpreter {
                 // already observes, and a by-name write the return merge
                 // recorded for this frame is drained here as an ordinary
                 // method call drains it (same as CallDefined).
-                let _ =
+                let sunk =
                     self.vm_run_instance_method(cn, attrs, "sink", Vec::new(), Some(val.clone()));
                 self.apply_pending_caller_var_writeback(code);
+                sunk?;
                 *ip += 1;
                 return Ok(());
             }
@@ -191,7 +194,7 @@ impl Interpreter {
             // Only a LazyList or a Seq takes the arms below that need
             // the payload, so anything else skips the `view()` decode
             // (two tag probes) and goes straight to the Failure/Proc tail.
-            let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
+            let lazy_payload = val.is_lazy_list_value() || val.holds_seq_body();
             match lazy_payload.then(|| val.view()) {
                 // A `.cache`-returned view is a cached, re-iterable list;
                 // sinking it is a no-op and must NOT drain the underlying
@@ -221,6 +224,12 @@ impl Interpreter {
                     // an IO::Handle.lines source) are observable.
                     let body = std::sync::Arc::clone(&body);
                     self.sink_seq_body(&body)?;
+                }
+                Some(ValueView::HyperSeq(body) | ValueView::RaceSeq(body)) => {
+                    if body.is_hyper_stage() {
+                        let body = std::sync::Arc::clone(&body);
+                        self.sink_seq_body(&body)?;
+                    }
                 }
                 _ => {
                     // Sinking an unhandled Failure throws (Raku behavior) —

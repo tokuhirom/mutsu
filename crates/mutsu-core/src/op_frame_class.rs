@@ -123,6 +123,8 @@ impl OpCode {
             | OpCode::GetEnvIndex(..)
             | OpCode::ExistsEnvIndex(..)
             | OpCode::GetImportedVar { .. }
+            | OpCode::PushScalarBesideType(..)
+            | OpCode::PopScalarBesideType { .. }
             | OpCode::GetHookExport { .. }
             | OpCode::GetOuterVar { .. }
             | OpCode::GetOuterCapture { .. } => FrameOpClass::NameRead,
@@ -153,6 +155,7 @@ impl OpCode {
             | OpCode::PublishExportStashVar { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }
+            | OpCode::CallerVarCell { .. }
             | OpCode::SymbolicDerefStore(..)
             | OpCode::IndirectTypeLookupStore
             | OpCode::IndirectSymbolBind(..) => FrameOpClass::NameWrite,
@@ -185,6 +188,7 @@ impl OpCode {
             | OpCode::CallMethodDynamic { .. }
             | OpCode::CallMethodDynamicMut { .. }
             | OpCode::AssignCallOnValue
+            | OpCode::RunAssignedCall(_)
             | OpCode::CallOnValue { .. }
             | OpCode::CallOnCodeVar { .. }
             | OpCode::HyperMethodCallDynamic { .. } => FrameOpClass::Dispatch,
@@ -321,8 +325,8 @@ impl OpCode {
             | OpCode::IntMod
             | OpCode::Gcd
             | OpCode::Lcm
-            | OpCode::InfixMin
-            | OpCode::InfixMax
+            | OpCode::InfixMin { .. }
+            | OpCode::InfixMax { .. }
             | OpCode::StringRepeat
             | OpCode::ListRepeat { .. }
             | OpCode::FunctionCompose

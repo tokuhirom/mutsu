@@ -12,6 +12,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
+        self.reify_hyper_stage(&left)?;
         // A `submethod BUILD`/`TWEAK` run by the mixin can mutate a captured-outer
         // caller lexical (`my $n=0; role R { submethod TWEAK { $n++ } }; $x does
         // R`); see exec_does_op for why no whole-frame sync/snapshot is needed.

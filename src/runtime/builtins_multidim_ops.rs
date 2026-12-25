@@ -299,6 +299,11 @@ impl Interpreter {
                     // lookup use `(0,0,0)`, not the raw `("0",0e0,0.0)`. Only do
                     // this when the current level is an array — a Str into a hash
                     // is a genuine key and must stay a string.
+                    let idx = &if matches!(current.view(), ValueView::Array(..)) {
+                        self.object_subscript(idx.clone())?
+                    } else {
+                        idx.clone()
+                    };
                     let coerced = if matches!(current.view(), ValueView::Array(..))
                         && matches!(
                             idx.view(),

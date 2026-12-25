@@ -132,18 +132,20 @@ impl Interpreter {
     /// for its resumption, taken before the block's exit; `None` when `e` is
     /// no such suspension.
     // Cost: O(m) for the message compare; on a suspension O(o + s), o =
-    // `owned_slots`, s = the operands the body left.
+    // the slots the block declares, s = the operands the body left.
     pub(super) fn block_suspension(
         &mut self,
         e: &RuntimeError,
         code: &CompiledCode,
         stack_base: usize,
-        owned_slots: &rustc_hash::FxHashSet<usize>,
+        facts: &mutsu_core::op_scan_index::BlockRangeFacts,
     ) -> Option<BlockSuspension> {
         is_suspension(e).then(|| BlockSuspension {
             body_stack: self.suspended_body_stack(e, code, stack_base),
-            slots: owned_slots
+            slots: facts
+                .owned_slots
                 .iter()
+                .chain(&facts.bound_slots)
                 .map(|&slot| (slot, self.locals[slot].clone()))
                 .collect(),
             dynamics: self.declared_block_dynamics(),
@@ -197,7 +199,7 @@ impl Interpreter {
     pub(super) fn reenter_suspended_block(
         &mut self,
         code: &CompiledCode,
-        owned_slots: &rustc_hash::FxHashSet<usize>,
+        facts: &mutsu_core::op_scan_index::BlockRangeFacts,
     ) {
         for name in std::mem::take(&mut self.async_state.gather_resume_declared) {
             let hidden = self.env().get_sym(name).cloned();
@@ -208,7 +210,8 @@ impl Interpreter {
                 set.insert(name);
             }
             for &slot in code.local_slots_of(name) {
-                if owned_slots.contains(&(slot as usize)) {
+                let slot_no = slot as usize;
+                if facts.owned_slots.contains(&slot_no) || facts.bound_slots.contains(&slot_no) {
                     let value = self.locals[slot as usize].clone();
                     self.env_mut().insert_sym(name, value);
                 }

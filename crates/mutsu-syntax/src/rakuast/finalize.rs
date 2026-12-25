@@ -878,7 +878,7 @@ mod tests {
             "my $s = 'abc'; say $s.subst(/b/, 'X'); say S/b/Y/ given $s;",
             "my $s = 'abc'; $s ~~ s[b] = uc $/; $s ~~ s:2nd/a/c/;",
             "my $s = 'abc'; $s ~~ s:i:x(2)/a/{$s}/; say $s;",
-            "my $s = 'abc'; $s ~~ tr/a-c/A-C/; say $s; say $s.trans('A' => 'x');",
+            "my $s = 'abc'; $s ~~ tr/a..c/A..C/; say $s; say $s.trans('A' => 'x');",
             "my $s = 'abc'; say (S:g:ii/b/Z/ given $s); $s ~~ s[b] += 1;",
             "use NativeCall; sub f(int:D $x, num:_ $y) { $x }; say f(2, 1e0); say int:D.^name;",
             "my @a = 1, 2; my $v = 9; @a[0] := $v; my %h; %h<k> := $v; %h{'j'} := 1 => 2; say @a.raku;",

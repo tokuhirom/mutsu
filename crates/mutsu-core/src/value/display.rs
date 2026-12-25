@@ -118,6 +118,14 @@ pub fn is_core_metamodel_name(name: &str) -> bool {
     NAMES.binary_search(&name).is_ok()
 }
 
+/// The name the stub of a `my module S { ... }` waits under for its
+/// definition. `name` is the written name or the definition's own storage
+/// name; an `our` stub waits under the written name.
+// Cost: O(n), n = bytes of the name.
+pub fn my_package_stub_name(name: &str) -> String {
+    format!("{}\u{0}my-stub", user_facing_type_name(name))
+}
+
 /// A lexically-scoped `my class`/`my role` whose bare name collides with an
 /// earlier same-named lexical declaration is stored in the registry under a
 /// mangled internal name `Foo\u{0}<site-id>` so its instances keep their own
@@ -1113,14 +1121,9 @@ impl Value {
             // objects stringify (and so `eq`) differently even with equal attributes.
             // A storage name (a lexical class's `K\0<id>`, a role pun's `R\0pun`)
             // shows its user-facing spelling, as `.^name` does.
-            // A grammar's cursor is a `Match`: its `Str` is the text matched.
-            ValueView::Instance {
-                class_name,
-                attributes,
-                id,
-            } => crate::value::match_view::live_cursor_text(&attributes).unwrap_or_else(|| {
+            ValueView::Instance { class_name, id, .. } => {
                 format!("{}<{}>", user_facing_type_name(class_name.as_str()), id)
-            }),
+            }
             ValueView::Junction { kind, values } => {
                 let kind_str = match kind {
                     JunctionKind::Any => "any",

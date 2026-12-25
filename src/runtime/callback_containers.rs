@@ -55,6 +55,30 @@ pub(crate) fn callback_writes_typed_elements(source: &Value, func: &Value) -> bo
         .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw" || t == "raw"))
 }
 
+/// Whether none of `args` is a container or `Iterable`: with either among
+/// them, every element of a `*@x` gets a container of its own. A call site
+/// marked bare still asks, since the value of a constant, a topic or a
+/// routine's result is known only here.
+// Cost: O(a), a = arguments.
+pub(crate) fn all_bare_scalars(args: &[Value]) -> bool {
+    !args.iter().any(|arg| {
+        arg.is_container_ref()
+            || arg.is_varref()
+            || crate::vm::vm_item_arg_container::is_iterable_item(arg)
+    })
+}
+
+/// What a callback is told of `chunk`, the elements one call of it gets:
+/// those of an `immutable` source (a `List`, not an Array) have no container,
+/// so a `*@x` holds the bare values unless one of them is flattened into it.
+// Cost: O(c), c = elements of the chunk.
+pub(crate) fn bare_chunk(immutable: bool, chunk: &[Value]) -> crate::opcode::BareArgs {
+    crate::opcode::BareArgs {
+        positional: immutable && all_bare_scalars(chunk),
+        named: false,
+    }
+}
+
 /// Whether `body` uses the parameter `name` for anything but its value; a
 /// write to a `$x` counts as a use of the value.
 // Cost: O(n), n = AST nodes of the body.
@@ -220,4 +244,22 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
             && matches!(kind, NameKind::AssignTarget | NameKind::Term)
             && name.trim_start_matches('\\') == self.name;
     }
+}
+
+/// The result of one call of `callable` as a loop keeps it that reads its
+/// results after the last call: the value, where every call answers the one
+/// container it stored into ([`CompiledCode::answers_stored_capture`]).
+///
+/// [`CompiledCode::answers_stored_capture`]: crate::opcode::CompiledCode::answers_stored_capture
+// Cost: O(1) unless the call answered a container; O(k) then, k = the body's
+// opcodes.
+pub(crate) fn kept_result(callable: &Value, result: Value) -> Value {
+    if result.is_container_ref()
+        && let ValueView::Sub(data) = callable.view()
+        && let Some(cc) = data.compiled_code.as_ref()
+        && cc.answers_stored_capture()
+    {
+        return result.deref_container();
+    }
+    result
 }

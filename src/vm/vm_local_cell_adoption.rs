@@ -93,6 +93,63 @@ impl Interpreter {
         }
     }
 
+    /// Whether the name `source`, which `alias` is recorded as bound to, may
+    /// denote another variable than the one whose container `alias` holds:
+    /// `{ my $v = 5; $q := $v }; my $r := $q` beside an outer `$v`. The slot of
+    /// a variable out of scope can still hold its container, so a name with
+    /// several slots never vouches for one.
+    // Cost: O(1) with a compiler slot, else O(l), l = the chunk's locals.
+    pub(super) fn alias_outlives_its_source(
+        &self,
+        code: &CompiledCode,
+        alias_slot: Option<u32>,
+        alias: &str,
+        source: &str,
+    ) -> bool {
+        let Some(slot) = bind_source_local_slot(code, alias_slot, alias) else {
+            return false;
+        };
+        let held = &self.locals[slot];
+        let slots = code.local_slots_of(Symbol::intern(source));
+        held.is_container_ref()
+            && match slots {
+                [] => false,
+                [only] => !self
+                    .locals
+                    .get(*only as usize)
+                    .is_some_and(|v| v.same_binding(held)),
+                _ => true,
+            }
+    }
+
+    /// Whether `container`, found by the name of slot `idx`, is the container
+    /// of another variable of that name in this chunk: another slot of the
+    /// name holds it, and slot `idx` does not.
+    // Cost: O(s), s = the chunk's slots of the name.
+    pub(super) fn container_of_shadowed_slot(
+        &self,
+        code: &CompiledCode,
+        idx: usize,
+        container: &Value,
+    ) -> bool {
+        let Some(&sym) = code.locals_sym.get(idx) else {
+            return false;
+        };
+        let slots = code.local_slots_of(sym);
+        slots.len() > 1
+            && slots.iter().any(|&other| {
+                other as usize != idx
+                    && self
+                        .locals
+                        .get(other as usize)
+                        .is_some_and(|v| v.is_container_ref() && v.same_binding(container))
+            })
+            && !self
+                .locals
+                .get(idx)
+                .is_some_and(|v| v.same_binding(container))
+    }
+
     /// The container (a `ContainerRef` or `Proxy`) env holds under slot
     /// `idx`'s name that a store into the slot may treat as the slot's own
     /// variable. A local that something reads by name (`needs_env_sync`)
@@ -125,18 +182,7 @@ impl Interpreter {
         }
         // The container of another variable of the name in this chunk (an
         // enclosing scope's, whose slot holds it) is not this one's.
-        if let Some(&sym) = code.locals_sym.get(idx)
-            && let slots = code.local_slots_of(sym)
-            && slots.len() > 1
-            && slots.iter().any(|&other| {
-                other as usize != idx
-                    && self
-                        .locals
-                        .get(other as usize)
-                        .is_some_and(|v| v.is_container_ref() && v.same_binding(hit))
-            })
-            && !self.locals.get(idx).is_some_and(|v| v.same_binding(hit))
-        {
+        if self.container_of_shadowed_slot(code, idx, hit) {
             return None;
         }
         match hit.view() {

@@ -102,6 +102,7 @@ pub fn parse_to_heredoc_with_flags<'a>(
     flags: &crate::parser::primary::quote_adverbs::QuoteFlags,
     interpolate: bool,
 ) -> PResult<'a, Expr> {
+    use super::heredoc_margin::Interpolated;
     use crate::parser::primary::quote_adverbs::process_content_with_flags;
 
     let (r, delimiter) = parse_to_heredoc_delimiter(input)?;
@@ -153,7 +154,12 @@ pub fn parse_to_heredoc_with_flags<'a>(
         let content = if terminator_indent == 0 {
             content.to_string()
         } else {
-            dedent_heredoc(content, terminator_indent)
+            super::heredoc_margin::dedent(
+                content,
+                terminator_indent,
+                heredoc_start,
+                Interpolated::of(flags, interpolate),
+            )
         };
         let after_terminator = &heredoc_start[terminator_end.expect("terminator end")..];
         let after_terminator = after_terminator
@@ -306,57 +312,6 @@ pub fn ws_column_width(s: &str) -> usize {
         }
     }
     col
-}
-
-/// Dedent heredoc content by removing leading whitespace matching the terminator's
-/// visual column width. Tabs are treated as stops at every 8 columns so that
-/// mixed tab/space indentation is handled correctly.
-pub fn dedent_heredoc(content: &str, terminator_indent_bytes: usize) -> String {
-    // First, compute the terminator indent as a column width.
-    // We receive the raw byte length of the terminator's leading whitespace,
-    // so reconstruct the whitespace string to measure its column width.
-    // However, the caller only passes byte length, so we need the actual
-    // whitespace chars. Instead, accept the byte-based indent and re-derive
-    // the column width from the terminator line.
-    // Since we can't access the terminator line here, we use an alternative:
-    // compute column width from the content's context.
-    //
-    // Actually, the cleanest approach: take column-based indent directly.
-    // For now, we'll use the byte-based indent for the simple (spaces-only
-    // or tabs-only) case and fall through to column-based for mixed.
-    dedent_heredoc_by_columns(content, terminator_indent_bytes)
-}
-
-pub fn dedent_heredoc_by_columns(content: &str, target_cols: usize) -> String {
-    let mut dedented = String::new();
-    for segment in content.split_inclusive('\n') {
-        let mut col = 0usize;
-        let mut strip_pos = 0usize;
-        for ch in segment.chars() {
-            if col >= target_cols {
-                break;
-            }
-            match ch {
-                ' ' => {
-                    col += 1;
-                    strip_pos += 1;
-                }
-                '\t' => {
-                    let next_col = (col / 8 + 1) * 8;
-                    if next_col > target_cols {
-                        // Tab overshoots the target — stop here without
-                        // consuming it (the tab will remain in the output).
-                        break;
-                    }
-                    col = next_col;
-                    strip_pos += 1;
-                }
-                _ => break,
-            }
-        }
-        dedented.push_str(&segment[strip_pos..]);
-    }
-    dedented
 }
 
 /// How many blocks open before the marker `rest` (the text after a heredoc

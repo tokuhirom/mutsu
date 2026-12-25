@@ -267,6 +267,12 @@ impl Interpreter {
                                 &export_tags,
                             );
                         }
+                    } else if !self.module.suppress_exports
+                        && scope == crate::ast::SubScope::Our
+                    {
+                        // An `our sub` of an `EXPORT::<tag>` package is
+                        // exported by being there.
+                        self.export_implicit_stash_sub(name.as_str(), multi);
                     }
                     if multi && !self.module.suppress_exports {
                         self.refresh_exported_multi_family(name.as_str(), multi_keys, None);
@@ -372,7 +378,7 @@ impl Interpreter {
     ///
     /// Cost: O(f), f = registered routines (the scan for `name`'s multi
     /// candidates).
-    fn export_nested_sub_into(&mut self, outer: &str, source: &str, name: &str, tags: &[String]) {
+    pub(super) fn export_nested_sub_into(&mut self, outer: &str, source: &str, name: &str, tags: &[String]) {
         let mut tags = tags.to_vec();
         if tags.is_empty() {
             tags.push("DEFAULT".to_string());

@@ -20,6 +20,7 @@ impl Interpreter {
         // ADR-0058: numifying a Seq counts its elements, so a still-deferred
         // `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;
+        self.read_hyper_seq(&val, crate::value::HyperRead::Cache)?;
         // Auto-FETCH Proxy containers
         let val = loan_env!(self, auto_fetch_proxy(&val))?;
         // Junction auto-threading for prefix:<+>
@@ -210,6 +211,7 @@ impl Interpreter {
         // ADR-0058: stringifying a Seq renders its elements, so a
         // still-deferred `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;
+        self.read_hyper_seq(&val, crate::value::HyperRead::Cache)?;
         // Auto-FETCH Proxy containers
         let val = loan_env!(self, auto_fetch_proxy(&val))?;
         // A `ContainerRef` is transparent to string coercion: `~$x` renders
@@ -657,12 +659,12 @@ impl Interpreter {
     pub(crate) fn build_upto_range(&mut self, bound: Value) -> Result<Value, RuntimeError> {
         // The bound is read by value: a `Proxy` (an element of a native
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
-        let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
+        let bound = loan_env!(self, auto_fetch_proxy(&bound))?.into_deref();
         Self::unhandled_failure_error(&bound)?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
         // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.
-        let written = bound.as_allomorph();
+        let written = bound.as_mixed_in_number();
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).

@@ -1,16 +1,5 @@
 use super::*;
-
-/// The junction a container holds, or `value` itself when it holds none.
-// Cost: O(1).
-fn contained_junction(value: Value) -> Value {
-    if matches!(value.view(), ValueView::ContainerRef(_)) {
-        let held = value.deref_container().descalarize().clone();
-        if matches!(held.view(), ValueView::Junction { .. }) {
-            return held;
-        }
-    }
-    value
-}
+use crate::runtime::seq_helpers::match_aside::regex_is_part_of_match;
 
 /// What `~~` answers for the `$/` a regex match left: `$/` holds the list of a
 /// `:g` match as one item, the operator answers the list itself.
@@ -41,13 +30,10 @@ impl Interpreter {
         // Auto-FETCH Proxy containers in binary operations
         let left = loan_env!(self, auto_fetch_proxy(&left))?;
         let right = loan_env!(self, auto_fetch_proxy(&right))?;
-        // Decontainerize Scalar wrappers
-        let left = left.descalarize().clone();
-        let right = right.descalarize().clone();
-        // A closure that answers its own `$x` hands back the variable's
-        // container; the junction in it threads all the same (#23234).
-        let left = contained_junction(left);
-        let right = contained_junction(right);
+        // An operator reads values. A closure that answers its own `$x`, or an
+        // `is rw` accessor, hands back the variable's container (#24116).
+        let left = left.into_deref().into_descalarized();
+        let right = right.into_deref().into_descalarized();
         // A raw BOOT scalar box is its high-level value at an operator
         // (#12881).
         let left = left.hllize_operand();
@@ -110,6 +96,24 @@ impl Interpreter {
             let bool_val = match_result.truthy();
             return Ok(Value::truth(!bool_val));
         }
+        // What `f()` hands back for `$x` is the variable's container (#24116).
+        let left = left.into_deref();
+        let right = right.into_deref();
+        if regex_is_part_of_match(&left, &right) {
+            return self.match_aside(|vm| vm.smartmatch_threaded(left, right, rhs_is_match_regex));
+        }
+        self.smartmatch_threaded(left, right, rhs_is_match_regex)
+    }
+
+    /// [`Self::eval_smartmatch_with_junctions_ex`] of a `~~`, whose regexes set
+    /// the running scope's `$/`.
+    // Cost: one match per eigenstate of either side.
+    fn smartmatch_threaded(
+        &mut self,
+        left: Value,
+        right: Value,
+        rhs_is_match_regex: bool,
+    ) -> Result<Value, RuntimeError> {
         if matches!(left.view(), ValueView::Junction { .. })
             && let Some(answer) = self.junction_topic_match(&left, &right)?
         {
@@ -178,7 +182,7 @@ impl Interpreter {
         self.smart_match_op(left, right, rhs_is_match_regex)
     }
 
-    pub(super) fn smart_match_op(
+    pub(crate) fn smart_match_op(
         &mut self,
         left: Value,
         right: Value,
@@ -190,7 +194,7 @@ impl Interpreter {
         // precedence parser, which can tell a bare `*` from a parenthesized `(*)`
         // / a variable holding a Whatever — those reach here as a Whatever value
         // and must be True, not re-primed. So do NOT autoprime here; fall through
-        // to `vm_smart_match`, whose `pure_smart_match((_, Whatever)) => true`
+        // to `vm_try_smart_match`, whose `pure_smart_match((_, Whatever)) => true`
         // arm returns True.
         let is_regex = right.is_regex_shape();
         let closure_scope = self.install_regex_closure_scope(&right);

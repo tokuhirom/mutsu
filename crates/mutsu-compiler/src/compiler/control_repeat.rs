@@ -13,7 +13,7 @@ impl Compiler {
         is_until: bool,
     ) {
         let (pre_stmts, loop_body, post_stmts) =
-            self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+            self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
         if let Some(init_stmt) = init {
             self.compile_stmt(init_stmt);
         }
@@ -86,11 +86,35 @@ impl Compiler {
                 // loop tests.
                 let supplied = Self::loop_supplied_condition(cond_expr, is_until);
                 self.exempt_condition(supplied);
-                self.compile_condition_expr(supplied);
-                self.code.emit(OpCode::Dup);
-                if binds_args {
+                // A sigilless parameter is the condition's container.
+                let raw_param = condition_param.filter(|name| {
+                    name.starts_with("mutsu-repeat-raw-")
+                        && !matches!(
+                            supplied,
+                            Expr::Literal(_)
+                                | Expr::RegexLiteral { .. }
+                                | Expr::MatchRegexTree { .. }
+                        )
+                });
+                if let Some(name) = raw_param {
+                    self.compile_expr(&Expr::AssignExpr {
+                        name: name.to_string(),
+                        expr: Box::new(supplied.clone()),
+                        is_bind: true,
+                    });
+                } else {
+                    self.compile_condition_expr(supplied);
+                    self.code.emit(OpCode::Dup);
+                }
+                if raw_param.is_some() {
+                } else if binds_args {
                     self.emit_block_args_bind(Self::loop_supplied_condition(cond_expr, is_until));
                 } else if let Some(name) = condition_param {
+                    // The hidden name a parameter takes its value from is
+                    // bound: an assignment would itemize a list.
+                    if name.starts_with("mutsu-") {
+                        self.code.emit(OpCode::MarkBindContext);
+                    }
                     self.emit_set_named_var(name);
                 } else {
                     self.emit_inlined_body_placeholder_bind_value(

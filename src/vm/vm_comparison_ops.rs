@@ -87,8 +87,7 @@ fn complex_parts(v: &Value) -> (f64, f64) {
 /// The left operand is checked first; `None` for every other operand pair.
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
 fn str_numeric_pair_failure(l: &Value, r: &Value) -> Option<Value> {
-    crate::runtime::utils::str_numeric_operand_failure(l)
-        .or_else(|| crate::runtime::utils::str_numeric_operand_failure(r))
+    crate::runtime::utils::operand_pair_failure(l, r)
 }
 
 /// The operand whose own `.Numeric` came back a `Failure` (`"a".IO`, a `Cool`
@@ -279,7 +278,7 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
 pub(super) fn get_list_elements(v: &Value) -> Option<&[Value]> {
     // Delegates to the value-wall accessor: the slice borrows from `v`
     // directly, which a `view()` guard cannot provide.
-    v.as_list_items_with_hyper()
+    v.as_list_items()
 }
 
 /// Check if a value is any range variant.
@@ -420,6 +419,8 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<==>", &l, &r)? {
                 return Ok(value);
             }
+            vm.read_hyper_seq(&l, crate::value::HyperRead::Cache)?;
+            vm.read_hyper_seq(&r, crate::value::HyperRead::Cache)?;
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("==", &l, &r)?;
             check_type_object_in_numeric_context(&l)?;
@@ -923,12 +924,16 @@ impl Interpreter {
 /// does: `"0.1234567890123456789012345"` is the exact Rat, not an f64, so
 /// `0.1234567890123456789012345 == "0.1234567890123456789012345"` holds
 /// (Math::Root compares a 20 000-digit FatRat with a digit string). An
-/// empty or blank string is 0. `None` for a non-Str operand.
+/// empty or blank string is 0. A Range is its number of elements, a Set, Bag
+/// or Mix its total. `None` for any other operand.
 ///
-// Cost: O(c), c = chars of the string.
+// Cost: O(c), c = chars of the string; O(e), e = entries of a Bag or Mix.
 pub(super) fn numeric_comparison_operand(v: &Value) -> Result<Option<Value>, RuntimeError> {
     if let Some(len) = range_numeric_len(v) {
         return Ok(Some(len));
+    }
+    if v.is_quanthash() {
+        return Ok(Some(runtime::coerce_to_numeric(v.clone())));
     }
     let ValueView::Str(s) = v.view() else {
         return Ok(None);

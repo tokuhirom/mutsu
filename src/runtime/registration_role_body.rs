@@ -98,7 +98,14 @@ impl Interpreter {
         if decl.is_my || decl.is_our {
             self.types.registry_mut().role_class_level_attrs.insert(
                 (cx.name.to_string(), attr_name_str.clone()),
-                decl.default.clone(),
+                super::decl_types::RoleClassLevelAttr {
+                    sigil: decl.sigil,
+                    scalar: super::class_scoped_accessor::ClassLevelScalar {
+                        type_constraint: decl.type_constraint.clone(),
+                        is_default: decl.is_default.clone(),
+                    },
+                    initializer: decl.default.clone(),
+                },
             );
             return Ok(());
         }
@@ -436,7 +443,7 @@ impl Interpreter {
         let names: Vec<String> = deferred_body_ops
             .iter()
             .filter_map(|op| match &op.raw {
-                Stmt::SubDecl { name, multi: false, .. } => Some(crate::qualified::qualified_text(role_name, name.as_str()).to_string()),
+                Stmt::SubDecl { name, .. } => Some(crate::qualified::qualified_text(role_name, name.as_str()).to_string()),
                 _ => None,
             })
             .collect();

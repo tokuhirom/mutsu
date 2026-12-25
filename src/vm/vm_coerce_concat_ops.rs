@@ -241,6 +241,45 @@ impl Interpreter {
         ))
     }
 
+    /// What `|$x` slips for a value with a role or a value mixed in (`@list but
+    /// R`): the list, hash, Capture, ... below the mixin, or else what a `list`
+    /// method of the role or of the object's class gives. Every other value is
+    /// itself.
+    // Cost: O(1), a tag probe, unless a `list` method runs.
+    fn mixed_in_slip_operand(&mut self, val: Value) -> Result<Value, RuntimeError> {
+        if !val.is_mixin_value() {
+            return Ok(val);
+        }
+        let inner = crate::value::rat_parts::unwrap_mixin(val.clone())
+            .into_deref()
+            .into_descalarized();
+        let supplies_list = match inner.view() {
+            ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::Slip(_)
+            | ValueView::LazyList(_)
+            | ValueView::Hash(_)
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Capture { .. } => return Ok(inner),
+            _ if inner.is_range() => return Ok(inner),
+            ValueView::Instance { class_name, .. } => {
+                self.has_user_method(class_name.as_str(), "list")
+            }
+            _ => false,
+        };
+        if supplies_list || self.types.mixin_composes_method(&val, "list") {
+            return Ok(self
+                .try_compiled_method_or_interpret(val, "list", Vec::new())?
+                .into_deref()
+                .into_descalarized());
+        }
+        Ok(val)
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.
@@ -255,6 +294,7 @@ impl Interpreter {
         // throwing its exception, handled or not (rakudo), instead of being
         // wrapped as one slip item (#19958).
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
+        let val = self.mixed_in_slip_operand(val)?;
         // A lazy-tailed Array slips as its lazy view (ADR-19760).
         let val = Self::lazy_array_view(&val).unwrap_or(val);
         // `|$member` of a `my Array enum` slips its base value's elements.
@@ -300,7 +340,10 @@ impl Interpreter {
             }
             // A `Seq` or `Range` subclass slips the elements of the value it
             // carries (its inherited `list`).
+            // A `Supply` slips what it delivers (`Any.Slip` is
+            // `self.list.Slip`), which waits for its end.
             if (self.has_user_method(&cn, "list")
+                || matches!(cn.as_str(), "Supply")
                 || crate::builtins::native_base::has_iterable_payload(&val)
                 || crate::builtins::native_base::quanthash_payload(&val).is_some())
                 && !self.has_user_method(&cn, "Slip")
@@ -312,6 +355,10 @@ impl Interpreter {
                     return self.exec_make_slip_op();
                 }
             }
+        }
+        if let ValueView::Channel(channel) = val.view() {
+            self.stack.push(Self::channel_list(&channel));
+            return self.exec_make_slip_op();
         }
         // A `Stash` is a `Map` of its symbols, so `|$pkg.WHO` slips the
         // symbol pairs exactly as `|%h` does (UML::Translators builds
@@ -392,6 +439,11 @@ impl Interpreter {
         // sharing it can restructure it meanwhile, so read a copy taken under
         // its stripe (ADR-0068 §16, #13079).
         let val = crate::value::container_read::shared_snapshot(&val).unwrap_or(val);
+        let val = if val.holds_seq_body() && !val.is_seq_value() {
+            self.take_hyper_seq(val.descalarize().clone())?
+        } else {
+            val
+        };
         let items = match val.view() {
             // ADR-0021 I4: `|@l` / `|$list` produce POSITIONAL arguments even
             // when an element happens to be a Pair (e.g. a literal `x => 1`
@@ -414,7 +466,7 @@ impl Interpreter {
             // named) — re-processing here would re-flip an already-correct
             // named item back to positional. Pass through unchanged.
             ValueView::Slip(items) => (*items).to_vec(),
-            ValueView::Seq(items) => items
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => items
                 .iter()
                 .cloned()
                 .map(Self::containerize_pair_item)
@@ -610,7 +662,7 @@ impl Interpreter {
             | ValueView::Routine { is_regex: true, .. } => {
                 // The IMPLICIT topic of a bare regex coerces quietly -- see
                 // `quiet_topic_for_regex_match`.
-                Value::truth(self.regex_bool(&val, true))
+                Value::truth(self.regex_bool(&val, true)?)
             }
             // A type with a user `^find_method` answers `.Bool` itself, as
             // `?$obj` is `$obj.Bool` (Object::Trampoline).

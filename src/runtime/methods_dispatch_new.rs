@@ -37,7 +37,7 @@ impl Interpreter {
             return Err(err);
         }
         let (excl_min, excl_max) = (adverb("excludes-min"), adverb("excludes-max"));
-        if positional.iter().any(|end| end.as_allomorph().is_some()) {
+        if positional.iter().any(|end| end.as_mixed_in_number().is_some()) {
             return crate::vm::vm_misc_typed_range::range_of_endpoints(
                 positional[0].clone(),
                 positional[1].clone(),
@@ -283,6 +283,7 @@ impl Interpreter {
         {
             return Err(err);
         }
+        let match_args = self.match_class_args(target, &args);
         let mut instance = self.dispatch_bless_unallocated(target, args, user_hook)?;
         // `self.bless` inside a role's method, called on the role's type
         // object: the pun class already exists (the method call made it), so
@@ -306,6 +307,7 @@ impl Interpreter {
         // blessed type -- a mixin's roles included (#11209).
         self.install_carray_storage(target, &instance)?;
         self.install_cstruct_storage(&instance);
+        self.complete_match_instance(&instance, match_args);
         Ok(instance)
     }
 
@@ -1356,7 +1358,7 @@ impl Interpreter {
                 Some("num" | "num32" | "num64") => Value::num(0.0),
                 Some("str") => Value::str("".to_string()),
                 Some(tc) => {
-                    let nominal = self.nominal_type_object_name_for_constraint(tc);
+                    let nominal = self.attr_type_object_name(tc);
                     Value::package(crate::symbol::Symbol::intern(&nominal))
                 }
                 None if attr.sigil == '&' => Value::package(crate::sym!("Callable")),

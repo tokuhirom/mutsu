@@ -60,9 +60,9 @@ impl LoopItemSink {
 /// slot (see [`Interpreter::save_loop_topic_local`]).
 pub(super) struct SavedLoopTopic {
     pub(super) slot: usize,
-    value: Value,
+    pub(super) value: Value,
     /// The type constraint the outer `$_` was declared with.
-    declared_type: Option<String>,
+    pub(super) declared_type: Option<String>,
 }
 
 impl Interpreter {
@@ -73,12 +73,20 @@ impl Interpreter {
     /// the value captured before the loop, or removes the key when there was
     /// none. `saved_local` additionally restores the topic's *local slot* when
     /// the frame has one — see [`Interpreter::save_loop_topic_local`].
+    ///
+    /// A loop whose block has a written parameter (`for @a -> $x`) has no `$_`
+    /// of its own: what its body assigned to `$_` is the outer one's value, so
+    /// nothing is put back (#24094).
     pub(super) fn restore_loop_topic(
         &mut self,
+        spec: &ForLoopSpec,
         saved: Option<Value>,
         saved_local: Option<SavedLoopTopic>,
         sink: LoopItemSink,
     ) {
+        if !spec.owns_topic {
+            return;
+        }
         if let Some(saved) = saved_local {
             self.locals[saved.slot] = saved.value;
             if saved.declared_type.is_some() {
@@ -123,7 +131,7 @@ impl Interpreter {
         let declared_type = self
             .own_var_type_constraint_record(crate::symbol::wk::topic())
             .and_then(|stored| stored.as_str().map(str::to_owned));
-        if declared_type.is_some() {
+        if spec.owns_topic && declared_type.is_some() {
             self.set_var_type_constraint("_", None);
         }
         Some(SavedLoopTopic {
@@ -425,10 +433,10 @@ impl Interpreter {
         // A `for` block owns its topic (raku binds `$_` as the block's own
         // implicit parameter), so the enclosing `$_` is restored on every exit —
         // normal, `last`/`next`, and error.
-        let saved_topic = self.env().get("_").cloned();
+        let mut saved_topic = self.env().get("_").cloned();
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
-        let saved_topic_local = self.save_loop_topic_local(spec);
+        let mut saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let saved_topic_source = self.topic_state.take_topic_source();
         let saved_quanthash_bind = std::mem::take(&mut self.topic_state.quanthash_bind_params);
@@ -439,6 +447,20 @@ impl Interpreter {
         let container_binding_full = self.take_container_ref_for(code);
         let container_source_slot = container_binding_full.as_ref().and_then(|(_, s)| *s);
         let container_binding = container_binding_full.map(|(n, _)| n);
+        // `for $_ { $_ = 7 }`: the topic is the enclosing one's container.
+        let outer_topic_readonly =
+            self.outer_topic_readonly(container_binding.as_deref(), items, saved_topic.as_ref());
+        let outer_topic_item = self
+            .outer_topic_cell(
+                code,
+                spec,
+                container_binding.as_deref(),
+                items,
+                &mut saved_topic,
+                &mut saved_topic_local,
+            )
+            .map(|cell| [cell]);
+        let items: &[Value] = outer_topic_item.as_ref().map_or(items, |item| item);
         let mut chunk_mode = LoopItemSink::of(spec);
         // A slot-closed topic (ADR-19613 D1) over a tagged source or a
         // `($a, $b)` list keeps the env `_` too: an item the loop could not
@@ -754,10 +776,17 @@ impl Interpreter {
         // The `.values` of a Map or of a bare-valued hash are such items too:
         // `for %map.values { $_ = 5 }` dies in raku, and `.VAR` is the value's
         // own type (#19816).
+        let total_items = match live {
+            Some(array) => live_array_len(array),
+            None if batched => items.len().div_ceil(arity),
+            None => chunked_items.len(),
+        };
         let topic_readonly = topic_deep_readonly
             || (!spec.is_rw
                 && binds_implicit_topic
-                && (spec.source_items_are_bare || (spec.values_mode && source_immutable_map)));
+                && (spec.source_items_are_bare
+                    || (spec.values_mode && source_immutable_map)
+                    || outer_topic_readonly));
         // `for $x` over a read-only parameter: the topic is that variable.
         let readonly_scalar_source = topic_readonly
             && container_binding.as_deref().is_some_and(|source| {
@@ -771,11 +800,6 @@ impl Interpreter {
             container_binding.as_deref(),
             container_source_slot,
         );
-        let total_items = match live {
-            Some(array) => live_array_len(array),
-            None if batched => items.len().div_ceil(arity),
-            None => chunked_items.len(),
-        };
         // `is copy` loop param (is_rw set, do_writeback suppressed): the param
         // owns a DISTINCT container per iteration. Mutations write through the
         // shared backing node (container identity §3), so binding the element
@@ -889,7 +913,16 @@ impl Interpreter {
         let source_registration = live
             .or(element_alias.indexed_array())
             .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
-        let has_source_vars = !spec.source_var_names.is_empty();
+        // The source's variables are known by their position in the list the
+        // program wrote. A Slip in it gives any number of items, so the index of
+        // an item says which variable it is only when the counts agree
+        // (`for |@l, $p { @r.push($_) }` stored `@l[1]` in `$p`).
+        let source_count = match live {
+            Some(_) => total_items,
+            None => items.len(),
+        };
+        let has_source_vars =
+            !spec.source_var_names.is_empty() && source_count == spec.source_var_names.len();
         #[cfg(feature = "jit")]
         let mut next_index = resume_index;
         'for_loop: loop {
@@ -1203,7 +1236,9 @@ impl Interpreter {
                 let immutable_element = crate::value::readonly_cells_possible()
                     && promoted.as_ref().unwrap_or(&item).is_immutable_element();
                 let bare_buffer_item = immutable_element
-                    || ((source_value_buffer || spec.source_has_bare_items)
+                    || ((source_value_buffer
+                        || spec.source_has_bare_items
+                        || self.loop_source_var_is_value(spec, idx))
                         && !aliased
                         && !item.is_proxy_value());
                 // The per-item sibling of the compile-time `source_items_are_bare`
@@ -1279,9 +1314,12 @@ impl Interpreter {
                 // the source-element writeback stays a no-op for read-only loops.
                 let item = match param_name.as_deref() {
                     Some(name)
-                        if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback =>
+                        if !name.starts_with(['@', '%', '&', '\\'])
+                            && !spec.do_writeback
+                            && !spec.param_sigilless
+                            && !spec.param_raw =>
                     {
-                        Self::itemize_scalar_store(name, item)
+                        Self::itemize_loop_param(name, item)
                     }
                     // An `@`/`%`-sigil parameter binds a Positional/Associative, so
                     // when the element it binds is a shared `ContainerRef` cell —
@@ -1957,7 +1995,12 @@ impl Interpreter {
                             }
                             self.topic_state.restore_topic_source(saved_topic_source);
                             self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             self.suspend_loop_local_scope(code, body_start - 1);
                             return Err(e);
                         }
@@ -1981,7 +2024,12 @@ impl Interpreter {
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
                             }
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             self.pop_loop_local_scope(code);
                             return Err(e);
                         }
@@ -2099,7 +2147,7 @@ impl Interpreter {
         }
         self.topic_state.restore_topic_source(saved_topic_source);
         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         if let Some(e) = pull_error {
             return Err(e);
         }

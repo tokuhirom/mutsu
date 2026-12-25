@@ -42,9 +42,10 @@ pub fn str_needs_dispatch(value: &Value) -> bool {
         if matches!(v.view(), ValueView::Mixin(..)) {
             return true;
         }
-        if v.is_seq_value()
+        if v.holds_seq_body()
             && matches!(v.view(), ValueView::Seq(body)
-                if body.is_map_grep_source() || body.is_gather_source())
+                | ValueView::HyperSeq(body)
+                | ValueView::RaceSeq(body) if body.is_map_grep_source() || body.is_gather_source())
         {
             return true;
         }
@@ -729,10 +730,12 @@ pub fn match_gist(attributes: &AttrMap, depth: usize) -> String {
     {
         return "#<failed match>".to_string();
     }
-    let matched = attributes
-        .get("str")
-        .map(|s| s.to_string_value())
-        .unwrap_or_default();
+    let matched = crate::value::match_view::live_cursor_text(attributes).unwrap_or_else(|| {
+        attributes
+            .get("str")
+            .map(|s| s.to_string_value())
+            .unwrap_or_default()
+    });
     let mut out = format!("\u{FF62}{}\u{FF63}", matched);
 
     // Flatten captures into (from, label, match-value) entries so a quantified

@@ -13,6 +13,7 @@ pub(crate) mod cmp_candidate_tie;
 pub(crate) mod compile_only;
 pub(crate) mod complex_real;
 mod core_routine_count;
+pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
@@ -81,10 +82,12 @@ mod package_keyed;
 pub(crate) mod postcircumfix_assign_form;
 mod published_outer_package;
 mod qualified_param_type;
+pub(crate) mod quanthash_map;
 mod readonly_set;
 mod refused_parents;
 pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
+mod role_concretizations;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
 mod shadowed_body_lexicals;
@@ -1167,6 +1170,9 @@ pub(crate) struct NativeCtorPlan {
     /// dropped on (`native_ctor_plan_cache` is cleared at every class-shape
     /// mutation and generation bump), so the memo cannot outlive it.
     pub(crate) noarg_user_new_declines: std::sync::OnceLock<bool>,
+    /// The class is a grammar or inherits from `Match`: its objects are
+    /// `Match`es.
+    pub(crate) is_match_class: bool,
     /// What decides the `new` candidates of this class. The next memo is
     /// sound only for a set the argument type keys decide.
     pub(crate) new_candidates: std::sync::OnceLock<ctor_user_new::NewCandidates>,
@@ -1530,6 +1536,9 @@ pub(crate) struct IoHandleState {
     mode: IoHandleMode,
     path: Option<String>,
     line_separators: Vec<Vec<u8>>,
+    /// The value `nl-in` was given, which `.nl-in` answers; `None` when only
+    /// `line_separators` tell it.
+    given_nl_in: Option<Value>,
     line_chomp: bool,
     encoding: String,
     file: Option<fs::File>,
@@ -2755,6 +2764,10 @@ pub(crate) struct LetSaveEntry {
     /// object keeps its identity and every holder of it sees the old value
     /// again (#16144).
     pub(crate) method_attr: Option<Box<(Value, String, Vec<Value>)>>,
+    /// The Array or Hash an `@` / `%` variable was bound to when it was saved.
+    /// The restore puts the saved elements back into it, so that every other
+    /// name of the container sees them.
+    pub(crate) aggregate: Option<Value>,
 }
 
 pub(crate) const MAINLINE_UNIT_KEY: &str = "UNIT<mainline>";
@@ -2949,7 +2962,7 @@ mod tests {
         let program = format!("use lib '{}'; use Bad;", dir.to_string_lossy());
         let err = interp.run(&program).unwrap_err();
         assert!(err.message.contains("Failed to parse module 'Bad'"));
-        assert!(err.message.contains("parse error"));
+        assert!(err.message.contains("Missing block"));
 
         let _ = fs::remove_file(mod_path);
         let _ = fs::remove_dir(dir);

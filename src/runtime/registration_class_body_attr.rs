@@ -3,6 +3,7 @@
 //! runtime `has` registration share. Pure mechanical extraction from
 //! `registration_class_decl.rs` — no behavior change.
 
+use super::class_scoped_accessor::ClassLevelScalar;
 use super::registration_class_body::{ClassBodyCx, ClassBodyFlow};
 use super::*;
 
@@ -89,7 +90,9 @@ impl Interpreter {
             decl.sigil,
             // A seeded default (the type object an attribute with no
             // initializer starts as) is not written, so not checked here.
-            decl.default.as_ref().filter(|_| !decl.default_is_seed),
+            decl.default.as_ref().filter(|_| {
+                !decl.default_is_seed && !(decl.sigil == '$' && (decl.is_my || decl.is_our))
+            }),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
             decl.default_is_trait,
@@ -274,6 +277,21 @@ impl Interpreter {
         }
     }
 
+    /// What a class-level `$.x` declared without a value holds: the type
+    /// object of its type, `Any` when it has none. `owner` is what `::?CLASS`
+    /// stands for.
+    // Cost: one type-name resolution.
+    pub(super) fn unset_class_attr(&self, constraint: Option<&str>, owner: &str) -> Value {
+        match constraint {
+            Some(constraint) => {
+                let constraint = constraint.replace("::?CLASS", owner);
+                let (base, _) = crate::runtime::types::strip_type_smiley(&constraint);
+                crate::value::expected_type_object(&self.attr_type_object_name(base))
+            }
+            None => Value::package(crate::symbol::wk::any()),
+        }
+    }
+
     /// The `has` arm of the class-body walk: register the declared attribute
     /// (or class-level attribute) on the class under construction.
     pub(super) fn class_body_has_decl(
@@ -302,8 +320,11 @@ impl Interpreter {
             &attr_name_str,
             decl.sigil,
             // A seeded default (the type object an attribute with no
-            // initializer starts as) is not written, so not checked here.
-            decl.default.as_ref().filter(|_| !decl.default_is_seed),
+            // initializer starts as) is not written, so not checked here. The
+            // container of a `my $.x` checks what it is assigned.
+            decl.default.as_ref().filter(|_| {
+                !decl.default_is_seed && !(decl.sigil == '$' && (decl.is_my || decl.is_our))
+            }),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
             decl.default_is_trait,
@@ -363,7 +384,7 @@ impl Interpreter {
                     (sigil, Some(container)) => self.build_is_type_container(container, sigil),
                     ('@', None) => Value::real_array(Vec::new()),
                     ('%', None) => Value::hash(ValueMap::default()),
-                    _ => Value::NIL,
+                    _ => self.unset_class_attr(decl.type_constraint.as_deref(), cx.name),
                 }
             };
             let initial_value = if let Some(type_constraint) = &decl.type_constraint
@@ -378,6 +399,22 @@ impl Interpreter {
                     &type_constraint,
                     initial_value,
                 )?
+            } else {
+                initial_value
+            };
+            let initial_value = if decl.sigil == '$' {
+                let scalar = ClassLevelScalar {
+                    type_constraint: decl
+                        .type_constraint
+                        .as_ref()
+                        .map(|tc| tc.replace("::?CLASS", cx.name)),
+                    is_default: decl.is_default.clone(),
+                };
+                let written = decl.default.is_some().then_some(initial_value);
+                self.class_level_scalar(&attr_name_str, &scalar, written)?
+            } else if let Some(default) = &decl.is_default {
+                let default = self.eval_decl_trait_arg(default)?;
+                self.tag_container_default(initial_value, default)
             } else {
                 initial_value
             };
@@ -713,6 +750,9 @@ impl Interpreter {
                 return Err(err);
             }
         };
+        if !decl.unknown_traits.is_empty() {
+            self.adopt_attributes_added_by_traits(cx);
+        }
         self.check_definite_attribute_initialized(cx, decl, attr_name)?;
         // A custom trait that re-dispatched to CORE's `:rw` / `:built` /
         // `:default` candidates changes the attribute as if the trait were

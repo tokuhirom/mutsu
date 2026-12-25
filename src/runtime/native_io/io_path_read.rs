@@ -194,6 +194,9 @@ impl Interpreter {
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         let path_buf = self.resolve_io_path_buf(attributes, &p);
+        if let Some(failure) = Self::unknown_open_mode(args) {
+            return Ok(failure);
+        }
         let (
             read,
             write,
@@ -254,7 +257,10 @@ impl Interpreter {
                 truncate,
                 Some(std::path::Path::new(&p)),
             ) {
-                Ok(handle) => handle,
+                Ok(handle) => {
+                    self.keep_given_nl_in(&handle, args)?;
+                    handle
+                }
                 Err(err) => super::fs_errors::open_error_failure(err),
             },
         )

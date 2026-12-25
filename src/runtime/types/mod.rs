@@ -4,6 +4,7 @@ use crate::symbol::Symbol;
 
 pub(crate) mod arity_message;
 mod args_matching;
+mod args_nominal;
 mod readonly_reflection;
 mod args_matching_simple;
 pub(crate) mod where_int_predicate;
@@ -47,6 +48,7 @@ pub(in crate::runtime) use role_set::{
 };
 mod roles;
 mod role_application;
+mod role_initial_value;
 pub(crate) mod running_package;
 mod signature;
 pub(crate) mod slurpy_lazy;
@@ -1802,6 +1804,20 @@ impl crate::runtime::lexical_state::LexicalState {
                 self.mark_readonly(name);
             }
         }
+    }
+
+    /// Set the parameters of a block that a native `map`/`grep`/`first` loop
+    /// runs, inside the loop's readonly scope. They are new variables, so a
+    /// mark on a name of the caller's (`sub f($x, &c)`) is not theirs; the
+    /// body's own prologue marks the readonly ones.
+    // Cost: O(p), p = parameters.
+    pub(crate) fn enter_loop_params(&mut self, params: &[String], syms: &[Symbol]) {
+        if !self.no_readonly_vars() {
+            for &sym in syms {
+                self.unmark_readonly_sym(sym);
+            }
+        }
+        self.mark_placeholder_params_readonly(params);
     }
 
     /// Mark a variable as readonly, recording *why*.

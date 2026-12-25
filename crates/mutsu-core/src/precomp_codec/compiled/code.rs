@@ -68,6 +68,7 @@ impl Encode for CompiledCode {
             method_fatal_pragma,
             return_spec_capture_free,
             return_written_type,
+            package_type_words,
             return_spec_cache: _,
             param_types_capture_free,
             param_type_cache: _,
@@ -227,6 +228,8 @@ impl Encode for CompiledCode {
             shape_inline_plans: _,
             light_closure_shape: _,
             topic_param_code: _,
+            topic_element_code: _,
+            topic_call_code: _,
             task_park_shape: _,
             task_park_reach: _,
             take_reach: _,
@@ -296,6 +299,7 @@ impl Encode for CompiledCode {
         method_fatal_pragma.encode(encoder)?;
         return_spec_capture_free.encode(encoder)?;
         return_written_type.encode(encoder)?;
+        package_type_words.encode(encoder)?;
         param_types_capture_free.encode(encoder)?;
         fatalize_calls.encode(encoder)?;
         caller_topic_dynamic.encode(encoder)?;
@@ -487,6 +491,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             method_fatal_pragma: Decode::decode(decoder)?,
             return_spec_capture_free: Decode::decode(decoder)?,
             return_written_type: Decode::decode(decoder)?,
+            package_type_words: Decode::decode(decoder)?,
             return_spec_cache: Default::default(),
             param_types_capture_free: Decode::decode(decoder)?,
             param_type_cache: Default::default(),
@@ -659,6 +664,8 @@ impl Decode<DecodeCtx> for CompiledCode {
             shape_inline_plans: Default::default(),
             light_closure_shape: Default::default(),
             topic_param_code: Default::default(),
+            topic_element_code: Default::default(),
+            topic_call_code: Default::default(),
             task_park_shape: Default::default(),
             task_park_reach: Default::default(),
             take_reach: Default::default(),

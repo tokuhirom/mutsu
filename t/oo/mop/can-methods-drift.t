@@ -169,8 +169,8 @@ ok (1+2i).^methods.map(*.Str).grep('im'),        'Complex.^methods includes im';
 ok (1+2i).^methods.map(*.Str).grep('reals'),     'Complex.^methods includes reals';
 ok (1+2i).^methods.map(*.Str).grep('conj'),      'Complex.^methods includes conj';
 
-# Methods that mutsu does NOT implement must still report False (no over-claim).
-nok 'abc'.^can('samespace').Bool, 'unimplemented samespace is not over-claimed';
+# A method that does not exist must report False (no over-claim).
+nok 'abc'.^can('no-such-method').Bool, 'a missing method is not over-claimed';
 
 # A method inherited from Any remains callable and appears with :all, but
 # `.^methods` without the adverb lists only this built-in's own methods.

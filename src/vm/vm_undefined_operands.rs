@@ -126,6 +126,8 @@ impl Interpreter {
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
         self.require_infix_operands(op, &left, &right)?;
+        let left = self.seq_operand_count(left)?;
+        let right = self.seq_operand_count(right)?;
         for operand in [&left, &right] {
             // Every integer infix asks for `.Int`, `%%` and `mod` for `.Real`.
             if let ValueView::Complex(re, im) = operand.view()
@@ -190,7 +192,7 @@ impl Interpreter {
                 continue;
             }
             let coercion = crate::runtime::infix_operand_coercion(op);
-            crate::runtime::require_coercion_candidate(operand, coercion)?;
+            crate::runtime::require_infix_candidate(operand, op)?;
             if coercion != "Numeric" {
                 self.require_instance_number(operand, coercion)?;
             }
@@ -492,6 +494,9 @@ impl Interpreter {
             } else {
                 item
             };
+            // A string that is no number makes the sum a Failure, which the
+            // next addend throws.
+            Self::unhandled_failure_error(&total)?;
             total = self.eval_infix_leaf(plus.as_ref(), &total, item)?;
         }
         Ok(total)

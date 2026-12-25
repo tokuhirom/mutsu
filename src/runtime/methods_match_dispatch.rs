@@ -61,6 +61,27 @@ impl Interpreter {
         let Some(pattern) = pattern_arg else {
             return Ok(Value::NIL);
         };
+        // A wrapped regex runs its wrappers once. Without an adverb their Match
+        // is the answer.
+        let pattern = if !(global || overlap || exhaustive)
+            && repeat_bounds.is_none()
+            && nth_arg.is_none()
+            && anchored_pos.is_none()
+            && continue_pos.is_none()
+        {
+            if let Some(found) = self.match_wrapped_regex(pattern, &text) {
+                let found = found?;
+                return Ok(self.publish_wrapped_match(found));
+            }
+            pattern
+        } else {
+            // The wrappers' cursor starts where the search does.
+            let start = anchored_pos.or(continue_pos).unwrap_or(0);
+            if let Some(done) = self.method_through_regex_wrappers(&target, "match", args, start) {
+                return done;
+            }
+            pattern
+        };
         let pat: String = match pattern.view() {
             ValueView::Regex(p) => p.to_string(),
             ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
@@ -141,6 +162,9 @@ impl Interpreter {
                 // discarded (a `{ ... }` block in it would have run anyway).
                 self.regex_match_non_overlapping_from(&pat, &text, scan_from)
             };
+            if let Some(err) = crate::runtime::runtime_init::take_pending_regex_error() {
+                return Err(err);
+            }
             if continue_pos.is_none()
                 && let Some(pos) = anchored_pos
                 && selected.first().is_some_and(|first| first.from != pos)
@@ -267,21 +291,7 @@ impl Interpreter {
                     .unwrap_or(match_obj),
                 None => match_obj,
             };
-            // Set positional capture env vars ($0, $1, ...) from match object
-            let list_v = match_obj.match_list();
-            if let Some(ValueView::Array(list, _)) = list_v.as_ref().map(Value::view) {
-                for (i, v) in list.iter().enumerate() {
-                    self.env.insert(i.to_string(), v.clone());
-                }
-            }
-            // Set named capture env vars from match object
-            let named_v = match_obj.match_named();
-            if let Some(ValueView::Hash(named_hash)) = named_v.as_ref().map(Value::view) {
-                for (k, v) in named_hash.iter() {
-                    self.env.insert(format!("<{}>", k), v.clone());
-                }
-            }
-            self.env.assign_match_var(match_obj.clone());
+            self.publish_match_object(&match_obj);
             Ok(match_obj)
         } else {
             // Propagate any pending quantifier-value error (e.g., from ** {code} quantifiers)
@@ -295,6 +305,23 @@ impl Interpreter {
         }
     }
 
+    /// Set `$/`, `$0`... and `$<name>`... from a Match.
+    // Cost: O(c), c = its captures.
+    pub(super) fn publish_match_object(&mut self, match_obj: &Value) {
+        let list_v = match_obj.match_list();
+        if let Some(ValueView::Array(list, _)) = list_v.as_ref().map(Value::view) {
+            for (i, v) in list.iter().enumerate() {
+                self.env.insert(i.to_string(), v.clone());
+            }
+        }
+        let named_v = match_obj.match_named();
+        if let Some(ValueView::Hash(named_hash)) = named_v.as_ref().map(Value::view) {
+            for (k, v) in named_hash.iter() {
+                self.env.insert(format!("<{}>", k), v.clone());
+            }
+        }
+        self.env.assign_match_var(match_obj.clone());
+    }
 
     /// Resolve :nth argument (Value) into a list of 1-based indices.
     /// Validates that values are positive and monotonically increasing.

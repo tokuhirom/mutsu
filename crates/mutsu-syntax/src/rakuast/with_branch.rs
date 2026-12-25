@@ -94,6 +94,15 @@ pub fn with_then_branch(
         && param_def
             .as_ref()
             .is_none_or(|pd| !pd.sigilless && pd.sub_signature.is_none());
+    // A plain `-> $_` holds the condition's value as one item (#24172).
+    let topic_is_item = pointy_is_topic
+        && param_def
+            .as_ref()
+            .is_none_or(super::pointy_bind::holds_one_item);
+    let as_topic_param = |topic: Expr| match topic_is_item {
+        true => Expr::Itemize(Box::new(topic)),
+        false => topic,
+    };
     let use_given_alias = cond_is_lvalue && (param_name.is_none() || pointy_routes_through_given);
     // A pointy parameter over any other condition (`without Nil -> $s`,
     // `with foo() -> $x`) binds the once-evaluated condition the way the
@@ -211,6 +220,7 @@ pub fn with_then_branch(
         } else {
             cond_expr.clone()
         };
+        let given_topic = as_topic_param(given_topic);
         with_body = vec![Stmt::Given {
             // Plain variables can be topicalized directly, preserving their
             // source container. An element subscript uses the hidden temp;
@@ -241,7 +251,7 @@ pub fn with_then_branch(
         }];
     } else if route_through_given_tmp || pointy_is_topic {
         with_body = vec![Stmt::Given {
-            topic: tmp_var.clone(),
+            topic: as_topic_param(tmp_var.clone()),
             body,
             is_statement_modifier: false,
             with_kind: block_topic,

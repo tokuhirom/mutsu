@@ -45,7 +45,11 @@ pub(crate) fn light_method_site(
         } => (name_idx, None),
         _ => return None,
     };
-    if !cc.const_sym(name_idx).with_str(plain_method_name) {
+    // `leave $code:` compares its target with the frame it finds by name.
+    if !cc
+        .const_sym(name_idx)
+        .with_str(|name| plain_method_name(name) && name != "leave")
+    {
         return None;
     }
     let Some((target_name_idx, target_slot)) = receiver else {
@@ -56,6 +60,9 @@ pub(crate) fn light_method_site(
         Some(slot) if (slot as usize) < cc.locals.len() => slot,
         Some(_) => return None,
         None if topic_param && target == crate::symbol::wk::topic() => 0,
+        None if target == crate::sym!("self") => {
+            return Some(LightMethodSite::Framed { captured: None });
+        }
         None => {
             return target
                 .with_str(captured_receiver_name)
@@ -81,6 +88,83 @@ pub(crate) fn light_method_site(
     })
 }
 
+/// Whether the name constant `name_idx` is an `@` or `%` variable around the
+/// closure, whose name is an ordinary one.
+// Cost: O(|name| + l), l = locals.
+pub(crate) fn captured_aggregate(cc: &CompiledCode, name_idx: u32) -> bool {
+    let sym = cc.const_sym(name_idx);
+    sym.with_str(|name| name.starts_with(['@', '%']) && captured_receiver_name(name))
+        && !cc.locals_sym.contains(&sym)
+}
+
+/// Whether `cc`, a topic-in-a-slot twin, reads its topic after a method call,
+/// which may have written the variable the topic is.
+// Cost: O(n), n = ops.
+pub(crate) fn topic_read_after_method(cc: &CompiledCode) -> bool {
+    let called = cc
+        .ops
+        .iter()
+        .position(|op| matches!(op, OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }));
+    called.is_some_and(|at| {
+        cc.ops[at..]
+            .iter()
+            .any(|op| matches!(op, OpCode::GetLocal(0) | OpCode::GetLocalDeferred(0)))
+    })
+}
+
+/// The built-in functions that act on their arguments alone: none reads or
+/// writes a variable of the frame that calls it, or leaves that frame.
+// Cost: O(|name|).
+pub(crate) fn frame_free_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "abs"
+            | "floor"
+            | "ceiling"
+            | "round"
+            | "truncate"
+            | "sign"
+            | "sqrt"
+            | "exp"
+            | "log"
+            | "log2"
+            | "log10"
+            | "sin"
+            | "cos"
+            | "tan"
+            | "asin"
+            | "acos"
+            | "atan"
+            | "atan2"
+            | "sinh"
+            | "cosh"
+            | "tanh"
+            | "min"
+            | "max"
+            | "sum"
+            | "chars"
+            | "uc"
+            | "lc"
+            | "tc"
+            | "fc"
+            | "flip"
+            | "trim"
+            | "trim-leading"
+            | "trim-trailing"
+            | "substr"
+            | "index"
+            | "rindex"
+            | "ord"
+            | "chr"
+            | "join"
+            | "sprintf"
+            | "elems"
+            | "reverse"
+            | "keys"
+            | "values"
+    )
+}
+
 /// The enclosing variables the arguments of the call at `ip` are, which the
 /// callee may bind.
 // Cost: O(a), a = the call's arguments.
@@ -90,6 +174,14 @@ pub(crate) fn captured_arg_sources(cc: &CompiledCode, ip: usize) -> Vec<Symbol> 
         ..
     }
     | OpCode::CallMethod {
+        arg_sources_idx: Some(idx),
+        ..
+    }
+    | OpCode::CallOnValue {
+        arg_sources_idx: Some(idx),
+        ..
+    }
+    | OpCode::CallOnCodeVar {
         arg_sources_idx: Some(idx),
         ..
     }) = cc.ops[ip]

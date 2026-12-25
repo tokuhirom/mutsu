@@ -329,8 +329,5 @@ pub(crate) fn itemize_elements_for_var_assign(name: &str, value: Value) -> Value
 /// True for the list-destructuring desugar's synthetic staging container,
 /// with or without its sigil.
 pub(crate) fn is_destructure_staging_temp(name: &str) -> bool {
-    matches!(
-        name,
-        "@__destructure_tmp__" | "%__destructure_tmp__" | "__destructure_tmp__"
-    )
+    crate::ast::signature_decl::is_staging_name(name)
 }

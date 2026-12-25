@@ -1068,6 +1068,7 @@ mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
 mod class_body_order;
+mod class_body_types;
 mod code_var_direct_call;
 mod deferred_slip;
 mod expr_call_result;
@@ -1125,6 +1126,7 @@ mod destructure_lane;
 mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
+mod eval_caller_vars;
 mod expr;
 mod expr_andthen;
 mod expr_binary;
@@ -1180,6 +1182,7 @@ mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
 mod str_eq_local_const;
+mod type_beside_scalar;
 mod with_defined;
 mod with_topic_alias;
 pub use helpers_method_body::method_body_key;
@@ -1482,6 +1485,8 @@ pub struct Compiler {
     /// `my &h` compiled as a registry call and reached the unit's `sub h`
     /// whenever the by-name view of `&h` was stale (#22041).
     param_chunk_visible_amps: std::collections::HashSet<String>,
+    /// What an `EVAL`'d unit sees of the call around it (`eval_caller_vars.rs`).
+    eval_caller_vars: eval_caller_vars::EvalCallerVars,
     /// Names the compilation unit writes through `OUTER::` (`$OUTER::x = 1`,
     /// `$OUTER::x := $y`, `$OUTER::x++`, any mention of `@OUTER::a` /
     /// `%OUTER::h`), each with whether one of those
@@ -1736,6 +1741,9 @@ pub struct Compiler {
     /// that a container it may be is not seen (`Compiler::note_value_only`);
     /// 0 when there is none. Compared, never dereferenced.
     value_only_expr: usize,
+    /// The address of the arguments of the `flat` call in `$x = flat($x, 4)`,
+    /// 0 for none: it reads the value of each ([`Self::note_copied_list`]).
+    flat_into_own_argument: usize,
     /// One-shot, read with [`Self::next_scope_decl_transparent`]: that scope
     /// is a source block all the same, which `OUTER::` counts (the last
     /// `{ ... }` of a block or an `EVAL`).
@@ -1866,6 +1874,12 @@ pub struct Compiler {
     /// What the class body being compiled declares at its own level
     /// (`my_over_our.rs`).
     class_body_names: Option<my_over_our::ClassBodyNames>,
+    /// The names a class body around this code declares both as a type and
+    /// as a scalar (`type_beside_scalar.rs`).
+    types_beside_scalars: std::collections::HashSet<String>,
+    /// The types the class bodies around this code declare. The scope chain
+    /// does not list them: each statement of such a body is its own chunk.
+    class_body_types: class_body_types::ClassBodyTypes,
     /// ADR-0037 §2.3: set only for an EVAL unit whose `context => $ctx` named
     /// a routine that had already exited the dynamic call stack when the
     /// `EVAL` ran (decided once, at EVAL entry, by `builtin_eval`). Only
@@ -2041,6 +2055,11 @@ pub struct Compiler {
     /// as a call's own argument list would. Read and cleared at entry, like
     /// `pending_rw_arg_list_callee`.
     pending_named_arg_list: bool,
+    /// When true, the next `Expr::ArrayLiteral` compiled is the argument list
+    /// of `$code(...) = v`: a `$` variable in it is its Scalar whatever it
+    /// holds, as for a named routine. Read and cleared at entry, like
+    /// `pending_rw_arg_list_callee`.
+    pending_code_arg_list: bool,
     /// When true, the *immediate* upcoming `compile_call_arg` call compiles a
     /// `:=` bind/rebind target (`my $x := @a[$i]`), not a genuine function-call
     /// argument. `compile_call_arg` reads this once at entry and clears it
@@ -2178,6 +2197,10 @@ pub struct Compiler {
     /// an `is rw` parameter refuses it (#20155). Closures see it through
     /// [`Self::enclosing_readonly_scalar_params`].
     readonly_env_topic: bool,
+    /// The innermost topic loop goes over values in no container (`for 1, 2`):
+    /// the slot of its `$_`, `Some(None)` for an env-held one. `None` = no
+    /// such loop, or another topicalizer is nearer.
+    bare_for_topic: Option<Option<u32>>,
     /// The sigilless source (`\obj`'s term key) a `with` temp was initialized
     /// from (`with obj { ... }`): the topicalizing `given` tags that source,
     /// so the topic aliases its container when it is bound to one (#20155).
@@ -2710,6 +2733,7 @@ impl Compiler {
             enclosing_scopes: Vec::new(),
             declaring_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
+            eval_caller_vars: Default::default(),
             outer_write_names: Default::default(),
             keys_shared_ahead: Default::default(),
             caller_scope_names: Default::default(),
@@ -2760,6 +2784,7 @@ impl Compiler {
             next_scope_decl_transparent: false,
             in_protect_fallback: false,
             value_only_expr: 0,
+            flat_into_own_argument: 0,
             next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
             decl_initializer_aggregates: Vec::new(),
@@ -2793,6 +2818,8 @@ impl Compiler {
             my_over_our: Default::default(),
             our_over_my: Default::default(),
             class_body_names: None,
+            types_beside_scalars: Default::default(),
+            class_body_types: Default::default(),
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
@@ -2818,6 +2845,7 @@ impl Compiler {
             readonly_return_param_types: std::collections::HashMap::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
+            pending_code_arg_list: false,
             pending_named_arg_list: false,
             bind_target_direct: false,
             call_arg_direct: false,
@@ -2839,6 +2867,7 @@ impl Compiler {
             readonly_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
             readonly_env_topic: false,
+            bare_for_topic: None,
             with_tmp_sources: std::collections::HashMap::new(),
             pointy_param_must_hold: None,
             with_temp_holds_element: false,
@@ -3651,6 +3680,9 @@ impl Compiler {
             if self.param_chunk_visible_amps.contains(&key) {
                 return AmpBinding::Visible;
             }
+            if let Some(state) = self.eval_caller_binding(sym) {
+                return state;
+            }
             // An `EVAL`'s caller's `&name` (`seed_eval_caller_code_vars`) is
             // not a scope frame here, but the unit's own `sub name` shadows it
             // all the same (#13855).
@@ -4012,6 +4044,7 @@ impl Compiler {
             sub.enclosing_scopes.clone(),
         );
         sub.detached_from_scopes = self.detached_from_scopes;
+        sub.eval_caller_vars = self.eval_caller_vars.clone();
         sub.enclosing_underscore_implicit = if self.local_map.contains_key("@_") {
             self.implicit_underscore
         } else {
@@ -4706,7 +4739,9 @@ impl Compiler {
         let (Expr::ArrayVar(name), Expr::Literal(lit)) = (target.as_ref(), index.as_ref()) else {
             return None;
         };
-        if name != "__destructure_tmp__" || !matches!(lit.view(), crate::ast::LitView::Int(_)) {
+        if !crate::ast::signature_decl::is_staging_name(name)
+            || !matches!(lit.view(), crate::ast::LitView::Int(_))
+        {
             return None;
         }
         Some(Expr::Ternary {
@@ -5402,6 +5437,25 @@ impl Compiler {
             self.fold_ctx.note_folded();
         }
         folded
+    }
+
+    /// The chunk's `$_` is an element of a source whose items are in no
+    /// container (`(1, 2).map({ ... })`).
+    // Cost: O(1).
+    pub fn seed_bare_topic(&mut self) {
+        self.bare_for_topic = Some(self.local_map.get("_").copied());
+    }
+
+    /// Whether `$_` is the topic of a `given` or `for` over values that are in
+    /// no container.
+    // Cost: O(1).
+    pub(super) fn is_bare_topic(&self) -> bool {
+        match self.local_map.get("_") {
+            Some(slot) => {
+                self.readonly_topic_slot == Some(*slot) || self.bare_for_topic == Some(Some(*slot))
+            }
+            None => self.readonly_env_topic || self.bare_for_topic == Some(None),
+        }
     }
 
     /// Whether `name` is a readonly `$` parameter of the routine being compiled,
@@ -6469,6 +6523,8 @@ impl Compiler {
             // not a plain variable gets the empty name, which every consumer
             // skips. Returning nothing for the whole list -- as this used to --
             // dropped the write-through for `$a`/`$b` entirely.
+            // The names go by the position in the source; the loop uses them only
+            // when it runs over as many items (`|@l` may give any number).
             let names: Vec<String> = items
                 .iter()
                 .map(|item| match item.peel_parens() {

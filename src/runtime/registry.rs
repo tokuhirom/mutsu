@@ -470,6 +470,8 @@ pub(crate) struct Registry {
     pub(crate) vmhash_classes: CowTable<HashSet<String>>,
     /// Classes marked `is hidden` (excluded from `.^mro` etc.).
     pub(crate) hidden_classes: CowTable<HashSet<String>>,
+    /// Types marked `is implementation-detail`.
+    pub(crate) implementation_detail_types: CowTable<HashSet<String>>,
     /// Roles an `is R` class header punned: `install_role_puns` registered
     /// an attribute-less stand-in class under the role's own name, which a
     /// later `R.new` must not construct through (#20516).
@@ -698,10 +700,11 @@ pub(crate) struct Registry {
     /// (with role param bindings in scope) to tag `@`/`%` containers.
     pub(crate) role_attribute_default_exprs: Sharded<(String, String), crate::opcode::DeclTraitArg>,
     /// Class-level (`my $.x` / `our $.x`) role attributes: (role-base, attr) ->
-    /// optional default expr. These generate an accessor on the *type object*
+    /// its declaration. These generate an accessor on the *type object*
     /// (not per-instance), so at composition they are copied into the consuming
     /// class's `class_level_attrs` rather than its per-instance attributes.
-    pub(crate) role_class_level_attrs: Sharded<(String, String), Option<crate::opcode::DeclTraitArg>>,
+    pub(crate) role_class_level_attrs:
+        Sharded<(String, String), super::decl_types::RoleClassLevelAttr>,
     /// Every name a class has ever declared a class-level attribute under
     /// (`ClassDef::class_level_attrs`). Only grows. Lets the per-call
     /// "does a class-scoped accessor shadow this method?" query answer the
@@ -836,7 +839,11 @@ pub(crate) struct Registry {
     /// registration has (#22078); the in-place registration of the same
     /// declaration must not repeat them.
     pub(crate) nested_shell_traits_applied: CowTable<HashSet<u64>>,
-    /// Role declaration sites (`decl_id`) a custom declarator's HOW built, with
+    /// `decl_id`s of the lexical classes whose declaration ran ahead of its
+    /// scope ([`crate::ast::DECLARED_EARLY_MARKER`]) and made the type.
+    pub(crate) classes_declared_early: CowTable<HashSet<u64>>,
+    /// Role declaration sites (`decl_id`) that are not to be built again: one
+    /// that ran ahead of its scope, or one a custom declarator's HOW built, with
     /// the role each one registered: the HOW's protocol runs once per
     /// declaration, so a re-entered block keeps that role (#9926).
     pub(crate) how_built_roles: CowTable<HashMap<u64, u64>>,

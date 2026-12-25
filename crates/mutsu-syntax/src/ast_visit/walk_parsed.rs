@@ -17,13 +17,13 @@ pub fn walk_parsed<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedS
     if let ParsedStmt::Conditional(c) = node {
         // Each clause's condition comes before its block.
         v.visit_expr(&c.condition);
-        block(v, &c.then);
+        v.visit_parsed_block(&c.then);
         for clause in &c.clauses {
             v.visit_expr(&clause.condition);
-            block(v, &clause.then);
+            v.visit_parsed_block(&clause.then);
         }
         if let Some(b) = &c.else_block {
-            block(v, b);
+            v.visit_parsed_block(b);
         }
         return;
     }
@@ -158,12 +158,13 @@ pub fn walk_parsed<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedS
         _ => {}
     }
     for b in node.blocks() {
-        block(v, b);
+        v.visit_parsed_block(b);
     }
 }
 
+/// Visits the parameters and the statements of a block.
 // Cost: O(n), n = size of the block.
-fn block<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, b: &'ast ParsedBlock) {
+pub fn walk_parsed_block<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, b: &'ast ParsedBlock) {
     match &b.params {
         BlockParams::None => {}
         BlockParams::List(defs) => params(v, defs),

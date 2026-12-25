@@ -271,6 +271,15 @@ impl Registry {
         self.bump_method_generation();
     }
 
+    /// Empty the chain of the method `name` of `class_name`.
+    // Cost: O(c), c = entries of the chain.
+    pub(crate) fn take_method_wrappers(&mut self, class_name: &str, name: &str) {
+        if let Some(cell) = self.method_wrap_cell(None, class_name, name, 0) {
+            cell.edit_wrappers(|chain| chain.clear());
+            self.bump_method_generation();
+        }
+    }
+
     /// Pop the outermost wrapper off a method candidate's chain, returning it
     /// if the chain was non-empty (ADR-0019 E10's `.unwrap()`-with-no-args
     /// leg).

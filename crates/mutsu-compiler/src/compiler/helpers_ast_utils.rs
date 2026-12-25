@@ -736,8 +736,28 @@ impl Compiler {
                 }
             }
         }
+        // What follows a `unit module` is that package's.
+        let outer = (self.current_package.clone(), self.in_unit_package);
         for stmt in stmts {
-            if let Some((name, registered)) = self.scope_type_ahead(stmt) {
+            if let Some(Stmt::Package {
+                name,
+                is_unit: true,
+                ..
+            }) = crate::ast::package_header::declaration(stmt)
+            {
+                self.current_package = self.qualify_package_name(&name.resolve());
+                self.in_unit_package = true;
+            }
+            // An exported type is wrapped with its export.
+            let types = match stmt {
+                crate::ast::sequence!(inner) => inner.as_slice(),
+                _ => std::slice::from_ref(stmt),
+            };
+            let types: Vec<_> = types
+                .iter()
+                .filter_map(|ty| self.scope_type_ahead(ty))
+                .collect();
+            for (name, registered) in types {
                 match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame.note_type_ahead(&name, registered),
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
@@ -752,6 +772,7 @@ impl Compiler {
                 }
             }
         }
+        (self.current_package, self.in_unit_package) = outer;
     }
 
     /// Record, for this chunk's `EVAL` undeclared-variable check, every
@@ -775,6 +796,7 @@ impl Compiler {
         names.sort_unstable();
         names.dedup();
         let site = crate::opcode::EvalScope {
+            code_vars: self.code_vars_called_by_name(&names),
             names,
             routines: self.lexsubs_in_scope(),
         };

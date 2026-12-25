@@ -578,19 +578,15 @@ impl Interpreter {
         // onto the consuming class as a class-level attribute, so the accessor
         // works on the class type object (`C.x`), matching raku. The default
         // expr is evaluated now (role param bindings, if any, are in scope).
-        let role_class_level: Vec<(String, Option<crate::opcode::DeclTraitArg>)> = self
+        let role_class_level: Vec<(String, super::decl_types::RoleClassLevelAttr)> = self
             .types.registry()
             .role_class_level_attrs
             .iter()
             .filter(|((r, _), _)| r == base_role_name)
-            .map(|((_, attr), arg)| (attr.clone(), arg.clone()))
+            .map(|((_, attr), decl)| (attr.clone(), decl.clone()))
             .collect();
-        for (attr, default) in role_class_level {
-            let value = if let Some(arg) = default {
-                self.eval_decl_trait_arg(&arg)?
-            } else {
-                Value::NIL
-            };
+        for (attr, decl) in role_class_level {
+            let value = self.role_class_level_value(&attr, &decl, cx.name)?;
             self.types.registry_mut()
                 .class_level_attr_names
                 .insert(attr.clone());
@@ -790,6 +786,7 @@ impl Interpreter {
             .iter()
             .cloned()
             .zip(role_arg_values.iter().cloned())
+            .chain(capture_variables.iter().cloned())
             .collect();
         for (name, value) in role_param_names.iter().zip(role_arg_values.iter()) {
             if matches!(

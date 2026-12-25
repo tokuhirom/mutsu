@@ -91,6 +91,28 @@ impl Interpreter {
                         Self::set_cont_core_values,
                     );
                 }
+                "(==)" | "≡" | "≢" => {
+                    // The junction helper runs a lazy operand first; only then
+                    // are its elements there to walk.
+                    let equality: fn(
+                        &mut Interpreter,
+                        Value,
+                        Value,
+                    ) -> Result<Value, RuntimeError> = if name == "≢" {
+                        |vm, l, r| {
+                            vm.set_equality_core_values(l, r)
+                                .map(|same| !same)
+                                .map(Value::truth)
+                        }
+                    } else {
+                        |vm, l, r| vm.set_equality_core_values(l, r).map(Value::truth)
+                    };
+                    return self.eval_binary_with_junctions(
+                        unwrap_operand_value(call_args[0].clone()),
+                        unwrap_operand_value(call_args[1].clone()),
+                        equality,
+                    );
+                }
                 // The set relations: a user candidate that lost to the core
                 // `(Any, Any)` one (`core_infix_verdict`) lands here.
                 "(<=)" | "⊆" | "(>=)" | "⊇" | "(<)" | "⊂" | "(>)" | "⊃" => {
@@ -225,6 +247,14 @@ impl Interpreter {
             for rhs in &call_args[1..] {
                 let rhs = self.fetch_proxy_for_store(unwrap_operand_value(rhs.clone()))?;
                 Self::refuse_failure_operands(name, &acc, &rhs)?;
+                // The native operators read a `.map` that has not run yet as
+                // empty.
+                self.reify_map_grep_seq(&acc)?;
+                self.reify_map_grep_seq(&rhs)?;
+                if name == "minmax" {
+                    acc = crate::runtime::minmax_bounds::minmax_of([&acc, &rhs].into_iter())?;
+                    continue;
+                }
                 match crate::runtime::Interpreter::apply_reduction_op(name, &acc, &rhs) {
                     Ok(value) => acc = value,
                     Err(_) => {

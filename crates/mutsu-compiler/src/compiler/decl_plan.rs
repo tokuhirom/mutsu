@@ -462,16 +462,17 @@ impl Compiler {
         let method_outer_lexical_slots = self.local_slots_by_name();
         let saved_method_writes = self.type_body_method_writes.replace(Default::default());
         // `is_hidden` gates the implicit `*%_` as `class_body_method_decl` does.
-        let method_compiled_keys = self.within_class_body_names(body, |c| {
-            c.compile_method_body_keys(
-                body,
-                package_name.as_deref(),
-                lexical_type_name.as_deref(),
-                lexical_type_short_name.as_deref(),
-                *is_hidden,
-                is_hoisted_shell,
-            )
-        });
+        let method_compiled_keys =
+            self.within_class_body_names(body, package_name.as_deref(), |c| {
+                c.compile_method_body_keys(
+                    body,
+                    package_name.as_deref(),
+                    lexical_type_name.as_deref(),
+                    lexical_type_short_name.as_deref(),
+                    *is_hidden,
+                    is_hoisted_shell,
+                )
+            });
         let method_writes =
             std::mem::replace(&mut self.type_body_method_writes, saved_method_writes)
                 .unwrap_or_default();
@@ -480,7 +481,7 @@ impl Compiler {
         let saved_our_code_vars = self.class_body_our_code_vars.clone();
         self.class_body_our_code_vars
             .extend(Self::body_our_code_var_names(body));
-        let mut body_plan = self.within_class_body_names(body, |c| {
+        let mut body_plan = self.within_class_body_names(body, package_name.as_deref(), |c| {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
         super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
@@ -1143,6 +1144,7 @@ impl Compiler {
             name,
             custom_traits,
             is_lexical,
+            decl_id,
             body,
             type_param_defs,
             marks,
@@ -1202,14 +1204,25 @@ impl Compiler {
             &mut self.role_type_param_names,
             type_param_defs.iter().map(|p| p.name.clone()).collect(),
         );
-        let method_compiled_keys = self.compile_method_body_keys(
-            body,
-            package_name.as_deref(),
-            lexical_type_name.as_deref(),
-            lexical_type_short_name.as_deref(),
-            false,
-            is_hoisted_shell,
-        );
+        // A type of a parametric role's body may differ by composition.
+        let storage_name = type_param_defs.is_empty().then(|| {
+            self.declared_class_storage_name(
+                &name.resolve(),
+                self.decl_name_is_prequalified(),
+                *is_lexical,
+                *decl_id,
+            )
+        });
+        let method_compiled_keys = self.within_body_types(body, storage_name.as_deref(), |c| {
+            c.compile_method_body_keys(
+                body,
+                package_name.as_deref(),
+                lexical_type_name.as_deref(),
+                lexical_type_short_name.as_deref(),
+                false,
+                is_hoisted_shell,
+            )
+        });
         self.in_role_body = saved_in_role_body;
         self.role_param_scope = saved_role_param_scope;
         self.role_type_param_names = saved_role_type_params;

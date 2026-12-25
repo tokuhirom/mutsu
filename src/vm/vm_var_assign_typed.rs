@@ -182,6 +182,7 @@ impl Interpreter {
         // T, got HyperSeq"). `Seq`/`Slip` are usually already reified to an Array
         // upstream, but normalizing them here too is harmless. Only for `@` vars.
         let value = if var_name.starts_with('@') {
+            self.read_hyper_seq(&value, crate::value::HyperRead::Iterator)?;
             match value.view() {
                 ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                     Value::real_array(items.to_vec())
@@ -189,7 +190,7 @@ impl Interpreter {
                 ValueView::Seq(items) => {
                     let body = std::sync::Arc::clone(&items);
                     if body.needs_touch() {
-                        self.pull_seq_body(&body)?;
+                        self.pull_seq_values(&body)?;
                     }
                     Value::real_array(body.to_vec())
                 }
@@ -1407,34 +1408,6 @@ impl Interpreter {
         }
         Ok(new_val)
     }
-}
-
-pub(super) fn normalize_scalar_assignment_value(val: Value) -> Value {
-    let is_nilish = |v: &Value| match v.view() {
-        ValueView::Nil => true,
-        ValueView::Package(sym) => sym.as_str() == "Any",
-        _ => false,
-    };
-    // Only a 1-element Seq/Slip of a nilish value collapses to Nil (a
-    // cross-metaop intermediate shape, #872). A real Array must survive:
-    // `my \r = [Any]` / `my $x = [Any]` keep the array, matching Rakudo
-    // (DBIish reads a NULL row as `[Any]` and binds it with `\r = ...`).
-    let single_nilish = match val.view() {
-        // A `Str.comb` / `.lines` / `.words` cursor (or a lazy `.keys` /
-        // `.combinations` / ... iterator) yields only defined elements, so
-        // it is never nilish; asking its length would pull all of it.
-        ValueView::Seq(items) if items.has_unread_defined_source() => false,
-        // Nor is one nothing has read yet: a cursor over a live list
-        // (`my $s := @a.values`) must stay unread until it is consumed,
-        // so a later `@a.push` shows through (#17938). The one-nilish
-        // collapse is for an intermediate that is already there, and
-        // rakudo keeps `[Any].values` as the Seq it is.
-        ValueView::Seq(items) if items.has_unread_pure_source() => false,
-        ValueView::Seq(items) => items.len() == 1 && items.first().is_some_and(is_nilish),
-        ValueView::Slip(items) => items.len() == 1 && items.first().is_some_and(is_nilish),
-        _ => false,
-    };
-    if single_nilish { Value::NIL } else { val }
 }
 
 pub(crate) fn extract_varref_binding(raw_val: Value) -> (Value, Option<String>) {

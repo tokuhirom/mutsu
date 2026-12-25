@@ -75,6 +75,22 @@ impl RuntimeError {
         )
     }
 
+    /// What `$real.round(0)` dies with. Rakudo rounds `$real / $scale`: a zero
+    /// scale makes a zero-denominator Rational whose `.floor` fails, or, as
+    /// soon as a `Num` or a `Complex` takes part (`numerator`), a division that
+    /// does.
+    // Cost: O(n), n = chars of the numerator.
+    pub fn round_by_zero(numerator: Option<Value>) -> Self {
+        match numerator {
+            None => Self::numeric_divide_by_zero_build(
+                None,
+                None,
+                Some("when calling .floor on Rational"),
+            ),
+            some => Self::numeric_divide_by_zero_build(some, Some("/"), None),
+        }
+    }
+
     // Rakudo's message is `"Attempt to divide{" $.numerator" if $.numerator}
     // by zero{" using $.using" if $.using}{" $_" with $.details}"`: a zero
     // numerator (`0/0`, `0 div 0`) is left out of the text but kept as the
@@ -413,6 +429,19 @@ impl RuntimeError {
         let mut err = Self::new(msg);
         err.exception = Some(Box::new(ex));
         err
+    }
+
+    /// `X::Localizer::NoContainer`: the prefix `localizer` (`temp` or `let`)
+    /// stands over a value.
+    // Cost: O(1).
+    pub fn localizer_no_container(localizer: &str) -> Self {
+        let mut attrs = ValueMap::default();
+        attrs.insert("localizer".to_string(), Value::str_from(localizer));
+        attrs.insert(
+            "message".to_string(),
+            Value::str(format!("Can only use '{localizer}' on a container")),
+        );
+        Self::typed("X::Localizer::NoContainer", attrs)
     }
 
     /// Create a typed exception with just a message attribute.

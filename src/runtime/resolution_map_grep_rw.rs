@@ -36,6 +36,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
+        src.stop_at_proxy = out.reads_values;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -167,7 +168,9 @@ impl Interpreter {
                         // does instead of the carrier, which re-evaluates the
                         // body from its AST under a rebuilt env per element.
                         let v = if keeps_outer_topic {
-                            self.vm_call_on_value(Value::sub_value(data.clone()), chunk, None)?
+                            let callable = Value::sub_value(data.clone());
+                            let v = self.vm_call_on_value(callable.clone(), chunk, None)?;
+                            super::callback_containers::kept_result(&callable, v)
                         } else {
                             self.call_sub_value(Value::sub_value(data.clone()), chunk)?
                         };
@@ -232,6 +235,7 @@ impl Interpreter {
             let PullOut {
                 produced: result,
                 consumed,
+                ..
             } = &mut *out;
 
             // Compile once, reuse VM for every iteration (and reuse a cached
@@ -458,7 +462,9 @@ impl Interpreter {
                                         .insert_sym_noting(p, Value::container_ref(cell.clone()));
                                     rw_cell = Some(cell);
                                 } else {
-                                    vm.env_mut().insert_sym_noting(p, item.clone());
+                                    let bound =
+                                        vm.loop_param_value(&data, assumed_count, item.clone());
+                                    vm.env_mut().insert_sym_noting(p, bound);
                                 }
                             }
                             // A raw/rw param named `_` (a WhateverCode `* += 1`)
@@ -494,8 +500,12 @@ impl Interpreter {
                                     if let Some(pd) = data.param_defs.get(assumed_count + idx) {
                                         check_rw_loop_param(pd, &src.buf[i + idx], false)?;
                                     }
-                                    vm.env_mut()
-                                        .insert_sym_noting(p, src.buf[i + idx].clone());
+                                    let bound = vm.loop_param_value(
+                                        &data,
+                                        assumed_count + idx,
+                                        src.buf[i + idx].clone(),
+                                    );
+                                    vm.env_mut().insert_sym_noting(p, bound);
                                 }
                             }
                         }
@@ -564,7 +574,7 @@ impl Interpreter {
                     // A lean-topic body marks nothing, so it opens no scope.
                     let _readonly_guard = (!lean_topic).then(|| {
                         let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                        vm.lexicals.mark_placeholder_params_readonly(&data.params);
+                        vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                         super::resolution_map_grep::set_loop_topic_readonly(
                             vm,
                             immutable_topic,

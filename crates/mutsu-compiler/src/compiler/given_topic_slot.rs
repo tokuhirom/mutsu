@@ -266,8 +266,16 @@ impl<'ast> Visit<'ast> for SlotScan {
             Expr::CompoundAssign { target, .. } => !roots_at_topic(target),
             // `.EVAL` runs code that reads `$_` by name (a RakuAST
             // `TopicCall`, a string).
-            Expr::MethodCall { name, args, .. } => {
-                !refused_call(name.as_str()) && self.method_args_ok(args)
+            // `given Any { .push(5) }` is refused by the by-name topic's
+            // read-only mark, which a slot has none of.
+            Expr::MethodCall {
+                name, args, target, ..
+            } => {
+                !refused_call(name.as_str())
+                    && self.method_args_ok(args)
+                    && !(self.topic_readonly
+                        && is_topic(target)
+                        && crate::compile_shared::writes_undefined_receiver_binding(name.as_str()))
             }
             Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => {
                 !args.is_empty() && !refused_call(name.as_str()) && self.named_args_ok(args)
@@ -303,9 +311,12 @@ impl super::Compiler {
     ) -> TopicSlotScope {
         let saved = self.local_map.get("_").copied();
         let saved_readonly = self.readonly_topic_slot;
-        let saved_env = std::mem::replace(
-            &mut self.readonly_env_topic,
-            topic_slot.is_none() && value_topic,
+        let saved_env = (
+            std::mem::replace(
+                &mut self.readonly_env_topic,
+                topic_slot.is_none() && value_topic,
+            ),
+            self.bare_for_topic.take(),
         );
         match topic_slot {
             Some(slot) => {
@@ -336,7 +347,7 @@ impl super::Compiler {
     // Cost: O(1).
     pub(super) fn leave_topic_slot_scope(&mut self, scope: TopicSlotScope) {
         self.readonly_topic_slot = scope.1;
-        self.readonly_env_topic = scope.2;
+        (self.readonly_env_topic, self.bare_for_topic) = scope.2;
         match scope.0 {
             None => {}
             Some(Some(slot)) => {
@@ -365,8 +376,13 @@ impl super::Compiler {
 
 /// The `$_` mapping an enclosing scope had, restored on leaving a body
 /// (`None` when entering the body changed nothing), and the enclosing
-/// `Compiler::readonly_topic_slot` and `Compiler::readonly_env_topic`.
-pub(super) struct TopicSlotScope(Option<Option<u32>>, Option<u32>, bool);
+/// `Compiler::readonly_topic_slot`, `Compiler::readonly_env_topic` and
+/// `Compiler::bare_for_topic`.
+pub(super) struct TopicSlotScope(
+    Option<Option<u32>>,
+    Option<u32>,
+    (bool, Option<Option<u32>>),
+);
 
 #[cfg(test)]
 mod tests {

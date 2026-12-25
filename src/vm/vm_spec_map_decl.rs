@@ -167,10 +167,11 @@ fn plain_block(decl: &Stmt, cc: &CompiledCode, arity: usize) -> bool {
         && shape.params as usize == arity
         && shape.lexical_calls.is_empty()
         && shape.named_captures.is_empty()
+        && !shape.reads_self
         && shape.bare_words.is_empty()
         && shape.code_var_upvalues.is_empty()
         && shape.param_method_sites.is_empty()
-        && !shape.framed_methods
+        && !shape.needs_names
         && shape.deferred_slots == 0
         && !body.iter().any(|s| matches!(s, Stmt::Phaser { .. }))
         && params.iter().zip(&cc.locals).all(|(name, local)| {

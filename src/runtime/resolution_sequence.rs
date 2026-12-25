@@ -692,7 +692,7 @@ impl Interpreter {
     /// filtered per-call by [`Self::method_args_match_for_invocant`] and with
     /// the chosen winner's fingerprint removed, reproduce the "remaining"
     /// deferral list [`Interpreter::push_method_dispatch_frame`] builds today
-    /// via a second, unranked `resolve_all_methods_with_owner` walk plus
+    /// via a second, unranked the former per-level MRO walk walk plus
     /// fingerprint-based winner removal? Per design decision 1 in
     /// `todo/deep/adr0019-e8-e11-candidate-sequence-semantics.md`, that
     /// walk's own output IS the target this box's `level`/`stored_idx`
@@ -715,13 +715,13 @@ impl Interpreter {
     /// [`Self::shadow_check_resolver_chain`]: a `where` clause is user code
     /// whose dynamic-variable writes are an observable side effect of the
     /// REAL match already performed by `push_method_dispatch_frame`'s own
-    /// `resolve_all_methods_with_owner` call — running
+    /// the former per-level MRO walk call — running
     /// `method_args_match_for_invocant` a second time here for a
     /// `where`-carrying candidate would duplicate that side effect, so any
     /// candidate with a `where` clause anywhere in the sequence skips the
     /// whole probe.
     ///
-    /// **Invocant-blind matching, deliberately**: `resolve_all_methods_with_owner`
+    /// **Invocant-blind matching, deliberately**: the former per-level MRO walk
     /// itself always calls `method_args_match_for_invocant(..., invocant:
     /// None)` (`resolution_method.rs`) — the deferral list is NOT filtered by
     /// the invocant's type/definedness (`:U:`/`:D:` smileys), only by the
@@ -816,7 +816,7 @@ impl Interpreter {
 }
 
 /// ADR-0019 E8a: the sequence-builder twin of
-/// `resolve_all_methods_with_owner`'s post-match
+/// the former per-level MRO walk's post-match
 /// `drop_flattened_role_duplicates` (`resolution_method.rs`), applied here
 /// at sequence *build* time instead — before any per-call argument
 /// matching, per design decision 1 ("submethod visibility and

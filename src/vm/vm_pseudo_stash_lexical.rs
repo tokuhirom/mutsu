@@ -96,6 +96,21 @@ impl Interpreter {
             .filter(|(_, value)| matches!(value.view(), ValueView::Package(_)))
             .map(|(key, value)| (*key, value.clone()))
             .collect();
+        // The keys of an enum the scope declares are terms of its pad.
+        let enum_keys: Vec<(String, Value)> =
+            if crate::runtime::enum_bare_names::enum_bare_keys_in_use() {
+                package_env
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        let key = key.resolve();
+                        let key =
+                            key.strip_prefix(crate::runtime::enum_bare_names::ENUM_BARE_PREFIX)?;
+                        Some((key.to_string(), value.clone()))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
         for (key, value) in &package_entries {
             let key = key.resolve();
             // A module's package the BEGIN-time preload bound is a pad entry
@@ -115,6 +130,9 @@ impl Interpreter {
             }
             let display = Self::add_sigil_prefix(&key);
             entries.entry(display).or_insert_with(|| value.clone());
+        }
+        for (key, value) in enum_keys {
+            entries.entry(key).or_insert(value);
         }
         // Imports are not compiler declarations, but Raku exposes their
         // aliases through the importing scope's lexical pad. Keep them

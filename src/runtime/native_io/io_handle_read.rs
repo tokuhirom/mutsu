@@ -1,5 +1,5 @@
+use super::io_handle_readiness::DEFAULT_READ_ELEMS;
 use super::*;
-use crate::value::AttrMap;
 
 
 impl Interpreter {
@@ -9,6 +9,7 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_text_handle(target_val, "get")?;
         Ok(self
         .read_line_from_handle_value(target_val)?
         .map(Value::str)
@@ -21,6 +22,7 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_text_handle(target_val, "getc")?;
         let encoding =
             self.with_handle_mut(target_val, |state| Ok(state.encoding.clone()))?;
         let needs_decode = !encoding.is_empty()
@@ -62,6 +64,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_text_handle(target_val, "readchars")?;
         let count = if let Some(arg) = args.first() {
             match crate::runtime::handle_io::parse_out_buffer_size(arg) {
                 Some(n) => Some(n),
@@ -93,6 +96,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_text_handle(target_val, "lines")?;
         let mut limit: Option<usize> = None;
         let mut close_after = false;
         for arg in args {
@@ -143,6 +147,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_text_handle(target_val, "words")?;
         let mut limit: Option<usize> = None;
         let mut close_after = false;
         for arg in args {
@@ -192,27 +197,34 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        // .read() always returns a Buf (Buf[uint8]) in Raku
-        let count = args
-            .first()
-            .and_then(|v| match v.view() {
-                ValueView::Int(i) if i > 0 => Some(i as usize),
-                _ => None,
-            })
-            .unwrap_or(0);
-        if count > 0 {
-            let bytes = self.read_bytes_from_handle_value(target_val, count)?;
-            return Ok(Self::make_buf(bytes));
+        self.require_open_handle(target_val, "read")?;
+        // `Int(Cool:D) $bytes = $*DEFAULT-READ-ELEMS`.
+        let count = match args.first() {
+            None => DEFAULT_READ_ELEMS as i64,
+            Some(arg) => match self.call_method_with_values(arg.clone(), "Int", vec![])?.view() {
+                ValueView::Int(count) => count,
+                _ => i64::MAX,
+            },
+        };
+        let binary = self.with_handle_mut(target_val, |state| Ok(state.is_binary()))?;
+        if count < 0 || (count == 0 && binary) {
+            let source = if binary { "filehandle" } else { "decoder" };
+            return Err(RuntimeError::new(format!(
+                "Out of range: attempted to read {count} bytes from {source}"
+            )));
         }
-        let mut all_bytes = Vec::new();
-        loop {
-            let chunk = self.read_bytes_from_handle_value(target_val, 8192)?;
-            if chunk.is_empty() {
+        let mut bytes = Vec::new();
+        while (bytes.len() as i64) < count {
+            // Asking for more than the file holds must not allocate it.
+            let wanted = (count - bytes.len() as i64).min(DEFAULT_READ_ELEMS as i64) as usize;
+            let chunk = self.read_bytes_from_handle_value(target_val, wanted)?;
+            let short = chunk.len() < wanted;
+            bytes.extend(chunk);
+            if short {
                 break;
             }
-            all_bytes.extend(chunk);
         }
-        Ok(Self::make_buf(all_bytes))
+        Ok(Self::make_buf(bytes))
     }
 
     /// `IO::Handle.READ(Int:D $bytes)`: Rakudo's primitive read, up to `$bytes`
@@ -224,6 +236,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_open_handle(target_val, "READ")?;
         let count = match args.first().map(Value::view) {
             Some(ValueView::Int(i)) => i.max(0) as usize,
             Some(_) => {
@@ -257,6 +270,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_open_handle(target_val, "slurp")?;
         let has_bin_arg = crate::runtime::call_helpers::named_bool(args, "bin");
         let (is_bin, handle_encoding) = self.with_handle_mut(target_val, |state| {
             let bin = has_bin_arg || state.bin || state.encoding == "bin";
@@ -304,6 +318,7 @@ impl Interpreter {
         if let Some(result) = self.pipe_text_method(target_val, "split", args) {
             return result;
         }
+        self.require_text_handle(target_val, "split")?;
         // Slurp the handle, optionally close it, then delegate to the
         // generic Str.split implementation.
         let close = args.iter().any(
@@ -340,6 +355,7 @@ impl Interpreter {
         if let Some(result) = self.pipe_text_method(target_val, "comb", args) {
             return result;
         }
+        self.require_text_handle(target_val, "comb")?;
         // Slurp the handle, optionally close it, then delegate to the
         // generic Str.comb implementation.
         let close = args.iter().any(
@@ -374,12 +390,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
-        self.handle_supply(&target, args)
-    }
-
-
-    fn handle_supply(&mut self, target: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
+        self.require_open_handle(target_val, "Supply")?;
         // Extract :size named parameter (default 65536)
         let size = args
             .iter()
@@ -397,15 +408,12 @@ impl Interpreter {
             })
             .unwrap_or(65536);
 
-        let is_bin = target.get("bin").is_some_and(|v| v.truthy());
-
-        let target_val = Value::make_instance(crate::sym!("IO::Handle"), target.clone());
-
+        let is_bin = self.with_handle_mut(target_val, |state| Ok(state.is_binary()))?;
         let mut values = Vec::new();
         if is_bin {
             // Binary mode: read bytes in chunks, produce Buf instances
             loop {
-                let bytes = self.read_bytes_from_handle_value(&target_val, size)?;
+                let bytes = self.read_bytes_from_handle_value(target_val, size)?;
                 if bytes.is_empty() {
                     break;
                 }
@@ -420,20 +428,8 @@ impl Interpreter {
                 }
             }
         } else {
-            // Text mode: read all content as string, split into chunks of `size` chars
-            let path = target.get("path").map(|v| v.to_string_value());
-            let content = if let Some(ref p) = path {
-                fs::read_to_string(p)
-                    .map_err(|err| RuntimeError::new(format!("Failed to read '{}': {}", p, err)))?
-            } else {
-                // Read from handle
-                let mut all = String::new();
-                while let Some(line) = self.read_line_from_handle_value(&target_val)? {
-                    all.push_str(&line);
-                    all.push('\n');
-                }
-                all
-            };
+            // Text mode: the rest of the handle, in chunks of `size` chars.
+            let content = self.read_chars_from_handle_value(target_val, None)?;
             let chars: Vec<char> = content.chars().collect();
             for chunk in chars.chunks(size) {
                 let s: String = chunk.iter().collect();

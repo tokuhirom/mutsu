@@ -63,6 +63,12 @@ impl Interpreter {
             return crate::runtime::utils::build_hash_from_items(vec![value]);
         }
         if sigil == '%'
+            && self.types.attribute_is_type_in_mro(class, attr).is_none()
+            && let Some(odd) = odd_list_error(&value)
+        {
+            return Err(odd);
+        }
+        if sigil == '%'
             && is_quanthash(&value)
             && self.types.attribute_is_type_in_mro(class, attr).is_none()
         {
@@ -199,6 +205,11 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if sigil == '%' && is_one_odd_item(&value) {
             return crate::runtime::utils::build_hash_from_items(vec![value]);
+        }
+        if sigil == '%'
+            && let Some(odd) = odd_list_error(&value)
+        {
+            return Err(odd);
         }
         if sigil == '%' && is_quanthash(&value) {
             return Ok(crate::runtime::utils::coerce_to_hash(
@@ -405,7 +416,8 @@ pub(crate) fn without_key_objects(value: Value) -> Value {
 /// the declared type aside ([`converts_contents`]).
 // Cost: O(e), e = items of `value`.
 pub(super) fn needs_attr_type(value: &Value, sigil: char) -> bool {
-    (sigil == '%' && (is_one_odd_item(value) || is_quanthash(value)))
+    (sigil == '%'
+        && (is_one_odd_item(value) || is_quanthash(value) || odd_list_error(value).is_some()))
         || (sigil == '@' && is_shaped(value))
         || holds_nil(value, sigil)
 }
@@ -428,6 +440,21 @@ fn is_quanthash(value: &Value) -> bool {
         value.deref_container().view(),
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
     )
+}
+
+/// What storing the list `value` in a hash dies with when a key at its end has
+/// no value; `None` for any other value.
+// Cost: O(n), n = items of a list value; O(1) otherwise.
+fn odd_list_error(value: &Value) -> Option<RuntimeError> {
+    let bare = value.deref_container();
+    match bare.descalarize().view() {
+        ValueView::Array(items, _) if items.lazy_tail.is_some() => None,
+        ValueView::Seq(items) if items.has_deferred_source() => None,
+        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) => {
+            crate::builtins::map_hash_coerce::hash_coercion_odd_error(&bare)
+        }
+        _ => None,
+    }
 }
 
 /// Whether `value` is a single item that makes no hash.
@@ -457,7 +484,9 @@ fn holds_nil(value: &Value, sigil: char) -> bool {
     let nil = |item: &Value| item.deref_container().is_nil();
     match value.view() {
         ValueView::Array(items, kind) => !kind.is_itemized() && items.iter().any(nil),
-        ValueView::Seq(items) => !items.has_deferred_source() && items.iter().any(nil),
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            !items.has_deferred_source() && items.iter().any(nil)
+        }
         ValueView::Slip(items) => items.iter().any(nil),
         _ => value.is_nil(),
     }
@@ -469,7 +498,9 @@ fn holds_nil(value: &Value, sigil: char) -> bool {
 fn nil_replaced(value: Value, sigil: char, reset: &Value) -> Result<Value, RuntimeError> {
     let items: Vec<Value> = match value.view() {
         ValueView::Array(items, _) => items.iter().cloned().collect(),
-        ValueView::Seq(items) => items.iter().cloned().collect(),
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            items.iter().cloned().collect()
+        }
         ValueView::Slip(items) => items.iter().cloned().collect(),
         _ => vec![value.clone()],
     };

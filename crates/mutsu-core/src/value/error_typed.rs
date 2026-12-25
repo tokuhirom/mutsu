@@ -200,24 +200,17 @@ impl RuntimeError {
         Self::from_compile_error(CompileError::obsolete(old, replacement))
     }
 
-    /// X::Syntax::Variable::MissingInitializer - a `:D` declaration with no value.
+    /// X::Syntax::Variable::MissingInitializer - a declaration with no value
+    /// whose subset type needs one (the parser refuses a written `:D`).
     ///
-    /// `.type` is the declared type as written (`Int:D`) and `.what` names the
-    /// kind of declaration; `throws-like 'my Int:D $a',
-    /// X::Syntax::Variable::MissingInitializer, type => 'Int:D'` reads both.
-    /// `implicit` is set when the `:D` was not written but came from a
-    /// `use variables :D` pragma; rakudo then says so in the message too.
-    pub fn missing_initializer(type_display: &str, what: &str, implicit: Option<&str>) -> Self {
-        let implicit_note = implicit.map_or(String::new(), |i| format!(" (implicit {i})"));
-        let msg = format!(
-            "Variable definition of type {type_display}{implicit_note} needs to be given an initializer"
-        );
+    /// `.type` is the declared type as written and `.what` names the kind of
+    /// declaration.
+    pub fn missing_initializer(type_display: &str) -> Self {
+        let msg =
+            format!("Variable definition of type {type_display} needs to be given an initializer");
         let mut attrs = ValueMap::default();
         attrs.insert("type".to_string(), Value::str(type_display.to_string()));
-        attrs.insert("what".to_string(), Value::str(what.to_string()));
-        if let Some(i) = implicit {
-            attrs.insert("implicit".to_string(), Value::str(i.to_string()));
-        }
+        attrs.insert("what".to_string(), Value::str("variable".to_string()));
         attrs.insert("message".to_string(), Value::str(msg));
         Self::typed("X::Syntax::Variable::MissingInitializer", attrs)
     }
@@ -480,6 +473,16 @@ impl RuntimeError {
         attrs.insert("trying".to_string(), Value::str(trying.to_string()));
         attrs.insert("message".to_string(), Value::str(msg));
         Self::typed("X::IO::Closed", attrs)
+    }
+
+    /// X::IO::BinaryMode - a text method on a handle with no encoding
+    // Cost: O(n), n = chars of the method's name.
+    pub fn io_binary_mode(trying: &str) -> Self {
+        let msg = format!("Cannot do '{trying}' on a handle in binary mode");
+        let mut attrs = ValueMap::default();
+        attrs.insert("trying".to_string(), Value::str(trying.to_string()));
+        attrs.insert("message".to_string(), Value::str(msg));
+        Self::typed("X::IO::BinaryMode", attrs)
     }
 
     /// X::Bind with no target: a `:=` whose left-hand side cannot be bound

@@ -99,9 +99,7 @@ impl Compiler {
         // rakudo takes these on an enum, where they change nothing.
         let traits: Vec<_> = custom_traits
             .iter()
-            .filter(|(name, _)| {
-                !matches!(name.as_str(), "rw" | "DEPRECATED" | "implementation-detail")
-            })
+            .filter(|(name, _)| !matches!(name.as_str(), "rw" | "DEPRECATED"))
             .cloned()
             .collect();
         if traits.is_empty() {
@@ -111,7 +109,9 @@ impl Compiler {
             decl_id: *decl_id,
             shell: package.is_some(),
         };
-        match package {
+        // No term names a nameless enum.
+        let nameless = name.as_str().is_empty().then_some("");
+        match package.or(nameless) {
             Some(package) => {
                 let idx = self.code.add_constant(Value::str(package.to_string()));
                 self.emit_package_traits(Some(idx), &traits, Some(site));

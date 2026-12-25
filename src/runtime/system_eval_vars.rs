@@ -99,7 +99,7 @@ impl Interpreter {
         let inside_package = !self.current_package_is_global_name() || class.is_some();
         Self::check_scope_variables(stmts, inside_package)?;
         match super::eval_var_scan::first_undeclared_var(self, stmts) {
-            Some(found) => Err(undeclared_var_error(found)),
+            Some((found, line)) => Err(undeclared_var_error(found, line)),
             None => Ok(()),
         }
     }
@@ -123,7 +123,7 @@ impl Interpreter {
             Some(b'&') => "&",
             _ => "$",
         };
-        let mut err = undeclared_var_error((sigil, name.to_string(), Vec::new()));
+        let mut err = undeclared_var_error((sigil, name.to_string(), Vec::new()), 0);
         err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
         Err(err)
     }
@@ -140,7 +140,9 @@ impl Interpreter {
         let message = "Cannot use bind operator with this left-hand side";
         let mut attrs = ValueMap::default();
         attrs.insert("message".to_string(), Value::str(message.to_string()));
-        Err(RuntimeError::typed("X::Bind", attrs))
+        let mut err = RuntimeError::typed("X::Bind", attrs);
+        err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+        Err(err)
     }
 
     /// Reject, at CHECK time, a variable the unit uses before its top level
@@ -150,8 +152,8 @@ impl Interpreter {
     // Cost: see `eval_var_scan::first_var_used_before_unit_declares`.
     pub(crate) fn check_routine_forward_vars(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
         match super::eval_var_scan::first_var_used_before_unit_declares(self, stmts) {
-            Some(found) => {
-                let mut err = undeclared_var_error(found);
+            Some((found, line)) => {
+                let mut err = undeclared_var_error(found, line);
                 err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
                 Err(err)
             }
@@ -162,10 +164,18 @@ impl Interpreter {
 
 }
 
-/// The `X::Undeclared` for the variable `(sigil, name, suggestions)`.
+/// The `X::Undeclared` for the variable `(sigil, name, suggestions)`, used in
+/// the statement at `line` (0 when that is not known).
 fn undeclared_var_error(
     (sigil, var_name, suggestions): super::eval_var_scan::Undeclared,
+    line: i64,
 ) -> RuntimeError {
+    // A placeholder whose plain name its block has used before it.
+    if let Some(plain) = var_name.strip_prefix(['^', ':']) {
+        let (variable, placeholder) = (format!("{sigil}{plain}"), format!("{sigil}{var_name}"));
+        let decl = suggestions.first().map_or("block", String::as_str);
+        return crate::parser::non_placeholder_error(&variable, &placeholder, decl, line).into();
+    }
     let symbol = format!("{}{}", sigil, var_name);
     let mut attrs = ValueMap::default();
     attrs.insert("name".to_string(), Value::str(symbol.clone()));
@@ -184,12 +194,15 @@ fn undeclared_var_error(
         Value::array(suggestions.into_iter().map(Value::str).collect()),
     );
     attrs.insert("message".to_string(), Value::str(message));
-    RuntimeError::typed("X::Undeclared", attrs)
+    let mut err = RuntimeError::typed("X::Undeclared", attrs);
+    err.set_line(usize::try_from(line).ok().filter(|line| *line > 0));
+    err
 }
 
 /// An undeclared variable the EVAL'd `source` uses is a compile error at
 /// the variable (#20012): its `X::Undeclared` gets the `line` and the
-/// excerpt around `<HERE>` (`pre`/`post`) of the name's first use, and is
+/// excerpt around `<HERE>` (`pre`/`post`) of the name's first use (from the
+/// line of its statement on, when the error knows it), and is
 /// marked compile-time, so `builtin_eval` names the unit and `.gist` is
 /// the `===SORRY!===` report. Any other error is returned as it is.
 // Cost: O(s), s = length of `source`.
@@ -214,7 +227,9 @@ pub(crate) fn place_undeclared_variable(
     let Some(symbol) = attributes.as_map().get(crate::sym!("symbol")).map(Value::to_string_value) else {
         return err;
     };
-    let Some(at) = first_use(source, &symbol) else {
+    let from = err.line().map_or(0, |line| line_offset(source, line));
+    let used = first_use(&source[from..], &symbol).map(|at| from + at);
+    let Some(at) = used.or_else(|| first_use(source, &symbol)) else {
         return err;
     };
     let line = 1 + source[..at].matches('\n').count();
@@ -227,8 +242,20 @@ pub(crate) fn place_undeclared_variable(
     attributes.store_through_container("is-compile-time", Value::TRUE);
     err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
     err.set_line(Some(line));
+    let line_start = source[..at].rfind('\n').map_or(0, |nl| nl + 1);
+    err.set_column(Some(source[line_start..at].chars().count() + 1));
     err.set_parse_pos(pos);
     err
+}
+
+/// The byte offset at which the 1-based `line` of `source` starts.
+// Cost: O(s), s = length of `source` up to the line.
+fn line_offset(source: &str, line: usize) -> usize {
+    source
+        .split_inclusive('\n')
+        .take(line.saturating_sub(1))
+        .map(str::len)
+        .sum()
 }
 
 /// The byte offset of the first use of the variable `symbol` (`$nope`) in

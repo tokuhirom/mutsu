@@ -20,6 +20,7 @@ impl Interpreter {
         let right = self.types.normalize_role_type_object(&right);
         let right = self.enums_as_roles(right)?;
         let left = self.stack.pop().unwrap();
+        self.reify_hyper_stage(&left)?;
         // `$code but R` mixes into a closure clone of `$code`, as rakudo's
         // `.clone.^mixin` does: the result has its own `state` variables and
         // its own `FIRST` flag (ParaSeq mixes its mapper role into the user's
@@ -353,6 +354,7 @@ impl Interpreter {
         let right = self.stack.pop().unwrap();
         let right = self.enums_as_roles(right)?;
         let left = self.stack.pop().unwrap();
+        self.reify_hyper_stage(&left)?;
         // A `submethod BUILD`/`TWEAK` run by the composition reads and writes
         // its free variables the way any method body does: a captured lexical
         // is mirrored to env on every store (or shared as a cell), so no

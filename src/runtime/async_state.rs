@@ -15,6 +15,9 @@ pub(crate) struct GatherCollector {
     /// How many CONTROL handlers were active when the pull began: those are
     /// further out than the gather, and see none of its takes.
     pub(crate) handlers: usize,
+    /// The puller reads each item as it gets it: a `Proxy` taken is FETCHed
+    /// at its `take` (`PullOut::reads_values`).
+    pub(crate) reads_values: bool,
 }
 
 impl GatherCollector {
@@ -27,6 +30,8 @@ impl GatherCollector {
 #[derive(Default)]
 pub(crate) struct AsyncState {
     pub(crate) gathers: Vec<GatherCollector>,
+    /// The next gather opened is pulled by a consumer that reads values.
+    pub(crate) next_gather_reads_values: bool,
     pub(crate) supply_emit_buffer: Vec<EmitFrame>,
     /// `whenever` subscription markers registered while a react drive loop is
     /// already running (a `whenever` nested inside another `whenever`'s body).

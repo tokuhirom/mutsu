@@ -19,7 +19,7 @@ use crate::token_kind::TokenKind;
 use bind_arity::{
     native_type_default, optional_param_default, push_bind_arity_check, staged_exists,
 };
-use staged_paths::{staged_container, staged_element, target_paths};
+use staged_paths::{staged_container, staged_element, staging_plan};
 
 /// A declaration as written, not yet lowered: the statement the parser hands
 /// to the statement modifiers and loose tails that split or wrap it, which read
@@ -55,10 +55,13 @@ fn nested_reads(shape: &[crate::ast::SignatureGroup], vars: &[crate::ast::Signat
         shape
             .iter()
             .filter_map(|item| match item {
-                crate::ast::SignatureGroup::Var(at) => vars
+                // `my ($a, $b ($c, $d))` answers `(Any, Any)`.
+                crate::ast::SignatureGroup::Var(at)
+                | crate::ast::SignatureGroup::Destructured(at, _) => vars
                     .get(*at)
                     .map(|var| crate::ast::signature_decl::declared_var_read(&var.name)),
-                crate::ast::SignatureGroup::Group(items) => Some(nested_reads(items, vars)),
+                crate::ast::SignatureGroup::Group(items)
+                | crate::ast::SignatureGroup::Array(items) => Some(nested_reads(items, vars)),
             })
             .collect(),
     )
@@ -222,38 +225,18 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             sugar: false,
         }
     } else {
-        Expr::Call {
-            name: Symbol::intern("__mutsu_list_assign_rhs"),
-            args: vec![raw_rhs],
-            listop: false,
-        }
+        list_assign_rhs(raw_rhs)
     };
 
     // Positional destructuring
-    let tmp_name = "@__destructure_tmp__".to_string();
     let array_bare = "__destructure_tmp__".to_string();
     // NOTE: this staging temp is NOT a user `Array` -- it IS the RHS list, and
     // every target below reads a VALUE out of it. ADR-0040 slice 2's
     // element-itemization is therefore deliberately suppressed for it; see
     // `Interpreter::is_destructure_staging_temp`.
-    let tmp_decl = Stmt::VarDecl {
-        marks: Default::default(),
-        anonymous: false,
-        name: tmp_name,
-        expr: rhs,
-        type_constraint: None,
-        // The right side of a `state` group runs once, as its targets do.
-        is_state: is_state && !is_binding,
-        is_our: false,
-        is_dynamic: false,
-        is_export: false,
-        export_tags: Vec::new(),
-        custom_traits: Vec::new(),
-        has_initializer: false,
-        constant: None,
-        bind: None,
-        where_constraint: None,
-    };
+    // The right side of a `state` group runs once, as its targets do.
+    let stage_once = is_state && !is_binding;
+    let tmp_decl = staging_decl(&array_bare, rhs, stage_once);
     // In BINDING mode the staging temp must keep the RHS elements' CONTAINERS,
     // not copies of their values: `my (\a, \b) := ($x, $y)` makes `a` an alias
     // of `$x`, so `a = 10` has to reach `$x`. Declaring the temp as a bound declaration
@@ -291,22 +274,32 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
     // trailing `@x` is NOT slurpy: `my (@a, @b) := (@x, @y)` binds `@b` to `@y`,
     // not to `(@y,)`. (Rakudo type-checks each element as Positional, so the
     // shapes where the distinction is invisible are the ones it rejects outright.)
-    let paths = target_paths(decl);
-    let mut slurped_parents: Vec<Vec<usize>> = Vec::new();
+    let plan = staging_plan(decl, &array_bare);
+    let mut stages = plan.stages.into_iter().peekable();
     for (i, dvar) in vars.iter().enumerate() {
-        let path = &paths[i];
+        while let Some(stage) = stages.next_if(|stage| stage.before == i) {
+            stmts.push(staging_decl(
+                &stage.array,
+                list_assign_rhs(stage.source),
+                stage_once,
+            ));
+        }
+        let staged_paths::Leaf {
+            array: array_bare,
+            path,
+            exhausted: seen_slurpy,
+        } = &plan.leaves[i];
         let Some((position, parent)) = path.split_last() else {
             continue;
         };
-        let position = *position;
-        let seen_slurpy = slurped_parents.iter().any(|p| p == parent);
+        let (position, seen_slurpy) = (*position, *seen_slurpy);
         if let Some(lit) = &dvar.literal_value {
             // A bare literal element (`my ("foo") = ...`) is a postconstraint: the
             // i-th assigned value must smartmatch the literal, else
             // X::TypeCheck::Assignment. Emit a throwaway declaration whose
             // where-constraint IS the literal (identical to `$ where "foo"`, which
             // already enforces this), reading the i-th temp element. (subtypes.t 90)
-            let read = staged_element(&array_bare, path);
+            let read = staged_element(array_bare, path);
             stmts.push(Stmt::VarDecl {
                 marks: Default::default(),
                 anonymous: false,
@@ -349,9 +342,8 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
                 Expr::Literal(crate::ast::Literal::NIL)
             }
         } else if dvar.is_slurpy || is_implicit_slurpy {
-            slurped_parents.push(parent.to_vec());
             Expr::Index {
-                target: Box::new(staged_container(&array_bare, parent)),
+                target: Box::new(staged_container(array_bare, parent)),
                 index: Box::new(Expr::Binary {
                     left: Box::new(Expr::Literal(crate::ast::Literal::int(position as i64))),
                     op: TokenKind::DotDot,
@@ -362,20 +354,26 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
                 spelling: Default::default(),
             }
         } else {
-            let read = staged_element(&array_bare, path);
+            let read = staged_element(array_bare, path);
             // `$a is default(D)`: the `Nil` it is assigned resets it to `D`,
             // so it must not turn into the type's own default here.
             let has_default = dvar.container_default.is_some() || decl.group_default.is_some();
             // A *typed* element whose RHS ran out of values gets the type's
             // DEFAULT, not the `Any` an out-of-range Array read now yields
             // (`my Str ($a) = ()` → `$a` is `Str`, not the un-assignable `Any`).
-            // Untyped vars keep the raw `Any`. The `// default` fallback fires
-            // only for an undefined (missing) read, so present values pass through.
+            // Untyped vars keep the raw `Any`. A type object is a value like any
+            // other (`my Cool ($c) = Int` leaves `Int`), so an undefined read
+            // asks whether the element is there before it takes the default.
             let read = if effective_tc.is_some() && !has_default {
+                let present = staged_exists(staged_container(array_bare, parent), position);
                 Expr::Binary {
-                    left: Box::new(read),
+                    left: Box::new(read.clone()),
                     op: TokenKind::SlashSlash,
-                    right: Box::new(native_type_default(&effective_tc)),
+                    right: Box::new(Expr::Ternary {
+                        cond: Box::new(present),
+                        then_expr: Box::new(read),
+                        else_expr: Box::new(native_type_default(&effective_tc)),
+                    }),
                     form: Default::default(),
                 }
             } else {
@@ -393,7 +391,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
                     .unwrap_or_else(|| optional_param_default(&effective_tc));
                 Expr::Ternary {
                     cond: Box::new(staged_exists(
-                        staged_container(&array_bare, parent),
+                        staged_container(array_bare, parent),
                         position,
                     )),
                     then_expr: Box::new(read),
@@ -404,7 +402,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
                 // which resets the container to its `is default` value.
                 Expr::Ternary {
                     cond: Box::new(staged_exists(
-                        staged_container(&array_bare, parent),
+                        staged_container(array_bare, parent),
                         position,
                     )),
                     then_expr: Box::new(read),
@@ -538,33 +536,47 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
     // declared targets themselves, as Rakudo's `List.STORE` returns its
     // invocant: `(my ($x, $y) = 1, 2, 3)` is `$(1, 2)`, and an infinite RHS
     // (`my ($x, $y) = 1 xx *`) must not leak out, since sinking it would force
-    // it (#9342). A literal postconstraint element yields its staged value.
+    // it (#9342). A literal postconstraint element yields its staged value, a
+    // nested group the value it destructures.
     // Binding a declaring signature yields the signature itself.
     let result = if is_binding {
         binding_result::binding_result(decl)
     } else {
-        Expr::ArrayLiteral(
-            vars.iter()
-                .enumerate()
-                .map(|(i, dvar)| {
-                    if dvar.literal_value.is_some() {
-                        staged_element(&array_bare, &paths[i])
-                    } else if dvar.sigilless {
-                        Expr::BareWord(dvar.name.clone())
-                    } else if let Some(n) = dvar.name.strip_prefix('@') {
-                        Expr::ArrayVar(n.to_string())
-                    } else if let Some(n) = dvar.name.strip_prefix('%') {
-                        Expr::HashVar(n.to_string())
-                    } else if let Some(n) = dvar.name.strip_prefix('&') {
-                        Expr::CodeVar(n.to_string())
-                    } else {
-                        Expr::Var(dvar.name.clone())
-                    }
-                })
-                .collect(),
-        )
+        Expr::ArrayLiteral(plan.values)
     };
     (stmts, result)
+}
+
+/// The list a list assignment gives its targets from `rhs`.
+// Cost: O(1).
+fn list_assign_rhs(rhs: Expr) -> Expr {
+    Expr::Call {
+        name: Symbol::intern("__mutsu_list_assign_rhs"),
+        args: vec![rhs],
+        listop: false,
+    }
+}
+
+/// The declaration of the staging array `bare`, holding the list `expr`.
+// Cost: O(1).
+fn staging_decl(bare: &str, expr: Expr, is_state: bool) -> Stmt {
+    Stmt::VarDecl {
+        marks: Default::default(),
+        anonymous: false,
+        name: format!("@{bare}"),
+        expr,
+        type_constraint: None,
+        is_state,
+        is_our: false,
+        is_dynamic: false,
+        is_export: false,
+        export_tags: Vec::new(),
+        custom_traits: Vec::new(),
+        has_initializer: false,
+        constant: None,
+        bind: None,
+        where_constraint: None,
+    }
 }
 
 #[cfg(test)]

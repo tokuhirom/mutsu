@@ -299,6 +299,12 @@ impl Interpreter {
                 "__mutsu_subscript_adverb expects target, index, and mode",
             ));
         }
+        // A role mixed into a list or a hash does not hide its elements.
+        if let Some(elements) = self.types.mixed_in_elements(&args[0]) {
+            let mut args = args.to_vec();
+            args[0] = elements;
+            return self.builtin_subscript_adverb(&args);
+        }
         let index = args[1].clone();
         // A user-declared `multi sub postcircumfix:<{ }>`/`<[ ]>` taking the
         // slice adverb as a named argument (`%m{ /x/ }:k` against
@@ -1207,7 +1213,11 @@ pub(super) fn builtin_subscript_adverb_error(args: &[Value]) -> Result<Value, Ru
     // Both the conflicting-adverb (`nogo`) and unknown-adverb (`unexpected`)
     // cases must surface as a typed X::Adverb so `throws-like X::Adverb` and
     // attribute matching (.what/.source/.nogo/.unexpected) work.
-    Err(RuntimeError::x_adverb(&what, &source, &nogo, &unexpected))
+    // The refusal is a `Failure`: it throws when it is used or sunk, not when
+    // it is stored.
+    Ok(crate::runtime::native_io::fs_errors::open_error_failure(
+        RuntimeError::x_adverb(&what, &source, &nogo, &unexpected),
+    ))
 }
 
 /// The captures a subscript adverb on the Match `target` reads: its

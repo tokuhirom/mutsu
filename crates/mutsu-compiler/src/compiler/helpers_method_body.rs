@@ -65,7 +65,10 @@ impl Compiler {
         return_type: Option<&String>,
         decl_line: Option<i64>,
     ) -> Option<Symbol> {
+        let outer_line = self.last_source_line;
+        self.last_source_line = decl_line.or(outer_line);
         self.attach_param_chunks_in_package(param_defs, Some(package_name), method_name);
+        self.last_source_line = outer_line;
         let effective_param_defs =
             crate::method_signature_shared::effective_method_param_defs(param_defs, is_hidden);
         let effective_params: Vec<String> = effective_param_defs
@@ -103,6 +106,7 @@ impl Compiler {
         method_compiler.unit_writes = std::sync::Arc::clone(&self.unit_writes);
         method_compiler.set_current_package(package_name.to_string());
         method_compiler.current_distribution = self.current_distribution.clone();
+        method_compiler.eval_caller_vars = self.eval_caller_vars.clone();
         method_compiler.lexically_in_method = true;
         method_compiler.wraps_method_body = true;
         // A method declared in a fatal scope fatalizes its call results, and

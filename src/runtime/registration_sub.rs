@@ -465,7 +465,8 @@ impl Interpreter {
     /// the lexical env then holds `&name` as a routine carrying the *target*'s
     /// name, and a `multi` declared on the synonym extends the shared routine.
     /// A word names a synonym only for a `multi` of the constant's own scope:
-    /// one in a scope inside it (`in_nested_scope`) shadows `&name` instead.
+    /// one in a scope inside it (`in_nested_scope`, with no `&name` among the
+    /// block's own) shadows `&name` instead.
     // Cost: O(l), l = length of the names.
     fn routine_alias_target(&self, name: &str, in_nested_scope: bool) -> Option<String> {
         let is_operator = |n: &str| {
@@ -473,15 +474,20 @@ impl Interpreter {
                 && n.ends_with('>')
         };
         let operator = is_operator(name);
-        if !operator && in_nested_scope {
+        let of_this_block = || {
+            let sigiled = Symbol::intern(&format!("&{name}"));
+            self.lexicals
+                .block_declared_vars
+                .last()
+                .is_some_and(|declared| declared.contains(&sigiled))
+        };
+        if !operator && in_nested_scope && !of_this_block() {
             return None;
         }
         // A closure that runs an `EVAL` shares the names around it as cells.
         let named = self.env.get(&format!("&{name}"))?.deref_container();
         let target = match named.view() {
-            // A `multi` on a synonym of a core routine that is no operator is
-            // still refused: a call by that name runs the built-in.
-            ValueView::Routine { name: target, .. } if operator => target.resolve().to_string(),
+            ValueView::Routine { name: target, .. } => target.resolve().to_string(),
             ValueView::Sub(data) => match data.env.get("__mutsu_multi_dispatch_name")?.view() {
                 ValueView::Str(target) => target.to_string(),
                 _ => return None,
@@ -2545,6 +2551,7 @@ impl Interpreter {
         let resolved = self.resolve_deferred_decl_name(name)?;
         let name = resolved.as_deref().unwrap_or(name);
         let def = self.token_function_def(&package, name, params, param_defs, body, source_line);
+        self.note_rule_declaring_routine(&package, name);
         self.insert_token_def_in(&package, name, def, multi);
         Ok(())
     }

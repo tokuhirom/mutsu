@@ -654,7 +654,7 @@ impl Compiler {
             self.compile_expr(&read_expr);
         } else {
             has_element_source_capture =
-                self.with_element_capture(then_branch, cond, |c| c.compile_expr(cond));
+                self.with_element_capture(then_branch, else_branch, cond, |c| c.compile_expr(cond));
         }
         if needs_cond_value {
             // Duplicate condition for @_ / the placeholder (bare if blocks
@@ -899,7 +899,11 @@ impl Compiler {
     /// Compile the value of an `if` branch: the save frame and the succeed
     /// barrier the branch owns, around `body`, its position-specific lowering.
     pub(super) fn compile_if_value_branch(&mut self, stmts: &[Stmt], body: impl FnOnce(&mut Self)) {
-        self.compile_if_value_branch_scoped(stmts, false, body)
+        // The branch is a block, so its imports and its own operators are
+        // lexical to it, as in `with_branch_import_region`.
+        self.compile_if_value_branch_scoped(stmts, false, |c| {
+            c.with_import_scope_region(stmts, body)
+        })
     }
 
     /// As [`Compiler::compile_if_value_branch`], but told whether the branch is

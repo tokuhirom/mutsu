@@ -7,6 +7,7 @@
 //! every position rakudo judges it — a routine body, a method of a class, a
 //! closure, a parameter default — not only at the snippet's top level.
 
+use super::package_type_names::{PackageTypes, package_with_body};
 use super::undeclared_routines::scope_blind_declared_names;
 use super::*;
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
@@ -202,6 +203,10 @@ struct UndeclaredName<'a> {
     /// Everything the unit declares, scope-blind (the safe direction: a name
     /// declared anywhere is never reported).
     declared: &'a HashSet<String>,
+    /// Which of them are types of a package's body, known only there.
+    package_types: PackageTypes,
+    /// The packages whose body the walk is in, outermost first.
+    open_packages: Vec<Symbol>,
     found: Option<String>,
     /// Keep scanning past the first hit and record every undeclared name
     /// (`all`), for a message that lists them.
@@ -229,6 +234,13 @@ struct UndeclaredName<'a> {
 }
 
 impl UndeclaredName<'_> {
+    /// Whether the unit declares `name` where the walk is: anywhere, or, for a
+    /// type of a package's body, in that body.
+    // Cost: O(1) expected, plus `PackageTypes::hides` for a declared name.
+    fn declares(&self, name: &str) -> bool {
+        self.declared.contains(name) && !self.package_types.hides(name, &self.open_packages)
+    }
+
     fn is_known(&self, name: &str) -> bool {
         let interp = self.interp;
         // A definite/undefined type object (`Str:D`, `K:U`, `Int:_`) is known
@@ -248,7 +260,7 @@ impl UndeclaredName<'_> {
         // `Format`, `Formatter` and `Formatter::Syntax` are 6.e-only types:
         // below 6.e a name nothing in the unit declares is undeclared.
         if matches!(name, "Format" | "Formatter" | "Formatter::Syntax")
-            && !self.declared.contains(name)
+            && !self.declares(name)
             && !self.revision_6e
         {
             return false;
@@ -266,7 +278,7 @@ impl UndeclaredName<'_> {
             || Symbol::lookup(name)
                 .is_some_and(|sym| interp.main_type_hidden_in_unit(interp.current_unit, sym))
         {
-            return self.declared.contains(name)
+            return self.declares(name)
                 || interp.lexical_type_in_scope(name).is_some()
                 || interp.has_function(name)
                 || interp.has_multi_function_unindexed(name)
@@ -275,7 +287,7 @@ impl UndeclaredName<'_> {
         is_core_term(name)
             // Package-qualified names are looked up elsewhere.
             || crate::qualified::is_qualified_str(name)
-            || self.declared.contains(name)
+            || self.declares(name)
             || interp.has_type(name)
             || interp.types.has_class(name)
             // A top-level `package`/`module` another thread declared: its
@@ -364,7 +376,12 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
             }
             return;
         }
+        let package = package_with_body(stmt);
+        self.open_packages.extend(package);
         walk_stmt(self, stmt);
+        if package.is_some() {
+            self.open_packages.pop();
+        }
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -443,6 +460,8 @@ impl Interpreter {
         let mut scan = UndeclaredName {
             interp: self,
             declared,
+            package_types: PackageTypes::of_unit(stmts),
+            open_packages: Vec::new(),
             found: None,
             collect_all,
             unit_package: false,

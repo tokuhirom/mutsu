@@ -781,7 +781,9 @@ impl Compiler {
         let term = self.begin_term_decl_of(stmt);
         let verdicts_before = self.sigilless_bind_verdicts;
         let init_aggregate = self.begin_decl_initializer_aggregate(stmt);
+        let kept = self.push_scalar_beside_type(stmt);
         self.compile_stmt_inner(stmt);
+        self.pop_scalar_beside_type(kept, Self::declaration_leaves_value(stmt));
         self.note_implicit_slurpy_store(stmt);
         if init_aggregate {
             self.decl_initializer_aggregates.pop();
@@ -1125,7 +1127,6 @@ impl Compiler {
                         *constant,
                     )
                     .map(Some);
-                let smiley_from_pragma = pragma_type_constraint.is_some();
                 let type_constraint = pragma_type_constraint.as_ref().unwrap_or(type_constraint);
                 // A lexical class spelled like a core type (`my class Int`)
                 // names the declared class, not the core one (#22286).
@@ -1830,7 +1831,7 @@ impl Compiler {
                         // element's own cell, like `$x := p` (#14797).
                         let src_idx = self.code.add_constant(Value::str(format!("\\{src}")));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
-                    } else {
+                    } else if !self.compile_accessor_assign_container(expr) {
                         self.compile_call_arg(expr);
                     }
                     self.scalar_bind_autovivify = false;
@@ -1839,6 +1840,8 @@ impl Compiler {
                 } else if scalar_bind_decont
                     && (item_source.is_some()
                         || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+                        // `my $k := $x = 4` binds `$x`'s container.
+                        || crate::ast::bind_decl::assigns_a_container(expr)
                         || matches!(expr, Expr::DoStmt(s) if matches!(s.as_ref(), Stmt::VarDecl { .. }))
                         // A parenthesized or block-valued source (`(%h<k>)`,
                         // `do { ...; %h<k> }`) denotes the container of its
@@ -1875,7 +1878,9 @@ impl Compiler {
                     self.scalar_bind_autovivify = true;
                     self.bind_terminal = true;
                     self.bind_target_direct = true;
-                    self.compile_call_arg(expr);
+                    if !self.compile_accessor_assign_container(expr) {
+                        self.compile_call_arg(expr);
+                    }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;
                 } else {
@@ -2062,7 +2067,6 @@ impl Compiler {
                             tc_idx,
                             Some(var_name_idx),
                             has_explicit_initializer,
-                            smiley_from_pragma,
                             // `my Int $x is default(3) = f()`: a `Nil` is no
                             // value to check, the trait applied after the
                             // store replaces it with the default (#23282).
@@ -2129,6 +2133,8 @@ impl Compiler {
                             Expr::Var(rhs) => self.scalar_var_is_bound_item(rhs),
                             _ => false,
                         },
+                        // A pointy parameter holds the topic as one item.
+                        Expr::Itemize(_) => true,
                         _ => false,
                     };
                     if !rhs_is_itemized_scalar {
@@ -2281,6 +2287,11 @@ impl Compiler {
                         if sigilless_bind_vardecl {
                             self.code.emit(OpCode::MarkSigillessBindSource);
                             self.sigilless_bind_verdicts += 1;
+                        }
+                        // `my $_` is a variable as any other: it holds a list
+                        // as one item, where the topic aliases its source.
+                        if name == "_" && !bind_vardecl && !is_constant {
+                            self.code.emit(OpCode::Itemize);
                         }
                         if our_dup {
                             self.code.emit(OpCode::Dup);
@@ -2603,6 +2614,14 @@ impl Compiler {
                     }
                 }
                 if matches!(op, AssignOp::Bind) && self.compile_stash_var_bind(name, expr) {
+                    self.code.emit(OpCode::Pop);
+                    return;
+                }
+                if matches!(op, AssignOp::Assign)
+                    && let Some(store) =
+                        super::pseudo_stash_store::dynamic_name_store(name, expr, false)
+                {
+                    self.compile_expr(&store);
                     self.code.emit(OpCode::Pop);
                     return;
                 }
@@ -3002,7 +3021,7 @@ impl Compiler {
                 is_bare_term: _,
             } => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 for s in &pre_stmts {
                     self.compile_stmt(s);
                 }
@@ -3204,7 +3223,7 @@ impl Compiler {
                 ..
             } if !*repeat => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 // Compile init statement (if any) before the loop opcode
                 if let Some(init_stmt) = init {
                     self.compile_stmt(init_stmt);
@@ -4277,7 +4296,7 @@ impl Compiler {
                     self.code.emit(OpCode::SetCurrentPackage { name_idx });
                 } else if is_stub_body {
                     // Stub package — register name but don't execute the body
-                    let name_idx = self.code.add_constant(Value::str(qualified_name));
+                    let name_idx = self.code.add_constant(Value::str(qualified_name.clone()));
                     self.code.emit(OpCode::RegisterPackage { name_idx });
                     self.code.emit(OpCode::SetPackageKind {
                         name_idx,
@@ -4285,7 +4304,16 @@ impl Compiler {
                         declare_ancestors: true,
                     });
                     self.emit_package_traits(Some(name_idx), custom_traits, None);
-                    self.code.emit(OpCode::RegisterPackageStub { name_idx });
+                    // The definition of a `my` stub is stored under a name of
+                    // its own, so the stub is told from an `our` one too.
+                    let stub_idx = if *is_my {
+                        let stub = crate::value::my_package_stub_name(&qualified_name);
+                        self.code.add_constant(Value::str(stub))
+                    } else {
+                        name_idx
+                    };
+                    self.code
+                        .emit(OpCode::RegisterPackageStub { name_idx: stub_idx });
                 } else {
                     // A `my package` is stored under its declaration's own name
                     // (`Name\0<decl_id>`), as a `my class` is: two declarations of
@@ -4315,7 +4343,11 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: !*is_my,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits, None);
+                    let site = super::package_traits::TraitSite {
+                        decl_id: *decl_id,
+                        shell: false,
+                    };
+                    self.emit_package_traits(Some(name_idx), custom_traits, Some(site));
                     // Clear any previous stub status for this package
                     self.code.emit(OpCode::ClearPackageStub { name_idx });
                     let pkg_idx = self.code.emit(OpCode::PackageScope {
@@ -4667,8 +4699,7 @@ impl Compiler {
                 // Validate placeholder conflicts for subs with implicit params
                 if param_defs.is_empty()
                     && !params.is_empty()
-                    && let Some(err_val) =
-                        self.check_placeholder_conflicts(params, body, Some("sub"))
+                    && let Some(err_val) = self.check_placeholder_conflicts(params, body)
                 {
                     let idx = self.code.add_constant(err_val);
                     self.code.emit(OpCode::LoadConst(idx));
@@ -4724,6 +4755,10 @@ impl Compiler {
                 };
                 let name_str = name.resolve();
                 // Extract deprecation info from custom_traits
+                // The package around the routine or closure that declares the
+                // sub, not that body's own scope key (`P::&f/1`).
+                let declaring_package =
+                    self.current_package.split("::&").next().unwrap_or_default();
                 let deprecated_info = custom_traits.iter().find_map(|(t, arg)| {
                     if t == "DEPRECATED" && arg.is_some() {
                         // `is DEPRECATED($expr)`: the registered routine
@@ -4733,7 +4768,7 @@ impl Compiler {
                         Some((
                             "Sub".to_string(),
                             name_str.clone(),
-                            self.current_package.clone(),
+                            declaring_package.to_string(),
                             String::new(),
                         ))
                     } else {
@@ -4741,7 +4776,7 @@ impl Compiler {
                             (
                                 "Sub".to_string(),
                                 name_str.clone(),
-                                self.current_package.clone(),
+                                declaring_package.to_string(),
                                 msg.to_string(),
                             )
                         })
@@ -5654,11 +5689,6 @@ impl Compiler {
                 // that is already in scope. Emit the guard before the save (a no-op
                 // for non-dynamic names and for an already-declared dynamic).
                 self.maybe_emit_dynamic_var_check(name);
-                // A read-only variable refuses the new value (`temp $x = 3`).
-                if value.is_some() && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::CheckReadOnly(name_idx));
-                }
                 // If undefine_first is set, assign Nil to the variable before saving.
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).
@@ -5686,6 +5716,10 @@ impl Compiler {
                     is_temp: *is_temp,
                     slot,
                 });
+                // A read-only variable refuses the new value (`temp $x = 3`).
+                if value.is_some() && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                    self.code.emit(OpCode::CheckReadOnly(name_idx));
+                }
                 // Compile the assignment if value is provided
                 if let Some(val_expr) = value {
                     self.compile_expr(val_expr);

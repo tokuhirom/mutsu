@@ -22,6 +22,19 @@ pub fn strip_type_smiley(constraint: &str) -> (&str, Option<&str>) {
     (constraint, None)
 }
 
+/// The type object an unwritten element of a container of `element`s reads as:
+/// `my Int:D @a` and `my Int() @a` give `Int`. Only a container made by its
+/// written type (`Array[Int:D].new`, the `declared` one) gives `Int:D` itself.
+// Cost: O(t), t = length of the type names.
+pub fn hole_type_object(declared: Option<&str>, element: &str) -> Value {
+    if declared.is_some_and(|d| d.contains('[')) {
+        return Value::package(Symbol::intern(element));
+    }
+    let bare = strip_type_smiley(element).0;
+    let nominal = crate::type_smiley::split_coercion(bare).map_or(bare, |(target, _)| target);
+    Value::package(Symbol::intern(strip_type_smiley(nominal).0))
+}
+
 pub fn optional_type_object_name(constraint: &str) -> String {
     let bytes = constraint.as_bytes();
     let mut end = constraint.len();

@@ -458,12 +458,22 @@ impl Interpreter {
             let Some(slot) = body.get(element_index).cloned() else {
                 return Some(Err(RuntimeError::assignment_ro_value(Value::NIL)));
             };
+            let assigned = values.get(value_index).cloned().unwrap_or(Value::NIL);
+            // A `Proxy` element stores through its own STORE.
+            if slot.holds_proxy()
+                && let Some(stored) =
+                    self.assign_lvalue_container(&slot.deref_container(), assigned.clone())
+            {
+                match stored {
+                    Ok(_) => continue,
+                    Err(e) => return Some(Err(e)),
+                }
+            }
             let ValueView::ContainerRef(cell) = slot.view() else {
                 return Some(Err(RuntimeError::assignment_ro_value(
                     slot.deref_container(),
                 )));
             };
-            let assigned = values.get(value_index).cloned().unwrap_or(Value::NIL);
             let assigned = match self.coerce_container_cell_store(&cell, assigned) {
                 Ok(assigned) => assigned,
                 Err(e) => return Some(Err(e)),
@@ -529,6 +539,11 @@ impl Interpreter {
             // the store on it, same as the Seq twin above.
             return Ok(Some(Err(RuntimeError::assignment_ro_value(Value::NIL))));
         };
+        if slot.holds_proxy()
+            && let Some(stored) = self.assign_lvalue_container(&slot.deref_container(), val.clone())
+        {
+            return Ok(Some(stored.map(|_| ())));
+        }
         match slot.view() {
             ValueView::ContainerRef(cell) => {
                 let val = match self.coerce_container_cell_store(&cell, val.clone()) {
@@ -876,10 +891,8 @@ impl Interpreter {
             match self.one_item_store_target(&target, &index)? {
                 OneItemStore::Item => {}
                 OneItemStore::Slice(0) => {
-                    self.stack.push(Value::array_with_kind(
-                        Value::array_arc(Vec::new()),
-                        crate::value::ArrayKind::List,
-                    ));
+                    self.stack
+                        .push(crate::vm::vm_one_item_subscript::empty_slice_value());
                     return Ok(());
                 }
                 // The slice holds the hash itself, which is no container.

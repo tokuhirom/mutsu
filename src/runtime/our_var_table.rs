@@ -41,7 +41,7 @@ pub(crate) struct OurVarTable {
     /// The UNQUALIFIED spelling (`@words`, `$x`) of every key ever stored in
     /// `vars` — the sigil plus the segment after the last `::`.
     ///
-    /// `our_package_var_key_for` reconstructs a package-qualified candidate for a
+    /// `our_package_var_entry` reconstructs a package-qualified candidate for a
     /// bare name by walking up to four candidate packages' `::` chains, one
     /// `format!` + store probe per step, on EVERY `@`/`%` container read once a
     /// program declares any `our` variable at all. Every candidate it builds
@@ -90,6 +90,9 @@ pub(crate) struct OurVarTable {
     /// The deleted variables, which the code of their package still reads, under
     /// their store key after [`DELETED_VARIABLE`].
     deleted_variables: ShardedMap<String, Value>,
+    /// The stash entries whose key spells no symbol
+    /// ([`crate::qualified::is_literal_stash_key`]), by [`literal_member`].
+    literal_members: ShardedMap<String, Value>,
 }
 
 /// The prefix of a key of `OurVarTable::deleted_variables`; no name starts so.
@@ -102,7 +105,33 @@ fn deleted_member(package: &str, key: &str) -> Symbol {
     crate::qualified::qualified(Symbol::intern(package), Symbol::intern(key))
 }
 
+/// The key of `literal_members` for the stash key `key` of `package`; no
+/// package's name holds the separator.
+// Cost: O(|package| + |key|).
+fn literal_member(package: &str, key: &str) -> String {
+    let package = if package.is_empty() { "GLOBAL" } else { package };
+    format!("{package}{DELETED_VARIABLE}{key}")
+}
+
 impl OurVarTable {
+    /// The entry the stash of `package` holds under the literal `key`.
+    // Cost: O(1) while no stash holds one, else O(|package| + |key|).
+    pub(crate) fn literal_member(&self, package: &str, key: &str) -> Option<&Value> {
+        if self.literal_members.is_empty() {
+            return None;
+        }
+        self.literal_members.get(literal_member(package, key).as_str())
+    }
+
+    /// The entries the stash of `package` holds under literal keys.
+    // Cost: O(m), m = the entries of all stashes under such keys.
+    pub(crate) fn literal_members(&self, package: &str) -> impl Iterator<Item = (&str, &Value)> {
+        let prefix = literal_member(package, "");
+        self.literal_members
+            .iter()
+            .filter_map(move |(key, value)| Some((key.strip_prefix(prefix.as_str())?, value)))
+    }
+
     // Cost: O(|key|), one hash and one shard probe.
     #[inline]
     pub(crate) fn get(&self, key: &str) -> Option<&Value> {
@@ -396,6 +425,26 @@ impl crate::runtime::lexical_state::LexicalState {
         self.our_vars.write(|table| {
             table.routines.insert(key, def);
         });
+    }
+
+    /// Store `value` in the stash of `package` under the literal `key`.
+    // Cost: O(|package| + |key|) plus the table write.
+    pub(crate) fn our_table_set_literal_member(&self, package: &str, key: &str, value: Value) {
+        let member = literal_member(package, key);
+        self.our_vars.write(|table| {
+            table.literal_members.insert(member, value);
+        });
+    }
+
+    /// Take the literal `key` out of the stash of `package`: what it held.
+    // Cost: O(1) while no stash holds one, else as the store.
+    pub(crate) fn our_table_take_literal_member(&self, package: &str, key: &str) -> Option<Value> {
+        self.our_table().literal_member(package, key)?;
+        let member = literal_member(package, key);
+        let mut taken = None;
+        self.our_vars
+            .write(|table| taken = table.literal_members.remove(member.as_str()));
+        taken
     }
 
     /// Take `key` out of the stash of `package`, and the variable it names out

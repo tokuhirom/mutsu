@@ -16,6 +16,10 @@ pub enum ScalarParamBind {
     /// A plain `$` parameter: the value is put in a (read-only) Scalar, so an
     /// Array/List/Hash argument is ONE item in list context.
     Itemize,
+    /// [`Self::Itemize`] for a parameter the body applies `does` to
+    /// (ADR-14144): the argument's own container stays, because the composed
+    /// value goes back into it.
+    ItemizeInPlace,
     /// Bound as passed: `@`/`%`/`&`, sigilless, `is raw` / `is rw`, invocants.
     Keep,
     /// A `$` parameter whose nominal type cannot be Iterable-related
@@ -44,13 +48,18 @@ pub fn scalar_param_bind(pd: &ParamDef) -> ScalarParamBind {
         || has_trait("raw")
         || has_trait("rw")
         // The name half of `itemize_scalar_store`'s own guard, folded in so
-        // the precomputed mode answers the whole question.
-        || name_is_itemize_exempt(&pd.name)
+        // the precomputed mode answers the whole question. A `$_` that is
+        // written in a signature is a parameter as any other, not the topic
+        // that aliases its source (#24172).
+        || (pd.name != "_" && name_is_itemize_exempt(&pd.name))
     {
         return ScalarParamBind::Keep;
     }
     if has_trait("copy") {
         return ScalarParamBind::Itemize;
+    }
+    if pd.is_does_target() {
+        return ScalarParamBind::ItemizeInPlace;
     }
     match pd
         .type_constraint
@@ -177,6 +186,9 @@ pub struct LightDefParam {
     /// against the implicit `Any`. A block parameter defaults to `Mu` and is
     /// not checked, as is a declared `Mu $x`.
     implicit_any: bool,
+    /// The sigil of a plain `@x` or `%x`, which binds the argument's own
+    /// container ([`light_call_params`]).
+    aggregate: Option<char>,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -214,6 +226,10 @@ impl LightDefParam {
 
     pub fn nominal(&self) -> Option<CoreNominal> {
         self.nominal
+    }
+
+    pub fn aggregate(&self) -> Option<char> {
+        self.aggregate
     }
 }
 
@@ -337,7 +353,57 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
         mu_typed,
         nominal,
         implicit_any: !mu_typed && nominal.is_none() && !pd.block_param,
+        aggregate: None,
     })
+}
+
+/// The parameters of a signature with plain `@x` or `%x` ones among those
+/// [`light_def_params`] takes, or `None` for any other signature. Only the
+/// light closure *call* binds it, for arguments that are such containers.
+/// `names` is the signature of a closure that has no `ParamDef`s.
+// Cost: O(p + t), p = parameter count, t = the parameters' total trait count
+// and name lengths.
+pub fn light_call_params(
+    names: &[String],
+    param_defs: &[ParamDef],
+) -> Option<Box<[LightDefParam]>> {
+    if param_defs.is_empty() {
+        return names
+            .iter()
+            .map(|name| {
+                let sigil = name.chars().next().filter(|c| matches!(c, '@' | '%'))?;
+                (is_plain_scalar_param_name(&name[1..]) && !name[1..].starts_with('_'))
+                    .then(|| aggregate_param(name, sigil))
+            })
+            .collect::<Option<Box<[_]>>>()
+            .filter(|params| !params.is_empty());
+    }
+    let params: Box<[_]> = param_defs
+        .iter()
+        .map(
+            |pd| match crate::opcode::FastParamCheck::light_aggregate_sigil(pd) {
+                Some(sigil) => Some(aggregate_param(&pd.name, sigil)),
+                None => light_def_param(pd),
+            },
+        )
+        .collect::<Option<_>>()?;
+    params
+        .iter()
+        .any(|p| p.aggregate.is_some())
+        .then_some(params)
+}
+
+// Cost: O(n), n = the name's length.
+fn aggregate_param(name: &str, sigil: char) -> LightDefParam {
+    LightDefParam {
+        sym: Symbol::intern(name),
+        bind: ScalarParamBind::Keep,
+        readonly: ReadonlyKind::Alias,
+        mu_typed: false,
+        nominal: None,
+        implicit_any: false,
+        aggregate: Some(sigil),
+    }
 }
 
 /// Whether every `ParamDef` is a `$^name` placeholder with nothing else on it

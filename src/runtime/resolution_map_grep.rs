@@ -10,7 +10,7 @@ use crate::core_ext::MapGrepPlanSlotSourceExt;
 /// visible through the caller's routine-scoped `$/.`  The shared env mirror is
 /// not enough when that variable has a compiled local slot, so refresh the
 /// current bytecode frame's match slots after publishing the value.
-fn writeback_current_match_locals(vm: &mut Interpreter) {
+pub(crate) fn writeback_current_match_locals(vm: &mut Interpreter) {
     if vm.current_code == 0 {
         return;
     }
@@ -173,6 +173,13 @@ pub(crate) fn bind_loop_topic(
         env.insert_sym(underscore, item.clone());
         env.insert_sym(dollar_topic, item.clone());
     }
+}
+
+/// A callback parameter with no declaration that binds a value of its own: a
+/// `$x`, and not the `_` of a WhateverCode, which is the element itself.
+// Cost: O(1).
+fn names_scalar_param(name: &str) -> bool {
+    name != "_" && !name.starts_with(['@', '%', '&', '\\'])
 }
 
 /// Refuse to bind an item without a container to an `is rw` parameter: an
@@ -467,6 +474,19 @@ pub(crate) fn capture_wins_over_caller(
 
 
 impl Interpreter {
+    /// What parameter `idx` of the callback `data` binds for `item`: the value
+    /// itemized for a read-only `$` parameter, the item itself for any other.
+    // Cost: O(1).
+    pub(super) fn loop_param_value(&self, data: &SubData, idx: usize, item: Value) -> Value {
+        match (data.param_defs.get(idx), data.params.get(idx)) {
+            (Some(pd), _) => self.itemize_plain_scalar_param(pd, item),
+            (None, Some(name)) if names_scalar_param(name) => {
+                Self::itemize_loop_param(name, item)
+            }
+            _ => item,
+        }
+    }
+
     /// Run one call of an inlined map/grep/first callback body.
     ///
     /// A `sub` declared in the callback is lexical to that one call: with
@@ -569,6 +589,13 @@ impl Interpreter {
             compiler.seed_topic_local();
         } else if super::map_grep_param_slots::slot_bindable_params(data) {
             compiler.seed_param_locals(&data.params);
+        }
+        if data
+            .compiled_code
+            .as_deref()
+            .is_some_and(|origin| origin.immutable_topic)
+        {
+            compiler.seed_bare_topic();
         }
         if let Some(origin) = data.compiled_code.as_deref() {
             compiler.seed_fatalize_calls(origin.fatalize_calls);
@@ -791,6 +818,7 @@ impl Interpreter {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
         src.open_end = slot.chunk_open;
+        src.stop_at_proxy = out.reads_values;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -899,14 +927,18 @@ impl Interpreter {
                     let callable = Value::sub_value(data.clone());
                     // A block with its own parameters runs its compiled body
                     // as any closure call does (see the rw twin of this loop).
+                    let bare = super::callback_containers::bare_chunk(slot.immutable_source || slot.range_source, &chunk);
+                    let kept = callable.clone();
                     let called = if !data.assumed_positional.is_empty()
                         || !data.assumed_named.is_empty()
                         || super::resolution_map_grep::block_keeps_outer_topic(&data)
                     {
-                        self.vm_call_on_value(callable, chunk, None)
+                        self.with_bare_call(bare, |vm| vm.vm_call_on_value(callable, chunk, None))
                     } else {
-                        self.call_sub_value(callable, chunk)
+                        self.with_bare_call(bare, |vm| vm.call_sub_value(callable, chunk))
                     };
+                    let called =
+                        called.map(|v| super::callback_containers::kept_result(&kept, v));
                     // `next`/`last` in a signature-bearing block (a destructuring
                     // `-> (:$key, :$value) { next if ... }`) ends this item/the map,
                     // as in the inline loop below; `next VALUE` / `last VALUE`
@@ -961,8 +993,10 @@ impl Interpreter {
                         src.buf[i..i + arity].to_vec()
                     };
                     out.consumed = consumed_base + i + arity;
-                    let value =
-                        self.call_sub_value(Value::sub_value(data.clone()), chunk)?;
+                    let bare = super::callback_containers::bare_chunk(slot.immutable_source || slot.range_source, &chunk);
+                    let value = self.with_bare_call(bare, |vm| {
+                        vm.call_sub_value(Value::sub_value(data.clone()), chunk)
+                    })?;
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
                     i += arity;
@@ -1125,8 +1159,8 @@ impl Interpreter {
                                         check_rw_loop_param(pd, &item, refuse_bare_rw)?;
                                         vm.itemize_plain_scalar_param(pd, item.clone())
                                     }
-                                    None if !p.starts_with(['@', '%', '&', '\\']) => {
-                                        Self::itemize_scalar_store(p, item.clone())
+                                    None if names_scalar_param(p) => {
+                                        Self::itemize_loop_param(p, item.clone())
                                     }
                                     None => item.clone(),
                                 };
@@ -1172,8 +1206,8 @@ impl Interpreter {
                                             check_rw_loop_param(pd, &item, refuse_bare_rw)?;
                                             vm.itemize_plain_scalar_param(pd, item)
                                         }
-                                        None if !p.starts_with(['@', '%', '&', '\\']) => {
-                                            Self::itemize_scalar_store(p, item)
+                                        None if names_scalar_param(p) => {
+                                            Self::itemize_loop_param(p, item)
                                         }
                                         None => item,
                                     };
@@ -1208,7 +1242,7 @@ impl Interpreter {
                     // parameter marks nothing, so it opens no scope (#19323).
                     let _readonly_guard = (!lean_readonly).then(|| {
                         let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                        vm.lexicals.mark_placeholder_params_readonly(&data.params);
+                        vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                         set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
                         guard
                     });
@@ -1343,6 +1377,7 @@ impl Interpreter {
                     i = end;
                     out.consumed = consumed_base + i;
                     let value = self.vm_call_on_value(func.clone(), chunk, None)?;
+                    let value = super::callback_containers::kept_result(&func, value);
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
                 }
@@ -1363,6 +1398,7 @@ impl Interpreter {
                 } else {
                     self.call_sub_value(func.clone(), vec![item])?
                 };
+                let value = super::callback_containers::kept_result(&func, value);
                 let value = self.reify_finite_pipe_value(value)?;
                 push_map_value(&mut out.produced, value);
             }
@@ -1419,7 +1455,7 @@ impl Interpreter {
         let mut indices = Vec::new();
         for (i, item) in list_items.into_iter().enumerate() {
             let verdict = self.vm_call_on_value(callback.clone(), vec![item.clone()], None)?;
-            if self.eval_predicate_truthy(&verdict) {
+            if self.eval_predicate_truthy(&verdict)? {
                 found.push(item);
                 indices.push(i);
             }
@@ -1586,8 +1622,8 @@ impl Interpreter {
                                 check_rw_loop_param(pd, &call_item, false)?;
                                 vm.itemize_plain_scalar_param(pd, call_item.clone())
                             }
-                            None if !p.starts_with(['@', '%', '&', '\\']) => {
-                                Self::itemize_scalar_store(p, call_item.clone())
+                            None if names_scalar_param(p) => {
+                                Self::itemize_loop_param(p, call_item.clone())
                             }
                             None => call_item.clone(),
                         };
@@ -1602,7 +1638,7 @@ impl Interpreter {
                     // permanently (see the sibling comment in the grep loop).
                     let _readonly_guard =
                         crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                    vm.lexicals.mark_placeholder_params_readonly(&data.params);
+                    vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                     set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
                     let mut param_seeds = Vec::new();
                     vm.param_seeds_from_env(&plan, &mut param_seeds);
@@ -1804,7 +1840,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
             }
             self.0.first_predicate_verdict(&pred, item)
         } else {
-            self.0.try_smart_match(item, pattern)
+            self.0.try_match_element(item, pattern)
         }
     }
 }
@@ -1882,6 +1918,9 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         }
         let mut compiler = crate::compiler::Compiler::new();
         compiler.unit_tail_discards = true;
+        // The outer scope of a sub the body declares is the body, not the
+        // program (#24036).
+        compiler.in_closure_body = true;
         // Same as the map/grep recompile: keep the enclosing `&`-lexicals
         // visible to closures nested in the gather body (#12384).
         if let Some(origin) = analysis_cc.as_deref() {

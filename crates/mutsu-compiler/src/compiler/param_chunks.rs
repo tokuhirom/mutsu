@@ -94,12 +94,27 @@ impl Compiler {
         {
             return None;
         }
+        if let Some(registered) = self.class_body_type(base) {
+            return registered;
+        }
         self.local_scopes
             .iter()
             .rev()
             .chain(self.enclosing_scopes.iter().rev())
             .find_map(|frame| frame.type_in_scope(base))
             .flatten()
+    }
+
+    /// The registered name of the type of a package that the bare word `name`
+    /// names in this scope (`CompiledCode::package_type_words`). A `my` type is
+    /// found by the bindings of its scope.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn package_type_word(&self, name: &str) -> Option<String> {
+        self.written_param_type(name)
+            .filter(|registered| {
+                !registered.contains('\u{0}') && crate::qualified::is_qualified_str(registered)
+            })
+            .map(str::to_string)
     }
 
     /// [`Self::written_param_type`] for a routine's return type
@@ -168,6 +183,17 @@ impl Compiler {
                     .where_constraint
                     .as_deref()
                     .and_then(Self::inline_where_predicate_body);
+                let default_chunk = pd
+                    .default
+                    .as_ref()
+                    .filter(|d| !Self::is_bound_without_evaluation(d))
+                    .map(|d| {
+                        self.compile_param_chunk(&[Stmt::Expr(d.clone())], sigilless, package, 1)
+                    });
+                let default_run = default_chunk
+                    .as_ref()
+                    .map(|chunk| crate::param_code::DefaultRun::of(chunk, pd))
+                    .unwrap_or_default();
                 pd.code.fill_chunks(|| crate::param_code::ParamChunks {
                     where_inline_predicate: inline_where.is_some(),
                     where_int_compare: inline_where.as_deref().and_then(|body| {
@@ -177,15 +203,10 @@ impl Compiler {
                         let body = inline_where
                             .clone()
                             .unwrap_or_else(|| Self::where_chunk_body(w));
-                        self.compile_param_chunk(&body, sigilless, package)
+                        self.compile_param_chunk(&body, sigilless, package, 0)
                     }),
-                    default_chunk: pd
-                        .default
-                        .as_ref()
-                        .filter(|d| !Self::is_bound_without_evaluation(d))
-                        .map(|d| {
-                            self.compile_param_chunk(&[Stmt::Expr(d.clone())], sigilless, package)
-                        }),
+                    default_chunk,
+                    default_run,
                     shape_chunks: pd
                         .shape_constraints
                         .as_deref()
@@ -197,6 +218,7 @@ impl Compiler {
                                     &[Stmt::Expr(dim.clone())],
                                     sigilless,
                                     package,
+                                    0,
                                 )
                             })
                         })
@@ -298,13 +320,18 @@ impl Compiler {
         }
     }
 
+    /// The chunk of the signature expression `body`. `call_frames` counts the
+    /// call frames Raku runs it in on top of the routine's: one for a default,
+    /// so that `callframe(1)` there is the routine itself.
     fn compile_param_chunk(
         &self,
         body: &[Stmt],
         sigilless: &[String],
         package: &ParamChunkScope,
+        call_frames: u32,
     ) -> crate::opcode::CompiledDeclExpr {
         let mut chunk_compiler = self.new_decl_chunk_compiler();
+        chunk_compiler.callframe_block_depth = call_frames;
         // A `where &ok` reads the enclosing `&ok` as a free variable, which
         // the owning closure then captures (`force_param_chunk_captures`).
         self.inherit_outer_code_var_names(&mut chunk_compiler);
@@ -325,6 +352,12 @@ impl Compiler {
         chunk_compiler
             .enclosing_sigilless
             .extend(self.enclosing_sigilless.iter().cloned());
+        // The expression has no line marker of its own: it runs on the line of
+        // the routine's declaration, as in rakudo (#24260).
+        chunk_compiler.last_source_line = self.last_source_line;
+        if let Some(line) = self.last_source_line {
+            chunk_compiler.code.set_emit_line(line);
+        }
         let (code, fns) = chunk_compiler.compile(body);
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),

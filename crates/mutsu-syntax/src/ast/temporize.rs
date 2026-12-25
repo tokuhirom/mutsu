@@ -26,13 +26,11 @@ pub enum Target {
     /// A method-call lvalue a compound assignment follows (`temp $o.m ~= "a"`),
     /// as the `Stmt::TempMethodAssign` that saves it without assigning.
     Method(Box<Stmt>),
-    /// An operand that is not a container (`temp 5`, `temp &f`,
-    /// `temp &f.wrap({ ... })`): it is evaluated, then
+    /// Any other operand. One that may answer a container (`temp f() = 5`,
+    /// `temp OUTER::<$x>`, `temp $::($name)`) is run, and the container it
+    /// answers is saved. For a value (`temp 5`, `temp &f`)
     /// `X::Localizer::NoContainer` is thrown, as in Rakudo.
-    // TODO: a call to an `is rw` routine (`temp f() = 5`) yields a container
-    // in Rakudo; it lands here too until the parser can tell such a call from
-    // one that yields a value.
-    NoContainer(Expr),
+    Operand(Expr),
 }
 
 /// The assignment that follows the prefix, if any.
@@ -102,6 +100,100 @@ fn no_container(operand: Expr, is_temp: bool) -> Stmt {
     Stmt::SyntheticBlock(vec![Stmt::Expr(operand), Stmt::Die(error)])
 }
 
+/// What a `temp` / `let` over `operand` saves: a parenthesised variable is
+/// that variable.
+// Cost: O(n), n = size of `operand`.
+pub fn operand_target(operand: Expr) -> Target {
+    match operand.peel_parens().container_var_key() {
+        Some(name) => Target::Variable(name),
+        None => Target::Operand(operand),
+    }
+}
+
+/// Whether `operand` names a variable that a pseudo-package reaches or that is
+/// known only when it runs, or is a call or a conditional: what answers a
+/// container without being a variable or an element.
+// Cost: O(d), d = the parentheses around `operand`.
+fn may_answer_container(operand: &Expr) -> bool {
+    match operand.peel_parens() {
+        Expr::Index { target, .. } => matches!(target.as_ref(), Expr::PseudoStash(_)),
+        Expr::SymbolicDeref { .. } | Expr::Ternary { .. } => true,
+        // A sigilless variable.
+        Expr::BareWord(_) => true,
+        expr => super::call_result::is_container_call(expr),
+    }
+}
+
+/// The variable `name` when it is spelled through a pseudo-package
+/// (`$OUTER::x`), as the expression that reads it.
+// Cost: O(|name|).
+fn pseudo_package_variable(name: &str) -> Option<Expr> {
+    let bare = name.trim_start_matches(['@', '%']);
+    let (package, _) = bare.split_once("::")?;
+    let through_scopes = matches!(
+        package,
+        "OUTER"
+            | "OUTERS"
+            | "CALLER"
+            | "CALLERS"
+            | "CLIENT"
+            | "UNIT"
+            | "DYNAMIC"
+            | "MY"
+            | "LEXICAL"
+    );
+    through_scopes.then(|| variable_expr(name))
+}
+
+/// The lowering of a `temp` / `let` over [`Target::Operand`]: the container is
+/// bound to a temporary, which is saved and assigned like a variable.
+// Cost: O(n), n = size of the operand and the assigned expression.
+fn expand_operand(operand: Expr, is_temp: bool, assigned: Assigned) -> Stmt {
+    bind_operand(operand, is_temp, assigned)
+        .unwrap_or_else(|operand| no_container(operand, is_temp))
+}
+
+/// Whether `body` is the lowering [`expand`] gives a [`Target::Operand`] that
+/// answers a container.
+// Cost: O(1).
+pub fn binds_operand(body: &[Stmt]) -> bool {
+    matches!(
+        body,
+        [Stmt::VarDecl { name, .. }, Stmt::Let { name: saved, .. }, ..]
+            if name == saved
+                && super::call_result::is_call_result_name(name.trim_start_matches(['@', '%']))
+    )
+}
+
+// Cost: as `expand_operand`.
+fn bind_operand(operand: Expr, is_temp: bool, assigned: Assigned) -> Result<Stmt, Expr> {
+    let is_variable = matches!(operand, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_));
+    if !is_variable && !may_answer_container(&operand) {
+        return Err(operand);
+    }
+    // A compound assignment reads the operand again, which must be the same
+    // variable.
+    if matches!(assigned, Assigned::Compound(_)) && super::call_result::is_container_call(&operand)
+    {
+        return Err(operand);
+    }
+    let (decl, held) = super::call_result::bind_container(operand);
+    let Some(name) = held.container_var_key() else {
+        return Ok(decl);
+    };
+    let mut body = vec![decl, save(&name, None, None, is_temp)];
+    match assigned {
+        Assigned::No => {}
+        Assigned::Plain(value) => body.push(Stmt::Expr(Expr::AssignExpr {
+            name,
+            expr: Box::new(value),
+            is_bind: false,
+        })),
+        Assigned::Compound(assignment) => body.push(Stmt::Expr(assignment)),
+    }
+    Ok(Stmt::SyntheticBlock(body))
+}
+
 /// The `Stmt::Let` a `temp` / `let` over the variable (or element) `name`
 /// parses to, with an optional assigned value.
 pub fn save(name: &str, index: Option<&Expr>, value: Option<Expr>, is_temp: bool) -> Stmt {
@@ -167,7 +259,7 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
         _ => None,
     };
     let (stmt, name, index) = match target {
-        Target::NoContainer(operand) => return Some(no_container(operand, is_temp)),
+        Target::Operand(operand) => return Some(expand_operand(operand, is_temp, assigned)),
         Target::Method(save) => {
             let mut body = vec![*save];
             if let Assigned::Compound(assignment) = assigned {
@@ -185,7 +277,12 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
                 nested_lvalue: false,
             });
         }
-        Target::Variable(name) => (None, name, None),
+        Target::Variable(name) => {
+            if let Some(entry) = pseudo_package_variable(&name) {
+                return Some(expand_operand(entry, is_temp, assigned));
+            }
+            (None, name, None)
+        }
         Target::Element(element) => {
             let Expr::Index {
                 target,

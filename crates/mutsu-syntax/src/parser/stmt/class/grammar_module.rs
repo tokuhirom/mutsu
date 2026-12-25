@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::primary::regex::stray_closer::declaration_error;
 
 use crate::ast::regex_lit::RegexLit;
 use crate::ast::routine_trait::{self, ParentKind, RoutineTrait};
@@ -108,8 +109,14 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
     let has_sym = [":sym<", ":sym«", ":<"]
         .iter()
         .any(|sym| name.contains(sym));
-    crate::parse_hooks::validate_regex_declaration(&source_pattern, has_sym)
-        .map_err(PError::from_runtime)?;
+    crate::parse_hooks::validate_regex_declaration(&source_pattern, has_sym).map_err(|error| {
+        let word = match (is_rule, is_regex) {
+            (true, _) => "rule",
+            (_, true) => "regex",
+            _ => "token",
+        };
+        declaration_error(error, body_region, rest, word, name_start)
+    })?;
     let regex_kind = if is_rule {
         crate::regex_tree::RegexDeclKind::Rule
     } else if is_regex {
@@ -121,13 +128,17 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
         &body_region[..body_region.len() - rest.len()],
         &source_pattern,
     );
-    let source_regex =
-        crate::regex_tree::RegexTree::parse_static_at(&source_pattern, true, unit_base).map(
-            |mut tree| {
-                tree.declaration_kind = Some(regex_kind);
-                tree
-            },
-        );
+    let source_regex = crate::parser::primary::regex::regex_tree_in_unit(
+        &source_pattern,
+        true,
+        is_rule,
+        unit_base,
+        body_region,
+    )?
+    .map(|mut tree| {
+        tree.declaration_kind = Some(regex_kind);
+        tree
+    });
     pattern = source_pattern;
     if is_rule {
         pattern = inject_implicit_rule_ws(&pattern);

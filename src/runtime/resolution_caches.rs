@@ -168,6 +168,8 @@ pub(crate) struct ResolutionCaches {
         (crate::symbol::Symbol, crate::symbol::Symbol),
         (u64, Option<crate::runtime::nativecall_intrinsic::TypedCArrayRole>),
     >,
+    /// The `is native` routines call sites reached (`vm_native_routine_site`).
+    pub(crate) native_routine_targets: crate::vm::vm_native_routine_site::NativeRoutineTargets,
     /// `Interpreter::carray_elems_is_pinned`'s answers per receiver class
     /// (ADR-22471 amendment 2, D7), each with its registry write generation.
     pub(crate) carray_elems_pinned:
@@ -640,7 +642,7 @@ pub(crate) struct ResolutionCaches {
     /// Memoized `(class, method) -> does this name have >= 2 structural dispatch
     /// candidates across the MRO` (counting overloads BEFORE arg-matching).
     /// `false` means the name resolves to at most one candidate, so
-    /// `push_method_dispatch_frame` can skip the per-call `resolve_all_methods_with_owner`
+    /// `push_method_dispatch_frame` can skip the per-call the former per-level MRO walk
     /// MRO walk + MethodDef clones entirely (a single/zero candidate never produces
     /// a deferral frame regardless of args — arg-matching only reduces the count).
     /// Structural (registry-shape) only, so it is sound to key on `(class, method)`

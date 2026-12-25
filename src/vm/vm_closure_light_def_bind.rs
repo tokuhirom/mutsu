@@ -92,7 +92,7 @@ impl Interpreter {
         if crate::vm::vm_closure_light_bind::call_owns_args_array(data) {
             self.env_mut().insert_sym(
                 crate::symbol::wk::positional_slurpy(),
-                Value::array(args.to_vec()),
+                Value::real_array(args.to_vec()),
             );
         }
 

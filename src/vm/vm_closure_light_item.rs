@@ -24,6 +24,9 @@ pub(crate) struct LightItemBlock {
     /// The block is a topic-in-a-slot twin: an element binds as `$_` does,
     /// by its plain value.
     topic: bool,
+    /// The twin ends in a subscript of the topic, whose container only a list
+    /// or hash topic shares with its copy.
+    topic_element: bool,
 }
 
 impl Interpreter {
@@ -42,9 +45,8 @@ impl Interpreter {
             .get_or_init(|| LightClosureShape::of(cc))
             .as_ref()?;
         if shape.params as usize != arity
-            || shape.framed_methods
+            || shape.needs_names
             || data.is_decl_expr_thunk
-            || data.fixtures.is_some()
             || self.has_wrap_chain(data)
             || data
                 .body
@@ -65,6 +67,7 @@ impl Interpreter {
             fns: data.compiled_fns.clone().unwrap_or_default(),
             live: true,
             topic: false,
+            topic_element: false,
         })
     }
 
@@ -84,10 +87,14 @@ impl Interpreter {
         let own = data.compiled_code.as_ref()?;
         let one_topic = crate::runtime::resolution_map_grep::implicit_topic_block(data);
         let topic = one_topic && !own.is_whatever_code;
-        let cc = if topic {
-            super::vm_closure_topic_twin::topic_twin(data, own)?
-        } else {
+        let mut topic_element = false;
+        let cc = if !topic {
             own
+        } else if let Some(twin) = super::vm_closure_topic_twin::topic_twin(data, own) {
+            twin
+        } else {
+            topic_element = true;
+            super::vm_closure_topic_twin::topic_element_twin(data, own)?
         };
         let shape = cc
             .light_closure_shape
@@ -104,16 +111,13 @@ impl Interpreter {
                 | OpCode::IndexUpvalue { .. }
                 | OpCode::KeyUpvalue { .. }
                 | OpCode::KeyUpvalueAt { .. } => subscripts = true,
-                // Hands back the element's container, not its value.
-                OpCode::IndexTailElem { .. } => return None,
                 _ => {}
             }
         }
         if (branches && subscripts)
             || shape.params as usize != arity
-            || shape.framed_methods
+            || shape.needs_names
             || data.is_decl_expr_thunk
-            || data.fixtures.is_some()
             || self.has_wrap_chain(data)
             || (one_topic
                 && crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed)
@@ -136,6 +140,7 @@ impl Interpreter {
             fns: data.compiled_fns.clone().unwrap_or_default(),
             live: true,
             topic,
+            topic_element,
         };
         Some((block, kernel_first))
     }
@@ -146,7 +151,7 @@ impl Interpreter {
     /// and so is an element that is a cell.
     // Cost: as `try_call_closure_light`.
     #[inline]
-    fn call_light_item(
+    pub(super) fn call_light_item(
         &mut self,
         block: &mut LightItemBlock,
         items: &[Value],
@@ -160,7 +165,9 @@ impl Interpreter {
                     let topic = crate::runtime::resolution_map_grep::unobservable_topic(item);
                     // A warning about an undefined topic names its owner,
                     // which only the loop knows.
-                    if topic.is_container_ref()
+                    if (block.topic_element
+                        && !matches!(topic.view(), ValueView::Array(..) | ValueView::Hash(_)))
+                        || topic.is_container_ref()
                         || topic.is_proxy_value()
                         || topic.is_nil()
                         || topic.is_package_value()
@@ -184,7 +191,7 @@ impl Interpreter {
                 _ => None,
             };
             block.live = out.is_some();
-            return out;
+            return out.map(|result| result.map(|v| Self::light_item_value(&block.cc, v)));
         }
         let out = if items
             .iter()
@@ -195,7 +202,20 @@ impl Interpreter {
             self.try_call_closure_light(&block.data, &block.cc, items, &block.fns, true)
         };
         block.live = out.is_some();
-        out
+        out.map(|result| result.map(|v| Self::light_item_value(&block.cc, v)))
+    }
+
+    /// What an element's call hands the loop: the value. A body that ends in
+    /// an assignment to a captured variable (`{ $sum += $_ }`) answers the
+    /// variable itself, and every element's result would be that one variable.
+    // Cost: O(1) unless the call answered a container; O(k) then, k = the
+    // body's opcodes.
+    fn light_item_value(cc: &CompiledCode, value: Value) -> Value {
+        if value.is_container_ref() && cc.answers_stored_capture() {
+            value.deref_container()
+        } else {
+            value
+        }
     }
 
     /// One `.map` element (or group) through `block`, its value pushed on

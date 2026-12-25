@@ -500,10 +500,10 @@ impl NanBox {
         )
     }
 
-    /// Element slice if this is an Array/Seq/Slip (optionally Hyper/Race),
-    /// borrowed from the payload (the `as_list_items*` accessors).
+    /// Element slice if this is an Array/Seq/HyperSeq/RaceSeq/Slip,
+    /// borrowed from the payload (the `as_list_items` accessor).
     #[inline]
-    pub(in crate::value) fn as_list_slice(&self, with_hyper: bool) -> Option<&[Value]> {
+    pub(in crate::value) fn as_list_slice(&self) -> Option<&[Value]> {
         let bits = self.0.get();
         let Classified::Kind(kind) = classify(bits) else {
             return None;
@@ -525,8 +525,7 @@ impl NanBox {
                     _ => Some(peek_gc::<crate::value::SlipNode>(bits).items()),
                 }
             },
-            Kind::Seq => Some(&unsafe { peek_arc::<crate::value::SeqBody>(bits) }[..]),
-            Kind::HyperSeq | Kind::RaceSeq if with_hyper => {
+            Kind::Seq | Kind::HyperSeq | Kind::RaceSeq => {
                 Some(&unsafe { peek_arc::<crate::value::SeqBody>(bits) }[..])
             }
             _ => None,
@@ -1128,6 +1127,16 @@ impl NanBox {
     #[inline]
     pub(in crate::value) fn is_seq(&self) -> bool {
         matches!(classify(self.0.get()), Classified::Kind(Kind::Seq))
+    }
+
+    /// Whether this word holds a `SeqBody`: a `Seq`, a `HyperSeq` or a `RaceSeq`.
+    // Cost: O(1), a tag probe.
+    #[inline]
+    pub(in crate::value) fn holds_seq_body(&self) -> bool {
+        matches!(
+            classify(self.0.get()),
+            Classified::Kind(Kind::Seq | Kind::HyperSeq | Kind::RaceSeq)
+        )
     }
 
     /// The [`crate::value::DispatchShape`] of this word, or `None` when the

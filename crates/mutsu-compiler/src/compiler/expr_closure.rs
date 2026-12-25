@@ -155,8 +155,7 @@ impl Compiler {
             let block_placeholders = crate::ast::collect_placeholders_shallow(body);
             // Immediate block calls (`{ ... }(...)`) are parsed as AnonSub.
             // Apply the same placeholder conflict checks as block/sub declarations.
-            if let Some(err_val) = self.check_placeholder_conflicts(&block_placeholders, body, None)
-            {
+            if let Some(err_val) = self.check_placeholder_conflicts(&block_placeholders, body) {
                 let idx = self.code.add_constant(err_val);
                 self.code.emit(OpCode::LoadConst(idx));
                 self.code.emit(OpCode::Die {
@@ -202,7 +201,7 @@ impl Compiler {
         else {
             return;
         };
-        if let Some(err_val) = self.check_placeholder_conflicts(params, body, None) {
+        if let Some(err_val) = self.check_placeholder_conflicts(params, body) {
             let idx = self.code.add_constant(err_val);
             self.code.emit(OpCode::LoadConst(idx));
             self.code.emit(OpCode::Die {
@@ -978,6 +977,7 @@ impl Compiler {
             && let Expr::Literal(lit) = index
             && let Some(key) = lit.as_str()
             && key.starts_with(['$', '@', '%', '&'])
+            && !crate::qualified::is_literal_stash_key(key)
         {
             let (is_bind, rhs) = match value {
                 Expr::IndexBindValue(rhs) => (true, rhs.as_ref().clone()),

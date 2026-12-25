@@ -73,10 +73,18 @@ impl Interpreter {
             // Cost: the callback runs over the source elements from `pos` on
             // (see `pull_map_grep_rest`).
             SeqSource::MapGrep { .. } => self.pull_map_grep_rest_into(source, out),
+            // Cost: one callback call per element of the hyper sequence.
+            SeqSource::HyperMapGrep(stage) => {
+                out.produced = self.run_hyper_stage(stage)?;
+                Ok(())
+            }
             // Cost: runs the gather body to completion (ADR-11678).
             SeqSource::Gather(list) => {
                 if let ValueView::LazyList(ll) = list.view() {
-                    let items = self.force_lazy_list_vm(&ll)?;
+                    self.async_state.next_gather_reads_values = out.reads_values;
+                    let items = self.force_lazy_list_vm(&ll);
+                    self.async_state.next_gather_reads_values = false;
+                    let items = items?;
                     out.produced.extend(items);
                 }
                 Ok(())
@@ -346,6 +354,9 @@ impl Interpreter {
         }
         // A deferred `.map`/`.grep` runs its callback over only as much of
         // its source as the subscript reaches (`$s[5]` runs it six times).
+        if body.is_hyper_stage() {
+            return self.pull_seq_body(body);
+        }
         if body.is_map_grep_source() {
             let have = body.len();
             if have < needed {
@@ -398,6 +409,34 @@ impl Interpreter {
             .map(|_| ())
     }
 
+    /// [`Self::pull_seq_body`] for a consumer that reads each element as it
+    /// gets it: the elements are the values of the `Proxy` objects the source
+    /// answered, each FETCHed before the source went on (#24237).
+    // Cost: as `pull_seq_body`, plus the FETCHes.
+    pub(crate) fn pull_seq_values(&mut self, body: &Arc<SeqBody>) -> Result<(), RuntimeError> {
+        body.reify(|source, out| {
+            out.reads_values = true;
+            self.pull_seq_source_listing(source, out)
+        })
+        .map(|_| ())
+    }
+
+    /// Pull `body`, what `rhs` of an array or hash assignment holds. A List
+    /// over a Seq (`.list`) is read whole before it is stored; the elements of
+    /// a Seq are stored as they come.
+    // Cost: as `pull_seq_values`.
+    pub(crate) fn pull_stored_seq(
+        &mut self,
+        rhs: &Value,
+        body: &Arc<SeqBody>,
+    ) -> Result<(), RuntimeError> {
+        if rhs.is_unread_list() {
+            self.pull_seq_body(body)
+        } else {
+            self.pull_seq_values(body)
+        }
+    }
+
     /// Pull every List that reifies as it is read (`$seq.list`, #21063) in
     /// `value`, itself or nested in lists, so that a pure walk over it sees
     /// the elements. The Lists keep what they pulled.
@@ -439,6 +478,7 @@ impl Interpreter {
                     Ok(index)
                 };
             }
+            ValueView::Instance { .. } => return self.iterable_object_slice(index),
             _ => return Ok(index),
         };
         self.pull_seq_body(&body)?;
@@ -453,15 +493,36 @@ impl Interpreter {
     /// List of what it gives (`%h{gather { ... }} = 1, 2`, `%h{@k.sort}`): the
     /// slice arms below match lists. An itemized one is a single subscript and
     /// a lazy one stops at the end of the array it indexes; both stay.
-    // Cost: O(1) unless the top is such a Seq; then O(n), n = its elements,
+    /// An `Iterable` object that no `$` keeps is a slice too.
+    // Cost: O(1) unless the top is such a Seq or object; then O(n), n = its elements,
     // plus running a deferred source.
     pub(crate) fn seq_subscript_on_top(&mut self) -> Result<(), RuntimeError> {
         if self.stack.last().is_some_and(Value::is_seq_value) {
             let index = self.stack.pop().unwrap_or(Value::NIL);
             let index = self.seq_subscript_as_list(index)?;
             self.stack.push(index);
+        } else if self.stack.last().is_some_and(Value::is_iterable_instance) {
+            let index = self.stack.pop().unwrap_or(Value::NIL);
+            let index = self.iterable_object_slice(index)?;
+            self.stack.push(index);
         }
         Ok(())
+    }
+
+    /// A Hash, Map or Slip written as an associative subscript, on top of the
+    /// stack, as the List of its items: `%h{%k}` is a slice, one key a Pair.
+    /// An itemized one is a single key and stays.
+    // Cost: O(1) unless the top is one; then O(n), n = its items.
+    pub(super) fn aggregate_key_on_top(&mut self) {
+        let is_aggregate = self.stack.last().is_some_and(|index| match index.view() {
+            ValueView::Slip(_) => !index.slip_is_itemized(),
+            ValueView::Hash(_) => !index.hash_is_itemized(),
+            _ => false,
+        });
+        if is_aggregate && let Some(index) = self.stack.pop() {
+            self.stack
+                .push(Value::array(crate::runtime::value_to_list(&index)));
+        }
     }
 
     /// `index` as [`Self::seq_subscript_on_top`] leaves it.
@@ -520,7 +581,7 @@ impl Interpreter {
 
     /// [`crate::opcode::OpCode::ConsumeReifiedSeq`]: the invocant of an explicit
     /// `.list` call, on top of the stack, is consumed when it is a `Seq`
-    /// (#9930). The method dispatch's own `"list"` arm cannot do this, since
+    /// (#9930), and a hyper or race sequence gives its iterator (#24310). The method dispatch's own `"list"` arm cannot do this, since
     /// `@$s` reaches it under the same name and must keep re-reading a
     /// reified body; the compiler marks only the explicit call.
     // Cost: O(n) to move the n elements of a Seq into the replacement Seq, O(1) otherwise.
@@ -530,7 +591,14 @@ impl Interpreter {
                 "Interpreter stack underflow in ConsumeReifiedSeq",
             ));
         };
-        let listed = self.consume_seq_as_list(top)?;
+        // A hyper or race sequence gives its iterator; `@$s` caches it.
+        let held = top.descalarize();
+        let listed = if held.holds_seq_body() && !held.is_seq_value() {
+            self.read_hyper_seq(held, crate::value::HyperRead::List)?;
+            crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(held).unwrap_or(top)
+        } else {
+            self.consume_seq_as_list(top)?
+        };
         self.stack.push(listed);
         Ok(())
     }
@@ -622,14 +690,70 @@ impl Interpreter {
         // Tag-probed before `view()`: this guard sits on hot operand/argument
         // paths, and `view()` on a lazy `Match` materializes every capture
         // (ADR-0016 P5).
-        if !value.is_seq_value() {
-            return Ok(());
+        if !value.holds_seq_body() {
+            // `$seq but Role` reads the Seq below the mixin.
+            return match value.is_mixin_value() {
+                true => self.reify_mixed_in_seq(value),
+                false => Ok(()),
+            };
         }
-        if let ValueView::Seq(body) = value.view()
+        if let Some(body) = value.seq_body_of()
             && body.is_map_grep_source()
         {
-            let body = Arc::clone(&body);
             self.pull_seq_body(&body)?;
+        }
+        Ok(())
+    }
+
+    /// Run the not-yet-run `.map`/`.grep` or the plain gather that has a role
+    /// or a value mixed in (`$seq but Role`), so that pure code sees its
+    /// elements. A no-op for every other value; a lazy gather stays unread.
+    // Cost: the Seq's pull; O(1) for every other value.
+    fn reify_mixed_in_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        let ValueView::Mixin(inner, _) = value.view() else {
+            return Ok(());
+        };
+        let inner = inner.deref_container().into_descalarized();
+        if let Some(body) = inner.seq_body_of()
+            && (body.is_map_grep_source() || body.is_gather_source())
+            && !body.is_lazy()
+        {
+            self.pull_seq_body(&body)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::reify_map_grep_seq`] for a hyper or race sequence only: a `Seq`
+    /// is left to the reader, which decides whether it consumes it.
+    // Cost: as `reify_map_grep_seq`; O(1) for every other value.
+    pub(crate) fn reify_hyper_stage(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        if value
+            .seq_body_of()
+            .is_some_and(|body| body.is_hyper_stage())
+        {
+            self.reify_map_grep_seq(value)?;
+        }
+        Ok(())
+    }
+
+    /// Run the pending stage of a hyper or race sequence, also of one held in a
+    /// `$`, before a call of `method` that reads its elements.
+    // Cost: as `reify_hyper_stage`.
+    pub(crate) fn run_hyper_stage_for(
+        &mut self,
+        target: &Value,
+        method: &str,
+    ) -> Result<(), RuntimeError> {
+        use crate::builtins::method_table::{hyper_seq_answers_as_itself, hyper_seq_declares};
+        if let ValueView::Scalar(held) = target.view() {
+            if held.holds_seq_body()
+                && !hyper_seq_answers_as_itself(method)
+                && !hyper_seq_declares(method)
+            {
+                self.reify_hyper_stage(held)?;
+            }
+        } else if target.holds_seq_body() && !hyper_seq_answers_as_itself(method) {
+            self.reify_hyper_stage(target)?;
         }
         Ok(())
     }
@@ -643,13 +767,12 @@ impl Interpreter {
         value: &Value,
         gather: bool,
     ) -> Result<(), RuntimeError> {
-        if !value.is_seq_value() {
+        if !value.holds_seq_body() {
             return Ok(());
         }
-        if let ValueView::Seq(body) = value.view()
+        if let Some(body) = value.seq_body_of()
             && (body.is_map_grep_source() || (gather && body.is_gather_source()))
         {
-            let body = Arc::clone(&body);
             body.pull(|source, out| self.pull_seq_source_listing(source, out))?;
         }
         Ok(())
@@ -670,7 +793,7 @@ impl Interpreter {
         value: &Value,
         needed: usize,
     ) -> Result<(), RuntimeError> {
-        if !value.is_seq_value() {
+        if !value.holds_seq_body() {
             return Ok(());
         }
         self.reify_map_grep_prefix_seq(value, needed)
@@ -682,6 +805,11 @@ impl Interpreter {
         value: &Value,
         needed: usize,
     ) -> Result<(), RuntimeError> {
+        if let Some(body) = value.seq_body_of()
+            && body.is_hyper_stage()
+        {
+            return self.pull_seq_body(&body);
+        }
         if let ValueView::Seq(body) = value.view()
             && body.is_gather_source()
         {
@@ -723,13 +851,9 @@ impl Interpreter {
     /// exception escapes). A no-op for every value that is not a not-yet-run
     /// `.map`/`.grep` Seq (docs/adr/0058).
     pub(crate) fn sink_map_grep_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
-        if !value.is_seq_value() {
-            return Ok(());
-        }
-        if let ValueView::Seq(body) = value.view()
+        if let Some(body) = value.seq_body_of()
             && body.is_map_grep_source()
         {
-            let body = Arc::clone(&body);
             self.sink_seq_body(&body)?;
         }
         Ok(())
@@ -827,9 +951,9 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let holds_seq = |arg: &Value| match arg.view() {
             ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => {
-                v.with_deref(|inner| inner.is_seq_value() || inner.is_lazy_list_value())
+                v.with_deref(|inner| inner.holds_seq_body() || inner.is_lazy_list_value())
             }
-            _ => arg.is_seq_value() || arg.is_lazy_list_value(),
+            _ => arg.holds_seq_body() || arg.is_lazy_list_value(),
         };
         if !args.iter().any(holds_seq) {
             return Ok(());
@@ -857,6 +981,8 @@ impl Interpreter {
         }
         match target.view() {
             ValueView::Package(name) if method == "new" && name == crate::sym!("Pair") => Ok(()),
+            // `Seq.ACCEPTS($seq)` asks for the type only (#24280).
+            ValueView::Package(_) if method == "ACCEPTS" => Ok(()),
             ValueView::Package(class_name) if matches!(method, "new" | "bless") => {
                 self.reify_ctor_seq_args(class_name, args)
             }
@@ -995,7 +1121,7 @@ impl Interpreter {
                     // Every step below is a no-op unless the value (through
                     // its container) is a Seq or a lazy list: ask the tags
                     // before copying the value out of its container.
-                    if !v.with_deref(|inner| inner.is_seq_value() || inner.is_lazy_list_value()) {
+                    if !v.with_deref(|inner| inner.holds_seq_body() || inner.is_lazy_list_value()) {
                         continue;
                     }
                     let v = v.deref_container();
@@ -1146,6 +1272,24 @@ impl Interpreter {
                     ValueView::Seq(b) if Arc::as_ptr(&b) as usize == inner_body);
                 return Ok(if same_body { target } else { replaced });
             }
+            // `$seq but Role`: the rows for a mixin find the Seq in it, but not
+            // through the item container a loop topic adds, and the renderers
+            // read its elements in place.
+            let mixed_in = target.with_deref(|v| {
+                let v = v.descalarize();
+                match v.view() {
+                    ValueView::Mixin(inner, _) if inner.descalarize().is_seq_value() => {
+                        Some(v.clone())
+                    }
+                    _ => None,
+                }
+            });
+            if let Some(mixed_in) = mixed_in {
+                if matches!(method, "gist" | "raku" | "say" | "note") {
+                    self.reify_mixed_in_seq(&mixed_in)?;
+                }
+                return Ok(mixed_in);
+            }
             return Ok(target);
         };
         use crate::builtins::method_table::seq_touch::{Phase, TouchCtx, touch_of};
@@ -1219,9 +1363,17 @@ impl Interpreter {
         let pull_one = crate::builtins::method_table::seq_pulls_one(method);
         if crate::builtins::method_table::seq_consumes(method) {
             let (items, outcome) = if pull_one {
-                body.take(|source, out| self.pull_seq_source(source, out))?
+                body.take(|source, out| {
+                    out.reads_values = !target.is_unread_list();
+                    self.pull_seq_source(source, out)
+                })?
             } else {
-                self.take_seq_body(&body)?
+                // `.Array` stores each element as it gets it.
+                let reads_values = method == "Array" && !target.is_unread_list();
+                body.take(|source, out| {
+                    out.reads_values = reads_values;
+                    self.pull_seq_source_listing(source, out)
+                })?
             };
             return Ok(if matches!(outcome, SeqTaken::Taken) {
                 // A Map's values stay values for the consuming method (#19839).
@@ -1240,7 +1392,12 @@ impl Interpreter {
             return Ok(head);
         }
         if pull_one {
-            body.reify(|source, out| self.pull_seq_source(source, out))?;
+            // A cached Seq keeps the containers for whoever reads it next.
+            let reads_values = !(body.is_cached() || target.is_unread_list());
+            body.reify(|source, out| {
+                out.reads_values = reads_values;
+                self.pull_seq_source(source, out)
+            })?;
         } else {
             self.pull_seq_body(&body)?;
         }

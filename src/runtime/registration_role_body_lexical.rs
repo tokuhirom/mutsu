@@ -116,7 +116,13 @@ impl Interpreter {
             if !matches!(op.kind, crate::opcode::DeferredBodyOpKind::TypeDecl) {
                 continue;
             }
-            for name in &op.declared_vars {
+            // `declared_vars` names a nested role; a nested class or enum is
+            // named by its declaration (#24286).
+            let own_name = match &op.raw {
+                Stmt::ClassDecl { name, .. } | Stmt::EnumDecl { name, .. } => Some(name),
+                _ => None,
+            };
+            for name in op.declared_vars.iter().chain(own_name) {
                 keys.insert(*name);
                 let short = crate::qualified::unqualified_part(*name);
                 keys.insert(short);
@@ -347,6 +353,7 @@ impl Interpreter {
                 self.set_current_package(saved_package);
                 return Err(error);
             }
+            self.note_body_lexical_type(Symbol::intern(role_name), &op.raw);
             // A non-parametric role's lexical `my constant` is initialised
             // here, once (#16255): record the binding so a composition reuses
             // it instead of running the initializer again.

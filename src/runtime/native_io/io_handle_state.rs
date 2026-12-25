@@ -99,83 +99,75 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
-        let opened = self
-            .with_handle_mut(target_val, |state| Ok(state.is_opened()))
-            .unwrap_or(false);
-        let state = if opened { "opened" } else { "closed" };
-        if let Some(path_val) = target.get("path") {
-            let path_raku = match path_val.view() {
-                ValueView::Package(name) => {
-                    format!("({})", crate::qualified::unqualified_part(name).as_str())
-                }
-                ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Path") => {
-                    format!(
-                        "{}.IO",
-                        crate::builtins::methods_0arg::raku_repr::escape_raku_str(
-                            &path_val.to_string_value()
-                        )
+        let state = if self.handle_is_open(target_val)? {
+            "opened"
+        } else {
+            "closed"
+        };
+        let path = self.io_handle_path_object(target_val)?;
+        let path_gist = match path.view() {
+            ValueView::Package(name) => {
+                format!("({})", crate::qualified::unqualified_part(name).as_str())
+            }
+            ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Path") => {
+                format!(
+                    "{}.IO",
+                    crate::builtins::methods_0arg::raku_repr::escape_raku_str(
+                        &path.to_string_value()
                     )
-                }
-                _ => self
-                    .call_method_with_values(path_val.clone(), "raku", vec![])
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_else(|_| path_val.to_string_value()),
-            };
-            return Ok(Value::str(format!("IO::Handle<{path_raku}>({state})")));
-        }
-        Ok(Value::str(format!("IO::Handle<>({state})")))
+                )
+            }
+            _ => self.raku_text(&path)?,
+        };
+        Ok(Value::str(format!("IO::Handle<{path_gist}>({state})")))
     }
 
-    // Cost: TODO
+    /// The handle's `$!path`: `.path`, or the type object `IO` when it was made
+    /// without one.
+    // Cost: O(p), p = chars of the path.
+    fn io_handle_path_object(&mut self, handle: &Value) -> Result<Value, RuntimeError> {
+        if let ValueView::Instance { attributes, .. } = handle.view() {
+            let path = attributes.as_map().get(crate::sym!("path")).cloned();
+            match path {
+                Some(path) if path.is_package_value() => return Ok(path),
+                None => return Ok(Value::package(crate::sym!("IO"))),
+                Some(_) => {}
+            }
+        }
+        self.io_handle_path(handle, &[])
+    }
+
+    /// `$value.raku` as text.
+    // Cost: O(r), r = chars of the rendering.
+    fn raku_text(&mut self, value: &Value) -> Result<String, RuntimeError> {
+        Ok(self
+            .call_method_with_values(value.clone(), "raku", vec![])?
+            .to_string_value())
+    }
+
+    /// The attributes of the handle, as `Mu.raku` dumps them. Like Rakudo's,
+    /// the text says neither the mode nor whether the handle is open: it makes
+    /// an unopened handle, which `IO::CatHandle` opens when it reads it.
+    // Cost: O(p + s), p = chars of the path, s = chars of the settings.
     pub(crate) fn io_handle_raku(
         &mut self,
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
-        // Reconstructable but deliberately *unopened*: matches rakudo's
-        // own `.raku` (no `handle`/`mode` shown), and lets `IO::CatHandle`
-        // re-open this handle itself when it appears as one of its
-        // sources (`cat_open_source` opens any un-opened `IO::Handle`
-        // source via `.open(:r)` before reading it).
-        let mut parts = Vec::new();
-        if let Some(path_val) = target.get("path") {
-            let path_raku = self
-                .call_method_with_values(path_val.clone(), "raku", vec![])
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|_| path_val.to_string_value());
-            parts.push(format!("path => {path_raku}"));
+        let path = self.io_handle_path_object(target_val)?;
+        let mut parts = vec![format!("path => {}", self.raku_text(&path)?)];
+        let chomp = self.io_handle_chomp(target_val, &[])?;
+        let nl_in = self.io_handle_nl_in(target_val, &[])?;
+        let nl_out = self.io_handle_nl_out(target_val, &[])?;
+        for (name, value) in [("chomp", chomp), ("nl-in", nl_in), ("nl-out", nl_out)] {
+            parts.push(format!("{name} => {}", self.raku_text(&value)?));
         }
-        if let Some(chomp) = target.get("chomp") {
-            parts.push(format!(
-                "chomp => {}",
-                if chomp.truthy() { "True" } else { "False" }
-            ));
-        }
-        if let Some(nl_in) = target.get("nl-in") {
-            let nl_in_raku = self
-                .call_method_with_values(nl_in.clone(), "raku", vec![])
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|_| nl_in.to_string_value());
-            parts.push(format!("nl-in => {nl_in_raku}"));
-        }
-        if let Some(nl_out) = target.get("nl-out") {
-            parts.push(format!(
-                "nl-out => {}",
-                crate::builtins::methods_0arg::raku_repr::escape_raku_str(
-                    &nl_out.to_string_value()
-                )
-            ));
-        }
-        if let Some(encoding) = target.get("encoding") {
-            parts.push(format!(
-                "encoding => {}",
-                crate::builtins::methods_0arg::raku_repr::escape_raku_str(
-                    &encoding.to_string_value()
-                )
-            ));
-        }
+        let encoding = self.io_handle_encoding(target_val, &[])?;
+        parts.push(if encoding.is_nil() {
+            "encoding => Str".to_string()
+        } else {
+            format!("encoding => {}", self.raku_text(&encoding)?)
+        });
         Ok(Value::str(format!("IO::Handle.new({})", parts.join(", "))))
     }
 
@@ -214,6 +206,7 @@ impl Interpreter {
         }
         if let Some(arg) = &arg {
             let _ = self.with_handle_mut_opt(target_val, |state| {
+                state.given_nl_in = Some(arg.clone().item());
                 match arg.view() {
                     ValueView::Array(items, ..) => {
                         let seps: Vec<Vec<u8>> = items
@@ -233,8 +226,16 @@ impl Interpreter {
         }
         let default = self.io.default_line_separators();
         let got = self.with_handle_mut_opt(target_val, |state| {
+            if let Some(given) = &state.given_nl_in {
+                return Ok(given.clone());
+            }
             if state.line_separators == default && default.len() == 2 {
-                Ok(default_nl_in())
+                // Rakudo gives the standard handles an array of their own.
+                Ok(if state.target == IoHandleTarget::File {
+                    default_nl_in()
+                } else {
+                    Value::real_array(vec![Value::str_from("\n"), Value::str_from("\r\n")]).item()
+                })
             } else if state.line_separators.len() == 1 {
                 Ok(Value::str(
                     String::from_utf8_lossy(&state.line_separators[0]).to_string(),
@@ -245,7 +246,7 @@ impl Interpreter {
                     .iter()
                     .map(|s| Value::str(String::from_utf8_lossy(s).to_string()))
                     .collect();
-                Ok(Value::real_array(items))
+                Ok(Value::real_array(items).item())
             }
         })?;
         match got {
@@ -260,7 +261,7 @@ impl Interpreter {
                 if items.len() == 1 {
                     Ok(items.into_iter().next().unwrap())
                 } else {
-                    Ok(Value::real_array(items))
+                    Ok(Value::real_array(items).item())
                 }
             }
         }
@@ -303,24 +304,14 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let flushed =
-            self.with_handle_mut_opt(target_val, |state| state.flush_for_method())?;
-        if flushed.is_some() {
-            Ok(Value::TRUE)
-        } else {
-            let mut ex_attrs = HashMap::new();
-            ex_attrs.insert(
-                "message".to_string(),
-                Value::str_from("Failed to flush handle"),
-            );
-            let ex = Value::make_instance(crate::sym!("X::IO::Flush"), ex_attrs);
-            let mut failure_attrs = HashMap::new();
-            failure_attrs.insert("exception".to_string(), ex);
-            Ok(Value::make_instance(
-                crate::sym!("Failure"),
-                failure_attrs,
-            ))
+        if !self.handle_is_open(target_val)? {
+            return Ok(io_exception_failure(
+                "X::IO::Flush",
+                "Cannot flush handle: File handle not open, so cannot flush".to_string(),
+            ));
         }
+        self.with_handle_mut(target_val, |state| state.flush_for_method())?;
+        Ok(Value::TRUE)
     }
 
     // Cost: TODO
@@ -329,6 +320,10 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // A handle that was never opened has no buffer yet.
+        if args.is_empty() && crate::runtime::handle_io::handle_id_from_value(target_val).is_none() {
+            return Ok(Value::int(0));
+        }
         let set = args.first().map(crate::runtime::handle_io::parse_out_buffer_size);
         let size =
             self.with_handle_mut(target_val, |state| state.out_buffer_setting(set))?;
@@ -359,8 +354,9 @@ impl Interpreter {
             "SeekFromEnd" => 2,
             _ => 0,
         };
-        let offset = self.seek_handle_value(target_val, pos, seek_mode)?;
-        Ok(Value::int(offset))
+        self.require_open_handle(target_val, "seek")?;
+        self.seek_handle_value(target_val, pos, seek_mode)?;
+        Ok(Value::TRUE)
     }
 
     // Cost: TODO
@@ -369,6 +365,7 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_open_handle(target_val, "tell")?;
         let position = self.tell_handle_value(target_val)?;
         Ok(Value::int(position))
     }
@@ -385,6 +382,7 @@ impl Interpreter {
         let non_blocking = args
             .iter()
             .any(|a| matches!(a.view(), ValueView::Pair(k, v) if k == "non-blocking" && v.truthy()));
+        self.require_open_handle(target_val, "lock")?;
         self.lock_handle_value(target_val, shared, non_blocking)
     }
 
@@ -403,8 +401,20 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let at_end = self.handle_eof_value(target_val)?;
+        // Nothing is left to read on a handle that is closed or was never opened.
+        let at_end = !self.handle_is_open(target_val)? || self.handle_eof_value(target_val)?;
         Ok(Value::truth(at_end))
+    }
+
+    /// `IO::Handle.EOF`: the primitive `.eof` asks, which a subclass overrides.
+    // Cost: as `.eof`.
+    pub(crate) fn io_handle_eof_primitive(
+        &mut self,
+        target_val: &Value,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let at_end = self.io_handle_eof(target_val, args)?.truthy();
+        Ok(Value::int(at_end.into()))
     }
 
     // Cost: O(1).
@@ -452,6 +462,10 @@ impl Interpreter {
                 return Ok(Value::NIL);
             }
             self.require_encoding(&encoding)?;
+            let encoding = match self.io.find_encoding(&encoding) {
+                Some(entry) => entry.name.clone(),
+                None => encoding,
+            };
             self.set_handle_encoding(target_val, Some(encoding.clone()))?;
             return Ok(Value::str(encoding));
         }
@@ -516,6 +530,11 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if !self.handle_is_open(target_val)? {
+            return Err(RuntimeError::new(
+                "File handle not open, so cannot get native descriptor",
+            ));
+        }
         let fd = self.with_handle_mut(target_val, |state| state.native_descriptor())?;
         Ok(Value::int(fd))
     }
@@ -545,5 +564,5 @@ fn unopened_setting(target: &Value, name: &str, set: Option<&Value>) -> Option<O
 /// The line separators of a handle that names none, in rakudo's order.
 // Cost: O(1).
 fn default_nl_in() -> Value {
-    Value::array(vec![Value::str_from("\n"), Value::str_from("\r\n")])
+    Value::array(vec![Value::str_from("\n"), Value::str_from("\r\n")]).item()
 }

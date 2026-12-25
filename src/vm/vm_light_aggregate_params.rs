@@ -454,6 +454,43 @@ pub(super) fn light_aggregate_arg_admitted(sigil: char, arg: &Value) -> bool {
     }
 }
 
+impl Interpreter {
+    /// Whether the light closure call binds `arg` to the plain `@x` or `%x`
+    /// parameter `param`: an untyped container of the caller's, whose node the
+    /// parameter shares, with no type of a same-named variable to shadow.
+    // Cost: O(1).
+    pub(super) fn light_call_takes_aggregate(
+        &self,
+        param: &crate::param_bind_shape::LightDefParam,
+        sigil: char,
+        arg: &Value,
+    ) -> bool {
+        let arg = arg.unwrap_varref();
+        let untyped = match sigil {
+            '@' => arg
+                .as_array()
+                .is_some_and(|(items, _)| !items.has_type_meta()),
+            _ => arg.as_hash().is_some_and(|items| !items.has_type_meta()),
+        };
+        untyped
+            && light_aggregate_arg_admitted(sigil, arg)
+            && !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(param.sym())
+    }
+}
+
+/// The value a plain `@x` or `%x` parameter binds for an admitted argument:
+/// the caller's container, de-itemized and named as the general binder does.
+// Cost: O(1).
+pub(super) fn light_aggregate_value(arg: Value) -> Value {
+    let source = arg
+        .as_varref()
+        .filter(|(_, _, index)| index.is_none())
+        .map(|(name, _, _)| name);
+    let mut val = crate::runtime::types::unwrap_varref_value(arg).deitemize_for_sigil_bind();
+    val.name_attribute_container(source.map(|s| s.as_str()));
+    val
+}
+
 /// Whether a container passed by name (`f(k => @a)`) into a plain readonly
 /// scalar `$` named parameter is already shared by binding it as it is: an
 /// untyped `Array`/`Hash` the light binder admits
