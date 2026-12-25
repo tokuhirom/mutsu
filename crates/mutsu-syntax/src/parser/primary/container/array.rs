@@ -22,6 +22,7 @@ pub fn array_literal(input: &str) -> PResult<'_, Expr> {
 }
 
 fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
+    let start = input;
     let (input, _) = parse_char(input, '[')?;
     let (input, _) = ws(input)?;
     let mut items = Vec::new();
@@ -81,7 +82,7 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
             // After a separator we need another element or a closing `]`.
             // Hitting unparseable/end-of-input here means the array composer
             // was never closed (e.g. `[1,`): X::Comp::FailGoal.
-            let (r, next) = parse_array_element(r).map_err(|_| array_fail_goal(r))?;
+            let (r, next) = parse_array_element(r).map_err(|_| array_fail_goal(start, r))?;
             items.push(next);
             rest = r;
         } else if r.starts_with(';') {
@@ -105,7 +106,7 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
                     finalize_array_sections(sections, items, saw_semicolon, false),
                 ));
             }
-            let (r, next) = parse_array_statement(r).map_err(|_| array_fail_goal(r))?;
+            let (r, next) = parse_array_statement(r).map_err(|_| array_fail_goal(start, r))?;
             items.push(next);
             rest = r;
         } else {
@@ -141,7 +142,7 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
             }
             // We have parsed a valid array composer but cannot find the
             // closing `]` (e.g. `[1,2` at end of input): X::Comp::FailGoal.
-            let (r, _) = parse_char(r, ']').map_err(|_| array_fail_goal(r))?;
+            let (r, _) = parse_char(r, ']').map_err(|_| array_fail_goal(start, r))?;
             return Ok((
                 r,
                 finalize_array_sections(sections, items, saw_semicolon, false),
@@ -234,11 +235,13 @@ pub fn finalize_array_sections(
 /// composer (`[1,2` with no closing `]`).
 ///
 /// A bracket inside it that nothing closes either is the one to report.
-fn array_fail_goal(pos: &str) -> PError {
+/// `start` is the composer's own `[`, `pos` where the search gave up.
+fn array_fail_goal(start: &str, pos: &str) -> PError {
     if let Some(inner) = crate::parser::unclosed::error_at(pos) {
         return inner;
     }
-    fail_goal_error_at("array composer", "']'", Some(pos))
+    let starter = crate::parser::primary::current_line_number(start);
+    fail_goal_error("array composer", "']'", starter, Some(pos))
 }
 
 /// Build a fatal `X::Comp::FailGoal` parse error: an opening bracket/quote

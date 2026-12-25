@@ -22,7 +22,7 @@ use super::*;
 pub(in crate::runtime) fn first_var_used_before_unit_declares(
     interp: &Interpreter,
     stmts: &[Stmt],
-) -> Option<Undeclared> {
+) -> Option<(Undeclared, i64)> {
     let mut top_names = HashMap::new();
     collect_top_level_decls(stmts, &mut top_names);
     let mut all_names = DeclaredNames::default();
@@ -53,9 +53,10 @@ pub(in crate::runtime) fn first_var_used_before_unit_declares(
         bind_mode: false,
         outer_bind: None,
         found: None,
+        line: 0,
     };
     walk_stmts(&mut scan, stmts);
-    scan.found
+    scan.found.map(|found| (found, scan.line))
 }
 
 /// The variable names the unit's top level declares, in `declared_var_name`

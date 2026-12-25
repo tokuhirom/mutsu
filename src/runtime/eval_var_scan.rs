@@ -36,10 +36,13 @@ use forward::ForwardUses;
 pub(super) type Undeclared = (&'static str, String, Vec<String>);
 
 /// The first variable used without a declaration in scope, as
-/// `(sigil, name, suggestions)`.
+/// `(sigil, name, suggestions)`, and the line of the statement that uses it.
 // Cost: O(n * d), n = size of the snippet's AST, d = depth of the scope
 // stack.
-pub(super) fn first_undeclared_var(interp: &Interpreter, stmts: &[Stmt]) -> Option<Undeclared> {
+pub(super) fn first_undeclared_var(
+    interp: &Interpreter,
+    stmts: &[Stmt],
+) -> Option<(Undeclared, i64)> {
     // A placeholder (`$^b`, `$:b`) declares its bare name in its block; a
     // bare use of that name before the placeholder is the placeholder check's
     // own error (`check_placeholder_*`, with rakudo's "Perhaps you forgot a
@@ -63,9 +66,10 @@ pub(super) fn first_undeclared_var(interp: &Interpreter, stmts: &[Stmt]) -> Opti
         bind_mode: false,
         outer_bind: None,
         found: None,
+        line: 0,
     };
     walk_stmts(&mut scan, stmts);
-    scan.found
+    scan.found.map(|found| (found, scan.line))
 }
 
 /// The first `:=` of the snippet whose target is a lexical of the scope
@@ -88,6 +92,7 @@ pub(super) fn first_outer_bind(interp: &Interpreter, stmts: &[Stmt]) -> Option<S
         bind_mode: true,
         outer_bind: None,
         found: None,
+        line: 0,
     };
     walk_stmts(&mut scan, stmts);
     scan.outer_bind
@@ -180,6 +185,8 @@ struct UndeclaredVars<'a> {
     /// one embedded in an expression): its assignment target is judged.
     judged_stmt: bool,
     found: Option<Undeclared>,
+    /// The line of the statement being visited, which stands once `found` does.
+    line: i64,
 }
 
 impl UndeclaredVars<'_> {
@@ -486,6 +493,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             return;
         }
         match stmt {
+            Stmt::SetLine(line, ..) => self.line = *line,
             Stmt::No { module, .. } if module == "strict" => self.strict = false,
             Stmt::Use { module, .. } if module == "strict" => self.strict = true,
             Stmt::Use { module, tags, .. }

@@ -176,12 +176,16 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         || input.starts_with("y{")
         || input.starts_with("y|")
     {
-        return Err(PError::obsolete("y///", "tr///"));
+        return Err(PError::obsolete_at("y///", "tr///", &input[1..]));
     }
 
     // qr// is obsolete Perl 5 syntax — reject with X::Obsolete
     if input.starts_with("qr/") || input.starts_with("qr{") || input.starts_with("qr[") {
-        return Err(PError::obsolete("qr for regex quoting", "rx//"));
+        return Err(PError::obsolete_at(
+            "qr for regex quoting",
+            "rx//",
+            &input[2..],
+        ));
     }
 
     // A declared symbol shadows every named quote language spelled the same way

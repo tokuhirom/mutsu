@@ -293,6 +293,7 @@ impl Interpreter {
         if let Some(result) = self.core_routine_as_method(name, &args) {
             return result;
         }
+        Self::read_cool_routine_args(name, &mut args);
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
         }
@@ -542,7 +543,6 @@ impl Interpreter {
                     _ => Ok(Value::NIL),
                 }
             }
-            "local" => Ok(Value::NIL),
             "VAR" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
             // A one-argument call compiles to the method call
             // (`compiler/mop_macro_call.rs`); any other reaches here.

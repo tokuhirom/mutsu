@@ -117,7 +117,6 @@ is EVAL('class P6 { }; multi infix:<+>(P6 $a, P6 $b) { "USER" }; my $x = P6.new;
 # needs the core candidate to carry a renderable signature, which is
 # alternative B of ADR-0071 (synthetic `FunctionDef`s) -- see that ADR's
 # "Known remaining divergences".
-todo 'an exact nominal tie should be X::Multi::Ambiguous, not a core win', 2;
 dies-ok { EVAL('multi infix:<+>(Int $a, Int $b) { "USER" }; 1 + 2') },
     'a user (Int, Int) candidate ties with the core (Int:D, Int:D)';
 dies-ok { EVAL('multi infix:<~>(Str $a, Str $b) { "USER" }; "a" ~ "b"') },

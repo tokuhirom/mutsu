@@ -791,6 +791,7 @@ impl Compiler {
                 // nested list inside an element is not marked as well.
                 let rw_arg_callee = self.pending_rw_arg_list_callee.take();
                 let named_arg_list = std::mem::take(&mut self.pending_named_arg_list);
+                let code_arg_list = std::mem::take(&mut self.pending_code_arg_list);
                 let is_arg_list = named_arg_list || rw_arg_callee.is_some();
                 if !is_arg_list && let Some(call) = self.lexical_comma_call(elems) {
                     return self.compile_expr(&call);
@@ -926,7 +927,7 @@ impl Compiler {
                             // A relayed lvalue-call argument binds the `$`
                             // variable's Scalar even when it holds an
                             // aggregate (#11077).
-                            if rw_arg_callee.is_some() && dollar_scalar {
+                            if (rw_arg_callee.is_some() || code_arg_list) && dollar_scalar {
                                 c.code.emit(OpCode::CaptureRwArgCell);
                             }
                         } else if Self::expr_is_scalar_var(elem) {

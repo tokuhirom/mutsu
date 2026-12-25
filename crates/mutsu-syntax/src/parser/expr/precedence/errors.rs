@@ -247,6 +247,38 @@ pub fn conditional_second_part_gobbled_error() -> PError {
     )
 }
 
+/// Refuse a `!` with no operator after it (`5 ! == 3`) and C's conditional
+/// (`1 ? 2 : 3`), unless the program declared an infix of that name. `r` starts
+/// after the left operand.
+// Cost: O(1) unless `r` starts with one, then O(s), s = length of the statement.
+pub fn refuse_c_operator(r: &str) -> Result<(), PError> {
+    if !r.starts_with(['!', '?'])
+        || crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r).is_some()
+    {
+        return Ok(());
+    }
+    if let Some(after) = r.strip_prefix('!')
+        && (after.is_empty() || after.starts_with(|c: char| c.is_whitespace() || c == ';'))
+    {
+        return Err(PError::comp_adhoc_at(
+            "Negation metaoperator not followed by valid infix".to_string(),
+            after,
+        ));
+    }
+    // A `:` later in the statement makes a `?` the conditional.
+    if let Some(after) = r.strip_prefix('?')
+        && !after.starts_with('?')
+        && after.split(';').next().is_some_and(|s| s.contains(':'))
+    {
+        return Err(PError::obsolete_at(
+            "? and : for the ternary conditional operator",
+            "?? and !!",
+            after,
+        ));
+    }
+    Ok(())
+}
+
 /// Refuse a metaoperator over an infix that takes none: `!`, `R`, `X` or `Z`
 /// before a method call's `.` or before `:=`, and `!` before an operator that
 /// does not answer a Bool (`5 !+ 3`). `r` starts at the metaoperator.

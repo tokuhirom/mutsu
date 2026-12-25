@@ -130,6 +130,14 @@ impl Interpreter {
                     RuntimeError::new("native-descriptor: pipe has no file descriptor")
                 })
             }
+            "print" | "say" | "put" | "printf" | "print-nl" | "spurt" | "write" | "WRITE" => Err(
+                RuntimeError::new("This pipe was opened for reading, not writing"),
+            ),
+            "flush" => Ok(Value::TRUE),
+            "t" => Ok(Value::FALSE),
+            "out-buffer" if args.is_empty() => Ok(Value::int(0)),
+            "nl-in" if args.is_empty() => Ok(Value::str(pipe.separator().to_string())),
+            "nl-out" if args.is_empty() => Ok(Value::str_from("\n")),
             _ => Err(no_native_method(method)),
         }
     }

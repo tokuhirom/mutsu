@@ -169,7 +169,10 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 _ => arg.to_string_value().parse::<u64>().unwrap_or(0),
             };
             builtin_srand(seed);
-            Some(Ok(Value::NIL))
+            Some(Ok(match arg.view() {
+                ValueView::Int(_) | ValueView::BigInt(_) => arg.clone(),
+                _ => Value::int(seed as i64),
+            }))
         }
         "uc" => Some(Ok(Value::str(
             crate::builtins::unicode::grapheme_uppercase(&arg.to_string_value()),
