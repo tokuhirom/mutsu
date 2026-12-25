@@ -388,7 +388,9 @@ impl Walk<'_> {
                     self.t.readonly_checks.push((true, *n));
                     stack.push(K::Int);
                 }
-                OpCode::GetGlobal(n) if self.topic && is_topic(self.code, *n) => stack.push(K::Int),
+                OpCode::GetGlobal(n, _) if self.topic && is_topic(self.code, *n) => {
+                    stack.push(K::Int)
+                }
                 OpCode::LoadConst(c) if super::vm_loop_kernel_types::str_const(self.code, *c) => {
                     stack.push(K::StrConst(*c))
                 }

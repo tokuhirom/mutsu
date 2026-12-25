@@ -508,7 +508,7 @@ impl Compiler {
                     !bare.contains("::") && self.lexical_types_in_scope.contains(*bare)
                 }) {
                     let name_idx = self.code.add_constant(Value::str(bare.to_string()));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_lexical_type_read(name_idx);
                     return;
                 }
                 // A name this scope's `use X` declared as the package `X`
@@ -526,7 +526,7 @@ impl Compiler {
                 if self.reads_enclosing_lexical_type(name) {
                     let key = crate::term_names::lexical_type_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_read_by_name(name_idx);
                     return;
                 }
                 // A lexical type shadowing an enclosing constant (#11517): the
@@ -537,7 +537,7 @@ impl Compiler {
                     && !self.enclosing_sigilless.contains(name.as_str())
                 {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_lexical_type_read(name_idx);
                     return;
                 }
                 // An in-scope `constant` with a compile-time scalar value is read
@@ -560,7 +560,7 @@ impl Compiler {
                         self.code.emit(OpCode::GetLocal(slot));
                     } else {
                         let name_idx = self.code.add_constant(Value::str(key));
-                        self.code.emit(OpCode::GetGlobal(name_idx));
+                        self.emit_read_by_name(name_idx);
                     }
                 } else if let Some(slot) = self.term_constant_slot(name) {
                     // An in-scope sigil-less constant lives in its own
@@ -580,7 +580,7 @@ impl Compiler {
                     // as a free variable, so the closure captures the type its
                     // creating frame bound instead of the caller's `T`.
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_enclosing_type_capture_read(name_idx);
                 } else if self.in_eval_unit
                     && self.runtime_current_package() == "GLOBAL"
                     && !self.in_unit_package
@@ -593,7 +593,7 @@ impl Compiler {
                     // lexical types instead use qualified keys.
                     let key = crate::term_names::lexical_type_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_read_by_name(name_idx);
                 } else if self.in_eval_unit
                     && self.eval_outer_term_names.contains(name.as_str())
                     && self.class_names_current_scope.contains(name.as_str())
@@ -618,7 +618,7 @@ impl Compiler {
                     // TYPE OBJECT (String::Rotate's `sub rotate`).
                     let key = crate::term_names::term_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_read_by_name(name_idx);
                 } else if self.reads_outer_term_constant(name) {
                     // A sigil-less constant of an ENCLOSING scope (a module's
                     // `my constant DAYS = (...)` read from its subs). It lives
@@ -651,14 +651,14 @@ impl Compiler {
                         self.code.emit(OpCode::GetLocal(slot));
                     } else if crate::compile_shared::is_builtin_type(name) {
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
-                        self.code.emit(OpCode::GetBareWord(name_idx));
+                        self.emit_bare_word(name_idx);
                     } else {
                         // The local is a `$`-sigiled variable — a bare word with the
                         // same name should resolve as a type/package, not the variable.
                         // The op says so: the runtime cannot tell the scalar's `env`
                         // entry from a term's by the plain key (#11898).
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
-                        self.code.emit(OpCode::GetBareWordOverScalar(name_idx));
+                        self.emit_bare_word_over_scalar(name_idx);
                     }
                 } else if self.enclosing_local_names.contains(name.as_str()) {
                     // No sigilless binding of the name is in scope (checked above),
@@ -666,7 +666,7 @@ impl Compiler {
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::GetBareWordOverScalar(name_idx));
+                    self.emit_bare_word_over_scalar(name_idx);
                 } else {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is
@@ -675,7 +675,7 @@ impl Compiler {
                     if let Some(chain_idx) = self.lexical_import_chain_idx(Symbol::intern(name)) {
                         self.code.emit(OpCode::LexImportCall { chain_idx });
                     }
-                    self.code.emit(OpCode::GetBareWord(name_idx));
+                    self.emit_bare_word(name_idx);
                 }
             }
             Expr::PseudoStash(name) => {
