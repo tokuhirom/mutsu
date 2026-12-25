@@ -28,6 +28,8 @@ struct WriteScan {
     /// The scalars one of which is bound to the other (`$y := $x`), callables
     /// included: a write to either changes both.
     aliased: HashSet<String>,
+    /// Every scalar declared with a `:=`, whatever it is bound to.
+    bound: HashSet<String>,
     /// Collects what the callables of the tree write to variables of their
     /// surroundings, not what the tree itself writes.
     captured_only: bool,
@@ -43,9 +45,11 @@ impl WriteScan {
             written,
             declared,
             aliased,
+            bound,
             ..
         } = inner;
         self.aliased.extend(aliased);
+        self.bound.extend(bound);
         self.written
             .extend(written.into_iter().filter(|name| !declared.contains(name)));
     }
@@ -112,7 +116,12 @@ impl<'ast> Visit<'ast> for WriteScan {
                         marks,
                         bind,
                         ..
-                    } if marks.bound || bind.is_some() => self.alias(name, expr),
+                    } if marks.bound || bind.is_some() => {
+                        if !name.starts_with(['@', '%', '&', '\\']) {
+                            self.bound.insert(name.clone());
+                        }
+                        self.alias(name, expr);
+                    }
                     Stmt::Assign {
                         name,
                         expr,
@@ -216,10 +225,19 @@ pub(crate) fn has_late_write(operands: &[&Expr]) -> bool {
     })
 }
 
-/// The variables the routines and closures of `body` write without declaring
-/// them, and those that share a container with another variable.
+/// What the compiler asks about the scalars of a unit.
+#[derive(Default)]
+pub(super) struct UnitWrites {
+    /// The variables the routines and closures write without declaring them,
+    /// and those that share a container with another variable.
+    pub(super) captured: HashSet<String>,
+    /// The scalars declared with a `:=`: one may stand for an Array or a Hash.
+    pub(super) bound: HashSet<String>,
+}
+
+/// The [`UnitWrites`] of `body`.
 // Cost: O(n * d), n = size of the tree, d = nesting depth of its callables.
-pub(super) fn captured_writes(body: &[Stmt]) -> HashSet<String> {
+pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
     let mut scan = WriteScan {
         captured_only: true,
         ..Default::default()
@@ -228,7 +246,10 @@ pub(super) fn captured_writes(body: &[Stmt]) -> HashSet<String> {
         scan.visit_stmt(stmt);
     }
     scan.written.extend(scan.aliased);
-    scan.written
+    UnitWrites {
+        captured: scan.written,
+        bound: scan.bound,
+    }
 }
 
 impl Compiler {
@@ -417,7 +438,7 @@ impl Compiler {
         // What a closure writes to its own topic says nothing about this one.
         writes_directly(key, later)
             || (key != "_"
-                && self.captured_writes.contains(key)
+                && self.unit_writes.captured.contains(key)
                 && later.iter().any(|operand| {
                     !Self::cannot_write_variables(operand)
                         && !(key.starts_with(['!', '.']) && constructs_from_variables(operand))
@@ -431,7 +452,7 @@ mod tests {
 
     fn captured(src: &str) -> Vec<String> {
         let (stmts, _) = crate::parse_dispatch::parse_source(src).expect("parses");
-        let mut names: Vec<_> = captured_writes(&stmts).into_iter().collect();
+        let mut names: Vec<_> = unit_writes(&stmts).captured.into_iter().collect();
         names.sort();
         names
     }

@@ -39,6 +39,13 @@
 #   printf 'a\nb\n' | scripts/ci-docs-only.sh --classify-wasm-e2e
 #
 # Same default as --gc-value: an unclassifiable diff prints `true`.
+#
+# And a fourth for the `EVAL($ast)` ratchet (ADR-23780 D4): `true` when the diff
+# touches the front end, so that a pull request must run the whole list and not
+# only the t/ files it touches:
+#
+#   scripts/ci-docs-only.sh --front-end                    # classify the event
+#   printf 'a\nb\n' | scripts/ci-docs-only.sh --classify-front-end
 
 set -u
 
@@ -326,6 +333,41 @@ classify_wasm_e2e() {
   fi
 }
 
+# What the `EVAL($ast)` ratchet tests (ADR-23780 D4): the parser, the RakuAST
+# layer, the compiler, and the ratchet's own scripts. The list itself is not
+# here: the files a pull request adds to it are run either way.
+is_front_end_path() {
+  case "$1" in
+    crates/mutsu-syntax/*|crates/mutsu-compiler/*) return 0 ;;
+    src/*rakuast*|crates/mutsu-core/src/*rakuast*) return 0 ;;
+    modules/Rakudo-Core/lib/RakuAST/*) return 0 ;;
+    scripts/rakuast-frontend.sh|scripts/run-t-ast-eval.sh|scripts/ast-eval-driver.raku) return 0 ;;
+    scripts/flaky-retry.sh) return 0 ;;
+    Cargo.toml|Cargo.lock) return 0 ;;
+    .github/workflows/ci.yml|scripts/ci-docs-only.sh) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Reads file paths on stdin; `true` when one is part of the front end. Empty
+# input => `true`: an undeterminable diff runs the whole list.
+classify_front_end() {
+  local saw_any=0 path
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    saw_any=1
+    if is_front_end_path "$path"; then
+      echo true
+      return
+    fi
+  done
+  if [ "$saw_any" -eq 0 ]; then
+    echo true
+  else
+    echo false
+  fi
+}
+
 changed_files() {
   case "${GITHUB_EVENT_NAME:-}" in
     pull_request)
@@ -545,6 +587,30 @@ self_test() {
   check_wasm false 'other bench data'       benchmarks/bench-fib.raku
   check_wasm false 'a lib.rs elsewhere'     crates/mutsu-lsp/src/lib.rs
 
+  check_front() { # check_front <expected> <label> <files...>
+    local expected="$1" label="$2"; shift 2
+    local got
+    got=$(printf '%s\n' "$@" | classify_front_end)
+    if [ "$got" != "$expected" ]; then
+      echo "not ok - front/$label (expected $expected, got $got)" >&2
+      failures=$((failures + 1))
+    else
+      echo "ok - front/$label"
+    fi
+  }
+
+  check_front true  'the parser'            crates/mutsu-syntax/src/parser/mod.rs
+  check_front true  'the compiler'          src/vm/vm.rs crates/mutsu-compiler/src/lib.rs
+  check_front true  'the internal AST'      crates/mutsu-syntax/src/ast/routine_trait.rs
+  check_front true  'the node model'        crates/mutsu-core/src/rakuast_model/mod.rs
+  check_front true  'the node accessors'    src/builtins/method_table/instances/rakuast_accessors/a.rs
+  check_front true  'the driver'            scripts/ast-eval-driver.raku
+  check_front true  'the workflow itself'   .github/workflows/ci.yml
+  check_front true  'this classifier'       scripts/ci-docs-only.sh
+  check_front true  'empty diff'            ''
+  check_front false 'the runtime'           src/vm/vm.rs src/runtime/builtins_sort.rs
+  check_front false 'a test and the list'   t/regex/foo.t ci/rakuast-ast-eval-passing.txt
+
   # The allowlist cases above only pin what the rules *say*. Run the guard too
   # whenever the checkout has the files it reads, so a local run catches a
   # build input that drifted onto the allowlist; CI calls it as its own step so
@@ -572,6 +638,7 @@ case "${1:-}" in
   --classify)           classify; exit 0 ;;
   --classify-gc-value)  classify_gc_value; exit 0 ;;
   --classify-wasm-e2e)  classify_wasm_e2e; exit 0 ;;
+  --classify-front-end) classify_front_end; exit 0 ;;
 esac
 
 files=$(changed_files 2>/dev/null)
@@ -596,6 +663,16 @@ if [ "${1:-}" = "--wasm-e2e" ]; then
     exit 0
   fi
   printf '%s\n' "$files" | classify_wasm_e2e
+  exit 0
+fi
+
+if [ "${1:-}" = "--front-end" ]; then
+  # As for --gc-value: a diff we could not read in full runs the whole list.
+  if [ "$complete" != true ]; then
+    echo true
+    exit 0
+  fi
+  printf '%s\n' "$files" | classify_front_end
   exit 0
 fi
 

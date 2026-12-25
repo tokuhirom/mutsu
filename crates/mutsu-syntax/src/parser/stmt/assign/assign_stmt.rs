@@ -255,12 +255,9 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         // `Stmt::Assign`: an outer assignment would store the per-op result Seq
         // over the container the opcode just mutated.
         //
-        // TODO: compile to bytecode a `%`-sigil writeback so a Hash left can
-        // take this path too. `meta_assign_writeback_target` handles only
-        // `$`/`@`, and rakudo itself dies on `%h X+= (10, 20)`, so the old
-        // lowering is left in place for `%` rather than silently changing an
-        // already-wrong result.
-        if (meta == "X" || meta == "Z") && op != "=" && matches!(sigil, b'$' | b'@') {
+        // A `%` left takes the same path: its values are pairs, so the
+        // operator refuses them as in rakudo.
+        if (meta == "X" || meta == "Z") && op != "=" {
             let expr = Expr::MetaOp {
                 meta,
                 op: format!("{op}="),
