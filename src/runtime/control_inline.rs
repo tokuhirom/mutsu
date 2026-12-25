@@ -53,7 +53,7 @@ impl Interpreter {
         code: &CompiledCode,
         range: (usize, usize, usize),
         resume_safe: bool,
-        handles_take: bool,
+        offers: crate::opcode::ControlOffers,
         token: u64,
         compiled_fns: &CompiledFns,
     ) {
@@ -85,7 +85,7 @@ impl Interpreter {
             .push(crate::vm::ControlHandlerEntry {
                 resume_safe,
                 handler,
-                handles_take,
+                offers,
                 token,
                 installing_scope,
                 installing_fixtures: self.capture_fixtures(),
@@ -111,46 +111,10 @@ impl Interpreter {
         let mut idx = self.control.control_handlers.len();
         while idx > floor {
             idx -= 1;
-            let entry = &self.control.control_handlers[idx];
-            let resume_safe = entry.resume_safe;
-            let token = entry.token;
-            let code = entry.handler.code.clone();
-            let control_begin = entry.handler.control_begin;
-            let end = entry.handler.end;
-            let fns = entry.handler.compiled_fns.clone();
-            let installing = entry.installing_scope.clone();
-            let fixtures = entry.installing_fixtures.clone();
-            let installing_unit = entry.installing_unit;
-            let installing_package = entry.installing_package;
-            // The handler runs with only the handlers outside it registered, so
-            // a `warn` inside it goes outward rather than back into itself.
-            // `control_handler_depth` deliberately stays put: the run loop
-            // prints-and-resumes a warn signal on the spot when the depth is 0,
-            // which would swallow a `.rethrow` inside this handler instead of
-            // letting it reach the outcome below. A `warn` raised in the handler
-            // with no outer handler registered reaches the default handler at
-            // the end of this function.
-            let inner = self.control.control_handlers.split_off(idx);
-            let mark = fixtures.map(|f| self.push_scoped_fixtures(f));
-            // The handler is code of the installing unit and package: its
-            // routine names resolve there, not at the raise site (#19176).
-            let saved_unit = std::mem::replace(&mut self.current_unit, installing_unit);
-            let saved_package = self.current_package_sym();
-            self.set_current_package_sym(installing_package);
-            let outcome = self.run_control_handler_inline(
-                &code,
-                (control_begin, end),
-                &fns,
-                &RuntimeError::warn_signal(message.to_string()),
-                resume_safe,
-                &installing,
-            );
-            self.set_current_package_sym(saved_package);
-            self.current_unit = saved_unit;
-            if let Some(mark) = mark {
-                self.end_scoped_fixtures(mark);
-            }
-            self.control.control_handlers.extend(inner);
+            let token = self.control.control_handlers[idx].token;
+            let resume_safe = self.control.control_handlers[idx].resume_safe;
+            let signal = RuntimeError::warn_signal(message.to_string());
+            let outcome = self.run_control_handler_at(idx, &signal, resume_safe);
             match outcome {
                 ControlInlineOutcome::Resumed => return Ok(Value::NIL),
                 ControlInlineOutcome::Handled => {
@@ -187,38 +151,9 @@ impl Interpreter {
         let mut idx = self.control.control_handlers.len();
         while idx > 0 {
             idx -= 1;
-            let entry = &self.control.control_handlers[idx];
-            let resume_safe = entry.resume_safe;
-            let token = entry.token;
-            let code = entry.handler.code.clone();
-            let control_begin = entry.handler.control_begin;
-            let end = entry.handler.end;
-            let fns = entry.handler.compiled_fns.clone();
-            let installing = entry.installing_scope.clone();
-            let fixtures = entry.installing_fixtures.clone();
-            let installing_unit = entry.installing_unit;
-            let installing_package = entry.installing_package;
-            let inner = self.control.control_handlers.split_off(idx);
-            let mark = fixtures.map(|f| self.push_scoped_fixtures(f));
-            // The handler is code of the installing unit and package: its
-            // routine names resolve there, not at the raise site (#19176).
-            let saved_unit = std::mem::replace(&mut self.current_unit, installing_unit);
-            let saved_package = self.current_package_sym();
-            self.set_current_package_sym(installing_package);
-            let outcome = self.run_control_handler_inline(
-                &code,
-                (control_begin, end),
-                &fns,
-                &signal,
-                resume_safe,
-                &installing,
-            );
-            self.set_current_package_sym(saved_package);
-            self.current_unit = saved_unit;
-            if let Some(mark) = mark {
-                self.end_scoped_fixtures(mark);
-            }
-            self.control.control_handlers.extend(inner);
+            let token = self.control.control_handlers[idx].token;
+            // Whether the handler resumes a warning says nothing here.
+            let outcome = self.run_control_handler_at(idx, &signal, false);
             match outcome {
                 ControlInlineOutcome::Resumed => return Ok(Value::NIL),
                 ControlInlineOutcome::Handled => {
@@ -235,6 +170,101 @@ impl Interpreter {
             }
         }
         Err(signal)
+    }
+
+    /// Offer a `take` or `emit` to the CONTROL handlers nearer than the
+    /// construct that would collect it, which are those from `floor` up.
+    /// `offer` tells what a handler does with such a signal.
+    ///
+    /// - `Ok(true)`: a handler resumed it, so the value is discarded.
+    /// - `Ok(false)`: no handler took it.
+    /// - `Err(e)`: a handler ended its region (stamped with that region's
+    ///   token) or raised something else.
+    // Cost: O(h) for h handlers above `floor`, plus the handlers' bodies.
+    pub(crate) fn offer_control_signal(
+        &mut self,
+        floor: usize,
+        offer: impl Fn(&crate::opcode::ControlOffers) -> crate::opcode::ControlOffer,
+        signal: impl Fn() -> RuntimeError,
+    ) -> Result<bool, RuntimeError> {
+        use crate::opcode::ControlOffer;
+        for idx in (floor..self.control.control_handlers.len()).rev() {
+            let entry = &self.control.control_handlers[idx];
+            match offer(&entry.offers) {
+                ControlOffer::Declines => continue,
+                // The region runs the handler as the signal unwinds.
+                ControlOffer::Unknown => return Ok(false),
+                ControlOffer::Takes => {}
+            }
+            let token = entry.token;
+            let raised = signal();
+            match self.run_control_handler_at(idx, &raised, false) {
+                ControlInlineOutcome::Resumed => return Ok(true),
+                ControlInlineOutcome::Handled => {
+                    let mut err = raised;
+                    err.set_catch_inline_verdict(Some((token, CatchInlineVerdict::Handled)));
+                    return Err(err);
+                }
+                ControlInlineOutcome::Declined => {}
+                ControlInlineOutcome::Rethrown(message) => {
+                    return self.try_control_inline(&message).map(|_| true);
+                }
+                // `.rethrow`: the next handler out sees it.
+                ControlInlineOutcome::Raised(e)
+                    if e.is_take() == raised.is_take() && e.is_emit() == raised.is_emit() => {}
+                ControlInlineOutcome::Raised(e) => return Err(e),
+            }
+        }
+        Ok(false)
+    }
+
+    /// Run the active CONTROL handler `idx` for `signal` at its raise site.
+    // Cost: the handler's body, plus O(d) for the d handlers inside it.
+    fn run_control_handler_at(
+        &mut self,
+        idx: usize,
+        signal: &RuntimeError,
+        resume_safe: bool,
+    ) -> ControlInlineOutcome {
+        let entry = &self.control.control_handlers[idx];
+        let code = entry.handler.code.clone();
+        let control_begin = entry.handler.control_begin;
+        let end = entry.handler.end;
+        let fns = entry.handler.compiled_fns.clone();
+        let installing = entry.installing_scope.clone();
+        let fixtures = entry.installing_fixtures.clone();
+        let installing_unit = entry.installing_unit;
+        let installing_package = entry.installing_package;
+        // The handler runs with only the handlers outside it registered, so
+        // a `warn` inside it goes outward rather than back into itself.
+        // `control_handler_depth` deliberately stays put: the run loop
+        // prints-and-resumes a warn signal on the spot when the depth is 0,
+        // which would swallow a `.rethrow` inside this handler instead of
+        // letting it reach the outcome below. A `warn` raised in the handler
+        // with no outer handler registered reaches the default handler at
+        // the end of this function.
+        let inner = self.control.control_handlers.split_off(idx);
+        let mark = fixtures.map(|f| self.push_scoped_fixtures(f));
+        // The handler is code of the installing unit and package: its
+        // routine names resolve there, not at the raise site (#19176).
+        let saved_unit = std::mem::replace(&mut self.current_unit, installing_unit);
+        let saved_package = self.current_package_sym();
+        self.set_current_package_sym(installing_package);
+        let outcome = self.run_control_handler_inline(
+            &code,
+            (control_begin, end),
+            &fns,
+            signal,
+            resume_safe,
+            &installing,
+        );
+        self.set_current_package_sym(saved_package);
+        self.current_unit = saved_unit;
+        if let Some(mark) = mark {
+            self.end_scoped_fixtures(mark);
+        }
+        self.control.control_handlers.extend(inner);
+        outcome
     }
 
     /// Run `code[control_begin..end]` as a CONTROL handler for a warning, with

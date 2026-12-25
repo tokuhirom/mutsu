@@ -21,7 +21,7 @@ impl ScalarWrites<'_> {
         let mut pending = vec![expr];
         while let Some(expr) = pending.pop() {
             match expr.peel_parens() {
-                Expr::Var(name) if name == self.name => return true,
+                Expr::Var(name) | Expr::BareWord(name) if name == self.name => return true,
                 Expr::ArrayLiteral(items) => pending.extend(items),
                 _ => {}
             }

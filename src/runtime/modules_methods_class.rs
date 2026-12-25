@@ -14,6 +14,7 @@ mod methods_classhow_dispatch;
 mod methods_classhow_arms_1;
 mod methods_classhow_arms_2;
 mod methods_classhow_arms_3;
+mod duplicate_method;
 mod methods_classhow_arms_4;
 mod methods_classhow_arms_5;
 mod methods_classhow_arms_6;

@@ -409,7 +409,7 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
         }
         // `take-rw`: is_rw=true. The compiler captures the source container so the
         // gathered value keeps container identity (`=:=`) with the original lvalue.
-        return parse_statement_modifier(rest, Stmt::Take(expr, true));
+        return parse_statement_modifier(rest, Stmt::Take(expr, crate::ast::TakeKind::Rw));
     }
     let rest = keyword("take", input).ok_or_else(|| PError::expected("take statement"))?;
     let (rest, _) = ws1(rest)?;
@@ -457,7 +457,7 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
             ),
         );
     } else {
-        Stmt::Take(expr, false)
+        Stmt::Take(expr, crate::ast::TakeKind::Take)
     };
     parse_statement_modifier(rest, stmt)
 }

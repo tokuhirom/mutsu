@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::GatherMode;
 
 impl Compiler {
     /// Compile a bare block in value position (`do { ... }`, a block used as a
@@ -165,7 +166,7 @@ impl Compiler {
         body: &[Stmt],
         label: &Option<String>,
     ) {
-        use crate::ast::{Expr as AExpr, Stmt as AStmt};
+        use crate::ast::Stmt as AStmt;
         // Build `take <last_expr>` body: replace the last expression with `take <expr>`
         // and wrap the body in a for loop inside a gather block.
         let take_body = Self::wrap_loop_body_last_in_take(body);
@@ -186,51 +187,121 @@ impl Compiler {
             is_statement_modifier: false,
             uses_block_magic: false,
         };
-        // Build gather block wrapping the for loop, then mark it `.lazy` so the
-        // body does not run until the resulting Seq is consumed (`lazy for`
-        // semantics — S04 for.t "Lazy for loop does not execute until asked").
-        let gather_body = vec![inner_for];
-        let gather_expr = AExpr::Gather(gather_body);
-        let lazy_expr = AExpr::MethodCall {
-            target: Box::new(gather_expr),
-            name: crate::symbol::Symbol::intern("lazy"),
-            args: Vec::new(),
-            modifier: None,
+        // Marked `.lazy`, so an assignment does not run the body either (S04
+        // for.t "Lazy for loop does not execute until asked").
+        self.compile_loop_sequence(inner_for, GatherMode::Loop);
+        let name_idx = self.code.add_constant(Value::str_from("lazy"));
+        self.code.emit(OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
             quoted: false,
-            sugar: false,
-        };
-        self.compile_expr(&lazy_expr);
+            arg_sources_idx: None,
+        });
+    }
+
+    /// Whether `stmt`, the last of a loop body, gives the iteration a value
+    /// (any other, a nested loop or a phaser, gives `Nil`).
+    // Cost: O(1).
+    fn has_loop_value(stmt: &Stmt) -> bool {
+        matches!(
+            stmt,
+            Stmt::If { .. }
+                | Stmt::Given { .. }
+                | Stmt::Take(..)
+                | Stmt::Assign { .. }
+                | Stmt::Say(_)
+                | Stmt::Put(_)
+                | Stmt::Print(_)
+                | Stmt::Note(_)
+                | Stmt::Block(_)
+                | Stmt::Call { .. }
+                | Stmt::Label { .. }
+                | Stmt::VarDecl { .. }
+                | Stmt::SubDecl { .. }
+                | Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::SubsetDecl { .. }
+                | Stmt::EnumDecl { .. }
+                | Stmt::DeclCompoundGroup(_)
+                | crate::ast::sequence!(_)
+        )
     }
 
     /// Rewrite a loop body so its per-iteration value is `take`n: the last
-    /// expression statement becomes `take <expr>`; a value-bearing `if`/`given`
-    /// last statement is taken through `do` (so a false `if`-modifier yields
-    /// `Empty`, which `take` slips away); any other shape appends `take Nil`.
+    /// expression statement becomes `take <expr>`; another statement with a
+    /// value is taken through `do` (so a false `if`-modifier yields `Empty`,
+    /// which `take` slips away); any other shape appends `take Nil`.
     /// The loop's KEEP/UNDO result capture sees through the trailing `Take`
     /// (see `expand_loop_phasers`). Shared by the `lazy for` lowering and the
     /// `while`/`loop` expression forms.
     ///
     /// A v6.e `last VALUE` / `next VALUE` aimed at this loop is marked
     /// `take_value` too, since a gather-lowered loop collects nothing itself.
-    fn wrap_loop_body_last_in_take(body: &[Stmt]) -> Vec<Stmt> {
-        use crate::ast::{Expr as AExpr, Stmt as AStmt};
+    pub(super) fn wrap_loop_body_last_in_take(body: &[Stmt]) -> Vec<Stmt> {
+        use crate::ast::{AssignOp, Expr as AExpr, Stmt as AStmt, TakeKind};
         let mut stmts = body.to_vec();
         crate::ast_visit::VisitMut::visit_stmts_mut(&mut TakeLoopControlValues, &mut stmts);
+        // Any `when`/`default` may end the iteration with its value, so the
+        // body is taken whole (see `compile_take`). What belongs to the loop's
+        // block itself, a phaser or a handler, stays directly in it.
+        if Self::body_has_toplevel_when(&stmts) {
+            let (mut own, value): (Vec<_>, Vec<_>) = stmts.into_iter().partition(|stmt| {
+                matches!(
+                    stmt,
+                    AStmt::Phaser { .. } | AStmt::Catch(_) | AStmt::Control(_)
+                )
+            });
+            let value = AExpr::DoStmt(Box::new(AStmt::SyntheticBlock(value)));
+            own.push(AStmt::Take(value, TakeKind::LoopValue));
+            return own;
+        }
         let last_idx = stmts.iter().rposition(|s| !s.is_marker());
         if let Some(idx) = last_idx {
             match stmts[idx].clone() {
-                AStmt::Expr(expr) => stmts[idx] = AStmt::Take(expr, false),
-                s @ (AStmt::If { .. } | AStmt::Given { .. }) => {
-                    stmts[idx] = AStmt::Take(AExpr::DoStmt(Box::new(s)), false);
+                AStmt::Expr(expr) => stmts[idx] = AStmt::Take(expr, TakeKind::LoopValue),
+                // The value is the variable: an array is one item of the list.
+                AStmt::Assign {
+                    name,
+                    op: AssignOp::Assign | AssignOp::Bind,
+                    target_is_sigilless: false,
+                    ..
+                } if name.starts_with(['@', '%']) => {
+                    let variable = crate::ast::temporize::variable_expr(&name);
+                    stmts.push(AStmt::Take(variable, TakeKind::LoopValue));
+                }
+                s if Self::has_loop_value(&s) => {
+                    stmts[idx] = AStmt::Take(AExpr::DoStmt(Box::new(s)), TakeKind::LoopValue);
                 }
                 _ => {
-                    stmts.push(AStmt::Take(AExpr::Literal(crate::ast::Literal::NIL), false));
+                    stmts.push(AStmt::Take(
+                        AExpr::Literal(crate::ast::Literal::NIL),
+                        TakeKind::LoopValue,
+                    ));
                 }
             }
         } else {
-            stmts.push(AStmt::Take(AExpr::Literal(crate::ast::Literal::NIL), false));
+            stmts.push(AStmt::Take(
+                AExpr::Literal(crate::ast::Literal::NIL),
+                TakeKind::LoopValue,
+            ));
         }
         stmts
+    }
+
+    /// Compile the sequence of a loop used as an expression: a coroutine that
+    /// runs `inner`, whose body hands over each iteration's value with
+    /// `TakeKind::LoopValue`.
+    pub(super) fn compile_loop_sequence(&mut self, inner: Stmt, mode: GatherMode) {
+        let body = vec![inner];
+        if self.emit_block_placeholder_die(&body) {
+            return;
+        }
+        let idx = self.code.add_stmt(Stmt::Block(body.clone()));
+        // The body runs later: cell-promote what it captures, as for
+        // `Expr::Gather`.
+        let cc_idx = self.surface_stashed_body_free_vars(&[], &body);
+        self.code.emit(OpCode::MakeGather(idx, Some(cc_idx), mode));
     }
 
     /// Compile `do while` / `do until` (and parenthesized `(while ...)`)
@@ -245,7 +316,7 @@ impl Compiler {
         label: &Option<String>,
         is_until: bool,
     ) {
-        use crate::ast::{Expr as AExpr, Stmt as AStmt};
+        use crate::ast::Stmt as AStmt;
         let inner = AStmt::While {
             cond: cond.clone(),
             body: Self::wrap_loop_body_last_in_take(body),
@@ -254,36 +325,24 @@ impl Compiler {
             is_until,
             is_bare_term: false,
         };
-        let gather_expr = AExpr::Gather(vec![inner]);
-        self.compile_expr(&gather_expr);
+        self.compile_loop_sequence(inner, GatherMode::Loop);
     }
 
     /// Compile `do loop (...) { ... }` / `(loop { ... })` expression: lower to
     /// `gather { loop (...) { take do { body } } }` — a lazy Seq, so an
     /// infinite `(loop { 42.say })[2]` pulls exactly three iterations.
     /// The C-style init runs inside the gather, deferred until first pull.
-    pub(super) fn compile_do_loop_expr(
-        &mut self,
-        init: &Option<Box<Stmt>>,
-        cond: &Option<Expr>,
-        step: &Option<Expr>,
-        body: &[Stmt],
-        label: &Option<String>,
-        is_until: bool,
-    ) {
-        use crate::ast::{Expr as AExpr, Stmt as AStmt};
-        let inner = AStmt::Loop {
-            init: init.clone(),
-            cond: cond.clone(),
-            step: step.clone(),
-            body: Self::wrap_loop_body_last_in_take(body),
-            repeat: false,
-            label: label.clone(),
-            is_until,
-            is_bare_term: false,
-        };
-        let gather_expr = AExpr::Gather(vec![inner]);
-        self.compile_expr(&gather_expr);
+    /// `repeat { ... } while ...` is the same with the test after the body.
+    pub(super) fn compile_do_loop_expr(&mut self, stmt: &Stmt) {
+        let mut inner = stmt.clone();
+        if let Stmt::Loop {
+            body, is_bare_term, ..
+        } = &mut inner
+        {
+            *body = Self::wrap_loop_body_last_in_take(body);
+            *is_bare_term = false;
+        }
+        self.compile_loop_sequence(inner, GatherMode::Loop);
     }
 
     /// A gather body is sunk, so a top-level `EXPR xx N` (N possibly `*`, held

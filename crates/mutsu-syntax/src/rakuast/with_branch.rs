@@ -70,13 +70,11 @@ pub fn with_then_branch(
     // through `given` so it shares `given`'s topic semantics: a plain `-> @p`
     // aliases the source (writeback of `@p.push` / `@p[0]=v`), while `-> @p is
     // copy` becomes a flattened fresh copy (see `pointy_topic_bind`). Exclude
-    // sub-signatures, sigilless `\x`, callables, and attributive (`$!x`/`$.x`)
-    // params — those keep the copy-style VarDecl binding below.
+    // sub-signatures, callables, and attributive (`$!x`/`$.x`) params — those keep the copy-style VarDecl binding below.
     let pointy_routes_through_given = param_def
         .as_ref()
         .map(|pd| {
             pd.sub_signature.is_none()
-                && !pd.sigilless
                 && !pd.name.is_empty()
                 && !pd.name.starts_with('&')
                 && !pd.name.starts_with('!')
@@ -230,7 +228,7 @@ pub fn with_then_branch(
         given_body.insert(0, binding);
         // A `$` parameter holds the value as an item, as a signature's
         // scalar parameter does (`with (1, 2) -> $s` binds a Scalar).
-        let topic = if !pd.name.starts_with(['@', '%', '&']) {
+        let topic = if !pd.sigilless && !pd.name.starts_with(['@', '%', '&']) {
             Expr::Itemize(Box::new(tmp_var.clone()))
         } else {
             tmp_var.clone()
