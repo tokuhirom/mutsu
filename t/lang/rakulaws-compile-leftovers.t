@@ -1,6 +1,6 @@
 use Test;
 
-plan 27;
+plan 28;
 
 # The names a declaration list binds hide the math constants.
 {
@@ -34,6 +34,11 @@ for 'sub f { 1; {YOU_ARE_HERE} }', 'if 1 { {YOU_ARE_HERE} }', '{YOU_ARE_HERE}' -
 
 # A BEGIN of an EVAL does not leave its variable read-only.
 is EVAL(q[my $x = 1; BEGIN { $x = 5 }; $x = 7; $x]), 7, 'a variable a BEGIN wrote';
+
+{
+    sub evaluate($x) { EVAL q[my $x; BEGIN { $x = 5 }; $x = 7; $x] }
+    is evaluate(1), 7, 'its variable is not the parameter around the EVAL';
+}
 
 # The match regex ends at its delimiter: `$` before it is the anchor.
 is (/a/.raku, /b$/.raku).join(' '), '/a/ /b$/', '.raku on a regex that ends in $';
