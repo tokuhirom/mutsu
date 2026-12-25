@@ -74,12 +74,16 @@ pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
 /// phaser becomes its registration, hoisted to the head of its block.
 // Cost: O(n), n = size of the body's subtree.
 fn rewrite_supply_body(mut stmts: Vec<Stmt>, emitter_name: &str) -> Vec<Stmt> {
-    SupplyBody {
+    let closes_first = ends_with_its_only_whenever(&stmts);
+    let mut body = SupplyBody {
         emitter: emitter_name,
         depth: 0,
-        closes_first: ends_with_its_only_whenever(&stmts),
+    };
+    body.visit_stmts_mut(&mut stmts);
+    if closes_first {
+        let mark = body.emitter_call("__mutsu_closes_first", Vec::new());
+        stmts.insert(0, Stmt::Expr(mark));
     }
-    .visit_stmts_mut(&mut stmts);
     stmts
 }
 
@@ -101,8 +105,6 @@ struct SupplyBody<'a> {
     emitter: &'a str,
     /// Blocks of the body around the statement being visited, its own included.
     depth: usize,
-    /// The block runs its CLOSE phasers before it reports `done`.
-    closes_first: bool,
 }
 
 impl SupplyBody<'_> {
@@ -245,10 +247,7 @@ impl VisitMut for SupplyBody<'_> {
             } if self.depth == 1 => {
                 let mut body = std::mem::take(body);
                 self.visit_stmts_mut(&mut body);
-                let mut register = vec![make_anon_sub(body)];
-                if self.closes_first {
-                    register.push(Expr::Literal(crate::ast::Literal::truth(true)));
-                }
+                let register = vec![make_anon_sub(body)];
                 *stmt = Stmt::Expr(self.emitter_call("__mutsu_register_close_phaser", register));
             }
             // See the type doc: a nested routine or type keeps its `emit`s.

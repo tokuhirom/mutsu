@@ -14,7 +14,7 @@
 
 use crate::runtime::native_methods::state::close_whenever;
 use crate::runtime::native_methods::{
-    is_whenever_closed, supplier_block_is_closed, supplier_done_call_count, supplier_mark_block_closed, supplier_note_whenever_end,
+    is_whenever_closed, supplier_has_one_whenever, supplier_block_is_closed, supplier_done_call_count, supplier_mark_block_closed, supplier_note_whenever_end,
     take_supplier_done_callbacks, take_whenever_closers, whenever_done_group_is_at_last,
 };
 use crate::runtime::supply_promise::emitter_supplier_id_of;
@@ -169,15 +169,6 @@ pub(crate) fn completes_a_block(done_cb: &Value) -> bool {
     instance_attr(done_cb, "upstream_taps").is_some()
 }
 
-/// The source of the `whenever` `done_cb` ends has quit, so there is no tap to
-/// close: drop its `.on-close` callbacks. Returns the emitter's supplier of the
-/// enclosing block, which quits with it.
-// Cost: O(c), c = `.on-close` callbacks of the block's sources.
-pub(crate) fn forget_whenever_closers(done_cb: &Value) -> Option<u64> {
-    let end = WheneverEnd::of(done_cb)?;
-    end.take_closers();
-    end.emitter_id
-}
 
 impl Interpreter {
     /// The source is done: run the LAST phasers, close the source, and give up
@@ -211,8 +202,8 @@ impl Interpreter {
         })
     }
 
-    /// The body ran `last`: stop delivering to it, close the source, then run
-    /// its LAST phasers and give up its place in the enclosing block. A block
+    /// The body ran `last`: stop delivering to it, close the source, run its
+    /// LAST phasers and give up its place in the enclosing block. A block
     /// this ends runs its CLOSE phasers before its `done`, as rakudo's does.
     // Cost: O(c) plus the callbacks, c = callbacks.
     pub(crate) fn end_whenever_by_last(&mut self, marker: &Value) -> Result<(), RuntimeError> {
@@ -223,12 +214,18 @@ impl Interpreter {
         if let Some(id) = end.emitter_id {
             supplier_note_whenever_end(id, true);
         }
-        self.close_whenever_source(&end)?;
+        // Rakudo closes the source first, except in a block that ends with its
+        // only `whenever`.
+        let last_first = end.emitter_id.is_some_and(supplier_has_one_whenever);
+        if !last_first {
+            self.close_whenever_source(&end)?;
+        }
         for cb in &end.last_cbs {
             if self.invoke_done_callback(cb.clone())? {
                 return Ok(());
             }
         }
+        self.close_whenever_source(&end)?;
         if let Some(id) = end.emitter_id.filter(|_| end.ends_the_block()) {
             self.run_supply_close_callbacks(id)?;
         }
@@ -272,6 +269,28 @@ impl Interpreter {
             }
         }
         Ok(false)
+    }
+
+    /// The source of the `whenever` that `done_cb` ends has quit, and the block
+    /// around it quits with it: tear that block down. The source that quit has
+    /// no tap to close; a block that ends with its only `whenever` runs the
+    /// `.on-close` callbacks of the source all the same, as rakudo's does.
+    /// `Ok(false)` when `done_cb` ends no `whenever` of a supply block.
+    // Cost: as `tear_down_quit_block`.
+    pub(crate) fn quit_block_of_whenever(&mut self, done_cb: &Value) -> Result<bool, RuntimeError> {
+        let Some(end) = WheneverEnd::of(done_cb) else {
+            return Ok(false);
+        };
+        let Some(block) = end.emitter_id else {
+            return Ok(false);
+        };
+        if supplier_has_one_whenever(block) {
+            self.close_whenever_source(&end)?;
+        } else {
+            end.take_closers();
+        }
+        self.tear_down_quit_block(block)?;
+        Ok(true)
     }
 
     /// The supply block whose emitter is `emitter_supplier_id` quits: close its

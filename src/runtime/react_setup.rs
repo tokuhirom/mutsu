@@ -125,7 +125,8 @@ impl crate::runtime::Interpreter {
     /// registered in `markers`, their sources not tapped yet. Rakudo tapped each
     /// the moment its `whenever` ran, and the react's end closes the taps: run
     /// a cold `supply` source's body and close it, so that its `CLOSE` phasers
-    /// and `:closing` callbacks run (#23759). A live source has nothing to undo.
+    /// and `:closing` callbacks run (#23759). Of a live source, only the
+    /// `.on-close` callbacks are left to run.
     // Cost: O(m) plus the sources' bodies, m = markers.
     pub(crate) fn close_dropped_subscriptions(&mut self, markers: &[Value]) -> Result<(), crate::value::RuntimeError> {
         for marker in markers {
@@ -138,6 +139,7 @@ impl crate::runtime::Interpreter {
             let ValueView::Instance { attributes, .. } = source.view() else {
                 continue;
             };
+            let close_cbs = Self::extract_supply_on_close_callbacks(&attributes.as_map());
             let cold = {
                 let attrs = attributes.as_map();
                 attrs.contains_key("on_demand_callback")
@@ -152,6 +154,10 @@ impl crate::runtime::Interpreter {
                     vec![Value::pair("quit".to_string(), Value::NIL)],
                 )?;
                 self.call_method_with_values(tap, "close", Vec::new())?;
+            } else {
+                for callback in close_cbs {
+                    self.call_react_callback(&callback, Vec::new())?;
+                }
             }
         }
         Ok(())

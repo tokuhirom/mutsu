@@ -500,9 +500,13 @@ impl Interpreter {
         };
         let topic_is_cell = topic_cell.is_some();
         match topic_cell {
-            Some(arc) => crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
-                "_", &arc, &result,
-            ),
+            // A typed element refuses the text (`my Int @a = 1; for @a { s/1/x/ }`).
+            Some(arc) => {
+                let stored = self.coerce_container_cell_store(&arc, result.clone())?;
+                crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                    "_", &arc, &stored,
+                );
+            }
             None => {
                 self.env_mut().insert("_".to_string(), result.clone());
             }

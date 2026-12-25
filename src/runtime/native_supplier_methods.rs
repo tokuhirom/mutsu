@@ -61,16 +61,17 @@ impl Interpreter {
                 // A CLOSE phaser in a supply block registers its body here, on
                 // the emitter's supplier_id, to run when the tap closes or the
                 // supply terminates (see take_supplier_close_callbacks).
-                // The second argument says that the block closes before its
-                // `done`.
-                let mut args = args.into_iter();
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes)
-                    && let Some(cb) = args.next()
+                    && let Some(cb) = args.into_iter().next()
                 {
                     register_supplier_close_callback(supplier_id, cb);
-                    if args.next().is_some_and(|first| first.truthy()) {
-                        crate::runtime::native_methods::supplier_mark_closes_first(supplier_id);
-                    }
+                }
+                Ok(Value::NIL)
+            }
+            "__mutsu_closes_first" => {
+                // The supply block ends with its only `whenever`.
+                if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
+                    crate::runtime::native_methods::supplier_mark_closes_first(supplier_id);
                 }
                 Ok(Value::NIL)
             }

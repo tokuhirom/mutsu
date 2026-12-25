@@ -1799,6 +1799,19 @@ impl Interpreter {
                 if let Some(pump_id) = scheduled_pump_id {
                     tap_handle_attrs.insert("pump_id".to_string(), Value::int(pump_id as i64));
                 }
+                // The values of a static supply were all delivered above, and
+                // nothing else is left to run its `.on-close` callbacks.
+                if attrs.contains_key("values")
+                    && !["supplier_id", "supply_id", "on_demand_callback"]
+                        .iter()
+                        .any(|key| attrs.contains_key(*key))
+                    && let Some(callbacks) = attrs.get("on_close_callbacks")
+                {
+                    tap_handle_attrs.insert(
+                        crate::runtime::native_ctor::TAP_ON_CLOSE.to_string(),
+                        callbacks.clone(),
+                    );
+                }
                 let tap_instance = Value::make_instance(crate::sym!("Tap"), tap_handle_attrs);
                 Ok((tap_instance, attrs))
             }

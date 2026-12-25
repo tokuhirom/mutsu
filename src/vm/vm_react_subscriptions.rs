@@ -191,11 +191,6 @@ impl Interpreter {
                             if let Err(err) = self.call_whenever_quit_phaser(quit_cb, error.clone())
                             {
                                 react_subs[key].done = true;
-                                if matches!(policy, SupplyDrivePolicy::React)
-                                    && !err.is_react_done()
-                                {
-                                    Self::run_react_close_callbacks(self, react_subs);
-                                }
                                 self.whenever_quit_failed(err, policy)?;
                                 return Ok(true);
                             }
@@ -217,15 +212,10 @@ impl Interpreter {
                         // `preserve()`d nested source). Break the promise
                         // directly instead, matching what an explicit
                         // `quit_cb` above would have driven towards anyway.
-                        // Returning `Ok(true)` (not `Err`) lets the caller's
-                        // normal `break 'react_loop` path run the close
-                        // callbacks exactly once, instead of duplicating that
-                        // call here.
                         if let SupplyDrivePolicy::Promise { promise, .. } = policy {
                             promise.break_with(error, String::new(), String::new());
                             return Ok(true);
                         }
-                        Self::run_react_close_callbacks(self, react_subs);
                         let quit_err =
                             crate::runtime::Interpreter::runtime_error_from_supply_reason(error);
                         return Err(self.wrap_react_died(quit_err));
@@ -310,7 +300,7 @@ impl Interpreter {
     /// thread. Draining removes each serviced entry so a callback runs once per
     /// tap. Runs both each drive-loop poll and once when the loop exits.
     /// Returns whether any callback fired.
-    fn fire_ready_tap_closes(&mut self) -> Result<bool, RuntimeError> {
+    pub(super) fn fire_ready_tap_closes(&mut self) -> Result<bool, RuntimeError> {
         if self.async_state.pending_tap_closes.is_empty() {
             return Ok(false);
         }
@@ -396,6 +386,8 @@ impl Interpreter {
         let synchronous = crate::value::waker::SynchronousDelivery::begin(&waker);
         let result =
             self.drive_react_subscriptions_loop(&mut react_subs, policy, &waker, &mut sink_regs);
+        // However the loop ended, its taps are closed now.
+        self.run_react_close_callbacks(&mut react_subs);
         drop(synchronous);
         crate::runtime::react_setup::release_pending_subscriptions(
             &self.async_state.pending_react_subscriptions,
@@ -865,7 +857,6 @@ impl Interpreter {
             }
         }
 
-        Self::run_react_close_callbacks(self, react_subs);
         Ok(())
     }
 }

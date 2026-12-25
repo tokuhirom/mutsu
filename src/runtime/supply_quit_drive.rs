@@ -194,10 +194,7 @@ impl Interpreter {
             // The blocks listening to this supplier have quit, and so has the
             // block whose emitter it is.
             for callback in take_supplier_done_callbacks(supplier_id) {
-                if let Some(block) =
-                    crate::runtime::whenever_end::forget_whenever_closers(&callback)
-                {
-                    self.tear_down_quit_block(block)?;
+                if self.quit_block_of_whenever(&callback)? {
                     continue;
                 }
                 // This supplier is a block's own emitter.

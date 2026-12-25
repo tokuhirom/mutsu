@@ -2139,6 +2139,9 @@ impl Interpreter {
                 {
                     return Err(err);
                 }
+                if let Some(answer) = self.any_element_method(&target, method, &args) {
+                    return Ok(answer);
+                }
                 // Rakudo words a `Str` invocant's miss `for string 'abc'`.
                 let text = match target.view() {
                     ValueView::Str(s) => Some(s.to_string()),
