@@ -126,7 +126,7 @@ impl Interpreter {
 }
 
 impl Interpreter {
-    /// What the body of a block that a lazy-gather pull suspends (`e`) leaves
+    /// What the body of a block that a suspension (`e`) unwinds leaves
     /// for its resumption, taken before the block's exit; `None` when `e` is
     /// no such suspension.
     // Cost: O(m) for the message compare; on a suspension O(o + s), o =
@@ -138,7 +138,7 @@ impl Interpreter {
         stack_base: usize,
         owned_slots: &rustc_hash::FxHashSet<usize>,
     ) -> Option<BlockSuspension> {
-        is_gather_take_limit_signal(e).then(|| BlockSuspension {
+        is_suspension(e).then(|| BlockSuspension {
             body_stack: self.suspended_body_stack(e, code, stack_base),
             slots: owned_slots
                 .iter()
