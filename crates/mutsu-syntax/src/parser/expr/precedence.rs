@@ -51,13 +51,13 @@ pub(super) use ternary::{
 // These take `pub(super)` types (ComparisonOp/FeedOp), so re-export at the same
 // visibility to avoid leaking a more-private type (private_interfaces).
 pub(super) use chain_cmp::{parse_comparison_op, parse_negated_meta_comparison_op};
-pub(in crate::parser) use feed::feed_tail;
+pub(in crate::parser) use feed::{feed_tail, starts_with_feed};
 pub(super) use ternary::is_structural_comparison_op;
 pub(super) use ternary::reject_diffy_assign_meta;
 
 pub(in crate::parser) use ternary::call_arg_expr;
 
-pub use feed::{feed_leftmost_operand_mut, lift_feed_in_list};
+pub use feed::{feed_leftmost_operand_mut, lift_feed_in_list, list_or_feed};
 
 // ---- Internal cross-submodule helper re-exports (so `use super::*` reaches them) ----
 pub use crate::rakuast::{assign_to_target_expr, unwrap_grouped_lvalue};

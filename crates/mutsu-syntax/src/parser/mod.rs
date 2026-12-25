@@ -634,7 +634,7 @@ pub use stmt::sub::is_builtin_param_trait;
 
 /// Descend a feed chain to its textually-leftmost operand slot — for splitting a
 /// declaration/assignment that binds tighter than the feed.
-pub use expr::precedence::{feed_leftmost_operand_mut, lift_feed_in_list};
+pub use expr::precedence::{feed_leftmost_operand_mut, lift_feed_in_list, list_or_feed};
 
 pub use stmt::decl::{enum_value_names, enum_variants_from_body};
 

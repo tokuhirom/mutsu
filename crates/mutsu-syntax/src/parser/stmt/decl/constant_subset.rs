@@ -5,7 +5,7 @@ use super::super::{ident, keyword, qualified_ident};
 use super::helpers::{
     parse_export_trait_tags, parse_sigilless_decl_name, register_term_symbol_from_decl_name,
 };
-use super::parse_comma_or_expr;
+use crate::parser::stmt::assign::parse_feed_operand;
 use super::parse_statement_modifier;
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
@@ -211,7 +211,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         };
         let (rest, _) = ws(rest)?;
         let expr_input = rest;
-        let (rest, expr) = parse_comma_or_expr(rest)?;
+        let (rest, expr) = parse_feed_operand(rest)?;
         // `constant TAGS = |(:a, :b)`: the tags an `is export(TAGS)` names,
         // read from the colon pairs as written, before a parse-time run puts
         // their value in the expression's place.

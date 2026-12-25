@@ -554,7 +554,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                         sections, items, true,
                     )
                 } else {
-                    Expr::ArrayLiteral(items)
+                    crate::parser::list_or_feed(items)
                 };
                 let (r, value) = colonpair_paren_value_tail(r, list)?;
                 let (r, _) = parse_char(r, ')')?;

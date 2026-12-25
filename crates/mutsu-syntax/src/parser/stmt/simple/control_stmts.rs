@@ -90,7 +90,9 @@ pub fn return_stmt(input: &str) -> PResult<'_, Stmt> {
     // `return` call in expression position.
     {
         let (r, _) = ws(rest)?;
-        if crate::parser::expr::starts_with_loose_word_logical(r) {
+        if crate::parser::expr::starts_with_loose_word_logical(r)
+            || crate::parser::expr::starts_with_feed(r)
+        {
             // `return 1, 2 and 3` passes the list's items as arguments.
             let args = match expr {
                 Expr::ArrayLiteral(items) => items,
@@ -106,7 +108,8 @@ pub fn return_stmt(input: &str) -> PResult<'_, Stmt> {
                 &call,
                 crate::parser::primary::source_span(input, rest),
             );
-            let (r, whole) = crate::parser::expr::word_logical_tail_pub(r, call)?;
+            let (r, whole) =
+                crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(r, call)?;
             return parse_statement_modifier(r, Stmt::Expr(whole));
         }
     }

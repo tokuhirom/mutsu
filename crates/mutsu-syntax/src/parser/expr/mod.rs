@@ -2,7 +2,7 @@ mod op_class;
 pub use op_class::{no_infix_at, no_tight_infix_at, note_user_infix_symbol};
 mod operators;
 pub(in crate::parser) use operators::parse_word_logical_op;
-pub(in crate::parser) use precedence::feed_tail;
+pub(in crate::parser) use precedence::{feed_tail, starts_with_feed};
 mod postfix;
 pub mod precedence;
 pub mod precedence_meta_ops;
@@ -367,13 +367,14 @@ fn no_assign_term<'a>(input: &str, rest: &'a str, mut expr: Expr) -> PResult<'a,
 ///
 /// Applies the same fat-arrow (`=>`) and WhateverCode wrapping as [`expression`].
 /// The parse entry is the list-infix layer ([`list_infix_top`](crate::parser::expr::precedence::list_infix_top)), which is the
-/// precedence tier just below the word-logicals.
+/// precedence tier just below the word-logicals. A feed operator is looser
+/// still and stays in the stream too: `parse_statement_modifier` takes it for a
+/// statement, [`expression`] for an expression.
 pub(in crate::parser) fn expression_no_word_logical(input: &str) -> PResult<'_, Expr> {
-    let (rest, expr) = arglist_item_expr(input)?;
-    precedence::feed_tail(rest, expr)
+    arglist_item_expr(input)
 }
 
-/// [`expression_no_word_logical`] without the feed operators either: one
+/// One
 /// argument of a parenthesized argument list, rakudo's `EXPR('e=')` (#18628).
 // Cost: O(n), n = length of the expression.
 pub(in crate::parser) fn arglist_item_expr(input: &str) -> PResult<'_, Expr> {

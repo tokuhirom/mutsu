@@ -499,14 +499,15 @@ pub fn block_or_hash_expr(input: &str) -> PResult<'_, Expr> {
         let semilist = crate::parser::stmt::trace::semilist_open(r);
         let result = super::hash::parse_hash_literal_body(r);
         match (&result, semilist) {
-            (Ok((rest, _)), Some(list)) => list.close_after(rest),
-            (Err(_), Some(list)) => list.abandon(),
+            (Ok((rest, Some(_))), Some(list)) => list.close_after(rest),
+            (Ok((_, None)) | Err(_), Some(list)) => list.abandon(),
             _ => {}
         }
-        let (rest, hash) = result?;
-        crate::parser::stmt_ending_brace::mark_stmt_ending_brace(rest);
-        crate::parser::stmt_ending_brace::mark_block_term(rest);
-        return Ok((rest, hash));
+        if let (rest, Some(hash)) = result? {
+            crate::parser::stmt_ending_brace::mark_stmt_ending_brace(rest);
+            crate::parser::stmt_ending_brace::mark_block_term(rest);
+            return Ok((rest, hash));
+        }
     }
 
     // Otherwise parse as a block (anonymous sub)

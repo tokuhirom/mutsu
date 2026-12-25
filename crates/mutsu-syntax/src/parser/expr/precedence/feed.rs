@@ -95,6 +95,21 @@ pub fn lift_feed_in_list(
     }
 }
 
+/// The list of `items`, or the feed their last item ends in.
+// Cost: O(k), k = operators of the feed chain.
+pub fn list_or_feed(items: Vec<Expr>) -> Expr {
+    match lift_feed_in_list(items, Expr::ArrayLiteral) {
+        Ok(feed) => feed,
+        Err(items) => Expr::ArrayLiteral(items),
+    }
+}
+
+/// Whether a feed operator stands at `input`.
+// Cost: O(1).
+pub(in crate::parser) fn starts_with_feed(input: &str) -> bool {
+    parse_feed_op(input).is_some()
+}
+
 /// The feed operators after `left`, a complete operand read up to `input`.
 /// This is rakudo's `Sequencer` precedence, the loosest there is: each further
 /// operand is a comma list with its word logicals.
@@ -148,8 +163,8 @@ fn refused_sink(sink: &Expr) -> Option<&'static str> {
         | Expr::ArrayVar(_)
         | Expr::HashVar(_)
         | Expr::Call { .. }
-        | Expr::CallOn { .. }
-        | Expr::BareWord(_) => true,
+        | Expr::CallOn { .. } => true,
+        Expr::BareWord(name) => !crate::parser::sink_describe::is_type_name(name),
         Expr::DoStmt(stmt) => matches!(stmt.as_ref(), crate::ast::Stmt::VarDecl { .. }),
         _ => false,
     };

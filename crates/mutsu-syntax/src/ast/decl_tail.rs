@@ -26,10 +26,18 @@ pub fn is_attribute(head: &Stmt) -> bool {
     matches!(head, Stmt::HasDecl { .. })
 }
 
-/// `SyntheticBlock([head, Expr(tail)])`.
+/// `SyntheticBlock([head, Expr(tail)])`. After a `will` declaration the tail
+/// joins its group instead: the readers that move the exit phasers to the scope
+/// look for the group in the scope's own statements.
 // Cost: O(1).
 pub fn expand(head: Stmt, tail: Expr) -> Stmt {
-    Stmt::SyntheticBlock(vec![head, Stmt::Expr(tail)])
+    match head {
+        Stmt::WillGroup(mut parts) => {
+            parts.push(Stmt::Expr(tail));
+            Stmt::WillGroup(parts)
+        }
+        head => Stmt::SyntheticBlock(vec![head, Stmt::Expr(tail)]),
+    }
 }
 
 /// Whether `head` is a declaration or assignment RakuAST can take as the
@@ -57,6 +65,13 @@ pub fn head_name(head: &Stmt) -> Option<&str> {
         Stmt::VarDecl { name, .. } | Stmt::Assign { name, .. } => Some(name),
         // `my $x := 1 orelse 2`: the binding declaration as written.
         Stmt::Ast(node) if let super::parsed::ParsedStmt::BindDecl(decl) = node.as_ref() => {
+            match decl.as_ref() {
+                Stmt::VarDecl { name, .. } => Some(name),
+                _ => None,
+            }
+        }
+        // `my $x will leave { ... } = 1 and 2`.
+        Stmt::Ast(node) if let super::parsed::ParsedStmt::WillDecl { decl, .. } = node.as_ref() => {
             match decl.as_ref() {
                 Stmt::VarDecl { name, .. } => Some(name),
                 _ => None,

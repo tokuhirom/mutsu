@@ -41,7 +41,7 @@ pub(in crate::parser::stmt) use my_decl_dispatch::our_routine;
 pub use use_decl::leading_version_pragma_end;
 pub(in crate::parser::stmt) use use_decl::{import_stmt, need_stmt, no_stmt, use_stmt};
 
-use super::super::expr::expression;
+use super::super::expr::expression_no_feed;
 use super::super::helpers::{ws, ws1};
 use super::super::parse_result::{PError, PResult, parse_char, take_while1};
 
@@ -270,7 +270,7 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
         }
         return Ok((r_inner, comma_list(stmts)));
     }
-    let (r2, sink_expr) = expression(r_inner)?;
+    let (r2, sink_expr) = expression_no_feed(r_inner)?;
     check_sink_expr_two_terms_boundary(&sink_expr, r2)?;
     let mut sinks = vec![sink_expr];
     r_inner = r2;
@@ -286,7 +286,7 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
             r_inner = r2;
             break;
         }
-        let (r2, sink_expr) = expression(r2)?;
+        let (r2, sink_expr) = expression_no_feed(r2)?;
         check_sink_expr_two_terms_boundary(&sink_expr, r2)?;
         sinks.push(sink_expr);
         r_inner = r2;
