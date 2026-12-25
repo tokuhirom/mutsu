@@ -1,8 +1,8 @@
-use crate::lvalue_call::LvalueCallForm;
 use super::list_assign_slices::{
     SizedTargets, flatten_variable_lists, is_list_assign_target, is_variable_list, target_width,
 };
 use super::*;
+use crate::lvalue_call::LvalueCallForm;
 use crate::opcode::ListAssignStep;
 use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
