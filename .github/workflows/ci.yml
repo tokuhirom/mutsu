@@ -105,6 +105,7 @@ jobs:
       docs-only: ${{ steps.detect.outputs.docs-only }}
       gc-value: ${{ steps.detect.outputs.gc-value }}
       wasm-e2e: ${{ steps.detect.outputs.wasm-e2e }}
+      front-end: ${{ steps.detect.outputs.front-end }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,6 +191,7 @@ jobs:
             echo "docs-only=false" >> "$GITHUB_OUTPUT"
             echo "gc-value=true" >> "$GITHUB_OUTPUT"
             echo "wasm-e2e=true" >> "$GITHUB_OUTPUT"
+            echo "front-end=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
@@ -221,6 +223,12 @@ jobs:
           wasm=$(scripts/ci-docs-only.sh --wasm-e2e)
           echo "wasm-e2e=$wasm" >> "$GITHUB_OUTPUT"
           echo "wasm-e2e=$wasm"
+          # Fourth question, for the `EVAL($ast)` ratchet (ADR-23780 D4): does
+          # a pull request touch the front end? If not, it runs the ratchet on
+          # the t/ files it touches only. Every other run takes the whole list.
+          front=$(scripts/ci-docs-only.sh --front-end)
+          echo "front-end=$front" >> "$GITHUB_OUTPUT"
+          echo "front-end=$front"
         env:
           GH_TOKEN: ${{ github.token }}
           # GITHUB_EVENT_NAME / GITHUB_SHA / GITHUB_REPOSITORY come from the
@@ -721,10 +729,21 @@ jobs:
         # JOBS=8 for the reason on the TAP step: the same t/ files, the same
         # sleeping timer tests. Measured on a 4-core box: 214s at 4, 170s at
         # 8, both PASS over all 11,588 listed files.
+        #
+        # A pull request that leaves the front end alone runs only the listed
+        # files it adds, changes or adds to the list (ADR-23780 D4). HEAD is
+        # the merge commit there and HEAD^1 the base; the checkout is one
+        # commit deep, hence the fetch.
         run: |
           mkdir -p tmp
-          scripts/rakuast-frontend.sh eval-check
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$FRONT_END" = false ]; then
+            git fetch --quiet --depth=2 origin "$GITHUB_SHA"
+            scripts/rakuast-frontend.sh eval-check --since "$GITHUB_SHA^1"
+          else
+            scripts/rakuast-frontend.sh eval-check
+          fi
         env:
+          FRONT_END: ${{ needs.changes.outputs.front-end }}
           MUTSU_BIN: target/release/mutsu
           MUTSU_T_TIMEOUT: "45"
           JOBS: "8"

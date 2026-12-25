@@ -57,28 +57,33 @@ impl Interpreter {
         if let Some(Some(_)) = Self::binding_chain_readonly_kind(&container) {
             return Err(RuntimeError::assignment_ro_value(container.into_deref()));
         }
-        // `@.xs .= map(...)`: the elements come from the Array the store is about
-        // to empty, so they are read first.
-        let sigil = match container.view() {
-            ValueView::Array(..) => Some("@"),
-            ValueView::Hash(_) => Some("%"),
-            _ => None,
-        };
-        let value = match sigil {
-            Some(sigil) => {
-                let value = self.reify_seq_for_aggregate_assign(sigil, value)?;
-                match value.view() {
-                    ValueView::LazyList(list) if !list.preserve_lazy_on_array_assign() => {
-                        self.force_lazy_if_needed(value)?
-                    }
-                    _ => value,
-                }
-            }
-            None => value,
-        };
+        let value = self.read_before_aggregate_store(&container, value)?;
         let stored = self.assign_through_rw_result(container, value)?;
         self.stack.push(stored);
         Ok(())
+    }
+
+    /// `value`, about to replace the elements of `target`: an unread list may
+    /// take them from that very Array (`@.xs .= map(...)`), so it is read
+    /// first. A `target` that is no aggregate leaves the value as it is.
+    // Cost: O(1) for a value that is no unread list, else O(n), n = its elements.
+    pub(super) fn read_before_aggregate_store(
+        &mut self,
+        target: &Value,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let sigil = match target.view() {
+            ValueView::Array(..) => "@",
+            ValueView::Hash(_) => "%",
+            _ => return Ok(value),
+        };
+        let value = self.reify_seq_for_aggregate_assign(sigil, value)?;
+        match value.view() {
+            ValueView::LazyList(list) if !list.preserve_lazy_on_array_assign() => {
+                self.force_lazy_if_needed(value)
+            }
+            _ => Ok(value),
+        }
     }
 
     /// See [`crate::opcode::OpCode::LocalHoldsContainer`].
