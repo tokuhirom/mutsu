@@ -258,6 +258,9 @@ pub(crate) fn flat_plain(target: &Value, _args: &[Value]) -> Option<Result<Value
         _ if crate::builtins::methods_0arg::is_infinite_range(target) => Some(Ok(target.clone())),
         ValueView::LazyList(_) => Some(Ok(target.clone())),
         _ if target.is_quanthash() => Some(Ok(Value::seq(crate::runtime::value_to_list(target)))),
+        _ if let Some(numbers) = crate::builtins::map_hash_coerce::number_string_items(target) => {
+            Some(Ok(Value::seq(numbers)))
+        }
         _ => {
             // De-itemize the top-level receiver first; nested itemized items
             // stay single in flat_val, matching Raku's List semantics.
@@ -487,6 +490,9 @@ pub(crate) fn unique(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
             let items = crate::runtime::utils::value_to_list_for_receiver(target);
             Some(Ok(unique_seq(items.iter())))
         }
+        _ if let Some(numbers) = crate::builtins::map_hash_coerce::number_string_items(target) => {
+            Some(Ok(unique_seq(numbers.iter())))
+        }
         // A scalar (Int, Str, an allomorph, ...) reads as its one-element
         // list: `Any.unique` is `self.list.unique`.
         // One element is distinct from nothing, so no identity is compared.
@@ -532,6 +538,9 @@ pub(crate) fn repeated(target: &Value, _args: &[Value]) -> Option<Result<Value, 
             }
         }
         ValueView::LazyList(_) => None,
+        _ if let Some(numbers) = crate::builtins::map_hash_coerce::number_string_items(target) => {
+            Some(Ok(repeated_seq(numbers.iter())))
+        }
         _ => Some(Ok(Value::seq(Vec::new()))),
     }
 }

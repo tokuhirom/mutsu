@@ -90,6 +90,7 @@ impl Interpreter {
         list: &LazyList,
         needed: usize,
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        crate::runtime::utils::refuse_permutations(list)?;
         // Check cache first
         {
             let cache = list.cache.lock().unwrap();

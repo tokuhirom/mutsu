@@ -959,6 +959,15 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        // A hyper or race sequence is subscripted through its elements.
+        if is_positional && self.stack.len() >= 2 {
+            let at = self.stack.len() - 2;
+            if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
+                self.stack[at].descalarize(),
+            ) {
+                self.stack[at] = list;
+            }
+        }
         // `skip_postcircumfix_overload` is set by the CORE subscript routine
         // (what `&postcircumfix:<[ ]>` resolves to) so that a user candidate
         // delegating back to it does not re-enter itself. Take it here, before
@@ -3755,138 +3764,8 @@ impl Interpreter {
                 Value::array(slice)
             }
             // Uni/NFC/NFD/NFKC/NFKD indexing: returns integer codepoint values
-            (ValueView::Uni(u), ValueView::Int(i)) => {
-                let chars: Vec<char> = u.text().chars().collect();
-                if i < 0 || (i as usize) >= chars.len() {
-                    Value::NIL
-                } else {
-                    Value::int(chars[i as usize] as i64)
-                }
-            }
-            (ValueView::Uni(u), ValueView::Sub(data)) => {
-                let chars: Vec<char> = u.text().chars().collect();
-                let len = chars.len() as i64;
-                let idx = self.call_subscript_code_checked(&data, len)?;
-                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
-                // `$uni[*-2..*]` is the slice the code's value names.
-                if idx.is_range() || idx.as_list_items().is_some() {
-                    self.stack.push(target.clone());
-                    self.stack.push(idx);
-                    return self.exec_index_op_with_positional(is_positional);
-                }
-                let i = match idx.view() {
-                    ValueView::Int(i) => Some(i),
-                    ValueView::Num(n) => Some(n as i64),
-                    _ => None,
-                };
-                match i {
-                    Some(i) if i >= 0 && (i as usize) < chars.len() => {
-                        Value::int(chars[i as usize] as i64)
-                    }
-                    _ => Value::NIL,
-                }
-            }
-            (ValueView::Uni(u), ValueView::Whatever) => {
-                Value::array(u.text().chars().map(|c| Value::int(c as i64)).collect())
-            }
-            (ValueView::Uni(u), ValueView::Array(indices, ..)) => {
-                let chars: Vec<char> = u.text().chars().collect();
-                let len = chars.len() as i64;
-                let mut positions = Vec::with_capacity(indices.len());
-                for idx in indices.iter() {
-                    positions.push(
-                        self.eval_whatever_code_index(idx, len)
-                            .unwrap_or_else(|| idx.clone()),
-                    );
-                }
-                Value::array(
-                    positions
-                        .iter()
-                        .map(|idx| {
-                            if let ValueView::Int(i) = idx.view() {
-                                if i >= 0 && (i as usize) < chars.len() {
-                                    Value::int(chars[i as usize] as i64)
-                                } else {
-                                    Value::NIL
-                                }
-                            } else {
-                                Value::NIL
-                            }
-                        })
-                        .collect(),
-                )
-            }
-            (ValueView::Uni(u), ValueView::Range(a, b)) => {
-                let chars: Vec<char> = u.text().chars().collect();
-                let start = a.max(0) as usize;
-                let end = if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
-                    chars.len().saturating_sub(1)
-                } else {
-                    b.max(0) as usize
-                };
-                let slice: Vec<Value> = chars
-                    .iter()
-                    .take(end.min(chars.len().saturating_sub(1)) + 1)
-                    .skip(start)
-                    .map(|c| Value::int(*c as i64))
-                    .collect();
-                Value::array(slice)
-            }
-            (ValueView::Uni(u), ValueView::RangeExcl(a, b)) => {
-                let chars: Vec<char> = u.text().chars().collect();
-                let start = a.max(0) as usize;
-                let end_excl = if crate::vm::vm_var_ops::range_end_is_unbounded(b) {
-                    chars.len()
-                } else {
-                    b.max(0) as usize
-                };
-                let slice: Vec<Value> = chars
-                    .iter()
-                    .take(end_excl.min(chars.len()))
-                    .skip(start)
-                    .map(|c| Value::int(*c as i64))
-                    .collect();
-                Value::array(slice)
-            }
-            // A non-Int-endpoint Range (`^($x.codes / 2)`, where dividing two
-            // `Int`s always yields a `Rat` even on an even split) reaches here
-            // as a `GenericRange`, same as the Array/GenericRange arm above —
-            // Email::MIME's `Email::Simple::Header` header-folding preprocess
-            // slices a `Str.NFC` (a `Uni`) exactly this way.
-            (
-                ValueView::Uni(u),
-                ValueView::GenericRange {
-                    start,
-                    end,
-                    excl_start,
-                    excl_end,
-                },
-            ) => {
-                let chars: Vec<char> = u.text().chars().collect();
-                let len = chars.len() as i64;
-                let resolve_endpoint = |val: &Value| -> f64 {
-                    match val.view() {
-                        ValueView::Whatever => len as f64,
-                        _ => generic_range_endpoint_as_f64(val),
-                    }
-                };
-                let (s, e) = generic_range_window(
-                    resolve_endpoint(start),
-                    resolve_endpoint(end),
-                    excl_start,
-                    excl_end,
-                );
-                let actual_start = s.max(0) as usize;
-                let actual_end = (e.max(0) as usize).min(chars.len());
-                let slice: Vec<Value> = if actual_start >= actual_end {
-                    Vec::new()
-                } else {
-                    chars[actual_start..actual_end]
-                        .iter()
-                        .map(|c| Value::int(*c as i64))
-                        .collect()
-                };
-                Value::array(slice)
+            (ValueView::Uni(codepoints), _) if is_positional => {
+                self.uni_positional_read(codepoints, &index)?
             }
             // Capture indexing: $capture<key> (named) or $capture[idx] (positional)
             (
@@ -4183,6 +4062,20 @@ impl Interpreter {
                 }
                 target.clone()
             }
+            // `*` lists what the value lists: a `Channel`'s values, or the
+            // `Promise` itself.
+            (ValueView::Channel(_), ValueView::Whatever) if is_positional => {
+                self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?
+            }
+            (ValueView::Promise(_), ValueView::Whatever) if is_positional => {
+                Value::array(vec![target.clone()])
+            }
+            // A slice reads each place, of which only the first is there.
+            (ValueView::Channel(_) | ValueView::Promise(_), ValueView::Array(..))
+                if is_positional =>
+            {
+                one_element_positional_read(&target, &index)
+            }
             // A type-object index (an uninitialized `my $i;`, or a bare type
             // like `Int`) reached no arm above that gives it meaning: raku's
             // `postcircumfix:<[ ]>` refuses to index with one rather than
@@ -4462,7 +4355,7 @@ fn endpoint_as_exact_i64(v: &Value) -> Option<i64> {
 /// endpoint here is the common case a positional subscript hits, not an edge
 /// case — `^($x.codes / 2)` in Email::Simple's header-folding preprocessor is
 /// exactly this shape.
-fn generic_range_endpoint_as_f64(val: &Value) -> f64 {
+pub(super) fn generic_range_endpoint_as_f64(val: &Value) -> f64 {
     match val.view() {
         ValueView::Int(i) => i as f64,
         ValueView::Num(f) => f,
@@ -4482,7 +4375,12 @@ fn generic_range_endpoint_as_f64(val: &Value) -> f64 {
 /// An infinite `end` saturates to `i64::MAX`; the caller clamps it to the
 /// container's length.
 // Cost: O(1).
-fn generic_range_window(start: f64, end: f64, excl_start: bool, excl_end: bool) -> (i64, i64) {
+pub(super) fn generic_range_window(
+    start: f64,
+    end: f64,
+    excl_start: bool,
+    excl_end: bool,
+) -> (i64, i64) {
     let start = if excl_start { start + 1.0 } else { start };
     let first = start.trunc() as i64;
     let span = end - start;

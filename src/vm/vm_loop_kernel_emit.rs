@@ -161,8 +161,10 @@ impl Em<'_, '_> {
         r
     }
 
-    /// The truthiness of `v` of kind `k` as a branch condition.
+    /// The truthiness of `v` of kind `k` as a branch condition. The typing
+    /// pass has refused a kind that has none ([`K::condition`]).
     pub(super) fn truthy(&mut self, v: ClValue, k: K) -> ClValue {
+        debug_assert!(k.condition(), "{k:?} has no truth value");
         match k {
             K::Num => {
                 let zero = self.b.ins().f64const(0.0);

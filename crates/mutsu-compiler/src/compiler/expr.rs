@@ -1037,6 +1037,12 @@ impl Compiler {
                     self.code.emit(OpCode::HeldCells(cells));
                 }
             }
+            Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
+                if let Some((list, cells)) = super::list_item_cells::listed_cells_call(expr) {
+                    self.compile_expr(list);
+                    self.code.emit(OpCode::HeldCells(cells));
+                }
+            }
             Expr::Call { name, args, .. }
                 if let Some((value, sig, min, max)) =
                     mutsu_syntax::unpack_check::check_parts(name, args) =>

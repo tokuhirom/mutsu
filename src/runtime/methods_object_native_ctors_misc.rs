@@ -228,32 +228,47 @@ pub(crate) fn build_native_proxy_value(args: &[Value]) -> Value {
 pub(crate) fn build_native_match_value(args: &[Value]) -> Value {
     let mut orig = String::new();
     let mut from: i64 = 0;
-    let mut to: i64 = 0;
+    let mut to: Option<i64> = None;
     let mut list = Value::array(Vec::new());
     let mut hash = Value::hash(ValueMap::default());
+    let mut pos = None;
+    let mut made = None;
     for arg in args {
         if let ValueView::Pair(key, value) = arg.view() {
             match key.as_str() {
                 "orig" => orig = value.to_string_value(),
                 "from" => from = to_int(value),
-                "pos" | "to" => to = to_int(value),
+                "pos" => pos = Some(to_int(value)),
+                "to" => to = Some(to_int(value)),
+                "made" => made = Some(value.clone()),
                 "list" => list = value.clone(),
                 "hash" => hash = value.clone(),
                 _ => {}
             }
         }
     }
+    let to = to.or(pos).unwrap_or(0);
     // Compute matched string from orig[from..to]
     let matched: String = orig
         .chars()
-        .skip(from as usize)
-        .take((to - from) as usize)
+        .skip(usize::try_from(from).unwrap_or(0))
+        .take(usize::try_from(to - from).unwrap_or(0))
         .collect();
     let mut attrs = HashMap::new();
     attrs.insert("str".to_string(), Value::str(matched));
     attrs.insert("from".to_string(), Value::int(from));
     attrs.insert("to".to_string(), Value::int(to));
     attrs.insert("orig".to_string(), Value::str(orig));
+    if let Some(pos) = pos {
+        attrs.insert("pos".to_string(), Value::int(pos));
+        // A cursor that failed to match.
+        if pos < 0 {
+            attrs.insert("__failed_match__".to_string(), Value::TRUE);
+        }
+    }
+    if let Some(made) = made {
+        attrs.insert("ast".to_string(), made);
+    }
     // Convert list to positional captures
     if let ValueView::Array(items, ..) = list.view() {
         attrs.insert("list".to_string(), Value::array(items.to_vec()));

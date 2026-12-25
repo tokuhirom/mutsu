@@ -53,6 +53,11 @@ impl RxProgram {
             if composite_has_named_item(atom) {
                 return None;
             }
+            // `ß` matches the two characters `ss`, which no probe of one
+            // character shows.
+            if ic && matches!(atom, RegexAtom::LiteralGrapheme(_)) {
+                return None;
+            }
             let key = PureAtomKey::of(atom, ic);
             if let Some(key) = key
                 && let Some(known) = PURE_ATOM_SETS.with(|m| m.borrow().get(&key).copied())

@@ -108,6 +108,15 @@ fn str_cmp_leaf<const K: usize>(
     Ok(Value::truth(kind.holds(ord)))
 }
 
+/// Whether both values are `Int`s (a `Bool`, an `Int` enum value, an `IntStr`)
+/// or both `Num`s.
+// Cost: O(1); O(m) for an object, m = its classes.
+fn both_int_or_num(left: &Value, right: &Value) -> bool {
+    // An object of an `Int` subclass is known by the number it carries.
+    let is_int = |v: &Value| v.isa_check("Int") || crate::value::compare::is_integer_value(v);
+    (is_int(left) && is_int(right)) || (left.isa_check("Num") && right.isa_check("Num"))
+}
+
 impl Interpreter {
     /// The user `infix:<~>` candidate that takes two junction-free operands,
     /// or `None` (also when no user `infix:<~>` is in scope).
@@ -293,12 +302,15 @@ impl Interpreter {
 
     /// `min` / `max`: a user `infix:<min>`/`infix:<max>` candidate first
     /// (ADR-0071); an `Any` type object yields the other operand; a Failure
-    /// operand is passed through; otherwise the `cmp` order decides, the left
-    /// operand winning a tie.
+    /// operand is passed through; otherwise the `cmp` order decides. Of two
+    /// equal values the right one is the answer (`2 max 2e0` is `2e0`), but the
+    /// first one of a list (`first_wins`: three or more operands, `Zmax`) and
+    /// of rakudo's candidates for two `Int`s or two `Num`s.
     // Cost: O(1) for scalars; O(p) for strings, p = common prefix.
     pub(crate) fn min_max_values(
         &mut self,
         is_min: bool,
+        first_wins: bool,
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
@@ -308,7 +320,7 @@ impl Interpreter {
         }
         let left = self.settle_item_list(left)?;
         let right = self.settle_item_list(right)?;
-        self.min_max_values_core(is_min, left, right)
+        self.min_max_values_core(is_min, first_wins, left, right)
     }
 
     /// [`Self::min_max_values`] without the user-candidate probe: the CORE
@@ -317,6 +329,7 @@ impl Interpreter {
     pub(crate) fn min_max_values_core(
         &mut self,
         is_min: bool,
+        first_wins: bool,
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
@@ -348,12 +361,12 @@ impl Interpreter {
         if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&left, &right) {
             return Err(err);
         }
-        // An object with its own `Str`/`Stringy` orders by that string, as the
-        // `cmp` operator does (#15940); `cmp_values` is the structural order
-        // and knows nothing of user methods.
-        let ord = if self.has_user_stringifier_operand(&left)
-            || self.has_user_stringifier_operand(&right)
-        {
+        // Plain numbers and strings are compared in place, anything else (an
+        // object, an enum value, a Complex, a list) by the `cmp` operator.
+        let plain = |v: &Value| v.is_str_value() || v.is_numeric();
+        let ord = if plain(&left) && plain(&right) {
+            cmp_values(&left, &right)
+        } else {
             match self.cmp_value(left.clone(), right.clone())?.view() {
                 ValueView::Enum { key, .. } if key == crate::sym!("Less") => {
                     std::cmp::Ordering::Less
@@ -363,10 +376,12 @@ impl Interpreter {
                 }
                 _ => std::cmp::Ordering::Equal,
             }
-        } else {
-            cmp_values(&left, &right)
         };
-        let keep_left = if is_min { ord.is_le() } else { ord.is_ge() };
+        let keep_left = match ord {
+            std::cmp::Ordering::Less => is_min,
+            std::cmp::Ordering::Greater => !is_min,
+            std::cmp::Ordering::Equal => first_wins || both_int_or_num(&left, &right),
+        };
         Ok(if keep_left { left } else { right })
     }
 
@@ -411,10 +426,10 @@ impl Interpreter {
             "after" => self.before_after_values(false, l, r),
             "===" => self.identical_values(false, l, r),
             "!==" => self.identical_values(true, l, r),
-            "min" if core_only => self.min_max_values_core(true, l, r),
-            "max" if core_only => self.min_max_values_core(false, l, r),
-            "min" => self.min_max_values(true, l, r),
-            "max" => self.min_max_values(false, l, r),
+            "min" if core_only => self.min_max_values_core(true, true, l, r),
+            "max" if core_only => self.min_max_values_core(false, true, l, r),
+            "min" => self.min_max_values(true, true, l, r),
+            "max" => self.min_max_values(false, true, l, r),
             _ => return None,
         })
     }

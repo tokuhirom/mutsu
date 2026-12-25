@@ -53,12 +53,12 @@ impl Interpreter {
         }) {
             return hit;
         }
-        let (marked, sub_pkg) = self.runtime_param_rule_text(name, pkg)??;
+        let (marked, sub_pkg, owner_pkg) = self.runtime_param_rule_text(name, pkg)??;
         let value_independent = self
             .interpolate_regex_scalars(&marked)
             .is_ok_and(|interpolated| interpolated == marked);
         let body = self
-            .parse_candidate_in_pkg(&marked, sub_pkg)
+            .parse_candidate_in_pkg(&marked, sub_pkg, owner_pkg)
             .map(|parsed| (parsed, sub_pkg));
         if value_independent {
             LTM_PARAM_BODY.with(|c| {

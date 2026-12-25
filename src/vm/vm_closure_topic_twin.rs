@@ -41,7 +41,17 @@ pub(super) fn topic_call_code(data: &SubData, own: &CompiledCode) -> Option<Arc<
     if crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) != 0 {
         return None;
     }
-    let twin = topic_twin(data, own)?;
+    let twin = match topic_twin(data, own) {
+        Some(twin) => twin,
+        None => own
+            .topic_call_code
+            .get_or_init(|| {
+                crate::compiler::for_topic_alias::topic_methods_unobservable(&data.body)
+                    .then(|| own.derive_topic_param_code())
+                    .flatten()
+            })
+            .as_ref()?,
+    };
     let shape = twin
         .light_closure_shape
         .get_or_init(|| LightClosureShape::of(twin))

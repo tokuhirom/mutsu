@@ -218,7 +218,7 @@ impl Interpreter {
         if let Some(defs) = self.types.routines().token_defs.get(&exact_key) {
             for def in defs {
                 if let Some(p) = Self::token_pattern_from_def(def) {
-                    out.push((p, def.package, def.package, None));
+                    out.push((p, def.package, self.types.rule_code_package(def), None));
                 }
             }
         }
@@ -227,7 +227,7 @@ impl Interpreter {
             if let Some(defs) = self.types.routines().token_defs.get(&key) {
                 for def in defs {
                     if let Some(p) = Self::token_pattern_from_def(def) {
-                        out.push((p, def.package, def.package, sym_val.clone()));
+                        out.push((p, def.package, self.types.rule_code_package(def), sym_val.clone()));
                     }
                 }
             }

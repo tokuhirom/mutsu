@@ -39,7 +39,8 @@ pub fn grapheme_end(chars: &[char], pos: usize) -> usize {
     let mut saw_linker = false;
     let mut saw_spacing_mark = false;
     while end < chars.len() && is_grapheme_extend(chars[end]) {
-        saw_linker |= is_conjunct_linker(chars[end]);
+        // A joiner can pull in the emoji after it, as a virama its consonant.
+        saw_linker |= is_conjunct_linker(chars[end]) || chars[end] == ZERO_WIDTH_JOINER;
         saw_spacing_mark |= is_spacing_mark(chars[end]);
         end += 1;
     }
@@ -128,6 +129,8 @@ pub fn is_grapheme_extend(c: char) -> bool {
     answer
 }
 
+const ZERO_WIDTH_JOINER: char = '\u{200D}';
+
 /// Slots of [`EXTEND_MEMO`], a power of two.
 const EXTEND_MEMO_SLOTS: usize = 256;
 
@@ -141,7 +144,9 @@ thread_local! {
 /// [`is_grapheme_extend`] without the memo.
 // Cost: O(log n), n = the Unicode table sizes.
 fn is_grapheme_extend_uncached(c: char) -> bool {
-    if is_combining_mark(c) {
+    // A joiner extends what is before it (UAX #29 GB9), though its break class
+    // is not `Extend`.
+    if is_combining_mark(c) || c == ZERO_WIDTH_JOINER {
         return true;
     }
     if matches!(

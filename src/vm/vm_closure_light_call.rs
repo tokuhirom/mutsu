@@ -39,6 +39,10 @@
 //! calls a routine by name. A bare block runs light when it is called without
 //! an argument and does not mention `$_`.
 //!
+//! So does one that calls a method, unless every such call is answered by a
+//! pure built-in row on an argument (`$s.chars`); see
+//! `vm_closure_light_methods`.
+//!
 //! A `my` scalar the body declares is one more slot, when the slot is the
 //! variable's only home (`LightClosureShape::params`, ADR-23196 C0). Such a
 //! body runs in an env tier of its own, as a light routine call's does.
@@ -80,6 +84,8 @@ struct LightAdmission<'a> {
     upvalues: Cow<'a, [Option<Value>]>,
     /// The closure has a return spec, to check on the way out.
     returns: bool,
+    /// The body calls a method that needs the frame's own env tier.
+    needs_names: bool,
 }
 
 /// Make `frame`, the env of a call of `data`, resolve a lexical through the
@@ -98,6 +104,7 @@ fn link_closure_capture(
         .sourced_captures
         .iter()
         .chain(shape.named_captures.iter())
+        .chain(shape.captured_receivers.iter())
     {
         if let Some(value) = data.env.get_sym(*sym) {
             frame.insert_sym(*sym, value.clone());
@@ -130,6 +137,11 @@ fn light_closure_of(
         && super::vm_closure_topic_twin::takes_topic(data, cc)
         && !Interpreter::is_callsite_line_marker(arg)
     {
+        // A warning about an undefined topic names the variable it is.
+        let topic = arg.unwrap_varref();
+        if topic.is_nil() || topic.is_package_value() {
+            return None;
+        }
         let twin = super::vm_closure_topic_twin::topic_call_code(data, cc)?;
         return Some((data.clone(), twin));
     }
@@ -142,6 +154,8 @@ fn light_closure_of(
 impl Interpreter {
     /// Run the closure `data` light (see the module doc), or answer `None`
     /// with nothing changed when the body or the call does not qualify.
+    /// `loop_item`: the caller is a loop, which runs a body that calls methods
+    /// itself for less than a frame costs.
     // Cost: O(p + u), p = parameters, u = upvalues the body reads; plus the
     // body itself.
     pub(super) fn try_call_closure_light(
@@ -150,6 +164,7 @@ impl Interpreter {
         cc: &CompiledCode,
         args: &[Value],
         compiled_fns: &CompiledFns,
+        loop_item: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         let shape = cc
             .light_closure_shape
@@ -163,6 +178,9 @@ impl Interpreter {
                 sources.len() == args.len() && sources.iter().any(Option::is_some)
             });
         let admitted = self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
+        if loop_item && admitted.needs_names {
+            return None;
+        }
         let base =
             self.bind_closure_light(admitted.bind, args.len(), cc.locals.len(), |_, i| {
                 args[i].clone()
@@ -356,10 +374,15 @@ impl Interpreter {
         sources_any: bool,
     ) -> Option<LightAdmission<'p>> {
         // A light frame can't join a `start` task's chain of parkable frames
-        // (`claim_task_root`), so an `await` below it would hold the thread,
-        // and a `take` below it could not suspend the pull.
-        if !self.async_state.task_park.active.is_empty()
-            && self.may_join_chain(&data.param_defs, cc, cc)
+        // (`claim_task_root`), nor be the task's root frame, so an `await`
+        // below it would hold the thread, and a `take` below it could not
+        // suspend the pull.
+        let park = &self.async_state.task_park;
+        if park
+            .root
+            .as_ref()
+            .is_some_and(|root| root.sub_id == data.id)
+            || (!park.active.is_empty() && self.may_join_chain(&data.param_defs, cc, cc))
         {
             return None;
         }
@@ -399,9 +422,13 @@ impl Interpreter {
                 return None;
             }
         }
+        let needs_names = !self.light_method_rows_answer(cc, shape, args);
+        if needs_names && shape.topic_param && !Self::topic_methods_stay_light(cc, shape) {
+            return None;
+        }
         // The outer scope of these is not the capture alone
         // (`call_compiled_closure_in_unit`).
-        if shape.uses_capture_env()
+        if (shape.uses_capture_env() || needs_names)
             && (cc.static_name_lookup
                 || data.env.is_activation_capture()
                 || data.env.is_eval_unit_capture())
@@ -419,6 +446,13 @@ impl Interpreter {
         }) {
             return None;
         }
+        if !shape
+            .captured_receivers
+            .iter()
+            .all(|sym| data.env.get_sym(*sym).is_some_and(Value::is_container_ref))
+        {
+            return None;
+        }
         let upvalues = self.light_upvalues(data, cc, shape)?;
         // A `&name(...)` callee is called by index only when it is a plain
         // code value: a `multi` family's dispatcher is re-resolved by name.
@@ -432,16 +466,6 @@ impl Interpreter {
                     &callee,
                     crate::vm::vm_value_helpers::const_str(cc, name_idx),
                 )
-            {
-                return None;
-            }
-        }
-        // A `$^a.tail` call runs through the site's memoized pure row
-        // (`vm_list_row_front`): the general call path reads the receiver's
-        // variable by name, which the light frame does not hold.
-        for &(slot, ip) in shape.param_method_sites.iter() {
-            let arg = args.get(slot as usize)?;
-            if !arg.is_array_view_value() || self.list_row_front_row(cc, ip as usize, arg).is_none()
             {
                 return None;
             }
@@ -566,6 +590,7 @@ impl Interpreter {
             bind,
             upvalues,
             returns,
+            needs_names,
         })
     }
 
@@ -682,13 +707,17 @@ impl Interpreter {
         // declaration's by-name clears stay in, a readonly scope that journals
         // the mark it lifts, and store marks apart from the caller's.
         // So does one that calls by name, over the closure's capture.
-        let declares = shape.declares(cc) || shape.uses_capture_env();
+        let uses_capture_env = shape.uses_capture_env() || admitted.needs_names;
+        let declares = shape.declares(cc) || uses_capture_env;
         let _mark_context_guard =
             declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
         let caller_env = declares.then(|| {
             let mut frame = crate::env::Env::scoped_child(self.env().clone());
-            if shape.uses_capture_env() {
+            if uses_capture_env {
                 link_closure_capture(&mut frame, data, shape);
+            }
+            if admitted.needs_names {
+                self.name_light_params(&mut frame, cc, shape);
             }
             std::mem::replace(self.env_mut(), frame)
         });
@@ -697,7 +726,7 @@ impl Interpreter {
         let _pkg_guard = self.enter_closure_package(data);
         let _readonly_guard =
             declares.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
-        if shape.uses_capture_env() {
+        if uses_capture_env {
             self.lexicals
                 .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
         }

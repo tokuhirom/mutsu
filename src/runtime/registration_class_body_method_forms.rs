@@ -218,6 +218,7 @@ impl Interpreter {
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
+            composed_role: None,
             routine_host: Default::default(),
         };
         // The forwarding body is compiled once here, so a call of the exported
@@ -264,6 +265,16 @@ impl Interpreter {
             .functions_mut()
             .entry(Symbol::intern(&fq))
             .or_insert(arc);
+        // `is export` reaches every package around the declaration (#24161). A
+        // module being loaded gets its exports by `register_exported_sub`.
+        if self.module.module_load_stack.is_empty() {
+            let class = Symbol::intern(class_name);
+            for outer in crate::qualified::package_ancestors(self.current_package_sym()) {
+                if outer != class && !crate::qualified::is_global_package(outer) {
+                    self.export_nested_sub_into(outer.as_str(), class_name, op_name, &tags);
+                }
+            }
+        }
         self.register_exported_sub(class_name.to_string(), op_name.to_string(), tags);
     }
 }

@@ -69,6 +69,9 @@ impl Interpreter {
         // does: an `is repr('CStruct')` `self` there already has its native
         // body, so a native call can take it (#20178).
         self.install_cstruct_storage(&inv);
+        if plan.is_match_class {
+            complete_match(&inv, args, plan);
+        }
         if has_build {
             // Pass the original constructor args so `submethod BUILD(:$x)` binds
             // them. A `fail` inside BUILD yields a `Failure` instance to return.
@@ -260,4 +263,37 @@ impl Interpreter {
 // Cost: O(1).
 pub(super) fn same_type_object(a: &Value, b: &Value) -> bool {
     matches!((a.view(), b.view()), (ValueView::Package(x), ValueView::Package(y)) if x == y)
+}
+
+/// Make `instance`, an object built from `args` whose class is a `Match` (a
+/// grammar, or a `class M is Match`), the `Match` that `Match.new` builds from
+/// the same arguments; with none of `Match`'s own, an empty one. An attribute
+/// the class declares itself keeps its value.
+// Cost: O(k), k = arguments, plus O(n), n = chars of `:orig`, when one of
+// them is `Match`'s.
+pub(super) fn complete_match(instance: &Value, args: &[Value], plan: &super::NativeCtorPlan) {
+    use crate::value::match_view::CURSOR_MATCH_MARKER;
+    let ValueView::Instance { attributes, .. } = instance.view() else {
+        return;
+    };
+    let of_match = |arg: &Value| match arg.view() {
+        ValueView::Pair(key, _) => {
+            super::ctor_kernel::is_match_argument(key.as_str())
+                && !plan.attr_index.contains_key(key.as_str())
+        }
+        _ => false,
+    };
+    if !args.iter().any(of_match) {
+        attributes.insert(CURSOR_MATCH_MARKER, Value::FALSE);
+        return;
+    }
+    let built = super::methods_object_native_ctors_misc::build_native_match_value(args);
+    if let ValueView::Instance { attributes: built, .. } = built.view() {
+        for (name, value) in built.as_map().iter() {
+            if !plan.attr_index.contains_key(name.as_str()) {
+                attributes.insert(name.as_str(), value.clone());
+            }
+        }
+    }
+    attributes.insert(CURSOR_MATCH_MARKER, Value::TRUE);
 }

@@ -135,57 +135,15 @@ impl Interpreter {
             ValueView::Package(class_name) if class_name == crate::sym!("Supply") => Err(RuntimeError::new(
                 "Cannot call .grep on a Supply type object",
             )),
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if crate::value::supply_class::is_supply_class(class_name) => {
-                // On-demand source: the filtered supply taps it per tap of its
-                // own (see `native_methods::supply_derive`).
-                // A `head(N)` stage over a channel-backed source keeps its limit
-                // in `head_limit` and counts at tap time, so a filter stacked
-                // on it taps that stage (see `dispatch_supply_map`).
-                if attributes.as_map().contains_key(crate::sym!("on_demand_callback"))
-                    || Self::is_channel_backed_source(&attributes.as_map())
-                    || attributes.as_map().contains_key(crate::sym!("head_limit"))
-                {
-                    return Ok(Self::make_on_demand_derived_supply(
-                        target.clone(),
-                        crate::runtime::native_methods::TransformMode::Grep,
-                        args.first().cloned().unwrap_or(Value::NIL),
-                    ));
-                }
-                let source_values = attributes
-                    .as_map()
-                    .get(crate::sym!("values"))
-                    .and_then(|v| {
-                        if let ValueView::Array(items, ..) = v.view() {
-                            Some(items.to_vec())
-                        } else {
-                            None
-                        }
-                    })
-                    .unwrap_or_default();
-                // One value at a time, so a matcher that dies still lets the
-                // values before it through, then quits the supply (#12986).
-                let mut filtered_values = Vec::new();
-                let mut quit = None;
-                for value in source_values {
-                    let kept = self.with_catch_marker(|this| {
-                        this.eval_grep_over_items(args.first().cloned(), vec![value])
-                    });
-                    match kept {
-                        Ok(kept) => filtered_values.extend(Self::value_to_list(&kept)),
-                        Err(e) => {
-                            quit = Some(crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(e)?);
-                            break;
-                        }
-                    }
-                }
-                Ok(crate::runtime::methods_supply_dispatch::static_supply_from_stage(
-                    filtered_values,
-                    &attributes.as_map(),
-                    quit,
+            ValueView::Instance { class_name, .. }
+                if crate::value::supply_class::is_supply_class(class_name) =>
+            {
+                // The filtered supply taps its source, and runs the matcher,
+                // per tap of its own (see `native_methods::supply_derive`).
+                Ok(Self::make_on_demand_derived_supply(
+                    target.clone(),
+                    crate::runtime::native_methods::TransformMode::Grep,
+                    args.first().cloned().unwrap_or(Value::NIL),
                 ))
             }
             // A multi-dimensional shaped array is grepped over its leaves, as

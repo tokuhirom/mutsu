@@ -2097,6 +2097,7 @@ impl Compiler {
                     None => self.declare_local(name),
                 };
                 self.record_scalar_decl_readonly(name, readonly_scalar_bind);
+                self.record_scalar_decl_writable(name, is_plain_my && !is_scalar_colon_bind);
                 // What an integer atomic on this scalar needs to know about its
                 // declaration (#11834). A `:=` bind takes the bound container,
                 // so its type is whatever that container's is: leave it unrecorded
@@ -2816,10 +2817,8 @@ impl Compiler {
                         // `GetGlobal` would read out of it (#14766).
                         let src_idx = self.code.add_constant(Value::str(src.clone()));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
-                        self.code.emit(OpCode::WrapVarRef {
-                            name_idx: src_idx,
-                            slot: u32::MAX,
-                        });
+                        self.code
+                            .emit(OpCode::wrap_var_ref(src_idx, crate::opcode::NOT_A_LOCAL));
                     } else {
                         // An attribute bind must seat the source's own cell
                         // in the instance. An ordinary lexical bind keeps its

@@ -77,6 +77,12 @@ pub(crate) fn enum_bare_key(name: &str) -> String {
     format!("{ENUM_BARE_PREFIX}{name}")
 }
 
+/// Whether `key` is an `env` key [`enum_bare_key`] made.
+// Cost: O(1), the prefix is of fixed length.
+pub(crate) fn is_enum_bare_key(key: &str) -> bool {
+    key.starts_with(ENUM_BARE_PREFIX)
+}
+
 /// Latched once any enum key has been installed, so the probe on the bareword hot
 /// path costs an atomic load instead of a `format!` for every program that declares
 /// no enum at all. Monotonic and set strictly before any read that could observe the

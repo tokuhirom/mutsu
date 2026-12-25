@@ -209,6 +209,19 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
         };
         return compare_values(&normalize(a), &normalize(b));
     }
+    // An enum value beside a number is its number, and beside a string its name.
+    let enum_number = |v: &Value, other: &Value| match v.view() {
+        ValueView::Enum { value, .. } if other.is_numeric() => {
+            Some(value.to_value()).filter(Value::is_numeric)
+        }
+        _ => None,
+    };
+    if let Some(number) = enum_number(a, b) {
+        return compare_values(&number, b);
+    }
+    if let Some(number) = enum_number(b, a) {
+        return compare_values(a, &number);
+    }
     // List-like values (Array/Seq/Slip/List) compare element-wise, like Raku's
     // `cmp`/`<=>` on lists: the first differing element decides, and if one list
     // is a prefix of the other the shorter sorts Less. This drives multi-key
@@ -346,10 +359,10 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
                 if cmp != 0 {
                     return cmp;
                 }
-                // For allomorphic types (IntStr, RatStr, etc.), break numeric ties
-                // with string comparison
+                // Two allomorphs (IntStr, RatStr, etc.) of one number are
+                // ordered by their strings.
                 if matches!(a.view(), ValueView::Mixin(..))
-                    || matches!(b.view(), ValueView::Mixin(..))
+                    && matches!(b.view(), ValueView::Mixin(..))
                 {
                     return a.string_value_cow().cmp(&b.string_value_cow()) as i32;
                 }
@@ -368,7 +381,7 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
                     return cmp;
                 }
                 if matches!(a.view(), ValueView::Mixin(..))
-                    || matches!(b.view(), ValueView::Mixin(..))
+                    && matches!(b.view(), ValueView::Mixin(..))
                 {
                     return a.string_value_cow().cmp(&b.string_value_cow()) as i32;
                 }
