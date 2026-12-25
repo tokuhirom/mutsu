@@ -326,7 +326,6 @@ impl Interpreter {
             | OpCode::Default { .. }
             | OpCode::Die { .. }
             | OpCode::FatalizeCallResult
-            | OpCode::ReadBackMatchVar(..)
             | OpCode::FatalizeSlice(..)
             | OpCode::ForLoop(..)
             | OpCode::GetCaptureVar(..)
@@ -336,6 +335,7 @@ impl Interpreter {
             | OpCode::GivenEnter { .. }
             | OpCode::GivenLeave
             | OpCode::NoteSliceIndex(..)
+            | OpCode::ReadBackMatchVar(..)
             | OpCode::RepeatLoop { .. }
             | OpCode::RestoreForParam
             | OpCode::RuntimeHasDecl(..)
