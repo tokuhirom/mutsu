@@ -18,6 +18,27 @@ use super::*;
 use std::collections::HashSet;
 
 impl Interpreter {
+    /// Whether the body of a role other than `role_name` declares a `sub` of
+    /// one of the names of `candidates` (#23933).
+    // Cost: O(r * s) for r = declared roles, s = the statements of their
+    // bodies; O(1) for a role without subs.
+    fn another_role_declares_sub(
+        &self,
+        role_name: &str,
+        candidates: &[(&crate::opcode::DeferredBodyOp, Symbol)],
+    ) -> bool {
+        if candidates.is_empty() {
+            return false;
+        }
+        self.types.registry().roles.iter().any(|(other, role)| {
+            other.as_str() != role_name
+                && role.deferred_body.iter().any(|op| {
+                    matches!(&op.raw, Stmt::SubDecl { name, .. }
+                        if candidates.iter().any(|(_, own)| own == name))
+                })
+        })
+    }
+
     /// Declare `role`'s (named `role_name`) plain body `sub`s again in
     /// `class`'s package, closed
     /// over `class`'s statics for the names in `declared` (the body's
@@ -71,14 +92,15 @@ impl Interpreter {
                 _ => None,
             })
             .collect();
-        // When the class declares a `sub` of one of the names, the body's subs
-        // all go into the composition scope, so they keep reaching each other
-        // and not the class's; otherwise they go into the class's package.
+        // When the class or another role declares a `sub` of one of the names,
+        // the body's subs all go into the composition scope, so they keep
+        // reaching each other and not the other one's; otherwise they go into
+        // the class's package.
         let shadowed = candidates.iter().any(|(_, name)| {
             class_body.iter().any(|op| {
                 matches!(op, crate::opcode::ClassBodyOp::ClassSub { name: own, .. } if own == name)
             })
-        });
+        }) || self.another_role_declares_sub(role_name, &candidates);
         let package = if shadowed { scope } else { class_sym };
         let subs: Vec<&crate::opcode::DeferredBodyOp> = candidates
             .into_iter()
