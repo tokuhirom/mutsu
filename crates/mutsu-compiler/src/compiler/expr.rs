@@ -573,6 +573,18 @@ impl Compiler {
                 // binding, read by name so the closure captures the declaring
                 // scope's type rather than resolving the name wherever it
                 // runs, and a same-named scalar keeps the bare key.
+                if let Some(Some(registered)) = self.class_body_type(name) {
+                    let registered = registered.to_string();
+                    if registered.contains('\u{0}') {
+                        let ty = Value::package(Symbol::intern(&registered));
+                        let idx = self.code.add_constant(ty);
+                        self.code.emit(OpCode::LoadConst(idx));
+                    } else {
+                        let name_idx = self.code.add_package_type_word(name, &registered);
+                        self.emit_bare_word(name_idx);
+                    }
+                    return;
+                }
                 if self.reads_enclosing_lexical_type(name) {
                     if let Some(registered) = self.enclosing_declared_type_at_site(name) {
                         let idx = self
