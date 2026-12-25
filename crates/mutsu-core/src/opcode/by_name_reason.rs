@@ -54,3 +54,17 @@ pub enum ByNameReason {
     /// A value the compiler itself keeps under a made-up name.
     Temporary,
 }
+
+impl super::OpCode {
+    /// Whether this reads or stores a variable that a scope of an enclosing
+    /// frame declares, so that a closure's captures hold it. Asked here, so
+    /// that no other module needs to spell a reason.
+    // Cost: O(1).
+    pub fn names_enclosing_lexical(&self) -> bool {
+        matches!(
+            self,
+            Self::GetGlobal(_, ByNameReason::EnclosingLexical)
+                | Self::SetGlobal(_, ByNameReason::EnclosingLexical)
+        )
+    }
+}

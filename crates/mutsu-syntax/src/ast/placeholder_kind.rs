@@ -320,6 +320,18 @@ pub fn start_block_body(arg: &Expr) -> Option<(&[Stmt], bool)> {
     Some((body, block))
 }
 
+/// The statement of a `start EXPR` written without a block, which reads the
+/// placeholders of the scope around it.
+// Cost: O(p), p = parameters of the wrapped block.
+pub fn blockless_start_body(expr: &Expr) -> Option<&[Stmt]> {
+    match expr {
+        Expr::Call { name, args, .. } if *name == crate::sym!("start") && args.len() == 1 => {
+            start_block_body(&args[0]).and_then(|(body, block)| (!block).then_some(body))
+        }
+        _ => None,
+    }
+}
+
 /// ADR-0048 D2 oracle for `Expr` (the sibling of [`placeholder_body_kind`]
 /// for expression-position bodies: closures, `Try`, `Gather`, `DoBlock`,
 /// phasers-as-expressions).

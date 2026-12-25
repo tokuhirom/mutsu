@@ -84,13 +84,7 @@ impl Interpreter {
         let one_topic = crate::runtime::resolution_map_grep::implicit_topic_block(data);
         let topic = one_topic && !own.is_whatever_code;
         let cc = if topic {
-            own.topic_param_code
-                .get_or_init(|| {
-                    crate::compiler::for_topic_alias::topic_alias_unobservable(&data.body)
-                        .then(|| own.derive_topic_param_code())
-                        .flatten()
-                })
-                .as_ref()?
+            super::vm_closure_topic_twin::topic_twin(data, own)?
         } else {
             own
         };
