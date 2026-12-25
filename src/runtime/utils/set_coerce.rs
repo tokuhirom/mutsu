@@ -294,7 +294,7 @@ pub(crate) fn coerce_value_to_quanthash(val: &Value) -> Value {
         return val.clone();
     }
     let mut originals = ValueMap::default();
-    let elements = coerce_to_set(&val, &mut originals);
+    let elements = coerce_to_set(val, &mut originals);
     Value::set_typed(elements, originals)
 }
 

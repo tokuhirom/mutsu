@@ -90,6 +90,9 @@ pub(crate) struct AsyncState {
     /// The same for the dynamic variables of suspended loop bodies
     /// (`vm::vm_loop_scope_suspend`).
     pub(crate) suspended_loop_scopes: Vec<crate::value::SuspendedLoopScope>,
+    /// The dynamic variables that the `gather` body being pulled declares
+    /// itself; `None` outside a bounded pull.
+    pub(crate) gather_body_dynamics: Option<crate::vm::GatherBodyDynamics>,
     /// Transient hand-off from a consumed `ForLoopResumeState` to its loop
     /// executor: the mid-body ip the resumed iteration's first body run
     /// starts at (see `ForLoopResumeState::resume_body_ip`).
