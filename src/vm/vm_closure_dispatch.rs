@@ -815,12 +815,12 @@ impl Interpreter {
             // Bare blocks and pointy blocks are NOT routine boundaries.
             // Push a marker name so &?ROUTINE skips them and finds the
             // enclosing sub/method.
-            self.push_block_routine_with_location(
-                data.package,
+            self.push_called_block_frame(
+                data,
                 crate::symbol::wk::pointy_block(),
                 call_line,
                 call_file,
-                def_file,
+                cc.is_whatever_code,
             );
         } else if cc.is_routine {
             // A genuine routine (a named `sub`/`my sub`, or an anonymous one
@@ -867,12 +867,12 @@ impl Interpreter {
                 self.hide_top_routine_from_backtrace();
             }
         } else {
-            self.push_block_routine_with_location(
-                data.package,
+            self.push_called_block_frame(
+                data,
                 data.name,
                 call_line,
                 call_file,
-                def_file,
+                cc.is_whatever_code,
             );
         }
         self.attach_closure_fixtures(data);

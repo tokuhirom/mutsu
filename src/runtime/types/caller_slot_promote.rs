@@ -34,16 +34,14 @@ impl Interpreter {
         // The caller reads its slot back through `GetLocal`'s slot-only fast
         // path only while none of the process-wide latches that path checks
         // is set (the same test as the slot frame's `slot_frame_entry_ok`): a
-        // started thread, an atomic or a by-name binding sends the read
-        // through the name-keyed lanes, which a cell promoted without its env
-        // mirror does not reach.
+        // started thread or an atomic sends the read through the name-keyed
+        // lanes, which a cell promoted without its env mirror does not reach.
         // An atomic variable is a fact of its name, which `GetLocal` and the
         // JIT's inline read ask (`crate::local_read_names`).
         // So one atomic elsewhere in the program (Cro's `cas` counters) does
         // not send every other variable down the by-name route.
         if slot == u32::MAX
             || crate::local_read_names::possible(source)
-            || !self.lexicals.var_bindings.is_empty()
             || self.threads.shared_vars_dirty_any()
         {
             return None;
