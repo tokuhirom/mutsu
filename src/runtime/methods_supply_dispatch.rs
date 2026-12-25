@@ -333,13 +333,10 @@ impl Interpreter {
             match arg.view() {
                 ValueView::Int(i) => i as usize,
                 ValueView::Num(f) => f as usize,
-                ValueView::Str(s) => s.parse::<usize>().map_err(|_| {
-                    RuntimeError::new(format!(
-                        "X::Str::Numeric: Cannot convert string '{}' to a number",
-                        *s
-                    ))
-                })?,
-                _ => arg.to_f64() as usize,
+                _ => {
+                    crate::runtime::utils::check_str_numeric(arg)?;
+                    arg.to_f64() as usize
+                }
             }
         };
         let values = match attributes.get("values").map(Value::view) {
