@@ -341,6 +341,11 @@ impl Interpreter {
             .place_env_get(place, &var_name)
             .map(|v| matches!(v.deref_container().view(), ValueView::Hash(_)))
             .unwrap_or(false);
+        let idx = if target_is_hash {
+            idx
+        } else {
+            crate::vm::vm_positional_index_key::string_range_subscript(idx)
+        };
         let idx = match idx.view() {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if !target_is_hash => {
                 Value::int(items.len() as i64)

@@ -302,6 +302,20 @@ impl Interpreter {
             ),
         };
 
+        // Two longer strings of one length step position by position, as their
+        // range does, and like it reach the end whatever the `^` says
+        // (`"aa" ...^ "ac"` is `aa ab ac`).
+        let exclusive = exclusive
+            && !matches!(
+                (seeds.as_slice(), endpoint.as_ref().map(Value::view)),
+                ([seed], Some(ValueView::Str(end)))
+                    if generator.is_none()
+                        && matches!(seed.view(), ValueView::Str(from)
+                            if from != end
+                                && from.chars().count() > 1
+                                && from.chars().count() == end.chars().count())
+            );
+
         // A lone enum member steps through the members of its enum.
         if generator.is_none()
             && extra_rhs.is_empty()
