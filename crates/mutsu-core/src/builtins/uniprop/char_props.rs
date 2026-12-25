@@ -1,17 +1,17 @@
 use crate::value::{Value, ValueView};
 
 /// Unicode Block lookup — delegates to the tables module.
-pub(crate) fn unicode_block(ch: char) -> String {
+pub fn unicode_block(ch: char) -> String {
     crate::builtins::uniprop_tables::unicode_block(ch)
 }
 
 /// Jamo short name lookup — delegates to the tables module.
-pub(crate) fn unicode_jamo_short_name(ch: char) -> String {
+pub fn unicode_jamo_short_name(ch: char) -> String {
     crate::builtins::uniprop_tables::unicode_jamo_short_name(ch)
 }
 
 /// Look up Numeric_Value for uniprop.
-pub(crate) fn unicode_numeric_value(ch: char) -> Value {
+pub fn unicode_numeric_value(ch: char) -> Value {
     // Check if it's a digit (Nd)
     if let Some(d) = crate::builtins::unicode::unicode_decimal_digit_value(ch) {
         return Value::int(d as i64);
@@ -38,7 +38,7 @@ fn is_numeric_type_digit(cp: u32) -> bool {
         | 0x10A40..=0x10A43 | 0x10E60..=0x10E68 | 0x11052..=0x1105A | 0x1F100..=0x1F10A)
 }
 
-pub(crate) fn unicode_numeric_type(ch: char) -> String {
+pub fn unicode_numeric_type(ch: char) -> String {
     use crate::builtins::unicode_gc::{GeneralCategory, general_category};
     let gc = general_category(ch);
     // Check Nd (Decimal)
@@ -67,7 +67,7 @@ pub(crate) fn unicode_numeric_type(ch: char) -> String {
 }
 
 /// Case mapping properties.
-pub(crate) fn case_mapping(ch: char, prop: &str) -> String {
+pub fn case_mapping(ch: char, prop: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     // The mapping is a `Str`, so it is composed like one.
     raw_case_mapping(ch, prop).nfc().collect()
@@ -80,7 +80,7 @@ fn raw_case_mapping(ch: char, prop: &str) -> String {
         "Titlecase_Mapping" | "tc" => crate::builtins::unicode::unicode_titlecase_first(ch),
         "Case_Folding" | "cf" => {
             // Use the same unicode_foldcase logic as .fc
-            crate::builtins::methods_0arg::unicode_foldcase(&ch.to_string())
+            crate::builtins::unicode::unicode_foldcase(&ch.to_string())
         }
         "Simple_Uppercase_Mapping" | "suc" => {
             let uc: String = ch.to_uppercase().collect();
@@ -181,7 +181,7 @@ fn is_bidi_r(cp: u32) -> bool {
 }
 
 /// Bidi_Class property.
-pub(crate) fn unicode_bidi_class(ch: char) -> String {
+pub fn unicode_bidi_class(ch: char) -> String {
     let cp = ch as u32;
     // Common Bidi_Class values
     match cp {
@@ -277,7 +277,7 @@ pub(crate) fn unicode_bidi_class(ch: char) -> String {
 }
 
 /// Decomposition_Type property.
-pub(crate) fn unicode_decomposition_type(ch: char) -> String {
+pub fn unicode_decomposition_type(ch: char) -> String {
     use unicode_normalization::UnicodeNormalization;
     let nfd: String = ch.to_string().nfd().collect();
     if nfd.len() != ch.len_utf8() || nfd != ch.to_string() {
@@ -409,7 +409,7 @@ fn compatibility_decomposition_type(ch: char) -> String {
 }
 
 /// East_Asian_Width property.
-pub(crate) fn unicode_east_asian_width(ch: char) -> String {
+pub fn unicode_east_asian_width(ch: char) -> String {
     let cp = ch as u32;
     // Simplified East_Asian_Width lookup
     match cp {
@@ -623,7 +623,7 @@ pub(crate) fn unicode_east_asian_width(ch: char) -> String {
 }
 
 /// Hangul_Syllable_Type property.
-pub(crate) fn unicode_hangul_syllable_type(ch: char) -> String {
+pub fn unicode_hangul_syllable_type(ch: char) -> String {
     let cp = ch as u32;
     match cp {
         0x1100..=0x115F | 0xA960..=0xA97C => "L",

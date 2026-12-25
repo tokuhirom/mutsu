@@ -52,7 +52,7 @@ fn resolve(prop: &str) -> Option<Ranges> {
 /// property `regex-syntax` knows.
 // Cost: O(log R) after the first call per `prop`, R = ranges in the class;
 // the first call resolves the class, O(R).
-pub(crate) fn in_property_class(prop: &str, c: char) -> Option<bool> {
+pub fn in_property_class(prop: &str, c: char) -> Option<bool> {
     CLASSES.with(|cache| {
         let mut cache = cache.borrow_mut();
         let ranges = match cache.get(prop) {

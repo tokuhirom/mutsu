@@ -1046,7 +1046,7 @@ impl Interpreter {
                             overloads
                                 .iter()
                                 .filter(|def| !Self::is_runtime_stub_method_def(def))
-                                .map(|def| crate::runtime::class::format_method_def_signature(def, &type_name))
+                                .map(|def| crate::runtime::class::format_method_def_signature(def, &type_name, None))
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default()

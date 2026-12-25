@@ -5019,6 +5019,10 @@ impl Compiler {
                 if param_defs.len() > params.len() {
                     params.extend(param_defs.last().map(|def| def.name.clone()));
                 }
+                let with_self = is_lexical
+                    .then(|| crate::compile_shared::body_with_self(param_defs, body))
+                    .flatten();
+                let body = with_self.as_ref().unwrap_or(body);
                 let (sub_params, mut sub_param_defs) = if is_lexical {
                     crate::compile_shared::method_sub_form_params(&params, param_defs)
                 } else {

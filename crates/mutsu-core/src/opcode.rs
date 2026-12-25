@@ -9537,6 +9537,8 @@ pub struct CompiledCode {
     /// Lazily-built: whether the body reads nothing through its captured env
     /// ([`Self::capture_free_closure`], #22833).
     pub capture_free_closure_memo: std::sync::OnceLock<bool>,
+    /// Memo of [`Self::upvalue_only_closure`] (#23858).
+    pub upvalue_only_closure_memo: std::sync::OnceLock<bool>,
     /// The inline map/grep plans shared by every closure of a capture-free
     /// body (#22833), by `crate::map_grep_plan_data::shared_plan_index`.
     pub shared_inline_plans: crate::map_grep_plan_data::SharedInlinePlans,
@@ -10637,6 +10639,7 @@ impl CompiledCode {
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),
             capture_free_closure_memo: std::sync::OnceLock::new(),
+            upvalue_only_closure_memo: std::sync::OnceLock::new(),
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),

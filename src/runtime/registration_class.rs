@@ -74,6 +74,13 @@ pub(super) fn builtin_role_def() -> RoleDef {
     }
 }
 
+/// The refusal of a second method `method` in the package `package`.
+pub(super) fn already_has_method(package: &str, method: &str) -> RuntimeError {
+    RuntimeError::new(format!(
+        "Package '{package}' already has a method '{method}' (did you mean to declare a multi method?)"
+    ))
+}
+
 /// Intermediate representation for resolved handle specs.
 pub(crate) enum ResolvedHandle {
     /// Forward `exposed` method to `target` method on the object in `attr_var`.
@@ -84,8 +91,27 @@ pub(crate) enum ResolvedHandle {
     },
     /// Regex-based delegation: forward methods matching `pattern`.
     Regex { attr_var: String, pattern: String },
+    /// Type-based delegation: forward the methods `type_name` can do.
+    Type { attr_var: String, type_name: String },
     /// Wildcard delegation: forward all unknown methods.
     WildcardHandle(String),
+}
+
+impl ResolvedHandle {
+    /// The `wildcard_handles` entry of a delegation that is asked when a call
+    /// finds no method; `None` for one that is a method of its own.
+    // Cost: O(k), k = length of the entry.
+    pub(super) fn wildcard_entry(&self) -> Option<String> {
+        match self {
+            Self::Method { .. } => None,
+            Self::Regex { attr_var, pattern } => Some(format!("{attr_var}:regex:{pattern}")),
+            Self::Type {
+                attr_var,
+                type_name,
+            } => Some(format!("{attr_var}:type:{type_name}")),
+            Self::WildcardHandle(attr_var) => Some(attr_var.clone()),
+        }
+    }
 }
 
 /// Apply resolved handles to methods map and wildcard handles.
@@ -106,12 +132,7 @@ pub(super) fn apply_resolved_handles(
                     .or_default()
                     .push(make_delegation_method(attr_var, target));
             }
-            ResolvedHandle::Regex { attr_var, pattern } => {
-                wildcard_handles.push(format!("{}:regex:{}", attr_var, pattern));
-            }
-            ResolvedHandle::WildcardHandle(attr_var) => {
-                wildcard_handles.push(attr_var.clone());
-            }
+            other => wildcard_handles.extend(other.wildcard_entry()),
         }
     }
 }
@@ -611,16 +632,17 @@ pub(super) fn language_revision_letter(version: &str) -> String {
 }
 
 impl Interpreter {
-    /// Apply `handles` specifications to a class definition.
-    /// For type-based handles, collects method names from the referenced type
-    /// first, then applies them without holding borrows on self.
+    /// Apply `handles` specifications to a class definition. A name the class
+    /// already has a method or an accessor of is refused, as a second
+    /// `method` of that name is.
+    // Cost: O(h * a), h = forwarded names, a = attributes of the class.
     pub(crate) fn apply_handle_specs(
         &mut self,
         class_name: &str,
         specs: &[HandleSpec],
         attr_var_name: &str,
         class_def: &mut ClassDef,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let resolved = self.resolve_handle_specs_to_names(specs, attr_var_name);
         // ADR-0019 F4c-9b: unlike `apply_handle_specs_to_role` below, the
         // class path writes methods straight to the registry -- there is no
@@ -637,22 +659,30 @@ impl Interpreter {
                     target,
                     attr_var,
                 } => {
+                    let has_method = registry
+                        .user_method_overloads(class_name, exposed)
+                        .is_some_and(|defs| {
+                            defs.iter()
+                                .any(|d| d.role_origin.is_none() && !d.is_private && !d.is_multi)
+                        });
+                    if has_method
+                        || class_def
+                            .attributes
+                            .iter()
+                            .any(|a| a.is_public && a.name == *exposed)
+                    {
+                        return Err(already_has_method(class_name, exposed));
+                    }
                     registry.push_user_method(
                         owner,
                         Symbol::intern(exposed),
                         make_delegation_method(attr_var, target),
                     );
                 }
-                ResolvedHandle::Regex { attr_var, pattern } => {
-                    class_def
-                        .wildcard_handles
-                        .push(format!("{}:regex:{}", attr_var, pattern));
-                }
-                ResolvedHandle::WildcardHandle(attr_var) => {
-                    class_def.wildcard_handles.push(attr_var.clone());
-                }
+                other => class_def.wildcard_handles.extend(other.wildcard_entry()),
             }
         }
+        Ok(())
     }
 
     /// Apply `handles` specifications to a role definition.
@@ -681,23 +711,11 @@ impl Interpreter {
         for spec in self.expand_handle_specs(specs) {
             match spec {
                 HandleSpec::Name(name) => {
-                    // Check if the name refers to a known class or role (type delegation)
-                    let type_methods = self.types.collect_type_method_names(&name);
-                    if !type_methods.is_empty() {
-                        for method_name in type_methods {
-                            result.push(ResolvedHandle::Method {
-                                exposed: method_name.clone(),
-                                target: method_name,
-                                attr_var: attr_var_name.to_string(),
-                            });
-                        }
-                    } else {
-                        result.push(ResolvedHandle::Method {
-                            exposed: name.clone(),
-                            target: name.clone(),
-                            attr_var: attr_var_name.to_string(),
-                        });
-                    }
+                    result.push(ResolvedHandle::Method {
+                        exposed: name.clone(),
+                        target: name,
+                        attr_var: attr_var_name.to_string(),
+                    });
                 }
                 HandleSpec::Rename { exposed, target } => {
                     result.push(ResolvedHandle::Method {
@@ -707,13 +725,10 @@ impl Interpreter {
                     });
                 }
                 HandleSpec::Type(type_name) => {
-                    for method_name in self.types.collect_type_method_names(&type_name) {
-                        result.push(ResolvedHandle::Method {
-                            exposed: method_name.clone(),
-                            target: method_name,
-                            attr_var: attr_var_name.to_string(),
-                        });
-                    }
+                    result.push(ResolvedHandle::Type {
+                        attr_var: attr_var_name.to_string(),
+                        type_name,
+                    });
                 }
                 HandleSpec::Regex(pattern) => {
                     result.push(ResolvedHandle::Regex {
@@ -759,6 +774,22 @@ impl Interpreter {
                         Some(arg) => self.eval_decl_trait_arg(arg),
                         None => self.eval_block_value(&[crate::ast::Stmt::Expr((**expr).clone())]),
                     };
+                    // A bare name that is no term names a method.
+                    if let crate::ast::Expr::BareWord(name) = &**expr
+                        && value.as_ref().map_or(true, |v| v.as_str() == Some(name.as_str()))
+                    {
+                        // A method's `handles` has no chunk: a type of the
+                        // enclosing block is found by its lexical name.
+                        let key = self
+                            .resolve_lexical_type_key(name)
+                            .unwrap_or_else(|| name.clone());
+                        expanded.push(if self.has_type(&key) {
+                            HandleSpec::Type(key)
+                        } else {
+                            HandleSpec::Name(key)
+                        });
+                        continue;
+                    }
                     // A Hash or Map is a matcher, as any non-Positional,
                     // non-Pair value is in rakudo: a method delegates under
                     // its own name when it is a key (`handles { up => "uc" }`

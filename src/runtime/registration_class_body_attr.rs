@@ -249,6 +249,31 @@ impl Interpreter {
         crate::known_types::is_known_type_constraint(name) || self.has_type(name)
     }
 
+    /// The parser takes every capitalized `is NAME` on an `@`/`%` attribute
+    /// for a container type. A name that is no type is an ordinary trait: it
+    /// runs a user's `trait_mod:<is>` candidate, or is refused as unknown. A
+    /// hoisted shell runs before imports and declarations it may need, so only
+    /// the declaration itself decides.
+    // Cost: O(1) lookups.
+    fn container_trait_that_names_no_type(
+        &mut self,
+        cx: &ClassBodyCx<'_>,
+        decl: &mut crate::opcode::CompiledAttrDecl,
+    ) {
+        if cx.is_hoisted_shell.is_shell() {
+            return;
+        }
+        if let Some(name) = decl.is_type.take_if(|name| {
+            !name.contains('[')
+                && !crate::known_types::is_known_type_constraint(name)
+                && !crate::runtime::native_ctor::has_native_ctor(name)
+                && !self.is_type_alias_constant(name)
+                && self.resolve_type_object(name).is_none()
+        }) {
+            decl.unknown_traits.push(("is".to_string(), name, None));
+        }
+    }
+
     /// The `has` arm of the class-body walk: register the declared attribute
     /// (or class-level attribute) on the class under construction.
     pub(super) fn class_body_has_decl(
@@ -262,13 +287,14 @@ impl Interpreter {
         // (flattened, nested-sub-surfaced) statement sequence as
         // `class_body_plan`, unfiltered, so every `Attr` op this walk visits
         // has a matching entry here by construction.
-        let decl = cx
+        let mut decl = cx
             .attr_decls
             .iter()
             .find(|(n, decl)| *n == name && decl.sigil == sigil)
             .map(|(_, decl)| decl.clone())
             .expect("class_body_has_decl: no attr_decls entry for this Attr op's name");
         let attr_name_str = decl.name.clone();
+        self.container_trait_that_names_no_type(cx, &mut decl);
 
         // An initializer that can never satisfy the constraint is a
         // declaration-time error in rakudo, before anything is built.
@@ -620,7 +646,7 @@ impl Interpreter {
         } else {
             self.expand_handle_specs_with(&decl.handles, &decl.handle_exprs)
         };
-        self.apply_handle_specs(cx.name, &handles, &attr_var_name, &mut cx.class_def);
+        self.apply_handle_specs(cx.name, &handles, &attr_var_name, &mut cx.class_def)?;
         self.apply_class_body_attribute_traits(cx, &decl, &attr_name_str)?;
         Ok(ClassBodyFlow::RunTail)
     }
