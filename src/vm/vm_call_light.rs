@@ -403,14 +403,13 @@ impl Interpreter {
         // already-boxed cell relayed from an outer `is rw` parameter, and --
         // for a native `int` parameter -- needs no `Bool`/`BigInt` coercion.
         // So this loop only ever promotes; it never has to reject or coerce.
-        if cf.has_rw_positional_param {
-            if let Err(e) =
+        if cf.has_rw_positional_param
+            && let Err(e) =
                 self.promote_light_rw_args(cf, args_base, actual_count, caller_code, func_name)
-            {
-                self.current_unit = saved_unit;
-                self.stack.truncate(args_base);
-                return Err(e);
-            }
+        {
+            self.current_unit = saved_unit;
+            self.stack.truncate(args_base);
+            return Err(e);
         }
 
         // A sigilless `\x` parameter binds its argument as a read-only term or
