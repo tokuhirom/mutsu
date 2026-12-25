@@ -34,9 +34,10 @@ pub(crate) const JIT_STATUS_PANIC: u32 = 3;
 /// continues at `ip + 2`. The emitted code for that op consumes it.
 #[cfg(feature = "jit")]
 pub(crate) const JIT_STATUS_SKIP: u32 = 4;
-/// Returned only by the `JumpIfNotNil` condition shim: the branch is taken. Its
-/// other results are `JIT_STATUS_OK` (fall through) and the error statuses,
-/// because a `Proxy` operand's FETCH can throw. The emitted branch consumes it.
+/// Returned only by the condition shims of `JumpIfNotNil`, `JumpIfFalse` and
+/// `JumpIfTrue`: the branch is taken. Their other results are `JIT_STATUS_OK`
+/// (fall through) and the error statuses, because a `Proxy` operand's FETCH or
+/// a user `Bool` can throw. The emitted branch consumes it.
 #[cfg(feature = "jit")]
 pub(crate) const JIT_STATUS_TAKEN: u32 = 5;
 
@@ -75,7 +76,7 @@ pub(super) fn resume_parked_panic() -> ! {
 #[cfg(feature = "jit")]
 pub(crate) const JIT_ENTRY_BAILOUT: u64 = 1;
 
-pub(crate) use crate::jit_flag::USER_INFIX_DECLS;
+pub(crate) use crate::jit_flag::{USER_INFIX_DECLS, user_infix_declared};
 
 /// Record one user infix-operator registration (see `USER_INFIX_DECLS`);
 /// `on_core_operands` says two plain core values might reach it.
@@ -188,7 +189,7 @@ pub(crate) fn try_enter(
         // `None`: another thread settled the chunk and is publishing its
         // entry; this call runs on the interpreter.
         let calls = count_call(&code.jit.calls)?;
-        if calls < jit_threshold() {
+        if super::vm_jit_heat::still_cold(code, 0, code.ops.len(), calls) {
             return None;
         }
         // A chunk the speed tier would take starts in the fast tier and
@@ -326,7 +327,7 @@ pub(crate) fn try_enter_range(
         let entry = st.entry.load(Ordering::Acquire);
         if entry == 0 {
             let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
-            if calls < jit_threshold() {
+            if super::vm_jit_heat::still_cold(code, start, end, calls) {
                 return None;
             }
             match super::vm_jit_compile::compile_range(

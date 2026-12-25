@@ -43,6 +43,7 @@ impl Interpreter {
             let thunks: Vec<Value> = runtime::value_to_list(&list_value);
             return self.exec_scan_shortcircuit_reduction(base_op, negate, scan, thunks);
         }
+        self.settle_item_list_operands(1)?;
         // A Seq operand is iterated, consuming it; a gather under the
         // triangle form streams its coroutine list (ADR-11678).
         let list_value = self.stack.pop().unwrap_or(Value::NIL);
@@ -750,9 +751,9 @@ impl Interpreter {
                     // Coerce Instance values via Numeric()/Bridge() so that
                     // user-defined numeric types work (e.g. `[*] CustomNumify.new`).
                     // A Range's number is how many elements it has.
-                    let elem = if list[0].is_range() {
+                    let elem = if list[0].descalarize().is_range() {
                         self.try_compiled_method_or_interpret(
-                            list[0].clone(),
+                            list[0].descalarize().clone(),
                             "Numeric",
                             Vec::new(),
                         )?

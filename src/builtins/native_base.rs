@@ -254,6 +254,15 @@ pub(crate) fn quanthash_payload(value: &Value) -> Option<Value> {
         .cloned()
 }
 
+/// The `Range` an instance of a `Range` subclass carries.
+// Cost: O(1).
+pub(crate) fn range_payload(value: &Value) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = value.view() else {
+        return None;
+    };
+    attributes.as_map().get(RANGE_PAYLOAD).cloned()
+}
+
 /// Whether `method` is the coercer to the quant-hash type `target`'s class
 /// derives from, which answers `target` itself.
 // Cost: O(1).

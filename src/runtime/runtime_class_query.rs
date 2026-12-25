@@ -637,9 +637,8 @@ impl Interpreter {
     /// routine's own bindings, not the class body's same-named `my` (#16077).
     /// The writes are the class's own statics, then their typed lanes, then
     /// their stale lanes (`Nil`), served from the per-class statics plan
-    /// rather than rebuilt per call (#18274); `except` names plain lexicals,
-    /// never a `__mutsu_` lane key, so filtering every write by it is the
-    /// same as filtering the statics alone.
+    /// rather than rebuilt per call (#18274). `except` names plain lexicals; a
+    /// parameter `@e` in it keeps the static `@e`'s lanes out too.
     // Cost: O(s * e), s = class-body statics, e = |except| (usually 0).
     pub(crate) fn inject_class_body_statics_saving_except(
         &mut self,
@@ -651,8 +650,17 @@ impl Interpreter {
             return;
         }
         let plan = self.class_body_statics_plan(class_name);
+        // The type lanes of an excepted container go with it.
+        let container_lanes = |k: &Symbol| {
+            let lane = k.as_str();
+            lane.starts_with("__mutsu_")
+                && except
+                    .iter()
+                    .map(|name| name.as_str())
+                    .any(|name| name.starts_with(['@', '%']) && lane.ends_with(name))
+        };
         for (k, v) in plan.own.iter() {
-            if except.contains(k) {
+            if except.contains(k) || container_lanes(k) {
                 continue;
             }
             saved.push((*k, self.env.get_sym(*k).cloned()));

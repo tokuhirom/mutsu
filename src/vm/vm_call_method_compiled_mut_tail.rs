@@ -165,7 +165,7 @@ impl Interpreter {
         }
         if !accessor_wins
             && target.instance_is_exception_by_name()
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.types.find_method_for(&target)
             && !self.native_lever_a_user_override_sym(&target, method_sym)
             && let Some(result) = self.exception_rows_by_owner(&target, method, &args)
         {
@@ -181,7 +181,7 @@ impl Interpreter {
         if !accessor_wins
             && !method.starts_with('!')
             && crate::builtins::method_table::owner_declares_sym(crate::sym!("Match"), method_sym)
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.types.find_method_for(&target)
             && !self.native_lever_a_user_override_sym(&target, method_sym)
             && !args.iter().any(Value::is_junction_value)
             && let Some(result) = self.try_internal_match_row(&target, method_sym, &args)
@@ -217,7 +217,7 @@ impl Interpreter {
             && args.is_empty()
             && Self::is_cursor_state_attribute(method)
             && let Some(class) = target.plain_instance_class()
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.types.find_method_for(&target)
             && !self.has_user_method_of(class, method_sym)
             && !self.native_lever_a_user_override_sym(&target, method_sym)
             && let Some(value) = self.cursor_state_accessor(&target, method, None)

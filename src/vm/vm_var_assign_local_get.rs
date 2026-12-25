@@ -464,17 +464,16 @@ impl Interpreter {
             return Ok(());
         }
         // #19286: the same fast path for a plain `@`/`%` local. Its name
-        // decides every guard of the chain below as it does a scalar's, except
-        // two sigil-keyed probes that are runtime facts and are asked here
-        // instead: an atomic-lane entry somewhere in the process, and this
-        // interpreter being a thread clone (whose `@`/`%` reads prefer the
-        // shared snapshot). With both false, the lane block is skipped, the
+        // decides every guard of the chain below as it does a scalar's (an
+        // atomic-lane entry under the name included, `local_read_names`),
+        // except one runtime fact asked here instead: this interpreter being a
+        // thread clone (whose `@`/`%` reads prefer the shared snapshot). With
+        // both false, the lane block is skipped, the
         // attribute and CStruct reads need an attribute key the slot does not
         // have, and `adopt_overlay_container` declines a slot holding an
         // `Array`/`Hash` node or a cell -- so the chain reduces to the tail's
         // clone-and-push, which is what this does.
         if code.local_read_plain_aggregate(idx)
-            && !crate::runtime::shared_store::atomic_lane_entries_exist()
             && !self.io.is_thread_clone()
             && let Some(val) = self.locals.get(idx)
             && (val.is_container_ref() || val.is_array_view_value() || val.is_hash_view_value())

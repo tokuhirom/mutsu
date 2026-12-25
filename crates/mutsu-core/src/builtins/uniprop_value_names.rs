@@ -33,24 +33,8 @@ pub enum ValueOf {
     GeneralCategory(&'static str),
     /// A script, by its long name.
     Script(&'static str),
-    /// A block.
-    Block,
-}
-
-/// The categories the General_Category value `name` stands for: the members of
-/// a group (`L`, `Letter`), or the one category (`Ll`, `Lowercase_Letter`).
-// Cost: O(V * m), V = General_Category values and groups, m = chars of `name`.
-pub fn category_members(name: &str) -> Option<&'static [&'static str]> {
-    if let Some((_, _, members)) = GC_AGGREGATES
-        .iter()
-        .find(|(_, names, _)| names.iter().any(|n| name_matches(name, n)))
-    {
-        return Some(members);
-    }
-    GENERAL_CATEGORY_VALUES
-        .iter()
-        .find(|(abbrev, long)| name_matches(name, abbrev) || name_matches(name, long))
-        .map(|(abbrev, _)| std::slice::from_ref(abbrev))
+    /// A block, by its index.
+    Block(usize),
 }
 
 /// What `name` is a value of; a Script wins over a Block of the same name.
@@ -69,12 +53,18 @@ pub fn property_of_value(name: &str) -> Option<ValueOf> {
     {
         return Some(ValueOf::GeneralCategory(abbrev));
     }
+    // The two categories with a third, POSIX name.
+    match name {
+        "digit" => return Some(ValueOf::GeneralCategory("Nd")),
+        "cntrl" => return Some(ValueOf::GeneralCategory("Cc")),
+        _ => {}
+    }
     if let Some(&(long, _)) = SCRIPT_VALUES.iter().find(|&&(long, aliases)| {
         name_matches(name, long) || aliases.iter().any(|a| name_matches(name, a))
     }) {
         return Some(ValueOf::Script(long));
     }
     (0..BLOCK_COUNT)
-        .any(|i| block_value_names(i).any(|n| name_matches(name, n)))
-        .then_some(ValueOf::Block)
+        .find(|&i| block_value_names(i).any(|n| name_matches(name, n)))
+        .map(ValueOf::Block)
 }

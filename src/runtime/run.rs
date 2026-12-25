@@ -740,6 +740,10 @@ impl Interpreter {
         // scope they stand in (`END $*t; my $*t`).
         let dynamics_in_order =
             crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(&stmts);
+        // So are the types its declarations name.
+        let undeclared_types = self
+            .check_mainline_undeclared_types(&stmts)
+            .and_then(|()| self.check_mainline_unknown_traits(&stmts));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
@@ -800,8 +804,7 @@ impl Interpreter {
                     }
                 })
                 .collect();
-            let our_decls = crate::runtime::resolution_call_sub::take_bare_decls(&mut body_main);
-            body_main.splice(0..0, our_decls.into_iter().chain(enter_stmts));
+            body_main.splice(0..0, enter_stmts);
         }
         // Re-insert top-level PRE/POST phasers the same way (rather than
         // discarding them, which previously made `PRE`/`POST` at the true
@@ -837,11 +840,10 @@ impl Interpreter {
         // reported with the other CHECK-time ones below.
         let forward_vars = Self::check_scope_variables(&body_main)
             .and_then(|()| self.check_routine_forward_vars(&body_main));
-        // So does the check of the types its declarations name.
-        let undeclared_types = self
-            .check_mainline_undeclared_types(&body_main)
-            .and_then(|()| self.check_mainline_unknown_traits(&body_main));
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
+        // The plain declarations an ENTER may assign go ahead of it, but stay
+        // behind the types of the prologue, which may type them.
+        crate::ast::prefix_phaser_decls::enter_first(&mut body_main, prologue_len);
         self.update_raku_version_from_parser();
         self.check_eval_param_type_constraints(&body_main)?;
         self.check_type_capture_inheritance(&body_main)?;

@@ -458,6 +458,7 @@ impl Interpreter {
                     unit: self.current_unit,
                     defining_unit: self.executing_unit_sym(),
                     package: self.current_package_sym(),
+                    loop_values: mode != crate::opcode::GatherMode::Seq,
                 }),
                 body: shared_body,
                 env,
@@ -498,10 +499,10 @@ impl Interpreter {
             let val = match mode {
                 // A plain gather is a `Seq` whose body pulls from the
                 // coroutine list (ADR-11678 §2.1); the list stays private to it.
-                crate::opcode::GatherMode::Seq => {
+                crate::opcode::GatherMode::Seq | crate::opcode::GatherMode::Loop => {
                     Value::seq_deferred(crate::value::SeqSource::Gather(list))
                 }
-                crate::opcode::GatherMode::LazyList => list,
+                crate::opcode::GatherMode::LazyLoop => list,
             };
             self.stack.push(val);
             Ok(())

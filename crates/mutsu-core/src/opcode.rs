@@ -81,6 +81,8 @@ static REFLECTIVE_NAME_ACCESS_SEEN: AtomicBool = AtomicBool::new(false);
 /// local stores need the env write only when this latch is set or the chunk's
 /// own flag says it (or a closure/routine nested in it) holds the `EVAL`
 /// ([`CompiledCode::mirrors_all_params`], #14337, #15048).
+// Process flag: the reader names a variable of a caller at run time, so any frame that
+// calls anything may be the one it reads; the frame cannot tell beforehand.
 static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code reads the *immediate* caller's frame
@@ -92,12 +94,16 @@ static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 /// local store to write `env` (#14337, #15048).
 /// Deeper (`CALLER::CALLER::`) and cascading (`CALLERS::`) readers keep
 /// [`NON_EVAL_REFLECTIVE_SEEN`].
+// Process flag: as `NON_EVAL_REFLECTIVE_SEEN`: whoever this body calls, at any later
+// time, may be the reader.
 static CALLER_FRAME_READ_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code calls `callframe` and names a
 /// `my` method (#21699). A TRIR frame keeps its lexicals in registers, so
 /// `callframe(N).my` cannot read them. While this is set every TRIR door
 /// declines and routines run as bytecode.
+// Process flag: `callframe(N)` counts frames at run time, so any live frame may be the
+// one whose lexicals it lists.
 static CALLFRAME_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// See [`CALLFRAME_SEEN`].
@@ -1056,13 +1062,38 @@ pub enum LoopExitGuardField {
     End,
 }
 
+/// Whether a CONTROL handler has an arm for a kind of control exception, as
+/// far as its source tells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum ControlOffer {
+    /// No arm matches it.
+    #[default]
+    Declines,
+    /// An arm matches it, or the handler resumes whatever it gets.
+    Takes,
+    /// Only running the handler tells.
+    Unknown,
+}
+
+/// See `control_offers` of [`OpCode::TryCatch`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub struct ControlOffers {
+    /// For a `CX::Take`.
+    pub take: ControlOffer,
+    /// For a `CX::Emit`.
+    pub emit: ControlOffer,
+}
+
 /// What an [`OpCode::MakeGather`] builds (ADR-11678 §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub enum GatherMode {
     /// A plain `gather`: a `Seq` over `SeqSource::Gather`.
     Seq,
-    /// `lazy for`: the coroutine `LazyList` itself, still lazy.
-    LazyList,
+    /// A loop used as an expression (`do while`, `do loop`): a `Seq` of the
+    /// iterations' values, which a `take` in the body passes by.
+    Loop,
+    /// `lazy for`: such a loop's coroutine `LazyList` itself, still lazy.
+    LazyLoop,
 }
 
 /// Which by-name read an [`OpCode::GetLexFree`] stands for: the opcode it
@@ -1860,7 +1891,11 @@ pub enum OpCode {
     ///
     /// The compiler emits this only for that declaration; the matching topic is
     /// held in the runtime's scoped `given_pointy_topic_values` stack.
-    GetGivenPointyTopic,
+    ///
+    /// `must_hold` names a writable parameter whose topic always hands over
+    /// its container when it has one: a bare value is refused
+    /// (`X::Parameter::RW`).
+    GetGivenPointyTopic { must_hold: Option<u32> },
     /// Save the current `$_` onto the interpreter's topic save stack.
     /// Stack: `[] → []`.
     ///
@@ -3616,7 +3651,11 @@ pub enum OpCode {
     /// `BlockLocalScope` (when there is one) still does that. It runs
     /// `ip+1 .. body_end` and absorbs a succeed signal, resetting the
     /// `when_matched` flag so an enclosing `given` does not break out of its body.
-    SucceedBarrier { body_end: u32 },
+    ///
+    /// `has_value`: the block stands where its value is wanted (`do if`), so a
+    /// succeed leaves the clause's value on the stack (#23983). Otherwise it
+    /// leaves nothing.
+    SucceedBarrier { body_end: u32, has_value: bool },
     /// `RECV.protect: { BODY }` with the block's code in place (ADR-15530).
     /// Stack: `[receiver]`. When the receiver is a plain lock, pops it, runs
     /// `ip+1 .. body_end` holding the lock, and continues at `end` with the
@@ -3748,6 +3787,8 @@ pub enum OpCode {
         restore_outer_topic: bool,
         /// As [`Self::Given`]'s `topic_slot` (ADR-19613).
         topic_slot: Option<u32>,
+        /// As [`Self::Given`]'s `pointy_rw`.
+        pointy_rw: bool,
     },
     /// Create a lazy gather list from `stmt_pool[.0]`. `.1` indexes the
     /// analysis-only escaping closure compiled from the same body
@@ -4729,6 +4770,9 @@ pub enum OpCode {
         /// Whether the body contains a synthetic declaration that reads the
         /// active topic through [`OpCode::GetGivenPointyTopic`].
         has_pointy_topic_binding: bool,
+        /// A scalar pointy parameter that is the topic's own container (`given
+        /// $x -> $v is rw`), not a value written back at exit.
+        pointy_rw: bool,
         /// Whether the topic expression ends in a `TagContainerRef` naming
         /// the topic's source variable. Only then does this op take the
         /// container-ref register; otherwise it discards whatever an earlier
@@ -5066,6 +5110,10 @@ pub enum OpCode {
     /// `take` builtin instead. The op records its resume point, so
     /// `CONTROL { .resume }` and a suspended lazy gather continue after it.
     Take,
+    /// Pop the value of one iteration of a loop used as an expression and
+    /// append it to that loop's own sequence (`GatherMode::Loop`), the
+    /// innermost collector. Suspends a lazy pull as [`Self::Take`] does.
+    TakeLoopValue,
 
     // -- Package scope --
     /// The body of a `package` / `module` / `grammar` block (not a `unit`
@@ -5438,16 +5486,13 @@ pub enum OpCode {
         /// what enables cross-frame resumable warns. Computed at compile time
         /// from the CONTROL block AST (the runtime cannot see the AST).
         resume_safe: bool,
-        /// True when this block's CONTROL handler has an arm that can match a
-        /// `CX::Take` — an explicit `when CX::Take` or a catch-all `default`.
-        /// Raku's `take` ALWAYS raises a `CX::Take` control exception, which
-        /// `gather` is merely the outermost handler of; a lexically nearer
-        /// CONTROL block sees it first and can `.resume` it (discarding the
-        /// value) or handle it without resuming (abandoning the block). mutsu
-        /// takes directly into the gather buffer for speed, so this flag marks
-        /// the rare blocks where the control-exception route must be taken
-        /// instead. Computed at compile time from the CONTROL block AST.
-        control_handles_take: bool,
+        /// What this block's CONTROL handler does with a `CX::Take` and a
+        /// `CX::Emit`. `take` and `emit` always raise a control exception in
+        /// Raku, and a `gather` or `supply` is merely its outermost handler; a
+        /// nearer CONTROL block sees it first and can `.resume` it (discarding
+        /// the value) or end its block. mutsu hands the value over directly
+        /// for speed, and runs the handlers that match at the raise site.
+        control_offers: ControlOffers,
         /// True when this try/catch frame is a genuine bare block statement
         /// (`{ ...; CATCH { } }`) from source. Like `BlockScope::is_bare_block`,
         /// such a block is a callframe and contributes an anonymous backtrace
@@ -9668,6 +9713,10 @@ pub struct CompiledCode {
     /// Memo of [`Self::declares_inner_routines`]: a function of the ops
     /// alone, asked on every method call (`call_compiled_method_fast`).
     pub declares_inner_routines_memo: std::sync::OnceLock<bool>,
+    /// Memo of the chunk's plain `my` declarations as (op position, slot), in
+    /// op order: what a loop entry releases once a `DESTROY` exists
+    /// (`vm_loop_body_release`).
+    pub plain_decl_ops_memo: std::sync::OnceLock<Box<[(u32, u32)]>>,
     /// Memo of [`Self::body_name_tokens`] (`vm_role_binding_observers`).
     pub body_name_tokens: std::sync::OnceLock<Option<Box<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built enum-bare env keys (`enum_bare_key`) of
@@ -10739,6 +10788,7 @@ impl CompiledCode {
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
+            plain_decl_ops_memo: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
             free_enum_bare_keys: std::sync::OnceLock::new(),
             smartmatch_rhs_names: std::sync::OnceLock::new(),
@@ -16149,7 +16199,7 @@ impl CompiledCode {
     pub fn patch_succeed_barrier_body_end(&mut self, idx: usize) {
         let target = self.ops.len() as u32;
         match &mut self.ops[idx] {
-            OpCode::SucceedBarrier { body_end } => *body_end = target,
+            OpCode::SucceedBarrier { body_end, .. } => *body_end = target,
             _ => panic!("patch_succeed_barrier_body_end on non-SucceedBarrier opcode"),
         }
     }

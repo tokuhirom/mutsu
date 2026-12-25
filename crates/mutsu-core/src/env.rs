@@ -235,6 +235,8 @@ static PLACEHOLDER_KEY_SEEN: AtomicBool = AtomicBool::new(false);
 /// as [`CLOSURE_META_KEY_SEEN`]: the flag is monotonic, the insert runs earlier in
 /// program order than any return that could observe the binding, and an over-set
 /// only makes the (correct) probe run.
+// Process flag: `return` finds a rebound `&return` through the env chain it runs in, so
+// there is no routine, name or cell to ask before the walk itself.
 static RETURN_REBOUND_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// True if a `__mutsu_sigilless_readonly::*` key may exist in some env. See

@@ -52,7 +52,6 @@ impl Interpreter {
             || !matches!(target_name.as_bytes().first(), Some(b'@' | b'%'))
             || self.accessor_ref().get()
             || self.types.method_wrapped_for(target, method)
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.native_lever_a_user_override_sym(target, method)
         {
             return None;
@@ -99,7 +98,6 @@ impl Interpreter {
             || !crate::vm::vm_value_helpers::const_str(code, target_name_idx).starts_with('@')
             || self.accessor_ref().get()
             || self.types.registry().method_name_ever_wrapped(method)
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }

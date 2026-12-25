@@ -309,7 +309,8 @@ def cmd_check(args):
         return
     listed = {k for k in known if k[0] in ours}
     for name, key in sorted(now - listed):
-        print(f"newly broken: {name}: {key}")
+        both = theirs.get(name, {"laws": {}})["laws"].get(key) is False
+        print(f"newly broken{' (by the reference too)' if both else ''}: {name}: {key}")
         print("\n".join(ours[name]["details"].get(key, [])))
     for name, key in sorted(listed - now):
         print(f"now holds, remove it from the list: {name}: {key}")
