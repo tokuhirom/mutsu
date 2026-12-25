@@ -128,7 +128,7 @@ impl Interpreter {
         if slot >= self.locals.len() || !code.is_private_aggregate_attr_slot(slot) {
             return false;
         }
-        if self.named_container_may_be_shared() {
+        if self.attr_container_may_be_shared() {
             return false;
         }
         if is_positional {
