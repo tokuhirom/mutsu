@@ -245,7 +245,9 @@ pub(super) fn is_unreported_var(expr: &Expr) -> bool {
 pub(super) fn is_term_named_by_text(expr: &Expr, text: &str) -> bool {
     match expr {
         Expr::BareWord(name) => is_type_name(name),
-        Expr::CodeVar(name) => name != "?BLOCK" && !name.starts_with('*') && !name.contains("::"),
+        Expr::CodeVar(name) => {
+            name != "?BLOCK" && !name.starts_with(['*', '^', ':']) && !name.contains("::")
+        }
         Expr::CaptureVar(_) => true,
         Expr::Contextualizer { .. } => text.starts_with("$("),
         Expr::Hash(..) => text.starts_with("%("),
