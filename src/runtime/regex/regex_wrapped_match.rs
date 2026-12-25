@@ -15,6 +15,9 @@ use super::regex_cursor::{CURSOR_NOT_STARTED, cursor_failure, make_cursor_value}
 /// The env entry of the synthetic terminal that holds the wrapped regex.
 const WRAPPED_VALUE: &str = "__mutsu_token_method_wrapper_value";
 
+/// The package and the name of a wrapped regex, and its wrappers by handle.
+type RegexWrapChain = (Symbol, String, Vec<(u64, Value)>);
+
 /// A regex that matches nowhere: what a matching method goes on with after a
 /// wrapper answered that nothing matched.
 const NEVER: &str = "<!>";
@@ -73,7 +76,7 @@ impl Interpreter {
     /// wrapped.
     // Cost: O(1) while no routine is wrapped; else one formatted key and one
     // registry probe.
-    fn regex_value_wrap_chain(&self, value: &Value) -> Option<(Symbol, String, Vec<(u64, Value)>)> {
+    fn regex_value_wrap_chain(&self, value: &Value) -> Option<RegexWrapChain> {
         if !self.types.has_any_wrap_chains() {
             return None;
         }
