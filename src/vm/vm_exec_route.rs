@@ -430,6 +430,7 @@ impl Interpreter {
             | OpCode::NeedModule(..)
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
+            | OpCode::BlockOnceExpr { .. }
             | OpCode::PreloadModule(..)
             | OpCode::ProtectRegion { .. }
             | OpCode::RegisterDecl(..)

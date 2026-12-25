@@ -489,6 +489,11 @@ pub enum FailedSource {
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct ForLoopSpec {
+    /// Entering the loop enters a new clone of its block, so the body's `state`
+    /// variables and `once`s start afresh. Not for a statement modifier over a
+    /// statement that is no block (`(state $x = 0)++ for ^3`): they belong to
+    /// the block around the loop.
+    pub fresh_state: bool,
     pub param_idx: Option<u32>,
     pub param_local: Option<u32>,
     /// Local slot the frame holds for the TOPIC (`_`), when it has one — a
@@ -3757,6 +3762,16 @@ pub enum OpCode {
     /// the scope is made from ([`CompiledCode::mark_once_sites`]); 0 in code
     /// that is no routine body.
     OnceExpr { body_end: u32, candidate: u64 },
+    /// `once { ... }` in a block compiled inline into the chunk around it (a loop
+    /// body, a branch, a bare block). The block is cloned each time it is
+    /// entered, so its `once` runs again then; the clone lives in this frame, so
+    /// the remembered value does too, in local `slot`: `Nil` until the body has
+    /// run, a one-element array of the value after. Entering the block clears it
+    /// (`reset_state_locals_in_range`). Stack: `[] → [value]`.
+    ///
+    /// The compiler makes it of an `OnceExpr` when the block around it is done
+    /// (`Compiler::scope_once_sites`).
+    BlockOnceExpr { body_end: u32, slot: u32 },
     /// A block's `FIRST` phasers, compiled inline as `[ip+1, body_end)` at the
     /// block's entry: they run on the first call of each closure clone and are
     /// skipped ever after (rakudo's `p6takefirstflag`). The flag is the one a
@@ -16244,6 +16259,7 @@ impl CompiledCode {
             OpCode::PackageScope { body_end, .. } => *body_end = target,
             OpCode::DoBlockExpr { body_end, .. } => *body_end = target,
             OpCode::OnceExpr { body_end, .. } => *body_end = target,
+            OpCode::BlockOnceExpr { body_end, .. } => *body_end = target,
             OpCode::FirstPhaser { body_end } => *body_end = target,
             OpCode::BeginOnceExpr { body_end, .. } => *body_end = target,
             OpCode::DoGivenExpr { body_end, .. } => *body_end = target,

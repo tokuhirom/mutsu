@@ -82,7 +82,7 @@ impl Interpreter {
                     body_entry = Some(body_ip);
                 }
             }
-        } else if !code.state_locals.is_empty() {
+        } else if code.has_block_state() {
             // Fresh entry to the loop statement: state variables declared in
             // the condition, body or step re-initialize (fresh block clone per
             // statement execution — see `reset_state_locals_in_range`).
@@ -475,7 +475,7 @@ impl Interpreter {
                 // the body: finish the body, then check it.
                 first = body_entry.is_some();
             }
-        } else if !code.state_locals.is_empty() {
+        } else if code.has_block_state() {
             self.reset_state_locals_in_range(code, body_start, loop_end);
         }
 

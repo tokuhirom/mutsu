@@ -1316,10 +1316,15 @@ impl Compiler {
         // Raku callframe, just like a standalone bare block.  The TryCatch
         // boundary carries that fact to the VM so a backtrace captured in the
         // body includes it.
+        // It is cloned at each entry; `try EXPR` has no block to clone.
+        let state_reset = (!super::require_stubs::is_prefix_try_body(body))
+            .then(|| self.emit_nested_block_state_reset(body))
+            .flatten();
         self.next_try_is_bare_block = true;
         self.with_try_fatalize(body, |c| {
             c.compile_try_region(body, catch, true, false, false)
         });
+        self.patch_nested_block_state_reset(state_reset);
     }
 
     /// Compile the exception-catching form used by `nqp::handle`, whose

@@ -63,6 +63,7 @@ impl Compiler {
     pub(super) fn patch_nested_block_state_reset(&mut self, idx: Option<usize>) {
         if let Some(idx) = idx {
             self.code.patch_reset_state_locals_end(idx);
+            self.scope_once_sites(idx);
         }
     }
 
