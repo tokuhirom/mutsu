@@ -257,3 +257,19 @@ Stages 3a (closures) and 3b (named subs) settled four points the amendment left 
   method call reaches an `await` when some user method of that name, on any class, does; a
   builtin method name has none. Dynamic method calls stay barriers. Every entry point §5.2
   names is now covered.
+- **A lazy `gather` uses the same chain (#23779, 2026-12-25).** A pull that meets a `take` in a
+  routine the body called used to run that routine to its end. For the length of a pull the
+  interpreter's `TaskPark` is now one of the pull's own (`TaskPark::gather`), whose root is the
+  gather body (`vm/vm_gather_chain.rs`). A callee joins by the rules above, with "reaches a
+  `take`" in place of "reaches an `await`" (`Goal::Take`). A `take` in a joined frame raises the
+  usual take-limit signal; at the frame's exit `frame_parks` saves the frame and turns the signal
+  into the park signal. `GatherCoroutineState::parked_calls` holds the frames between pulls.
+  - The body joins only if it calls something that can take, so other gathers keep the JIT.
+  - The chain holds at most 4096 frames, because tree walkers recurse.
+  - A parameter default may compute a value here, but not have a side effect: the call is
+    replayed at every pull. A callee with such a default still runs to its end, and so does one
+    called from a `while`, `loop`, `given` or bare block of the body, or under `Lock.protect`
+    (ADR-15530).
+  - A region that declares a `sub` keeps its routine tables with the suspended frame
+    (`vm/vm_region_registry.rs`), since a replayed declaration would capture other variables.
+    This holds for a parked `await` as well.
