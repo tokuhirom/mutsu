@@ -3,6 +3,7 @@
 //! runtime `has` registration share. Pure mechanical extraction from
 //! `registration_class_decl.rs` — no behavior change.
 
+use super::class_scoped_accessor::ClassLevelScalar;
 use super::registration_class_body::{ClassBodyCx, ClassBodyFlow};
 use super::*;
 
@@ -89,7 +90,9 @@ impl Interpreter {
             decl.sigil,
             // A seeded default (the type object an attribute with no
             // initializer starts as) is not written, so not checked here.
-            decl.default.as_ref().filter(|_| !decl.default_is_seed),
+            decl.default.as_ref().filter(|_| {
+                !decl.default_is_seed && !(decl.sigil == '$' && (decl.is_my || decl.is_our))
+            }),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
             decl.default_is_trait,
@@ -289,22 +292,6 @@ impl Interpreter {
         }
     }
 
-    /// The value the class-level attribute `decl` of a role starts with in
-    /// `owner`, the class composing it (or the role itself).
-    // Cost: one evaluation of the default.
-    pub(super) fn role_class_attr_value(
-        &mut self,
-        decl: &crate::runtime::decl_types::RoleClassAttr,
-        owner: &str,
-    ) -> Result<Value, RuntimeError> {
-        match (&decl.default, decl.sigil) {
-            (Some(arg), _) => self.eval_decl_trait_arg(arg),
-            (None, '@') => Ok(Value::real_array(Vec::new())),
-            (None, '%') => Ok(Value::hash(ValueMap::default())),
-            (None, _) => Ok(self.unset_class_attr(decl.type_constraint.as_deref(), owner)),
-        }
-    }
-
     /// The `has` arm of the class-body walk: register the declared attribute
     /// (or class-level attribute) on the class under construction.
     pub(super) fn class_body_has_decl(
@@ -333,8 +320,11 @@ impl Interpreter {
             &attr_name_str,
             decl.sigil,
             // A seeded default (the type object an attribute with no
-            // initializer starts as) is not written, so not checked here.
-            decl.default.as_ref().filter(|_| !decl.default_is_seed),
+            // initializer starts as) is not written, so not checked here. The
+            // container of a `my $.x` checks what it is assigned.
+            decl.default.as_ref().filter(|_| {
+                !decl.default_is_seed && !(decl.sigil == '$' && (decl.is_my || decl.is_our))
+            }),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
             decl.default_is_trait,
@@ -409,6 +399,22 @@ impl Interpreter {
                     &type_constraint,
                     initial_value,
                 )?
+            } else {
+                initial_value
+            };
+            let initial_value = if decl.sigil == '$' {
+                let scalar = ClassLevelScalar {
+                    type_constraint: decl
+                        .type_constraint
+                        .as_ref()
+                        .map(|tc| tc.replace("::?CLASS", cx.name)),
+                    is_default: decl.is_default.clone(),
+                };
+                let written = decl.default.is_some().then_some(initial_value);
+                self.class_level_scalar(&attr_name_str, &scalar, written)?
+            } else if let Some(default) = &decl.is_default {
+                let default = self.eval_decl_trait_arg(default)?;
+                self.tag_container_default(initial_value, default)
             } else {
                 initial_value
             };
@@ -744,6 +750,9 @@ impl Interpreter {
                 return Err(err);
             }
         };
+        if !decl.unknown_traits.is_empty() {
+            self.adopt_attributes_added_by_traits(cx);
+        }
         self.check_definite_attribute_initialized(cx, decl, attr_name)?;
         // A custom trait that re-dispatched to CORE's `:rw` / `:built` /
         // `:default` candidates changes the attribute as if the trait were

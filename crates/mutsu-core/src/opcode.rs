@@ -4433,8 +4433,9 @@ pub enum OpCode {
     /// else from `$/` (a Hash is indexed, any other Match gets `AT-KEY`), else
     /// `Nil`. A multi-key `$<a b>` emits one op per key followed by
     /// [`Self::MakeArray`]. Positional captures (`$0`) are plain
-    /// [`Self::GetGlobal`] reads.
-    GetCaptureVar(u32),
+    /// [`Self::GetGlobal`] reads. `.1` is the slot of the `$/` in scope when it
+    /// is not the frame's first one, whose captures it then reads.
+    GetCaptureVar(u32, Option<u32>),
     /// Read a code variable, `&foo` (including `&?ROUTINE`, `&?BLOCK`,
     /// `&!attr` and `&Pkg::f`). Stack: `[] → [Code]`.
     ///
@@ -5736,6 +5737,14 @@ pub enum OpCode {
     /// `proto_decl_plans` or `token_decl_plans` (or a proto token). A class or
     /// role plan carrying the hoisted trait swallows its registration errors.
     RegisterDecl(u32),
+    /// Before the declaration of a type: push the env entry of the scalar
+    /// (`constants[i]`) the same package body declared under the type's name.
+    /// Stack: `[] → [entry]`.
+    PushScalarBesideType(u32),
+    /// After that declaration: put the entry back, which the type's short name
+    /// took over. Stack: `[entry] → []`, or `[entry, value] → [value]` for a
+    /// declaration that leaves a value (`enum`).
+    PopScalarBesideType { name_idx: u32, under_value: bool },
     /// Record the lexical capture of a `method` declared in a nested block of
     /// a package body (`Stmt::NestedMethodCapture`). Stack: `[closure] → []`.
     ///
@@ -6573,7 +6582,12 @@ impl CompiledDeclExpr {
     /// it). Whether the word names a type is the caller's question.
     // Cost: O(1).
     pub fn bare_word(&self) -> Option<crate::symbol::Symbol> {
-        match self.code.ops.as_slice() {
+        let ops = match self.code.ops.as_slice() {
+            // In a unit that imports, a note of what is imported comes first.
+            [OpCode::LexImportCall { .. }, rest @ ..] => rest,
+            ops => ops,
+        };
+        match ops {
             [OpCode::GetBareWord(idx, _)] | [OpCode::GetBareWord(idx, _), OpCode::SetTopic] => {
                 Some(self.code.const_sym(*idx))
             }
@@ -9864,6 +9878,9 @@ pub struct CompiledCode {
     /// ([`Self::derive_topic_param_code`]); settled by the first `.map` loop
     /// over the block, `None` when the block is not one to run that way.
     pub topic_param_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// The same twin of a block that ends in a subscript of its topic
+    /// (`{ $_[0] }`), which only a list or hash topic may run.
+    pub topic_element_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// The same twin of a block that calls methods, which only a call of the
     /// block runs; settled by its first call with one argument.
     pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
@@ -10975,6 +10992,7 @@ impl CompiledCode {
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
+            topic_element_code: std::sync::OnceLock::new(),
             topic_call_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),

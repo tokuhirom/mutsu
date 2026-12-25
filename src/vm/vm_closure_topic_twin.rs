@@ -23,6 +23,22 @@ pub(super) fn topic_twin<'c>(
         .as_ref()
 }
 
+/// [`topic_twin`] for a block that ends in a subscript of its topic
+/// (`{ $_[0] }`). Its caller hands it only list and hash topics.
+// Cost: as `topic_twin`.
+pub(super) fn topic_element_twin<'c>(
+    data: &SubData,
+    own: &'c CompiledCode,
+) -> Option<&'c Arc<CompiledCode>> {
+    own.topic_element_code
+        .get_or_init(|| {
+            crate::compiler::for_topic_alias::element_tail_topic_unobservable(&data.body)
+                .then(|| own.derive_topic_param_code())
+                .flatten()
+        })
+        .as_ref()
+}
+
 /// Whether an argument of `data` becomes its `$_`: a bare block without
 /// placeholders. A pointy block names its parameters, or has none.
 // Cost: O(1).

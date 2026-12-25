@@ -113,7 +113,8 @@ impl Interpreter {
             }
         }
         let mut attrs = self.io_path_subclass_slots(class_name, cn_resolved);
-        if let Some(cwd) = cwd_attr {
+        // Without a `:CWD` the path keeps the `$*CWD` it was made in.
+        if let Some(cwd) = cwd_attr.or_else(|| self.get_dynamic_string("$*CWD")) {
             attrs.insert("cwd".to_string(), Value::str(cwd));
         }
         // A SPEC-variant class (`IO::Path::Win32`), or a user subclass of one,

@@ -21,7 +21,7 @@ macro_rules! rows {
 pub(super) static ANY_ROWS: &[MethodRow] = rows!["Any":
     "min" => min [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
     "max" => max [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
-    "minmax" => minmax [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
+    "minmax" => minmax [RowFlags::CONSUMES.or(RowFlags::PULL_ONE).or(RowFlags::DEFINITE_MULTI)],
     "sum" => sum [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
 ];
 
@@ -212,6 +212,8 @@ pub(crate) fn is_dispatched_addend(value: &Value) -> bool {
         v.is_package_value()
             || v.is_nil()
             || matches!(v.view(), ValueView::Instance { .. })
+            // A `.map` that has not run yet does not know its count.
+            || v.seq_body_of().is_some_and(|body| body.is_map_grep_source())
             || crate::runtime::require_numeric_candidate(v).is_err()
             || matches!(v.view(), ValueView::Str(s)
                 if crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none())

@@ -13,11 +13,23 @@ use std::cell::{Cell, RefCell};
 use super::super::*;
 use super::regex_helpers::{CODE_ATOMS_INERT, LTM_DECLARATIVE_MODE, NamedRegexLookupSpec};
 
-type WrappedParseCall<'a> = (
+pub(crate) type WrappedParseCall<'a> = (
     crate::runtime::GrammarParse,
     &'a [Value],
     Option<(usize, bool)>,
 );
+
+/// What the innermost `callsame` of a wrapped token's chain runs.
+pub(crate) enum TokenWrapTerminal<'a> {
+    /// The token body, at the cursor the wrapper was given.
+    Body,
+    /// The `.parse`/`.subparse` call that entered a wrapped start rule, once
+    /// more without the wrap check (`methods_grammar_wrapped_start`).
+    Parse(WrappedParseCall<'a>),
+    /// The match of `subject` against the code object `regex`, once more
+    /// without the wrap check (`regex_wrapped_match`).
+    Match { subject: &'a Value, regex: &'a Value },
+}
 
 /// The inner regex captures of the most recent token-method call
 /// (`run_token_method_at`), identified by (pkg, name, from, to) in the
@@ -244,11 +256,24 @@ impl Interpreter {
         // A mainline `my token` lives in a slot the match's env does not
         // carry, but the call resolves to it in GLOBAL.
         let global = crate::symbol::wk::global_package();
-        let chain = self.types.get_method_wrap_chain(global.as_str(), name, 0)?;
-        self.resolve_token_patterns_static_in_pkg(name, Symbol::intern(pkg))
+        let reached = self
+            .resolve_token_patterns_static_in_pkg(name, Symbol::intern(pkg))
             .first()
-            .is_some_and(|(_, _, owner, _)| *owner == global)
-            .then_some(chain)
+            .map(|(_, _, owner, _)| *owner);
+        if reached == Some(global)
+            && let Some(chain) = self.types.get_method_wrap_chain(global.as_str(), name, 0)
+        {
+            return Some(chain);
+        }
+        // A class's `my regex`, or one a method of it declares, that a regex
+        // literal of the running method calls: its `&name` answers the class
+        // as its package, and the chain is filed there (#24241).
+        let defs = self.resolve_token_defs(name)?;
+        let owner = crate::runtime::lexical_tokens::rule_declaring_package(defs.first()?);
+        if owner == global || reached.is_some_and(|r| r != global && r != owner) {
+            return None;
+        }
+        self.types.get_method_wrap_chain(owner.as_str(), name, 0)
     }
 
 
@@ -290,7 +315,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut call_args = vec![token_wrap_cursor_on(target, pos)];
         call_args.extend(extra_args.iter().cloned());
-        self.call_wrapped_token_method_with_terminal(pkg, name, call_args, chain, None)
+        self.call_wrapped_token_method_with_terminal(pkg, name, call_args, chain, TokenWrapTerminal::Body)
     }
 
 
@@ -299,18 +324,14 @@ impl Interpreter {
 
 
     /// Dispatch a token's `.wrap` chain with `call_args` (a cursor, then the
-    /// token's own arguments). The terminal that `callsame` reaches runs the
-    /// token body at the cursor, or -- when `parse_call` names the
-    /// `.parse`/`.subparse` call that entered a wrapped start rule -- re-runs
-    /// that whole parse with the wrap check bypassed
-    /// (`methods_grammar_wrapped_start`).
+    /// token's own arguments). The innermost `callsame` runs `terminal`.
     pub(crate) fn call_wrapped_token_method_with_terminal(
         &mut self,
         pkg: Symbol,
         name: &str,
         call_args: Vec<Value>,
         chain: &[(u64, Value)],
-        parse_call: Option<WrappedParseCall<'_>>,
+        terminal: TokenWrapTerminal<'_>,
     ) -> Result<Value, RuntimeError> {
         if chain.is_empty() {
             return Err(RuntimeError::new(
@@ -327,7 +348,17 @@ impl Interpreter {
             "__mutsu_token_method_wrapper_name".to_string(),
             Value::str(name.to_string()),
         );
-        if let Some((method, parse_args, cp_position)) = parse_call {
+        if let TokenWrapTerminal::Match { subject, regex } = &terminal {
+            original_env.insert(
+                "__mutsu_token_method_wrapper_match_subject".to_string(),
+                (*subject).clone(),
+            );
+            original_env.insert(
+                "__mutsu_token_method_wrapper_match_regex".to_string(),
+                (*regex).clone(),
+            );
+        }
+        if let TokenWrapTerminal::Parse((method, parse_args, cp_position)) = terminal {
             original_env.insert(
                 "__mutsu_token_method_wrapper_parse_method".to_string(),
                 Value::str(method.name().to_string()),

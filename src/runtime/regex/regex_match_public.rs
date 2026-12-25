@@ -6,7 +6,7 @@ impl Interpreter {
     /// Write the current (never-restored) values of a `:my`/`:constant`
     /// declarative-prefix lexical straight into the caller's compiled local
     /// slots, the same `pending_local_updates`/`carrier_writes` bookkeeping a
-    /// `:let` uses on a successful match — but unconditionally, since `:my`
+    /// code block's write uses — but unconditionally, since `:my`
     /// persists to the enclosing scope regardless of match success (see the
     /// `persist_always` comment in `regex_match_with_captures`).
     fn writeback_persist_always(&mut self, names: &HashSet<String>) {
@@ -26,7 +26,7 @@ impl Interpreter {
     /// (raku-doc/doc/Language/regexes.rakudoc) to scope its variable "within
     /// the regex and beyond": on a successful match, its value must persist
     /// into the caller's enclosing lexical scope, the same way a leading
-    /// `:let` does. An embedded (mid-pattern) `:my` is parsed as a
+    /// `:my` does. An embedded (mid-pattern) `:my` is parsed as a
     /// `RegexAtom::VarDecl` and only accumulates into the winning match's
     /// `RegexCaptures.regex_vars` (for `<{ … }>` interpolation and
     /// reduce-time `make` replay within the same match) — nothing writes it
@@ -34,7 +34,7 @@ impl Interpreter {
     /// `caps.regex_vars` not already handled by the leading-declarator path
     /// (`already_handled`) and not a dynamic `$*x`/`@*x`/`%*x` var (those are
     /// owned by the per-rule dynvar machinery), install it into `self.env`
-    /// and log it the same way the `:let` persistence below does, so the
+    /// and log it the same way `writeback_persist_always` does, so the
     /// smartmatch/match-operator call site's `writeback_match_locals`
     /// reconciles the caller's compiled local slot.
     pub(super) fn persist_embedded_my_decls(
@@ -159,22 +159,22 @@ impl Interpreter {
         }
         if let Some(raw_name) = parse_anchored_single_subrule(pattern) {
             let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(&raw_name);
-            let arg_values = if spec.arg_exprs.is_empty() {
-                Vec::new()
+            // The arguments of a call are evaluated once, by the engine.
+            let candidates = if spec.arg_exprs.is_empty() {
+                self.resolve_named_regex_candidates_in_pkg(&spec, self.current_package_sym(), &[])
             } else {
-                let default_caps = RegexCaptures::default();
-                let values = self.eval_regex_arg_list(&spec.arg_exprs, &default_caps)?;
-                self.mark_rw_regex_args(&spec, self.current_package_sym(), values)
+                Vec::new()
             };
-            let candidates = self.resolve_named_regex_candidates_in_pkg(
-                &spec,
-                self.current_package_sym(),
-                &arg_values,
-            );
+            // Only a rule that starts with `:let` or `:temp` needs this path: the
+            // engine does not bind those for a rule it calls (#24205). Any other
+            // call is matched as a part of the whole pattern.
+            let rebinds = candidates
+                .iter()
+                .any(|(sub_pat, _, _, _)| starts_with_rebinding(sub_pat));
             // Use LTM: compute declarative prefix match length for each candidate
             let filtered: Vec<(String, Symbol, Symbol, Option<String>)> = candidates
                 .into_iter()
-                .filter(|(sub_pat, _, _, _)| *sub_pat != pattern)
+                .filter(|(sub_pat, _, _, _)| rebinds && *sub_pat != pattern)
                 .collect();
 
             let mut best: Option<RegexCaptures> = None;
@@ -212,32 +212,34 @@ impl Interpreter {
                     }
                 }
             }
-            if let Some(mut best) = best {
-                // Store the winning :sym<> variant name
-                if best_sym.is_some() {
-                    best.set_sym(best_sym.as_deref().map(Symbol::intern));
-                }
-                // Ensure subcapture exists for the subrule so sym_variant
-                // propagates to the child Match object via make_subcap_match
+            if let Some(best) = best {
+                // The rule's captures belong to its own Match: the outer one
+                // holds that Match, and the winning `:sym<>` name.
+                let sym = best_sym.as_deref().map(Symbol::intern);
+                let mut outer = RegexCaptures::default();
+                outer.finish_span(best.from, best.to);
+                outer.set_target(best.target().cloned());
+                outer.set_sym(sym);
                 if !spec.silent {
-                    let mut subcap = best.clone();
-                    subcap.set_sym(best_sym.as_deref().map(Symbol::intern));
-                    best.named
+                    let mut subcap = best;
+                    subcap.set_sym(sym);
+                    outer
+                        .named
                         .slot_mut(Symbol::intern(&spec.lookup_name))
                         .nodes
                         .push(std::sync::Arc::new(subcap.into_cap_node()));
                 }
-                return Some(best);
+                return Some(outer);
             }
         }
 
         let (declarators, remaining_pattern) = parse_regex_declarative_prefix(pattern);
-        // The rest of the pattern reads a hoisted `:my`/`:let`/`:our` scalar
+        // The rest of the pattern reads a hoisted `:my`/`:our` scalar
         // at match time (see `add_runtime_names`), as it would had the
         // declaration stayed in it.
         let hoisted_scalars: Vec<String> = declarators
             .iter()
-            .filter(|(decl_name, _)| matches!(decl_name.as_str(), "my" | "let" | "our"))
+            .filter(|(decl_name, _)| matches!(decl_name.as_str(), "my" | "our"))
             .flat_map(|(_, stmt_src)| {
                 let decl = stmt_src.split_once('=').map_or(stmt_src.as_str(), |(lhs, _)| lhs);
                 super::super::regex_parse_core::scalar_names_in_decl(decl)
@@ -256,30 +258,17 @@ impl Interpreter {
             }
             return result;
         }
-        // ADR-0009 discipline: a declarative-prefix modifier (`:my`/`:let`/
-        // `:temp`/`:constant`/`:state`) evaluates its initializer as real
-        // code with a real, env-visible side effect — exactly what LTM
-        // measurement must never do (measurement "never executes user
-        // code"). This function can be reached from WITHIN a measurement —
-        // e.g. a subrule call nested under `declarative_prefix_match_len`/
-        // `ltm_prefix_len_at` (the "anchored single subrule" ranking path in
-        // `regex_match_with_captures` above calls
-        // `declarative_prefix_match_len` on a whole candidate pattern, which
-        // may itself start with `:let`). Running the initializer for real
-        // there permanently leaks its write: ADR-0022 Slice 5 exposed this
-        // by making a subsequent LTM termination inside the remaining
-        // pattern return a spurious zero-width "match", which made this
-        // function's own `matched` check below skip `:let`'s
-        // restore-on-fail. Skip applying the declarators entirely under
-        // measurement and measure only what follows — the declarators
-        // themselves are zero-width (they consume no input), so this does
-        // not change any measured prefix length.
+        // ADR-0009 discipline: a declarative-prefix modifier (`:my`/
+        // `:constant`/`:state`) evaluates its initializer as real code with a
+        // real, env-visible side effect — exactly what LTM measurement must
+        // never do. This function can be reached from WITHIN a measurement (a
+        // subrule call nested under `declarative_prefix_match_len`), so skip the
+        // declarators there and measure only what follows: they consume no
+        // input, so this does not change any measured prefix length.
         if super::regex_helpers::LTM_DECLARATIVE_MODE.with(std::cell::Cell::get) {
             return self.regex_match_with_captures_core(&remaining_pattern, text);
         }
 
-        let mut restore_always: HashMap<String, Option<Value>> = HashMap::new();
-        let mut restore_on_fail: HashMap<String, Option<Value>> = HashMap::new();
         // `:my`/`:constant` are plain declarations, not backtracking-sensitive
         // rebindings: per raku-doc/doc/Language/regexes.rakudoc ("C<:my> helps
         // scoping the C<$c> variable within the regex and beyond"), a `:my`
@@ -287,10 +276,8 @@ impl Interpreter {
         // block) persists into the caller's enclosing lexical scope
         // UNCONDITIONALLY — regardless of whether the overall match succeeds
         // or fails (verified against real raku: `/:my $c = 42; a/` against a
-        // non-matching string still leaves `$c == 42` outside). This is unlike
-        // `:let` (restore-on-fail, persist-on-success) and unlike `:temp`
-        // (always restored at the end of the match). Track their names
-        // separately so they are never restored and always written back.
+        // non-matching string still leaves `$c == 42` outside). `:let` and
+        // `:temp` stay in the pattern (`rx_temporize`).
         let mut persist_always: HashSet<String> = HashSet::new();
         // A `:my token t { … }` declares into the enclosing lexical scope, like a
         // statement-level `my token`: it stays registered after the match and is
@@ -300,7 +287,7 @@ impl Interpreter {
             // declaration before this leading prefix is resolved. Do not run
             // the initializer a second time here; the frame's VarDecl path
             // records the value in the rule capture instead.
-            if matches!(decl_name.as_str(), "my" | "our" | "temp")
+            if matches!(decl_name.as_str(), "my" | "our")
                 && crate::runtime::methods_grammar::dynamic_decl_var_key(&stmt_src)
                     .and_then(|key| crate::runtime::methods_grammar::grammar_dynvar_env_keys(&key).into_iter().next())
                     .is_some_and(|key| super::regex_helpers::grammar_dynvar_scope_active(&key))
@@ -309,7 +296,6 @@ impl Interpreter {
             }
             let before_env = self.env.clone();
             let mut handled_state_postfix = false;
-            let mut handled_direct_assign = false;
             if decl_name == "state" {
                 let state_src = stmt_src.trim_start_matches("state").trim();
                 if let Some(name) = state_src
@@ -330,35 +316,14 @@ impl Interpreter {
                     handled_state_postfix = true;
                 }
             }
-            if !handled_state_postfix && (decl_name == "temp" || decl_name == "let") {
-                let assign_src = if decl_name == "temp" {
-                    stmt_src.trim_start_matches("temp").trim()
-                } else {
-                    stmt_src.trim_start_matches("let").trim()
-                };
-                if let Some((lhs, rhs)) = assign_src.split_once('=') {
-                    let lhs = lhs.trim();
-                    if let Some(name) = lhs.strip_prefix('$').map(str::trim) {
-                        let caps = RegexCaptures::default();
-                        if let Some(value) = self.eval_regex_expr_value(rhs.trim(), &caps) {
-                            self.env.insert(name.to_string(), value);
-                            handled_direct_assign = true;
-                        }
-                    }
-                }
-            }
-            if !handled_state_postfix && !handled_direct_assign {
+            if !handled_state_postfix {
                 let eval_src = stmt_src.clone();
                 let Some((stmts, id)) = self.parse_regex_code_cached_with_id(&eval_src) else {
                     self.writeback_persist_always(&persist_always);
-                    self.restore_env_entries(restore_always);
-                    self.restore_env_entries(restore_on_fail);
                     return None;
                 };
                 if self.eval_block_value_cached(&stmts, id).is_err() {
                     self.writeback_persist_always(&persist_always);
-                    self.restore_env_entries(restore_always);
-                    self.restore_env_entries(restore_on_fail);
                     return None;
                 }
             }
@@ -378,24 +343,11 @@ impl Interpreter {
                 for key in changed {
                     persist_always.insert(key);
                 }
-            } else if decl_name == "temp" {
-                for key in changed {
-                    restore_always
-                        .entry(key.clone())
-                        .or_insert_with(|| before_env.get(&key).cloned());
-                }
-            } else if decl_name == "let" {
-                for key in changed {
-                    restore_on_fail
-                        .entry(key.clone())
-                        .or_insert_with(|| before_env.get(&key).cloned());
-                }
             }
         }
 
         let mut result = self.regex_match_with_captures_core(&remaining_pattern, text);
-        let matched = result.is_some();
-        // A declarative `:my`/`:let` lexical is hoisted out of the pattern and
+        // A declarative `:my` lexical is hoisted out of the pattern and
         // evaluated into `env` above, so an inline `{ … }` block reads it straight
         // from there. A `make`-bearing block does not run inline — it is replayed
         // on the reduce walk, which happens after this function has restored `env`
@@ -403,11 +355,7 @@ impl Interpreter {
         // (`install_ctx_regex_vars`); without this `/ :my $c = 1; … { make $c } /`
         // reduces with `$c` unset.
         if let Some(caps) = result.as_mut() {
-            for name in restore_always
-                .keys()
-                .chain(restore_on_fail.keys())
-                .chain(persist_always.iter())
-            {
+            for name in &persist_always {
                 // A `:my $*x` is a DYNAMIC variable, not a regex lexical: the
                 // per-rule dynvar machinery (`install_fresh_rule_dynvars`) owns it
                 // and deliberately leaves it installed for the action walk. Only
@@ -422,52 +370,15 @@ impl Interpreter {
                 }
             }
         }
-        let leading_declarator_names: HashSet<String> = restore_always
-            .keys()
-            .chain(restore_on_fail.keys())
-            .chain(persist_always.iter())
-            .cloned()
-            .collect();
-        self.restore_env_entries(restore_always);
-        if !matched {
-            self.restore_env_entries(restore_on_fail);
-            // A `:my`/`:constant` lexical is a plain declaration, not a
-            // backtracking-sensitive rebinding: it persists to the caller's
-            // scope even when the overall match ultimately fails (see the
-            // `persist_always` comment above).
-            self.writeback_persist_always(&persist_always);
-        } else {
-            // Slice F (regex carrier): a `:let $x = ...` declarative modifier that
-            // survives a successful match, and a `:my`/`:constant` declaration
-            // (always), wrote a caller lexical straight into `env` (the
-            // `restore_on_fail` keys are the `:let` names, `persist_always` the
-            // `:my`/`:constant` names), bypassing `set_env_with_main_alias` and
-            // the VM's slot write-through. Log each persisted name (+ carrier) so
-            // the smartmatch site reconciles the caller's compiled local slot via
-            // `writeback_match_locals`, without relying on the reverse
-            // `sync_locals_from_env` pull. Logging a superset is safe — the
-            // writeback filters by the caller's slots.
-            let persisted: Vec<String> = restore_on_fail
-                .keys()
-                .cloned()
-                .chain(persist_always.iter().cloned())
-                .collect();
-            for name in persisted {
-                if let Some(v) = self.env.get(&name).cloned() {
-                    if let Some(set) = self.coherence.carrier_writes.as_mut() {
-                        set.insert(name.clone());
-                    }
-                    self.coherence.pending_local_updates.push((name, v));
-                }
-            }
-            // A `:my $var = EXPR;` that appears AFTER this leading declarative
-            // prefix (an embedded `RegexAtom::VarDecl` mid-pattern, not one of
-            // the `declarators` handled above) is not covered by the loop
-            // above — persist those too, skipping the leading-declarator names
-            // already handled either way (`restore_always`/`restore_on_fail`).
-            if let Some(caps) = &result {
-                self.persist_embedded_my_decls(caps, &leading_declarator_names);
-            }
+        // The declarations wrote straight into `env`: log each persisted name so
+        // the smartmatch site reconciles the caller's compiled local slot
+        // (`writeback_match_locals`), whether or not the match succeeded.
+        self.writeback_persist_always(&persist_always);
+        // A `:my $var = EXPR;` that appears AFTER this leading declarative
+        // prefix (an embedded `RegexAtom::VarDecl` mid-pattern) is not one of
+        // the `declarators` handled above.
+        if let Some(caps) = &result {
+            self.persist_embedded_my_decls(caps, &persist_always);
         }
         result
     }
@@ -529,7 +440,7 @@ pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, Str
         let decl_name = &after_colon[..name_len];
         if !matches!(
             decl_name,
-            "my" | "our" | "state" | "constant" | "temp" | "let"
+            "my" | "our" | "state" | "constant"
         ) {
             break;
         }
@@ -578,6 +489,16 @@ pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, Str
     }
     remaining.push_str(rest.trim_start());
     (decls, remaining)
+}
+
+/// Whether a rule's text starts with a declaration that rebinds an outer
+/// variable for the time of the match.
+// Cost: O(p), p = the declarations the pattern starts with.
+fn starts_with_rebinding(pattern: &str) -> bool {
+    parse_regex_declarative_prefix(pattern)
+        .0
+        .iter()
+        .any(|(declarator, _)| matches!(declarator.as_str(), "let" | "temp"))
 }
 
 pub(super) fn parse_anchored_single_subrule(pattern: &str) -> Option<String> {

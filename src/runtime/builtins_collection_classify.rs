@@ -220,6 +220,9 @@ impl Interpreter {
         }
 
         // Flatten list/array arguments into individual items and force lazy inputs.
+        let bare_items = positional
+            .iter()
+            .all(super::methods_collection_ops::first_chunked::holds_bare_items);
         let mut items = Vec::new();
         for arg in &positional {
             match arg.view() {
@@ -313,7 +316,7 @@ impl Interpreter {
         for item in &items {
             let mapped = match mapper.view() {
                 ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => {
-                    self.call_classify_callable(mapper.clone(), callable_item(item))?
+                    self.call_classify_callable(mapper.clone(), callable_item(item), bare_items)?
                 }
                 // `classify(*)` / `categorize(*)` classify on the *identity* of
                 // each element (documented under `multi method classify(Whatever)`;
@@ -371,7 +374,7 @@ impl Interpreter {
             self.reify_gather_seq(&mapped)?;
 
             let mapped_item = if let Some(as_fn) = &as_mapper {
-                self.call_classify_callable(as_fn.clone(), callable_item(item))?
+                self.call_classify_callable(as_fn.clone(), callable_item(item), bare_items)?
             } else {
                 item.clone()
             };
@@ -548,12 +551,27 @@ impl Interpreter {
     /// alone left `$_` unset, so `*.key` over a Pair/ValuePair element saw an
     /// `Any` invocant and `.key` failed (Acme::Insult::Lala's
     /// `.flat.classify(*.key, as => *.value)`).
-    fn call_classify_callable(&mut self, func: Value, arg: Value) -> Result<Value, RuntimeError> {
+    ///
+    /// `bare`: an `arg` that is no container was not in one.
+    fn call_classify_callable(
+        &mut self,
+        func: Value,
+        arg: Value,
+        bare: bool,
+    ) -> Result<Value, RuntimeError> {
         let saved_topic = self.env.get("_").cloned();
         let saved_dollar_topic = self.env.get("$_").cloned();
         self.env.insert("_".to_string(), arg.clone());
         self.env.insert("$_".to_string(), arg.clone());
-        let result = self.call_sub_value(func, vec![arg]);
+        let result = if bare && matches!(func.view(), ValueView::Sub(_)) {
+            let site = crate::vm::TopicArgSite {
+                value_decides: true,
+                ..Default::default()
+            };
+            self.vm_call_on_value_at(func, vec![arg], None, site)
+        } else {
+            self.call_sub_value(func, vec![arg])
+        };
         match saved_topic {
             Some(v) => self.env.insert("_".to_string(), v),
             None => self.env.remove("_"),

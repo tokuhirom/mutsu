@@ -110,12 +110,7 @@ impl Interpreter {
                 ..
             } = method_value.view()
             {
-                let source_key = crate::runtime::dispatch_key::qualified_intern(
-                    package.as_str(),
-                    name.as_str(),
-                );
-                let Some(source_defs) = self.types.routines().token_defs.get(&source_key).cloned()
-                else {
+                let Some(source_defs) = self.types.regex_routine_defs(package, name) else {
                     return Ok(Value::NIL);
                 };
                 let target_key =

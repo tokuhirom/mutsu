@@ -703,6 +703,8 @@ impl Interpreter {
             return Ok(Value::NIL);
         }
         let let_mark = self.control.let_saves_len();
+        // Taken here, so a block the body itself evaluates restores its own.
+        let keep_let_saves = std::mem::take(&mut self.regex_state.keep_let_saves);
         // All five snapshots are refcount bumps, not copies: every one of these
         // tables is a copy-on-write `Arc` (`Registry::functions`,
         // `Registry::proto_functions`, `Registry::proto_subs`, and the two
@@ -1036,6 +1038,9 @@ impl Interpreter {
             }
         }
         // Blocks are scope boundaries for temp/let saves.
+        if keep_let_saves {
+            self.regex_state.rule_let_saves = self.control.let_saves.split_off(let_mark);
+        }
         self.restore_let_saves(let_mark);
         self.run_pending_instance_destroys()?;
         result.map(|value| {
@@ -1215,16 +1220,7 @@ impl Interpreter {
             if let Some(value) = self.env.get_sym(*sym).cloned()
                 && !value.is_container_ref()
             {
-                self.env.insert_sym(
-                    *sym,
-                    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-                        value,
-                    ))),
-                );
-                // The `EVAL` carrier's call site moves the cell into the
-                // caller's slot (`writeback_carrier_writes`), keeping the
-                // ADR-0097 §15 env/slot invariant (#20858).
-                sym.with_str(|name| self.coherence.note_caller_env_write(name));
+                self.box_eval_caller_variable(*sym, value);
             }
         }
     }

@@ -160,6 +160,8 @@ impl crate::runtime::type_state::TypeState {
         } else {
             self.registry_mut().hidden_classes.remove(name);
         }
+        let detail = crate::runtime::implementation_detail_types::TRAIT_NAME;
+        self.set_implementation_detail(name, non_inheritance_parents.contains(detail));
         if hidden_parents.is_empty() {
             self.registry_mut().hidden_defer_parents.remove(name);
         } else {

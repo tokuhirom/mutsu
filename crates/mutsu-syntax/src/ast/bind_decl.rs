@@ -180,6 +180,21 @@ pub(crate) fn binds_a_container(expr: &Expr) -> bool {
     false
 }
 
+/// Whether `expr` is an assignment, whose value is the container it assigned
+/// to: `$x = 3`, `$x += 3`, `@a[0] = 3`, `$o.attr = 3`.
+// Cost: O(1).
+pub fn assigns_a_container(expr: &Expr) -> bool {
+    match expr {
+        Expr::AssignExpr { name, is_bind, .. } => !is_bind && !name.starts_with('&'),
+        Expr::CompoundAssign { .. } => true,
+        Expr::IndexAssign { value, .. } | Expr::MultiDimIndexAssign { value, .. } => {
+            !matches!(value.as_ref(), Expr::IndexBindValue(_))
+        }
+        Expr::LvalueCall { form, .. } => *form == crate::lvalue_call::LvalueCallForm::AssignMethod,
+        _ => false,
+    }
+}
+
 /// The `VarDecl` inside the lowered form of a binding declaration (see
 /// [`expand`]); a pass over the compiler's input uses it to find what a bind
 /// declares. A plain `VarDecl` is its own declaration.

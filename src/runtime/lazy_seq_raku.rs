@@ -37,7 +37,7 @@ impl Interpreter {
         let body = items
             .iter()
             .map(|item| self.raku_element_repr(&as_array_element(item)))
-            .collect::<Vec<_>>()
+            .collect::<Result<Vec<_>, _>>()?
             .join(", ");
         let dots = if more { "..." } else { "" };
         // A lazy `List` (`.List`, `.list`, `.cache` of a lazy Seq) is not a

@@ -201,7 +201,8 @@ impl Ctx {
     /// Runs `f` in the package that `stmt` declares. A `unit` one stays the
     /// current package. A package that others of its name can stand beside (a
     /// lexical, an anonymous one, a role) is told apart from them.
-    // Cost: O(l), l = length of the package's qualified name, plus `f`.
+    // Cost: O(l + t), l = length of the package's qualified name, t = the types
+    // of the scope for a `unit` one, plus `f`.
     pub(super) fn in_package(&mut self, stmt: &mut Stmt, f: impl FnOnce(&mut Self, &mut Stmt)) {
         let (name, own, unit) = match stmt {
             Stmt::ClassDecl {
@@ -230,6 +231,11 @@ impl Ctx {
             inside.push_str(&format!("\u{0}{}", self.next_scope_id));
         }
         let outside = std::mem::replace(&mut self.package_types.package, inside);
+        if unit && let Some(scope) = self.scopes.iter_mut().rev().find(|s| !s.header) {
+            // The rest of the file is the body of the package: a scope of its
+            // own, where the package's name and the types ahead of it are free.
+            scope.types.clear();
+        }
         f(self, stmt);
         if !unit {
             self.package_types.package = outside;

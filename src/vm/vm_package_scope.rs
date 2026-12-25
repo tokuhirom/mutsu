@@ -257,7 +257,12 @@ impl Interpreter {
             // (`package_scope_lexical` is consulted before the `our` fallback).
             let qualified = crate::qualified::qualified(name_sym, k);
             if !my_beside_our.contains(&k)
-                && (self.has_our_var(qualified.as_str()) || in_body_env(&env, qualified))
+                && (self.has_our_var(qualified.as_str())
+                    // A type of the name takes the qualified key too.
+                    || in_body_env(&env, qualified)
+                        && !writes.get(qualified).is_some_and(|v| {
+                            crate::runtime::registration_class_body_exit::binds_own_type(qualified.as_str(), v)
+                        }))
             {
                 continue;
             }

@@ -852,7 +852,7 @@ pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
 pub use seq_body::live_lists;
 pub use seq_body::{
-    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
+    HyperStage, MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
     is_regex_comb_iterator,
 };
 pub use sub_decl_index::SubDeclNameIndex;
@@ -890,10 +890,10 @@ pub fn current_time_secs_f64() -> f64 {
 }
 
 pub use display::is_core_metamodel_name;
-pub use display::user_facing_type_name;
 pub use display::with_quanthash_render_guard;
 pub use display::{format_complex, wordcase_segments, wordcase_with};
 pub use display::{is_internal_anon_type_name, is_nameless_anon_type_name};
+pub use display::{my_package_stub_name, user_facing_type_name};
 pub use enum_display::{
     ENUM_ROLE_SITE, enum_display_name, enum_which_name, is_package_enum_declared_name,
     note_enum_display_name, type_arg_display_name, unique_enum_key_for_declared_name,

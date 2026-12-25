@@ -223,6 +223,7 @@ fn comb(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Ans
     let args = joined(args, named);
     let matcher = args.first().cloned();
     i.with_regex_closure_scope(matcher, |me| me.dispatch_comb_with_args(t.clone(), &args))
+        .map(crate::runtime::runtime_init::surface_regex_error)
 }
 
 /// `wordcase(:&filter, :$where)`.

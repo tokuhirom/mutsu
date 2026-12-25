@@ -535,52 +535,6 @@ impl Interpreter {
         self.params_type_distance_profile(args, &crate::runtime::resolution_method_rank::method_rank_params(def), owner)
     }
 
-
-
-    pub(crate) fn resolve_all_methods_with_owner(
-        &mut self,
-        class_name: &str,
-        method_name: &str,
-        arg_values: &[Value],
-    ) -> Result<Vec<(Symbol, MethodDef)>, RuntimeError> {
-        let role_bindings = self.types.registry().get_role_param_bindings(class_name);
-        let mro = self.types.class_mro(class_name);
-        let mut matches = Vec::new();
-        for cn in mro.iter() {
-            // An MRO entry may be a regular class or a punned role used as a
-            // parent (`class Foo is R1 { ... }`). Role methods are stored in
-            // `self.registry().roles`, so fall back there when the entry is not a class.
-            // Single guard for both the class and role method tables; clone the
-            // matched overload Vec out so the guard drops before re-entry below.
-            let overloads = self
-                .types.registry()
-                .get_method_overloads_with_role_fallback(cn.as_str(), method_name);
-            if let Some(overloads) = overloads {
-                let is_ancestor = cn.as_str() != class_name;
-                for def in overloads.iter() {
-                    if def.is_private {
-                        continue;
-                    }
-                    // Submethods are NOT inherited
-                    if def.is_my && is_ancestor {
-                        continue;
-                    }
-                    if self.method_args_match_for_invocant(
-                        class_name,
-                        def,
-                        arg_values,
-                        role_bindings.as_ref(),
-                        None,
-                    )? {
-                        matches.push((*cn, def.clone()));
-                    }
-                }
-            }
-        }
-        self.drop_flattened_role_duplicates(&mut matches);
-        Ok(matches)
-    }
-
     /// A composed role is *flattened* into the class: its methods are copied in,
     /// tagged with `role_origin`. mutsu also keeps the role itself in the class's
     /// MRO, so a walk over every level finds the same method twice — which would
@@ -678,9 +632,11 @@ impl Interpreter {
                 .types.registry()
                 .get_method_overloads(cn.as_str(), method_name)
             {
+                // An ancestor's submethod answers too: `.*`/`.+` read each
+                // level's own table instead of inheriting.
                 let has_visible = overloads
                     .iter()
-                    .any(|d| !d.is_private && (!d.is_my || !is_ancestor));
+                    .any(|d| !d.is_private && (!d.is_my || d.is_submethod || !is_ancestor));
                 if has_visible {
                     defining_levels.push(*cn);
                 }
@@ -695,11 +651,25 @@ impl Interpreter {
                 .is_some_and(|ovs| ovs.iter().any(|d| d.is_multi))
         });
         if !any_multi {
-            // Non-multi: use the standard resolution
-            return Ok((
-                self.resolve_all_methods_with_owner(class_name, method_name, arg_values)?,
-                false,
-            ));
+            // One method per level, called whether or not it takes the
+            // arguments: one that does not dies in its own binding.
+            let mut matches: Vec<(Symbol, MethodDef)> = Vec::with_capacity(defining_levels.len());
+            for cn in mro.iter() {
+                let is_ancestor = cn.as_str() != class_name;
+                // A punned role used as a parent keeps its methods in the role table.
+                if let Some(overloads) = self
+                    .types
+                    .registry()
+                    .get_method_overloads_with_role_fallback(cn.as_str(), method_name)
+                    && let Some(def) = overloads
+                        .iter()
+                        .find(|d| !d.is_private && (!d.is_my || d.is_submethod || !is_ancestor))
+                {
+                    matches.push((*cn, def.clone()));
+                }
+            }
+            self.drop_flattened_role_duplicates(&mut matches);
+            return Ok((matches, false));
         }
         // Multi methods: dispatch through proto at each level
         let mut matches = Vec::new();
@@ -734,7 +704,7 @@ pub(crate) fn constraint_base_for_distance(constraint: &str) -> &str {
 impl crate::runtime::type_state::TypeState {
     /// Count the visible (non-private, non-ancestor-submethod) overloads of
     /// `method_name` across `class_name`'s MRO — the same visibility filter as
-    /// `resolve_all_methods_with_owner`, but without cloning any overload Vec
+    /// the former per-level MRO walk, but without cloning any overload Vec
     /// or running signature matching, and with an early-out at 2. Used to skip
     /// the remaining-candidates pass entirely for single-candidate submethod
     /// dispatch (BUILD/TWEAK on every construction).
