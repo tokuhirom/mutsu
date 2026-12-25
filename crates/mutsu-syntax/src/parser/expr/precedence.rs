@@ -33,6 +33,7 @@ mod list_infix_top;
 mod logic;
 mod logic2;
 mod logic_worry;
+mod loose_list;
 mod operands;
 mod sequential_comma;
 mod ternary;
@@ -58,6 +59,8 @@ pub(super) use ternary::reject_diffy_assign_meta;
 pub(in crate::parser) use ternary::call_arg_expr;
 
 pub use feed::{feed_leftmost_operand_mut, lift_feed_in_list, list_or_feed};
+pub use loose_list::lift_loose_infixes;
+pub(in crate::parser) use loose_list::{end_with_comma, first_loose_operand, join_inside_loose};
 
 // ---- Internal cross-submodule helper re-exports (so `use super::*` reaches them) ----
 pub use crate::rakuast::{assign_to_target_expr, unwrap_grouped_lvalue};

@@ -1,5 +1,7 @@
 use crate::ast::{Expr, Stmt};
-use crate::parser::expr::precedence::{non_list_associative_error, top_list_infix};
+use crate::parser::expr::precedence::{
+    join_inside_loose, non_list_associative_error, top_list_infix,
+};
 use crate::parser::expr::{contains_whatever, expression_no_feed, expression_no_sequence_or_feed};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
@@ -61,46 +63,52 @@ pub fn try_parse_sequence_in_paren<'a>(
         } else {
             crate::token_kind::TokenKind::DotDotDot
         };
-        let left = if seeds.len() == 1 {
-            seeds[0].clone()
-        } else {
-            Expr::ArrayLiteral(seeds.to_vec())
-        };
-        // If there are extra items after the endpoint, pack endpoint + extras as Array right
-        let right_expr = if extra_items.is_empty() {
-            endpoint
-        } else {
-            let mut items = vec![endpoint];
-            items.extend(extra_items);
-            Expr::ArrayLiteral(items)
-        };
-        let seq = crate::rakuast::list_infix::normalize_sequence_waypoints(Expr::Binary {
-            left: Box::new(left),
-            op,
-            right: Box::new(right_expr),
-            form: Default::default(),
+        let mut ends = vec![endpoint];
+        ends.extend(extra_items);
+        let seq = join_inside_loose(seeds.to_vec(), ends, |seeds, ends| {
+            sequence_of(seeds, op, ends, is_left_excl.then_some(written))
         });
-        // Left-exclusive sequence: drop the first generated element (stays lazy).
-        let seq = if is_left_excl {
-            // Keep the written operator: `.AST` renders `(1, 2 ^... 10)`, not
-            // a `.skip(1)` call the program never wrote.
-            Expr::spelled(
-                Expr::MethodCall {
-                    target: Box::new(seq),
-                    name: crate::symbol::Symbol::intern("skip"),
-                    args: vec![Expr::Literal(crate::ast::Literal::int(1))],
-                    modifier: None,
-                    quoted: false,
-                    sugar: false,
-                },
-                || crate::ast::spelled::Spelling::LeftExclusiveSequence(written.into()),
-            )
-        } else {
-            seq
-        };
         feed_then_paren(r, seq)
     })();
     Some(result)
+}
+
+/// The sequence `seeds op ends`. `left_exclusive` is the operator as written
+/// when it (`^...`, `^...^`) drops the first generated element.
+// Cost: O(n), n = items.
+fn sequence_of(
+    seeds: Vec<Expr>,
+    op: TokenKind,
+    ends: Vec<Expr>,
+    left_exclusive: Option<&str>,
+) -> Expr {
+    let operand = |mut items: Vec<Expr>| match items.len() {
+        1 => items.remove(0),
+        _ => Expr::ArrayLiteral(items),
+    };
+    let seq = crate::rakuast::list_infix::normalize_sequence_waypoints(Expr::Binary {
+        left: Box::new(operand(seeds)),
+        op,
+        right: Box::new(operand(ends)),
+        form: Default::default(),
+    });
+    let Some(written) = left_exclusive else {
+        return seq;
+    };
+    // Drop the first generated element (stays lazy), keeping the written
+    // operator: `.AST` renders `(1, 2 ^... 10)`, not a `.skip(1)` call the
+    // program never wrote.
+    Expr::spelled(
+        Expr::MethodCall {
+            target: Box::new(seq),
+            name: crate::symbol::Symbol::intern("skip"),
+            args: vec![Expr::Literal(crate::ast::Literal::int(1))],
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        },
+        || crate::ast::spelled::Spelling::LeftExclusiveSequence(written.into()),
+    )
 }
 
 /// `sequence` with the feed operators and the closing paren after it.
@@ -328,40 +336,12 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
     } else {
         TokenKind::DotDotDot
     };
-    let left = if seeds.len() == 1 {
-        maybe_wrap_whatever(seeds.into_iter().next().unwrap())
-    } else {
-        Expr::ArrayLiteral(seeds.into_iter().map(maybe_wrap_whatever).collect())
-    };
-    let right = if extra_items.is_empty() {
-        maybe_wrap_whatever(endpoint)
-    } else {
-        let mut v = vec![maybe_wrap_whatever(endpoint)];
-        v.extend(extra_items.into_iter().map(maybe_wrap_whatever));
-        Expr::ArrayLiteral(v)
-    };
-    let seq = crate::rakuast::list_infix::normalize_sequence_waypoints(Expr::Binary {
-        left: Box::new(left),
-        op,
-        right: Box::new(right),
-        form: Default::default(),
+    let mut ends = vec![endpoint];
+    ends.extend(extra_items);
+    let seq = join_inside_loose(seeds, ends, |seeds, ends| {
+        let wrap = |items: Vec<Expr>| items.into_iter().map(maybe_wrap_whatever).collect();
+        sequence_of(wrap(seeds), op, wrap(ends), is_left_excl.then_some(written))
     });
-    // `^...` / `^...^` drop the seed element from the generated series.
-    let seq = if is_left_excl {
-        Expr::spelled(
-            Expr::MethodCall {
-                target: Box::new(seq),
-                name: crate::symbol::Symbol::intern("skip"),
-                args: vec![Expr::Literal(crate::ast::Literal::int(1))],
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            },
-            || crate::ast::spelled::Spelling::LeftExclusiveSequence(written.into()),
-        )
-    } else {
-        seq
-    };
     Ok((rest, seq))
 }
 

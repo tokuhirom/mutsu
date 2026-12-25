@@ -5538,9 +5538,6 @@ pub(super) fn regex_arg_list(
     })
 }
 
-/// Convert the execution-level `key => True` shape back to Rakudo's
-/// source-level `RakuAST::ColonPair::True` node. The ordinary expression AST
-/// intentionally does not retain the leading colon.
 /// The colonpair node `form` says `expr` was written as, or `None` for a pair
 /// the dedicated helpers cannot render (the `=>` rendering then applies).
 // Cost: O(n), n = size of the pair.
@@ -5560,6 +5557,7 @@ pub(super) fn colonpair_spelling(
         BinaryForm::ColonPairNumber => colonpair_number_expr(names, expr),
         BinaryForm::Infix | BinaryForm::QuotedKey | BinaryForm::CaretPrefix => return None,
         BinaryForm::DoesDeclInit | BinaryForm::MixinValue | BinaryForm::Sequential => return None,
+        BinaryForm::LooseXor => return None,
     }
     .ok()
 }

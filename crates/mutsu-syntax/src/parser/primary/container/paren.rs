@@ -470,6 +470,7 @@ fn paren_sections_tail(
             return after_modified_statement(rest, sections, modified, saw_semicolon);
         }
         if let Ok((input, _)) = parse_char(input, ')') {
+            crate::parser::expr::precedence::end_with_comma(&mut items);
             return Ok((
                 input,
                 finalize_paren_sections(sections, items, saw_semicolon),
