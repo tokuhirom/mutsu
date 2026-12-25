@@ -1558,23 +1558,42 @@ impl Interpreter {
         value: &Value,
     ) -> Result<(), RuntimeError> {
         bind_sub_signature_from_value(self, parts, value).map_err(|mut error| {
-            if name_unpacked_param(&mut error, param) && error.message.contains(" positionals passed;") {
-                let routine = match self.routine_stack.last() {
-                    Some(frame)
-                        if !frame.name.is_empty()
-                            && frame.name != crate::sym!("<pointy-block>") =>
-                    {
-                        frame.name.resolve()
-                    }
-                    _ => "<anon>".to_string(),
-                };
-                error.message = error
-                    .message
-                    .replacen(" passed;", &format!(" passed to '{routine}';"), 1)
-                    .into();
+            if name_unpacked_param(&mut error, param) {
+                self.name_binding_code(error)
+            } else {
+                error
             }
-            error
         })
+    }
+
+    /// `error` of a signature no routine owns (a parameter's parts, a bound
+    /// declarator list). When it got the wrong number of values, rakudo says
+    /// whose code made the bind: the running routine, `<anon>` in a block,
+    /// `<unit>` in the mainline.
+    // Cost: O(|message|).
+    pub(in crate::runtime) fn name_binding_code(&self, mut error: RuntimeError) -> RuntimeError {
+        if error.message.starts_with("Required named parameter '") {
+            error = RuntimeError::typed_msg(
+                "X::AdHoc",
+                error.message.replacen("parameter", "argument", 1),
+            );
+        } else if error.message.contains(" positionals passed;") {
+            let code = match self.routine_stack.last() {
+                None => "<unit>".to_string(),
+                Some(frame)
+                    if !frame.name.is_empty() && frame.name != crate::sym!("<pointy-block>") =>
+                {
+                    frame.name.resolve()
+                }
+                Some(_) => "<anon>".to_string(),
+            };
+            error.message = error
+                .message
+                .replacen(" passed;", &format!(" passed to '{code}';"), 1)
+                .replace("at least 1 arguments", "at least 1 argument")
+                .into();
+        }
+        error
     }
 }
 
