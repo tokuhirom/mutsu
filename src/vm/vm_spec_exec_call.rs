@@ -20,11 +20,42 @@ impl Interpreter {
         effected: &mut bool,
     ) -> Option<Step> {
         let n = usize::from(arity);
+        // What the site called last. (Stores the body still holds back may be
+        // to a leaf's own receiver.)
+        let site = (run.spec.id, at);
+        let mut leaf_ok = stores.len == 0;
+        if let Some(plan) = self.spec_call_memo_get(site, method, n, stack) {
+            if leaf_ok {
+                if self.spec_run_leaf(run, (&plan, method), n, stack, effected) {
+                    return Some(Step::Next);
+                }
+                leaf_ok = false;
+            }
+            if super::vm_spec_call_direct::direct_callee(run, &plan) {
+                self.spec_ensure_frame(run)?;
+                if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+                    return None;
+                }
+                *effected = true;
+                if let Some(step) = self.spec_call_direct(run, (&plan, method), (at, n), stack) {
+                    return Some(step);
+                }
+            }
+        }
+        if n == 1
+            && method == crate::sym!("isa")
+            && let Some(answer) = self.spec_builtin_isa(stack.peek(1)?, stack.peek(0)?)
+        {
+            stack.pop()?;
+            stack.set_top(answer)?;
+            return Some(Step::Next);
+        }
         let class_name = match stack.peek(n)?.as_instance() {
             Some(peek) => peek.class_name,
             None => match stack.peek(n)?.view() {
                 ValueView::Package(name) => name,
                 ValueView::Hash(_) | ValueView::Array(..) if n <= 1 => {
+                    self.spec_ensure_frame(run)?;
                     return self.spec_call_builtin_value(run, (at, n), stack, stores, effected);
                 }
                 _ => return None,
@@ -37,10 +68,10 @@ impl Interpreter {
         {
             return None;
         }
-        let key = (run.body as *const CompiledCode as usize, u32::from(at));
         // The Pairs of the site's out-of-band named arguments, as the frame
         // builds them before anything reads the arguments.
         let named = Self::spec_named_args(run.body, at, stack.top(n)?)?;
+        let key = (run.body as *const CompiledCode as usize, u32::from(at));
         let args = match &named {
             Some(built) => built.as_slice(),
             None => stack.top(n)?,
@@ -68,6 +99,7 @@ impl Interpreter {
                 match self.spec_call_plan_by_keys(class_name, method, args, type_object) {
                     Some(plan) => plan,
                     None => {
+                        self.spec_ensure_frame(run)?;
                         let plan =
                             self.spec_call_plan_resolved(key, method, stack.peek(n)?, args)?;
                         Self::pick_method_call_plan(&plan, args)?
@@ -86,6 +118,19 @@ impl Interpreter {
         if named.is_some() && !Self::spec_wrapped_named_bind_values(run.body, at, &plan.def) {
             return None;
         }
+        // A callee that only computes a value from its operands, or stores
+        // into its receiver, or has a compiled body to enter directly.
+        let leaf = named.is_none() && super::vm_spec_leaf_call::leaf_callee(&plan, true).is_some();
+        if (leaf || named.is_none() && super::vm_spec_call_direct::direct_callee(run, &plan))
+            && let Some(entry) =
+                self.spec_call_memo_entry(site, method, stack.peek(n)?, stack.top(n)?, &plan)
+        {
+            self.spec_call_memo_set(entry);
+        }
+        if leaf_ok && leaf && self.spec_run_leaf(run, (&plan, method), n, stack, effected) {
+            return Some(Step::Next);
+        }
+        self.spec_ensure_frame(run)?;
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
             return None;
         }
@@ -107,25 +152,58 @@ impl Interpreter {
             self.in_method_call(|vm| vm.replay_method_call_plan(None, target, method, &plan, args));
         self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
-        match replay {
-            super::vm_method_call_plan_run::PlanReplay::Done(Ok(v)) => {
-                stack.push(Self::hllize_value(v))?;
-                if !self.coherence.pending_rw_writeback_sources.is_empty()
-                    || !self.coherence.pending_local_updates.is_empty()
-                {
-                    return Some(Step::Drain);
-                }
-                Some(Step::Next)
-            }
-            super::vm_method_call_plan_run::PlanReplay::Done(Err(e)) => Some(Step::Err(e)),
-            super::vm_method_call_plan_run::PlanReplay::Declined(target, args) => {
-                stack.push(target)?;
-                for a in args {
-                    stack.push(a)?;
-                }
-                None
-            }
+        self.spec_call_answer(replay, stack)
+    }
+
+    /// Run the call of `method` on the operands on top of `stack` (the
+    /// receiver under `n` arguments) through `plan` as a leaf
+    /// (`spec_leaf_call`), leaving its value in their place. `false`: it is
+    /// not one, or gave up, and nothing changed.
+    // Cost: O(n) beyond the callee.
+    fn spec_run_leaf(
+        &mut self,
+        run: &SpecRun<'_>,
+        (plan, method): (&super::vm_method_call_plan::MethodCallPlan, Symbol),
+        n: usize,
+        stack: &mut SpecStack,
+        effected: &mut bool,
+    ) -> bool {
+        let (Some(target), Some(args)) = (stack.peek(n), stack.top(n)) else {
+            return false;
+        };
+        let Some((v, stored)) = self.spec_leaf_call(run, (plan, method), target, args) else {
+            return false;
+        };
+        *effected |= stored;
+        stack.truncate(stack.len - n);
+        stack.set_top(Self::hllize_value(v)).is_some()
+    }
+
+    /// `v.isa(T)` of a plain scalar, Array or Hash and an unparameterized
+    /// type object, as the built-in row answers it (`mu_isa`), whose table
+    /// leaves an itemized list to the interpreter. `None` for any other
+    /// receiver, or when a user's `isa` may take the call.
+    // Cost: O(d), d = depth of the value's type chain.
+    fn spec_builtin_isa(&mut self, v: &Value, ty: &Value) -> Option<Value> {
+        // A list a scalar parameter binds sits in its Scalar.
+        let v = match v.view() {
+            ValueView::Scalar(inner) => inner.clone(),
+            _ => v.clone(),
+        };
+        let plain = v.is_builtin_scalar()
+            || match v.view() {
+                ValueView::Array(items, _) => !items.composition.is_composed(),
+                ValueView::Hash(items) => !items.composition.is_composed(),
+                _ => false,
+            };
+        let ty = ty.package_symbol()?;
+        if !plain
+            || ty.as_str().contains('[')
+            || self.native_lever_a_user_override_sym(&v, crate::sym!("isa"))
+        {
+            return None;
         }
+        Some(Value::truth(v.isa_check(ty.as_str())))
     }
 
     /// The receiver's scalar attribute behind local slot `idx` of `body`, as
