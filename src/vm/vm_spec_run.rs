@@ -227,7 +227,24 @@ impl Interpreter {
         if !spec.lazy_frame {
             self.spec_ensure_frame(&run)?;
         }
+        // As the lean frame: the body's names resolve from the package of the
+        // class that declares the method, not from the caller's.
+        let package = spec
+            .asks_names
+            .then(|| match plan.facts {
+                Some(facts) => facts.body_package,
+                None => self.method_body_package(plan.owner.as_str(), plan.owner, def),
+            })
+            .flatten();
+        let saved_package = package.map(|package| {
+            let saved = self.current_package_sym();
+            self.set_current_package_sym(package);
+            saved
+        });
         let end = self.run_spec_body(&run, &mut stores);
+        if let Some(saved) = saved_package {
+            self.set_current_package_sym(saved);
+        }
         let end = match end {
             // A body whose calls all ran frameless (pure leaf closures)
             // still holds its stores; past a real call none are left.

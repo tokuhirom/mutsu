@@ -48,6 +48,8 @@ pub(crate) struct SpecBody {
     /// The body calls methods: it runs only where a slot frame can continue
     /// it (`spec_resume_frame_ok`).
     pub(super) has_calls: bool,
+    /// An op looks a routine or type name up (`ops_ask_names`).
+    pub(super) asks_names: bool,
     /// What the method's return spec asks of the result.
     pub(super) ret: SpecReturn,
     /// The result kinds (`observed_kind`) the return spec's check passed
