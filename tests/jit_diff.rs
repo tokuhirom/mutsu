@@ -247,6 +247,8 @@ fn function_around_a_loop_compiles_later() {
             &[
                 ("MUTSU_JIT", "on"),
                 ("MUTSU_JIT_THRESHOLD", "20"),
+                // It would take the routine over after 200 calls.
+                ("MUTSU_SPEC_TIER", "off"),
                 ("MUTSU_VM_STATS", "1"),
             ],
         );

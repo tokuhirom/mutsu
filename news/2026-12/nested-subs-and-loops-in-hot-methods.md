@@ -10,7 +10,9 @@ method's scalars, around a C-style loop. Two things made that shape slow.
 - One loop, `given`, `~~` or `do` block kept a whole routine out of the JIT.
   The generated code now runs such a statement through one helper call and
   continues after it. `MUTSU_VM_STATS=1` names every op that keeps a routine
-  out, not only the first one; for `Text::CSV` that list is now empty.
+  out, not only the first one; for `Text::CSV` that list is now empty. Code around
+  such a statement compiles after twenty times the usual number of calls and in
+  the fast tier, because it saves less per call than it costs to compile.
 
 A method call also no longer looks its own `my` variables up by name when it
 starts, and a loop entry no longer rescans the loop body once a class declares
