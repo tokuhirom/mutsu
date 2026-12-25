@@ -1345,7 +1345,13 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             let ident = &after_dot[..end];
             (&after_dot[end..], format!("{}.{}", sigil_prefix, ident))
         } else {
-            super::super::var_name(rest)?
+            let (after, name) = super::super::var_name(rest)?;
+            // rakudo keeps the backslash of `&infix:<\<>` in the name of a
+            // parameter, so that one is not the operator `<`; `&infix:«<»` is.
+            match rest[..rest.len() - after.len()].strip_prefix('&') {
+                Some(written) if written.contains('\\') => (after, written.to_string()),
+                _ => (after, name),
+            }
         };
 
     // Shape constraint for array parameters: @a[3], @a[4,4], @a[*], @a[$n]

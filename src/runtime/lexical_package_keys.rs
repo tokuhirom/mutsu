@@ -211,6 +211,23 @@ impl Interpreter {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// Note the type stored as `storage` when a lexical package declares it
+    /// (`Shelf\0<id>::Iterable`); see `TypeState::lexical_package_members`.
+    // Cost: O(1) amortized; a copy of the set when a thread clone shares it.
+    pub(crate) fn note_lexical_package_member(&mut self, storage: Symbol) {
+        let Some(package) = crate::qualified::package_parent(storage) else {
+            return;
+        };
+        if !package.as_str().contains('\u{0}') {
+            return;
+        }
+        let part = crate::qualified::unqualified_part(storage).as_str();
+        let short = Symbol::intern(part.split_once('\u{0}').map_or(part, |(bare, _)| bare));
+        if !self.lexical_package_members.contains(&short) {
+            crate::runtime::cow_table_mut(&mut self.lexical_package_members).insert(short);
+        }
+    }
+
     /// Record that `qualified` (`M::G`) was declared inside its package's
     /// block, stored as `storage` (see `TypeState::package_block_types`).
     // Cost: O(1) expected; a copy of the table when a thread clone shares it.

@@ -493,7 +493,8 @@ pub fn register_sigilless_terms(params: &[crate::ast::ParamDef]) {
 }
 
 // A `&name` parameter shadows a same-named builtin or control-flow keyword
-// for bare calls, including calls inside closures nested in the body.
+// for bare calls, including calls inside closures nested in the body, and a
+// `&infix:<op>` parameter is what the operator calls there (#23987).
 pub fn any_callable_param(params: &[crate::ast::ParamDef]) -> bool {
     params.iter().any(|p| {
         p.name.starts_with('&') || p.sub_signature.as_deref().is_some_and(any_callable_param)
@@ -504,7 +505,7 @@ pub fn register_callable_param_terms(params: &[crate::ast::ParamDef]) {
     for pd in params {
         if let Some(callable_name) = pd.name.strip_prefix('&')
             && !callable_name.is_empty()
-            && !callable_name.contains(':')
+            && (!callable_name.contains(':') || callable_name.starts_with("infix:<"))
         {
             super::super::simple::register_user_sub(callable_name);
         }
