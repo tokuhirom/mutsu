@@ -178,10 +178,8 @@ impl Interpreter {
         rhs: &Value,
     ) -> Result<bool, RuntimeError> {
         // An `Int` operand is appended as its decimal text, written on the
-        // stack by the same `IntDecimal` `str_prim::concat` uses, under the
-        // gate `infix_concat`'s plain-operand path asks of it: no user
-        // `^find_method` could answer its stringification differently
-        // (#19751). Declining it here sends `$s ~= $i` through the general
+        // stack by the same `IntDecimal` `str_prim::concat` uses (#19751).
+        // Declining it here would send `$s ~= $i` through the general
         // path, whose read of the slot shares the buffer, so the append
         // becomes a strand list that the next in-place append flattens: an
         // O(n) copy per iteration.
@@ -189,9 +187,6 @@ impl Interpreter {
         let suffix: &str = if let Some(body) = rhs.as_str_body() {
             body.as_str()
         } else if let Some(n) = rhs.as_int() {
-            if crate::runtime::find_method_intercept::any_user_find_method() {
-                return Ok(false);
-            }
             digits = crate::builtins::str_prim::IntDecimal::of(n);
             digits.as_str()
         } else {

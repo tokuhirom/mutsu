@@ -81,6 +81,8 @@ static REFLECTIVE_NAME_ACCESS_SEEN: AtomicBool = AtomicBool::new(false);
 /// local stores need the env write only when this latch is set or the chunk's
 /// own flag says it (or a closure/routine nested in it) holds the `EVAL`
 /// ([`CompiledCode::mirrors_all_params`], #14337, #15048).
+// Process flag: the reader names a variable of a caller at run time, so any frame that
+// calls anything may be the one it reads; the frame cannot tell beforehand.
 static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code reads the *immediate* caller's frame
@@ -92,12 +94,16 @@ static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 /// local store to write `env` (#14337, #15048).
 /// Deeper (`CALLER::CALLER::`) and cascading (`CALLERS::`) readers keep
 /// [`NON_EVAL_REFLECTIVE_SEEN`].
+// Process flag: as `NON_EVAL_REFLECTIVE_SEEN`: whoever this body calls, at any later
+// time, may be the reader.
 static CALLER_FRAME_READ_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code calls `callframe` and names a
 /// `my` method (#21699). A TRIR frame keeps its lexicals in registers, so
 /// `callframe(N).my` cannot read them. While this is set every TRIR door
 /// declines and routines run as bytecode.
+// Process flag: `callframe(N)` counts frames at run time, so any live frame may be the
+// one whose lexicals it lists.
 static CALLFRAME_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// See [`CALLFRAME_SEEN`].
