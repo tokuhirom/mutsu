@@ -17,7 +17,7 @@
 //! - **`Any`'s list methods** ([`crate::value::ANY_LIST_FOR_CLOSED_SHAPES`])
 //!   read the allomorph itself, as the one element of its list.
 //!
-//! `Mu`'s rows and every other name are left to the ordinary path (the
+//! `Mu`'s rows (but `item` and `self`) and every other name are left to the ordinary path (the
 //! rendering and identity names an allomorph answers by its own type). An
 //! allomorph with a role mixed in (`<42> but R`) is not plain, and neither is
 //! a value mixed with a `Str` (`5 but "x"`): both keep the mixin dispatch.
@@ -37,7 +37,7 @@ const ALLOMORPH_NUMERIC: [&str; 12] = [
 /// `Allomorph` does not declare: a copy, `wordcase`, whose result Rakudo
 /// re-allomorphs, `Capture` and its container. (`gist` is `Str`'s, on the
 /// string part.)
-const ALLOMORPH_OWN: [&str; 6] = ["clone", "Capture", "wordcase", "VAR", "first", "item"];
+const ALLOMORPH_OWN: [&str; 4] = ["clone", "Capture", "wordcase", "VAR"];
 
 /// The names `Allomorph` declares about the allomorph itself, answered by its
 /// own rows with the allomorph as the invocant (`scalars::allomorph_own`).
@@ -100,7 +100,7 @@ pub(super) fn redirect(target: &Value, method: Symbol, arity: usize) -> Option<(
     }
     let id = resolve(Receiver::instance(number.dispatch_shape()?), method, arity)?;
     match row(id).owner() {
-        "Mu" => None,
+        "Mu" => matches!(name, "item" | "self").then(|| (target.clone(), id)),
         "Any" => crate::value::ANY_LIST_FOR_CLOSED_SHAPES
             .contains(&name)
             .then(|| (target.clone(), id)),

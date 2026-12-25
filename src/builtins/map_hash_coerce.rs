@@ -35,7 +35,9 @@ fn odd_element_repr(v: &Value) -> String {
             "type object '{}'",
             crate::value::user_facing_type_name(name.as_str())
         ),
-        ValueView::Enum { enum_type, key, .. } => format!("{enum_type}::{key}"),
+        ValueView::Enum { enum_type, key, .. } => {
+            crate::qualified::qualified_text(enum_type, key).to_string()
+        }
         _ => match crate::builtins::methods_0arg::native_method_0arg(v, crate::sym!("raku")) {
             Some(Ok(r)) => r.to_string_value(),
             _ => v.to_string_value(),

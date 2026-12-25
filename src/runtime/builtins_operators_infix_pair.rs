@@ -329,9 +329,8 @@ impl Interpreter {
                 rhs = self.coerce_stringy_operand(rhs)?;
             }
             if Interpreter::reduction_op_is_numeric(op) {
-                let coercion = crate::runtime::infix_operand_coercion(op);
-                crate::runtime::require_coercion_candidate(&lhs, coercion)?;
-                crate::runtime::require_coercion_candidate(&rhs, coercion)?;
+                crate::runtime::require_infix_candidate(&lhs, op)?;
+                crate::runtime::require_infix_candidate(&rhs, op)?;
             }
             if self.infix_uses_numeric_bridge(op) {
                 // The arithmetic ops evaluate to a lazy X::Str::Numeric Failure

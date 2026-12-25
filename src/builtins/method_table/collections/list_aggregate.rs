@@ -212,7 +212,7 @@ pub(crate) fn is_dispatched_addend(value: &Value) -> bool {
         v.is_package_value()
             || v.is_nil()
             || matches!(v.view(), ValueView::Instance { .. })
-            || crate::runtime::utils::has_no_number(v)
+            || crate::runtime::require_numeric_candidate(v).is_err()
             || matches!(v.view(), ValueView::Str(s)
                 if crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none())
     };

@@ -195,6 +195,9 @@ impl Interpreter {
             Some(fetched) => fetched?,
             None => operand,
         };
+        // A `Blob` or a `Uni` is the list of its numbers.
+        let operand = crate::builtins::map_hash_coerce::number_string_items(&operand)
+            .map_or(operand, Value::array);
         // Every set operator walks its operands, and may run user code over
         // them (an element's `.WHICH`), so a shared Array/Hash operand is read
         // as a snapshot (ADR-0068 §20).

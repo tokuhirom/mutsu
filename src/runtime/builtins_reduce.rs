@@ -286,12 +286,14 @@ impl Interpreter {
                             Ok(crate::builtins::methods_0arg::str_numeric_failure(&s))
                         };
                     }
+                    crate::runtime::require_numeric_candidate(&elem)?;
                     if crate::builtins::method_table::list_aggregate::is_dispatched_addend(&elem) {
                         return self.call_method_with_values(elem, "Numeric", Vec::new());
                     }
                     return Ok(crate::runtime::utils::coerce_to_numeric(elem));
                 }
-                if matches!(bare_op, "~" | "x") {
+                // `~` of one Blob is that Blob.
+                if matches!(bare_op, "~" | "x") && !Interpreter::is_buf_value(&elem) {
                     return Ok(Value::str(elem.to_str_context()));
                 }
             }
