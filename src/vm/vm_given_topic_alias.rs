@@ -165,13 +165,17 @@ impl Interpreter {
         path: &[(Value, bool)],
         observed: bool,
     ) -> Result<bool, RuntimeError> {
+        let one_item = path.iter().all(|(_, positional)| *positional) && {
+            let root = self.stack.last().cloned();
+            self.is_one_item_container(root.as_ref())
+        };
         let root = self.stack.last();
         // An element with a declared type is the topic as its container,
         // which checks what `$_` is assigned.
         let typed = path.len() == 1 && self.bound_container_element_constraint(root).is_some();
         let element =
             observed && root.is_some_and(holds_containers) && path.iter().all(names_one_element);
-        if !typed && !element && !root.is_some_and(holds_undefined_container) {
+        if !typed && !element && !one_item && !root.is_some_and(holds_undefined_container) {
             return Ok(false);
         }
         for (depth, (index, positional)) in path.iter().enumerate() {

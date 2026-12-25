@@ -281,6 +281,9 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        if self.take_one_item_container(is_positional, true)? {
+            return Ok(());
+        }
         // A lazy-tailed array reifies what the subscript reads first
         // (ADR-19760), as on the general index path.
         if is_positional && let Some(at) = self.stack.len().checked_sub(2) {
@@ -366,6 +369,9 @@ impl Interpreter {
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
         self.seq_subscript_on_top()?;
+        if self.take_one_item_container(is_positional, terminal)? {
+            return Ok(());
+        }
         // A Slip's elements are bound as a List's are (#23277).
         if terminal && raw_list_elem {
             self.slip_target_as_list(1);
@@ -481,6 +487,7 @@ impl Interpreter {
                 return Ok(());
             }
             if !matches!(resolved.view(), ValueView::Array(..))
+                || (raw_list_elem && starts_below_zero(&index))
                 || (is_positional
                     && self.dispatch.lexical_postcircumfix_in_scope()
                     && !matches!(
@@ -660,6 +667,24 @@ impl Interpreter {
                     } else {
                         self.stack.push(Value::NIL);
                     }
+                } else if raw_list_elem
+                    && let ValueView::Array(items, kind) = resolved.view()
+                    && kind.is_immutable_list()
+                    && let Some(indices) = self.bind_slice_positions(&index, &resolved)
+                {
+                    // A slice of a List holds what the List does: a container
+                    // only where the List has one.
+                    let elements: Vec<Value> = indices
+                        .into_iter()
+                        .map(|idx| items.get(idx).cloned().unwrap_or(Value::NIL))
+                        .collect();
+                    let containers = elements.iter().all(Value::is_container_ref);
+                    let slice = Value::array(elements);
+                    self.stack.push(if containers {
+                        slice.with_bound_slice_flag()
+                    } else {
+                        slice
+                    });
                 } else if let Some(indices) = self.bind_slice_positions(&index, &resolved) {
                     // Bound array SLICE (`@slice := @array[1,2]`): promote each
                     // indexed element to a shared cell (same mechanism as the
@@ -4585,7 +4610,22 @@ fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
             if !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_)) {
                 return None;
             }
-            hash.hash_slot_ref(&Value::hash_key_encode(&key), true)
+            let slot = hash.hash_slot_ref(&Value::hash_key_encode(&key), true)?;
+            // The container of a missing entry, as an array's slice holds one.
+            Some(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
+                slot.into_container_ref()
+            } else {
+                slot
+            })
         })
         .collect()
+}
+
+/// Whether `index` is a Range from a negative position, which a slice refuses.
+// Cost: O(1).
+fn starts_below_zero(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Range(from, to) | ValueView::RangeExcl(from, to) => from < 0 && from <= to,
+        _ => false,
+    }
 }

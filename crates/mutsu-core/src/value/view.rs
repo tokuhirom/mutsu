@@ -860,6 +860,14 @@ impl Value {
         self.0.is_proxy()
     }
 
+    /// Whether this is a `Proxy`, or a container holding one.
+    // Cost: O(1).
+    #[inline]
+    pub fn holds_proxy(&self) -> bool {
+        self.is_proxy_value()
+            || (self.is_container_ref() && self.deref_container().is_proxy_value())
+    }
+
     /// Whether this is a `Proxy` subclass instance read as a container (not
     /// its `.VAR` object, not decontainerized): a method call on it FETCHes.
     // Cost: O(1).

@@ -404,6 +404,10 @@ impl Interpreter {
         if is_list_of_containers(&result) {
             return self.assign_to_expression_value(result, value);
         }
+        // Assigning to a Failure uses it: `f() = 7` throws what `f` failed with.
+        if let Some(thrown) = self.element_failure_error(&result) {
+            return Err(thrown);
+        }
         // Rakudo renders the refused value with `.gist`, so a `Pair` reads
         // `a => hash` rather than its tab-joined string coercion (`a\thash`),
         // and a `List` reads `(1 2)`. `Nil` has its own wording, which

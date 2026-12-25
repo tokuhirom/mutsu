@@ -1316,7 +1316,7 @@ impl Interpreter {
                     raw_popped = lazy_array;
                 } else if body.needs_touch() {
                     let body = std::sync::Arc::clone(&body);
-                    self.pull_seq_body(&body)?;
+                    self.pull_stored_seq(&raw_popped, &body)?;
                     // `body` is shared by `raw_popped` (both alias the same
                     // `Arc<SeqBody>`), so the in-place reify above already
                     // updated it — no rebuild needed.

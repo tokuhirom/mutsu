@@ -76,7 +76,10 @@ impl Interpreter {
             // Cost: runs the gather body to completion (ADR-11678).
             SeqSource::Gather(list) => {
                 if let ValueView::LazyList(ll) = list.view() {
-                    let items = self.force_lazy_list_vm(&ll)?;
+                    self.async_state.next_gather_reads_values = out.reads_values;
+                    let items = self.force_lazy_list_vm(&ll);
+                    self.async_state.next_gather_reads_values = false;
+                    let items = items?;
                     out.produced.extend(items);
                 }
                 Ok(())
@@ -396,6 +399,34 @@ impl Interpreter {
     pub(crate) fn pull_seq_body(&mut self, body: &Arc<SeqBody>) -> Result<(), RuntimeError> {
         body.reify(|source, out| self.pull_seq_source_listing(source, out))
             .map(|_| ())
+    }
+
+    /// [`Self::pull_seq_body`] for a consumer that reads each element as it
+    /// gets it: the elements are the values of the `Proxy` objects the source
+    /// answered, each FETCHed before the source went on (#24237).
+    // Cost: as `pull_seq_body`, plus the FETCHes.
+    pub(crate) fn pull_seq_values(&mut self, body: &Arc<SeqBody>) -> Result<(), RuntimeError> {
+        body.reify(|source, out| {
+            out.reads_values = true;
+            self.pull_seq_source_listing(source, out)
+        })
+        .map(|_| ())
+    }
+
+    /// Pull `body`, what `rhs` of an array or hash assignment holds. A List
+    /// over a Seq (`.list`) is read whole before it is stored; the elements of
+    /// a Seq are stored as they come.
+    // Cost: as `pull_seq_values`.
+    pub(crate) fn pull_stored_seq(
+        &mut self,
+        rhs: &Value,
+        body: &Arc<SeqBody>,
+    ) -> Result<(), RuntimeError> {
+        if rhs.is_unread_list() {
+            self.pull_seq_body(body)
+        } else {
+            self.pull_seq_values(body)
+        }
     }
 
     /// Pull every List that reifies as it is read (`$seq.list`, #21063) in
@@ -1219,9 +1250,17 @@ impl Interpreter {
         let pull_one = crate::builtins::method_table::seq_pulls_one(method);
         if crate::builtins::method_table::seq_consumes(method) {
             let (items, outcome) = if pull_one {
-                body.take(|source, out| self.pull_seq_source(source, out))?
+                body.take(|source, out| {
+                    out.reads_values = !target.is_unread_list();
+                    self.pull_seq_source(source, out)
+                })?
             } else {
-                self.take_seq_body(&body)?
+                // `.Array` stores each element as it gets it.
+                let reads_values = method == "Array" && !target.is_unread_list();
+                body.take(|source, out| {
+                    out.reads_values = reads_values;
+                    self.pull_seq_source_listing(source, out)
+                })?
             };
             return Ok(if matches!(outcome, SeqTaken::Taken) {
                 // A Map's values stay values for the consuming method (#19839).
@@ -1240,7 +1279,12 @@ impl Interpreter {
             return Ok(head);
         }
         if pull_one {
-            body.reify(|source, out| self.pull_seq_source(source, out))?;
+            // A cached Seq keeps the containers for whoever reads it next.
+            let reads_values = !(body.is_cached() || target.is_unread_list());
+            body.reify(|source, out| {
+                out.reads_values = reads_values;
+                self.pull_seq_source(source, out)
+            })?;
         } else {
             self.pull_seq_body(&body)?;
         }

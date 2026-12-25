@@ -1186,7 +1186,12 @@ impl Compiler {
                 && !use_autovivify
                 && !raw_receiver
                 && matches!(target, Expr::ArrayVar(_));
-            if !((use_autovivify || raw_receiver) && self.emit_bind_chain_raw_target(target)) {
+            if raw_receiver && matches!(target.peel_parens(), Expr::Index { .. }) {
+                // `{ %h<a><b> }`: the element the outer subscript is taken of
+                // is a container as well, or one still to be made.
+                self.compile_return_rw_arg(target.peel_parens());
+            } else if !((use_autovivify || raw_receiver) && self.emit_bind_chain_raw_target(target))
+            {
                 self.compile_expr(target);
                 if is_terminal && saved_raw_list_elem_terminal {
                     self.emit_attribute_container_target(target);
@@ -1369,6 +1374,15 @@ impl Compiler {
                     self.emit_deferred_read_by_name(idx)
                 }
             };
+            return true;
+        }
+        // `$_[0]` is `$_` itself when it holds one item (#24232). A topic read
+        // from a slot is one whose container nothing can observe.
+        if matches!(target, Expr::Var(name) if name == "_") {
+            self.compile_expr(target);
+            if let Some(last) = self.code.ops.len().checked_sub(1) {
+                self.defer_read_by_name(last);
+            }
             return true;
         }
         let name = match target {
