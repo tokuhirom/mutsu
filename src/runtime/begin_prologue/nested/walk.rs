@@ -220,6 +220,8 @@ impl Walker<'_> {
                 walk_stmt_mut(self, stmt);
             }
             Stmt::VarDecl {
+                name: var_name,
+                type_constraint,
                 expr,
                 custom_traits,
                 constant,
@@ -258,7 +260,7 @@ impl Walker<'_> {
                 for (name, argument) in custom_traits.iter_mut() {
                     let Some(argument) = argument else { continue };
                     if name == "default" {
-                        self.lift_default_argument(argument);
+                        self.lift_variable_default(var_name, type_constraint.as_deref(), argument);
                     }
                     self.visit_expr_mut(argument);
                 }
@@ -279,17 +281,22 @@ impl Walker<'_> {
                     match member {
                         Stmt::VarDecl {
                             name,
+                            type_constraint,
                             custom_traits,
                             ..
                         } => {
-                            self.bind_opaque(name.clone());
-                            for (name, argument) in custom_traits.iter_mut() {
+                            for (trait_name, argument) in custom_traits.iter_mut() {
                                 if let Some(argument) = argument
-                                    && name == "default"
+                                    && trait_name == "default"
                                 {
-                                    self.lift_default_argument(argument);
+                                    self.lift_variable_default(
+                                        name,
+                                        type_constraint.as_deref(),
+                                        argument,
+                                    );
                                 }
                             }
+                            self.bind_opaque(name.clone());
                         }
                         // `has ($.x, $.y) is default($t)`.
                         Stmt::HasDecl { .. } => self.walk_stmt(member, None),
@@ -628,36 +635,13 @@ fn replayed_bindings(body: &[Stmt]) -> Option<(&Expr, &[Stmt])> {
 }
 
 impl Walker<'_> {
-    /// Lift the argument of an `is default(...)` the parse did not evaluate,
-    /// as a `BEGIN` in its place would be (`ast::default_trait`). One that
-    /// cannot be lifted stays, evaluated by the declaration.
-    // Cost: O(n), n = size of `argument`, besides the lift.
-    fn lift_default_argument(&mut self, argument: &mut Expr) {
-        let Some(value) = crate::ast::default_trait::begin_argument(argument) else {
-            return;
-        };
-        let mut begin = Expr::PhaserExpr {
-            kind: PhaserKind::Begin,
-            body: vec![Stmt::Expr(value)],
-        };
-        let halted = self.lifted.halted;
-        self.lift_attribute_begin(&mut begin);
-        if matches!(begin, Expr::PhaserExpr { .. }) {
-            self.lifted.halted = halted;
-        } else {
-            *argument = begin;
-        }
-    }
-}
-
-impl Walker<'_> {
     /// Lift `expr`, a value-form `BEGIN` a declaration holds. In a package
     /// that the unit's level declares, the declaration takes the value, so the
     /// `BEGIN` runs ahead of the package. One that needs something of the
     /// package stays in its place, where it runs at its first use.
     // Cost: O(n), n = size of `expr`, besides the lift.
     // ast-walkers: allow -- replaces one node; it does not recurse itself.
-    fn lift_attribute_begin(&mut self, expr: &mut Expr) {
+    pub(super) fn lift_attribute_begin(&mut self, expr: &mut Expr) {
         if !self.directly_in_real_package() {
             return self.walk_expr(expr);
         }

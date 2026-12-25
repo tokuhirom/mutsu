@@ -720,6 +720,11 @@ impl Interpreter {
         // the env, as one a method `EVAL`s does.
         if matches!(arg, DeclTraitArg::Compiled(chunk) if chunk.code.static_name_lookup) {
             self.inject_class_body_statics_saving(decl_package, &mut saved_attr_env);
+            // A role's body runs per composition: its lexicals are kept under
+            // the class it was composed into.
+            if decl_package != class_key {
+                self.inject_class_body_statics_saving(class_key, &mut saved_attr_env);
+            }
         }
         // Temporarily switch to the class package so that class-scoped subs
         // (e.g. `sub inner`) are found when evaluating the initializer.

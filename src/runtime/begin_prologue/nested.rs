@@ -71,6 +71,7 @@ mod code_uses;
 pub(super) use cell_ast::slot_read;
 mod decl_regex;
 mod decls;
+mod default_argument;
 mod lazy_vivify;
 mod mentions;
 mod own_terms;

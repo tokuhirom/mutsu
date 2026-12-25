@@ -2472,52 +2472,6 @@ impl Compiler {
                         });
                         return;
                     }
-                    // `is default(expr)` with a type constraint: check that the
-                    // default value is compatible with the type at compile time.
-                    if trait_name == "default"
-                        && let Some(tc) = type_constraint
-                        && let Some(arg_expr) = trait_arg
-                        && let Some(type_mismatch) = Self::check_default_type_mismatch(tc, arg_expr)
-                    {
-                        // Construct the expected type name based on sigil:
-                        // @-sigil → Array[Type], %-sigil → Hash[Type], $-sigil → Type
-                        let expected_type_name = if name.starts_with('@') {
-                            format!("Array[{}]", tc)
-                        } else if name.starts_with('%') {
-                            format!("Hash[{}]", tc)
-                        } else {
-                            tc.to_string()
-                        };
-                        let err_msg = format!(
-                            "X::Parameter::Default::TypeCheck: Default value '{}' will never bind to a parameter of type {}",
-                            type_mismatch, expected_type_name
-                        );
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("message".to_string(), Value::str(err_msg));
-                        attrs.insert(
-                            "expected".to_string(),
-                            Value::package(Symbol::intern(&expected_type_name)),
-                        );
-                        attrs.insert(
-                            "got".to_string(),
-                            if type_mismatch == "Nil" {
-                                Value::NIL
-                            } else {
-                                Value::str(type_mismatch)
-                            },
-                        );
-                        let err = Value::make_instance(
-                            Symbol::intern("X::Parameter::Default::TypeCheck"),
-                            attrs,
-                        );
-                        let idx = self.code.add_constant(err);
-                        self.code.emit(OpCode::LoadConst(idx));
-                        self.code.emit(OpCode::Die {
-                            user_throw: false,
-                            list_arg: false,
-                        });
-                        return;
-                    }
                     if trait_name == "default" && preapply_container_default {
                         continue;
                     }
