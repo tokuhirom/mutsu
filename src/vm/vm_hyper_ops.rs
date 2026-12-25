@@ -840,6 +840,9 @@ pub(super) fn deitemize_hyper_operand(v: &Value) -> Value {
         ValueView::Array(items, kind) if kind.is_itemized() => {
             Value::array_with_kind(items.clone(), kind.decontainerize())
         }
+        ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {
+            crate::vm::vm_gather_seq::hyper_seq_elements(v)
+        }
         ValueView::Scalar(inner) => (*inner).clone(),
         // An Array element's own container (`@a.head`, `.tail`) hypers as
         // the value it holds (raku: `(1,2,3) <<*>> @a.head` is

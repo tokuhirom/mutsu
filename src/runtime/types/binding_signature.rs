@@ -2050,7 +2050,9 @@ impl Interpreter {
                                 }
                             }
                             ValueView::Slip(arr) => arr.to_vec(),
-                            ValueView::Seq(arr) => arr.to_vec(),
+                            ValueView::Seq(arr)
+                            | ValueView::HyperSeq(arr)
+                            | ValueView::RaceSeq(arr) => arr.to_vec(),
                             ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -2769,6 +2771,8 @@ impl Interpreter {
                             | ValueView::RangeExclBoth(..)
                             | ValueView::GenericRange { .. }
                             | ValueView::Seq(..)
+                            | ValueView::HyperSeq(..)
+                            | ValueView::RaceSeq(..)
                             | ValueView::Slip(..) => {
                                 flatten_into_slurpy(std::slice::from_ref(&arg), &mut items);
                             }
