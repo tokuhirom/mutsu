@@ -47,6 +47,16 @@ pub(super) fn note_position(line: i64, at: Option<u32>) {
     POSITIONS.with(|p| p.borrow_mut().push((line, at)));
 }
 
+/// Sort the warning added last as one that points at `at`, on `line`.
+// Cost: O(1).
+pub(super) fn sort_last_after(line: i64, at: u32) {
+    POSITIONS.with(|p| {
+        if let Some(last) = p.borrow_mut().last_mut() {
+            *last = (line, at);
+        }
+    });
+}
+
 /// The sink warnings `f` emits, each with its position, taken back out of the
 /// unit's list.
 // Cost: O(w) plus `f`, w = warnings `f` emits.

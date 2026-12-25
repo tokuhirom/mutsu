@@ -347,6 +347,19 @@ impl Interpreter {
             return Ok(result);
         }
 
+        // Pairs and type objects are no numbers to count with.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let Some(end) = match endpoint_kind.as_ref() {
+                None => Some(None),
+                Some(EndpointKind::Value(end)) => Some(Some(end)),
+                Some(_) => None,
+            }
+            && let Some(result) = self.eval_pair_sequence(&seeds, end, exclusive)?
+        {
+            return Ok(result);
+        }
+
         // The first seed that is the endpoint ends the sequence, whatever the
         // seeds after it would have made of it (`1, 1 ... 1` is `(1)`).
         if let Some(EndpointKind::Value(ep)) = endpoint_kind.as_ref()

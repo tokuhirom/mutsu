@@ -48,6 +48,61 @@ impl Interpreter {
             || self.try_smart_match(value, endpoint)?)
     }
 
+    /// The sequence after a pair or a type object: two of the same one in a row
+    /// repeat for ever, and any other pair steps with its `.succ` (`.pred`
+    /// when it is after the endpoint), which `Pair` does not have. `None` for
+    /// other seeds.
+    // Cost: O(s), s = seeds, plus the user methods called.
+    pub(super) fn eval_pair_sequence(
+        &mut self,
+        seeds: &[Value],
+        endpoint: Option<&Value>,
+        exclusive: bool,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(last) = seeds.last() else {
+            return Ok(None);
+        };
+        let is_pair = matches!(
+            last.view(),
+            ValueView::Pair(..) | ValueView::ValuePair(..)
+        );
+        if !is_pair && !matches!(last.view(), ValueView::Package(_)) {
+            return Ok(None);
+        }
+        for (i, seed) in seeds.iter().enumerate() {
+            if let Some(endpoint) = endpoint
+                && self.object_endpoint_accepts(seed, endpoint)?
+            {
+                let kept = if exclusive { i } else { i + 1 };
+                return Ok(Some(Value::seq(seeds[..kept].to_vec())));
+            }
+        }
+        let repeats = seeds.len() > 1
+            && crate::value::identity::values_identical(&seeds[seeds.len() - 2], last);
+        let step = if repeats {
+            "*.self"
+        } else if is_pair {
+            let after = match endpoint {
+                Some(end) => dispatched_cmp_ordering(self, last, end)? == Ordering::Greater,
+                None => false,
+            };
+            let method = if after { "pred" } else { "succ" };
+            // Asked once here, so that a missing method is refused where the
+            // sequence is made.
+            self.call_method_with_values(last.clone(), method, Vec::new())?;
+            if after { "*.pred" } else { "*.succ" }
+        } else {
+            return Ok(None);
+        };
+        let step = crate::runtime::prelude_source::parse_prelude_source(step)?.0;
+        let step = self.eval_block_value(&step)?;
+        let mut from = seeds.to_vec();
+        from.push(step);
+        let endpoint = endpoint.cloned().unwrap_or(Value::WHATEVER);
+        self.eval_sequence(Value::array(from), endpoint, exclusive)
+            .map(Some)
+    }
+
     /// The sequence from `seeds` to `endpoint`, or `None` when they are not
     /// objects of one class.
     // Cost: O(s + n) steps of `run_object_steps`, s = seeds, n = elements of

@@ -377,12 +377,6 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         text()
             .or_else(|| describe_useless(expr))
             .filter(|t| !t.ends_with(is_superscript))
-    } else if let Some((block, src)) = item_block(expr).zip(text())
-        && src.starts_with("$(")
-    {
-        // `$(3; 4)`: the statements before its value are sunk as well.
-        super::sink_bodies::walk_value_body(block, &std::cell::Cell::new(line));
-        Some(src)
     } else {
         describe_useless(expr).or_else(|| text().filter(|t| is_term_named_by_text(expr, t)))
     };
@@ -401,6 +395,11 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         span.from
     };
     emit_at(desc, nil_hint, line, Some(at));
+    // What a contextualizer's own statements sink is reported before it.
+    if span.is_some() && matches!(expr, Expr::Contextualizer { .. }) {
+        let last = super::primary::span_text::line_between(span.from, span.to);
+        super::sink_bodies::sort_last_after(line + last.unwrap_or(0), span.to);
+    }
 }
 
 /// Warn for `expr`, written at `at` within the statement `whole` that starts
@@ -529,23 +528,6 @@ fn literal_statement(expr: &Expr, text: impl Fn() -> Option<String>) -> Option<O
             Some(src) => describe_literal_with_src(v, &src),
             None => describe_literal(v),
         }),
-        _ => None,
-    }
-}
-
-/// The statements of an item contextualizer that holds more than a term
-/// (`$(3; 4)`, `$(let $a = 3; $a)`).
-// Cost: O(1).
-fn item_block(expr: &Expr) -> Option<&[Stmt]> {
-    match expr {
-        Expr::MethodCall { target, .. } => match target.as_ref() {
-            Expr::DoBlock {
-                body,
-                origin: DoBlockOrigin::Desugar,
-                ..
-            } => Some(body),
-            _ => None,
-        },
         _ => None,
     }
 }

@@ -579,7 +579,7 @@ impl ListInfixOperand {
     pub fn parse_single<'a>(self, input: &'a str) -> PResult<'a, Expr> {
         match self {
             ListInfixOperand::Range => range_expr(input),
-            ListInfixOperand::Item(mode) => super::list_infix_top::item_expr(input, mode),
+            ListInfixOperand::Item(mode) => super::assign::item_assignment_rhs(input, mode),
         }
     }
 
@@ -601,7 +601,7 @@ pub fn parse_comma_list_of_item_raw<'a>(
     input: &'a str,
     mode: crate::parser::expr::operators::ExprMode,
 ) -> PResult<'a, Vec<Expr>> {
-    let (r, first) = super::list_infix_top::item_expr(input, mode)
+    let (r, first) = super::assign::item_assignment_rhs(input, mode)
         .map_err(|err| enrich_expected_error(err, "expected expression", input.len()))?;
     let mut items = vec![first];
     let mut r = r;
@@ -615,7 +615,7 @@ pub fn parse_comma_list_of_item_raw<'a>(
         if r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']']) {
             break;
         }
-        if let Ok((r3, next)) = super::list_infix_top::item_expr(r2, mode) {
+        if let Ok((r3, next)) = super::assign::item_assignment_rhs(r2, mode) {
             items.push(next);
             r = r3;
         } else {
