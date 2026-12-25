@@ -811,7 +811,6 @@ impl Interpreter {
                         attribute_built: HashMap::new(),
                         embedded_attributes: HashSet::new(),
                         wildcard_handles: Vec::new(),
-                        alias_attributes: HashSet::new(),
                         class_level_attrs: ValueMap::default(),
                     }.into(),
                 );
@@ -2015,8 +2014,6 @@ impl Interpreter {
                 // (evaluating any role-deferred expression while type params are
                 // still bound in `self.env`).
                 self.apply_container_attribute_defaults(crate::symbol::Symbol::intern(class_key), &mut attrs);
-                // Add alias metadata for `has $x` (no twigil) attributes
-                self.types.add_alias_attribute_metadata(class_key, &mut attrs);
                 // An attribute whose initializer is deferred still holds its seed
                 // here, so it is exempt from both checks — they run again on the
                 // final attributes after the BUILD phase (a deferred initializer

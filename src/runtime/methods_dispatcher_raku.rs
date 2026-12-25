@@ -10,7 +10,7 @@
 //! ```
 //!
 //! A declared proto shows its own signature; a protoless multi shows the
-//! generated proto's, `(;; Mu |)`.
+//! generated proto's, `(|)`.
 
 use super::*;
 use crate::symbol::Symbol;
@@ -20,7 +20,7 @@ impl Interpreter {
     /// The signature of the dispatcher that `package`/`name` names, or `None`
     /// when it names no multi: neither a proto nor any candidate is registered
     /// under it. A declared proto answers its own signature; a protoless multi
-    /// answers the generated proto's, `(;; Mu |)`. Rakudo's `.signature`,
+    /// answers the generated proto's, `(|)`. Rakudo's `.signature`,
     /// `.arity` and `.count` on a dispatcher are this, never its candidates'.
     ///
     /// `name` may already be package-qualified (a `&Pkg::name` handle), in
@@ -96,7 +96,7 @@ impl Interpreter {
     }
 
     /// The signature value of `proto`, or of the proto Rakudo generates for a
-    /// protoless multi (`(;; Mu |)`) when there is none.
+    /// protoless multi (`(|)`) when there is none.
     // Cost: O(p), p = proto parameters.
     pub(super) fn proto_signature_value(&self, proto: Option<&FunctionDef>) -> Value {
         let (defs, return_type) = match proto {
@@ -112,8 +112,6 @@ impl Interpreter {
                 let mut capture = super::methods_format::positional_param("_capture");
                 capture.slurpy = true;
                 capture.required = false;
-                capture.multi_invocant = false;
-                capture.type_constraint = Some("Mu".to_string());
                 (vec![capture], None)
             }
         };
