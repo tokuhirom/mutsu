@@ -1477,7 +1477,12 @@ impl Compiler {
     pub fn surface_stashed_body_free_vars(&mut self, params: &[String], body: &[Stmt]) -> u32 {
         let fn_keys_before: std::collections::HashSet<crate::symbol::Symbol> =
             self.compiled_functions.keys().copied().collect();
-        let analysis = self.compile_closure_body(params, &[], body);
+        let wraps_construct = self.next_body_wraps_construct;
+        let mut analysis = self.compile_closure_body(params, &[], body);
+        if Self::names_outer_scope(body) {
+            analysis.outside_scopes = self.outside_scopes_here();
+            analysis.wraps_construct = wraps_construct;
+        }
         self.compiled_functions
             .retain(|k, _| fn_keys_before.contains(k));
         self.add_closure_code_baked(analysis, true)
@@ -1659,6 +1664,9 @@ impl Compiler {
         self.inherit_block_lexsubs(&mut sub_compiler);
         self.inherit_block_lexical_types(&mut sub_compiler);
         self.inherit_enclosing_enum_keys(&mut sub_compiler);
+        if std::mem::take(&mut self.next_body_wraps_construct) {
+            sub_compiler.mark_scope_no_block();
+        }
         let written_out = std::mem::take(&mut self.next_body_is_pointy);
         let implicit = |name: &str| {
             !written_out

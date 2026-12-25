@@ -122,6 +122,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         named_arg_specs,
         closure_escapes,
         is_routine,
+        wraps_construct,
         lexically_in_routine,
         method_fatal_pragma,
         caller_topic_dynamic,
@@ -262,6 +263,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         outer_code_var_names,
         type_term_names,
         eval_scopes,
+        outside_scopes,
         block_scope_protected_slots,
     );
     None

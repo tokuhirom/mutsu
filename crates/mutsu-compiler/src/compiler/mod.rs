@@ -1224,6 +1224,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outside_scopes;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
@@ -2365,6 +2366,10 @@ pub struct Compiler {
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
     /// written out: taken by `compile_closure_body_of_kind`.
     next_body_is_pointy: bool,
+    /// The next closure body is a lowering's wrap of a loop used as a term,
+    /// whose scope is no block of the source: taken as `next_body_is_pointy`
+    /// is.
+    next_body_wraps_construct: bool,
     /// Whether the body compiled next is that of a method whose signature does
     /// not write the `*%_` it has.
     next_body_has_method_hash: bool,
@@ -2901,6 +2906,7 @@ impl Compiler {
             given_binds_args: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
+            next_body_wraps_construct: false,
             next_body_has_method_hash: false,
             enclosing_args_past_routine: false,
             outer_named_args: false,
@@ -4460,7 +4466,9 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return;
         }
-        if self.try_emit_outer_capture_read(&bare, depth) || self.emit_later_decl_read(&bare, depth)
+        if self.try_emit_visible_outer_read(&bare, depth)
+            || self.try_emit_outer_capture_read(&bare, depth)
+            || self.emit_later_decl_read(&bare, depth)
         {
             return;
         }

@@ -6833,6 +6833,19 @@ pub struct EvalScope {
     /// there, not a routine: `f` where `my &f` or a `&f` parameter is nearer
     /// than every `sub f`.
     pub code_vars: Vec<Symbol>,
+    /// The scopes themselves, outermost first, for the `OUTER::` of the unit.
+    pub scopes: Vec<OutsideScope>,
+}
+
+/// One scope around code that is compiled apart from it, at run time.
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct OutsideScope {
+    /// The variables it had declared before that code, sorted, each with its
+    /// slot when the scope is one of the frame that runs that code.
+    pub names: Vec<(String, Option<u32>)>,
+    /// See `ScopeFrame::no_block`.
+    pub no_block: bool,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -9549,6 +9562,12 @@ pub struct CompiledCode {
     /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
     /// the chunk calls `EVAL`.
     pub eval_scopes: Vec<EvalScope>,
+    /// The scopes around a body that is compiled again at run time (`gather`),
+    /// outermost first. Empty unless the body has an `OUTER::`.
+    pub outside_scopes: Vec<OutsideScope>,
+    /// Whether the body is a lowering's wrap of one construct, so that its own
+    /// scope is no block. Known with `outside_scopes` only.
+    pub wraps_construct: bool,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -10958,6 +10977,8 @@ impl CompiledCode {
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
             eval_scopes: Vec::new(),
+            outside_scopes: Vec::new(),
+            wraps_construct: false,
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),

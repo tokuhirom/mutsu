@@ -1932,14 +1932,19 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
             // Routine" (#13003).
             compiler.lexically_in_routine = origin.lexically_in_routine;
         }
+        let declares_routines =
+            crate::compiler::Compiler::stmts_declare_routines(&gather_body);
         let scoped_body: Vec<crate::ast::Stmt>;
         let compile_target: &[crate::ast::Stmt] =
-            if crate::compiler::Compiler::stmts_declare_routines(&gather_body) {
+            if declares_routines {
                 scoped_body = vec![crate::ast::Stmt::Block(gather_body)];
                 &scoped_body
             } else {
                 &gather_body
             };
+        if let Some(origin) = analysis_cc.as_deref() {
+            compiler.seed_outside_scopes_from(origin, declares_routines);
+        }
         let (mut code, fns) = compiler.compile(compile_target);
         // The analysis closure knows which captures the creating frame vouches
         // for; the closures of the body that actually runs must see them too.
@@ -1949,6 +1954,9 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
             // (`compile_block_raw_under`) can hand them on as well.
             code.authoritative_free_vars = origin.authoritative_free_vars.clone();
             code.lexically_in_routine = origin.lexically_in_routine;
+            code.outside_scopes = origin.outside_scopes.clone();
+            code.wraps_construct = origin.wraps_construct;
+            code.routine_scoped_free = origin.routine_scoped_free.clone();
         }
         let compiled = (
             std::sync::Arc::new(code),

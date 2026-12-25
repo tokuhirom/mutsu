@@ -1630,6 +1630,7 @@ impl Compiler {
                     let idx = self.code.add_stmt(Stmt::Block(gather_block.clone()));
                     // Lazy body: cell-promote captured-and-mutated lexicals, as
                     // for Expr::Gather below.
+                    self.next_body_wraps_construct = true;
                     let cc_idx = self.surface_stashed_body_free_vars(&[], &gather_block);
                     self.code.emit(OpCode::MakeGather(
                         idx,
