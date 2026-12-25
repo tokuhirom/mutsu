@@ -801,6 +801,7 @@ impl SpecBody {
                     SOp::ReplaceBelow(u8::try_from(*n).ok()?)
                 }
                 OpCode::Not => SOp::Not,
+                OpCode::Concat => SOp::Concat,
                 OpCode::BoolCoerce => SOp::Truthy,
                 OpCode::Dup => SOp::Dup,
                 OpCode::Pop => SOp::Pop,

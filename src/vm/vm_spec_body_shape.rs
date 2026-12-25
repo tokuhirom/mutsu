@@ -81,6 +81,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
         SOp::Arith(_)
+        | SOp::Concat
         | SOp::Divide(_)
         | SOp::NumCmp(_)
         | SOp::StrCmp(_)

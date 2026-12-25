@@ -514,6 +514,8 @@ pub(super) enum SOp {
     /// `@x = |e` (`MakeListSlip`, `CheckReadOnly`, `SetLocal`) on the run's own
     /// `@` `k`: a plain Array's elements, refilled in place.
     SlipRefill(u8),
+    /// `a ~ b` of plain strings and numbers, or a `.WHICH`.
+    Concat,
     /// `e>>.name` for a pure method of plain scalars, by its name constant
     /// (`vm_spec_hyper`).
     HyperScalar(u32),

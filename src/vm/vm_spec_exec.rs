@@ -483,6 +483,13 @@ impl Interpreter {
                     stack.set_top(v)?;
                     return Some(Step::Next);
                 }
+                if name == crate::sym!("WHICH")
+                    && target.package_symbol().is_some()
+                    && let Some(v) = self.spec_builtin_type_which(target)
+                {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 // A method of a built-in Hash or Array (`.keys`): its call,
                 // where the body may make one.
                 if run.spec.calls()
@@ -645,6 +652,19 @@ impl Interpreter {
             SOp::SlipRefill(k) => {
                 self.spec_slip_refill(locals.get(usize::from(k))?, stack.peek(0)?)?;
                 stack.pop()?;
+            }
+            SOp::Concat => {
+                let right = self.spec_concat_operand(stack.peek(0)?)?;
+                // A plain left operand moves off the stack: a string nothing
+                // else holds grows in place.
+                let text = match stack.peek(1)? {
+                    v if super::vm_coerce_concat_ops::plain_concat_operand(v) => None,
+                    v => Some(self.spec_concat_operand(v)?),
+                };
+                stack.pop()?;
+                let left = stack.pop()?;
+                let left = text.unwrap_or(left);
+                stack.push(crate::builtins::str_prim::concat(left, &right))?;
             }
             SOp::HyperScalar(name) => {
                 let v = self.spec_hyper_scalar(body.const_sym(name), stack.peek(0)?)?;
