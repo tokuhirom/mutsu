@@ -629,7 +629,7 @@ impl Interpreter {
                             None => close_marker,
                         };
                         let group_id =
-                            create_whenever_done_group(whenever_supplier_count.max(1), group_done);
+                            create_whenever_done_group(whenever_supplier_count.max(1), group_done, emitter_supplier_id);
                         done_group_id = Some(group_id);
                         done_group_marker = Some(crate::runtime::native_supply_methods::make_whenever_done_group_marker(group_id));
                     }
