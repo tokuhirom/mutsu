@@ -1098,6 +1098,8 @@ impl Compiler {
                 anonymous: _,
             } => {
                 self.note_call_result(name, expr);
+                // A member of `my ($*x, @*y)` has the twigil but not the flag.
+                let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
                 let cells = super::list_item_cells::stored_containers(
                     name,
                     bind.is_some() || marks.bound,
@@ -4253,7 +4255,9 @@ impl Compiler {
                 if Self::has_phasers(body) || Self::has_catch_or_control(body) {
                     self.compile_stmt(&Stmt::Block(body.clone()));
                 // Its declarations end with the block (#23440).
-                } else if Self::branch_declares_block_local(body) {
+                } else if Self::branch_declares_block_local(body)
+                    || super::body_scans::declares_dynamic_local(body)
+                {
                     self.compile_block_local_branch(body);
                 } else {
                     let saved_scope = self.push_dynamic_scope_lexical();

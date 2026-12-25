@@ -332,12 +332,14 @@ impl<'ast> Visit<'ast> for BlockLocalDeclScan {
             } if !self.types_only && !self.dynamic_only && !(*is_our && name.starts_with('&')) => {
                 self.found = true
             }
+            // A member of `my ($*x, $*y)` has the twigil but not the flag.
             Stmt::VarDecl {
+                name,
                 is_state: false,
                 is_our: false,
-                is_dynamic: true,
+                is_dynamic,
                 ..
-            } if self.dynamic_only => self.found = true,
+            } if self.dynamic_only => self.found = *is_dynamic || has_dynamic_twigil(name),
             // A lexical type name is bound in the declaring scope's env just
             // like a `my` variable, so a branch that declares one owes the same
             // scope exit (#10594).
@@ -556,6 +558,15 @@ pub(super) fn header_names_body_decl(header: &[Option<&Expr>], body: &[Stmt]) ->
         scan.visit_expr(expr);
     }
     scan.found
+}
+
+/// Whether the variable `name`, spelled as `VarDecl` keeps it, has the `*`
+/// twigil.
+// Cost: O(1).
+pub(super) fn has_dynamic_twigil(name: &str) -> bool {
+    name.strip_prefix(['@', '%', '&'])
+        .unwrap_or(name)
+        .starts_with('*')
 }
 
 /// Whether a branch body declares a dynamic `my $*x` in its own scope.
