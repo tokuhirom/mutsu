@@ -25,14 +25,41 @@ pub(crate) fn format_first_result(
 // Cost: O(d^2) for a d-digit integer string (num-bigint radix parse), O(n)
 // otherwise, n = chars of the argument.
 pub(crate) fn builtin_val(args: &[Value]) -> Value {
-    let arg = match args.first() {
-        Some(v) => v,
-        None => return Value::NIL,
-    };
-    // val() on non-Str types (List, Slip, Array) returns the value unchanged.
+    // `val(*@maybevals)`: the flattened arguments, each one read.
+    if args.len() > 1 {
+        let mut items = Vec::new();
+        crate::runtime::types::flatten_into_slurpy(args, &mut items);
+        return Value::array(items.iter().map(val_of).collect());
+    }
+    match args.first() {
+        Some(arg) => val_of(arg),
+        None => Value::NIL,
+    }
+}
+
+/// `val` of one value: a list with each element read, an allomorph for a
+/// string that is a number, and any other value itself.
+// Cost: O(c) for a string of c characters, O(e) for a list of e elements.
+fn val_of(arg: &Value) -> Value {
     match arg.view() {
-        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) => return arg.clone(),
-        _ => {}
+        ValueView::Slip(items) => return Value::slip(items.iter().map(val_of).collect()),
+        ValueView::Array(..) if crate::builtins::method_table::native_array_result::is_native_array(arg) => {
+            return arg.clone();
+        }
+        // The results are flat: a list among the elements gives its own.
+        ValueView::Array(items, _) => {
+            let mut read = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                let value = val_of(item);
+                match value.view() {
+                    ValueView::Array(inner, _) => read.extend(inner.iter().cloned()),
+                    _ => read.push(value),
+                }
+            }
+            return Value::array(read);
+        }
+        ValueView::Str(_) | ValueView::Mixin(..) => {}
+        _ => return arg.clone(),
     }
     let original = arg.to_string_value();
     let word = original.trim();
@@ -502,13 +529,33 @@ impl Interpreter {
         Ok(crate::builtins::build_junction(name, args))
     }
 
+    /// `pair($key, $value)`, whose signature is `(Mu \key, Mu \value)`: the
+    /// key is a value, the value keeps the container it was given.
+    // Cost: O(a), a = arguments.
     pub(super) fn builtin_pair(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        // The key keeps its type: `pair(1, 2)` is `1 => 2`.
-        let key = args.first().cloned().unwrap_or(Value::NIL);
-        let val = args.get(1).cloned().unwrap_or(Value::NIL);
+        let named = |arg: &&Value| matches!(arg.view(), ValueView::Pair(..));
+        let positional = args.iter().filter(|arg| !named(arg)).count();
+        if positional != 2 {
+            use super::types::arity_message::{too_few_positionals, too_many_positionals};
+            let message = if positional < 2 {
+                too_few_positionals(2, Some(2), positional)
+            } else {
+                too_many_positionals(2, 2, positional)
+            };
+            return Err(RuntimeError::new(message));
+        }
+        let [key, value] = args else {
+            return Err(super::undefined_numeric::routine_no_match("pair", args));
+        };
         // ADR-0021 I2: `pair(...)` is a data constructor, not argument-list
         // syntax — the result is a plain (positional-flavour) Pair.
-        Ok(Value::value_pair(key, val))
+        let key = super::types::unwrap_varref_value(key.clone())
+            .deref_container()
+            .deitemize_element();
+        Ok(Value::value_pair(
+            key,
+            super::types::unwrap_varref_value(value.clone()),
+        ))
     }
 
     pub(super) fn builtin_keys(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

@@ -19,6 +19,8 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::Compiler;
+use super::container_choice::Choice;
+use crate::lvalue_call::{LvalueCall, classify};
 
 /// The variables a tree writes, by the key [`operand_key`] gives a read.
 #[derive(Default)]
@@ -75,9 +77,23 @@ impl WriteScan {
         while let Expr::Index { target: base, .. } = target {
             target = base.peel_parens();
         }
-        if let Some(key) = operand_key(target) {
+        if let Some(key) = operand_key(target).or_else(|| accessor_key(target)) {
             self.written.insert(key);
         }
+    }
+}
+
+/// The key of the attribute an argument-less call `$c.v` may answer the
+/// container of: `.v()`, whatever the invocant.
+// Cost: O(l), l = length of the name.
+fn accessor_key(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::MethodCall { name, args, .. }
+            if args.is_empty() && Compiler::is_accessor_shaped_arg(expr) =>
+        {
+            Some(format!(".{name}()"))
+        }
+        _ => None,
     }
 }
 
@@ -156,6 +172,15 @@ impl<'ast> Visit<'ast> for WriteScan {
                 expr: target,
                 ..
             } => self.write(target),
+            // `$c.v = 7`
+            Expr::LvalueCall { form, args } if !self.captured_only => {
+                if let Some(LvalueCall::AssignMethod(call)) = classify(form.name(), args)
+                    && let Expr::Literal(method) = call.method
+                    && let Some(method) = method.as_str()
+                {
+                    self.written.insert(format!(".{method}()"));
+                }
+            }
             Expr::AssignExpr {
                 name,
                 expr,
@@ -220,7 +245,9 @@ pub(crate) fn has_late_write(operands: &[&Expr]) -> bool {
         return false;
     };
     (0..last_writer).any(|i| {
-        operand_key(operands[i].peel_parens())
+        let operand = operands[i].peel_parens();
+        operand_key(operand)
+            .or_else(|| accessor_key(operand))
             .is_some_and(|key| writes_directly(&key, &operands[i + 1..=last_writer]))
     })
 }
@@ -253,6 +280,124 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
 }
 
 impl Compiler {
+    /// Before the operands of a call or operator are compiled: note the ones
+    /// that a later operand can write but that cannot be read again after it,
+    /// an accessor call or a short-circuit operator. [`Self::compile_expr`]
+    /// leaves the container of such an operand on the stack. Answers their
+    /// positions.
+    // Cost: as `reread_late_written_operands`.
+    pub(super) fn expect_late_writes(&mut self, operands: &[&Expr]) -> Vec<usize> {
+        let Some(last_writer) = operands
+            .iter()
+            .rposition(|operand| !Self::cannot_write_variables(operand))
+        else {
+            return Vec::new();
+        };
+        let mut noted = Vec::new();
+        for i in 0..last_writer {
+            let later = &operands[i + 1..=last_writer];
+            if self.late_read(operands[i], later).is_none()
+                && self.names_late_written_container(operands[i], later)
+            {
+                self.late_cells
+                    .push(std::ptr::from_ref(operands[i].peel_parens()));
+                noted.push(i);
+            }
+        }
+        noted
+    }
+
+    /// [`Self::expect_late_writes`] for a method's arguments.
+    // Cost: as there.
+    pub(super) fn expect_late_writes_in(&mut self, args: &[Expr]) -> Vec<usize> {
+        if args.len() < 2 {
+            return Vec::new();
+        }
+        let operands: Vec<&Expr> = args.iter().collect();
+        self.expect_late_writes(&operands)
+    }
+
+    /// After the `count` elements of an array were compiled, whose slots hold
+    /// values: take the values of the containers left at `noted`.
+    // Cost: O(c), c = `noted`.
+    pub(super) fn emit_late_values(&mut self, noted: &[usize], count: usize) {
+        for i in noted {
+            self.code.emit(OpCode::DecontBelow((count - 1 - i) as u32));
+        }
+    }
+
+    /// Whether `operand` is an accessor call, or chooses between operands one
+    /// of which is a variable or such a call, that `later` can write.
+    // Cost: O(a * n), a = operands it chooses from, n = size of `later`.
+    fn names_late_written_container(&self, operand: &Expr, later: &[&Expr]) -> bool {
+        let mut arms = vec![operand];
+        while let Some(arm) = arms.pop() {
+            let arm = arm.peel_parens();
+            if let Some(choice) = Choice::of(arm) {
+                arms.extend(choice.arms());
+            } else if let Some(key) = accessor_key(arm) {
+                let attribute = key[1..].trim_end_matches("()");
+                if self.can_write(&key, later)
+                    || self.can_write(&format!("!{attribute}"), later)
+                    || self.can_write(&format!(".{attribute}"), later)
+                {
+                    return true;
+                }
+            } else if matches!(arm, Expr::Var(_))
+                && !std::ptr::eq(arm, operand)
+                && self.is_late_written(arm, later)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Compile `expr` as [`Self::expect_late_writes`] asked, or answer `false`
+    /// with nothing emitted.
+    // Cost: O(p), p = pending operands, plus compiling `expr`.
+    pub(super) fn compile_late_cell(&mut self, expr: &Expr) -> bool {
+        if self.late_cells.is_empty() {
+            return false;
+        }
+        let expr = expr.peel_parens();
+        let Some(at) = self
+            .late_cells
+            .iter()
+            .rposition(|noted| std::ptr::eq(*noted, expr))
+        else {
+            return false;
+        };
+        self.late_cells.swap_remove(at);
+        self.compile_late_cell_arm(expr);
+        true
+    }
+
+    // Cost: O(a), a = operands `arm` chooses from, plus compiling them.
+    fn compile_late_cell_arm(&mut self, arm: &Expr) {
+        let arm = arm.peel_parens();
+        if self.compile_container_choice(arm, Self::compile_late_cell_arm) {
+            return;
+        }
+        self.compile_expr(arm);
+        self.emit_cell_of_arm(arm);
+    }
+
+    /// Turn the value of `arm`, just compiled, into the container it names.
+    // Cost: O(1).
+    fn emit_cell_of_arm(&mut self, arm: &Expr) {
+        match arm {
+            Expr::Var(name) if !self.is_readonly_scalar_param(name) => {
+                self.emit_wrap_var_ref(name);
+                self.code.emit(OpCode::CaptureVarCell);
+            }
+            _ if Self::is_accessor_shaped_source(arm) => {
+                self.mark_trailing_method_call_as_accessor_ref();
+            }
+            _ => {}
+        }
+    }
+
     /// After every operand of a call or operator was compiled, one stack entry
     /// each: read again the ones a later operand can write. `compile` gets the
     /// expression to read in place of operand `i` and emits it the way the
@@ -270,6 +415,11 @@ impl Compiler {
         else {
             return;
         };
+        self.late_cells.retain(|noted| {
+            !operands
+                .iter()
+                .any(|operand| std::ptr::eq(*noted, operand.peel_parens()))
+        });
         for i in 0..last_writer {
             if let Some(read) = self.late_read(operands[i], &operands[i + 1..=last_writer]) {
                 compile(self, &read, i);
@@ -369,10 +519,58 @@ impl Compiler {
                     && arms.iter().any(|arm| self.is_late_written(arm, later)))
                 .then_some(Cow::Borrowed(operand))
             }
+            // `do { $x }` and `(my $y := $x)` answer the variable.
+            Expr::DoBlock {
+                body, label: None, ..
+            } => match Self::only_statement(body) {
+                Some(Stmt::Expr(read))
+                    if matches!(read.peel_parens(), Expr::Var(_))
+                        && self.is_late_written(read, later) =>
+                {
+                    Some(Cow::Borrowed(read))
+                }
+                _ => None,
+            },
+            Expr::DoStmt(stmt) => {
+                if let Some(name) = self.scalar_decl_container_name(operand) {
+                    return self
+                        .can_write(name, later)
+                        .then(|| Cow::Owned(Expr::Var(name.to_string())));
+                }
+                let declared = match stmt.as_ref() {
+                    Stmt::BindGroup(stmts) => Self::only_statement(stmts),
+                    stmt => Some(stmt),
+                };
+                match declared {
+                    Some(Stmt::VarDecl {
+                        name,
+                        bind: Some(_),
+                        ..
+                    }) if !name.starts_with(['@', '%', '&', '\\'])
+                        && self.can_write(name, later) =>
+                    {
+                        Some(Cow::Owned(Expr::Var(name.clone())))
+                    }
+                    _ => None,
+                }
+            }
+            // A sigilless name reads what it was bound to.
+            Expr::BareWord(_) => (self.sigilless_local_container_name(operand).is_some()
+                && later.iter().any(|expr| !Self::cannot_write_variables(expr)))
+            .then_some(Cow::Borrowed(operand)),
             _ => self
                 .is_late_written(operand, later)
                 .then_some(Cow::Borrowed(operand)),
         }
+    }
+
+    /// The one statement of `body` that is no line mark.
+    // Cost: O(s), s = statements of `body`.
+    fn only_statement(body: &[Stmt]) -> Option<&Stmt> {
+        let mut stmts = body
+            .iter()
+            .filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+        stmts.next().filter(|_| stmts.next().is_none())
     }
 
     /// Whether evaluating `later` can change what the operand `operand` reads,
@@ -401,7 +599,13 @@ impl Compiler {
             return later.iter().any(|expr| !Self::cannot_write_variables(expr));
         }
         !self.is_readonly_param_operand(operand)
-            && operand_key(variable).is_some_and(|key| self.can_write(&key, later))
+            && operand_key(variable).is_some_and(|key| {
+                self.can_write(&key, later)
+                    // `$.v` reads what `$!v = 7` writes.
+                    || key
+                        .strip_prefix('.')
+                        .is_some_and(|name| self.can_write(&format!("!{name}"), later))
+            })
     }
 
     /// The variable read by the left side of `$x OP= v`.

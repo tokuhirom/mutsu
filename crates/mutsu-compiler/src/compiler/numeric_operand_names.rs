@@ -50,7 +50,7 @@ impl Compiler {
             && (self.inline_callback_topic
                 || (self.in_closure_body && !self.local_map.contains_key("_")))
             && !self.code.ops.iter().any(|op| {
-                matches!(op, OpCode::SetGlobal(idx)
+                matches!(op, OpCode::SetGlobal(idx, _)
                     if self.code.constants[*idx as usize].as_str() == Some("_"))
             })
         {

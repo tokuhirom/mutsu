@@ -358,7 +358,7 @@ impl Interpreter {
                     if let (Some(pk), Some(def)) = (kernel, pinned)
                         && !staged
                         && !live_has_alias
-                        && !self.types.has_any_wrap_chains()
+                        && !self.types.phase_method_wrapped(*mro_sym, method_name)
                         && self.phase_step_lean_args_ok(*mro_sym, def, &pargs, &cell)
                         && self.run_phase_step_kernel(pk, inv)
                     {
@@ -376,7 +376,7 @@ impl Interpreter {
                     if *bind_only
                         && !live_has_alias
                         && let Some(def) = pinned
-                        && !self.types.has_any_wrap_chains()
+                        && !self.types.phase_method_wrapped(*mro_sym, method_name)
                         && self.run_bind_only_phase_step(
                             *mro_sym,
                             def,
@@ -398,7 +398,7 @@ impl Interpreter {
                     // The lean frame (`vm_phase_step_lean`), for the
                     // calls whose arguments it admits.
                     let lean_result = match (lean, pinned) {
-                        (Some(lean), Some(def)) if !self.types.has_any_wrap_chains() => {
+                        (Some(lean), Some(def)) if !self.types.phase_method_wrapped(*mro_sym, method_name) => {
                             self.push_method_samewith_context_named(
                                 *mro_sym,
                                 std::borrow::Cow::Borrowed(method_name),
@@ -420,7 +420,7 @@ impl Interpreter {
                     let r = if let Some(r) = lean_result {
                         r
                     } else if let Some(def) = pinned
-                        && !self.types.has_any_wrap_chains()
+                        && !self.types.phase_method_wrapped(*mro_sym, method_name)
                     {
                         // The class and method arrive interned and the name is
                         // `'static`: no per-call intern or `String` for them.
