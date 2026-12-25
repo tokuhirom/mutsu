@@ -4586,6 +4586,9 @@ pub struct GatherCoroutineState {
     pub registries: Vec<SuspendedRegistry>,
     /// What the dynamic variables of the loop bodies it suspended in hide.
     pub loop_scopes: Vec<SuspendedLoopScope>,
+    /// The dynamic variables declared in the body itself, outside its blocks
+    /// and loops: those of a later puller do not replace them.
+    pub own_dynamics: Vec<Symbol>,
 }
 
 /// Lazy `WALK(method)` invocation state. `$obj.WALK("foo")()` walks the MRO

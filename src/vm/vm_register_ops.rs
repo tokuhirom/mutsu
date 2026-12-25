@@ -483,6 +483,7 @@ impl Interpreter {
                     parked_calls: Vec::new(),
                     registries: Vec::new(),
                     loop_scopes: Vec::new(),
+                    own_dynamics: Vec::new(),
                 })),
                 lazy_pipe: None,
                 closure_seq: None,

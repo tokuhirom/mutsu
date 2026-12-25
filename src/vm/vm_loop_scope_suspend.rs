@@ -11,6 +11,17 @@ use super::*;
 use crate::runtime::utils::is_dynamic_name;
 use crate::value::{HiddenDynamic, SuspendedLoopScope};
 
+/// The dynamic variables that the body of a `gather` declares outside its
+/// blocks and loops, while a bounded pull runs it.
+#[derive(Debug)]
+pub(crate) struct GatherBodyDynamics {
+    /// The body's code object (its ops' address).
+    pub(super) code: usize,
+    /// The open loop scopes at the body's own level.
+    pub(super) loop_depth: usize,
+    pub(super) names: Vec<Symbol>,
+}
+
 /// The names of a `for` loop's own parameters that copy their element, and of
 /// those that alias it.
 ///
@@ -87,17 +98,34 @@ impl Interpreter {
     }
 
     /// The pull that resumes a `gather` body runs it in another dynamic scope,
-    /// `puller`: its dynamic variables replace the ones of the pull before.
-    /// Those that a suspended loop body declared itself stay, and the puller's
-    /// are seen again when that loop ends.
-    // Cost: as `inherit_puller_dynamics`, plus O(h) for each of its variables,
-    // h = the variables the suspended loops hide.
-    pub(super) fn inherit_resuming_puller_dynamics(&mut self, puller: &crate::env::Env) {
-        if self.async_state.suspended_loop_scopes.is_empty() {
-            self.inherit_puller_dynamics(puller);
+    /// `puller`: its dynamic variables replace the ones of the pull before, and
+    /// one that it does not have is again what the body captured (`captured`).
+    /// Those that the body declared (`own`), or that a suspended loop of it
+    /// declared, stay; the puller's are seen again when that loop ends.
+    // Cost: O(1) while no env tier holds a dynamic variable; otherwise O(e + v *
+    // (h + o)), e = entries in the env tiers of the puller and the body, v = the
+    // dynamic variables, h = those that suspended loops hide, o = `own`.
+    pub(super) fn inherit_resuming_puller_dynamics(
+        &mut self,
+        puller: &crate::env::Env,
+        captured: &crate::env::Env,
+        own: &[Symbol],
+    ) {
+        if !crate::symbol::dynamic_tier_key_seen() {
             return;
         }
-        for (key, value) in puller.tier_dynamic_entries() {
+        let gone: Vec<(Symbol, Option<Value>)> = self
+            .env()
+            .tier_dynamic_entries()
+            .into_iter()
+            .filter(|(key, _)| puller.get_sym(*key).is_none())
+            .map(|(key, _)| (key, captured.get_sym(key).cloned()))
+            .collect();
+        let seen = puller.tier_dynamic_entries().into_iter();
+        for (key, value) in seen.map(|(key, value)| (key, Some(value))).chain(gone) {
+            if own.contains(&key) {
+                continue;
+            }
             // The outermost loop is the last one that suspended.
             let hidden = self
                 .async_state
@@ -106,12 +134,31 @@ impl Interpreter {
                 .rev()
                 .flat_map(|scope| &mut scope.hidden)
                 .find(|hidden| hidden.name == key);
-            match hidden {
-                Some(hidden) => hidden.value = Some(value),
-                None => {
+            match (hidden, value) {
+                (Some(hidden), value) => hidden.value = value,
+                (None, Some(value)) => {
                     self.env_mut().insert_sym(key, value);
                 }
+                (None, None) => {
+                    self.env_mut().remove_sym(key);
+                }
             }
+        }
+    }
+
+    /// `name` was declared by `code`: note a dynamic variable of the `gather`
+    /// body being pulled that is in none of its loops or branches. A nested
+    /// block takes its own back at its end ([`Self::close_nested_declarations`]).
+    // Cost: O(1) outside such a body, else O(o), o = the variables noted.
+    pub(super) fn note_gather_body_dynamic(&mut self, code: &CompiledCode, name: Symbol) {
+        let loop_depth = self.topic_state.loop_local_vars.len();
+        if let Some(body) = &mut self.async_state.gather_body_dynamics
+            && body.code == code.ops.as_ptr() as usize
+            && body.loop_depth == loop_depth
+            && is_dynamic_name(name.as_str())
+            && !body.names.contains(&name)
+        {
+            body.names.push(name);
         }
     }
 
