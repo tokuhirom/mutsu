@@ -100,7 +100,7 @@ impl Interpreter {
         let kernel = &pk.kernel;
         if kernel.disabled.load(Relaxed)
             || !kernels_on()
-            || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || super::vm_jit::user_infix_declared()
             || self.dispatch.compiled_bodies_miss_a_wrap()
             || !self.mark_ctx.store_flags_clear()
             || !self.coherence.pending_alias_bind_names.is_empty()
@@ -168,10 +168,7 @@ impl Interpreter {
         inv: &Value,
         buf: &mut StoreBuf,
     ) -> Option<()> {
-        if kernel.concats
-            && (crate::runtime::find_method_intercept::any_user_find_method()
-                || self.plain_infix_override("infix:<~>"))
-        {
+        if kernel.concats && self.plain_infix_override("infix:<~>") {
             return None;
         }
         let run = (0, false);

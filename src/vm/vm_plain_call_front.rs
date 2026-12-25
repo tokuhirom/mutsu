@@ -206,7 +206,7 @@ impl Interpreter {
         };
         let info = *info;
         if info.arity as usize != arity
-            || crate::vm::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || crate::vm::vm_jit::user_infix_declared()
             // A wrap of the callee, or a scope routine prototype, moves the
             // wrap tables' generation, which the verdict's world stamp holds.
             || crate::runtime::wrap_tables::inlined_routine_rewrapped()

@@ -356,6 +356,7 @@ fn chr(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         Ok(number) => number,
         Err(failure) => return Ok(failure),
     };
+    real_operand(&number, "Int")?;
     let out_of_bounds = |display: String, hex: String| {
         RuntimeError::new(format!(
             "Codepoint {display} (0x{hex}) is out of bounds in 'chr'"
@@ -474,13 +475,27 @@ cool_native_int_handlers! {
     cool_byte => byte;
 }
 
+/// Refuse a `Complex` with an imaginary part, which has no value of the real
+/// type `wanted`.
+// Cost: O(1).
+fn real_operand(number: &Value, wanted: &str) -> Result<(), RuntimeError> {
+    match number.view() {
+        ValueView::Complex(re, im) if im != 0.0 => Err(
+            crate::builtins::methods_0arg::complex_not_real_error(re, im, wanted, number),
+        ),
+        _ => Ok(()),
+    }
+}
+
 /// `.rand`: a `Num` in `[0, value)`; a `List`, `Array` or `Hash` numifies to
 /// its element count.
 // Cost: O(1) (O(n) for a Str receiver, n = chars of the parse).
 pub(crate) fn rand(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let max = match numify(target) {
-        Ok(number) => number.to_f64(),
+    let number = match numify(target) {
+        Ok(number) => number,
         Err(failure) => return Ok(failure),
     };
+    real_operand(&number, "Num")?;
+    let max = number.to_f64();
     Ok(Value::num(crate::builtins::rng::builtin_rand() * max))
 }

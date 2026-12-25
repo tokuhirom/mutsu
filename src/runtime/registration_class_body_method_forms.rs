@@ -9,6 +9,16 @@ use crate::symbol::Symbol;
 
 pub(crate) use crate::compile_shared::method_sub_form_params;
 
+/// The body of a method's function form: one with a named invocant
+/// (`our method m($s: $x)`) binds `self` to it as well.
+// Cost: O(b), b = statements of the body.
+pub(super) fn method_sub_form_body(
+    param_defs: &[ParamDef],
+    body: &[crate::ast::Stmt],
+) -> Vec<crate::ast::Stmt> {
+    crate::compile_shared::body_with_self(param_defs, body).unwrap_or_else(|| body.to_vec())
+}
+
 impl Interpreter {
     /// [`method_sub_form_params`] for a method of the class `class_name`: the
     /// implicit invocant takes an object of that class only. The invocant of a

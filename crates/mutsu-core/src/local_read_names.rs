@@ -1,13 +1,14 @@
 //! The names whose local reads have to ask more than their slot.
 //!
-//! A `GetLocal` normally pushes what its slot holds. Two kinds of variable
+//! A `GetLocal` normally pushes what its slot holds. Three kinds of variable
 //! live somewhere else as well: an atomic variable (its storage may be the
-//! name-keyed atomic lane), and the bare name of a twigil-less attribute
+//! name-keyed atomic lane), an array or hash some thread changed through that
+//! lane, and the bare name of a twigil-less attribute
 //! (`has $x`, read as `$x`), which means `self`'s attribute cell. Every fast
 //! read, in the interpreter, the compiled bodies and the JIT, has to know
-//! that its variable is neither.
+//! that its variable is none of them.
 //!
-//! Both are facts of a NAME, so the question is asked of the name (ADR-23783
+//! All are facts of a NAME, so the question is asked of the name (ADR-23783
 //! D1). They used to raise process-wide latches: one method call on an object
 //! of a class with a `has $x` sent every local read of the program, of every
 //! variable, down the full path for good, and one `atomicint` kept every loop

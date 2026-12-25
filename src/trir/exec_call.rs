@@ -455,7 +455,6 @@ impl Interpreter {
             && let Some(handler) =
                 crate::builtins::method_table::scalars::unicode::normalization_handler(name)
             && matches!(target.view(), ValueView::Str(_))
-            && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.native_lever_a_user_override_sym(&target, m.name)
             && let Some(result) = handler(&target, &[])
         {

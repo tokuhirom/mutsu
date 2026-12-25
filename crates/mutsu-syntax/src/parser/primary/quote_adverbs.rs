@@ -228,7 +228,7 @@ pub(super) fn parse_colon_adverbs<'a>(
         // Only commit the trim when a `:` adverb actually follows — otherwise
         // the caller must still see the whitespace, which decides whether a
         // following `(` is a delimiter (`q (...)`) or call syntax (`q(...)`).
-        let trimmed = input.trim_start_matches(' ');
+        let trimmed = input.trim_start();
         let Some(r) = trimmed.strip_prefix(':') else {
             break;
         };

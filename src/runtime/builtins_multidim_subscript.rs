@@ -663,7 +663,7 @@ impl Interpreter {
                         .collect::<Vec<_>>(),
                     ValueView::Hash(map) => map
                         .keys()
-                        .map(|k| Value::str(k.clone()))
+                        .map(|k| map.typed_key(k))
                         .collect::<Vec<_>>(),
                     _ => Vec::new(),
                 },
@@ -924,10 +924,11 @@ impl Interpreter {
                 let is_object_hash = map.key_type.is_some();
                 let mut deleted = rustc_hash::FxHashSet::default();
                 for idx in &indices {
-                    let (key_str, key) = if is_object_hash {
-                        (crate::runtime::utils::value_which_key(idx), idx.clone())
+                    let key_str = hash_storage_key(is_object_hash, idx);
+                    let key = if is_object_hash {
+                        idx.clone()
                     } else {
-                        (idx.to_string_value(), subscript_key_value(idx))
+                        subscript_key_value(idx)
                     };
                     // A key deleted as it was read is gone the second time.
                     let gone = delete_after && !deleted.insert(key_str.clone());
@@ -1003,8 +1004,9 @@ impl Interpreter {
         {
             entry.with_hash_mut(|map| {
                 let h = crate::value::gc_data_mut(map);
+                let is_object_hash = h.key_type.is_some();
                 for idx in &indices {
-                    h.remove(&idx.to_string_value());
+                    h.remove(&hash_storage_key(is_object_hash, idx));
                 }
             });
         } else if delete_after && var_name.is_none() && target_is_real_hash {
@@ -1015,8 +1017,9 @@ impl Interpreter {
             let mut container = target.clone();
             container.with_hash_mut(|map| {
                 let h = crate::value::gc_data_mut(map);
+                let is_object_hash = h.key_type.is_some();
                 for idx in &indices {
-                    h.remove(&idx.to_string_value());
+                    h.remove(&hash_storage_key(is_object_hash, idx));
                 }
             });
         }
@@ -1225,6 +1228,17 @@ fn format_adverb_rows(
         }
     }
     Value::array(out)
+}
+
+/// The key a hash files the subscript `idx` under: an object hash (`my %h{Int}`)
+/// goes by the key's `.WHICH`, any other by its string.
+// Cost: O(k), k = size of the key.
+fn hash_storage_key(is_object_hash: bool, idx: &Value) -> String {
+    if is_object_hash {
+        crate::runtime::utils::value_which_key(idx)
+    } else {
+        idx.to_string_value()
+    }
 }
 
 /// The key an associative subscript reports, matching the plain-Hash path:

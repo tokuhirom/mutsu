@@ -13,7 +13,7 @@ mod arith;
 mod hyper_concat;
 mod hyper_spelling;
 mod infix_term;
-mod meta_bracket;
+pub(in crate::parser::expr) mod meta_bracket;
 mod reverse_assoc;
 mod set_ops;
 

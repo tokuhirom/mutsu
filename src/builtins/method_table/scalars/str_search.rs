@@ -128,12 +128,27 @@ fn search_warning(
                 ValueView::Scalar(_) if target.is_immutable_map() => Some("Map"),
                 _ => None,
             };
-            let Some(kind) = kind else {
-                return result;
+            let (kind, instead) = match kind {
+                Some(kind) => (kind, format!("{kind}{{needle}}:exists")),
+                None if target.is_range() => (
+                    "Range",
+                    if method == "contains" {
+                        "needle (elem) Range".to_string()
+                    } else {
+                        "Range.first(needle, :k)".to_string()
+                    },
+                ),
+                None => return result,
             };
-            format!(
-                "Applying '.{method}' to a {kind} will look at its .Str representation. Did\nyou mean '{kind}{{needle}}:exists'?"
-            )
+            let told =
+                format!("Applying '.{method}' to a {kind} will look at its .Str representation.");
+            // Rakudo wraps the text before the word that would fill the line.
+            let ask = if told.len() + " Did".len() < 72 {
+                " Did\nyou"
+            } else {
+                "\nDid you"
+            };
+            format!("{told}{ask} mean '{instead}'?")
         }
         _ => return result,
     };

@@ -1,4 +1,5 @@
 use super::*;
+use super::sequence_exact::{ExactStart, exact_sequence_start};
 use crate::value::seq_gen::{EndpointKind, SeqGen, SeqMode};
 
 /// Size (bits of an integer, bytes of a string, items of a list) of a closure-sequence element
@@ -119,7 +120,7 @@ impl Interpreter {
             self.reify_array_all(&left_array)?;
         }
         let left = Self::lazy_array_view(&left_array).unwrap_or(left);
-        let left = match left.view() {
+        let values_of = |operand: Value| match operand.view() {
             ValueView::Array(items, kind) if items.iter().any(Value::is_container_ref) => {
                 Value::array_with_kind(
                     crate::value::Value::array_arc(
@@ -128,9 +129,14 @@ impl Interpreter {
                     kind,
                 )
             }
-            _ => left.into_deref(),
+            ValueView::Slip(items) => {
+                Value::array(items.iter().map(Value::deref_container).collect())
+            }
+            _ => operand.into_deref(),
         };
-        let right = right.into_deref();
+        let left = values_of(left);
+        // The endpoint is the first of a list (`1, 2 ... $end, 7`).
+        let right = crate::runtime::seq_helpers::allomorph_number(&values_of(right));
         // A genuinely-INFINITE lazy left operand IS itself the generator: iterate
         // it against the endpoint instead of deducing a new pattern from its
         // realized prefix (`@primes ...^ * > sqrt $n`, where `@primes` is the lazy
@@ -230,6 +236,13 @@ impl Interpreter {
             // treat as if seeds = [] and generator produces values from scratch
         }
 
+        // `<1>, <3> ... <9>` steps by its numbers; only the first element
+        // keeps its text.
+        let written_first = seeds.first().cloned();
+        for seed in seeds.iter_mut().filter(|v| matches!(v.view(), ValueView::Mixin(..))) {
+            *seed = crate::runtime::seq_helpers::allomorph_number(seed);
+        }
+
         // Parse endpoint: could be scalar, Inf/Whatever (None), closure (predicate),
         // regex, or array (first is limit, rest are extra)
         let (endpoint, endpoint_kind, extra_rhs) = match right.view() {
@@ -301,6 +314,20 @@ impl Interpreter {
                 vec![],
             ),
         };
+
+        // Two longer strings of one length step position by position, as their
+        // range does, and like it reach the end whatever the `^` says
+        // (`"aa" ...^ "ac"` is `aa ab ac`).
+        let exclusive = exclusive
+            && !matches!(
+                (seeds.as_slice(), endpoint.as_ref().map(Value::view)),
+                ([seed], Some(ValueView::Str(end)))
+                    if generator.is_none()
+                        && matches!(seed.view(), ValueView::Str(from)
+                            if **from != **end
+                                && from.chars().count() > 1
+                                && from.chars().count() == end.chars().count())
+            );
 
         // A lone enum member steps through the members of its enum.
         if generator.is_none()
@@ -394,9 +421,21 @@ impl Interpreter {
             !matches!(ep.view(), ValueView::Bool(_)) && Self::seq_value_to_f64(ep).is_some()
         });
 
+        let exact = match generator {
+            None => exact_sequence_start(&seeds, endpoint_kind.as_ref()),
+            Some(_) => None,
+        };
+        if let Some(ExactStart::Ended(mut terms)) = exact {
+            terms.extend(extra_rhs);
+            return Ok(Value::array(terms));
+        }
+
         // Determine generation mode
         let mode = if generator.is_some() {
             SeqMode::Closure
+        } else if let Some(ExactStart::Runs(terms, mode)) = exact {
+            seeds = terms;
+            mode
         } else if seeds.len() >= 2 {
             // Check if all seeds are numeric
             let floats: Vec<f64> = seeds.iter().filter_map(Self::seq_value_to_f64).collect();
@@ -758,6 +797,9 @@ impl Interpreter {
 
         // Generate values
         let mut result: Vec<Value> = seeds.clone();
+        if let (Some(first), Some(written)) = (result.first_mut(), written_first) {
+            *first = written;
+        }
         let longer_string_seed = crate::runtime::sequence_gen_run::sequence_longer_string_seed(&seeds, endpoint.as_ref());
         if longer_string_seed && matches!(mode, SeqMode::Arithmetic(step) if step > 0.0) {
             result.extend(extra_rhs);
@@ -775,7 +817,13 @@ impl Interpreter {
             // may have hidden state or side effects. Strict consumers reify
             // them through their explicit forcing paths.
             (SeqMode::Closure, Some(EndpointKind::Value(_))) => 0,
-            (SeqMode::Closure | SeqMode::Undeducible(_), None) => 0,
+            (
+                SeqMode::Closure
+                | SeqMode::Undeducible(_)
+                | SeqMode::ExactStep(_)
+                | SeqMode::ExactRatio(_),
+                None,
+            ) => 0,
             (SeqMode::Arithmetic(step), Some(_)) if longer_string_seed && *step < 0.0 => 32,
             (_, Some(_)) => 10000,
             // Generated on demand only: a step may be an error (`"a".pred`)
@@ -880,7 +928,7 @@ impl Interpreter {
             Ok(outcome) => outcome,
             // `"a".pred` fails only for a reader that gets that far: the
             // lazy continuation below meets it again.
-            Err(_) if string_steps => Default::default(),
+            Err(_) if is_string_seq => Default::default(),
             Err(e) => return Err(e),
         };
         // Tracks whether a closure generator signalled termination (`last`)
@@ -908,7 +956,10 @@ impl Interpreter {
         if !matches!(mode, SeqMode::Closure)
             && !outcome.ended
             && (endpoint_kind.is_some()
-                || matches!(mode, SeqMode::Undeducible(_))
+                || matches!(
+                    mode,
+                    SeqMode::Undeducible(_) | SeqMode::ExactStep(_) | SeqMode::ExactRatio(_)
+                )
                 || (matches!(mode, SeqMode::Arithmetic(_)) && !counts_by_int))
         {
             let state = crate::value::ClosureSeqState {
@@ -967,7 +1018,10 @@ impl Interpreter {
                 SeqMode::Geometric(ratio) => {
                     Some(crate::value::SequenceSpec::Geometric { ratio: *ratio })
                 }
-                SeqMode::Closure | SeqMode::Undeducible(_) => None,
+                SeqMode::Closure
+                | SeqMode::Undeducible(_)
+                | SeqMode::ExactStep(_)
+                | SeqMode::ExactRatio(_) => None,
             };
             if let Some(spec) = seq_spec {
                 Ok(Value::lazy_list(crate::gc::Gc::new(

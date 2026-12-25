@@ -3,6 +3,7 @@
 //! `registration_class_decl.rs` — no behavior change.
 
 use super::registration_class_body::ClassBodyCx;
+use super::registration_class_body_method_forms::method_sub_form_body;
 use super::*;
 use crate::symbol::Symbol;
 
@@ -387,7 +388,7 @@ impl Interpreter {
                 name: Symbol::intern(&resolved_method_name),
                 params: our_params.into(),
                 param_defs: our_param_defs.into(),
-                body: decl.body.clone(),
+                body: method_sub_form_body(&effective_param_defs, &decl.body),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: decl.is_hidden_from_backtrace,
                 is_implementation_detail: false,
