@@ -256,8 +256,12 @@ impl Interpreter {
         // A deferred element vivification token (`my \x = %h<missing>`) denotes
         // the element's container just as a promoted cell does: rakudo binds
         // the auto-vivifying container, so `x =:= Any` is False (#17656).
+        // An element bound straight to a value (`@d[0] := @a; my \c := @d[0]`)
+        // is that value.
         let is_cell = |v: &Value| {
-            matches!(v.view(), ValueView::ContainerRef(_)) || v.hash_entry_ref_denotes_container()
+            (matches!(v.view(), ValueView::ContainerRef(_))
+                && Self::bound_value_of_element(v).is_none())
+                || v.hash_entry_ref_denotes_container()
         };
         let own_cell = match self.find_local_slot(code, name) {
             Some(slot) => self.locals.get(slot).is_some_and(is_cell),
@@ -361,47 +365,6 @@ impl Interpreter {
         current
     }
 
-    /// Container identity (`=:=`) for indexed expressions (array/hash elements).
-    /// A `:=`-bound element holds a shared `ContainerRef` cell, so two bound
-    /// elements are the same container iff they hold the same cell `Arc`.
-    pub(super) fn exec_container_eq_indexed_op(
-        &mut self,
-        code: &CompiledCode,
-        left_name_idx: u32,
-        right_name_idx: u32,
-    ) {
-        let _right = self.stack.pop().unwrap();
-        let _left = self.stack.pop().unwrap();
-        let left_source = crate::vm::vm_value_helpers::const_str(code, left_name_idx);
-        let right_source = crate::vm::vm_value_helpers::const_str(code, right_name_idx);
-
-        // Same cell `Arc` at both slots → same container.
-        let left_elem = self.raw_element_at_encoded(left_source);
-        let right_elem = self.raw_element_at_encoded(right_source);
-        if let (Some(ValueView::ContainerRef(l)), Some(ValueView::ContainerRef(r))) = (
-            left_elem.as_ref().map(Value::view),
-            right_elem.as_ref().map(Value::view),
-        ) && crate::gc::Gc::ptr_eq(&l, &r)
-        {
-            self.stack.push(Value::TRUE);
-            return;
-        }
-        // Two elements bound to one aggregate (`@o[0] := @i; @o[1] := @i`)
-        // are that aggregate, not a container around it.
-        let bound_to_same = left_elem
-            .as_ref()
-            .and_then(Self::bound_value_of_element)
-            .zip(right_elem.as_ref().and_then(Self::bound_value_of_element))
-            .is_some_and(|(l, r)| match (l.view(), r.view()) {
-                (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
-                (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
-                _ => false,
-            });
-        // Same encoded source (e.g. @a[1] =:= @a[1])
-        let result = bound_to_same || left_source == right_source;
-        self.stack.push(Value::truth(result));
-    }
-
     /// Container identity (`=:=`) using raw container values.
     /// Compares HashEntryRef values to check if they
     /// reference the same hash slot.
@@ -448,24 +411,6 @@ impl Interpreter {
         let result = shares_container(&left, &right)
             && (containers_same_slot(&left, &right) || containers_same_slot(&right, &left));
         self.stack.push(Value::truth(result));
-    }
-
-    /// For an encoded source like "@b\0idx\01" (or "%h\0idx\0k"), look up the
-    /// raw element value stored at that array/hash slot — without
-    /// decontainerizing, so a `:=`-bound `ContainerRef` cell is returned as-is
-    /// for identity comparison.
-    fn raw_element_at_encoded(&self, encoded: &str) -> Option<Value> {
-        let sep_pos = encoded.find("\x00idx\x00")?;
-        let var_name = &encoded[..sep_pos];
-        let idx_str = &encoded[sep_pos + 5..];
-        match self.env().get(var_name).map(Value::view) {
-            Some(ValueView::Array(items, _)) => {
-                let i = idx_str.parse::<usize>().ok()?;
-                items.get(i).cloned()
-            }
-            Some(ValueView::Hash(hash)) => hash.get(idx_str).cloned(),
-            _ => None,
-        }
     }
 }
 
@@ -550,7 +495,14 @@ fn containers_same_slot(a: &Value, b: &Value) -> bool {
     // *values* and therefore must read through a cell.)
     match (a.view(), b.view()) {
         (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) => {
-            return crate::gc::Gc::ptr_eq(&x, &y);
+            // Elements bound straight to a value (`@o[0] := @i; @o[1] := @i`)
+            // are that value, not containers around it.
+            let bound = crate::runtime::Interpreter::bound_value_of_element;
+            return match (bound(a), bound(b)) {
+                (Some(x), Some(y)) => crate::runtime::utils::values_same_object(&x, &y),
+                (None, None) => crate::runtime::Interpreter::operands_are_one_container(a, b),
+                _ => crate::gc::Gc::ptr_eq(&x, &y),
+            };
         }
         (ValueView::ContainerRef(cell), _) | (_, ValueView::ContainerRef(cell)) => {
             // A `:=`-bound hash element is promoted to a `ContainerRef` cell
@@ -569,7 +521,15 @@ fn containers_same_slot(a: &Value, b: &Value) -> bool {
             {
                 return crate::gc::Gc::ptr_eq(&cell, &elem_cell);
             }
-            return false;
+            // A name or an element bound straight to a value is that value.
+            let held = if matches!(a.view(), ValueView::ContainerRef(_)) {
+                a
+            } else {
+                b
+            };
+            return !matches!(other.view(), ValueView::HashEntryRef { .. })
+                && crate::runtime::Interpreter::bound_value_of_element(held)
+                    .is_some_and(|value| crate::runtime::utils::values_same_object(&value, other));
         }
         _ => {}
     }
@@ -577,7 +537,15 @@ fn containers_same_slot(a: &Value, b: &Value) -> bool {
     let a_ref = a.hash_entry_locate();
     let b_ref = b.hash_entry_locate();
     if let (Some(a_slot), Some(b_slot)) = (a_ref, b_ref) {
-        a_slot.same_slot(&b_slot)
+        // An element that does not exist yet has no container: each read of it
+        // makes another promise of one.
+        a_slot.same_slot(&b_slot) && a_slot.peek().is_some()
+    } else if [a, b]
+        .iter()
+        .any(|v| matches!(v.view(), ValueView::HashEntryRef { .. }))
+    {
+        // An element whose own container is missing too.
+        false
     } else if a.is_any_type_object() && b.is_any_type_object() {
         // Two raw container reads that both hold the Any type object (the
         // uninitialized-scalar seed, PLAN 8.5 step 3) are distinct

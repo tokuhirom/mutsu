@@ -202,6 +202,9 @@ impl Interpreter {
         let operand = operand.as_varref().map_or(operand, |(_, value, _)| value);
         let is_type_object = if operand.is_container_ref() {
             is_type_object(&operand.deref_container())
+        } else if matches!(operand.view(), ValueView::HashEntryRef { .. }) {
+            // The topic of `given @a[9]`: an element that does not exist yet.
+            is_type_object(&operand.hash_entry_read())
         } else {
             is_type_object(operand)
         };

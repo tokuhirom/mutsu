@@ -296,7 +296,6 @@ impl OpCode {
             | OpCode::ContainerEq(..)
             | OpCode::ContainerEqNamed { .. }
             | OpCode::ContainerEqDeconted { .. }
-            | OpCode::ContainerEqIndexed { .. }
             | OpCode::ContainerEqRaw
             | OpCode::ContainerEqRawAggregate
             | OpCode::StrEqLocalConst { .. }

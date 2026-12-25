@@ -1190,6 +1190,11 @@ impl Interpreter {
         if self.marked_readonly_term(code, slot, sym) {
             return;
         }
+        // Nor when the frame that declared the term boxed its value for a
+        // nested routine (`my \c := 5; sub f { c }`, #24058).
+        if self.boxed_term_holds_value(slot, sym) {
+            return;
+        }
         // Nor has a `$` variable bound to a value or a readonly alias (#19694).
         if self.hand_on_readonly_binding_value(code, sym, slot) {
             return;

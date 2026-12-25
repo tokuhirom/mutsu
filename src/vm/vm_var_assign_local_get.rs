@@ -899,6 +899,31 @@ impl Interpreter {
         }
     }
 
+    /// Whether the sigilless term `sym` (in local `slot`, or a term of an
+    /// enclosing scope for `u32::MAX`) is bound to a bare value its frame boxed
+    /// so that a nested routine can read it: the cell is no container of the
+    /// program's.
+    // Cost: O(1): one slot read or one env probe.
+    pub(crate) fn boxed_term_holds_value(&self, slot: u32, sym: crate::symbol::Symbol) -> bool {
+        if crate::runtime::term_names::term_spelling(sym.as_str()).is_none() {
+            return false;
+        }
+        let held = if slot == u32::MAX {
+            self.env().get_sym(sym)
+        } else {
+            self.locals.get(slot as usize)
+        };
+        held.is_some_and(|v| {
+            v.is_container_ref()
+                && (Self::bound_value_of_element(v).is_some()
+                    || (crate::env::sigilless_readonly_keys_possible()
+                        && self
+                            .env()
+                            .get_sym(crate::meta_ns::MetaNs::SigillessReadonly.key(sym))
+                            .is_some_and(Value::truthy)))
+        })
+    }
+
     /// Re-decide the frame's own binding of `name` as readonly for `kind`, when
     /// a declaration-time mark (`constant`, `is readonly`-style traits, an
     /// immutable `:=` that kept a bare value) lands on a variable whose shared

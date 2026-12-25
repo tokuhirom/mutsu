@@ -246,6 +246,7 @@ impl Compiler {
                     self.code.emit(OpCode::TagElementSource {
                         container_idx,
                         positional: is_positional,
+                        observed: !topic_container::attribute_topic_unobservable(body),
                     });
                     self.fatalize_element_topic(topic);
                 } else if let Some(source) = self

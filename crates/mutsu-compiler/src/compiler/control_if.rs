@@ -370,7 +370,14 @@ impl Compiler {
             .iter()
             .any(|stmt| matches!(stmt, Stmt::Given { .. }) && !bound_to_param)
             .then(|| crate::with_desugar::condition_element_source(cond))
-            .flatten();
+            .flatten()
+            .map(|(container, positionals)| {
+                let observed = then_branch.iter().any(|stmt| {
+                    matches!(stmt, Stmt::Given { body, .. }
+                        if !topic_container::attribute_topic_unobservable(body))
+                });
+                (container, positionals, observed)
+            });
         let captured = capture.is_some();
         self.with_element_source_capture = capture;
         compile(self);

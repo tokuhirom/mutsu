@@ -100,7 +100,6 @@ impl Interpreter {
             | OpCode::ConsumeReifiedSeq
             | OpCode::ContainerEq(..)
             | OpCode::ContainerEqDeconted { .. }
-            | OpCode::ContainerEqIndexed { .. }
             | OpCode::ContainerEqNamed { .. }
             | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
