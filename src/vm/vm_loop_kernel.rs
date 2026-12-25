@@ -89,9 +89,8 @@ impl Interpreter {
         hot: bool,
         compiled_fns: &CompiledFns,
     ) -> Result<LoopOutcome, RuntimeError> {
-        use std::sync::atomic::Ordering::Relaxed;
         if !super::vm_kernel::kernels_enabled()
-            || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || super::vm_jit::user_infix_declared()
             // `state` variables are synced per iteration by the drivers.
             || !code.state_locals.is_empty()
         {
@@ -341,12 +340,6 @@ impl Interpreter {
             if r.is_err() {
                 return Ok(LoopOutcome::Declined);
             }
-        }
-        // A `"prefix$i"` key is built as the built-in interpolation builds
-        // it, which a user `^find_method` could intercept (the plain-piece
-        // fast path of `exec_string_concat_plain` asks the same).
-        if info.str_keys && crate::runtime::find_method_intercept::any_user_find_method() {
-            return Ok(LoopOutcome::Declined);
         }
         // A `~` over `Str` lanes is the plain-operand branch of `infix:<~>`.
         if info.str_concat && !self.strv_concat_ok() {
@@ -690,7 +683,6 @@ impl Interpreter {
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
                     elems_sites: typed.elems_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),
-                    str_keys: typed.str_keys,
                     elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
                     upvalue_index_reads: typed.upvalue_index_reads,
                     named_stores: typed.named_stores.clone().into_boxed_slice(),

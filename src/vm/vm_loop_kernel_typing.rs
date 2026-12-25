@@ -42,8 +42,7 @@ pub(super) struct Typed {
     /// Every join `(segment start, ip)` with the stack kinds it is entered with
     /// (a jump target, and each segment's end).
     pub(super) joins: BTreeMap<(usize, usize), Vec<K>>,
-    /// The region stores under a `"prefix$i"` key: the entry checks that the
-    /// interpolation is the built-in one (`any_user_find_method`).
+    /// The region stores under a `"prefix$i"` key.
     pub(super) str_keys: bool,
     /// The region reads a captured array's element (`IndexUpvalue`).
     pub(super) upvalue_index_reads: bool,

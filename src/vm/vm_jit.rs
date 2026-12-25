@@ -75,7 +75,7 @@ pub(super) fn resume_parked_panic() -> ! {
 #[cfg(feature = "jit")]
 pub(crate) const JIT_ENTRY_BAILOUT: u64 = 1;
 
-pub(crate) use crate::jit_flag::USER_INFIX_DECLS;
+pub(crate) use crate::jit_flag::{USER_INFIX_DECLS, user_infix_declared};
 
 /// Record one user infix-operator registration (see `USER_INFIX_DECLS`);
 /// `on_core_operands` says two plain core values might reach it.

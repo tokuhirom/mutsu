@@ -51,9 +51,7 @@ impl MapKernel {
         predicate: bool,
     ) -> Option<MapKernel> {
         use std::sync::atomic::Ordering::Relaxed;
-        if !super::vm_kernel::kernels_enabled()
-            || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-        {
+        if !super::vm_kernel::kernels_enabled() || super::vm_jit::user_infix_declared() {
             return None;
         }
         let slot = &code.jit.kernel;

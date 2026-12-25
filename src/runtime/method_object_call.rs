@@ -271,7 +271,7 @@ impl Interpreter {
         };
         if !crate::sym_in!(class_name, "Method" | "Submethod")
             || self.types.has_any_wrap_chains()
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_on(class_name)
             || self.has_user_method(class_name.as_str(), "CALL-ME")
         {
             return None;

@@ -121,7 +121,6 @@ impl Interpreter {
             || self.accessor_ref().get()
             || self.caches.qualified_method_memo_generation
                 != self.types.registry_write_generation()
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }

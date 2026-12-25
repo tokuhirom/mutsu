@@ -38,6 +38,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Process-global rather than per-interpreter for the same reason that flag is
 /// — a second interpreter in the same process merely inherits a conservative
 /// `true`.
+// Process flag: `@a[$i].m` reads the element before the call that decides which method,
+// of which class, receives it.
 static ANY_RAW_INVOCANT_METHOD: AtomicBool = AtomicBool::new(false);
 
 /// Raise the mirror. Called only from `Registry::note_raw_invocant_methods`, so

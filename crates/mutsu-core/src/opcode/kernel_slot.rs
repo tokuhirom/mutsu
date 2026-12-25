@@ -296,9 +296,6 @@ pub struct LoopKernelInfo {
     /// Sub calls `(CallFunc ip, arity)`, each resolved to a sub kernel at
     /// entry; the index is the call's slot in the callee table.
     pub calls: Box<[(u32, u8)]>,
-    /// The region stores under a `"prefix$i"` key, whose text the store
-    /// helper builds as the built-in interpolation would.
-    pub str_keys: bool,
     /// The slot of each array or hash the region reads, in the order the
     /// kernel's code indexes the entry's element views by. The entry declines
     /// a run whose reads arrive in another order.

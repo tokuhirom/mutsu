@@ -44,7 +44,7 @@ impl Interpreter {
             return None;
         };
         if method_sym.as_str().starts_with('!')
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_on(class_name)
             || self.types.method_wrapped_on(class_name, method_sym)
             || args.iter().any(|a| {
                 matches!(a.view(), ValueView::VarRef { .. }) || a.needs_hllize_for_binding()
@@ -92,7 +92,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = invocant.view() else {
             return None;
         };
-        if crate::runtime::find_method_intercept::any_user_find_method()
+        if self.types.find_method_on(class_name)
             || self.types.method_wrapped_on(class_name, method_sym)
         {
             return None;
