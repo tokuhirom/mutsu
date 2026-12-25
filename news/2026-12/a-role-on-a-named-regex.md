@@ -8,3 +8,6 @@ A regex with roles (`/a/ but Role` too) matches as the regex it is: `~~` gives
 the Match, and `.match`, `.subst`, `.split`, `.comb`, `.contains`, `.trans`,
 `s///` and interpolation into another regex work with it. `.contains`, `.trans`
 and interpolation also accept a plain named regex (`"ba".contains(&r)`) (#24029).
+
+`.AST` of a named regex shows its `is` traits, and an EVAL of the tree runs them
+(#23411).

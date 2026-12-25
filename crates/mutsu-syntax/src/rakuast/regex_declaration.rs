@@ -35,7 +35,7 @@ pub(super) fn view_node(
 /// `is export`, and an argument by its value, so an `is export` renders last and
 /// `is foo<x>` renders as `is foo("x")`.
 // Cost: O(t + a), t = traits and tags, a = size of the arguments.
-pub(super) fn traits(
+pub(super) fn view_traits(
     names: &NameScope,
     custom: &[(String, Option<Expr>)],
     is_export: bool,
