@@ -385,6 +385,8 @@ impl Interpreter {
                 return result;
             }
             let name_sym = crate::symbol::Symbol::intern(name);
+            let read = self.function_counts(name_sym, args)?;
+            let args = read.as_deref().unwrap_or(args);
             if let Some(native_result) = crate::vm::try_native_floor_ceiling(
                 name_sym,
                 args,

@@ -746,6 +746,11 @@ impl Interpreter {
         {
             value = read;
         }
+        // The invocant of a `Proxy` subclass's `my method FETCH` is the proxy
+        // itself: reading it for a check would run that FETCH again.
+        if pd.is_invocant && value.deref_container().is_proxy_value() {
+            return Ok(value);
+        }
         // A `Proxy` argument is type-checked by what its FETCH answers
         // (`sub f(Str $s is raw)` accepts a Proxy over a Str). An `is rw` /
         // `is raw` parameter that must keep the caller's Proxy re-binds it from
@@ -765,6 +770,12 @@ impl Interpreter {
                     value = self.auto_fetch_proxy(&inner)?;
                 }
             }
+        }
+        if !predicate_verified
+            && !nominal_verified
+            && let Some(err) = self.enum_param_mismatch(pd, &value)
+        {
+            return Err(err);
         }
         if let Some(constraint) = &pd.type_constraint
             && (!pd.is_type_only()

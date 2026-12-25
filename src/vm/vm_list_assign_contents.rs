@@ -56,7 +56,7 @@ impl Interpreter {
                     // slots, as in the general store (#22291).
                     crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
                     let body = std::sync::Arc::clone(&body);
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                 }
             }
             // One plain value is the array's only element.

@@ -1283,6 +1283,9 @@ impl Interpreter {
                 // copies its values out, so a not-yet-run array `.grep` need
                 // not alias its matches to the source's slots.
                 crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+                if name.starts_with('%') {
+                    crate::value::SeqBody::copy_pair_values_if_unshared(&body);
+                }
                 // A Seq over a lazy user iterator stays a lazy array.
                 let lazy_array = if name.starts_with('@') && body.needs_touch() {
                     self.lazy_array_from_seq(&body)?
@@ -1293,7 +1296,7 @@ impl Interpreter {
                     raw_popped = lazy_array;
                 } else if body.needs_touch() {
                     let body = std::sync::Arc::clone(&body);
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                     // `body` is shared by `raw_popped` (both alias the same
                     // `Arc<SeqBody>`), so the in-place reify above already
                     // updated it — no rebuild needed.

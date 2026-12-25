@@ -438,12 +438,12 @@ where
     // itemized *hash* stays opaque and dies "Odd number" like raku. A package
     // stash item (`%(Foo::EXPORT::DEFAULT::, Bar::EXPORT::DEFAULT::)`, a
     // `sub EXPORT` re-export) is a Map of its symbols and flattens likewise.
-    let items: Vec<Value> = items
-        .iter()
-        .map(crate::builtins::map_hash_coerce::unwrap_contained_pair)
-        .map(|v| crate::builtins::map_hash_coerce::stash_symbols(&v).unwrap_or(v))
-        .collect();
-    let mut iter = items.into_iter();
+    // Each item is moved, and dropped once it is stored: a second list of the
+    // same Pairs would make every one of them a cycle-collection candidate.
+    let mut iter = items
+        .into_iter()
+        .map(crate::builtins::map_hash_coerce::into_contained_pair)
+        .map(|v| crate::builtins::map_hash_coerce::stash_symbols(&v).unwrap_or(v));
     while let Some(item) = iter.next() {
         match item.view() {
             ValueView::Pair(key, boxed_val) => {

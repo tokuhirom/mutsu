@@ -26,6 +26,7 @@
 //! runs the frame (a tuple miss, not a deopt).
 
 use super::vm_method_kernel_value::NumCmp;
+use super::vm_operator_values::StrCmp;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
@@ -111,6 +112,7 @@ impl SpecBody {
         let mut seeds: Vec<(u8, u16)> = Vec::new();
         let mut stored_seeds: u16 = 0;
         let mut givens: Vec<SpecGiven> = Vec::new();
+        let mut maps: Vec<super::vm_spec_map_decl::SpecMap> = Vec::new();
         // The last of `givens` is being compiled.
         let mut in_given = false;
         let mut i = 0usize;
@@ -243,10 +245,13 @@ impl SpecBody {
                     }
                     continue;
                 }
-                // The same `my %h` in another branch, which shares its slot.
+                // The same `my %h` or `my @x` in another branch, which shares
+                // its slot.
                 OpCode::SetVarDynamic { .. }
                     if super::vm_spec_body_make::hash_decl_slot(body, i, &plan.locals)
-                        .is_some_and(|slot| hashes.contains(&slot)) =>
+                        .is_some_and(|slot| hashes.contains(&slot))
+                        || local_decl(body, i, &plan.locals)
+                            .is_some_and(|(slot, array)| array && arrays.contains(&slot)) =>
                 {
                     i += 1;
                     continue;
@@ -298,6 +303,23 @@ impl SpecBody {
                 {
                     width = w;
                     s
+                }
+                OpCode::CallMethod { .. }
+                | OpCode::CallMethodMut { .. }
+                | OpCode::MakeAnonSubParams(..)
+                | OpCode::MakeLambda(..)
+                    if let Some((map, w)) = super::vm_spec_map_decl::map_decl_shape(
+                        body,
+                        i,
+                        (&declared, &arrays),
+                        (&plan, inv_offset),
+                    ) =>
+                {
+                    width = w;
+                    maps.push(map);
+                    SOp::MapDecl {
+                        m: u8::try_from(maps.len() - 1).ok()?,
+                    }
                 }
                 _ if let Some((s, w)) = typed_op(
                     body,
@@ -420,6 +442,18 @@ impl SpecBody {
                 OpCode::LoadFalse => SOp::Bool(false),
                 OpCode::GetUpvalue { index, .. } if target.closure => {
                     SOp::Upvalue(u16::try_from(*index).ok()?)
+                }
+                OpCode::KeyUpvalueAt { .. }
+                | OpCode::IndexUpvalue { .. }
+                | OpCode::KeyUpvalue { .. }
+                    if target.closure
+                        && let Some(s) = super::vm_spec_map_decl::upvalue_index_op(
+                            op,
+                            &declared,
+                            def.param_defs.len(),
+                        ) =>
+                {
+                    s
                 }
                 OpCode::GetLocal(idx) if declared.contains(idx) => {
                     SOp::LocalGet(local_index(&declared, *idx)?)
@@ -691,8 +725,25 @@ impl SpecBody {
                 OpCode::NumLe => SOp::NumCmp(NumCmp::Le),
                 OpCode::NumGt => SOp::NumCmp(NumCmp::Gt),
                 OpCode::NumGe => SOp::NumCmp(NumCmp::Ge),
-                OpCode::StrEq => SOp::StrEq(false),
-                OpCode::StrNe => SOp::StrEq(true),
+                OpCode::StrEq => SOp::StrCmp(StrCmp::Eq),
+                OpCode::StrNe => SOp::StrCmp(StrCmp::Ne),
+                OpCode::StrLt => SOp::StrCmp(StrCmp::Lt),
+                OpCode::StrGt => SOp::StrCmp(StrCmp::Gt),
+                OpCode::StrLe => SOp::StrCmp(StrCmp::Le),
+                OpCode::StrGe => SOp::StrCmp(StrCmp::Ge),
+                OpCode::StrEqLocalConst { .. } | OpCode::StrCmpLocals { .. }
+                    if let Some(s) = super::vm_spec_str_cmp::str_cmp_op(
+                        body,
+                        op,
+                        (&declared, &plan),
+                        (def, inv_offset),
+                    ) =>
+                {
+                    s
+                }
+                OpCode::ReplaceBelow(n) if (1..=depth).contains(&(*n as usize + 1)) => {
+                    SOp::ReplaceBelow(u8::try_from(*n).ok()?)
+                }
                 OpCode::Not => SOp::Not,
                 OpCode::BoolCoerce => SOp::Truthy,
                 OpCode::Dup => SOp::Dup,
@@ -716,6 +767,11 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::Return if depth == 1 => SOp::Ret,
+                _ if let Some((check, read)) = super::vm_spec_sub_call::sub_index_arg(body, i) => {
+                    ops.push(check);
+                    src_ip.push(at);
+                    read
+                }
                 _ if let Some(s) = guard_op(body, op, i) => s,
                 _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
                 _ if let Some(s) = super::vm_spec_sub_call::sub_call_op(body, i) => s,
@@ -800,6 +856,7 @@ impl SpecBody {
         patch_jumps(&mut ops, &jumps, &start_of, &loops)?;
         super::vm_spec_body_finish::fuse_attr_index(&mut ops);
         let has_calls = ops_have_calls(&ops);
+        let asks_names = super::vm_spec_body_finish::ops_ask_names(&ops);
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {
@@ -832,6 +889,7 @@ impl SpecBody {
             local_slots: declared.clone().into_boxed_slice(),
             src_ip: src_ip.into_boxed_slice(),
             has_calls,
+            asks_names,
             accessor_calls: AtomicBool::new(false),
             attr_code_memo: AtomicU64::new(0),
             #[cfg(feature = "jit")]
@@ -859,6 +917,7 @@ impl SpecBody {
             seeds: seeds.into_boxed_slice(),
             stored_seeds,
             givens: givens.into_boxed_slice(),
+            maps: maps.into_boxed_slice(),
         })
     }
 

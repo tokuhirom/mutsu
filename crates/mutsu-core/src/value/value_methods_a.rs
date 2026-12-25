@@ -381,6 +381,31 @@ impl Value {
         }
     }
 
+    /// Whether this is one of the shapes a `Regex` takes: an anonymous
+    /// `/.../`, one carrying adverbs, or a named `regex`/`token`/`rule`.
+    // Cost: O(1).
+    pub fn is_regex_shape(&self) -> bool {
+        matches!(
+            self.view(),
+            ValueView::Regex(_)
+                | ValueView::RegexWithAdverbs(_)
+                | ValueView::Routine { is_regex: true, .. }
+        )
+    }
+
+    /// The regex under the roles mixed into it (`/a/ but R`, `&r does R`), or
+    /// the value itself when it is no such regex. Code that matches with a
+    /// regex reads it through this: the roles change what the object answers,
+    /// not what it matches.
+    // Cost: O(d), d = nested mixins (one in practice).
+    pub fn without_regex_roles(self) -> Value {
+        let inner = match self.view() {
+            ValueView::Mixin(inner, _) => inner.as_ref().clone().without_regex_roles(),
+            _ => return self,
+        };
+        if inner.is_regex_shape() { inner } else { self }
+    }
+
     /// Source-level provenance carried by a parser-created regex value, or
     /// `None` for synthesized/legacy values without a structural tree.
     pub fn regex_source_tree(&self) -> Option<&crate::regex_tree::RegexTree> {

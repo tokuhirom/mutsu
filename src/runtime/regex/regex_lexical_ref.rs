@@ -90,7 +90,7 @@ impl Interpreter {
             return Some(crate::runtime::regex::regex_alias_var_call::interp_call_value(value, case));
         }
         let value = match self.env.get(&key) {
-            Some(value) => value.clone().into_deref(),
+            Some(value) => value.clone().into_deref().without_regex_roles(),
             // `<&name>` in a method of a class whose body declares
             // `my regex name` (#21432).
             None if !lookup_name.starts_with('$') => return self.frame_lexical_regex(bare),
@@ -141,7 +141,7 @@ impl Interpreter {
                     return None;
                 }
             },
-            _ => value,
+            _ => value.without_regex_roles(),
         };
         match value.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => Some(value),

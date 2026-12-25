@@ -69,6 +69,12 @@ impl SubEntry {
         }
     }
 
+    /// The compiled body, when one was compiled.
+    // Cost: O(1).
+    pub(super) fn compiled_body(&self) -> Option<&super::vm_spec_body::SpecBody> {
+        self.cell.get().flatten()
+    }
+
     /// The body of code `cc`, compiled now for `args` when it was not tried
     /// before; `None` when it is outside the tier.
     // Cost: O(1); O(n) the first time, n = body ops.

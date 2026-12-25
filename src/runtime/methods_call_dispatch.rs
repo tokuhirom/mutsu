@@ -184,6 +184,16 @@ impl Interpreter {
             let inner = value.clone();
             return self.call_method_with_values_unviewed(inner, method, args);
         }
+        // A count that is no `Real` (`.head("2")`, `.head(1i)`).
+        if !args.is_empty()
+            && let method_sym = Symbol::intern(method)
+            && !matches!(self.method_counts(&target, method_sym, &args), Ok(None))
+            && !self.native_lever_a_user_override_sym(&target, method_sym)
+            && let Some(read) =
+                self.method_counts(&target, method_sym, &args)?
+        {
+            return self.call_method_with_values(target, method, read);
+        }
         // `Any` is not a `Cool`, so it does not answer `Cool`'s methods. Gated
         // here, ahead of every native/instance handler, because the by-name
         // native cascades below recognize the NAME and then stringify the
