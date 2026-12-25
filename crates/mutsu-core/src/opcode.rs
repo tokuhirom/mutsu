@@ -2447,6 +2447,10 @@ pub enum OpCode {
     /// branch) must stay one code path, or the container a `:=` bind gets and
     /// the container an argument gets could drift apart.
     MarkRwArgRefContextCallee(Box<RwArgCalleeMark>),
+    /// Stands right before the call of an `EVAL` (or of a method that
+    /// compiles in its caller's scope): the index into
+    /// [`CompiledCode::eval_scopes`] of the names in scope at that call.
+    EvalSite(u32),
     /// Slice 2a/2b (`docs/scalar-array-sharing.md`): signal that the next
     /// SetLocal/AssignExpr assigns to a `$` scalar via plain `=` and that the
     /// named source variable's container should be shared by reference. The
@@ -9237,13 +9241,15 @@ pub struct CompiledCode {
     /// not as terms holding a value: `Pointer[$_]` parameterizes the type
     /// (#23159).
     pub type_term_names: std::collections::HashSet<String>,
-    /// The lexicals the static scopes around this chunk's `EVAL` calls
-    /// declare, including those declared later in the source (#10511):
+    /// For each scope this chunk calls `EVAL` in, the sorted names of the
+    /// lexicals the static scopes around the call declare, including those
+    /// declared later in the source (#10511):
     /// rakudo's pads are static, so `EVAL '$y'` before `my $y` in the same
     /// block names a declared variable. The `EVAL` undeclared-variable check
     /// consults it; the run-time env only knows names already declared.
-    /// Empty unless the chunk calls `EVAL`.
-    pub eval_scope_names: std::collections::HashSet<String>,
+    /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
+    /// the chunk calls `EVAL`.
+    pub eval_scopes: Vec<Vec<String>>,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -10628,7 +10634,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
-            eval_scope_names: std::collections::HashSet::new(),
+            eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
@@ -14535,7 +14541,7 @@ impl CompiledCode {
         // cell) like any other free variable it writes (ADR-12529 §3, slice
         // 35). Without this the chunk reached `$log` by name through the
         // caller chain, and only the sub's return merge carried the write.
-        for chunk in self.class_body_chunk_codes() {
+        for chunk in self.type_body_chunk_codes() {
             for sym in &chunk.free_var_syms {
                 if !sym.with_str(|s| own.contains(s)) {
                     free.insert(*sym);

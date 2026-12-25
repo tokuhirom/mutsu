@@ -735,10 +735,8 @@ after store in closure=set2 set2
 outside=outer
 after the scope=set2
 --- differs
-gather
 EVAL
 after store in closure
-outside
 after the scope
 === module body
 my @later;

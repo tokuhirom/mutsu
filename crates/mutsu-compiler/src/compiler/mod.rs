@@ -957,7 +957,7 @@ mod declaration_plan_tests {
             .find(|op| matches!(&op.raw, Stmt::VarDecl { name, .. } if name == "y"))
             .expect("the `my $y = 1` deferred op");
         assert_eq!(var_op.kind, DeferredBodyOpKind::Plain);
-        assert!(var_op.chunk.is_none());
+        assert!(var_op.chunk.is_some());
         assert_eq!(
             var_op
                 .declared_vars
@@ -985,11 +985,11 @@ mod declaration_plan_tests {
         assert!(class_op.chunk.is_some());
         assert!(class_op.declared_vars.is_empty());
 
-        // Every other deferred op (the `SetLine` markers and the `say`
-        // statement) is `Plain` and keeps `chunk: None`.
+        // Every other deferred op here is a `Plain` statement that is
+        // compiled with the role.
         for op in &plan_r.deferred_body_ops {
             if op.kind == DeferredBodyOpKind::Plain {
-                assert!(op.chunk.is_none(), "unexpected chunk for {op:?}");
+                assert!(op.chunk.is_some(), "no chunk for {op:?}");
             }
         }
     }
@@ -3995,6 +3995,10 @@ impl Compiler {
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
             .extend(self.routine_scoped_names_here().cloned());
+        // What the statement of a package body sees around it, a closure in
+        // the statement sees too.
+        sub.package_body_lexicals
+            .extend(self.package_body_lexicals.iter().cloned());
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
         sub.class_body_our_code_vars
@@ -4497,7 +4501,7 @@ impl Compiler {
     /// which already models the same layout on the caller axis for `CALLER::`.
     /// Let this (EVAL) unit assign the `my &name` code variables the static
     /// scopes around its `EVAL` call declare (`names`, the calling chunk's
-    /// `CompiledCode::eval_scope_names`): `&h = { ... }` on such a name
+    /// `CompiledCode::eval_scopes`): `&h = { ... }` on such a name
     /// stores into the caller's container instead of being the read-only
     /// store a routine name gets (#13657).
     // Cost: O(n), n = `names`.
