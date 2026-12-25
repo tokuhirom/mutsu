@@ -71,5 +71,7 @@ impl Interpreter {
             || self.has_type(tc)
             || self.is_type_alias_constant(tc)
             || self.term_value(tc).is_some()
+            // An enum value (`Order::Less`).
+            || self.enum_param_value(tc).is_some()
     }
 }

@@ -3,7 +3,7 @@
 //! `registration_class_decl.rs` — no behavior change.
 
 use super::registration_class_body::ClassBodyCx;
-use super::registration_class_body_method_forms::method_sub_form_params;
+use super::registration_class_body_method_forms::method_sub_form_body;
 use super::*;
 use crate::symbol::Symbol;
 
@@ -381,14 +381,14 @@ impl Interpreter {
                 .as_str()
                 .to_string();
             let (our_params, our_param_defs) =
-                method_sub_form_params(&effective_params, &effective_param_defs);
+                self.class_method_sub_form(cx.name, &effective_params, &effective_param_defs);
             let func_def = crate::ast::FunctionDef {
                 is_cached: false,
                 package: Symbol::intern(cx.name),
                 name: Symbol::intern(&resolved_method_name),
                 params: our_params.into(),
                 param_defs: our_param_defs.into(),
-                body: decl.body.clone(),
+                body: method_sub_form_body(&effective_param_defs, &decl.body),
                 is_test_assertion: false,
                 is_hidden_from_backtrace: decl.is_hidden_from_backtrace,
                 is_implementation_detail: false,

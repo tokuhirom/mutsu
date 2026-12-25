@@ -144,7 +144,15 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
             .as_ref()
             .or(dvar.container_default.as_ref());
         let expr = if let Some(def_expr) = container_default {
-            dvar.default.clone().unwrap_or_else(|| def_expr.clone())
+            // A computed default is evaluated once, by the trait (#23939).
+            let computed = !matches!(def_expr, Expr::Literal(_));
+            dvar.default.clone().unwrap_or_else(|| {
+                if computed && !dvar.name.starts_with(['@', '%', '&']) {
+                    Expr::Literal(crate::ast::Literal::NIL)
+                } else {
+                    def_expr.clone()
+                }
+            })
         } else if let Some(default) = &dvar.default {
             default.clone()
         } else if dvar.name.starts_with('@') {

@@ -57,6 +57,19 @@ pub(crate) fn instance_days(value: &Value) -> Option<i64> {
     }
 }
 
+/// `Date.Numeric`, the day count (`Date + 1.5` is a number); any other value
+/// is returned unchanged.
+// Cost: O(1).
+pub(super) fn daycount_of_date(value: Value) -> Value {
+    match instance_days(&value) {
+        Some(days) => Value::int(days + DAYCOUNT_OF_EPOCH),
+        None => value,
+    }
+}
+
+/// The Modified Julian Day number of 1970-01-01.
+const DAYCOUNT_OF_EPOCH: i64 = 40587;
+
 /// Build a new Date-shaped instance for an arithmetic result: clones
 /// `original`'s full attribute set (preserving any custom subclass
 /// attributes, e.g. a `Date::YearDay`-style formatter) and overwrites
@@ -305,6 +318,17 @@ pub(super) fn numify_beside_temporal(left: Value, right: Value) -> (Value, Value
     let temporal =
         |v: &Value| instance_instant_raw(v).is_some() || instance_duration_raw_value(v).is_some();
     let plain = |v: &Value| matches!(v.view(), ValueView::Str(_) | ValueView::Bool(_));
+    // `Date + Bool` moves by whole days, as `Date + Int` does.
+    let bool_to_int = |v: Value| match v.view() {
+        ValueView::Bool(b) => Value::int(i64::from(b)),
+        _ => v,
+    };
+    if instance_days(&left).is_some() {
+        return (left, bool_to_int(right));
+    }
+    if instance_days(&right).is_some() {
+        return (bool_to_int(left), right);
+    }
     if temporal(&left) && plain(&right) {
         let right = crate::runtime::coerce_to_numeric(right);
         return (left, right);
