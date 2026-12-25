@@ -2026,7 +2026,7 @@ impl Compiler {
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                         && !is_native_type)
                 {
-                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                    let tc_idx = self.checked_type_constant(tc);
                     // Build the display name for error messages (e.g. "a" -> "$a")
                     let display_name = if name.starts_with('@')
                         || name.starts_with('%')

@@ -1650,6 +1650,11 @@ impl Interpreter {
     /// where it is written; see [`Self::written_param_constraint`].
     // Cost: as `written_param_constraint`.
     pub(crate) fn written_type_spelling(&self, registered: &str, constraint: &str) -> Option<String> {
+        // `Array[C]` is recorded whole, its lexical types by their registered
+        // names, only when it names one (`Compiler::note_written_param_types`).
+        if registered.contains('[') {
+            return Some(registered.to_string());
+        }
         let (base, smiley) = strip_type_smiley(constraint);
         // A `my` type of a package is indexed under its qualified name.
         let of_package = registered.contains('\u{0}') && crate::qualified::is_qualified_str(registered);

@@ -880,7 +880,7 @@ impl Compiler {
                         && let Some(tc) = type_constraint
                         && !custom_traits.iter().any(|(t, _)| t == "default")
                     {
-                        let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                        let tc_idx = self.checked_type_constant(tc);
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
                         self.code.emit(OpCode::TypeCheck(
                             tc_idx,
@@ -1217,7 +1217,7 @@ impl Compiler {
                             let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                             self.emit_set_var_type(name, name_idx2, tc_idx, false);
                             // TypeCheck wraps the value on the stack for native types
-                            let tc_idx2 = self.code.add_constant(Value::str(tc.clone()));
+                            let tc_idx2 = self.checked_type_constant(&tc);
                             self.code
                                 .emit(OpCode::TypeCheck(tc_idx2, None, false, false, false));
                             // Now Dup the wrapped value and store
@@ -1315,7 +1315,7 @@ impl Compiler {
                                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                                         self.emit_set_var_type(name, name_idx, tc_idx, false);
                                     }
-                                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                                    let tc_idx = self.checked_type_constant(tc);
                                     let display_name = format!("${}", name);
                                     let var_name_idx =
                                         self.code.add_constant(Value::str(display_name));
@@ -1527,6 +1527,7 @@ impl Compiler {
                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                         self.emit_set_var_type(name, name_idx, tc_idx, false);
                         let var_name_idx = self.code.add_constant(Value::str(format!("${name}")));
+                        let tc_idx = self.checked_type_constant(tc);
                         self.code.emit(OpCode::TypeCheck(
                             tc_idx,
                             Some(var_name_idx),

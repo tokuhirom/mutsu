@@ -66,10 +66,14 @@ impl Compiler {
     // Cost: O(p * s), p = parameters at every depth, s = scope frames.
     fn note_written_param_types(&self, param_defs: &[crate::ast::ParamDef]) {
         for pd in param_defs {
-            if let Some(constraint) = &pd.type_constraint
-                && let Some(registered) = self.written_param_type(constraint)
-            {
-                pd.code.set_written_type(registered);
+            if let Some(constraint) = &pd.type_constraint {
+                if let Some(registered) = self.written_param_type(constraint) {
+                    pd.code.set_written_type(registered);
+                } else if constraint.contains('[')
+                    && let Some(written) = self.written_type_text(constraint, true)
+                {
+                    pd.code.set_written_type(&written);
+                }
             }
             for nested in [&pd.sub_signature, &pd.outer_sub_signature]
                 .into_iter()
