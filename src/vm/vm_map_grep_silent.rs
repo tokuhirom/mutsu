@@ -194,7 +194,126 @@ fn called_method(code: &CompiledCode, op: &OpCode) -> Option<Symbol> {
     }
 }
 
+/// Record on the new stage `list` that it is `method(args)` of an unread
+/// `.map` / `.grep`, when its elements cannot run user code of their own
+/// (a `:as` or `:with` callback takes turns with the source's).
+// Cost: O(a), a = arguments.
+pub(crate) fn note_whole_call(list: &crate::value::LazyList, method: &str, args: &[Value]) {
+    let plain = |value: &Value| matches!(value.view(), ValueView::Int(_) | ValueView::Bool(_));
+    let plain_args = args.iter().all(|arg| match arg.view() {
+        ValueView::Pair(_, value) => plain(value),
+        _ => plain(arg),
+    });
+    if !plain_args || unread_source(list).is_none() {
+        return;
+    }
+    if let Some(spec) = &list.lazy_pipe {
+        spec.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .whole_call = Some((Symbol::intern(method), args.to_vec()));
+    }
+}
+
+/// Whether `value` is a Seq, a lazy list or an object, which may iterate by a
+/// method of its own, or a list with one inside.
+// Cost: O(n), n = nested elements.
+fn holds_unread(value: &Value) -> bool {
+    let value = value.deref_container();
+    matches!(
+        value.view(),
+        ValueView::LazyList(_) | ValueView::Instance { .. }
+    )
+        || value.is_seq_value()
+        || value
+            .as_list_items()
+            .is_some_and(|items| items.iter().any(holds_unread))
+}
+
+/// The `.map` / `.grep` Seq nothing has read that `list`, a stage nothing has
+/// read either, pulls: directly or through the pipe `map_grep_stream` builds.
+// Cost: O(1).
+fn unread_source(list: &crate::value::LazyList) -> Option<Value> {
+    let pulled = list
+        .cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|elements| !elements.is_empty());
+    if pulled {
+        return None;
+    }
+    let source = {
+        let spec = list.lazy_pipe.as_ref()?;
+        let spec = spec
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if spec.source_idx != 0 || spec.done {
+            return None;
+        }
+        spec.source.clone()
+    };
+    if source.is_seq_value() {
+        let ValueView::Seq(body) = source.view() else {
+            return None;
+        };
+        let unread = body.is_cached_map_grep_source() && body.is_empty();
+        return unread.then(|| source.clone());
+    }
+    let ValueView::LazyList(pipe) = source.view() else {
+        return None;
+    };
+    let streams = pipe.lazy_pipe.as_ref().is_some_and(|spec| {
+        matches!(
+            spec.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .index_transform,
+            Some(crate::value::IndexTransform::Identity)
+        )
+    });
+    if streams { unread_source(&pipe) } else { None }
+}
+
 impl Interpreter {
+    /// Every element of the unread stage `list`, by the built-in call it
+    /// stands for ([`note_whole_call`]): the callback runs in one bulk loop,
+    /// then the call reads its results. `None` when the stage has to be
+    /// stepped.
+    // Cost: the callback's calls plus the built-in call's.
+    pub(super) fn whole_stage_call(
+        &mut self,
+        list: &crate::value::LazyList,
+    ) -> Option<Result<Vec<Value>, RuntimeError>> {
+        let (method, args) = {
+            let spec = list.lazy_pipe.as_ref()?;
+            let spec = spec
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            spec.whole_call.clone()?
+        };
+        let source = unread_source(list)?;
+        if method == crate::sym!("flat") {
+            // A callback that answers a Seq of its own leaves it to the stage,
+            // which pulls it; the source has run in bulk either way.
+            let ValueView::Seq(body) = source.view() else {
+                return None;
+            };
+            let elements = match self.reify_seq_body(&body) {
+                Ok(elements) => elements,
+                Err(e) => return Some(Err(e)),
+            };
+            if elements.iter().any(holds_unread) {
+                return None;
+            }
+        }
+        Some(
+            self.call_method_with_values(source, method.as_str(), args)
+                .and_then(|result| match result.view() {
+                    ValueView::Seq(body) => self.reify_seq_body(&body),
+                    _ => Ok(result.as_list_items().unwrap_or_default().to_vec()),
+                }),
+        )
+    }
+
     /// Whether nothing can tell when the callbacks of this unread `.map` /
     /// `.grep` run (see the module comment).
     // Cost: O(b + n), b = bytecode of the callbacks, n = the implied names.

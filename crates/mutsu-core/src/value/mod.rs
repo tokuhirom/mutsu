@@ -4043,6 +4043,11 @@ pub struct MapGrepSpec {
     /// the callback again, as Rakudo's map iterator does. `None` when the last
     /// callback result was a plain value or a Slip that ended.
     pub pending_slip: Option<(Value, usize)>,
+    /// The built-in call this stage stands for (`unique` with its arguments),
+    /// when its source is a `.map` / `.grep` nothing has read: a consumer that
+    /// reads the whole stage makes that call on the source instead of stepping
+    /// it (#24307). The arguments are plain numbers and `Pair`s of `Bool`s.
+    pub whole_call: Option<(crate::symbol::Symbol, Vec<Value>)>,
 }
 
 /// A stateful iterator adaptor over one or more pull sources, carried by a

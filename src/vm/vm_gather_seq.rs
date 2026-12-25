@@ -204,7 +204,14 @@ impl Interpreter {
                 return None;
             }
             let fresh = Value::seq_body(body.take_map_grep_as_seq()?);
-            return Some(Self::lazy_flat_gather(fresh));
+            let flat = Self::lazy_flat_gather(fresh);
+            if let ValueView::Seq(stage) = flat.view()
+                && let Some(list) = stage.gather_source()
+                && let ValueView::LazyList(list) = list.view()
+            {
+                super::vm_map_grep_silent::note_whole_call(&list, method, args);
+            }
+            return Some(flat);
         }
         gather_stream_source(target).map(Self::lazy_flat_gather)
     }
