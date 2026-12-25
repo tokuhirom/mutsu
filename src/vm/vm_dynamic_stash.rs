@@ -176,17 +176,213 @@ impl Interpreter {
     // Cost: as `dynamic_stash_keyed_value`.
     pub(super) fn push_dynamic_stash_for_key(&mut self, code: &CompiledCode, key: &str) {
         let mut entries = ValueMap::default();
-        let found = self.dynamic_stash_keyed_value(code, key);
-        let found = if crate::parser::current_language_version_starts_with("6.e") {
-            self.dynamic_stash_6e_value(key, found)
-        } else {
-            found
-        };
+        let found = self.dynamic_stash_entry(code, key);
         if let Some(value) = found {
             entries.insert(key.to_string(), value);
         }
         let stash = self.pseudo_stash_hash_without_topic(entries);
         self.stack.push(stash);
+    }
+
+    /// [`Self::dynamic_stash_keyed_value`] as the language version of the
+    /// program reads it.
+    // Cost: as `dynamic_stash_keyed_value`.
+    fn dynamic_stash_entry(&mut self, code: &CompiledCode, key: &str) -> Option<Value> {
+        let found = self.dynamic_stash_keyed_value(code, key);
+        if crate::parser::current_language_version_starts_with("6.e") {
+            self.dynamic_stash_6e_value(key, found)
+        } else {
+            found
+        }
+    }
+
+    /// `__mutsu_dynamic_entry(key)`: the variable `DYNAMIC::{key}` names, as
+    /// the container it is where the key spells a scalar (#23955).
+    // Cost: as `dynamic_stash_keyed_value`.
+    pub(crate) fn builtin_dynamic_entry(&mut self, args: &[Value]) -> Value {
+        let Some(key) = args.first().map(Value::to_string_value) else {
+            return Value::NIL;
+        };
+        if self.current_code == 0 {
+            return Value::NIL;
+        }
+        // SAFETY: `current_code` is the address of the `CompiledCode` being
+        // executed, which is alive while one of its ops runs.
+        let code = unsafe { &*(self.current_code as *const CompiledCode) };
+        self.dynamic_stash_container(code, &key)
+            .unwrap_or(Value::NIL)
+    }
+
+    /// The variable `DYNAMIC::{key}` names: its container for a scalar, what
+    /// it holds for any other. `None` when no frame binds the key.
+    // Cost: as `dynamic_stash_keyed_value`.
+    pub(super) fn dynamic_stash_container(
+        &mut self,
+        code: &CompiledCode,
+        key: &str,
+    ) -> Option<Value> {
+        let found = self.dynamic_stash_entry(code, key)?;
+        let Some(name) = key.strip_prefix('$') else {
+            return Some(found);
+        };
+        if crate::vm::vm_var_ops::throw_if_failure(&found).is_err() || found.is_container_ref() {
+            return Some(found);
+        }
+        let Some(slot) = self.find_local_slot(code, name) else {
+            // `my $*x` of this frame that lives in its env alone.
+            if name.starts_with('*')
+                && let Some(held) = self.env().get_sym_in_frame(Symbol::intern(name)).cloned()
+            {
+                let cell = held.into_container_ref();
+                self.env_mut().insert(name.to_string(), cell.clone());
+                return Some(cell);
+            }
+            let cell = loan_env!(self, caller_var_cell(name, 1, true));
+            // From 6.e on a `$*x` may be `GLOBAL::<$x>`, which is in no frame.
+            return cell
+                .filter(|cell| {
+                    !name.starts_with('*')
+                        || crate::value::identity::values_identical(&cell.deref_container(), &found)
+                })
+                .or(Some(found));
+        };
+        let cell = found.into_container_ref();
+        self.register_held_slot_cell_constraint(code, slot, &cell, name);
+        self.locals[slot] = cell.clone();
+        self.env_mut().insert(name.to_string(), cell.clone());
+        Some(cell)
+    }
+
+    /// `DYNAMIC::{key} = value` for a key without the `*` of a dynamic: a
+    /// store into the `is dynamic` variable the dynamic scope finds.
+    // Cost: as `dynamic_stash_keyed_value`, plus the store.
+    pub(super) fn store_dynamic_stash_entry(
+        &mut self,
+        code: &CompiledCode,
+        key: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let Some(container) = self.dynamic_stash_container(code, key) else {
+            if crate::parser::current_language_version_starts_with("6.e") {
+                crate::vm::vm_var_ops::throw_if_failure(&Self::no_such_symbol_failure(&format!(
+                    "DYNAMIC::<{key}>"
+                )))?;
+            }
+            return Err(RuntimeError::new("Cannot modify an immutable Nil value"));
+        };
+        crate::vm::vm_var_ops::throw_if_failure(&container)?;
+        if key.starts_with(['@', '%']) {
+            let aggregate = container.into_deref();
+            return Ok(self
+                .store_into_aggregate_lvalue(&aggregate, value)?
+                .unwrap_or(aggregate));
+        }
+        match self.assign_lvalue_container(&container, value.clone()) {
+            Some(stored) => stored.map(|_| value),
+            None => Err(RuntimeError::assignment_ro(None)),
+        }
+    }
+
+    /// `__mutsu_dynamic_bind(key, binding)`: `DYNAMIC::{key} := binding`. From
+    /// 6.e on, the variable the dynamic scope finds is bound; before, any
+    /// binding is refused, as in Rakudo.
+    // Cost: as `dynamic_stash_keyed_value`.
+    pub(crate) fn builtin_dynamic_bind(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let [key, binding] = args else {
+            return Err(RuntimeError::new(
+                "__mutsu_dynamic_bind expects a key and a value",
+            ));
+        };
+        let key = key.to_string_value();
+        let is_dynamic_name = key.starts_with(['$', '@', '%', '&'])
+            && key.as_bytes().get(1) == Some(&b'*')
+            && key.len() > 2;
+        let unsupported = || {
+            RuntimeError::new(if is_dynamic_name {
+                "Binding to dynamic variables not yet implemented"
+            } else {
+                "This case of binding is not yet implemented"
+            })
+        };
+        if !crate::parser::current_language_version_starts_with("6.e") || self.current_code == 0 {
+            return Err(unsupported());
+        }
+        // SAFETY: as in `builtin_dynamic_entry`.
+        let code = unsafe { &*(self.current_code as *const CompiledCode) };
+        if is_dynamic_name {
+            return self.bind_dynamic_symbol(code, &key, binding.clone());
+        }
+        let Some(found) = self.dynamic_stash_entry(code, &key) else {
+            crate::vm::vm_var_ops::throw_if_failure(&Self::no_such_symbol_failure(&format!(
+                "DYNAMIC::<{key}>"
+            )))?;
+            return Err(unsupported());
+        };
+        crate::vm::vm_var_ops::throw_if_failure(&found)?;
+        let Some(name) = key.strip_prefix('$') else {
+            return Err(unsupported());
+        };
+        if let Some(slot) = self.find_local_slot(code, name) {
+            self.locals[slot] = binding.clone();
+            self.env_mut().insert(name.to_string(), binding.clone());
+        } else if !loan_env!(self, bind_nearest_caller_var(name, binding)) {
+            return Err(unsupported());
+        }
+        Ok(binding.clone())
+    }
+
+    /// `DYNAMIC::<$*x> := v`: `raw_key` is `$*x` and `val` the value, which may
+    /// carry the mark of a bind. A frame's own `$*x` comes first, then
+    /// `GLOBAL::<$x>`, then the process's.
+    // Cost: O(f), f = frames searched for the variable.
+    pub(super) fn bind_dynamic_symbol(
+        &mut self,
+        code: &CompiledCode,
+        raw_key: &str,
+        val: Value,
+    ) -> Result<Value, RuntimeError> {
+        let (sigil, bare) = (&raw_key[..1], &raw_key[2..]);
+        // The env key of the dynamic: `*x`, `@*x`, `%*x`, `&*x`.
+        let env_key = if sigil == "$" {
+            format!("*{bare}")
+        } else {
+            format!("{sigil}*{bare}")
+        };
+        let plain = |val: Value| match crate::vm::vm_var_assign_ops::split_bind_index_marker(val) {
+            Ok((bound, _)) => bound,
+            Err(plain) => plain,
+        };
+        if self.dynamic_declared_lexically(&env_key) {
+            let plain = plain(val);
+            // The binding is the declaring frame's: a by-name store
+            // reaches it, and is carried back across every return as a
+            // `$*x := v` the code does not declare is.
+            self.set_env_with_main_alias(&env_key, plain.clone());
+            self.record_foreign_dynamic_write(code, Symbol::intern(&env_key));
+            return Ok(plain);
+        }
+        let global = if sigil == "$" {
+            format!("GLOBAL::{bare}")
+        } else {
+            format!("{sigil}GLOBAL::{bare}")
+        };
+        if self
+            .get_env_with_main_alias(&global)
+            .is_some_and(|v| !v.is_nil())
+        {
+            let plain = plain(val);
+            // The store keeps it both in the `our` store and in the env of
+            // the frame that ran it; the stash and `$GLOBAL::x` read both.
+            let in_our = self.get_our_var(&global).is_some();
+            if in_our {
+                self.set_our_var(global.clone(), plain.clone());
+            }
+            if !loan_env!(self, set_in_holding_frame(&global, plain.clone())) && !in_our {
+                self.set_env_with_main_alias(&global, plain.clone());
+            }
+            return Ok(plain);
+        }
+        self.store_process_dynamic(&format!("{sigil}{bare}"), val, Some(code))
     }
 
     /// `GLOBAL::<$bare>` (or `@`/`%`), read the way `$GLOBAL::bare` is.

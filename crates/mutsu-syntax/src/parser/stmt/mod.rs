@@ -261,11 +261,35 @@ fn statement(input: &str) -> PResult<'_, Stmt> {
     let (input, _) = ws(input)?;
     precedence::brace_goal::as_statement(|| statement_inner(input))
         .map_err(|err| precedence::at_expression(err, input))
+        // A refusal that names no position of its own is about this statement.
+        .map_err(|err| {
+            let start = ws(input).map_or(input, |(rest, ())| rest);
+            err.or_at(start)
+        })
+}
+
+thread_local! {
+    /// Where the innermost statement being parsed starts: the address of its
+    /// text, only ever compared.
+    static STATEMENT_START: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether the innermost statement being parsed starts at `input`.
+// Cost: O(1).
+pub(in crate::parser) fn starts_at(input: &str) -> bool {
+    STATEMENT_START.get() == input.as_ptr() as usize
 }
 
 fn statement_inner(input: &str) -> PResult<'_, Stmt> {
     let (input, _) = ws(input)?;
+    let outer = STATEMENT_START.replace(input.as_ptr() as usize);
+    let result = statement_at(input);
+    STATEMENT_START.set(outer);
+    result
+}
 
+/// [`statement`] at its first character.
+fn statement_at(input: &str) -> PResult<'_, Stmt> {
     // Rakudo accepts a leading pipe before a declaration, including the
     // `|# ...` spelling used for a documentation line before a method.  The
     // pipe is an expression prefix in other contexts, but declaration parsers
