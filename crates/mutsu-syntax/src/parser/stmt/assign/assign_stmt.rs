@@ -527,7 +527,11 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             || after.starts_with("m/")
             || after.starts_with("m ")
         {
-            return Err(PError::obsolete("=~ to do pattern matching", "~~"));
+            return Err(PError::obsolete_at(
+                "=~ to do pattern matching",
+                "~~",
+                after,
+            ));
         }
     }
     // Simple assignment

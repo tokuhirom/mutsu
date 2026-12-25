@@ -137,6 +137,11 @@ impl Compiler {
         body: &[Stmt],
         supplied: ArgSupply,
     ) -> bool {
+        // The block around a `while COND -> $v {}`: what the condition reads is
+        // a parameter of the block around the loop.
+        if supplied == ArgSupply::None && crate::ast::is_loop_param_scope(body) {
+            return false;
+        }
         self.emit_inlined_body_placeholder_bind_value(body, supplied);
         self.emit_inlined_body_placeholder_arity_die(body, supplied)
     }

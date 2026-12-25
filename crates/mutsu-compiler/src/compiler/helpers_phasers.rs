@@ -301,6 +301,7 @@ impl Compiler {
         label: Option<&str>,
         wants_value: bool,
         loop_params: &[String],
+        owns_topic: bool,
     ) -> (Vec<Stmt>, Vec<Stmt>, Vec<Stmt>) {
         let has_first_exprs = super::enter_phaser_exprs::stmts_have_first_expr(body);
         if !Self::has_phasers(body) && !Self::stmts_have_enter_phaser_expr(body) && !has_first_exprs
@@ -428,8 +429,9 @@ impl Compiler {
         } else {
             Some(self.next_tmp_name("__mutsu_loop_result_"))
         };
-        // Save $_ from each iteration so LAST phasers can see it
-        let last_topic_var = if last_ph.is_empty() {
+        // Save $_ from each iteration so LAST phasers can see it. A block with
+        // no `$_` of its own sees the enclosing one there too (#24094).
+        let last_topic_var = if last_ph.is_empty() || !owns_topic {
             None
         } else {
             Some(self.next_tmp_name("__mutsu_loop_last_topic_"))
@@ -920,9 +922,10 @@ impl Compiler {
                 with_kind: None,
             }]
         } else {
+            last_state_bindings.append(&mut last_ph);
             vec![Stmt::If {
                 cond: Expr::Var(ran_var),
-                then_branch: last_ph,
+                then_branch: last_state_bindings,
                 else_branch: Vec::new(),
                 binding_var: None,
                 is_statement_modifier: false,

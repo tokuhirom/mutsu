@@ -315,7 +315,7 @@ pub fn sole_declaration(body: &[Stmt]) -> Option<&Stmt> {
 
 /// The expression reading the variable `name` (in `VarDecl` spelling).
 // Cost: O(n), n = name length.
-fn read_var(name: &str) -> Expr {
+pub(super) fn read_var(name: &str) -> Expr {
     match name.as_bytes().first() {
         Some(b'@') => Expr::ArrayVar(name[1..].to_string()),
         Some(b'%') => Expr::HashVar(name[1..].to_string()),
@@ -825,6 +825,13 @@ impl Hoist {
             } if !self.keep_enter && sole_declaration(body).is_none() => {
                 let body = std::mem::take(body);
                 *expr = self.enter_ahead(body, false);
+            }
+            // A parameter's default or an attribute's initializer has no
+            // statement list to declare in.
+            Expr::WhateverCurry(body, _) if !self.enter_only && !self.keep_enter => {
+                let decls = super::whatever_decls::lift(body);
+                self.around.before.extend(decls);
+                walk_expr_mut(self, expr);
             }
             Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => {
                 self.keeping_enter(|this| walk_expr_mut(this, expr));

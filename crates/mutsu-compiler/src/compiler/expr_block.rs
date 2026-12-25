@@ -167,6 +167,17 @@ impl Compiler {
                 };
                 self.compile_expr(&lookup);
             }
+            // `(temp OUTER::<$x>) + 1`: the save belongs to the scope the
+            // expression is in, and so does the name of the operand.
+            Stmt::SyntheticBlock(body)
+                if crate::ast::temporize::binds_operand(body)
+                    && let Some((last, first)) = body.split_last() =>
+            {
+                for stmt in first {
+                    self.compile_stmt(stmt);
+                }
+                self.compile_tail_stmt_value(last);
+            }
             // A sigil-less constant in expression position (`f((constant
             // FOO = EXPR))`, a block-final `constant FOO = EXPR`) is stored in
             // the term namespace (#9962), which only the statement-position
@@ -425,6 +436,14 @@ impl Compiler {
                         && self.is_element_loop_source(expr.peel_parens()) =>
                     {
                         self.compile_element_reference(expr.peel_parens());
+                    }
+                    // `with OUTER::<$x> { ... }`: the topic is the variable.
+                    None if Self::is_outer_entry(expr) => self.compile_outer_entry_cell(expr),
+                    // `with DYNAMIC::<$*x>`, `with $::($name)`.
+                    None if Self::names_symbolic_variable(expr)
+                        && let Some(source) = self.symbolic_container_source(expr) =>
+                    {
+                        self.compile_return_rw_arg(&source);
                     }
                     None => self.compile_expr(expr),
                 }
