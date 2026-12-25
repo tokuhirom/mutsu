@@ -4898,6 +4898,9 @@ impl Interpreter {
             // k = elements.
             OpCode::SinkPopAssign => {
                 self.sync_source_line(code, *ip);
+                // `$x .= List;` tagged its value as `$x`; the statement is over,
+                // so the next `for` does not iterate `$x` (#24289).
+                self.topic_state.container_ref_var = None;
                 if let Some(val) = self.stack.pop() {
                     // As in `SinkPop`: only a LazyList or a Seq needs the
                     // payload, so anything else skips the `view()` decode.

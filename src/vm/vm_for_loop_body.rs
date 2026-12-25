@@ -1211,7 +1211,9 @@ impl Interpreter {
                 let immutable_element = crate::value::readonly_cells_possible()
                     && promoted.as_ref().unwrap_or(&item).is_immutable_element();
                 let bare_buffer_item = immutable_element
-                    || ((source_value_buffer || spec.source_has_bare_items)
+                    || ((source_value_buffer
+                        || spec.source_has_bare_items
+                        || self.loop_source_var_is_value(spec, idx))
                         && !aliased
                         && !item.is_proxy_value());
                 // The per-item sibling of the compile-time `source_items_are_bare`

@@ -295,6 +295,19 @@ impl Interpreter {
         self.store_loop_source_var(code, source_var_locals, idx, &target, current_val);
     }
 
+    /// Whether item `idx` of a `for ($a, $b)` is read from a variable that is a
+    /// value and no container: a read-only parameter, a `:=` to a value.
+    // Cost: O(m), m = bytes of the name; O(1) when the source is no such list.
+    pub(super) fn loop_source_var_is_value(
+        &self,
+        spec: &crate::opcode::ForLoopSpec,
+        idx: usize,
+    ) -> bool {
+        spec.source_var_names
+            .get(idx)
+            .is_some_and(|name| self.name_is_readonly_binding(name))
+    }
+
     /// Store one loop-source variable, preferring the compiler-baked slot.
     ///
     /// §1.5: write straight into the compiler-baked local slot when known,

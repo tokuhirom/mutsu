@@ -150,7 +150,9 @@ fn grow(
         // Foo`) is an undefined invocant too: the binding vivifies through
         // an ordinary assignment, whose type check refuses an `Array` into
         // `my Int $x` (`X::TypeCheck::Assignment`), as Rakudo's does (#13823).
-        ValueView::Package(_) if place.name().is_some() && !role_type => {}
+        // The topic's container (`given $x { .push(1) }`) does so as well.
+        ValueView::Package(_)
+            if (place.name().is_some() || place.receiver_cell().is_some()) && !role_type => {}
         ValueView::Int(_)
         | ValueView::Num(_)
         | ValueView::Str(_)
@@ -163,7 +165,9 @@ fn grow(
     }
     if place.receiver_cell().is_some() {
         let mut fresh = Value::real_array(Vec::new());
-        if let ValueView::Package(name) = value.view() {
+        if let ValueView::Package(name) = value.view()
+            && name.as_str().starts_with("Array[")
+        {
             Interpreter::tag_element_value_type_in_place(&fresh, name.as_str());
         }
         if let Err(err) = vivify_cell(interp, place, &fresh) {
@@ -240,6 +244,18 @@ fn vivify_cell(
     let Some(cell) = place.receiver_cell() else {
         return Ok(());
     };
+    // A missing element's entry stores without the container's type check.
+    let entry = match cell.view() {
+        ValueView::ContainerRef(held) => held.load(),
+        _ => cell.clone(),
+    };
+    if let Some((ty, sigil)) = entry
+        .hash_entry_locate()
+        .and_then(|terminal| terminal.element_constraint())
+        && !interp.declared_type_accepts(&ty, fresh)?
+    {
+        return Err(interp.type_check_assignment_failure(sigil, &ty, fresh));
+    }
     match interp.assign_lvalue_container(cell, fresh.clone()) {
         Some(Err(err)) => Err(err),
         _ => Ok(()),
@@ -253,7 +269,8 @@ pub(crate) use crate::compile_shared::vivifies_undefined_receiver;
 pub(crate) use crate::compile_shared::vivifies_as_hash;
 
 /// The type a name holds when it is bound straight to a type object, with no
-/// container to vivify: a sigilless name (`my \s = Any`), the bare type word
+/// container to vivify: a sigilless name (`my \s = Any`, not `my \s = $x`,
+/// which is `$x`'s container), the bare type word
 /// of `Hash.ASSIGN-KEY(...)`, or a sigiled one bound to it (`my $x := Any`). A parameter or `for` alias is read-only for the
 /// assignment's own reason, which `vivify_binding` raises.
 // Cost: O(1), a tag probe, one env probe and one readonly probe.
@@ -271,7 +288,7 @@ pub(crate) fn containerless_type_object(
     // scalar arrives without its sigil, so neither test can mistake it.
     let sigilless = name.starts_with(crate::term_names::TERM_PREFIX);
     let bare_type_word = name == type_name && interp.env().get(name).is_none();
-    (sigilless
+    ((sigilless && !interp.var_has_container(name))
         || bare_type_word
         || interp
             .lexicals

@@ -224,18 +224,20 @@ fn lower_if(node: Conditional) -> Result<Stmt, ParseFailure> {
 
 /// `with` / `without`: the condition is evaluated once into a hidden temp,
 /// tested with `.defined`, and topicalizes the body.
-// Cost: O(n), n = size of the conditional.
+// Cost: O(n), n = size of the conditional (the condition is copied once for the
+// `else` block).
 fn lower_with(node: Conditional) -> Result<Stmt, ParseFailure> {
     let is_without = node.kind == ConditionalKind::Without;
     let tmp_name = crate::with_desugar::next_tmp_name();
     let tmp_var = Expr::Var(tmp_name.clone());
     let with_body = value_branch(&node.condition, &tmp_var, node.then)?;
+    let source = node.condition.clone();
     let cond = crate::with_desugar::defined_condition(is_without, &tmp_name, node.condition);
     let else_branch = if !node.clauses.is_empty() {
         let (clauses, else_clause) = lower_chain(node.clauses, node.else_block)?;
         vec![lower_if_chain(clauses, else_clause)?]
     } else if let Some(block) = node.else_block {
-        value_branch(&tmp_var, &tmp_var, block)?
+        value_branch(&source, &tmp_var, block)?
     } else {
         Vec::new()
     };
@@ -263,7 +265,7 @@ fn lower_chain(
     else_block: Option<ParsedBlock>,
 ) -> Result<(Vec<IfChainClause>, Option<ElseClause>), ParseFailure> {
     let mut lowered = Vec::with_capacity(clauses.len());
-    let mut last_orwith: Option<Expr> = None;
+    let mut last_orwith: Option<(Expr, Expr)> = None;
     for clause in clauses {
         match clause.kind {
             ClauseKind::Elsif => {
@@ -284,7 +286,7 @@ fn lower_chain(
                 let tmp = crate::with_desugar::next_tmp_name();
                 let tmp_var = Expr::Var(tmp.clone());
                 let then_branch = value_branch(&clause.condition, &tmp_var, clause.then)?;
-                last_orwith = Some(tmp_var);
+                last_orwith = Some((clause.condition.clone(), tmp_var));
                 lowered.push(IfChainClause {
                     cond: crate::with_desugar::defined_condition(false, &tmp, clause.condition),
                     then_branch,
@@ -300,7 +302,7 @@ fn lower_chain(
     let (binding_params, body) = match last_orwith {
         // The `else` of an `orwith` topicalizes the last tested value, like
         // the clause itself.
-        Some(topic) => (None, value_branch(&topic, &topic, block)?),
+        Some((source, topic)) => (None, value_branch(&source, &topic, block)?),
         None => block_parts(block)?,
     };
     Ok((

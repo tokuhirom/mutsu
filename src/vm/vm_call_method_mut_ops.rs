@@ -1417,11 +1417,17 @@ impl Interpreter {
                 // array reified, an undefined one vivified, a user method of the
                 // same name on an instance already answered.
                 if modifier.is_none() {
-                    let mut place = crate::builtins::method_table::ReceiverPlace::var_in(
-                        target_name,
-                        &target,
-                        code,
-                    )
+                    let topic = self.topic_to_vivify(code, target_slot, target_name, method);
+                    let mut place = match &topic {
+                        Some(cell) => {
+                            crate::builtins::method_table::ReceiverPlace::cell(cell, &target)
+                        }
+                        None => crate::builtins::method_table::ReceiverPlace::var_in(
+                            target_name,
+                            &target,
+                            code,
+                        ),
+                    }
                     .with_arg_sources(
                         arg_sources
                             .as_ref()

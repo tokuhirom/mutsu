@@ -4,6 +4,27 @@
 use super::*;
 
 impl Interpreter {
+    /// The container `$_` is bound to (the variable, element or entry a `for`
+    /// or `given` handed it), for a call of `method` that vivifies an undefined
+    /// receiver: `.push(5) for @a[0]` stores the new array in the element.
+    // Cost: O(1).
+    pub(super) fn topic_to_vivify(
+        &self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+        method: &str,
+    ) -> Option<Value> {
+        if name != "_" || !crate::compile_shared::writes_undefined_receiver_binding(method) {
+            return None;
+        }
+        let topic = match slot.filter(|slot| (*slot as usize) < code.locals.len()) {
+            Some(slot) => self.locals.get(slot as usize),
+            None => self.env().get_sym(crate::symbol::wk::topic()),
+        };
+        topic.filter(|topic| topic.is_container_ref()).cloned()
+    }
+
     /// The shared cell `$_` binds to for a `given`/`with` whose topic is the
     /// bare scalar variable `source` (the `TagContainerRef` name, with its
     /// compile-time `source_slot`), or `None` to keep binding the topic's
@@ -29,6 +50,19 @@ impl Interpreter {
             return None;
         }
         let source = source?;
+        // An enclosing topic that is a container already (`for @a { .push(5)
+        // without $_ }`) is the inner topic too.
+        let own_slot = source_slot.filter(|slot| *slot != u32::MAX);
+        if source == "_"
+            && let Some(outer) = match own_slot {
+                Some(slot) => self.locals.get(slot as usize),
+                None => self.env().get_sym(crate::symbol::wk::topic()),
+            }
+            && outer.is_container_ref()
+            && given_source_holds(outer, topic)
+        {
+            return Some(outer.clone());
+        }
         // A plain `$x` lexical: no sigil other than the scalar's (the
         // compiler stores scalars bare), no twigil. An outer topic counts when
         // it is a `$_` parameter, a local with a declared type (#24130).

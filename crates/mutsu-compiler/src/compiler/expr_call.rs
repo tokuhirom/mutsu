@@ -1,8 +1,8 @@
-use crate::lvalue_call::LvalueCallForm;
 use super::list_assign_slices::{
     SizedTargets, flatten_variable_lists, is_list_assign_target, is_variable_list, target_width,
 };
 use super::*;
+use crate::lvalue_call::LvalueCallForm;
 use crate::opcode::ListAssignStep;
 use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
@@ -2007,6 +2007,34 @@ impl Compiler {
                 sugar: false,
             };
             self.compile_expr(&method_call);
+        }
+        // `flat $a, @b[0]` hands on the containers of its arguments, as
+        // `($a, @b[0]).flat` does (#24265).
+        else if *name == crate::sym!("flat")
+            && args.len() >= 2
+            && !suppress_listop_rewrite
+            && args.iter().any(|arg| {
+                matches!(arg.peel_parens(), Expr::Var(_) | Expr::Index { .. })
+                    || Self::may_hand_out_container(arg)
+            })
+            && !args.iter().any(|arg| {
+                matches!(
+                    arg,
+                    Expr::Binary {
+                        op: TokenKind::FatArrow,
+                        ..
+                    }
+                )
+            })
+        {
+            self.compile_expr(&Expr::MethodCall {
+                target: Box::new(Expr::Grouped(Box::new(Expr::ArrayLiteral(args.to_vec())))),
+                name: *name,
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            });
         }
         // Rewrite shift(@arr)/pop(@arr) -> @arr.shift()/@arr.pop() for mutability
         else if matches!(name.resolve().as_str(), "shift" | "pop")
