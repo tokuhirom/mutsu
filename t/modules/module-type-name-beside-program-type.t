@@ -34,6 +34,10 @@ is M::typed-variable(), 'module class', 'a typed variable';
 is M::parameter(), 'module class', 'a parameter';
 is M::handled(), 'caught', 'an exception in a CATCH block';
 is M::smartmatched(), 'yes', 'a when block';
+is-deeply M::my-class-attribute(), ('TypeNamesOfPackage::Hidden', 'module my class'), 'an attribute of a my class type';
+is M::my-class-argument(), 'module my class', 'a method parameter of a my class type';
+is-deeply M::my-class-variable(), ('module my class', 2), 'variables of a my class type';
+is M::my-class-parameter(), 'module my class', 'a parameter of a my class type with a smiley';
 is Item.new.who, 'program', "the program's type stays the program's";
 
 done-testing;

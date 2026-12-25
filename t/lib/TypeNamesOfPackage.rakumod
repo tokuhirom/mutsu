@@ -14,6 +14,7 @@ class Holder {
     has Item $.bare;
 }
 class Marked does Mark { }
+class Keeper { has Hidden $.kept; method takes(Hidden $h) { $h.who } }
 
 our sub bare-class        { Item.new.who }
 our sub bare-my-class     { Hidden.new.who }
@@ -34,3 +35,7 @@ our sub typed-variable    { my Item $i .= new; $i.who }
 our sub parameter         { (sub (Item $i) { $i.who })(Item.new) }
 our sub handled           { try { Oops.new.throw; CATCH { when Oops { return 'caught' }; default { return 'missed' } } } }
 our sub smartmatched      { given Item.new { when Item { 'yes' }; default { 'no' } } }
+our sub my-class-attribute { Keeper.new.kept.^name, Keeper.new(kept => Hidden.new).kept.who }
+our sub my-class-argument  { Keeper.new.takes(Hidden.new) }
+our sub my-class-variable  { my Hidden $h = Hidden.new; my Hidden @h = Hidden.new, Hidden.new; $h.who, @h.elems }
+our sub my-class-parameter { (sub (Hidden:D $h) { $h.who })(Hidden.new) }

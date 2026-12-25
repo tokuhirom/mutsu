@@ -104,9 +104,13 @@ impl Compiler {
 
     /// The registered name of the type of a package that the bare word `name`
     /// names in this scope (`CompiledCode::package_type_words`). A `my` type is
-    /// found by the bindings of its scope.
+    /// found by the bindings of its scope, one of a class body around this code
+    /// by the running class.
     // Cost: O(s), s = scope frames.
     pub(super) fn package_type_word(&self, name: &str) -> Option<String> {
+        if self.class_body_types.contains(name) {
+            return None;
+        }
         self.written_param_type(name)
             .filter(|registered| {
                 !registered.contains('\u{0}') && crate::qualified::is_qualified_str(registered)

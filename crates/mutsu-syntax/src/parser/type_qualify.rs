@@ -47,6 +47,7 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
     let later = later_core_types(stmts, true);
     pass.in_scope(stmts, |pass, stmts| {
         for (stmt, later) in stmts.iter_mut().zip(later) {
+            pass.note_unit_package_classes(stmt);
             pass.pinned.push(later);
             pass.visit_stmt_mut(stmt);
             pass.pinned.pop();
@@ -66,6 +67,9 @@ pub struct UnitQualify {
     /// The `my` classes and roles of the statements so far
     /// ([`Qualify::lexical_classes`]).
     lexical_classes: HashMap<String, String>,
+    /// The `my` classes the statements of an open `unit` package declare so
+    /// far ([`Qualify::scopes`]).
+    package_classes: HashMap<String, String>,
     /// The `unit` packages an earlier statement opened: they hold the rest of
     /// the unit.
     open_units: Vec<Option<&'static str>>,
@@ -80,6 +84,7 @@ impl UnitQualify {
             local_names: HashSet::new(),
             later: later_core_types(top, true),
             lexical_classes: HashMap::new(),
+            package_classes: HashMap::new(),
             open_units: Vec::new(),
         }
     }
@@ -116,12 +121,14 @@ impl UnitQualify {
             declared: &self.declared,
             local_names: &self.local_names,
             packages: self.open_units.clone(),
-            scopes: vec![HashMap::new()],
+            scopes: vec![std::mem::take(&mut self.package_classes)],
             lexical_classes: vec![std::mem::take(&mut self.lexical_classes)],
             pinned: vec![pinned],
             routine_depth: 0,
         };
+        pass.note_unit_package_classes(stmt);
         pass.visit_stmt_mut(stmt);
+        self.package_classes = pass.scopes.swap_remove(0);
         self.lexical_classes = pass.lexical_classes.swap_remove(0);
         // A `unit` package the statement opened stays open for the ones after it.
         self.open_units = pass
@@ -254,6 +261,40 @@ fn lexical_classes(body: &[Stmt]) -> HashMap<String, String> {
         }
     }
     classes
+}
+
+/// Note in `scope` the `my` classes that `body`, statements of the package
+/// `prefix`, declares, by source name, under their storage name.
+// Cost: O(b), b = statements of `body`.
+fn note_package_classes(
+    scope: &mut HashMap<String, String>,
+    body: &[Stmt],
+    prefix: &str,
+    declared: &HashSet<String>,
+) {
+    let mut pending: Vec<&Stmt> = body.iter().collect();
+    while let Some(stmt) = pending.pop() {
+        match stmt {
+            Stmt::ClassDecl {
+                name,
+                is_lexical: true,
+                decl_id,
+                ..
+            } if *decl_id != 0
+                // A `my class` completing the package's own stub
+                // (`class S { ... }`) is that package class (#21778).
+                && !declared.contains(&format!("{prefix}::{name}")) =>
+            {
+                // A stub and its definition are one class: the stub's site
+                // names it, and the walk, from the back, reaches it last.
+                let full = format!("{prefix}::{name}\u{0}{decl_id}");
+                scope.insert(name.as_str().to_string(), full);
+            }
+            // A traited declaration is wrapped with its metadata.
+            crate::ast::sequence!(inner) => pending.extend(inner.iter().rev()),
+            _ => {}
+        }
+    }
 }
 
 /// For each statement of `body`, the names of core types that a `my` type
@@ -408,6 +449,26 @@ struct Qualify<'d> {
 }
 
 impl Qualify<'_> {
+    /// Before the unit's top-level statement `stmt`: note the `my` classes it
+    /// declares in the `unit` package around it, if one is open.
+    // Cost: O(1), or O(b) for the b statements `stmt` wraps.
+    fn note_unit_package_classes(&mut self, stmt: &Stmt) {
+        if let Some(prefix) = prefix(&self.packages)
+            && let Some(scope) = self.scopes.last_mut()
+        {
+            let mut classes = HashMap::new();
+            note_package_classes(
+                &mut classes,
+                std::slice::from_ref(stmt),
+                &prefix,
+                self.declared,
+            );
+            for (name, storage) in classes {
+                scope.entry(name).or_insert(storage);
+            }
+        }
+    }
+
     /// Runs `f` over `body` with the `my` classes it declares in scope.
     // Cost: O(b), b = statements of `body`, plus `f`.
     fn in_scope<B: ?Sized + AsRef<[Stmt]>>(
@@ -417,33 +478,7 @@ impl Qualify<'_> {
     ) {
         let mut scope = HashMap::new();
         if let Some(prefix) = prefix(&self.packages) {
-            let mut pending: Vec<&Stmt> = body.as_ref().iter().collect();
-            while let Some(stmt) = pending.pop() {
-                match stmt {
-                    Stmt::ClassDecl {
-                        name,
-                        is_lexical: true,
-                        decl_id,
-                        ..
-                    } if *decl_id != 0
-                        // A `my class` completing the package's own stub
-                        // (`class S { ... }`) is that package class (#21778).
-                        && !self.declared.contains(&format!("{prefix}::{name}")) =>
-                    {
-                        // A stub and its definition are one class: the
-                        // stub's site names it.
-                        scope
-                            .entry(name.as_str().to_string())
-                            .and_modify(|full: &mut String| {
-                                *full = format!("{prefix}::{name}\u{0}{decl_id}")
-                            })
-                            .or_insert_with(|| format!("{prefix}::{name}\u{0}{decl_id}"));
-                    }
-                    // A traited declaration is wrapped with its metadata.
-                    crate::ast::sequence!(inner) => pending.extend(inner.iter().rev()),
-                    _ => {}
-                }
-            }
+            note_package_classes(&mut scope, body.as_ref(), &prefix, self.declared);
         }
         let classes = if self.packages.is_empty() {
             lexical_classes(body.as_ref())

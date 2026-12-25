@@ -3,7 +3,7 @@ use Test;
 # A type declared in a package's body has its short name in that body only
 # (https://github.com/tokuhirom/mutsu/issues/24174).
 
-plan 27;
+plan 31;
 
 sub refused(Str $code, Str $name, Str $what) {
     throws-like { EVAL $code }, X::Undeclared::Symbols, $what,
@@ -29,6 +29,10 @@ refused 'module M15 { class N15 is export { }; class O15 { } }; import M15; O15'
 refused 'module M16 { class O16 is export { } }; O16', 'O16', 'an exported class without an import';
 
 is-deeply EVAL('module N1 { class P1 is export { } }; import N1; P1.^name'), 'N1::P1', 'an imported class';
+is-deeply EVAL('module N12 { my class P2 is export { } }; import N12; P2.^name'), 'N12::P2', 'an imported my class';
+is-deeply EVAL('module N13 { role P3 is export { } }; import N13; P3.^name'), 'N13::P3', 'an imported role';
+is-deeply EVAL('module N14 { subset P4 of Int is export }; import N14; P4.^name'), 'N14::P4', 'an imported subset';
+is-deeply EVAL('module N15 { enum P5 is export <a5> }; import N15; P5.enums.keys.List'), ('a5',), 'an imported enum';
 is EVAL('module N2 { class P2 { }; our sub f { P2.^name } }; N2::f()'), 'N2::P2', 'in a sub of the body';
 is EVAL('module N3 { class P3 { }; class Q3 { method m { P3.^name } } }; N3::Q3.m'), 'N3::P3',
     'in a class nested in the body';

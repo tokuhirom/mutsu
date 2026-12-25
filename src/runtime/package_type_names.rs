@@ -102,6 +102,13 @@ impl<'ast> Visit<'ast> for PackageTypes {
             | Stmt::EnumDecl { name, .. } => self.record(*name),
             _ => {}
         }
+        match stmt {
+            Stmt::ClassDecl { name, export_tags: Some(_), .. }
+            | Stmt::RoleDecl { name, is_export: true, .. }
+            | Stmt::SubsetDecl { name, is_export: true, .. }
+            | Stmt::EnumDecl { name, is_export: true, .. } => self.exported.push(*name),
+            _ => {}
+        }
         let package = package_with_body(stmt);
         self.open.extend(package);
         walk_stmt(self, stmt);

@@ -78,7 +78,16 @@ impl Interpreter {
         let generation = self.types.registry_write_generation();
         let sites = code.constants.len();
         let idx = name_idx as usize;
-        if let Some(own) = self.package_type_of_word(code, name_idx) {
+        if let Some(own) = self.package_type_of_word(code, name_idx)
+            // A `my enum` key of the routine is nearer.
+            && self
+                .lexical_enum_key_value(
+                    code,
+                    code.const_sym(name_idx),
+                    crate::vm::vm_value_helpers::const_str(code, name_idx),
+                )?
+                .is_none()
+        {
             let ty = Value::package(own);
             code.bareword_sites
                 .remember(sites, idx, generation, ty.clone(), None);

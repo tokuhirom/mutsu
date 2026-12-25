@@ -94,7 +94,11 @@ impl Compiler {
         // Those of the bodies further out are visible here as well.
         beside.extend(self.types_beside_scalars.iter().cloned());
         let saved_beside = std::mem::replace(&mut self.types_beside_scalars, beside);
+        let mut types = super::type_beside_scalar::body_types(body);
+        types.extend(self.class_body_types.iter().cloned());
+        let saved_types = std::mem::replace(&mut self.class_body_types, types);
         let result = f(self);
+        self.class_body_types = saved_types;
         self.class_body_names = saved;
         self.types_beside_scalars = saved_beside;
         result
@@ -116,6 +120,7 @@ impl Compiler {
         sub.unit_our_names.clone_from(&self.unit_our_names);
         sub.types_beside_scalars
             .clone_from(&self.types_beside_scalars);
+        sub.class_body_types.clone_from(&self.class_body_types);
         let Some(names) = self.unit_our_names.as_ref().filter(|n| !n.is_empty()) else {
             return;
         };
