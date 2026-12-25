@@ -307,6 +307,8 @@ impl Value {
             ValueView::Int(i) => NumBigInt::from(i),
             ValueView::BigInt(n) => (**n).clone(),
             ValueView::Num(f) => NumBigInt::from(f as i64),
+            ValueView::Bool(b) => NumBigInt::from(i64::from(b)),
+            ValueView::Enum { value, .. } => value.to_value().to_bigint(),
             ValueView::Rat(n, d) | ValueView::FatRat(n, d) => {
                 if d != 0 {
                     NumBigInt::from(n / d)

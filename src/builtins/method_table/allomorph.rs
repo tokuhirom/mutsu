@@ -37,7 +37,7 @@ const ALLOMORPH_NUMERIC: [&str; 12] = [
 /// `Allomorph` does not declare: a copy, `wordcase`, whose result Rakudo
 /// re-allomorphs, `Capture` and its container. (`gist` is `Str`'s, on the
 /// string part.)
-const ALLOMORPH_OWN: [&str; 4] = ["clone", "Capture", "wordcase", "VAR"];
+const ALLOMORPH_OWN: [&str; 6] = ["clone", "Capture", "wordcase", "VAR", "first", "item"];
 
 /// The names `Allomorph` declares about the allomorph itself, answered by its
 /// own rows with the allomorph as the invocant (`scalars::allomorph_own`).

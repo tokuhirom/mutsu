@@ -50,6 +50,16 @@ impl Interpreter {
         let ValueView::Enum { value, .. } = target.view() else {
             return None;
         };
+        // `Int`'s rounding methods, `conj` and `narrow` return their invocant.
+        if args.is_empty()
+            && matches!(value, EnumValue::Int(_))
+            && matches!(
+                method,
+                "floor" | "ceiling" | "round" | "truncate" | "conj" | "narrow"
+            )
+        {
+            return Some(Ok(target.clone()));
+        }
         let base: &[&str] = match value {
             EnumValue::Int(_) => &["Int", "Cool"],
             EnumValue::Str(_) => &["Str", "Cool"],

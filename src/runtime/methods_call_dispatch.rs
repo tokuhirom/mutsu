@@ -213,9 +213,10 @@ impl Interpreter {
                 method, "NQPMu", false,
             ));
         }
-        if super::any_cool_method_gate::fmt_has_no_candidate(&target, method) {
-            return Err(super::methods_signature_errors::builtin_method_no_match(
-                &target, method, &args,
+        if matches!(method, "fmt" | "split") && self.any_text_proto_has_no_candidate(&target, method)
+        {
+            return Err(super::methods_signature_errors::make_no_candidates_error(
+                method, &target, &args,
             ));
         }
         // A buffer is not a `Cool` either (#13313): the by-name text
@@ -236,7 +237,7 @@ impl Interpreter {
         if let Some(result) = self.cool_type_object_default_fmt(&target, method, &args) {
             return result;
         }
-        if let Some(result) = self.cool_type_object_string_method(&target, method) {
+        if let Some(result) = self.cool_type_object_string_method(&target, method, &args) {
             return result;
         }
         if let Some(err) = self.inherited_temporal_refusal(&target, method, args.len()) {

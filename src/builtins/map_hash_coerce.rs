@@ -35,6 +35,7 @@ fn odd_element_repr(v: &Value) -> String {
             "type object '{}'",
             crate::value::user_facing_type_name(name.as_str())
         ),
+        ValueView::Enum { enum_type, key, .. } => format!("{enum_type}::{key}"),
         _ => match crate::builtins::methods_0arg::native_method_0arg(v, crate::sym!("raku")) {
             Some(Ok(r)) => r.to_string_value(),
             _ => v.to_string_value(),
@@ -42,11 +43,36 @@ fn odd_element_repr(v: &Value) -> String {
     }
 }
 
+/// Whether `value` is a code object, which a hash cannot be filled from.
+// Cost: O(1).
+pub(crate) fn is_code(value: &Value) -> bool {
+    matches!(
+        value.deref_container().view(),
+        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+    )
+}
+
+/// What storing one code object in a `what` (`Hash`, `Map`) dies with: a block
+/// that was meant as a hash composer.
+// Cost: O(1).
+pub(crate) fn code_only_error(what: &str) -> RuntimeError {
+    RuntimeError::new(format!(
+        "Cannot use a Callable as the only argument to store in a {what}.  If the\n\
+         intent was to store the contents of a Hash, one should probably use the\n\
+         %( ) hash constructor instead of {{ }}.  Causes of {{ }} misinterpretation:\n\
+         - using ';' instead of ',' to separate values, as these imply statements\n\
+         - using '$_' or any placeholder variable, as they imply a block scope"
+    ))
+}
+
 /// The `X::Hash::Store::OddNumber` for a hash initializer of `count` elements
 /// whose last one is `last`, in rakudo's wording: `Only saw: ...` for a single
 /// element, `Found N (implicit) elements: / Last element seen: ...` otherwise.
 // Cost: O(|last|), the rendering of one element.
 pub(crate) fn odd_number_error(count: usize, last: Option<&Value>) -> RuntimeError {
+    if count == 1 && last.is_some_and(is_code) {
+        return code_only_error("Hash");
+    }
     let last = last
         .map(odd_element_repr)
         .unwrap_or_else(|| "Nil".to_string());
@@ -346,6 +372,10 @@ pub(crate) fn to_hash(target: Value, check_odd: bool) -> Result<Value, RuntimeEr
     if let Some(numbers) = number_string_items(&target) {
         return items_to_hash(&numbers, check_odd);
     }
+    // A `Range` is the list of its elements; an endless one has no hash.
+    if target.is_range() && !crate::builtins::methods_0arg::is_infinite_range(&target) {
+        return items_to_hash(&crate::runtime::utils::value_to_list(&target), check_odd);
+    }
     match target.view() {
         ValueView::Hash(map) => {
             // A Map (a Hash carrying the `Map` declared-type) coerces to a fresh
@@ -435,6 +465,9 @@ pub(crate) fn to_map(target: Value) -> Result<Value, RuntimeError> {
     }
     if number_string_items(&target).is_some() {
         return Err(make_odd_number_error(std::slice::from_ref(&target)));
+    }
+    if is_code(&target) {
+        return Err(code_only_error("Map"));
     }
     let mut result = 'hash: {
         if let ValueView::Hash(map) = target.view() {

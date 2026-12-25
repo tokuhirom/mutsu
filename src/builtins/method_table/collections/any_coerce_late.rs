@@ -207,9 +207,29 @@ fn mix_hash(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer
 }
 
 // Cost: O(n), n = elements of the receiver.
-fn map(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    if matches!(t.view(), ValueView::Package(_)) {
-        return Some(Ok(Value::package(crate::sym!("Map"))));
+fn map(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    if let ValueView::Package(name) = t.view() {
+        if i.type_matches_value("Map", t) {
+            return Some(Ok(if name == crate::sym!("Hash") {
+                Value::package(crate::sym!("Map"))
+            } else {
+                t.clone()
+            }));
+        }
+        // These read the elements of the invocant.
+        let name = name.resolve();
+        if matches!(
+            name.as_str(),
+            "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash" | "Pair"
+        ) {
+            return Some(Err(RuntimeError::new(format!(
+                "Cannot look up attributes in a {name} type object. Did you forget a '.new'?"
+            ))));
+        }
+        return Some(Err(crate::builtins::map_hash_coerce::odd_number_error(
+            1,
+            Some(t),
+        )));
     }
     Some(crate::builtins::map_hash_coerce::to_map(t.clone()))
 }
@@ -221,8 +241,15 @@ fn hash_coerce(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Ans
     if t.is_any_type_object() || t.is_nil() {
         return Some(Ok(Value::hash(ValueMap::default())));
     }
-    if matches!(t.view(), ValueView::Package(_)) {
-        return Some(Ok(Value::package(crate::sym!("Hash"))));
+    // A hash's type object is itself; any other one has no elements.
+    if let ValueView::Package(name) = t.view() {
+        return Some(Ok(if name == crate::sym!("Map") {
+            Value::package(crate::sym!("Hash"))
+        } else if i.type_matches_value("Map", t) {
+            t.clone()
+        } else {
+            Value::hash(ValueMap::default())
+        }));
     }
     if let Some(items) = super::any_list_hash::list_type_object_keyed(t) {
         return Some(i.build_hash_from_items_warning(items));

@@ -189,7 +189,12 @@ impl Interpreter {
             }
             return Ok(Value::truth(all));
         }
-        let items = Self::value_to_list(&target);
+        // A `Blob` is no `Iterable`: the reduction has one value, the Blob.
+        let items = if Self::is_buf_value(&target) {
+            vec![target]
+        } else {
+            Self::value_to_list(&target)
+        };
         self.reduce_list(callable, items)
     }
 

@@ -39,6 +39,10 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
     // elements rather than taking the whole mixin as one element.
     // Only an aggregate's mixin folds into its elements; a scalar object with
     // a role mixed in (`$attr does R`) stays one whole element.
+    // A `Blob` or a `Uni` is the list of its numbers.
+    if let Some(numbers) = crate::builtins::map_hash_coerce::number_string_items(&target) {
+        return to_set(Value::array(numbers), what);
+    }
     let unwrapped = crate::runtime::utils::strip_quanthash_mixin_elem(&target);
     if !std::ptr::eq(unwrapped, &target) {
         let inner = unwrapped.clone();
@@ -669,6 +673,10 @@ pub(crate) fn to_mix(target: Value, what: &str) -> Result<Value, RuntimeError> {
     // elements rather than taking the whole mixin as one element.
     // Only an aggregate's mixin folds into its elements; a scalar object with
     // a role mixed in (`$attr does R`) stays one whole element.
+    // A `Blob` or a `Uni` is the list of its numbers.
+    if let Some(numbers) = crate::builtins::map_hash_coerce::number_string_items(&target) {
+        return to_mix(Value::array(numbers), what);
+    }
     let unwrapped = crate::runtime::utils::strip_quanthash_mixin_elem(&target);
     if !std::ptr::eq(unwrapped, &target) {
         let inner = unwrapped.clone();

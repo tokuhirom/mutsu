@@ -219,14 +219,15 @@ pub(crate) fn keys(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
     Ok(Value::seq(vec![Value::int(0)]))
 }
 
-// Cost: O(1), the single scalar value is copied into the result Seq.
+/// `Any.values` is `self.list`: a `List`, not a `Seq`.
+// Cost: O(1), the single scalar value is copied into the result.
 pub(crate) fn values(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     // `Any(Bool)`: a `Bool` lists the `Bool` enumeration (ADR-11276 §9.145).
     if matches!(target.view(), ValueView::Bool(_)) {
         return Ok(enum_view(View::Values));
     }
     debug_assert!(scalar_like(target));
-    Ok(Value::seq(vec![target.clone()]))
+    Ok(Value::array(vec![target.clone()]))
 }
 
 // Cost: O(1), one index/value pair is produced.
@@ -267,7 +268,8 @@ pub(crate) fn antipairs(target: &Value, _args: &[Value]) -> Result<Value, Runtim
 
 /// `Any.reverse`: a scalar reverses to its one-element Seq, a hash to its
 /// pairs reversed, and anything else to its list reversed (`List.reverse`'s
-/// handler).
+/// handler). A type object, `Nil`, an enum value and a code object are lists of
+/// themselves; `List` and `Range` declare a `reverse` for instances alone.
 // Cost: O(1) for a scalar; O(e) otherwise, e = elements.
 pub(crate) fn reverse(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if scalar_like(target) {
@@ -278,5 +280,22 @@ pub(crate) fn reverse(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
         items.reverse();
         return Some(Ok(Value::seq(items)));
     }
-    super::list::reverse(target, args)
+    match target.view() {
+        ValueView::Package(name) if name != crate::sym!("Mu") => {
+            let name = name.resolve();
+            if matches!(name.as_str(), "List" | "Array" | "Slip" | "Range") {
+                return Some(Err(RuntimeError::parameter_invalid_concreteness(
+                    &name, &name, "reverse", "self", true, true,
+                )));
+            }
+            Some(Ok(Value::seq(vec![target.clone()])))
+        }
+        ValueView::Nil
+        | ValueView::Enum { .. }
+        | ValueView::Sub(_)
+        | ValueView::Routine { .. }
+        | ValueView::Regex(_)
+        | ValueView::RegexWithAdverbs(_) => Some(Ok(Value::seq(vec![target.clone()]))),
+        _ => super::list::reverse(target, args),
+    }
 }
