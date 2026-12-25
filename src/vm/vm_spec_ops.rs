@@ -310,6 +310,11 @@ pub(super) enum SOp {
     Jump(u16),
     /// `$x++` (`true`) or `$x--` as a statement on the body's `my` `k`.
     LocalStep(u8, bool),
+    /// `my ($a, $b) = LIST`: the list on top of the stack, into the first `n`
+    /// locals of `to`.
+    Destructure { n: u8, to: [u8; 4] },
+    /// `%h.item` or `@a.item` of the container on top of the stack.
+    ItemOf,
     /// `[$a, $b]`: an Array of the top `n` values.
     RealArray(u8),
     /// `($a, $b)`: a List of the top `n` values.

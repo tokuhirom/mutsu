@@ -279,7 +279,7 @@ impl Interpreter {
                     return Some(Step::Next);
                 }
                 let next = spec.loops.get(usize::from(l))?.next;
-                lr.leave();
+                lr.leave(spec);
                 Some(Step::Jump(next + 1))
             }
             SOp::ForStart { l, end, .. } => self
@@ -287,7 +287,7 @@ impl Interpreter {
                 .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
             SOp::ForLast(l) => {
                 let next = spec.loops.get(usize::from(l))?.next;
-                lr.leave();
+                lr.leave(spec);
                 Some(Step::Jump(next + 1))
             }
             SOp::ForNext { l, body } => {
@@ -339,26 +339,16 @@ impl Interpreter {
         let (ip, for_resume) = match in_try {
             Some((ip, state)) => (ip, Some(state)),
             None => {
-                let held = items.len();
-                match Self::spec_loop_resume(
+                let looped = Self::spec_loop_resume(
                     run.body,
                     &run.spec.loops,
                     (locals.as_slice(), lr),
-                    (ip, held),
-                ) {
-                    Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                        let own = items.split_off(depth);
-                        if let Some(
-                            crate::value::ForLoopResumeState::IntRange { body_stack, .. }
-                            | crate::value::ForLoopResumeState::List { body_stack, .. }
-                            | crate::value::ForLoopResumeState::CStyleLoop { body_stack, .. },
-                        ) = &mut state
-                        {
-                            *body_stack = own;
-                        }
-                        (loop_ip, state)
-                    }
-                    _ => (ip, None),
+                    ip,
+                    &mut items,
+                );
+                match looped {
+                    Some((state, loop_ip)) => (loop_ip, state),
+                    None => (ip, None),
                 }
             }
         };
@@ -792,6 +782,15 @@ impl Interpreter {
                 if self.spec_is_defined(stack.peek(0)?)? {
                     return Some(Step::Jump(t));
                 }
+            }
+            SOp::Destructure { n, to } => {
+                let to = to.get(..usize::from(n))?;
+                Self::spec_destructure(stack.peek(0)?, to, locals)?;
+                stack.pop()?;
+            }
+            SOp::ItemOf => {
+                let v = self.spec_item_of(stack.peek(0)?)?;
+                stack.set_top(v)?;
             }
             SOp::LocalStep(k, up) => {
                 let local = locals.get_mut(usize::from(k))?;

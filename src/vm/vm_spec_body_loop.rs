@@ -25,7 +25,7 @@ use super::vm_method_frame_plan::LocalInit;
 use super::*;
 
 /// The most loops one compiled body holds.
-pub(super) const MAX_SPEC_LOOPS: usize = 4;
+pub(super) const MAX_SPEC_LOOPS: usize = 8;
 
 /// One loop of a compiled body.
 #[derive(Debug, Clone, Copy)]
@@ -48,6 +48,9 @@ pub(crate) struct SpecLoop {
     pub(super) next: u16,
     /// What the loop runs over.
     pub(super) source: LoopSource,
+    /// The loop whose body this one is in. Only a `while` or `loop` is in
+    /// another one: `LoopRun` holds one array and one set of items.
+    pub(super) outer: Option<u8>,
 }
 
 /// What a compiled loop runs over.
@@ -66,8 +69,8 @@ pub(crate) enum LoopSource {
     Array,
     /// `@l.kv`: a plain List's or Array's indices and values.
     Kv,
-    /// `while COND { ... }`: no items; the condition's ops end at the body
-    /// code's ip `cond_end`. The counter is the number of finished iterations.
+    /// `while COND { ... }`, or `loop { ... }`, whose condition is a `True`:
+    /// no items; the condition's ops end at the body code's ip `cond_end`. The counter is the number of finished iterations.
     While { cond_end: u32 },
 }
 
@@ -235,10 +238,28 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
 }
 
 /// The ends of the condition and the body of the `WhileLoop` at op `at`, when
-/// it is a plain statement: no label, no value, no topic of its own.
+/// it is a plain statement: no label, no value, no topic of its own. A
+/// `loop { ... }` is a `while True { ... }`.
 // Cost: O(1).
 pub(super) fn while_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize)> {
     match body.ops.get(at)? {
+        OpCode::CStyleLoop {
+            cond_end,
+            step_start,
+            body_end,
+            label: None,
+            collect: false,
+        } if body.state_locals.is_empty()
+            && matches!(
+                body.ops.get(at + 1..*cond_end as usize)?,
+                [OpCode::LoadTrue]
+            )
+            && step_start == body_end
+            && body_end > cond_end
+            && (*body_end as usize) < body.ops.len() =>
+        {
+            Some((*cond_end, *body_end as usize))
+        }
         OpCode::WhileLoop {
             cond_end,
             body_end,
