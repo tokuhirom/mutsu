@@ -276,45 +276,9 @@ impl Interpreter {
                     return res.map(|v| (v, None));
                 }
             }
-            // The user candidates of a `multi method` (or an `augment`ed one) join
-            // the candidates the receiver inherits from a built-in `proto`
-            // (`Any.map`, `Any.elems`, `Mu.say`): a call none of the user's
-            // accepts reaches the built-in one, as in Rakudo
-            // (`class D { multi method elems(Int $x) }; D.new.elems` is 1).
-            // The row table has no signatures, so "the built-in is a multi" is
-            // approximated by "the receiver's MRO has a built-in of that name".
-            // TODO: rank the built-in's candidates with the user's (#12751).
-            // A type object reaches the built-in too when the user's candidates
-            // are all `:D` (`multi method Bool(::?CLASS:D:)` on `C.Bool` is
-            // `Mu.Bool`, False).
-            if !matches!(inv_value.view(), ValueView::Mixin(..))
-                && !self.dispatch.native_base_bypass_hit(&inv_value, Symbol::intern(method_name))
-                && self
-                    .lookup_proto_method(receiver_class_name, method_name)
-                    .is_none()
-            {
-                let mro = self.types.class_mro(receiver_class_name);
-                if crate::runtime::resolution_method_rank::builtin_method_level(&mro, method_name).is_some() {
-                    let v = self.run_core_type_builtin(inv_value, method_name, args)?;
-                    return Ok((v, None));
-                }
-            }
-            let sigs = self.format_method_candidate_signatures(
-                receiver_class_name,
-                method_name,
-                boundary_owner,
-            );
-            let profile = self.format_call_arg_profile(&args);
-            let concrete = !matches!(inv_value.view(), ValueView::Package(_));
-            return Err(
-                super::methods_signature_errors::make_multi_no_match_error_detailed(
-                    method_name,
-                    receiver_class_name,
-                    concrete,
-                    &profile,
-                    &sigs,
-                ),
-            );
+            return self
+                .user_multi_no_match(receiver_class_name, method_name, args, inv_value, boundary_owner)
+                .map(|v| (v, None));
         }
         // A field read on an `is repr('CStruct')` handle: the instance
         // carries the C pointer, so resolve the name against the struct's

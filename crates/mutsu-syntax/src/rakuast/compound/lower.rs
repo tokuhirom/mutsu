@@ -74,7 +74,7 @@ pub fn lower_compound_statement_with(
         return Ok(lower_dotty_statement(node, is_term));
     }
     if let CompoundMeta::BracketedMeta(..) = node.meta {
-        if !is_variable(&node.target) {
+        if !is_variable(&node.target) || node.op == "=" {
             return Ok(Stmt::Expr(bracketed_meta_expression(node)?));
         }
         let (name, value) = meta_assignment(node)?;
@@ -179,7 +179,7 @@ fn is_variable(target: &Expr) -> bool {
 /// metaoperator's value through its subscript.
 // Cost: O(n), n = size of the target and source.
 fn bracketed_meta_expression(node: CompoundAssign) -> Result<Expr, PError> {
-    if !is_variable(&node.target) {
+    if !is_variable(&node.target) || node.op == "=" {
         let CompoundMeta::BracketedMeta(meta, _) = node.meta else {
             return Err(PError::expected("bracketed metaoperator assignment"));
         };
@@ -244,10 +244,6 @@ fn meta_assignment(node: CompoundAssign) -> Result<(String, Expr), PError> {
             ));
         }
     };
-    // `@a Z= rhs`, `@a [Z=] rhs`: element-wise assignment, not `@a = (@a Z rhs)`.
-    if meta == crate::ast::parsed::BracketedMeta::Zip && node.op == "=" {
-        return Ok((name, zip_assign_call(node.target, node.source)));
-    }
     Ok((
         name,
         Expr::MetaOp {
