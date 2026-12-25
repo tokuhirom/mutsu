@@ -9778,6 +9778,8 @@ pub struct LocalSlotIndex {
     /// Whether any slot is a [`CompiledCode::readonly_term_slot`]: `false`
     /// answers [`CompiledCode::names_readonly_term`] without a name probe.
     any_readonly_term: bool,
+    /// [`CompiledCode::self_slot`].
+    self_slot: Option<u32>,
 }
 
 /// A plain user variable name (as opposed to an internal `__mutsu_*` key, a
@@ -11560,6 +11562,10 @@ impl CompiledCode {
                     .or_default()
                     .push(*slot);
             }
+            let self_sym = crate::symbol::wk::self_();
+            index.self_slot = [self_sym, crate::term_names::term_key_sym(self_sym)]
+                .iter()
+                .find_map(|sym| index.by_sym.get(sym)?.first().copied());
             index.any_readonly_term =
                 (0..self.locals.len()).any(|idx| self.readonly_term_slot(idx));
             index
@@ -11622,6 +11628,13 @@ impl CompiledCode {
             .get(&sym)
             .map(Vec::as_slice)
             .unwrap_or(&[])
+    }
+
+    /// The slot of the `self` parameter, else of the term `self` that a method
+    /// naming its invocant binds (`compile_shared::body_with_self`).
+    // Cost: O(1) amortized (the O(L) index is built on first use).
+    pub fn self_slot(&self) -> Option<u32> {
+        self.local_slot_index().self_slot
     }
 
     /// Every local slot whose `:=` alias env key is `alias`, in slot order.

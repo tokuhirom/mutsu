@@ -770,12 +770,16 @@ const CARRIER_COMPILE_CACHE_MAX_CONTEXTS_PER_ID: usize = 4;
 struct MapGrepCacheKey {
     origin: Arc<CompiledCode>,
     lexically_in_routine: bool,
+    /// Compiled for a reader that copies the value of the Pair the body ends
+    /// with (`resolution_map_grep::copied_pair_topic_block`).
+    copied_pairs: bool,
 }
 
 impl PartialEq for MapGrepCacheKey {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.origin, &other.origin)
             && self.lexically_in_routine == other.lexically_in_routine
+            && self.copied_pairs == other.copied_pairs
     }
 }
 
@@ -785,6 +789,7 @@ impl std::hash::Hash for MapGrepCacheKey {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         (Arc::as_ptr(&self.origin) as usize).hash(state);
         self.lexically_in_routine.hash(state);
+        self.copied_pairs.hash(state);
     }
 }
 

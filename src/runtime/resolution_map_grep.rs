@@ -210,6 +210,17 @@ pub(crate) fn topic_slot_candidate(data: &SubData) -> bool {
         && crate::compiler::for_topic_alias::topic_alias_unobservable(&data.body)
 }
 
+/// Whether `data` is an implicit-topic block ending in a Pair that cannot
+/// observe its topic's container once the Pair's value is copied
+/// (`{ $_[0] => $_ }` filling a hash, #23857). Its loop then runs a body of its
+/// own, whose topic is a slot and whose Pair takes the plain value.
+// Cost: O(n), n = AST nodes of the body.
+pub(crate) fn copied_pair_topic_block(data: &SubData) -> bool {
+    implicit_topic_block(data)
+        && !block_keeps_outer_topic(data)
+        && crate::compiler::for_topic_alias::copied_pair_topic_unobservable(&data.body)
+}
+
 /// Whether `data`'s only parameter is the topic itself: no parameters at all
 /// (`{ $_ * 2 }`), or a single plain `$_` -- what a WhateverCode (`* * 2`)
 /// is built with -- untyped, with no default, `where`, trait or
@@ -492,11 +503,13 @@ impl Interpreter {
     ///
     /// The body is tail-normalized (`normalize_tail_stmt_for_value`) only on a
     /// miss: the normalization clones the whole body AST, which a cache hit
-    /// never looks at.
+    /// never looks at. `copied_pairs`: [`copied_pair_topic_block`] holds and the
+    /// loop's reader copies the Pairs.
     // Cost: O(1) on a hit; one body compile otherwise.
     pub(super) fn compile_loop_block_cached(
         &mut self,
         data: &SubData,
+        copied_pairs: bool,
     ) -> (
         std::sync::Arc<crate::opcode::CompiledCode>,
         std::sync::Arc<crate::opcode::CompiledFns>,
@@ -511,6 +524,7 @@ impl Interpreter {
         let key = data.compiled_code.as_ref().map(|cc| MapGrepCacheKey {
             origin: cc.clone(),
             lexically_in_routine,
+            copied_pairs,
         });
         if let Some(key) = &key
             && let Some((code, fns)) = self.caches.map_grep_compile_cache.get(key)
@@ -548,7 +562,10 @@ impl Interpreter {
         // stack. Keep the unit tail there, including an output statement's
         // True result, instead of replacing the loop's bound topic.
         compiler.unit_tail_on_stack = true;
-        if topic_slot_candidate(data) {
+        if copied_pairs {
+            compiler.seed_copied_pairs();
+        }
+        if copied_pairs || topic_slot_candidate(data) {
             compiler.seed_topic_local();
         } else if super::map_grep_param_slots::slot_bindable_params(data) {
             compiler.seed_param_locals(&data.params);
@@ -1842,6 +1859,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         let key = analysis_cc.as_ref().map(|cc| MapGrepCacheKey {
             origin: cc.clone(),
             lexically_in_routine: false,
+            copied_pairs: false,
         });
         if let Some(key) = &key
             && let Some(hit) = self.gather_compile_cache.get(key)

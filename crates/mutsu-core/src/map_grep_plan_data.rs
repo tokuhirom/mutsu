@@ -45,6 +45,8 @@ pub struct InlineLoopPlan {
     /// otherwise. The chunk holds the plan, so it outlives it.
     pub shared_code: usize,
     pub lexically_in_routine: bool,
+    /// `MapGrepPlanSlot::pair_values_copied` of the slot the plan was built for.
+    pub pair_values_copied: bool,
     /// The tail-normalized body, compiled (see `compile_loop_block_cached`).
     pub code: Arc<CompiledCode>,
     pub fns: Arc<CompiledFns>,
@@ -78,6 +80,11 @@ pub struct InlineLoopPlan {
     /// (`code_reads_topic_only_from_slot`), so the loop binds no `_` / `$_` in
     /// the env at all while no user infix operator exists.
     pub topic_env_free: bool,
+    /// The body was compiled for a reader that copies the value of the Pair it
+    /// ends with (`resolution_map_grep::copied_pair_topic_block`). With
+    /// [`Self::topic_env_free`] it names nothing at all, so its captures need
+    /// not be installed.
+    pub copied_pair_topic: bool,
     /// See `frame_authoritative_set`.
     pub block_authoritative: Vec<Symbol>,
     /// Names the loop binds per iteration or the body declares: the params,
@@ -156,7 +163,7 @@ pub struct MapGrepPlanSlot {
 /// [`shared_plan_index`].
 #[derive(Default)]
 pub struct SharedInlinePlans(
-    std::sync::OnceLock<Box<[std::sync::OnceLock<Arc<InlineLoopPlan>>; 16]>>,
+    std::sync::OnceLock<Box<[std::sync::OnceLock<Arc<InlineLoopPlan>>; 32]>>,
 );
 
 impl Clone for SharedInlinePlans {
@@ -172,16 +179,25 @@ impl std::fmt::Debug for SharedInlinePlans {
     }
 }
 
-/// The index of a shared plan: its kind, compile context and topic mode.
+/// The index of a shared plan: its kind, compile context, topic mode and
+/// whether the reader copies the Pairs.
 // Cost: O(1).
-pub fn shared_plan_index(kind: InlineLoopKind, in_routine: bool, topic_per_element: bool) -> usize {
+pub fn shared_plan_index(
+    kind: InlineLoopKind,
+    in_routine: bool,
+    topic_per_element: bool,
+    pair_values_copied: bool,
+) -> usize {
     let k = match kind {
         InlineLoopKind::Map => 0,
         InlineLoopKind::MapRw => 1,
         InlineLoopKind::Grep => 2,
         InlineLoopKind::First => 3,
     };
-    k * 4 + usize::from(in_routine) * 2 + usize::from(topic_per_element)
+    k * 8
+        + usize::from(pair_values_copied) * 4
+        + usize::from(in_routine) * 2
+        + usize::from(topic_per_element)
 }
 
 impl SharedInlinePlans {

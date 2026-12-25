@@ -259,7 +259,7 @@ impl Interpreter {
                 && rw_param.is_none()
                 && plan.topic_env_free
                 && plan.topic_unobservable
-                && plan.captures.is_empty()
+                && (plan.captures.is_empty() || plan.copied_pair_topic)
                 && data.fixtures.is_none()
                 && super::resolution_map_grep::implicit_topic_block(&data)
                 && !data

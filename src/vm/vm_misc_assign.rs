@@ -981,8 +981,7 @@ impl Interpreter {
             && let ValueView::Hash(new_gc) = val.view()
             && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
         {
-            let new_gc = new_gc.clone();
-            val = crate::vm::vm_var_assign_ops::hash_inplace_reassign(old_gc, &new_gc);
+            val = crate::vm::vm_var_assign_ops::hash_inplace_refill(old_gc, val);
         } else if let Some(old_gc) = &inplace_old_array
             && let ValueView::Array(new_gc, kind) = val.view()
             && !crate::gc::Gc::ptr_eq(old_gc, &new_gc)
