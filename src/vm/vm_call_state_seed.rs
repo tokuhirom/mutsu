@@ -15,6 +15,42 @@
 use super::*;
 
 impl Interpreter {
+    /// Frame entry of a light call whose routine has `state` variables: install
+    /// the scope their keys resolve in and load them. The answer goes to
+    /// [`Self::leave_light_state`].
+    // Cost: O(1) without `state`; else as `load_routine_state_locals`.
+    #[inline]
+    pub(super) fn enter_light_state(
+        &mut self,
+        cf: &CompiledFunction,
+        func_name_sym: Symbol,
+    ) -> Option<Option<crate::state_scope::StateScopeId>> {
+        if cf.code.state_locals.is_empty() {
+            return None;
+        }
+        // A qualified call (`R::a(...)`) arrives under its spelled name.
+        let short = crate::qualified::last_segment(func_name_sym);
+        let saved = self.enter_routine_state_scope(cf, short.as_str(), short);
+        let seeded = cf.code.locals_sym.len() != cf.code.locals.len();
+        self.load_routine_state_locals(&cf.code, seeded);
+        saved
+    }
+
+    /// The exit of [`Self::enter_light_state`], while the callee's slots and
+    /// env are still in place.
+    // Cost: O(1) without `state`; else as `sync_routine_state_locals`.
+    #[inline]
+    pub(super) fn leave_light_state(
+        &mut self,
+        cf: &CompiledFunction,
+        saved: Option<Option<crate::state_scope::StateScopeId>>,
+    ) {
+        if !cf.code.state_locals.is_empty() {
+            self.sync_routine_state_locals(&cf.code);
+            self.lexicals.leave_routine_state_scope(saved);
+        }
+    }
+
     /// Load `code`'s persisted `state` values into the frame. A slot whose
     /// keys all miss the store (the variable is not initialized yet) gets the
     /// by-name env seed its frame entry skipped (see [`crate::vm::vm_call_state_seed::is_state_slot`]),
@@ -64,6 +100,11 @@ impl Interpreter {
     pub(super) fn sync_routine_state_locals(&mut self, code: &CompiledCode) {
         for (slot, key) in &code.state_locals {
             let scoped_key = self.lexicals.scoped_state_key(*key);
+            // The declaration has not run yet (the call returned before it):
+            // what the slot or the env holds is another variable of the name.
+            if self.lexicals.get_state_var(scoped_key).is_none() {
+                continue;
+            }
             let env_free = code.state_env_free.get(*slot).copied().unwrap_or(false);
             let current = if env_free {
                 self.locals.get(*slot)

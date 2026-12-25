@@ -651,7 +651,10 @@ impl Interpreter {
             // slot. Not entering them also means the frame may still be empty.
         } else if cf.code.locals_sym.len() == num_locals {
             for (i, sym) in cf.code.locals_sym.iter().enumerate() {
-                if param_slots.contains(&i) || cf.code.is_fresh_local(i) {
+                if param_slots.contains(&i)
+                    || cf.code.is_fresh_local(i)
+                    || crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
+                {
                     continue;
                 }
                 if let Some(val) = self.env().get_sym(*sym) {
@@ -1325,6 +1328,7 @@ impl Interpreter {
         if outer_is_unit && caller_env.is_some() {
             self.link_frame_to_code_unit(&cf.code);
         }
+        let saved_state_scope = self.enter_light_state(cf, func_name_sym);
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let entry_call_depth = self.call_frames.len();
         // Set when the prologue failed: the call's error is a binding error.
@@ -1483,6 +1487,7 @@ impl Interpreter {
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
                 self.pop_light_call_caller_frame(pushed_caller_frame);
+                self.lexicals.leave_routine_state_scope(saved_state_scope);
                 if cf.code.is_routine {
                     self.topic_state.set_when_matched(saved_when_matched);
                 }
@@ -1540,6 +1545,7 @@ impl Interpreter {
         // above (explicit return / fail / error / natural fall-through)
         // reaches this point, there is no early `return` between push and
         // here.
+        self.leave_light_state(cf, saved_state_scope);
         self.pop_routine();
         self.pop_light_call_caller_frame(pushed_caller_frame);
 

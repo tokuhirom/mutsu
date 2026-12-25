@@ -924,6 +924,7 @@ impl Interpreter {
             for (i, sym) in cf.code.locals_sym.iter().enumerate() {
                 if self.locals[i].is_nil()
                     && !cf.code.is_fresh_local(i)
+                    && !crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
                     && let Some(val) = self.env().get_sym(*sym)
                 {
                     self.locals[i] = val.clone();
@@ -987,6 +988,7 @@ impl Interpreter {
         if cf.code.is_routine {
             self.topic_state.set_when_matched(false);
         }
+        let saved_state_scope = self.enter_light_state(cf, func_name_sym);
         // Execute the function body.
         //
         // Panic-unwind safety (mirrors `call_compiled_function_positional_light`
@@ -1144,6 +1146,7 @@ impl Interpreter {
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
                 self.pop_light_call_caller_frame(pushed_caller_frame);
+                self.lexicals.leave_routine_state_scope(saved_state_scope);
                 if cf.code.is_routine {
                     self.topic_state.set_when_matched(saved_when_matched);
                 }
@@ -1190,6 +1193,7 @@ impl Interpreter {
         // above (explicit return / fail / error / natural fall-through)
         // reaches this point, there is no early `return` between push and
         // here.
+        self.leave_light_state(cf, saved_state_scope);
         self.pop_routine();
         self.pop_light_call_caller_frame(pushed_caller_frame);
 

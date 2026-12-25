@@ -343,8 +343,6 @@ const FAST_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
 
 /// The body features no light frame provides; the full call path does.
 const LIGHT_FRAME_REFUSES: FrameNeeds = FrameNeeds::NONE
-    // The clone-id setup.
-    .with(FrameNeeds::ONCE)
     // A pushed frame: introspection would resolve to the grand-caller.
     .with(FrameNeeds::CALLER_FRAME)
     // The samewith context.
@@ -359,7 +357,6 @@ const LIGHT_FRAME_REFUSES: FrameNeeds = FrameNeeds::NONE
 
 /// What neither light path with parameters provides.
 const LIGHT_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
-    .with(FrameNeeds::STATE)
     .with(FrameNeeds::CACHED)
     // The lvalue-return contract (`rw_return_context`).
     .with(FrameNeeds::RW_RESULT)
