@@ -19,6 +19,5 @@ operator (#23998):
 - `sub infix:<~~>`, `infix:<=>` and `infix:<:=>` are refused with
   `X::Syntax::Extension::SpecialForm`: the compiler reads them itself.
 
-Also without any declaration, `and`, `or`, `andthen` and their kin are now
-looser than the comma inside parentheses, `[ ]` and subscripts:
-`(1, 2 and 3, 4)` is `(3 4)`; it was `(1 3 4)`.
+Also without any declaration, a statement modifier in `[ ]` takes the whole
+list before it: `[1, 2 for ^2]` is `[(1, 2), (1, 2)]`; it was `[1, (2, 2)]`.

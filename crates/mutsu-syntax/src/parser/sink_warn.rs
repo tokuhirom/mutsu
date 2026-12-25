@@ -79,7 +79,7 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
     let span = STATEMENT_SPAN.with(|s| s.replace(SrcSpan::NONE));
     match stmt {
         Stmt::SetLine(..) => {}
-        Stmt::Expr(e) => warn_statement_expr(e, nil_hint, line.get(), span),
+        Stmt::Expr(e) => warn_statement_expr(e, nil_hint, line.get(), span, None),
         // The statements a desugaring groups (`:($a, $b) := @c`): written
         // blocks open with a marker.
         Stmt::Block(body) if is_modifier_body(body) => {}
@@ -111,7 +111,13 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
             // A modified statement is sunk. Only a loop or topicalizer
             // modifier alone (`1 while 0`) suggests `Nil`.
             ParsedStmt::Modified(m) => {
-                walk_stmt(&m.stmt, m.condition.is_none() && m.loop_.is_some(), line)
+                let nil_hint = m.condition.is_none() && m.loop_.is_some();
+                match m.stmt.as_ref() {
+                    Stmt::Expr(e) => {
+                        warn_statement_expr(e, nil_hint, line.get(), SrcSpan::NONE, Some(span))
+                    }
+                    stmt => walk_stmt(stmt, nil_hint, line),
+                }
             }
             // A declaration with a tail (`my $x = 1, 123`, `my $x = 1 and 2`) is
             // sunk like the plain `SyntheticBlock([head, tail])` it lowers to.
@@ -126,7 +132,7 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
                         }
                     }
                     // `my $v but True`: the whole statement is named.
-                    _ => warn_statement_expr(tail, nil_hint, line.get(), span),
+                    _ => warn_statement_expr(tail, nil_hint, line.get(), span, None),
                 }
             }
             // A declaration with sunk list items: each statement is sunk.
@@ -298,8 +304,16 @@ pub(super) fn warn_expr_sink(expr: &Expr, nil_hint: bool, line: i64) {
 /// [`warn_expr_sink`] for an expression that is a whole statement, `span`
 /// being the statement's: the worry names it by its source text (`Useless use
 /// of 1  +   2`), as rakudo does, and points at it.
+/// `modified` is the span of the statement that `expr` opens and a modifier
+/// ends (`$x + 1 while f()`), whose text is not the expression's.
 // Cost: O(n), n = the size of the expression (plus the statement's text).
-fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
+fn warn_statement_expr(
+    expr: &Expr,
+    nil_hint: bool,
+    line: i64,
+    span: SrcSpan,
+    modified: Option<SrcSpan>,
+) {
     // The text is read back only for what is reported: most statements are
     // not sunk at all (an `EVAL`'s value tail), and it costs more than
     // parsing them (#22586).
@@ -317,7 +331,7 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         }
         // An operator after a declaration (`my $v but True`) takes the
         // declaration as its operand, so the whole statement is named.
-        let span = if span.is_some() {
+        let span = if span.is_some() || modified.is_some() {
             span
         } else {
             SOURCE_SPAN.with(std::cell::Cell::get)
@@ -339,7 +353,7 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
     let Some(desc) = desc else {
         return;
     };
-    emit_at(desc, nil_hint, line, Some(span.from));
+    emit_at(desc, nil_hint, line, Some(modified.unwrap_or(span).from));
 }
 
 /// What names a literal that is a whole statement, whose source is `text`:

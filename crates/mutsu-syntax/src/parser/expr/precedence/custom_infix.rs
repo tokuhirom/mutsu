@@ -406,6 +406,20 @@ pub fn try_custom_infix_word<'a>(
     try_custom_infix_word_plain(r, left, min_level, max_level, operand)
 }
 
+/// The associativity of the declared infix `name`: its trait's, or that of the
+/// core operator it redefines.
+// Cost: O(s), s = enclosing parser scopes.
+pub(super) fn declared_assoc(name: &str) -> String {
+    crate::parser::stmt::simple::lookup_user_infix_assoc(name).unwrap_or_else(|| {
+        match name {
+            "andthen" | "orelse" | "notandthen" | "&" | "|" | "^" | "X" | "Z" | "(|)" | "(&)"
+            | "(-)" | "(^)" | "(+)" | "(.)" => "list",
+            _ => "left",
+        }
+        .to_string()
+    })
+}
+
 /// Parse one application of a user-declared `infix:<word>` operator, folding it
 /// into `left`. Returns `Ok(None)` when `r` does not open with a custom infix
 /// word whose precedence level falls in `(min_level, max_level]` — with `None`
@@ -469,14 +483,7 @@ fn try_custom_infix_word_plain<'a>(
     // list-associative: an overloaded `infix:<&>` or `infix:<X>` with no
     // `is assoc` trait is one call over every operand (`1 & 2 & 3 :adv`,
     // `$a X $b X $c`), as with the core operator.
-    let assoc = crate::parser::stmt::simple::lookup_user_infix_assoc(&name).unwrap_or_else(|| {
-        match name.as_str() {
-            "andthen" | "orelse" | "notandthen" | "&" | "|" | "^" | "X" | "Z" | "(|)" | "(&)"
-            | "(-)" | "(^)" | "(+)" | "(.)" => "list",
-            _ => "left",
-        }
-        .to_string()
-    });
+    let assoc = declared_assoc(&name);
     // A declared comparison word the core grammar chains (`eq ne lt gt le ge
     // eqv before after`) chains pairwise too, as the word does without a
     // declaration (#15659): `"a" eq "a" ne "b"` is `("a" eq "a") && ("a" ne

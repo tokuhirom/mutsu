@@ -52,13 +52,19 @@ fn normalize_array_items(items: Vec<Expr>) -> Vec<Expr> {
 }
 
 /// Render one array section: a single item stays bare; multiple items form a
-/// sub-list (`ArrayLiteral`, so they render as `(a, b)`).
-fn build_array_section(items: Vec<Expr>) -> Expr {
-    if items.len() == 1 {
-        items.into_iter().next().unwrap()
-    } else {
-        Expr::ArrayLiteral(normalize_array_items(items))
+/// sub-list (`ArrayLiteral`, so they render as `(a, b)`), unless an operator
+/// looser than the comma makes one value of them (`1, 2 and 3`).
+// Cost: O(n), n = size of the items.
+pub fn build_array_section(mut items: Vec<Expr>) -> Expr {
+    if items.len() > 1 {
+        items = normalize_array_items(items);
+        if items.len() != 1 {
+            return Expr::ArrayLiteral(items);
+        }
     }
+    items
+        .pop()
+        .unwrap_or_else(|| Expr::ArrayLiteral(Vec::new()))
 }
 
 /// `finalize_paren_sections` (parser) without the written sections.

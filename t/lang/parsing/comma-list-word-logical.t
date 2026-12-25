@@ -3,7 +3,7 @@ use Test;
 # `and`, `or`, `andthen` and their kin are looser than the comma, also inside
 # parentheses, an array composer and a subscript (#23998).
 
-plan 31;
+plan 36;
 
 is-deeply (1, 2 and 3, 4), (3, 4), 'and takes the whole list on both sides';
 is-deeply (0 or 2, 3 and 4), 0 || 4, 'and is tighter than or';
@@ -30,6 +30,11 @@ is-deeply [0 or 1, 2], [1, 2], 'an array composer: the list on the right';
 is-deeply [1 and (1, 2)], [1, 2], 'an array composer: one list flattens';
 is-deeply [1, 2 and 3; 4], [3, 4], 'an array composer with a semicolon';
 is-deeply [1, 2 and 3 for ^2], [3, 3], 'an array composer with a modifier';
+is-deeply [1, 2 for ^2], [(1, 2), (1, 2)], 'a modifier takes the whole list';
+is-deeply [1, 2 if 0], [], 'a modifier that does not run';
+is-deeply [1, 2, if 1], [1, 2], 'a modifier after a comma';
+is-deeply [1, 2 ... 5; 7], [(1, 2, 3, 4, 5).Seq, 7], 'a sequence in a section';
+is-deeply [1, 2 if 1; 3], [(1, 2), 3], 'a modifier in a section';
 
 my @a = (1, 2 and 3, 4);
 is-deeply @a, [3, 4], 'as an initializer';
