@@ -1,4 +1,8 @@
+use super::list_assign_slices::{
+    SizedTargets, flatten_variable_lists, is_list_assign_target, is_variable_list, target_width,
+};
 use super::*;
+use crate::opcode::ListAssignStep;
 use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
@@ -53,6 +57,45 @@ impl Compiler {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    /// The variable or the single element whose container `$x.item`,
+    /// `item($x)` or `$($x)` answers (#23831), for the sites that bind to the
+    /// container, step it or assign to it. `None` for any other expression,
+    /// and for a list or a slice, which `item` puts into a container of its own.
+    // Cost: O(n), n = wrappers around the variable or element.
+    pub(super) fn container_behind_item(expr: &Expr) -> Option<&Expr> {
+        let mut inner = expr.peel_parens();
+        let mut itemized = false;
+        loop {
+            let next = match inner {
+                Expr::MethodCall {
+                    target,
+                    name,
+                    args,
+                    modifier: None,
+                    ..
+                } if *name == crate::sym!("item") && args.is_empty() => target.as_ref(),
+                Expr::Call { name, args, .. } if *name == crate::sym!("item") => {
+                    match args.as_slice() {
+                        [arg] => arg,
+                        _ => return None,
+                    }
+                }
+                Expr::Itemize(item)
+                | Expr::Contextualizer {
+                    kind: crate::ast::ContextKind::Item,
+                    inner: item,
+                } => item,
+                Expr::Var(_) => return itemized.then_some(inner),
+                Expr::Index { index, .. } => {
+                    return (itemized && !Self::index_expr_is_slice(index)).then_some(inner);
+                }
+                _ => return None,
+            };
+            inner = next.peel_parens();
+            itemized = true;
         }
     }
 
@@ -329,13 +372,13 @@ impl Compiler {
     /// slurpy target. This is exactly the prefix that must be decontainerized
     /// into a value buffer up front (see the snapshot note in the list-assign
     /// branch); the slurpy tail is read lazily from the raw RHS.
-    fn list_assign_prefix_count(targets: &[Expr]) -> usize {
+    fn list_assign_prefix_count(sized: &SizedTargets) -> usize {
         let mut count = 0usize;
-        for target in targets {
+        for (target, one_value) in sized.targets.iter().zip(&sized.one_value) {
             // Resolve an inline `my $x` / `my @a` declaration to its sigil.
             let sigil_is_aggregate = |t: &Expr| -> Option<bool> {
                 match t {
-                    Expr::ArrayVar(_) | Expr::HashVar(_) => Some(true),
+                    Expr::ArrayVar(_) | Expr::HashVar(_) => Some(!one_value),
                     Expr::Var(_) | Expr::Whatever | Expr::Index { .. } => Some(false),
                     Expr::DoStmt(stmt) => match stmt.as_ref() {
                         Stmt::VarDecl { name, .. } => {
@@ -350,14 +393,7 @@ impl Compiler {
                 Some(true) => break, // first slurpy: stop counting
                 _ => {
                     count += match target {
-                        Expr::Index {
-                            index,
-                            is_positional: true,
-                            ..
-                        } => match index.as_ref() {
-                            Expr::ArrayLiteral(items) => items.len().max(1),
-                            _ => 1,
-                        },
+                        Expr::Index { index, .. } => target_width(index),
                         _ => 1,
                     };
                 }
@@ -993,20 +1029,7 @@ impl Compiler {
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
             && let Expr::ArrayLiteral(targets) = call.callable
-            && targets.iter().all(|t| {
-                matches!(
-                    t,
-                    Expr::Var(_)
-                        | Expr::ArrayVar(_)
-                        | Expr::HashVar(_)
-                        | Expr::CodeVar(_)
-                        | Expr::Whatever
-                        | Expr::Index { .. }
-                        | Expr::MultiDimIndex { .. }
-                        | Expr::MethodCall { .. }
-                        | Expr::DynamicMethodCall { .. }
-                ) || matches!(t, Expr::DoStmt(s) if matches!(s.as_ref(), Stmt::VarDecl { .. }))
-            })
+            && targets.iter().all(is_list_assign_target)
         {
             // ($a, $b, ...) = expr -- list assignment to existing variables
             // Consume the sunk-result flag immediately, before compiling the
@@ -1014,6 +1037,10 @@ impl Compiler {
             // used as THIS one's RHS (`($a,$b) = (($c,$d) = ...)`) must not
             // inherit it — its own result value is genuinely consumed here.
             let sunk_result = std::mem::take(&mut self.sunk_list_assign_result);
+            // The value of the assignment keeps the lists of variables.
+            let written: Vec<Expr> = targets.clone();
+            let sized = self.size_list_assign_targets(&flatten_variable_lists(targets));
+            let targets = &sized.targets;
             // 1. Compile the RHS and flatten to a list
             self.compile_expr(call.value);
             // The assignment iterates a Seq, which consumes it; a comma list or
@@ -1050,10 +1077,22 @@ impl Compiler {
             // global up front; the write loop then reads scalar/index values
             // from `snap` while the greedy `@`/`%` slurpy still reads the raw
             // lazy tail from `tmp` (so `($a, $b) = 1..Inf` stays lazy).
-            let prefix_count = Self::list_assign_prefix_count(targets);
+            let prefix_count = Self::list_assign_prefix_count(&sized);
             let snap_name = format!("__mutsu_destructure_snap_{}", self.code.constants.len());
             let snap_idx = self.code.add_constant(Value::str(snap_name.clone()));
-            if prefix_count > 0 {
+            // With a target only the run time can size, the values are taken
+            // from one list that shrinks target by target.
+            let run_time_widths = sized.has_run_time_width();
+            let (tmp_name, snap_name, snap_idx) = if run_time_widths {
+                self.emit_read_by_name(tmp_idx);
+                self.code
+                    .emit(OpCode::ListAssignStep(ListAssignStep::Snapshot));
+                self.emit_store_by_name(tmp_idx);
+                (tmp_name.clone(), tmp_name, tmp_idx)
+            } else {
+                (tmp_name, snap_name, snap_idx)
+            };
+            if prefix_count > 0 && !run_time_widths {
                 let slice = Expr::Index {
                     target: Box::new(Expr::Var(tmp_name.clone())),
                     index: Box::new(Expr::ArrayLiteral(
@@ -1078,7 +1117,7 @@ impl Compiler {
             // `$c` is undefined). `seen_slurpy` tracks that tail consumption.
             let mut seen_slurpy = false;
             let mut offset: usize = 0;
-            for target in targets.iter() {
+            for (at, target) in targets.iter().enumerate() {
                 // An inline `my $x` / `my @a` declaration in the LHS list
                 // (`(my $x, my $y) = 1, 2`) declares the variable first, then
                 // behaves exactly like a plain Var/ArrayVar/HashVar target. The
@@ -1104,6 +1143,20 @@ impl Compiler {
                 };
                 let start = self.code.ops.len();
                 match target {
+                    Expr::Index { .. } | Expr::MultiDimIndex { .. }
+                        if !seen_slurpy && let Some(width) = sized.widths[at] =>
+                    {
+                        let value = Expr::Var(self.take_list_assign_values(
+                            tmp_idx,
+                            width,
+                            std::mem::take(&mut offset),
+                        ));
+                        self.compile_expr(&crate::parser::assign_to_target_expr(
+                            target.clone(),
+                            value,
+                        ));
+                        self.code.emit(OpCode::Pop);
+                    }
                     Expr::Var(var_name) | Expr::CodeVar(var_name) => {
                         if seen_slurpy {
                             let nil_idx = self.code.add_constant(Value::NIL);
@@ -1133,6 +1186,20 @@ impl Compiler {
                         } else {
                             self.emit_assign_local_or_name(var_name);
                         }
+                        self.code.emit(OpCode::Pop);
+                        offset += 1;
+                    }
+                    Expr::ArrayVar(_) | Expr::HashVar(_) if sized.one_value[at] && !seen_slurpy => {
+                        let value = Expr::Index {
+                            target: Box::new(Expr::Var(snap_name.clone())),
+                            index: Box::new(Expr::Literal(crate::ast::Literal::int(offset as i64))),
+                            is_positional: true,
+                            spelling: Default::default(),
+                        };
+                        self.compile_expr(&crate::parser::assign_to_target_expr(
+                            target.clone(),
+                            value,
+                        ));
                         self.code.emit(OpCode::Pop);
                         offset += 1;
                     }
@@ -1183,17 +1250,10 @@ impl Compiler {
                         is_positional,
                         ..
                     } => {
-                        // A positional slice (`@a[1,2]`) is a multi-item target:
+                        // A slice (`@a[1,2]`, `%h<a b>`) is a multi-item target:
                         // it consumes `width` RHS items and receives them as a
                         // slice. A single-index target consumes one item.
-                        let width = if *is_positional {
-                            match index.as_ref() {
-                                Expr::ArrayLiteral(items) => items.len().max(1),
-                                _ => 1,
-                            }
-                        } else {
-                            1
-                        };
+                        let width = target_width(index);
                         // Read from the decontainerized prefix snapshot while in
                         // the prefix; after a slurpy, keep the raw `tmp` (these
                         // trailing positions are out of the snapshot's range).
@@ -1325,9 +1385,19 @@ impl Compiler {
             // An inline `my $x` target was already declared+assigned in the loop
             // above; read it back as its plain Var/ArrayVar/HashVar so this does
             // NOT re-run the declaration (which would re-initialize it to Nil).
-            let result_targets: Vec<Expr> = targets
+            let mut assigned = targets.iter();
+            let result_targets: Vec<Expr> = written
                 .iter()
+                .map(|t| match t.peel_parens() {
+                    Expr::ArrayLiteral(items) if is_variable_list(t) => {
+                        Expr::ArrayLiteral(assigned.by_ref().take(items.len()).cloned().collect())
+                    }
+                    _ => assigned.next().cloned().unwrap_or(Expr::Whatever),
+                })
                 .filter(|t| !matches!(t, Expr::Whatever))
+                .collect();
+            let result_targets: Vec<Expr> = result_targets
+                .iter()
                 .map(|t| {
                     if let Expr::DoStmt(stmt) = t
                         && let Stmt::VarDecl { name: vn, .. } = stmt.as_ref()

@@ -13,7 +13,7 @@ use super::rebind::param_rebinds;
 use super::{Ctx, Scope, ScopeDiagnostic};
 use crate::ast::parsed::BlockParams;
 use crate::ast::var_marks::{DeclSite, TermMark};
-use crate::ast::{ConstantSigil, Expr, LitView, SignatureDecl, Stmt};
+use crate::ast::{ConstantSigil, Expr, LitView, SignatureDecl, SrcSpan, Stmt};
 
 /// What declared a name of a scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,8 +22,10 @@ pub(super) enum Declared {
     Implied,
     /// A variable declaration, by its place in the source.
     Variable(DeclSite),
-    /// A routine; `family` for a `multi` or a `proto`.
-    Routine { family: bool },
+    /// A routine; `family` for a `multi` or a `proto`. `site` is where the
+    /// name of one with a body stands: a stub has none, and neither has a
+    /// declaration the parser made.
+    Routine { family: bool, site: Option<SrcSpan> },
 }
 
 /// A "Redeclaration of symbol" worry.
@@ -184,7 +186,10 @@ impl Ctx {
                 if matches!(literal.view(), LitView::Package(_) | LitView::Other));
         let renames = *constant == Some(ConstantSigil::Code) && matches!(value, Expr::CodeVar(_));
         let now = match written {
-            _ if renames => Declared::Routine { family: true },
+            _ if renames => Declared::Routine {
+                family: true,
+                site: None,
+            },
             true => Declared::Variable(site),
             false => Declared::Implied,
         };
@@ -195,9 +200,9 @@ impl Ctx {
         if !written || same_declaration || generated {
             return;
         }
-        if fatal || earlier == (Declared::Routine { family: true }) {
+        let family = matches!(earlier, Declared::Routine { family: true, .. });
+        if fatal || family {
             if self.found.is_none() {
-                let family = matches!(earlier, Declared::Routine { family: true });
                 self.found = Some(match symbol.strip_prefix('&') {
                     Some(routine) if family => {
                         ScopeDiagnostic::RedeclaredRoutine(routine.to_string(), line)
@@ -242,19 +247,32 @@ impl Ctx {
         }
     }
 
-    /// Checks the lexical routine `name` against a `&` variable or parameter
-    /// its scope has already, and records it. Two routines of one name are
-    /// refused where they are installed.
+    /// Checks the lexical routine `name` against what its scope has already
+    /// under that name, and records it: a `&` variable or parameter, or
+    /// another routine with a body when neither is a `multi`.
     // Cost: O(|name|).
-    pub(super) fn check_redeclared_routine(&mut self, name: &str, family: bool) {
+    pub(super) fn check_redeclared_routine(
+        &mut self,
+        name: &str,
+        family: bool,
+        site: Option<SrcSpan>,
+    ) {
         let Some(symbol) = symbol(&format!("&{name}"), false) else {
             return;
         };
         let line = self.line;
-        let earlier = self.declare_symbol(symbol, Declared::Routine { family });
-        if matches!(earlier, Some(Declared::Implied | Declared::Variable(_)))
-            && self.found.is_none()
-        {
+        let earlier = self.declare_symbol(symbol, Declared::Routine { family, site });
+        let refused = match earlier {
+            Some(Declared::Implied | Declared::Variable(_)) => true,
+            // The same declaration may be met twice: a `BEGIN` is beside its
+            // replay.
+            Some(Declared::Routine {
+                family: false,
+                site: Some(first),
+            }) => !family && !self.repeats_declaration && site.is_some_and(|site| site != first),
+            _ => false,
+        };
+        if refused && self.found.is_none() {
             self.found = Some(ScopeDiagnostic::RedeclaredRoutine(name.to_string(), line));
         }
     }

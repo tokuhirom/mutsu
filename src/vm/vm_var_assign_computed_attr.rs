@@ -342,10 +342,11 @@ impl Interpreter {
                 self.read_attr_cell_by_key(self_val, Some((code, idx)), bare, is_private, sigil)
             }
             None => {
-                if !self.threads.sigilless_attrs_active {
+                let name = code.locals.get(idx)?;
+                if !self.sigilless_attr_possible(name) {
                     return None;
                 }
-                self.read_self_attr_cell(code.locals.get(idx)?)
+                self.read_self_attr_cell(name)
             }
         }
     }
@@ -621,18 +622,28 @@ impl Interpreter {
     /// a direct twigil (`!x`/`@.y`/…) maps to itself; a bare sigilless name
     /// (`has $x` → `Var("x")`) resolves through the runtime alias table to its
     /// `!x` twigil. Returns `None` for ordinary (non-attribute) names. The
-    /// sigilless lookup is gated on `sigilless_attrs_active` so the common case
-    /// (no sigilless attributes) costs only a string check on the hot read path.
+    /// sigilless lookup is gated on `sigilless_attr_possible` so the common case
+    /// (no sigilless attribute of the name) costs only a string check on the
+    /// hot read path.
     pub(crate) fn canonical_attr_twigil<'n>(&self, name: &'n str) -> Option<Cow<'n, str>> {
         if Self::attr_twigil_base(name).is_some() {
             // The overwhelmingly common case: the name already *is* the twigil.
             // Borrow it — this used to allocate a `String` on every attribute read.
             return Some(Cow::Borrowed(name));
         }
-        if !self.threads.sigilless_attrs_active {
+        if !self.sigilless_attr_possible(name) {
             return None;
         }
         self.sigilless_attr_twigil(name).map(Cow::Owned)
+    }
+
+    /// Whether the bare variable `name` may mean a twigil-less attribute
+    /// (`has $x` read as `$x`), directly or through an alias of one.
+    // Cost: O(1) while no such attribute was bound; O(m) otherwise, m = name
+    // bytes.
+    #[inline]
+    pub(crate) fn sigilless_attr_possible(&self, name: &str) -> bool {
+        self.threads.sigilless_attrs_active && crate::local_read_names::possible(name)
     }
 
     /// Follow the `__mutsu_sigilless_alias::` chain from a bare sigilless name

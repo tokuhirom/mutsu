@@ -703,27 +703,14 @@ pub fn find_bare_attribute_statement(code: &str) -> Option<String> {
     crate::regex_source_scan::bare_regex_code_attribute(code)
 }
 
-/// Whether `name` is a known regex inline adverb (`:i`, `:ignorecase`, ...).
+/// Whether `name` is an adverb a regex may hold (`:i`, `:ignorecase`, ...).
+/// `:g`, `:ii` and the like stand in front of the pattern only.
 /// Used by the parse-time validator to reject unknown modifiers like `:iabc`.
+// Cost: O(1).
 pub fn is_known_regex_adverb(name: &str) -> bool {
     matches!(
         name,
-        "i" | "ignorecase"
-            | "m"
-            | "ignoremark"
-            | "s"
-            | "sigspace"
-            | "r"
-            | "ratchet"
-            | "g"
-            | "global"
-            | "ii"
-            | "samecase"
-            | "ss"
-            | "samespace"
-            | "mm"
-            | "samemark"
-            | "dba"
+        "i" | "ignorecase" | "m" | "ignoremark" | "s" | "sigspace" | "r" | "ratchet" | "dba"
     )
 }
 

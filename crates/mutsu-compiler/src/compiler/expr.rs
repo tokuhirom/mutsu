@@ -67,12 +67,15 @@ impl Compiler {
         } else {
             false
         };
-        self.note_method_eval(expr);
+        let method_eval_scope = self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
         match fatalize.then(|| self.fatal_call(expr)).flatten() {
             Some(call) => self.compile_expr_inner(&call),
             None => self.compile_expr_inner(expr),
+        }
+        if let Some(scope) = method_eval_scope {
+            self.mark_eval_site(scope);
         }
         if self.sets_declared_match_var(expr)
             && !matches!(self.code.ops.last(), Some(OpCode::TakeMatchVar))
@@ -1122,9 +1125,9 @@ impl Compiler {
                 self.code.emit(OpCode::VarHasContainer(name_idx));
             }
             Expr::Call { name, args, .. } => {
-                if name.with_str(|n| n == "EVAL") {
-                    self.note_eval_scope_names();
-                }
+                let eval_scope = name
+                    .with_str(|n| n == "EVAL")
+                    .then(|| self.note_eval_scope_names());
                 // `f(@a.AT-POS($i))` hands the callee the element's container
                 // exactly as `f(@a[$i])` does (List::MoreUtils `pairwise`
                 // binds `is rw` parameters this way), so spell it as the
@@ -1134,6 +1137,9 @@ impl Compiler {
                     self.compile_expr_call(name, &args);
                 } else {
                     self.compile_expr_call(name, args);
+                }
+                if let Some(scope) = eval_scope {
+                    self.mark_eval_site(scope);
                 }
             }
             Expr::UserRoutineCall { name, args, .. } => {

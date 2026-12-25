@@ -267,6 +267,28 @@ impl Interpreter {
                     current = multidim_index(&current, std::slice::from_ref(&resolved_idx));
                     resolved.push(result);
                 }
+                ValueView::Array(items, ..)
+                    if items.iter().any(|i| matches!(i.view(), ValueView::Sub(..))) =>
+                {
+                    // `@a[0, *-1; 0]:exists`: elements that count from the end
+                    // of this level. Later dimensions are measured on the
+                    // first selected row.
+                    let len = match current.view() {
+                        ValueView::Array(items, ..) => Value::int(items.len() as i64),
+                        _ => Value::int(0),
+                    };
+                    let mut list = Vec::with_capacity(items.len());
+                    for item in items.iter() {
+                        list.push(match item.view() {
+                            ValueView::Sub(..) => {
+                                self.call_sub_value(item.clone(), vec![len.clone()])?
+                            }
+                            _ => item.clone(),
+                        });
+                    }
+                    current = multidim_index(&current, &list[..1]);
+                    resolved.push(Value::array(list));
+                }
                 _ if crate::runtime::utils::subscript_range_end_unbounded(idx) => {
                     // Unbounded-end range dimension (`1^..*`): clamp to this
                     // level's length now that it is known.
