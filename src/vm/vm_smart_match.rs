@@ -92,6 +92,13 @@ pub(crate) fn big_number_match(left: &Value, right: &Value) -> Option<bool> {
     }
 }
 
+/// Whether two machine-size fractions `(numerator, denominator)` are equal.
+/// The products are 128 bits wide: they pass an `i64`.
+// Cost: O(1).
+pub(crate) fn rats_equal(a: (i64, i64), b: (i64, i64)) -> bool {
+    i128::from(a.0) * i128::from(b.1) == i128::from(b.0) * i128::from(a.1)
+}
+
 /// `Str ~~ Numeric`: whether `text` stands for the number `matcher`
 /// (`"0x10" ~~ 16`, `"" ~~ 0`). A string that is no number matches none.
 // Cost: O(n) to read a number of up to 18 digits, n = bytes of `text`.
@@ -319,9 +326,9 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         (ValueView::Num(a), ValueView::Num(b)) => Some(a == b),
         (ValueView::Int(a), ValueView::Num(b)) => Some((a as f64) == b),
         (ValueView::Num(a), ValueView::Int(b)) => Some(a == (b as f64)),
-        (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => Some(an * bd == bn * ad),
-        (ValueView::Int(a), ValueView::Rat(n, d)) => Some(a * d == n),
-        (ValueView::Rat(n, d), ValueView::Int(b)) => Some(n == b * d),
+        (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => Some(rats_equal((an, ad), (bn, bd))),
+        (ValueView::Int(a), ValueView::Rat(n, d)) => Some(rats_equal((a, 1), (n, d))),
+        (ValueView::Rat(n, d), ValueView::Int(b)) => Some(rats_equal((n, d), (b, 1))),
 
         // String equality
         (ValueView::Str(a), ValueView::Str(b)) => Some(*a == *b),

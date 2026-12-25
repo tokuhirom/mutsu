@@ -1904,13 +1904,13 @@ impl Interpreter {
             // numerically: `True ~~ 1`, `False ~~ 0.0` (#21468).
             (ValueView::Bool(a), ValueView::Int(b)) => i64::from(a) == b,
             (ValueView::Bool(a), ValueView::Num(b)) => f64::from(u8::from(a)) == b,
-            (ValueView::Bool(a), ValueView::Rat(n, d)) => i64::from(a) * d == n,
+            (ValueView::Bool(a), ValueView::Rat(n, d)) => crate::vm::vm_smart_match::rats_equal((i64::from(a), 1), (n, d)),
             (ValueView::Num(a), ValueView::Num(b)) => a == b,
             (ValueView::Int(a), ValueView::Num(b)) => (a as f64) == b,
             (ValueView::Num(a), ValueView::Int(b)) => a == (b as f64),
-            (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => an * bd == bn * ad,
-            (ValueView::Int(a), ValueView::Rat(n, d)) => a * d == n,
-            (ValueView::Rat(n, d), ValueView::Int(b)) => n == b * d,
+            (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => crate::vm::vm_smart_match::rats_equal((an, ad), (bn, bd)),
+            (ValueView::Int(a), ValueView::Rat(n, d)) => crate::vm::vm_smart_match::rats_equal((a, 1), (n, d)),
+            (ValueView::Rat(n, d), ValueView::Int(b)) => crate::vm::vm_smart_match::rats_equal((n, d), (b, 1)),
             // Cost: `Str ~~ Str`: O(n), n = bytes of the shorter operand.
             (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
             // Str ~~ Numeric: the number the string stands for.

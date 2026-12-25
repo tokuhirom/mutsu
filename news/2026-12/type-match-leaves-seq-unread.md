@@ -14,3 +14,5 @@ Also fixed:
   earlier `»++` made.
 - `.=List` on a topic stores one item (`$(1, 2)`).
 - `<Out::In::rule>` finds the `our grammar In` of a `my class Out`.
+- `~~` between a fraction and a large number multiplied in 64 bits, so
+  `4611686018427387904 ~~ <-4611686018427387904/3>` was true. It is now exact.
