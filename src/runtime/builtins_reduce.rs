@@ -675,7 +675,7 @@ impl Interpreter {
         // A lone element is an operator's own business (`infix:<,>` makes a
         // list of it).
         if elements.len() == 1 && infix_routine_name(combiner).is_some() {
-            return self.call_sub_value(combiner.clone(), elements);
+            return self.call_row_combiner(combiner, elements);
         }
         if elements.len() <= 1 {
             return Ok(elements.into_iter().next().unwrap_or(Value::NIL));
@@ -683,7 +683,7 @@ impl Interpreter {
         if elements.len() > 2 && combiner_needs_multi_arg(combiner) {
             // Pass all elements at once for operators with special
             // multi-arg semantics (e.g. set symmetric difference).
-            return self.call_sub_value(combiner.clone(), elements);
+            return self.call_row_combiner(combiner, elements);
         }
         match self.callable_reduce_assoc(combiner) {
             OpAssoc::Right => {
@@ -691,15 +691,15 @@ impl Interpreter {
                 let mut rev = elements.into_iter().rev();
                 let mut acc = rev.next().unwrap_or(Value::NIL);
                 for elem in rev {
-                    acc = self.call_sub_value(combiner.clone(), vec![elem, acc])?;
+                    acc = self.call_row_combiner(combiner, vec![elem, acc])?;
                 }
                 Ok(acc)
             }
             OpAssoc::Chain => {
                 // Chain-associative: all pairwise comparisons must be true
                 for pair in elements.windows(2) {
-                    let r = self.call_sub_value(
-                        combiner.clone(),
+                    let r = self.call_row_combiner(
+                        combiner,
                         vec![pair[0].clone(), pair[1].clone()])?;
                     if !r.truthy() {
                         return Ok(Value::truth(false));
@@ -711,11 +711,26 @@ impl Interpreter {
                 // Left-associative (default): fold from left
                 let mut acc = elements[0].clone();
                 for elem in &elements[1..] {
-                    acc = self.call_sub_value(combiner.clone(), vec![acc, elem.clone()])?;
+                    acc = self.call_row_combiner(combiner, vec![acc, elem.clone()])?;
                 }
                 Ok(acc)
             }
         }
+    }
+
+    /// Call the routine that combines a row. One that returns no container
+    /// (neither `is rw` nor `is raw`) hands on the value of a `Proxy` it
+    /// returns, as its call by name does.
+    // Cost: one call.
+    fn call_row_combiner(
+        &mut self,
+        combiner: &Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let fetches = matches!(combiner.view(),
+            ValueView::Sub(data) if data.fetches_returned_proxy());
+        let result = self.call_sub_value(combiner.clone(), args)?;
+        self.maybe_fetch_rw_proxy(result, fetches)
     }
 
     /// Whether `.produce(&callable)` can stream one element per step (a
