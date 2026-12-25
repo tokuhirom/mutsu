@@ -294,7 +294,7 @@ impl Interpreter {
             }
         };
         Ok(match (source, position) {
-            (_, i) if i < 0 => crate::vm::vm_var_index_ops::make_out_of_range_failure(i),
+            (_, i) if i < 0 => crate::vm::vm_var_index_ops::make_scalar_effective_index_failure(i),
             (TypeObjectSource::Container, _) => self.missing_element_of_type(target),
             (TypeObjectSource::Value, 0) => target.clone(),
             (TypeObjectSource::Value, i) => {

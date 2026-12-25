@@ -4134,6 +4134,7 @@ impl Interpreter {
                 }
                 match i {
                     Some(0) => target.clone(),
+                    Some(i) if i < 0 => make_scalar_effective_index_failure(i),
                     _ => Value::NIL,
                 }
             }
@@ -4215,6 +4216,12 @@ pub(super) fn make_out_of_range_failure(effective_index: i64) -> Value {
 /// `what => "Index"`, `range => "0..0"` and the offending index as `got`.
 pub(super) fn make_scalar_index_out_of_range_failure(index: i64) -> Value {
     RuntimeError::out_of_range_failure("Index", Value::int(index), "0..0")
+}
+
+/// Create a Failure wrapping X::OutOfRange for a scalar value indexed from the
+/// end past its only item, e.g. `5[*-2]`.
+pub(super) fn make_scalar_effective_index_failure(index: i64) -> Value {
+    RuntimeError::out_of_range_failure("Effective index", Value::int(index), "0..0")
 }
 
 /// The first index a Range subscript addresses, without reifying it (the
