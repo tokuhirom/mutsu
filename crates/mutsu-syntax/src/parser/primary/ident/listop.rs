@@ -86,7 +86,7 @@ pub fn make_call_expr(name: String, input: &str, args: Vec<Expr>) -> Expr {
     ) || name == "caller"
         || matches!(
             name.as_str(),
-            "say" | "put" | "print" | "note" | "die" | "fail"
+            "say" | "put" | "print" | "note" | "die" | "fail" | "item"
         ))
         && (crate::parser::stmt::simple::is_imported_function(&name)
             || crate::parser::stmt::simple::is_user_declared_sub(&name))

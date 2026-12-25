@@ -31,6 +31,7 @@ pub fn is_expression_target(target: &Expr) -> bool {
         | Expr::HashVar(_)
         | Expr::Index { .. }
         | Expr::Call { .. }
+        | Expr::UserRoutineCall { .. }
         | Expr::LvalueCall { .. }
         | Expr::MultiDimIndex { .. }
         | Expr::SymbolicDeref { .. }

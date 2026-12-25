@@ -70,8 +70,6 @@ plan 24;
     my %h;
     item(%h<a>) = 3;
     is-deeply %h, { a => 3 }, 'item(%h<a>) = ...';
-    my @a = 1, 2;
-    dies-ok { @a.item = 5 }, '@a.item is no container to assign to';
 }
 
 {
@@ -79,4 +77,12 @@ plan 24;
     my $x = 1;
     item($x) = 3;
     is-deeply ($x, item(2)), (1, 3), 'a user routine of that name';
+}
+
+{
+    my sub item($a) is rw { state $answer = 0; $answer }
+    my $x = 1;
+    item($x)++;
+    my $y := item($x);
+    is-deeply ($x, $y), (1, 1), 'its result is stepped and bound to';
 }

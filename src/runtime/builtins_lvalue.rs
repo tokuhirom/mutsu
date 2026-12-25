@@ -783,15 +783,10 @@ impl Interpreter {
             let was_lvalue = self.in_lvalue_assignment;
             self.in_lvalue_assignment = true;
             self.lexicals.readonly_rw_tail = None;
-            // A user routine named like a builtin (`sub get($x is rw) is rw`)
-            // is what the call resolved to: `call_function` would match the
-            // builtin's arm first (`get` -> `IO::Handle.get`), so run the
-            // resolved definition itself.
-            let result = if Self::is_builtin_function(name) {
-                self.call_routine_def(&def, call_args)
-            } else {
-                self.call_function(name, call_args)
-            };
+            // What the call resolved to is run itself: `call_function` would
+            // match a built-in's arm first for a user routine named like one
+            // (`sub get($x is rw) is rw`, `sub item($a) is rw`).
+            let result = self.call_routine_def(&def, call_args);
             self.in_lvalue_assignment = was_lvalue;
             let result = result?;
             if rw_capable {
@@ -810,7 +805,7 @@ impl Interpreter {
         // A built-in routine runs like any other, and what it answers is
         // assigned to: `push(@a, 1) = 7, 8` stores into `@a`, and `uc($s) = 1`
         // names the immutable value (#23819).
-        if Self::is_builtin_function(name) {
+        if crate::runtime::setting_routine_names::is_setting_routine(name) {
             let result = self.call_function(name, call_args)?;
             return self.assign_through_rw_result(result, value);
         }

@@ -250,11 +250,10 @@ pub fn named_sub_lvalue_assign_expr(name: String, call_args: Vec<Expr>, value: E
             value,
         );
     }
-    // `item($x) = v` is `$x.item = v`: it answers the container of `$x`.
+    // `item($x) = v` is `$x.item = v`: it assigns to the container of `$x`.
     if name == "item" && call_args.len() == 1 {
         let target = call_args.into_iter().next().expect("one arg");
-        let target_var_name = crate::parser::method_lvalue_target_name(&target);
-        return method_lvalue_assign_expr(target, target_var_name, name, Vec::new(), value);
+        return method_lvalue_assign_expr(target, None, name, Vec::new(), value);
     }
     // The CORE subscript routines called by name (`postcircumfix:<{; }>(%h,
     // @keys) = v`) assign exactly like the syntax they back. The `{; }` /
