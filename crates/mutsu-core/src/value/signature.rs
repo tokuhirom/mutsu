@@ -955,9 +955,8 @@ pub fn make_signature_value_with_owner(
     owner_key: Option<String>,
     interp: Option<&dyn SubsetBases>,
 ) -> Value {
-    let raku_str = render_signature(&info);
-    // .gist is like .raku but without the leading ':'
-    let gist_str = raku_str.strip_prefix(':').unwrap_or(&raku_str).to_string();
+    let raku_str = signature_raku(&info);
+    let gist_str = signature_gist(&info);
     let mut attrs = HashMap::new();
     attrs.insert("raku".to_string(), Value::str(raku_str.clone()));
     attrs.insert("perl".to_string(), Value::str(raku_str.clone()));
@@ -1557,16 +1556,40 @@ pub fn extract_sig_info(val: &Value) -> Option<SigInfo> {
 
 /// A signature as rakudo's `.gist` writes it, without the `:` of its code form
 /// (`(Int $i;; Str :$s)`), e.g. for the candidate list of an ambiguity error.
+/// A parameter that is only a type reads `(Int, Str $x)` there.
 // Cost: O(p), p = parameters.
 pub fn signature_gist(info: &SigInfo) -> String {
-    let code = render_signature(info);
-    code.strip_prefix(':').unwrap_or(&code).to_string()
+    render_signature(info, |p| gist_param(render_param(p)))
 }
 
-/// Render a signature as Raku code.
-fn render_signature(info: &SigInfo) -> String {
+/// A signature as Raku code: `:(Int $, Str $x)`.
+// Cost: O(p), p = parameters.
+pub fn signature_raku(info: &SigInfo) -> String {
+    format!(":{}", render_signature(info, render_param))
+}
+
+/// What `.gist` makes of a positional parameter's code form: `Int $` is
+/// `Int`. A type written with brackets (`Array[Int] $`, `Int(Str) $`) keeps
+/// its `$`, as in rakudo.
+// Cost: O(|code|).
+pub fn gist_param(mut code: String) -> String {
+    if let Some(type_name) = code.strip_suffix(" $")
+        && !type_name.is_empty()
+        && type_name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '\'' | '_' | ':'))
+    {
+        code.truncate(type_name.len());
+    }
+    code
+}
+
+/// The parameters of `info`, each written by `render`, and its return type,
+/// in parentheses.
+// Cost: O(p), p = parameters.
+fn render_signature(info: &SigInfo, render: impl Fn(&SigParam) -> String) -> String {
     if info.params.is_empty() && info.return_type.is_none() {
-        return ":()".to_string();
+        return "()".to_string();
     }
     // Build params string with ;; separators for multi-invocant boundaries
     let mut parts = Vec::new();
@@ -1576,7 +1599,7 @@ fn render_signature(info: &SigInfo) -> String {
             // Insert ;; separator
             parts.push(";;".to_string());
         }
-        parts.push(render_param(p));
+        parts.push(render(p));
         prev_multi_invocant = p.multi_invocant;
     }
     // Join: items separated by ", " but ;; stands alone
@@ -1599,14 +1622,14 @@ fn render_signature(info: &SigInfo) -> String {
         let ret = user_facing_type_name(ret);
         if params_str.is_empty() {
             // Raku keeps the ` --> ` arrow spaced even with no parameters, so an
-            // empty positional list renders as `:( --> Int)` (leading space),
-            // not `:(--> Int)`.
-            format!(":( --> {})", ret)
+            // empty positional list renders as `( --> Int)` (leading space),
+            // not `(--> Int)`.
+            format!("( --> {})", ret)
         } else {
-            format!(":({} --> {})", params_str, ret)
+            format!("({} --> {})", params_str, ret)
         }
     } else {
-        format!(":({})", params_str)
+        format!("({})", params_str)
     }
 }
 
@@ -1751,7 +1774,7 @@ fn render_param(p: &SigParam) -> String {
     }
 
     if let Some(ref cs) = p.code_signature {
-        let inner = render_signature(cs);
+        let inner = signature_raku(cs);
         result.push_str(&inner);
     }
 

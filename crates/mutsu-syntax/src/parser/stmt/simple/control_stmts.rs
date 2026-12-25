@@ -287,9 +287,11 @@ pub fn die_stmt(input: &str) -> PResult<'_, Stmt> {
         let (r, _) = ws(after)?;
         let (r, args) = crate::parser::primary::parse_call_arg_list(r)?;
         let (r, _) = ws(r)?;
-        if let Some(r) = r.strip_prefix(')')
-            && !args.is_empty()
-        {
+        if let Some(r) = r.strip_prefix(')') {
+            if args.is_empty() {
+                let error = crate::ast::spelled::implicit_error("Failed");
+                return parse_statement_modifier(r, Stmt::Fail(error));
+            }
             let failed = match args.as_slice() {
                 [only] => only.clone(),
                 _ => Expr::ArrayLiteral(args.clone()),
@@ -309,8 +311,8 @@ pub fn die_stmt(input: &str) -> PResult<'_, Stmt> {
     if no_arg {
         let (rest, _) = opt_char(rest, ';');
         // `die`/`fail` with no argument should reuse current `$!` when present.
-        // A later runtime fallback handles Nil -> default text.
-        let error = crate::ast::spelled::implicit_error();
+        let default = if is_fail { "Failed" } else { "Died" };
+        let error = crate::ast::spelled::implicit_error(default);
         let stmt = if is_fail {
             Stmt::Fail(error)
         } else {

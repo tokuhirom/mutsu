@@ -285,14 +285,18 @@ impl VisitMut for Ctx {
             } => {
                 self.note_type(&name.resolve());
                 let rebinds = param_rebinds(type_param_defs.iter());
-                self.topic_scoped(|c| {
-                    c.note_params(rebinds);
-                    walk_stmt_mut(c, stmt)
+                self.check_redeclared_type(stmt);
+                self.in_package(stmt, |c, stmt| {
+                    c.topic_scoped(|c| {
+                        c.note_params(rebinds);
+                        walk_stmt_mut(c, stmt)
+                    })
                 });
             }
             Stmt::ClassDecl { name, .. } | Stmt::Package { name, .. } => {
                 self.note_type(&name.resolve());
-                self.topic_scoped(|c| walk_stmt_mut(c, stmt));
+                self.check_redeclared_type(stmt);
+                self.in_package(stmt, |c, stmt| c.topic_scoped(|c| walk_stmt_mut(c, stmt)));
             }
             // An attribute's default is a thunk with its own scope (rakudo
             // accepts `has $.a = $y; my $y`).
@@ -313,6 +317,7 @@ impl VisitMut for Ctx {
             | Stmt::React { .. } => self.topic_scoped(|c| walk_stmt_mut(c, stmt)),
             Stmt::SubsetDecl { name, .. } => {
                 self.note_type(&name.resolve());
+                self.check_redeclared_type(stmt);
                 walk_stmt_mut(self, stmt);
             }
             Stmt::EnumDecl { name, variants, .. } => {
@@ -320,6 +325,7 @@ impl VisitMut for Ctx {
                 for (key, _) in variants.iter() {
                     self.note_rebind(key, true, Rebind::Term);
                 }
+                self.check_redeclared_type(stmt);
                 walk_stmt_mut(self, stmt);
             }
             Stmt::Loop {

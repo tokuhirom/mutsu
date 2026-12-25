@@ -19,41 +19,23 @@ impl Interpreter {
                 if let Some(def) = self.resolve_proto_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
                 }
-                // Rakudo's proto is `(Mu, Mu $?, Mu $?, *%)`: arity 1, count 3,
-                // which `nodemap` refuses (`»{}` dies there).
-                if name.as_str() == "postcircumfix:<{ }>" {
-                    let defs: Vec<ParamDef> = (0..3)
-                        .map(|i| ParamDef {
-                            required: i == 0,
-                            optional_marker: i > 0,
-                            ..ParamDef::blank(format!("arg{i}"))
-                        })
+                // A core routine or operator answers with Rakudo's own
+                // signature; `params` has the positionals only, for the
+                // callers that count them.
+                if let Some(defs) = crate::builtins::rakudo_protos::core_param_defs(&name.resolve()) {
+                    let params = defs
+                        .iter()
+                        .filter(|pd| !pd.slurpy)
+                        .map(|pd| pd.name.clone())
                         .collect();
-                    let params = defs.iter().map(|pd| pd.name.clone()).collect();
                     return (params, defs);
                 }
                 if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(name.as_str()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());
                 }
-                // Well-known 0-arity terms, and slurpy (`*@args`) builtins whose
-                // required-positional arity is 0, should report no parameters
-                // (raku: `&warn.arity == 0`). Mustache's logger keys on
-                // `&warn.?arity == 2`, so a spurious arity of 1 sent it down the
-                // wrong (2-arg) branch.
-                if matches!(
-                    name.resolve().as_ref(),
-                    "rand"
-                        | "now"
-                        | "time"
-                        | "warn"
-                        | "note"
-                        | "say"
-                        | "print"
-                        | "put"
-                        | "die"
-                        | "fail"
-                ) {
+                // Terms, which take nothing.
+                if matches!(name.resolve().as_ref(), "rand" | "now" | "time") {
                     return (Vec::new(), Vec::new());
                 }
                 (vec!["arg0".to_string()], Vec::new())

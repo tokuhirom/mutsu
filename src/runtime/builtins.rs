@@ -286,6 +286,9 @@ impl Interpreter {
         if let Some(lists) = self.list_subclass_args(name, &args)? {
             args = lists;
         }
+        if let Some(refused) = Self::core_named_refusal(name, &args) {
+            return Err(refused);
+        }
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
         }

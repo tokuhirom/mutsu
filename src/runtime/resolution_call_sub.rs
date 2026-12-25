@@ -1075,7 +1075,9 @@ impl Interpreter {
                 // (`{ [+] @_ } o *.map(* * 2)`) has to run its callback first.
                 self.reify_map_grep_seq(&right_result)?;
                 let (left_params, left_param_defs) = self.callable_signature(&left);
-                let left_variadic = left_param_defs.iter().any(|pd| pd.slurpy && !pd.named);
+                let left_variadic = left_param_defs
+                    .iter()
+                    .any(|pd| pd.slurpy && !pd.named && !pd.name.starts_with('%'));
                 let left_expects_single = match left.view() {
                     ValueView::Sub(left_data) if left_params.is_empty() => {
                         let (uses_positional, _) =

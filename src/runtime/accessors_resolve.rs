@@ -536,6 +536,7 @@ impl Interpreter {
         package: &str,
         value_name: &str,
         dispatch_name: &str,
+        param_defs: Vec<ParamDef>,
     ) -> Value {
         let mut env = self.env.clone();
         env.insert(
@@ -553,8 +554,8 @@ impl Interpreter {
         Value::make_sub(
             Symbol::intern(package),
             Symbol::intern(value_name),
-            Vec::new(),
-            Vec::new(),
+            param_defs.iter().map(|pd| pd.name.clone()).collect::<Vec<_>>(),
+            param_defs,
             Vec::new(),
             false,
             env,
@@ -646,7 +647,10 @@ impl Interpreter {
     /// Raku exposes the same routines as code values (`&sleep`,
     /// `&term:<now>`, ...), including for `.wrap`/`.unwrap`.
     fn native_callable_sub(&self, value_name: &str, dispatch_name: &str) -> Value {
-        self.routine_dispatch_sub("GLOBAL", value_name, dispatch_name)
+        // `&sleep` has Rakudo's signature, a term (`&now`) none.
+        let param_defs =
+            crate::builtins::rakudo_protos::core_param_defs(value_name).unwrap_or_default();
+        self.routine_dispatch_sub("GLOBAL", value_name, dispatch_name, param_defs)
     }
 
     pub(crate) fn resolve_code_var(&self, name: &str) -> Value {

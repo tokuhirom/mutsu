@@ -367,10 +367,18 @@ impl Expr {
     }
 }
 
-/// The `$!` argument of a bare `die` / `fail` (`Spelling::ImplicitError`).
+/// The argument of a bare `die` / `fail` (`Spelling::ImplicitError`): `$!`, and
+/// `default` (`Died`, `Failed`) when there is no error. A written `die Nil`
+/// has no such default.
 // Cost: O(1).
-pub fn implicit_error() -> Expr {
-    Expr::spelled(Expr::Var("!".to_string()), || Spelling::ImplicitError)
+pub fn implicit_error(default: &str) -> Expr {
+    let error = Expr::Binary {
+        left: Box::new(Expr::Var("!".to_string())),
+        op: crate::token_kind::TokenKind::SlashSlash,
+        right: Box::new(Expr::Literal(crate::ast::Literal::str(default.to_string()))),
+        form: crate::ast::BinaryForm::Infix,
+    };
+    Expr::spelled(error, || Spelling::ImplicitError)
 }
 
 /// The arguments of a `fail(...)` written as a call, `None` for any other

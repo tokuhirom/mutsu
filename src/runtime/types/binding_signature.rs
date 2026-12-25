@@ -5242,7 +5242,7 @@ fn signature_constraint_for_error(param_defs: &[ParamDef]) -> String {
             pd.target = crate::ast::ParamTarget::Anonymous('$');
         }
     }
-    format!(":{}", crate::runtime::Interpreter::build_signature_string(&defs))
+    crate::runtime::Interpreter::build_signature_code(&defs)
 }
 
 fn normalize_coercion_binding_error(

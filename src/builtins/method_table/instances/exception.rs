@@ -317,7 +317,7 @@ fn text(target: &Value, unthrown: &str, unexplained: &str) -> String {
     }
     if class == "X::AdHoc" {
         if let Some(payload) = attr(target, "payload") {
-            return payload.to_string_value();
+            return crate::value::exception_message::adhoc_payload_text(&payload);
         }
         return unexplained.to_string();
     }
@@ -332,7 +332,11 @@ fn gist(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
     }
     let msg = text(
         target,
-        "Unthrown Exception with no message",
+        if attr(target, "backtrace").is_some() {
+            "Died with Exception"
+        } else {
+            "Unthrown Exception with no message"
+        },
         "Unexplained error",
     );
     if let Some(report) = compile_time_gist(target, &msg) {
