@@ -576,6 +576,12 @@ jobs:
       # Link with mold (installed below). Job-level so rust-cache's key, which
       # hashes RUSTFLAGS, sees the same flags the build uses.
       RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+      # The suites run on a binary built at opt-level 2 (ADR-23780 D4): the
+      # build takes 18% less time than at 3 and the suites about as long. The
+      # gate of a release (`full`) tests the opt-level that is published. The
+      # hot footprint differs by about 1%, within the ratchet's threshold.
+      # Job-level for the same reason as RUSTFLAGS: it is part of the cache key.
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ inputs.full && '3' || '2' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -650,7 +656,7 @@ jobs:
           CARGO_PROFILE_RELEASE_DEBUG: "false"
 
       # The hot-footprint ratchet (`footprint` job below, ADR-22730 D2)
-      # measures this exact binary: same flags, same linker, no rebuild.
+      # measures this exact binary: no rebuild.
       - name: Keep the release binary for the footprint ratchet
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
