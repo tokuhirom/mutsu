@@ -361,6 +361,21 @@ impl Interpreter {
                 },
             );
         }
+        self.run_token_wrap_chain(pkg, name, call_args, chain, original_env)
+    }
+
+    /// Call the outermost wrapper of `chain` with `call_args`. The innermost
+    /// `callsame` reaches a synthetic terminal whose `terminal_env` says what
+    /// it runs (`call_sub_value`).
+    // Cost: O(w), w = wrappers, plus their bodies.
+    pub(super) fn run_token_wrap_chain(
+        &mut self,
+        pkg: Symbol,
+        name: &str,
+        call_args: Vec<Value>,
+        chain: &[(u64, Value)],
+        terminal_env: crate::env::Env,
+    ) -> Result<Value, RuntimeError> {
         let original = Value::make_sub(
             pkg,
             Symbol::intern(name),
@@ -368,7 +383,7 @@ impl Interpreter {
             crate::value::empty_param_defs(),
             Vec::new(),
             false,
-            original_env,
+            terminal_env,
         );
         let original_id = original
             .as_sub()

@@ -88,7 +88,7 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn regex_match_text(&mut self, left: &Value) -> String {
+    pub(in crate::runtime) fn regex_match_text(&mut self, left: &Value) -> String {
         if let ValueView::Package(name) = left.view() {
             let cn = name.resolve();
             if self.has_user_method(&cn, "Str")
@@ -769,6 +769,13 @@ impl Interpreter {
                     captured_regex,
                 },
             ) => {
+                let subject = self.regex_match_text_if_wrapped(left);
+                if let Some(answer) =
+                    subject.and_then(|text| self.match_wrapped_regex(right, &text))
+                {
+                    let answer = answer.map(|found| self.publish_wrapped_match(found));
+                    return self.match_answer_truth(answer, err);
+                }
                 // A `&NAME` reference resolved at reference-creation time to a
                 // direct pointer to its own declaration's (closure-captured)
                 // regex value (#8680) -- use it directly rather than
@@ -1061,6 +1068,13 @@ impl Interpreter {
                 // the subject cache: the MatchTarget the engine builds for it
                 // is then shared by every `~~` on the same string instead of
                 // copying the subject per call (#9144).
+                let subject = self.regex_match_text_if_wrapped(left);
+                if let Some(answer) =
+                    subject.and_then(|text| self.match_wrapped_regex(right, &text))
+                {
+                    let answer = answer.map(|found| self.publish_wrapped_match(found));
+                    return self.match_answer_truth(answer, err);
+                }
                 self.regex_single_match(left, right, true)
             }
             (_, ValueView::Junction { kind, values }) => match kind {

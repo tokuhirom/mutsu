@@ -803,6 +803,10 @@ impl Interpreter {
             return Ok(Value::junction(kind, results));
         }
         if let ValueView::Sub(data) = func.view() {
+            // The terminal of a wrapped regex value (`$str ~~ &g`).
+            if let Some(regex) = Self::wrapped_regex_of_terminal(&data.env) {
+                return Ok(self.run_wrapped_regex_terminal(&regex, args.first()));
+            }
             // The terminal of a wrapped grammar token/rule/regex is a
             // synthetic Sub created by `regex_token_method`. It must bypass
             // ordinary Sub binding and run the token against the cursor that

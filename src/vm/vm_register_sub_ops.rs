@@ -1595,6 +1595,9 @@ impl Interpreter {
             }
             None => &plan.raw_body,
         };
+        if !plan.multi {
+            self.drop_wrappers_of_redeclared_regex(&name);
+        }
         self.register_token_decl(
             &name,
             &plan.params,

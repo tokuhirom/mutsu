@@ -91,6 +91,7 @@ mod regex_token_candidates;
 pub(crate) mod regex_token_method;
 mod regex_token_resolve;
 mod regex_trail;
+pub(crate) mod regex_wrap_value;
 mod regex_zero_width_iter;
 mod rx;
 pub(crate) use rx::RxProgram;
