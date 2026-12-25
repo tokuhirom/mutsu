@@ -137,6 +137,11 @@ fn light_closure_of(
         && super::vm_closure_topic_twin::takes_topic(data, cc)
         && !Interpreter::is_callsite_line_marker(arg)
     {
+        // A warning about an undefined topic names the variable it is.
+        let topic = arg.unwrap_varref();
+        if topic.is_nil() || topic.is_package_value() {
+            return None;
+        }
         let twin = super::vm_closure_topic_twin::topic_call_code(data, cc)?;
         return Some((data.clone(), twin));
     }
@@ -413,6 +418,9 @@ impl Interpreter {
             }
         }
         let framed_methods = !self.light_method_rows_answer(cc, shape, args);
+        if framed_methods && shape.topic_param && !Self::topic_methods_stay_light(cc, shape) {
+            return None;
+        }
         // The outer scope of these is not the capture alone
         // (`call_compiled_closure_in_unit`).
         if (shape.uses_capture_env() || framed_methods)

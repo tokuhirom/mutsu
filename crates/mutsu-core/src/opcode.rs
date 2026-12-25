@@ -9775,6 +9775,9 @@ pub struct CompiledCode {
     /// ([`Self::derive_topic_param_code`]); settled by the first `.map` loop
     /// over the block, `None` when the block is not one to run that way.
     pub topic_param_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// The same twin of a block that calls methods, which only a call of the
+    /// block runs; settled by its first call with one argument.
+    pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -10882,6 +10885,7 @@ impl CompiledCode {
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
+            topic_call_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             take_reach: std::sync::OnceLock::new(),

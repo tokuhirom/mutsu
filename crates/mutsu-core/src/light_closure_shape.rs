@@ -2,7 +2,10 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
-use crate::light_closure_methods::{LightMethodSite, captured_arg_sources, light_method_site};
+use crate::light_closure_methods::{
+    LightMethodSite, captured_arg_sources, frame_free_builtin, light_method_site,
+    topic_read_after_method,
+};
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
     CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK, FrameLexicalRef, OpCode,
@@ -65,6 +68,8 @@ pub struct LightClosureShape {
     /// be captured as a shared cell: a method may rebind its receiver's
     /// variable, and a rebound value would have to be copied back.
     pub captured_receivers: Box<[Symbol]>,
+    /// The body is a block's whose topic is read after a method call.
+    pub topic_read_after_method: bool,
     /// The leading local slots, one per parameter. The slots after them are
     /// the `my` scalars the body declares.
     pub params: u32,
@@ -95,13 +100,15 @@ pub struct LightClosureShape {
 
 /// A name whose call needs more of the frame than a routine lookup: a
 /// built-in, which may act on the frame that calls it (`fail`, `EVAL`,
-/// `callframe`), or a qualified or dynamic one.
+/// `callframe`) unless it is one of [`frame_free_builtin`], or a qualified or
+/// dynamic one.
 // Cost: O(|name|).
 fn plain_routine_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_alphabetic() || c == '_')
         && !name.contains([':', '*'])
-        && !mutsu_syntax::builtin_functions::is_builtin_function(name)
-        && !mutsu_syntax::core_routine_names::is_core_routine(name)
+        && (frame_free_builtin(name)
+            || !(mutsu_syntax::builtin_functions::is_builtin_function(name)
+                || mutsu_syntax::core_routine_names::is_core_routine(name)))
 }
 
 impl LightClosureShape {
@@ -443,6 +450,7 @@ impl LightClosureShape {
             param_method_sites: param_method_sites.into_boxed_slice(),
             framed_methods,
             captured_receivers: captured_receivers.into_boxed_slice(),
+            topic_read_after_method: topic_param && topic_read_after_method(cc),
             params,
             topic_param,
             named_calls,
