@@ -680,6 +680,11 @@ impl Interpreter {
             ..
         } = func.view()
         {
+            // A core routine is wrapped by name: its code object runs the
+            // same chain a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator's routine value (`&[cmp]` handed to
             // `min`/`max`/`sort` as a comparator) runs the operator body
             // directly when nothing overrides it, instead of re-resolving
@@ -837,6 +842,22 @@ impl Interpreter {
                 )
                 .map(|(pkg, name)| (pkg.to_string(), name.to_string()));
             if let Some((pkg, name)) = token_terminal {
+                // A wrapped regex matched through its code object.
+                if let Some((subject, regex)) = data
+                    .env
+                    .get_sym(crate::sym!("__mutsu_token_method_wrapper_match_subject"))
+                    .zip(
+                        data.env
+                            .get_sym(crate::sym!("__mutsu_token_method_wrapper_match_regex")),
+                    )
+                {
+                    let matched = self.run_wrapped_match_terminal(subject, regex)?;
+                    return Ok(crate::runtime::regex::regex_token_method::token_wrap_result_or_failure(
+                        "Match",
+                        args.first(),
+                        matched,
+                    ));
+                }
                 // A wrapped `.parse` start rule: re-run the whole parse.
                 if let Some(method) = data
                     .env

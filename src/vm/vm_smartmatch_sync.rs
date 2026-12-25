@@ -219,6 +219,8 @@ fn value_sync_at(
                 each(&mut items.iter(), seen, names)
             }
         }
+        // The body of a `.hyper.map` that has not run yet has no elements.
+        ValueView::HyperSeq(body) | ValueView::RaceSeq(body) if body.is_hyper_stage() => {}
         ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
             each(&mut body.iter(), seen, names)
         }

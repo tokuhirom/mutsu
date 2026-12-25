@@ -1129,6 +1129,16 @@ impl NanBox {
         matches!(classify(self.0.get()), Classified::Kind(Kind::Seq))
     }
 
+    /// Whether this word holds a `SeqBody`: a `Seq`, a `HyperSeq` or a `RaceSeq`.
+    // Cost: O(1), a tag probe.
+    #[inline]
+    pub(in crate::value) fn holds_seq_body(&self) -> bool {
+        matches!(
+            classify(self.0.get()),
+            Classified::Kind(Kind::Seq | Kind::HyperSeq | Kind::RaceSeq)
+        )
+    }
+
     /// The [`crate::value::DispatchShape`] of this word, or `None` when the
     /// receiver is not one of the plain shapes the zero-argument native
     /// dispatch table covers — a pure tag probe (see [`Self::is_seq`]).

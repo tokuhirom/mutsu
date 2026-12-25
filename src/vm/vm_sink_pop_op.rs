@@ -191,7 +191,7 @@ impl Interpreter {
             // Only a LazyList or a Seq takes the arms below that need
             // the payload, so anything else skips the `view()` decode
             // (two tag probes) and goes straight to the Failure/Proc tail.
-            let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
+            let lazy_payload = val.is_lazy_list_value() || val.holds_seq_body();
             match lazy_payload.then(|| val.view()) {
                 // A `.cache`-returned view is a cached, re-iterable list;
                 // sinking it is a no-op and must NOT drain the underlying
@@ -221,6 +221,12 @@ impl Interpreter {
                     // an IO::Handle.lines source) are observable.
                     let body = std::sync::Arc::clone(&body);
                     self.sink_seq_body(&body)?;
+                }
+                Some(ValueView::HyperSeq(body) | ValueView::RaceSeq(body)) => {
+                    if body.is_hyper_stage() {
+                        let body = std::sync::Arc::clone(&body);
+                        self.sink_seq_body(&body)?;
+                    }
                 }
                 _ => {
                     // Sinking an unhandled Failure throws (Raku behavior) —
