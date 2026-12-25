@@ -1,6 +1,6 @@
 # ADR-15530: The block literal of `.protect` is compiled in place and runs under a lock region
 
-- **Status**: Accepted (maintainer decision 2026-12-25; proposed 2026-12-25)
+- **Status**: Accepted (maintainer decision 2026-12-25; proposed 2026-12-25); Amendment 1 Accepted (maintainer decision 2026-12-25)
 - Date: 2026-12-25
 - Issue: [#15530](https://github.com/tokuhirom/mutsu/issues/15530)
 - Related: [ADR-21132](21132-method-rows-end-state.md) (the `Lock.protect` row and
@@ -245,7 +245,7 @@ would remove the by-name copying of section 1.2 for good.
 The issue closes when the `protect` case is at or under 1.5x rakudo. Its other condition,
 `t/39-response-terminal-state` inside 240 s, is met today (section 1.3).
 
-## Amendment 1 (Proposed, 2026-12-25): the region stands only where the value is used
+## Amendment 1 (Accepted, 2026-12-25): the region stands only where the value is used
 
 Found while implementing the ADR (PR #23838).
 
