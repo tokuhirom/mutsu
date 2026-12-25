@@ -78,16 +78,10 @@ impl Interpreter {
         {
             return None;
         }
-        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if !(unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
-            || !code.local_read_plain_aggregate(idx)
+        if !code.local_read_plain_aggregate(idx)
             || crate::runtime::shared_store::atomic_lane_entries_exist()
             || self.io.is_thread_clone()
-            || !(unspoiled
-                || code
-                    .locals
-                    .get(idx)
-                    .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
+            || !crate::local_read_names::slot_is_whole(&code.locals, idx)
         {
             return None;
         }

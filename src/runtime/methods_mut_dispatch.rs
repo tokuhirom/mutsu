@@ -787,6 +787,9 @@ impl Interpreter {
                     "callmethodmutwithvalues",
                     "native",
                 );
+                if self.is_cathandle_open(class_name.as_str(), method) {
+                    return Ok(target);
+                }
                 // Try mutable dispatch first; if no mutable handler, fall back to immutable
                 match self.call_native_instance_method_mut_in_place(
                     &attributes,

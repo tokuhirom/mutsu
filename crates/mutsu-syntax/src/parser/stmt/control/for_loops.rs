@@ -147,64 +147,6 @@ pub fn lazy_for_body(input: &str) -> PResult<'_, Stmt> {
     for_stmt_with_mode(input, crate::ast::ForMode::Lazy)
 }
 
-/// Scan for `<->` (rw pointy block) in the input, returning its byte offset.
-/// This must handle nesting to avoid matching inside strings, brackets, etc.
-fn find_rw_pointy_block(input: &str) -> Option<usize> {
-    let bytes = input.as_bytes();
-    let mut depth_paren = 0i32;
-    let mut depth_bracket = 0i32;
-    let depth_angle = 0i32;
-    let mut in_single_quote = false;
-    let mut in_double_quote = false;
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if in_single_quote {
-            if b == b'\'' {
-                in_single_quote = false;
-            } else if b == b'\\' {
-                i += 1; // skip escaped char
-            }
-            i += 1;
-            continue;
-        }
-        if in_double_quote {
-            if b == b'"' {
-                in_double_quote = false;
-            } else if b == b'\\' {
-                i += 1;
-            }
-            i += 1;
-            continue;
-        }
-        match b {
-            b'\'' => in_single_quote = true,
-            b'"' => in_double_quote = true,
-            b'(' => depth_paren += 1,
-            b')' => depth_paren -= 1,
-            b'[' => depth_bracket += 1,
-            b']' => depth_bracket -= 1,
-            b'{' if depth_paren == 0 && depth_bracket == 0 && depth_angle == 0 => {
-                // Start of block — stop scanning
-                return None;
-            }
-            // Check for `<->`
-            b'<' if depth_paren == 0
-                && depth_bracket == 0
-                && depth_angle == 0
-                && i + 2 < bytes.len()
-                && bytes[i + 1] == b'-'
-                && bytes[i + 2] == b'>' =>
-            {
-                return Some(i);
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
-
 fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stmt> {
     let rest = keyword("for", input).ok_or_else(|| PError::expected("for statement"))?;
     let (rest, _) = ws1(rest)?;
@@ -220,37 +162,16 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
             "\"loop (;;)\"",
         ));
     }
-    // Try to detect `<->` (rw pointy block) before the expression parser
-    // consumes the `<` as a comparison operator.
-    //
-    // `iterable_gobbled_block`: a block term was parsed inside the iterable —
-    // the block-term parsers record where the last one ended
-    // (`parser::stmt_ending_brace`), rakudo's `$*BORG<block>`.
-    let gobbled =
-        |from: &str, to: &str| crate::parser::stmt_ending_brace::block_term_within(from, to);
-    let (rest, iterable, rw_detected, iterable_gobbled_block) =
-        // At the start, `<->` opens a block that is the list itself.
-        if let Some(rw_pos) = find_rw_pointy_block(rest).filter(|pos| *pos > 0) {
-            let expr_part = &rest[..rw_pos];
-            let (after_expr, iterable) = header_expr(expr_part, parse_comma_or_expr)?;
-            let (leftover, _) = ws(after_expr)?;
-            if leftover.is_empty() {
-                let gobbled = gobbled(expr_part, after_expr);
-                (&rest[rw_pos..], iterable, true, gobbled)
-            } else {
-                // Expression didn't consume everything before `<->`, fall back
-                let (r, iterable) = header_expr(rest, parse_comma_or_expr)?;
-                (r, iterable, false, gobbled(rest, r))
-            }
-        } else {
-            let (r, iterable) = header_expr(rest, parse_comma_or_expr)?;
-            (r, iterable, false, gobbled(rest, r))
-        };
+    let header = rest;
+    let (rest, iterable) = header_expr(header, parse_comma_or_expr)?;
+    // Whether the iterable parsed a block term: the block-term parsers record
+    // where the last one ended (`parser::stmt_ending_brace`), rakudo's
+    // `$*BORG<block>`.
+    let iterable_gobbled_block = crate::parser::stmt_ending_brace::block_term_within(header, rest);
     let (rest, _) = ws(rest)?;
     let block_start = rest;
     let (rest, (param, param_def, params, params_def, rw_block, explicit_zero_params)) =
         parse_for_params(rest)?;
-    let rw_block = rw_block || rw_detected;
     let (rest, _) = ws(rest)?;
     // A `for` loop always requires a brace block. Having parsed the iterable and
     // any pointy parameters, if no `{` follows then the block is missing

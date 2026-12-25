@@ -37,6 +37,22 @@ pub enum ValueOf {
     Block,
 }
 
+/// The categories the General_Category value `name` stands for: the members of
+/// a group (`L`, `Letter`), or the one category (`Ll`, `Lowercase_Letter`).
+// Cost: O(V * m), V = General_Category values and groups, m = chars of `name`.
+pub fn category_members(name: &str) -> Option<&'static [&'static str]> {
+    if let Some((_, _, members)) = GC_AGGREGATES
+        .iter()
+        .find(|(_, names, _)| names.iter().any(|n| name_matches(name, n)))
+    {
+        return Some(members);
+    }
+    GENERAL_CATEGORY_VALUES
+        .iter()
+        .find(|(abbrev, long)| name_matches(name, abbrev) || name_matches(name, long))
+        .map(|(abbrev, _)| std::slice::from_ref(abbrev))
+}
+
 /// What `name` is a value of; a Script wins over a Block of the same name.
 // Cost: O(V * m), V = General_Category, Script and Block values (~550),
 // m = chars of `name`.

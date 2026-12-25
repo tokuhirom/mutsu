@@ -1340,6 +1340,23 @@ pub enum CodeVarStore {
     Constant,
 }
 
+/// The parts of a list assignment to targets only the run time can size
+/// ([`OpCode::ListAssignStep`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ListAssignStep {
+    /// `[target, index] → [index, width]`: the subscript with its `*` and
+    /// Ranges settled for `target`, as a list, and how many elements it
+    /// selects.
+    Width { is_positional: bool },
+    /// `[list] → [list]`: the values, read before any target is written. A
+    /// lazy list stays as it is.
+    Snapshot,
+    /// `[list, width] → [rest, values]`: the values of a target of `width`
+    /// past the first `offset`, and what follows them.
+    Take { offset: u32 },
+}
+
 /// What [`OpCode::HeldCells`] makes of an Array.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub enum HeldCells {
@@ -2447,6 +2464,10 @@ pub enum OpCode {
     /// branch) must stay one code path, or the container a `:=` bind gets and
     /// the container an argument gets could drift apart.
     MarkRwArgRefContextCallee(Box<RwArgCalleeMark>),
+    /// Stands right before the call of an `EVAL` (or of a method that
+    /// compiles in its caller's scope): the index into
+    /// [`CompiledCode::eval_scopes`] of the names in scope at that call.
+    EvalSite(u32),
     /// Slice 2a/2b (`docs/scalar-array-sharing.md`): signal that the next
     /// SetLocal/AssignExpr assigns to a `$` scalar via plain `=` and that the
     /// named source variable's container should be shared by reference. The
@@ -3180,6 +3201,9 @@ pub enum OpCode {
     /// compiler emits as this op instead of a by-name call
     /// (`Interpreter::list_assign_rhs_value` is the one implementation).
     ListAssignRhs,
+    /// A step of a list assignment with a slice among its targets whose
+    /// width the source does not say (`(@a[@i], $b) = …`).
+    ListAssignStep(ListAssignStep),
     /// Mark a sunk `start` promise for Raku's deferred unhandled-exception
     /// diagnostic, then let the following `SinkPop` discard its value.
     MarkPromiseSink,
@@ -6037,10 +6061,13 @@ pub enum OpCode {
     /// `OUTER::` key) for a variable the scope declares further down, so that
     /// `{ OUTER::<$x> = 5 }; my $x` stores into the variable (#23567). A `$`
     /// variable holds the type object `type_idx` names.
+    /// `name_idx`: the variable's own name, published too when a sub of the
+    /// scope can use the variable before its declaration runs.
     /// `rebinds`: a `$OUTER::x := ...` may name it, as in `BoxOuterRef`.
     ShareLaterDecl {
         key_idx: u32,
         type_idx: u32,
+        name_idx: Option<u32>,
         rebinds: bool,
     },
 
@@ -9237,13 +9264,15 @@ pub struct CompiledCode {
     /// not as terms holding a value: `Pointer[$_]` parameterizes the type
     /// (#23159).
     pub type_term_names: std::collections::HashSet<String>,
-    /// The lexicals the static scopes around this chunk's `EVAL` calls
-    /// declare, including those declared later in the source (#10511):
+    /// For each scope this chunk calls `EVAL` in, the sorted names of the
+    /// lexicals the static scopes around the call declare, including those
+    /// declared later in the source (#10511):
     /// rakudo's pads are static, so `EVAL '$y'` before `my $y` in the same
     /// block names a declared variable. The `EVAL` undeclared-variable check
     /// consults it; the run-time env only knows names already declared.
-    /// Empty unless the chunk calls `EVAL`.
-    pub eval_scope_names: std::collections::HashSet<String>,
+    /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
+    /// the chunk calls `EVAL`.
+    pub eval_scopes: Vec<Vec<String>>,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -10628,7 +10657,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
-            eval_scope_names: std::collections::HashSet::new(),
+            eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
@@ -10749,7 +10778,7 @@ impl CompiledCode {
     ///
     /// Everything a *name* cannot decide — a `$CALLER::x :=` alias, an atomic
     /// variable, a shared cell, a sigilless alias table — is the dynamic half,
-    /// and is what [`crate::vm::vm_jit::local_read_unspoiled`] answers.
+    /// and is what [`crate::local_read_names::possible`] answers.
     ///
     /// Memoized per chunk for the same reason [`Self::local_attr_key`] is: this
     /// runs on the single most frequent opcode in the VM, and the byte tests
@@ -14535,7 +14564,7 @@ impl CompiledCode {
         // cell) like any other free variable it writes (ADR-12529 §3, slice
         // 35). Without this the chunk reached `$log` by name through the
         // caller chain, and only the sub's return merge carried the write.
-        for chunk in self.class_body_chunk_codes() {
+        for chunk in self.type_body_chunk_codes() {
             for sym in &chunk.free_var_syms {
                 if !sym.with_str(|s| own.contains(s)) {
                     free.insert(*sym);
