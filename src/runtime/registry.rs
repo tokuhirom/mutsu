@@ -470,6 +470,8 @@ pub(crate) struct Registry {
     pub(crate) vmhash_classes: CowTable<HashSet<String>>,
     /// Classes marked `is hidden` (excluded from `.^mro` etc.).
     pub(crate) hidden_classes: CowTable<HashSet<String>>,
+    /// Types marked `is implementation-detail`.
+    pub(crate) implementation_detail_types: CowTable<HashSet<String>>,
     /// Roles an `is R` class header punned: `install_role_puns` registered
     /// an attribute-less stand-in class under the role's own name, which a
     /// later `R.new` must not construct through (#20516).
