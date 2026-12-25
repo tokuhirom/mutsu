@@ -203,7 +203,8 @@ impl Interpreter {
     }
 
     /// [`Self::array_element_readonly_bound`] for the array `container` itself,
-    /// however an expression reached it (`g()[0] = v`, `$o.a[0] = v`).
+    /// however an expression reached it (`g()[0] = v`, `$o.a[0] = v`). A bound
+    /// `Proxy` is a container of its own: it takes the store.
     // Cost: O(1) in the common program (one flag load); else one element read
     // per index of the subscript.
     pub(crate) fn readonly_bound_array_element(container: &Value, idx: &Value) -> Option<Value> {
@@ -215,7 +216,7 @@ impl Interpreter {
             return None;
         };
         let readonly_at = |i: usize| match items.get(i)?.view() {
-            ValueView::ContainerRef(cell) if cell.is_readonly() => Some(cell.load()),
+            ValueView::ContainerRef(cell) if cell.is_readonly() => refused(cell.load()),
             _ => None,
         };
         let int_index = |v: &Value| match v.view() {
@@ -273,7 +274,7 @@ impl Interpreter {
                 idx.to_string_value()
             };
             match map.map.get(&key)?.view() {
-                ValueView::ContainerRef(cell) if cell.is_readonly() => Some(cell.load()),
+                ValueView::ContainerRef(cell) if cell.is_readonly() => refused(cell.load()),
                 _ => None,
             }
         };
@@ -286,4 +287,11 @@ impl Interpreter {
             _ => readonly_at(idx),
         }
     }
+}
+
+/// `bound` as the value a store into the element it is bound to must refuse,
+/// unless it is a `Proxy`.
+// Cost: O(1).
+fn refused(bound: Value) -> Option<Value> {
+    (!bound.is_proxy_value()).then_some(bound)
 }
