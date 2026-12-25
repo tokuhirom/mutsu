@@ -3131,6 +3131,8 @@ pub(in crate::value) enum ValueRepr {
     GenericRange {
         start: Arc<Value>,
         end: Arc<Value>,
+        /// [`Value::range_written_ends`].
+        written: Option<Box<(Value, Value)>>,
         excl_start: bool,
         excl_end: bool,
     },

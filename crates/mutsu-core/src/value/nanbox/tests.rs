@@ -341,6 +341,7 @@ fn shared_multifield_box_decodes_by_clone_unique_by_move() {
     let b = NanBox::from_repr(ValueRepr::GenericRange {
         start: inner.clone(),
         end: Arc::new(Value::int(9)),
+        written: None,
         excl_start: false,
         excl_end: true,
     });
@@ -391,6 +392,7 @@ pub(super) fn every_variant_samples() -> Vec<ValueRepr> {
         ValueRepr::GenericRange {
             start: Arc::new(Value::str("a".to_string())),
             end: Arc::new(Value::str("z".to_string())),
+            written: Some(Box::new((Value::int(1), Value::int(2)))),
             excl_start: true,
             excl_end: false,
         },

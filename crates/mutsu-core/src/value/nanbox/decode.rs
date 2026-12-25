@@ -148,6 +148,7 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
             ValueRepr::GenericRange {
                 start: g.start,
                 end: g.end,
+                written: g.written,
                 excl_start: g.excl_start,
                 excl_end: g.excl_end,
             }
