@@ -56,10 +56,31 @@ struct DeclScopes {
     /// (registered package, lexical rule name) -> the role whose body
     /// declared it.
     lexicals: std::collections::HashMap<(Symbol, Symbol), Symbol>,
+    /// (registered package, rule name) -> the package of the routine that
+    /// declared it, for a rule a method of a class outside any package
+    /// declares: such a method runs in `GLOBAL`, so its `my regex` registers
+    /// there (#24241).
+    routines: std::collections::HashMap<(Symbol, Symbol), Symbol>,
 }
 
 static DECL_SCOPES: std::sync::LazyLock<std::sync::RwLock<DeclScopes>> =
     std::sync::LazyLock::new(Default::default);
+
+/// The package `&name` answers for the rule `def`: the body it was declared
+/// in, or for a rule of a method that runs in `GLOBAL`, the method's class
+/// (#24241).
+// Cost: O(1); for a rule registered in `GLOBAL`, one read lock and a hash probe.
+pub(crate) fn rule_declaring_package(def: &FunctionDef) -> Symbol {
+    let scope = rule_scope(def);
+    if !crate::qualified::is_global_package(scope) {
+        return scope;
+    }
+    DECL_SCOPES
+        .read()
+        .ok()
+        .and_then(|s| s.routines.get(&(scope, def.name)).copied())
+        .unwrap_or(scope)
+}
 
 /// The body `def` was declared in: its composing role, else its package.
 // Cost: O(1).
@@ -233,6 +254,32 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Remember which class's method declares the rule `name` that is being
+    /// registered in `package` ([`DeclScopes::routines`]); a rule declared by
+    /// anything else forgets an earlier one of that name.
+    // Cost: O(1); one lock only for a rule registered in `GLOBAL`.
+    pub(crate) fn note_rule_declaring_routine(&self, package: &str, name: &str) {
+        let key = (Symbol::intern(package), Symbol::intern(name));
+        if !crate::qualified::is_global_package(key.0) {
+            return;
+        }
+        let owner = self
+            .routine_stack_top()
+            .map(|frame| frame.package)
+            .filter(|owner| !owner.is_empty() && !crate::qualified::is_global_package(*owner));
+        let Ok(mut scopes) = DECL_SCOPES.write() else {
+            return;
+        };
+        match owner {
+            Some(owner) => {
+                scopes.routines.insert(key, owner);
+            }
+            None => {
+                scopes.routines.remove(&key);
+            }
+        }
+    }
+
     /// The role whose body is running composed into `package`, if any.
     // Cost: O(1).
     pub(crate) fn composing_role_body(&self, package: &str) -> Option<Symbol> {
@@ -359,6 +406,28 @@ impl Interpreter {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// The declarations behind a `&name` regex value that answers `package`
+    /// as its package: a rule of the package, a lexical rule of its body, or
+    /// one that a method of it declared ([`DeclScopes::routines`]).
+    // Cost: O(|name|) plus at most three registry probes.
+    pub(crate) fn regex_routine_defs(
+        &self,
+        package: Symbol,
+        name: Symbol,
+    ) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
+        let routines = self.routines();
+        let probe = |key: Symbol| routines.token_defs.get(&key).cloned();
+        probe(crate::qualified::qualified(package, name))
+            .or_else(|| probe(lexical_token_key(package.as_str(), name.as_str())?))
+            .or_else(|| {
+                let global = crate::symbol::wk::global_package();
+                probe(crate::qualified::qualified(global, name)).filter(|defs| {
+                    defs.first()
+                        .is_some_and(|def| rule_declaring_package(def) == package)
+                })
+            })
+    }
+
     /// Append `scope`'s lexical rule `name` to `defs` unless a nearer scope
     /// already supplied `name`, recording it in `seen` so the scope's own
     /// method `name` (and every ancestor's) is skipped after it.

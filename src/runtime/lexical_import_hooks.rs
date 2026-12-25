@@ -55,10 +55,11 @@ impl Interpreter {
     /// hook returned (`'&name' => ...`) in its lexical import set, and if so
     /// keep `value` for it: the import then writes no env alias for it
     /// (ADR-8751). A plain routine of the importing compunit's block
-    /// qualifies, and so does a dispatcher over user candidates of a subscript
+    /// qualifies, and so do a `term:<name>` routine, whose use is a call of
+    /// that name, and a dispatcher over user candidates of a subscript
     /// operator (`postcircumfix:<{ }>`), whose op reads the set alone
-    /// (`crate::lexical_builtin_op`); any other operator or a term keeps the
-    /// env alias, which its built-in op or bareword reads.
+    /// (`crate::lexical_builtin_op`); any other operator keeps the env alias,
+    /// which its built-in op reads.
     // Cost: O(|name|).
     pub(crate) fn bind_hook_routine_lexically(&mut self, name: &str, value: &Value) -> bool {
         let subscript_dispatcher = name.starts_with("postcircumfix:<")
@@ -66,7 +67,7 @@ impl Interpreter {
             && crate::runtime::lexical_imports::is_builtin_operator_dispatcher(value);
         // `&MAIN` is read by name when the program ends, not through a call
         // site, so it stays an env binding.
-        if (name.contains(':') && !subscript_dispatcher)
+        if (name.contains(':') && !subscript_dispatcher && !name.starts_with("term:<"))
             || name == "MAIN"
             || !is_routine_value(value)
         {
