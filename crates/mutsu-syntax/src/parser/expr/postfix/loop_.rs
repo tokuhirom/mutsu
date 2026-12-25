@@ -976,7 +976,8 @@ fn brace_is_postcircumfix(expr: &Expr, term_ends_with_ws: bool) -> bool {
 fn parse_zen_angle(expr: Expr, rest: &str) -> (Expr, &str) {
     let indexed_expr = match &expr {
         Expr::HashVar(_) => expr,
-        _ => Expr::ZenSlice(Box::new(expr)),
+        _ if crate::ast::spelled::kept() => Expr::ZenSlice(Box::new(expr)),
+        _ => Expr::zen_angle(expr),
     };
     let indexed_expr = Expr::spelled(indexed_expr, || {
         crate::ast::spelled::Spelling::ZenBrackets('<')

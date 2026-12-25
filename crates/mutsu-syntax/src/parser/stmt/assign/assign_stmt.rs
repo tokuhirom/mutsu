@@ -174,10 +174,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             )
         {
             // `$x [&g]= 2` is `$x = $x [&g] 2`.
-            let call = Expr::CallOn {
-                target: Box::new(callable),
-                args: vec![var_expr.clone(), rhs],
-            };
+            let call = crate::rakuast::function_meta::assigned_value(&callable, &var_expr, rhs);
             let assign = super::written_assignment(var_expr, call);
             return parse_statement_modifier(rest, Stmt::Expr(assign));
         }
@@ -692,7 +689,11 @@ fn written_target(var_expr: &Expr) -> Expr {
 // Cost: O(1).
 pub(in crate::parser) fn is_list_infix_source(source: &Expr) -> bool {
     match source {
-        Expr::MetaOp { meta, .. } => matches!(meta.as_str(), "X" | "Z" | "S"),
+        // `$r = @a X+= 3`: an assignment operator, as tight as the `=`.
+        Expr::MetaOp { meta, op, .. } => {
+            matches!(meta.as_str(), "X" | "Z" | "S")
+                && !crate::rakuast::function_meta::is_assignment_op(op)
+        }
         Expr::InfixFunc { name, .. } => name == "minmax",
         // `1 ^... 5` is the sequence without its first element.
         // Any other call around one is a statement prefix (`lazy 1 ... 5`).

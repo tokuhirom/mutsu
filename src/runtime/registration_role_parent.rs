@@ -195,6 +195,17 @@ impl Interpreter {
             .split_once('[')
             .map(|(b, _)| b)
             .unwrap_or(role_name_str.as_str());
+        if op.from_is
+            && base_role_name == role_name_str
+            && !cx.type_params.iter().any(|tp| tp == base_role_name)
+            && let Some(refusal) = self.refused_parent(
+                "Role",
+                base_role_name,
+                &crate::value::user_facing_type_name(name),
+            )
+        {
+            return Err(refusal);
+        }
         if cx.type_params.iter().any(|tp| tp == base_role_name)
             || crate::runtime::types::is_builtin_role_name(base_role_name)
             || BUILTIN_PARENT_TYPES.contains(&base_role_name)

@@ -30,6 +30,11 @@ impl Interpreter {
         {
             return Some(Ok(Value::str(format!("<{n}/{d}>"))));
         }
+        // `FatRat.raku` is a constructor call, which names the subclass.
+        if raku && let ValueView::FatRat(n, d) = payload.view() {
+            let class = crate::value::user_facing_type_name(class_name);
+            return Some(Ok(Value::str(format!("{class}.new({n}, {d})"))));
+        }
         if !(raku || method == "gist") || !self.has_user_method(class_name, "Str") {
             return None;
         }

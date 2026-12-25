@@ -87,6 +87,10 @@ impl Interpreter {
             with_func = None;
         }
 
+        let element_cells = args.iter().any(|arg| {
+            matches!(arg.view(), ValueView::Pair(k, v)
+                if k.as_str() == "with" && Self::combiner_needs_element_cells(v))
+        });
         for arg in &args {
             match arg.view() {
                 ValueView::Pair(k, v) if k.as_str() == "with" => {
@@ -96,7 +100,10 @@ impl Interpreter {
                     // Each argument is iterated as-is: a one-element list
                     // holding a list (`[(0, 1),]`) contributes that list as
                     // its single element.
-                    lists.push(super::utils::value_to_list(arg));
+                    let cells = element_cells
+                        .then(|| Self::zip_column_element_cells(arg))
+                        .flatten();
+                    lists.push(cells.unwrap_or_else(|| super::utils::value_to_list(arg)));
                 }
             }
         }
