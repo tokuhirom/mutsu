@@ -33,6 +33,7 @@ impl Interpreter {
             None => match stack.peek(n)?.view() {
                 ValueView::Package(name) => name,
                 ValueView::Hash(_) | ValueView::Array(..) if n <= 1 => {
+                    self.spec_ensure_frame(run)?;
                     return self.spec_call_builtin_value(run, (at, n), stack, stores, effected);
                 }
                 _ => return None,
@@ -76,6 +77,7 @@ impl Interpreter {
                 match self.spec_call_plan_by_keys(class_name, method, args, type_object) {
                     Some(plan) => plan,
                     None => {
+                        self.spec_ensure_frame(run)?;
                         let plan =
                             self.spec_call_plan_resolved(key, method, stack.peek(n)?, args)?;
                         Self::pick_method_call_plan(&plan, args)?
@@ -94,6 +96,20 @@ impl Interpreter {
         if named.is_some() && !Self::spec_wrapped_named_bind_values(run.body, at, &plan.def) {
             return None;
         }
+        // A callee that only computes a value from its operands, or stores
+        // into its receiver. (Stores the body still holds back may be to the
+        // callee's own receiver.)
+        if named.is_none()
+            && stores.len == 0
+            && let Some((v, stored)) =
+                self.spec_leaf_call(run, (&plan, method), stack.peek(n)?, stack.top(n)?)
+        {
+            stack.truncate(stack.len.checked_sub(n)?);
+            *effected |= stored;
+            stack.set_top(Self::hllize_value(v))?;
+            return Some(Step::Next);
+        }
+        self.spec_ensure_frame(run)?;
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
             return None;
         }

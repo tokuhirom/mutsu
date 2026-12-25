@@ -848,6 +848,7 @@ mod vm_spec_exec_named;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
 #[cfg(feature = "jit")]
+mod vm_spec_leaf_call;
 mod vm_spec_leaf_closure;
 mod vm_spec_loop_run;
 #[cfg(feature = "jit")]

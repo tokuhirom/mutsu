@@ -35,6 +35,12 @@ pub(super) struct SpecRun<'a> {
     /// The captured variables of the closure being run, by upvalue index;
     /// empty for any other target.
     pub(super) upvalues: &'a [Option<Value>],
+    /// The routine frame the body's first real call pushes; `None` when the
+    /// caller already pushed what the body needs.
+    pub(super) frame: Option<&'a super::vm_spec_leaf_call::LazyFrame<'a>>,
+    /// A run where no call is prepared, and how many more may nest in it
+    /// (`run_light_method_spec`); `None` for a full one.
+    pub(super) light: Option<u8>,
 }
 
 /// How a run ended.

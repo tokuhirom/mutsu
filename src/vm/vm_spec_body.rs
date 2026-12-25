@@ -807,6 +807,7 @@ impl SpecBody {
                 _ => false,
             };
         let leaf = ops_are_leaf(&ops);
+        let lazy_frame = super::vm_spec_body_kinds::frame_can_wait(&ops);
         let match_nums = super::vm_spec_body_typed::match_nums_of(body, &ops)?;
         for given in &mut givens {
             given.place(&start_of);
@@ -814,6 +815,8 @@ impl SpecBody {
         Some(SpecBody {
             returns_self,
             leaf,
+            lazy_frame,
+            light_misses: AtomicU32::new(0),
             ops: ops.into_boxed_slice(),
             entry_tuple: args
                 .iter()

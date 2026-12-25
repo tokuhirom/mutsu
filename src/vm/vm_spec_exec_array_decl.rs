@@ -34,6 +34,7 @@ impl Interpreter {
             return None;
         }
         let name = self.spec_array_decl_name(run, k)?;
+        self.spec_ensure_frame(run)?;
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
             return None;
         }
