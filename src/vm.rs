@@ -921,6 +921,7 @@ mod vm_spec_sub_call;
 mod vm_spec_sub_import;
 mod vm_spec_sub_named;
 mod vm_spec_try;
+mod vm_uni_subscript;
 pub(crate) use vm_spec_sub::SubSpec;
 mod vm_spec_target;
 pub(crate) mod vm_spec_tier;

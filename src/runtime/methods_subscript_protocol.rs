@@ -51,6 +51,12 @@ pub(crate) fn refuse_map_removal(target: &Value) -> Result<(), RuntimeError> {
 /// immutable `Map`: it names whether the key would have been added or changed.
 // Cost: O(k) expected, k = key string length.
 pub(crate) fn refuse_map_assignment(map: &Value, key: &Value) -> RuntimeError {
+    refuse_map_assignment_of("Map", map, key)
+}
+
+/// [`refuse_map_assignment`] for `map`, the storage of an object of `type_name`.
+// Cost: as `refuse_map_assignment`.
+pub(crate) fn refuse_map_assignment_of(type_name: &str, map: &Value, key: &Value) -> RuntimeError {
     let key = key.to_string_value();
     let held = match map.view() {
         ValueView::Hash(data) => data.get(&key).map(Value::deref_container),
@@ -60,7 +66,7 @@ pub(crate) fn refuse_map_assignment(map: &Value, key: &Value) -> RuntimeError {
         Some(_) => ("change", "in"),
         None => ("add", "to"),
     };
-    RuntimeError::new(format!("Cannot {verb} key '{key}' {prep} an immutable Map"))
+    RuntimeError::new(format!("Cannot {verb} key '{key}' {prep} an immutable {type_name}"))
         .refusing(held.unwrap_or(Value::NIL))
 }
 
