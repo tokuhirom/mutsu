@@ -44,7 +44,12 @@ impl Compiler {
         match target {
             Expr::Var(_) | Expr::BareWord(_) if one_read => Some(SubscriptTarget::ReadBy(read_at)),
             // An element: the subscript op that ends its code reads it.
-            Expr::Index { target: list, .. } if matches!(**list, Expr::Var(_)) => {
+            Expr::Index { target: list, .. }
+                if matches!(
+                    **list,
+                    Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::BareWord(_)
+                ) =>
+            {
                 Some(SubscriptTarget::ReadBy(self.code.ops.len() - 1))
             }
             _ => None,
@@ -65,8 +70,29 @@ impl Compiler {
                 Expr::Var(name) if name.starts_with('^') => {}
                 param @ Expr::Var(_) if self.is_readonly_param_operand(param) => {}
                 // `do { Int }`: what the block's last statement answers.
-                Expr::DoBlock { body, .. } => match body.last() {
+                Expr::DoBlock { body, .. } | Expr::Try { body, .. } => match body.last() {
                     Some(Stmt::Expr(last)) => answers.push(last),
+                    _ => return false,
+                },
+                // `do if ... { Int }`, `do given ... { Int }`
+                Expr::DoStmt(stmt) => match &**stmt {
+                    Stmt::If {
+                        then_branch,
+                        else_branch,
+                        ..
+                    } => {
+                        for branch in [then_branch, else_branch] {
+                            match branch.last() {
+                                Some(Stmt::Expr(last)) => answers.push(last),
+                                None => {}
+                                _ => return false,
+                            }
+                        }
+                    }
+                    Stmt::Given { body, .. } => match body.last() {
+                        Some(Stmt::Expr(last)) => answers.push(last),
+                        _ => return false,
+                    },
                     _ => return false,
                 },
                 // `(a => Int).value`

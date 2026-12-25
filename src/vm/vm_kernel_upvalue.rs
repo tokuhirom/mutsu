@@ -12,7 +12,9 @@
 //! - **The cell is read on every iteration**, exactly as `GetUpvalue` /
 //!   `IndexUpvalue` read it: a write another thread makes to the captured
 //!   variable is seen by the next read, as it is on the generic path. No
-//!   value is hoisted out of the loop.
+//!   value is hoisted out of the loop. The two scalar reads are the slow half
+//!   of an inline read of the cell's word (`vm_loop_kernel_free_read`), which
+//!   may use a copy while no second mutator thread exists.
 //! - **No user code, no polling, no GC allocation.** A read copies an `Int`
 //!   out of the cell or out of a plain array element; every shape that could
 //!   reach user code (a lazy thunk, a `Proxy`, a user

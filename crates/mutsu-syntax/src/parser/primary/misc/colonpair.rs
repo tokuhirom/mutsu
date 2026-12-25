@@ -920,7 +920,7 @@ pub fn signature_literal_expr(
         // The routine form carries the parameter to the check that refuses it.
         || param_defs
             .iter()
-            .any(|p| crate::ast::param_display::refused_onearg_sigil(p).is_some())
+            .any(|p| crate::ast::param_display::refused_quantifier(p).is_some())
     {
         return crate::ast::signature_bind::signature_of_routine(param_defs, return_type);
     }

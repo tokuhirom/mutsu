@@ -4071,7 +4071,7 @@ pub(super) unsafe fn ic_target(
 /// around a same-named inner import calls that import, not itself.
 pub(super) fn callable_declared_in_unit_of(callable: &Value, code: &CompiledCode) -> bool {
     match (callable.view(), code.source_file) {
-        (ValueView::Sub(sub), Some(file)) => sub.source_file.as_deref() == Some(file.as_str()),
+        (ValueView::Sub(sub), Some(file)) => sub.source_file == Some(file),
         _ => false,
     }
 }

@@ -678,7 +678,7 @@ impl Interpreter {
                 let mut def = crate::runtime::dispatch_proto_dispatchee::dispatchee_function_def(code, family)?;
                 // Its `where` clauses and defaults run in its declaring unit.
                 if let ValueView::Sub(data) = code.view() {
-                    def.source_file = data.source_file.clone();
+                    def.source_file = data.source_file.map(|file| file.resolve());
                 }
                 Some((family.to_string(), Arc::new(def)))
             })
