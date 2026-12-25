@@ -121,25 +121,25 @@ pub(crate) fn answers_as_itself(method: &str) -> bool {
 
 /// The invocant a call of `method` on `target` reaches: the `List` of a hyper
 /// or race sequence for a method the sequence does not answer itself, also of
-/// one held in a `$`. The caller has run a pending stage.
+/// one held in a `$`. The caller has run a pending stage. `X::Seq::Consumed`
+/// when the method reads a sequence an earlier read consumed.
 // Cost: O(n), n = elements of the sequence; O(1) for any other target.
-pub(crate) fn invocant(target: Value, method: &str) -> Value {
+pub(crate) fn invocant(target: Value, method: &str) -> Result<Value, RuntimeError> {
     use crate::value::ValueView;
-    let list = |held: &Value| match held.view() {
-        ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => Some(Value::array_with_kind(
-            Value::array_arc(items.to_vec()),
-            crate::value::ArrayKind::List,
-        )),
-        _ => None,
+    let list = |held: &Value| -> Result<Option<Value>, RuntimeError> {
+        crate::runtime::methods_hyper_seq_rows::note_hyper_read(held, method)?;
+        Ok(crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
+            held,
+        ))
     };
     let seen = match target.view() {
         ValueView::HyperSeq(_) | ValueView::RaceSeq(_) if !answers_as_itself(method) => {
-            list(&target)
+            list(&target)?
         }
-        ValueView::Scalar(held) if !answers_as_itself(method) && !declares(method) => list(held),
+        ValueView::Scalar(held) if !answers_as_itself(method) && !declares(method) => list(held)?,
         _ => None,
     };
-    seen.unwrap_or(target)
+    Ok(seen.unwrap_or(target))
 }
 
 /// Whether `method` is one a hyper or race sequence declares itself: it reads

@@ -27,6 +27,30 @@ fn is_hand_built_control(target: &Value) -> bool {
             && !attributes.as_map().contains_key(crate::sym!("label")))
 }
 
+/// The message of `target` when it is a control exception that a construct
+/// other than `warn` raised, and that carries no label.
+// Cost: O(1).
+fn raised_control_text(target: &Value) -> Option<String> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = target.view()
+    else {
+        return None;
+    };
+    let class = class_name.as_str();
+    let raised = is_control_class(class)
+        && class != "CX::Warn"
+        && attributes.as_map().contains_key(crate::sym!("backtrace"))
+        && !attributes.as_map().contains_key(crate::sym!("label"));
+    if raised {
+        crate::value::exception_message::control_text(class)
+    } else {
+        None
+    }
+}
+
 /// The control signal a built-in `CX::*` class stands for, when the signal
 /// needs nothing but its label to travel on.
 // Cost: O(1).
@@ -262,6 +286,13 @@ impl Interpreter {
         // throws only when sunk or used unhandled.
         if method == "fail" {
             return self.builtin_fail(std::slice::from_ref(target));
+        }
+        // `.throw` of the exception a CONTROL block was given ends the program
+        // with its text; `.rethrow` sends it on (#24273).
+        if method == "throw"
+            && let Some(text) = raised_control_text(target)
+        {
+            return Err(RuntimeError::typed_msg("X::ControlFlow", &text));
         }
         let hand_built = method == "throw" && is_hand_built_control(target);
         let target = self.with_throw_site_backtrace(target, method, restamp);

@@ -410,6 +410,12 @@ pub fn parse_literal_param_value(input: &str) -> Option<(&str, crate::ast::Liter
             || (after_lit.len() < lit_rest.len() && literal_constrains_param(after_lit));
         at_param_end.then_some((after_lit, v))
     }
+    // `$?LINE` has a value the parser knows, but as a parameter it is a
+    // variable with a twigil no parameter takes.
+    if matches!(input.as_bytes(), [b'$' | b'@' | b'%' | b'&', b'?', c, ..] if c.is_ascii_alphabetic())
+    {
+        return None;
+    }
     if let Ok((lit_rest, lit_expr)) = crate::parser::expr::expression(input)
         && let Some(found) = finish(lit_rest, &lit_expr)
     {

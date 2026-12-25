@@ -1369,6 +1369,7 @@ impl Interpreter {
             ) {
                 return result;
             }
+            crate::runtime::methods_hyper_seq_rows::note_hyper_read(&target, method)?;
             let list = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&target).unwrap_or(Value::NIL);
             return self.call_method_with_values(list, method, args);
         }
@@ -1937,7 +1938,7 @@ impl Interpreter {
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
         for item in items {
-            match item.view() {
+            match crate::builtins::methods_0arg::coercion::capture_element(&item).view() {
                 ValueView::Pair(k, v) => {
                     named.insert(k.clone(), v.clone());
                 }

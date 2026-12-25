@@ -22,7 +22,7 @@ pub(super) struct CStyleLoopSpec {
 }
 
 impl Interpreter {
-    pub(crate) fn control_signal_topic_value(signal: &RuntimeError) -> Option<Value> {
+    fn control_signal_topic_value(signal: &RuntimeError) -> Option<Value> {
         // User-defined classes doing X::Control carry their original
         // exception instance. Surface it directly so CONTROL blocks see the
         // real type rather than a generic CX::Done wrapper.
@@ -60,22 +60,57 @@ impl Interpreter {
         // message for the default uncaught-warn printer. When a CONTROL
         // block observes the CX::Warn, `.message` should be just the user
         // text without the location, so strip the appended suffix.
-        let message_text = if signal.message.is_empty() {
-            class_name.to_string()
-        } else if signal.is_warn() {
+        let message_text = if signal.is_warn() {
             signal
                 .message
-                .split_once("\n  in ")
+                .rsplit_once("\n  in ")
                 .map(|(user, _)| user.to_string())
                 .unwrap_or_else(|| signal.message.to_string())
         } else {
-            signal.message.to_string()
+            // `<next control exception>`: the signal's own text is what it says
+            // when nothing consumes it (`take without gather`).
+            crate::value::exception_message::control_text(class_name).unwrap_or_default()
         };
         attrs.insert("message".to_string(), Value::str(message_text));
         if let Some(label) = signal.label.as_ref() {
             attrs.insert("label".to_string(), Value::str(label.clone()));
         }
         Some(Value::make_instance(Symbol::intern(class_name), attrs))
+    }
+
+    /// The topic a `CONTROL` handler gets for `signal`, with its backtrace
+    /// (#24273).
+    // Cost: O(1) amortized; the backtrace renders only when read.
+    pub(crate) fn control_signal_topic(&self, signal: &RuntimeError) -> Option<Value> {
+        let topic = Self::control_signal_topic_value(signal)?;
+        let raised_by: &[&'static str] = if signal.is_done() && signal.exception.is_some() {
+            // The user's own exception, which has the backtrace of its `.throw`.
+            return Some(topic);
+        } else if signal.is_warn() {
+            &["warn"]
+        } else if signal.is_take() {
+            &["take"]
+        } else if signal.is_emit() {
+            &["emit"]
+        } else if signal.is_done() || signal.is_react_done() {
+            &["THROW-NIL", "done"]
+        } else if signal.is_proceed() {
+            &["THROW-NIL", "proceed"]
+        } else if signal.is_any_succeed() {
+            &["THROW", "succeed"]
+        } else {
+            // Rakudo records no frames for `next`, `last`, `redo`, `return`.
+            Self::attach_empty_backtrace(&topic);
+            return Some(topic);
+        };
+        // The frames of a signal that has unwound were noted as it was raised.
+        let raised_at = (raised_by.len() > 1)
+            .then(|| self.control.raised_at.clone())
+            .flatten();
+        Self::attach_capture_to_exception(&topic, raised_by, || {
+            raised_at.unwrap_or_else(|| self.capture_backtrace())
+        });
+        Some(topic)
     }
 
     /// Pop the loop-body declaration scope pushed by `push_loop_local_scope` and

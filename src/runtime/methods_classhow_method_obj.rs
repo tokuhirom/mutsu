@@ -375,7 +375,7 @@ impl Interpreter {
         // `:(G $:: |)` where rakudo answers `:(G $:: $x, *%_)` (#8318).
         let signature = match declared_params {
             Some(params) => crate::value::signature::make_signature_value(
-                crate::runtime::methods_regex_routine::regex_routine_sig_info(owner, params),
+                crate::runtime::methods_regex_routine::regex_routine_sig_info(params),
                 Some(self),
             ),
             None => crate::value::signature::native_signature_value(owner, self),

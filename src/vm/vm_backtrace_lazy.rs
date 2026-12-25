@@ -93,6 +93,51 @@ impl Interpreter {
         }
     }
 
+    /// Note the live frames for the `proceed`, `succeed` or `done` about to be
+    /// raised, if a CONTROL handler may be given it (#24279).
+    // Cost: O(1) with no CONTROL handler, else as `capture_backtrace`.
+    pub(crate) fn note_control_raise(&mut self) {
+        if !self.control.control_handlers.is_empty() {
+            self.control.raised_at = Some(self.capture_backtrace());
+        }
+    }
+
+    /// Attach a backtrace of the frames `capture` gives, with the `leading`
+    /// native setting routines, to the exception instance `exc` when it has none.
+    // Cost: O(1), plus `capture`.
+    pub(super) fn attach_capture_to_exception(
+        exc: &Value,
+        leading: &[&'static str],
+        capture: impl FnOnce() -> Arc<BacktraceCapture>,
+    ) {
+        if let ValueView::Instance { attributes, .. } = exc.view()
+            && !attributes.as_map().contains_key(crate::sym!("backtrace"))
+        {
+            let backtrace = Value::make_instance_lazy(
+                crate::sym!("Backtrace"),
+                std::collections::HashMap::new(),
+                Arc::new(LazyBacktraceAttrs {
+                    capture: capture(),
+                    leading: leading.to_vec(),
+                }),
+            );
+            attributes.insert("backtrace".to_string(), backtrace);
+        }
+    }
+
+    /// Give the exception instance `exc` a `Backtrace` with no frames.
+    // Cost: O(1).
+    pub(super) fn attach_empty_backtrace(exc: &Value) {
+        if let ValueView::Instance { attributes, .. } = exc.view() {
+            let mut attrs = std::collections::HashMap::new();
+            attrs.insert("frames".to_string(), Value::array(Vec::new()));
+            attrs.insert("text".to_string(), Value::str(String::new()));
+            attrs.insert("is-runtime".to_string(), Value::TRUE);
+            let backtrace = Value::make_instance(crate::sym!("Backtrace"), attrs);
+            attributes.insert("backtrace".to_string(), backtrace);
+        }
+    }
+
     /// The `Backtrace` rakudo's `Failure.new` records: the stack without the
     /// frame that called it (a top-level `Failure.new` has none), #18987.
     // Cost: O(s), s = routine-stack depth.
