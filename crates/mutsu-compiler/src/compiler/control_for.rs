@@ -58,6 +58,39 @@ impl Compiler {
         }
     }
 
+    /// Whether the loop source is what a hyper operator or a hyper coercion
+    /// (`>>.Int`) answers: values, but for the Array it makes of an Array. A
+    /// method of another name may be an accessor, whose container each item is.
+    // Cost: O(d), d = parentheses around `iterable`.
+    fn is_hyper_source(iterable: &Expr) -> bool {
+        match iterable.peel_parens() {
+            Expr::HyperMethodCall { name, quoted, .. } => {
+                !quoted
+                    && matches!(
+                        name.as_str(),
+                        "Int"
+                            | "UInt"
+                            | "Num"
+                            | "Rat"
+                            | "Real"
+                            | "Numeric"
+                            | "Complex"
+                            | "Str"
+                            | "Stringy"
+                            | "Bool"
+                            | "abs"
+                            | "succ"
+                            | "pred"
+                            | "chars"
+                            | "uc"
+                            | "lc"
+                    )
+            }
+            Expr::HyperOp { .. } => true,
+            _ => false,
+        }
+    }
+
     /// The target, index and kind of a slice the loop source `iterable` takes
     /// of a value (`$x[0, 1]`, `(@a[1..2])`, `$h{*}`), whose elements the loop
     /// may write. Not a type name's parameterization, nor `%h{*}` and
@@ -1151,7 +1184,8 @@ impl Compiler {
                     || self.is_readonly_scalar_iterable(iterable),
                 source_has_bare_items: Self::list_literal_has_bare_items(iterable)
                     || has_rw && !has_copy && Self::choice_has_bare_operand(iterable)
-                    || self.is_element_loop_source(iterable),
+                    || self.is_element_loop_source(iterable)
+                    || Self::is_hyper_source(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
                 param_raw: !rw_block
                     && param_def.as_ref().is_some_and(|d| {

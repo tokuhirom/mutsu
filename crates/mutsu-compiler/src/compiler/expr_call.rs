@@ -886,6 +886,17 @@ impl Compiler {
             self.compile_expr(&result);
             return;
         }
+        // `(($x = 5) = 6) = 7`: the inner assignments run first.
+        if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() == 3
+            && let Some(source) = self.run_assign_to_assigned(call.callable)
+        {
+            self.compile_expr(&crate::rakuast::lower_expression_assign(
+                crate::ast::parsed::Assign::written(source, call.value.clone()),
+            ));
+            return;
+        }
         // (state $x) = expr  /  (state @x) = expr  /  (state %x) = expr
         // The parser emits __mutsu_assign_callable_lvalue(DoStmt(VarDecl{..}), [], rhs).
         // We compile this as: declare the state var, then unconditionally assign the RHS.

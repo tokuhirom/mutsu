@@ -469,6 +469,12 @@ impl Compiler {
                     return None;
                 };
                 let target = call.callable.peel_parens();
+                // `((@a[0] = 5) = 6) = 7`: the inner assignments run first.
+                if let Some(source) = self.run_assign_to_assigned(target) {
+                    return Some(crate::rakuast::lower_expression_assign(
+                        crate::ast::parsed::Assign::written(source, args.get(2)?.clone()),
+                    ));
+                }
                 if matches!(target, Expr::CompoundAssign { .. }) || Self::assigns_to_element(target)
                 {
                     let source = match target {
@@ -524,7 +530,7 @@ impl Compiler {
             return Some(element);
         }
         if !Self::reads_back(target, rhs) {
-            return None;
+            return self.run_compound_on_element(expr);
         }
         self.outside_container_position(|c| c.compile_expr(expr));
         self.code.emit(OpCode::Pop);
