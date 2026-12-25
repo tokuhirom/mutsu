@@ -23,6 +23,8 @@ pub(crate) fn is_temporal_operand(value: &Value) -> bool {
     is_date_like(value)
         || match value.view() {
             ValueView::Mixin(inner, _) => is_temporal_operand(inner),
+            // What a closure or an accessor returned can still be its container.
+            ValueView::ContainerRef(_) => is_temporal_operand(&value.deref_container()),
             // Duck-typed like `is_date_like`: a `class G is DateTime` subclass
             // subtracts and adds exactly as `DateTime` does.
             ValueView::Instance { class_name, .. } => {

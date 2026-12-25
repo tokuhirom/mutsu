@@ -496,6 +496,7 @@ impl Interpreter {
         right: Value,
     ) -> Result<Value, RuntimeError> {
         use crate::builtins::arith::{beside_operand, is_temporal_operand};
+        let (left, right) = (left.into_deref(), right.into_deref());
         let (left, right) = match (is_temporal_operand(&left), is_temporal_operand(&right)) {
             (true, false) => {
                 let left = beside_operand(left, &right);
@@ -775,7 +776,7 @@ impl Interpreter {
             // Duration % Real => Duration. Handle before numeric coercion strips
             // the Duration wrapper down to a bare number.
             if crate::builtins::arith::is_temporal_operand(&l) {
-                return crate::builtins::arith_mod(l, r);
+                return crate::builtins::arith_mod(l.into_deref(), r.into_deref());
             }
             let (l, r) = match vm.coerce_numeric_bridge_pair_strict("%", l, r)? {
                 Ok(pair) => pair,
@@ -838,7 +839,7 @@ impl Interpreter {
     }
 
     pub(super) fn exec_negate_op(&mut self) -> Result<(), RuntimeError> {
-        let val = self.stack.pop().unwrap().hllize_operand();
+        let val = self.stack.pop().unwrap().hllize_operand().into_deref();
         let val = self.fetch_proxy_operand(val)?;
         if let Some(threaded) = self.thread_prefix_over_junction(&val, Self::exec_negate_op)? {
             self.stack.push(threaded);
