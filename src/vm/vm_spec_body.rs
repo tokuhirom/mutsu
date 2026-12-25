@@ -245,10 +245,13 @@ impl SpecBody {
                     }
                     continue;
                 }
-                // The same `my %h` in another branch, which shares its slot.
+                // The same `my %h` or `my @x` in another branch, which shares
+                // its slot.
                 OpCode::SetVarDynamic { .. }
                     if super::vm_spec_body_make::hash_decl_slot(body, i, &plan.locals)
-                        .is_some_and(|slot| hashes.contains(&slot)) =>
+                        .is_some_and(|slot| hashes.contains(&slot))
+                        || local_decl(body, i, &plan.locals)
+                            .is_some_and(|(slot, array)| array && arrays.contains(&slot)) =>
                 {
                     i += 1;
                     continue;

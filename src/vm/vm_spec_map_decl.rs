@@ -177,11 +177,26 @@ fn plain_block(decl: &Stmt, cc: &CompiledCode, arity: usize) -> bool {
         // (`-> $x` with nothing else to say has no definition.)
         && matches!(param_defs.len(), n if n == arity || (n == 0 && arity == 1))
         && param_defs.iter().all(|pd| {
-            super::vm_method_lean_shapes::lean_param_ok_where(pd, false, true)
-                && pd.traits.is_empty()
+            !(pd.named
+                || pd.slurpy
+                || pd.double_slurpy
+                || pd.is_invocant
+                || pd.sigilless
+                || pd.onearg
+                || pd.does_target
+                || pd.optional_marker)
+                && !pd.declares_self_lexical()
+                && !pd.is_type_only()
                 && pd.type_constraint.is_none()
+                && pd.type_capture.is_none()
                 && pd.default.is_none()
-                && !(pd.named || pd.slurpy || pd.double_slurpy || pd.is_invocant)
+                && pd.literal_value.is_none()
+                && pd.where_constraint.is_none()
+                && pd.sub_signature.is_none()
+                && pd.outer_sub_signature.is_none()
+                && pd.code_signature.is_none()
+                && pd.shape_constraints.is_none()
+                && pd.traits.is_empty()
         })
 }
 
