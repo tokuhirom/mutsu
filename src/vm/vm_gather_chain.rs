@@ -48,7 +48,10 @@ impl Interpreter {
                 caller: None,
             });
             if let Some(coroutine) = &list.coroutine {
-                chain.resume_chain = std::mem::take(&mut coroutine.lock().unwrap().parked_calls);
+                let mut state = coroutine
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                chain.resume_chain = std::mem::take(&mut state.parked_calls);
             }
         }
         std::mem::replace(&mut self.async_state.task_park, chain)
