@@ -17,8 +17,11 @@ use crate::opcode::compound_store_sites::CompoundStore;
 pub(super) enum OneItemStore {
     /// `$x[0]`, `$x[*-1]`: the item.
     Item,
-    /// `$x[0, 1]`, `$x[*]`: a slice of so many places.
+    /// `$x[0, 1]`, `$x[*]`: a slice of so many places. An empty slice stores
+    /// nothing.
     Slice(usize),
+    /// `%h[*]` of a hash of several pairs, none of which is a container.
+    Pairs,
 }
 
 impl Interpreter {
@@ -44,7 +47,15 @@ impl Interpreter {
             ))
         };
         let (position, what) = match index.view() {
-            ValueView::Whatever => return Ok(OneItemStore::Slice(1)),
+            // `*` names as many places as the value has elements, of which only
+            // the first is there.
+            ValueView::Whatever => {
+                return Ok(match self.keyed_elems(target) {
+                    Some(0) => OneItemStore::Slice(0),
+                    None | Some(1) => OneItemStore::Slice(1),
+                    Some(_) => OneItemStore::Pairs,
+                });
+            }
             ValueView::Sub(code) => {
                 let elems = match target.view() {
                     ValueView::Hash(items) => items.len() as i64,
@@ -71,9 +82,19 @@ impl Interpreter {
     /// item, or a string of codepoints.
     // Cost: O(1) for a core value; O(m) for an instance, m = classes and
     // roles of its type.
-    pub(super) fn refuse_positional_delete(&mut self, target: &Value) -> Result<(), RuntimeError> {
+    pub(super) fn refuse_positional_delete(
+        &mut self,
+        target: &Value,
+        index: Option<&Value>,
+    ) -> Result<(), RuntimeError> {
         let held = target.deref_container();
         let held = held.descalarize();
+        // `%h[*]:delete` of an empty hash names no element.
+        if index.is_some_and(|index| matches!(index.view(), ValueView::Whatever))
+            && self.keyed_elems(held) == Some(0)
+        {
+            return Ok(());
+        }
         let refused = match held.view() {
             ValueView::Uni(_) => true,
             ValueView::Instance { class_name, .. } => {
@@ -110,7 +131,9 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        if let OneItemStore::Slice(_) = self.one_item_store_target(held, index)? {
+        if let OneItemStore::Slice(_) | OneItemStore::Pairs =
+            self.one_item_store_target(held, index)?
+        {
             return Ok(None);
         }
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
@@ -190,6 +213,18 @@ impl Interpreter {
             ValueView::Int(i) if i != 0 => make_scalar_effective_index_failure(i),
             _ => one_element_positional_read(target, &position),
         }))
+    }
+
+    /// How many elements a hash or a QuantHash has; `None` for another value.
+    // Cost: O(1) for a hash; `.elems` for a QuantHash.
+    pub(crate) fn keyed_elems(&mut self, value: &Value) -> Option<i64> {
+        match value.view() {
+            ValueView::Hash(items) => Some(items.len() as i64),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+                Some(self.subscripted_elems(value))
+            }
+            _ => None,
+        }
     }
 
     /// What the code of a subscript answers for `elems` elements: an `Int`

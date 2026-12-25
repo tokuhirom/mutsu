@@ -4,10 +4,9 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{
     PError, PResult, merge_expected_messages, parse_char, take_while1,
 };
-use crate::parser::primary::parse_call_arg_list;
+use crate::parser::primary::{parse_call_arg_list, sunk_spans};
 use crate::parser::stmt::assign::{parse_assign_expr_or_comma, parse_colon_args};
 use crate::parser::stmt::modifier::{is_stmt_modifier_keyword, parse_statement_modifier};
-use crate::parser::stmt::simple::add_xor_sink_warnings;
 use crate::parser::term_boundary::{is_pure_value_expr, starts_with_unambiguous_term};
 use crate::symbol::Symbol;
 
@@ -544,6 +543,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
     // together).
     if rest.starts_with(',') && !rest.starts_with(",,") {
         let mut exprs = vec![expr];
+        let mut spans = vec![(input, rest)];
         let mut r = rest;
         let mut trailing_comma = false;
 
@@ -572,11 +572,15 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                 .fold(crate::ast::left_sigil::LeftSigil::Unset, |sigil, e| {
                     crate::ast::left_sigil::after(sigil, e)
                 });
+            let start = r2;
             let (r2, next_expr) = crate::ast::left_sigil::inherit(r2, sigil, || expression(r2))?;
+            spans.push((start, r2));
             exprs.push(next_expr);
             let (r2, _) = ws(r2)?;
             r = r2;
         }
+
+        sunk_spans::note_list(&spans);
 
         // Without a trailing statement modifier, keep this as a plain comma
         // expression statement (do not split into multiple statements).
@@ -592,7 +596,6 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
             } else {
                 exprs.remove(0)
             };
-            add_xor_sink_warnings(&expr, crate::parser::primary::current_line_number(input));
             return Ok((r, Stmt::Expr(expr)));
         }
 
@@ -606,10 +609,10 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         } else {
             exprs.remove(0)
         };
+        sunk_spans::note_modified(input, r);
         return parse_statement_modifier(r, Stmt::Expr(list_expr));
     }
 
-    add_xor_sink_warnings(&expr, crate::parser::primary::current_line_number(input));
     let expr = match expr {
         Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::VarDecl { .. }) => {
             return parse_statement_modifier(rest, *stmt);
@@ -622,5 +625,8 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
     // takes its modifier ([#7993]).
     //
     // [#7993]: https://github.com/tokuhirom/mutsu/issues/7993
+    if is_stmt_modifier_keyword(rest) {
+        sunk_spans::note_modified(input, rest);
+    }
     parse_statement_modifier(rest, Stmt::Expr(expr))
 }

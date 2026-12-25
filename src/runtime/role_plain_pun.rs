@@ -118,6 +118,7 @@ impl Interpreter {
             method_name_chunks: &[],
             method_decls: &[],
             declared_static_names: &[],
+            body_names: &Default::default(),
             nested_decl_names: &[],
             parent_pre_args: &[None],
             compiled_fns: &crate::opcode::CompiledFns::default(),

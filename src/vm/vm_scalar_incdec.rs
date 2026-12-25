@@ -343,7 +343,7 @@ impl Interpreter {
             .per_call_anon_state_read(name, Value::int(0))
             .or_else(|| self.escaping_our_write_cell(code, name))
             .or(shadowing_val)
-            .or_else(|| self.package_scope_lexical(name))
+            .or_else(|| self.package_scope_lexical_in(code, name))
             .or(slot_val)
             .or_else(|| self.get_env_with_main_alias_sym(name, name_sym))
             .or_else(|| self.read_package_scope_var(name_sym))

@@ -730,12 +730,19 @@ impl Interpreter {
                         "{name} without parameters doesn't make sense"
                     )));
                 }
-                let value = if args.len() <= 1 {
-                    args.first().cloned().unwrap_or(Value::NIL)
+                // Named arguments are accepted and dropped: `take a => 1`
+                // takes `Nil`.
+                let taken: Vec<Value> = args
+                    .iter()
+                    .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                    .cloned()
+                    .collect();
+                let value = if taken.len() <= 1 {
+                    taken.into_iter().next().unwrap_or(Value::NIL)
                 } else {
                     // take with multiple args creates a single list element
                     Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(args.clone())),
+                        crate::gc::Gc::new(crate::value::ArrayData::new(taken)),
                         crate::value::ArrayKind::List,
                     )
                 };

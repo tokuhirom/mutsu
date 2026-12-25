@@ -110,9 +110,6 @@ pub(super) fn parsed_node(
         ParsedStmt::RoutineTraits(_) => {
             return Err(super::view::unsupported("routine traits outside a body"));
         }
-        ParsedStmt::TakeLogicalTail { value, op, right } => statement_expression(
-            super::view::take_logical_tail_node(names, value, op, right)?,
-        ),
         ParsedStmt::InlineProtoUse { proto, use_stmt } => {
             super::use_stmt::view_inline_proto(names, proto, use_stmt)?
         }

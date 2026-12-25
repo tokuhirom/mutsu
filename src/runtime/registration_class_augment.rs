@@ -420,6 +420,7 @@ impl Interpreter {
                             body_fp_cache: std::sync::OnceLock::new(),
                             captured_readonly_host: Default::default(),
                             body_facts_cache: std::sync::OnceLock::new(),
+                            composed_role: None,
                             routine_host: crate::value::routine_cell_slot(method_cell.clone()),
                         };
                         self.types.routines_mut().functions_mut().insert(
@@ -460,6 +461,7 @@ impl Interpreter {
                             body_fp_cache: std::sync::OnceLock::new(),
                             captured_readonly_host: Default::default(),
                             body_facts_cache: std::sync::OnceLock::new(),
+                            composed_role: None,
                             routine_host: crate::value::routine_cell_slot(method_cell.clone()),
                         };
                         self.types.routines_mut().functions_mut().insert(
@@ -973,6 +975,7 @@ impl Interpreter {
             method_name_chunks: &[],
             method_decls: &[],
             declared_static_names: &[],
+            body_names: &Default::default(),
             nested_decl_names: &[],
             parent_pre_args: &parent_pre_args,
             compiled_fns: &crate::opcode::CompiledFns::default(),
@@ -1401,7 +1404,7 @@ impl Interpreter {
             // next role body run must not overwrite them in the env.
             let mut declared: HashSet<String> = HashSet::new();
             collect_role_body_declared_names(ops, &mut declared);
-            let home = self.role_body_lexicals_home(regex_owner, &ancestor, &[], &declared);
+            let home = self.role_body_lexicals_home(regex_owner, &ancestor, &Default::default(), &declared);
             self.persist_role_body_lexicals(home.as_str(), &declared);
             self.restore_role_body_constant_bindings(saved_constants);
         }

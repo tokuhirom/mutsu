@@ -217,7 +217,7 @@ pub fn var_name(input: &str) -> PResult<'_, String> {
         if input.starts_with('$')
             && let Some(err) = crate::parser::primary::var::detect_perl5_scalar_var(r)
         {
-            return Err(PError::fatal(err));
+            return Err(crate::parser::primary::var::perl5_scalar_var_error(err, r));
         }
         // Handle twigils
         let (r, twigil) =
