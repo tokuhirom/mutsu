@@ -47,7 +47,17 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Blob", Handler::Interp(blob_accepts)),
     row!("Buf", Handler::Interp(blob_accepts)),
     row!("Match", Handler::Narrow(match_accepts)),
-    row!("Whatever", Handler::Narrow(whatever_accepts)),
+    // `Whatever` has no shape: `shapeless_row` finds the row by its owner.
+    MethodRow {
+        owner: "Whatever",
+        name: "ACCEPTS",
+        arity: 1,
+        handler: Handler::Narrow(whatever_accepts),
+        flags: RowFlags::ANY_ARGS
+            .or(RowFlags::OBJECT_ARGS)
+            .or(RowFlags::OWNER_ONLY),
+        named: &[],
+    },
     row!("Any", Handler::Narrow(any_accepts)),
 ];
 
