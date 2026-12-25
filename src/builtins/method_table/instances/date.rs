@@ -27,12 +27,18 @@ pub(super) static ROWS: &[MethodRow] = &[
     super::narrow_row!("Date", "gist", 0, str_row),
 ];
 
-/// The date `offset` days from the instance's, keeping its formatter.
+/// The date `offset` days from the instance's, with its formatter and the
+/// attributes a subclass adds.
+// Cost: O(a), a = attributes of the instance.
 fn shifted(attributes: &AttrMap, offset: i64) -> Value {
     let (year, month, day) = date_attrs(attributes);
     let days = temporal::civil_to_epoch_days(year, month, day) + offset;
     let (year, month, day) = temporal::epoch_days_to_civil(days);
-    temporal::make_date_with_formatter(year, month, day, attributes.get("formatter").cloned())
+    let mut moved = attributes.clone();
+    moved.insert("year", Value::int(year));
+    moved.insert("month", Value::int(month));
+    moved.insert("day", Value::int(day));
+    Value::make_instance(crate::sym!("Date"), moved)
 }
 
 /// `Date.succ`: the next day.

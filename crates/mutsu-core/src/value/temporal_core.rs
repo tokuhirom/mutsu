@@ -97,8 +97,43 @@ impl AttrDecont for AttrMap {
     }
 }
 
+/// The reserved attribute every instance of `Date` or of a class descending
+/// from it carries. The other attributes do not tell one: a class of the
+/// program may have a `year`, a `month` and a `day` too (#24048).
+pub const DATE_MARK: &str = "__mutsu_date";
+
+/// [`DATE_MARK`], for `DateTime`.
+pub const DATETIME_MARK: &str = "__mutsu_datetime";
+
+/// Whether the attributes are those of a `Date`.
+// Cost: O(1).
+pub fn is_date(attributes: &AttrMap) -> bool {
+    attributes.contains_key(DATE_MARK)
+}
+
+/// Whether the attributes are those of a `DateTime`.
+// Cost: O(1).
+pub fn is_datetime(attributes: &AttrMap) -> bool {
+    attributes.contains_key(DATETIME_MARK)
+}
+
+/// `.Numeric` of a `Date` (its day count) or of a `DateTime` (the TAI seconds
+/// of its `Instant`, where a leap second counts); `None` for the attributes of
+/// anything else.
+// Cost: O(l), l = leap seconds (a table of 28).
+pub fn temporal_number(attributes: &AttrMap) -> Option<Value> {
+    if is_date(attributes) {
+        let (year, month, day) = date_attrs(attributes);
+        return Some(Value::int(daycount(year, month, day)));
+    }
+    is_datetime(attributes).then(|| {
+        crate::value::temporal_second::seconds_of_nanos(
+            crate::value::temporal_second::datetime_to_tai_nanos(&datetime_attrs(attributes)),
+        )
+    })
+}
+
 pub fn date_attrs(attributes: &AttrMap) -> (i64, i64, i64) {
-    // New format: year/month/day as separate attributes
     if let Some(ValueView::Int(y)) = attributes.get_decont("year").as_ref().map(Value::view) {
         let m = match attributes.get_decont("month").as_ref().map(Value::view) {
             Some(ValueView::Int(m)) => m,
@@ -109,10 +144,6 @@ pub fn date_attrs(attributes: &AttrMap) -> (i64, i64, i64) {
             _ => 1,
         };
         return (y, m, d);
-    }
-    // Legacy format: days as epoch days
-    if let Some(ValueView::Int(days)) = attributes.get_decont("days").as_ref().map(Value::view) {
-        return epoch_days_to_civil(days);
     }
     (1970, 1, 1)
 }
@@ -253,11 +284,7 @@ pub fn make_date_with_formatter(
     attrs.insert("year".to_string(), Value::int(year));
     attrs.insert("month".to_string(), Value::int(month));
     attrs.insert("day".to_string(), Value::int(day));
-    // Also store epoch days for backward compat and arithmetic
-    attrs.insert(
-        "days".to_string(),
-        Value::int(civil_to_epoch_days(year, month, day)),
-    );
+    attrs.insert(DATE_MARK.to_string(), Value::TRUE);
     if let Some(f) = formatter {
         attrs.insert("formatter".to_string(), f);
     }

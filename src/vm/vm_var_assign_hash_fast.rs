@@ -481,8 +481,9 @@ impl Interpreter {
         } else {
             self.failure_key_on_top()?;
         }
-        if let Some(result) =
-            self.try_fast_hash_element_incdec(code, name_idx, slot, increment, return_new)
+        if !is_positional
+            && let Some(result) =
+                self.try_fast_hash_element_incdec(code, name_idx, slot, increment, return_new)
         {
             return result;
         }

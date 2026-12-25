@@ -1523,6 +1523,15 @@ impl Interpreter {
         if !identifier {
             return None;
         }
+        // `K[Int]` of a `constant K = Array` is `Array[Int]`.
+        if let Some((head, arguments)) = name.split_once('[')
+            && !head.contains(['(', '{'])
+            && name.ends_with(']')
+            && !crate::known_types::is_known_type_constraint(head)
+        {
+            let head = self.resolve_type_alias_chain(head)?;
+            return Some(format!("{head}[{arguments}"));
+        }
         // Nor can a composite spelling -- a coercion type (`Bool(Mu)`, probed
         // on every `Test` assertion) or a parameterization (`Array[Int]`) --
         // be an alias's key: an alias is declared under a plain name. Skipping

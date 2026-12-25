@@ -908,6 +908,24 @@ impl ParsedStmt {
         }
     }
 
+    /// [`Self::blocks`], mutably.
+    // Cost: O(c), c = clauses.
+    pub fn blocks_mut(&mut self) -> Vec<&mut ParsedBlock> {
+        match self {
+            ParsedStmt::Conditional(c) => std::iter::once(&mut c.then)
+                .chain(c.clauses.iter_mut().map(|clause| &mut clause.then))
+                .chain(c.else_block.iter_mut())
+                .collect(),
+            ParsedStmt::Given { block, .. }
+            | ParsedStmt::When { block, .. }
+            | ParsedStmt::Default(block)
+            | ParsedStmt::BareBlock(block) => vec![block],
+            ParsedStmt::WhileLoop(w) => vec![&mut w.block],
+            ParsedStmt::Loop(l) => vec![&mut l.block],
+            _ => Vec::new(),
+        }
+    }
+
     /// Every block, in source order.
     // Cost: O(c), c = clauses.
     pub fn blocks(&self) -> Vec<&ParsedBlock> {

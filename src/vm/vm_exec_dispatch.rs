@@ -841,6 +841,7 @@ impl Interpreter {
                     && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
                 {
                     self.own_stack_top_seq_for_store(sigil)?;
+                    self.hint_stack_top_seq_copied(sigil);
                 }
                 if !is_bind_ctx
                     && !is_rebind
@@ -3196,7 +3197,7 @@ impl Interpreter {
                 self.exec_bool_bit_neg_op();
                 *ip += 1;
             }
-            // Cost: O(n), n = chars (or bytes of a Buf) of the operand.
+            // Cost: O(n), n = bytes of a Buf operand.
             OpCode::StrBitNeg => {
                 self.exec_str_bit_neg_op();
                 *ip += 1;

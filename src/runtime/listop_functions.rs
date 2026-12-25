@@ -55,6 +55,9 @@ impl Interpreter {
             return None;
         }
         let (target, method_args) = args.split_first()?;
+        if let Some(refused) = self.array_parameter_refusal(name, target, method_args) {
+            return Some(Err(refused));
+        }
         let target = target.clone();
         let method_args = method_args.to_vec();
 
@@ -100,5 +103,80 @@ impl Interpreter {
             self.env.remove(&target_var);
         }
         Some(result)
+    }
+
+    /// What a mutator of `Array` raises for a defined `target` whose type has
+    /// none of its own: a `Slip` is an immutable `List`, and `Any` declares
+    /// `push`, `append`, `unshift` and `prepend` for `Any:U` only.
+    // Cost: O(1) for another method, else a type check and the message.
+    pub(super) fn array_mutator_refusal(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<RuntimeError> {
+        let grows = matches!(method, "push" | "append" | "unshift" | "prepend");
+        if !grows && !matches!(method, "pop" | "shift") {
+            return None;
+        }
+        if matches!(target.view(), ValueView::Slip(_)) {
+            return Some(super::methods_signature_errors::make_x_immutable_error(
+                method, "List",
+            ));
+        }
+        (grows && types::value_is_defined(target) && self.type_matches_value("Any", target)).then(
+            || super::methods_signature_errors::builtin_method_no_match(target, method, args),
+        )
+    }
+
+    /// What binding `target` to the `@` parameter of the sub `name` (`pop`,
+    /// `shift`, `splice`) raises, or `None` where it binds. A `Seq` binds as
+    /// the `List` it caches, which has none of the three.
+    // Cost: O(1) for an array, a list or a range; otherwise a type check.
+    fn array_parameter_refusal(
+        &mut self,
+        name: &str,
+        target: &Value,
+        method_args: &[Value],
+    ) -> Option<RuntimeError> {
+        let signature = array_parameter_signature(name)?;
+        let target = &target.deref_container();
+        match target.view() {
+            ValueView::Array(..) => return None,
+            ValueView::Slip(_) if name == "splice" => return None,
+            ValueView::Slip(_) | ValueView::Seq(_) | ValueView::LazyList(_) => {}
+            _ if target.is_range() || self.type_matches_value("Positional", target) => return None,
+            _ => {
+                let mut args = vec![target.clone()];
+                args.extend_from_slice(method_args);
+                let call = super::dispatch_proto_call::multi_call_profile(name, &args);
+                return Some(Self::multi_no_match_exception(
+                    name,
+                    format!(
+                        "Cannot resolve caller {call}; none of these signatures matches:\n    {signature}"
+                    ),
+                ));
+            }
+        }
+        Some(if name == "splice" {
+            super::methods_signature_errors::make_no_candidates_error(
+                name,
+                &Value::array(Vec::new()),
+                method_args,
+            )
+        } else {
+            super::methods_signature_errors::make_x_immutable_error(name, "List")
+        })
+    }
+}
+
+/// The signature of the one candidate of `pop`, `shift` or `splice`, as
+/// rakudo's errors print it; `None` for any other routine.
+// Cost: O(1).
+pub(crate) fn array_parameter_signature(name: &str) -> Option<&'static str> {
+    match name {
+        "pop" | "shift" => Some("(@a)"),
+        "splice" => Some("(@arr, |c)"),
+        _ => None,
     }
 }
