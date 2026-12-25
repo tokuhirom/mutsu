@@ -10,7 +10,7 @@ use Test;
 # registered its next timed event. Before ADR-0105 the second `sleep` below
 # registered after the last `advance-by` and never woke (a deadlock).
 
-plan 7;
+plan 9;
 
 class VirtualScheduler does Scheduler {
     has $!wrapped = $*SCHEDULER;
@@ -93,6 +93,25 @@ class VirtualScheduler does Scheduler {
     is @log.join(','), 'first at 10,second at 30', 'advance-by 20 wakes the second sleep';
     await $p;
     ok $s.cues.grep(* ne 'in'), 'the awaiter wake-up was cued through the scheduler';
+}
+
+# The same with the `await`s in the `start` block itself, whose task leaves its
+# worker while it waits.
+{
+    my $s = VirtualScheduler.new;
+    my @log;
+    my $p = start {
+        await Promise.in(10, :scheduler($s));
+        @log.push: "first at {$s.virtual-time}";
+        await Promise.in(20, :scheduler($s));
+        @log.push: "second at {$s.virtual-time}";
+    }
+    sleep 0.01 until $s.pending;
+    $s.advance-by: 10;
+    is $s.pending, 1, 'a block that awaits directly registered its next event as well';
+    $s.advance-by: 20;
+    is @log.join(','), 'first at 10,second at 30', 'and ran on in each advance-by';
+    await $p;
 }
 
 # The same shape with the awaiter on the main thread and the advancer on a
