@@ -53,4 +53,10 @@ for @loops -> $loop {
     ok $stats ~~ / 'entries=1 ' .* 'bails=0' /, "one kernel run: $loop" or diag $stats;
 }
 
+# A kernel leaves its loop when another thread exits the program.
+for 'loop { }', 'my $i = 0; for ^100_000_000_000 { $i = $_ }', 'my int $i; while True { $i = 5 }' -> $loop {
+    is transcript(['-e', 'END { say "end ran" }; start { exit 6 }; ' ~ $loop])[0, 2].join, "end ran\n6",
+        "END runs when a thread exits during: $loop";
+}
+
 done-testing;

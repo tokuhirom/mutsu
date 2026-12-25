@@ -187,7 +187,8 @@ impl Em<'_, '_> {
             super::vm_loop_kernel_compile::CTX_POLL,
         );
         self.b.def_var(self.poll_left, every);
-        self.b.ins().jump(go, &[]);
+        // Zero: the program is exiting, which the general path unwinds.
+        self.b.ins().brif(every, go, &[], self.bail, &[]);
         self.b.switch_to_block(go);
     }
 
