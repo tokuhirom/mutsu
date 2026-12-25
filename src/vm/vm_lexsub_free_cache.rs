@@ -33,7 +33,7 @@
 //!
 //! **Reading** (`lexsub_free_cache_read`) re-tests, every time, each probe of
 //! the chain whose answer can change during a call: an rw-return context, an
-//! atomic variable of the name, a sigilless attribute alias, an escaping
+//! atomic variable of the name, an escaping
 //! `our` capture, and a `for` parameter of the name that is now running. A
 //! cached Nil or lazy thunk is not served (the chain's default and force
 //! steps own those).
@@ -84,7 +84,6 @@ impl Interpreter {
         !self.rw_return_context
             && !(self.lexicals.atomic_var_seen()
                 && crate::runtime::atomic_names::atomic_name_possible(name))
-            && !self.sigilless_attr_possible(name)
             && self.lexicals.escaping_our_lexical_names.is_empty()
             && !self.topic_state.name_bound_by_loop_param(name)
     }

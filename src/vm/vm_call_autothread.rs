@@ -15,10 +15,32 @@ impl Interpreter {
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Option<Value>, RuntimeError> {
         let call_has_named = site.arg_kinds.named;
+        // Find arg indices that contain Junctions (positional or named)
+        let junction_indices: Vec<usize> = args
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| {
+                // Check for junction in named arg (Pair value)
+                if v.is_any_pair_value()
+                    && let ValueView::Pair(_, val) = v.view()
+                {
+                    return unwrap_junction_value(val).is_some();
+                }
+                unwrap_junction_value(v).is_some()
+            })
+            .map(|(i, _)| i)
+            .collect();
+
+        if junction_indices.is_empty() {
+            return Ok(None);
+        }
+
         // Skip auto-threading for internal functions and junction constructors
+        // of the core. A program's own `only` routine of such a name (`sub
+        // one($x)`) replaces the core one, and threads like any other.
         if name.starts_with("__mutsu_")
             || Self::core_candidate_takes_junction(name)
-            || matches!(
+            || (matches!(
                 name,
                 "any"
                     | "all"
@@ -89,28 +111,9 @@ impl Interpreter {
                     | "eager"
                     | "lazy"
                     | "sink"
-            )
+            ) && !(self.resolve_function(name).is_some()
+                && !self.has_multi_candidates_cached(name)))
         {
-            return Ok(None);
-        }
-
-        // Find arg indices that contain Junctions (positional or named)
-        let junction_indices: Vec<usize> = args
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| {
-                // Check for junction in named arg (Pair value)
-                if v.is_any_pair_value()
-                    && let ValueView::Pair(_, val) = v.view()
-                {
-                    return unwrap_junction_value(val).is_some();
-                }
-                unwrap_junction_value(v).is_some()
-            })
-            .map(|(i, _)| i)
-            .collect();
-
-        if junction_indices.is_empty() {
             return Ok(None);
         }
 

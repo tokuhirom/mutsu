@@ -82,29 +82,45 @@ impl Interpreter {
                 return Ok(Some(acc));
             }
             "//" => {
-                let mut acc = args[0].clone();
-                for rhs in &args[1..] {
-                    if crate::runtime::types::value_is_defined(&acc) {
-                        return Ok(Some(acc));
-                    }
-                    acc = if let ValueView::Sub(_) = rhs.view() {
-                        self.call_sub_value(rhs.clone(), vec![])?
+                // The two-operand candidate takes its left operand as it is;
+                // the slurpy one calls each Callable it reaches.
+                let list = args.len() > 2;
+                let mut acc = Value::NIL;
+                for (i, arg) in args.iter().enumerate() {
+                    acc = if i > 0 || list {
+                        self.called_logical_operand(arg)?
                     } else {
-                        rhs.clone()
+                        arg.clone()
                     };
+                    if crate::runtime::types::value_is_defined(&acc) {
+                        break;
+                    }
+                }
+                return Ok(Some(acc));
+            }
+            // Two operands go on to `infix_pair`, where a user candidate is
+            // asked first.
+            "&&" | "||" if args.len() > 2 && !self.user_infix_override(&format!("infix:<{op}>")) => {
+                let mut acc = Value::NIL;
+                for arg in args {
+                    acc = self.called_logical_operand(arg)?;
+                    if self.eval_truthy_result(&acc)? == (op == "||") {
+                        break;
+                    }
                 }
                 return Ok(Some(acc));
             }
             "^^" | "xor" => {
+                let list = args.len() > 2;
                 let mut truthy_val: Option<Value> = None;
                 let mut last = Value::NIL;
-                for arg in args {
-                    let val = if let ValueView::Sub(_) = arg.view() {
-                        self.call_sub_value(arg.clone(), vec![])?
+                for (i, arg) in args.iter().enumerate() {
+                    let val = if i > 0 || list {
+                        self.called_logical_operand(arg)?
                     } else {
                         arg.clone()
                     };
-                    if val.truthy() {
+                    if self.eval_truthy_result(&val)? {
                         if truthy_val.is_some() {
                             return Ok(Some(Value::NIL));
                         }
@@ -118,5 +134,15 @@ impl Interpreter {
             _ => {}
         }
         Ok(None)
+    }
+
+    /// An operand of a logical operator's routine form: a Callable is a thunk,
+    /// called with no arguments, except a WhateverCode, which could only die.
+    // Cost: O(1) plus the call.
+    pub(super) fn called_logical_operand(&mut self, operand: &Value) -> Result<Value, RuntimeError> {
+        if Self::is_whatever_code_value(operand) || !self.type_matches_value("Callable", operand) {
+            return Ok(operand.clone());
+        }
+        self.eval_call_on_value(operand.clone(), Vec::new())
     }
 }

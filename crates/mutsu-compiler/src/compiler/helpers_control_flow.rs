@@ -15,16 +15,26 @@ impl Compiler {
     /// put back with [`Compiler::emit_if_args_restore`] when the branch ends:
     /// `sub f { if 1 { say @_ }; say @_ }; f(5, 6)` prints `[1]` then `[5 6]`.
     /// Stack: `[cond] → []`; returns the slot holding the saved `@_`.
-    pub(super) fn emit_if_args_bind(&mut self) -> u32 {
+    pub(super) fn emit_if_args_bind(&mut self, cond: &Expr) -> u32 {
         let saved = self.emit_args_save();
-        self.emit_block_args_bind();
+        self.emit_block_args_bind(cond);
         saved
     }
 
-    /// `@_ := *@_` of the value on the stack: the arguments of a block that
-    /// gets this one value.
+    /// `@_ := *@_` of the value on the stack, which `source` computed: the
+    /// arguments of a block that gets this one value. What a scalar or an
+    /// element holds is one argument, as in a call.
     // Cost: O(1) to emit.
-    pub(super) fn emit_block_args_bind(&mut self) {
+    pub(super) fn emit_block_args_bind(&mut self, source: &Expr) {
+        let item = match source.peel_parens() {
+            // The hidden scalar of a `with` holds whatever its condition gave.
+            Expr::Var(name) => !crate::with_desugar::is_tmp_name(name),
+            Expr::Index { index, .. } => super::assigned_element::is_single_subscript(index),
+            _ => false,
+        };
+        if item {
+            self.code.emit(OpCode::Itemize);
+        }
         self.code.emit(OpCode::FlattenSlurpy);
         self.emit_rebind_args();
     }
@@ -82,9 +92,9 @@ impl Compiler {
 
     /// Bind the `@_` of an `else` block to the condition value kept in `value`.
     // Cost: O(1) to emit.
-    pub(super) fn emit_else_args_bind(&mut self, value: u32) -> u32 {
+    pub(super) fn emit_else_args_bind(&mut self, value: u32, cond: &Expr) -> u32 {
         self.code.emit(OpCode::GetLocal(value));
-        self.emit_if_args_bind()
+        self.emit_if_args_bind(cond)
     }
 
     /// Restore the enclosing `@_` saved by [`Compiler::emit_if_args_bind`].
@@ -620,7 +630,7 @@ impl Compiler {
         let mut saved_args = None;
         if needs_at_underscore {
             // Flatten the duplicated condition into the branch's own `@_`.
-            saved_args = Some(self.emit_if_args_bind());
+            saved_args = Some(self.emit_if_args_bind(cond));
         } else if bind_cond_placeholders {
             // Bind the branch's placeholders to the (unflattened) condition value
             // -- ADR-0048 D3.
@@ -673,7 +683,7 @@ impl Compiler {
             let empty_idx = self.code.add_constant(Value::slip(vec![]));
             self.code.emit(OpCode::LoadConst(empty_idx));
         } else {
-            let saved_args = else_args.map(|value| self.emit_else_args_bind(value));
+            let saved_args = else_args.map(|value| self.emit_else_args_bind(value, cond));
             let else_state_reset = self.emit_branch_state_reset(else_branch, is_statement_modifier);
             self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
             self.compile_if_value_branch(else_branch, |c| {
