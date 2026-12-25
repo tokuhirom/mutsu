@@ -47,9 +47,7 @@ impl Interpreter {
                 self.stack.push(val);
                 self.exec_wrap_var_ref_op(
                     code,
-                    name_idx,
-                    var_slot,
-                    upvalue,
+                    (name_idx, var_slot, upvalue),
                     method_site,
                     method_site,
                     false,

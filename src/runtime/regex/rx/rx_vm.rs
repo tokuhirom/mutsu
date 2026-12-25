@@ -524,11 +524,11 @@ impl Interpreter {
                             }
                             atom @ (RegexAtom::VarInterp(name)
                             | RegexAtom::VarInterpMarkless(name)
-                            | RegexAtom::VarAssertion(name)) => match {
+                            | RegexAtom::VarAssertion(name)) => {
                                 let declared = code_package!().filter(|declared| *declared != pkg);
                                 let rule = declared.and_then(|_| running_rule!());
                                 let caps = levels.top().caps();
-                                self.with_rule_variables(declared, (rule, pkg), caps, |interp| {
+                                let target = self.with_rule_variables(declared, (rule, pkg), caps, |interp| {
                                     interp.var_interp_target(
                                         name,
                                         matches!(atom, RegexAtom::VarAssertion(_)),
@@ -541,8 +541,8 @@ impl Interpreter {
                                                 || matches!(atom, RegexAtom::VarInterpMarkless(_)),
                                         ),
                                     )
-                                })
-                            } {
+                                });
+                                match target {
                                 VarInterpTarget::End(end) => {
                                     pc += 1;
                                     break 'interp match end {
@@ -554,7 +554,8 @@ impl Interpreter {
                                     };
                                 }
                                 VarInterpTarget::Pattern(parsed) => Some(parsed),
-                            },
+                            }
+},
                             _ => {
                                 debug_assert!(false, "an InterpEnds op names an interpolation");
                                 break 'run None;

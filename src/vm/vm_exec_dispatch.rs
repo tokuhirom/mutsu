@@ -3602,9 +3602,7 @@ impl Interpreter {
                 );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
-                    *name_idx,
-                    *slot,
-                    *upvalue,
+                    (*name_idx, *slot, *upvalue),
                     named_arg,
                     captures_topic,
                     scalar_bind_source,
