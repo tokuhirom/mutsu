@@ -167,14 +167,40 @@ fn jit_is_on_by_default() {
     }
 }
 
+/// A loop inside a function does not keep the function out of the JIT: one shim
+/// runs the whole statement (`vm_jit_compound_step`).
+#[test]
+fn function_with_a_loop_compiles() {
+    let src = "sub count($n) { my $i = 0; while $i < $n { $i = $i + 1 }; return $i }\nmy $s = 0;\nfor ^50 { $s = count(3) }\nsay $s;";
+    let (off_out, _, off_ok) = run(src, &[("MUTSU_JIT", "off")]);
+    let (on_out, on_err, on_ok) = run(
+        src,
+        &[
+            ("MUTSU_JIT", "on"),
+            ("MUTSU_JIT_THRESHOLD", "1"),
+            ("MUTSU_VM_STATS", "1"),
+        ],
+    );
+    assert!(off_ok && on_ok, "runs failed: {on_err}");
+    assert_eq!(off_out, on_out);
+    if cfg!(feature = "jit") {
+        let jit_line = on_err
+            .lines()
+            .find(|l| l.contains("jit: compiles="))
+            .expect("no jit stats line");
+        assert!(
+            jit_line.contains("bailouts=0"),
+            "a chunk with a loop was refused: {jit_line}"
+        );
+    }
+}
+
 /// A function whose chunk contains an unsupported opcode must be counted as a
 /// bailout and keep producing interpreter-identical output.
 #[test]
 fn unsupported_opcode_bails_out_cleanly() {
-    // A `while` loop compiles to the compound `WhileLoop` opcode, which is
-    // outside the Tier A set (loop bodies run through the interpreter until
-    // J4 hot-loop entry).
-    let src = "sub count($n) { my $i = 0; while $i < $n { $i = $i + 1 }; return $i }\nmy $s = 0;\nfor ^50 { $s = count(3) }\nsay $s;";
+    // A flip-flop compiles to `FlipFlopExpr`, which is outside the Tier A set.
+    let src = "sub flip($n) { my $r = $n == 2 ff $n == 4; return $r ?? 1 !! 0 }\nmy $s = 0;\nfor ^50 { $s = $s + flip($_) }\nsay $s;";
     let (off_out, _, off_ok) = run(src, &[("MUTSU_JIT", "off")]);
     let (on_out, on_err, on_ok) = run(
         src,
