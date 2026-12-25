@@ -139,7 +139,6 @@ impl Interpreter {
         }
         if !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
@@ -158,7 +157,10 @@ impl Interpreter {
             return None;
         }
         // A wrapped built-in method runs its wrapper, not the row (#12506).
-        if self.types.wrap_chains_may_reach(&self.stack[base]) {
+        // A user `^find_method` answers every name of its class.
+        if self.types.wrap_chains_may_reach(&self.stack[base])
+            || self.types.find_method_for(&self.stack[base])
+        {
             return None;
         }
         // An aggregate `does` composed roles onto answers through its roles
@@ -217,6 +219,14 @@ impl Interpreter {
         // After the row is known: a call that misses (a remembered miss
         // above) never pays for the argument checks.
         if arity > 0 && !method_table::admits(row, &self.stack[base + 1..]) {
+            return None;
+        }
+        // A count that is no `Real` is read as one first, by the full path
+        // (`.head("2")`, `count_argument`).
+        if arity > 0
+            && method_table::row(row).name_facts() & method_table::name_fact::READS_COUNTS != 0
+            && crate::runtime::count_argument::may_need_reading(&self.stack[base + 1..])
+        {
             return None;
         }
         // A native renderer stands in for the per-element `.Str`/`.gist`/`.raku`

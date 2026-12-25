@@ -99,8 +99,7 @@ pub fn named_adverb_call(subscript: &Expr, pairs: Vec<Expr>) -> Option<Expr> {
             is_positional,
             ..
         } => {
-            let zen = matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Whatever))
-                || (!is_positional && matches!(index.as_ref(), Expr::Whatever));
+            let zen = matches!(index.as_ref(), Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Whatever));
             let shape = match (is_positional, zen) {
                 (true, false) => "[ ]",
                 (true, true) => "[ ] zen",

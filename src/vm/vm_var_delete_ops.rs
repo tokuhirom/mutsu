@@ -33,6 +33,25 @@ impl Interpreter {
         }
     }
 
+    /// The keys a range names under `{ }` (`%h{'a'..'c'}:delete`), as a list.
+    /// Any other index is left as it is, and so is a range without an end.
+    // Cost: O(k), k = keys of the range.
+    fn range_as_keys(target: &Value, idx: Value) -> Value {
+        let keyed = target.with_deref(|v| {
+            matches!(
+                v.view(),
+                ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
+        });
+        if keyed
+            && idx.is_range()
+            && !crate::runtime::Interpreter::range_elems_f64(&idx).is_infinite()
+        {
+            return Value::array(crate::runtime::utils::value_to_list(&idx));
+        }
+        idx
+    }
+
     /// Trim trailing "holes" from a named array variable after deletion.
     /// A hole is a deleted slot or an uninitialized `Package("Any")`/typed
     /// gap marker — the same predicate `ArrayData::hole_at` implements.
@@ -341,6 +360,10 @@ impl Interpreter {
             .place_env_get(place, &var_name)
             .map(|v| matches!(v.deref_container().view(), ValueView::Hash(_)))
             .unwrap_or(false);
+        let mut idx = crate::vm::vm_positional_index_key::string_range_subscript(idx);
+        if !target_is_hash {
+            idx = self.complex_subscript(idx)?;
+        }
         let idx = match idx.view() {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if !target_is_hash => {
                 Value::int(items.len() as i64)
@@ -360,6 +383,10 @@ impl Interpreter {
                 crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray,
             ) if target_is_hash => Value::scalar(idx.clone()),
             _ => idx,
+        };
+        let idx = match self.place_env_get(place, &var_name) {
+            Some(target) => Self::range_as_keys(target, idx),
+            None => idx,
         };
         // A positional `@a[$i]:delete` with a type-object index (`$i`
         // undefined) is not a hash lookup, and — unlike an `Instance`/`Mixin`
@@ -861,7 +888,10 @@ impl Interpreter {
         }
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
-        let idx = self.itemized_seq_subscript(idx)?;
+        let mut idx = self.itemized_seq_subscript(idx)?;
+        if kind == SubscriptKind::Positional {
+            idx = self.complex_subscript(idx)?;
+        }
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
@@ -927,6 +957,7 @@ impl Interpreter {
         // a `$` (`Map.new(...)`, which reaches this op rather than the named
         // one) refuses here just as `my %h is Map` does there.
         crate::runtime::refuse_map_removal(&target)?;
+        let idx = Self::range_as_keys(&target, idx);
         self.validate_object_hash_index(&target, &idx)?;
         let idx = self.object_hash_delete_key(&target, idx);
         let result = Self::delete_from_container(&mut target, idx, "Any")?;

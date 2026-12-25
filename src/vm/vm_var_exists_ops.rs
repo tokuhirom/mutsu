@@ -62,7 +62,10 @@ impl Interpreter {
             self.seq_subscript_on_top()?;
         }
         if !is_zen && let Some(index) = self.stack.pop() {
-            let index = self.itemized_seq_subscript(index)?;
+            let mut index = self.itemized_seq_subscript(index)?;
+            if kind == SubscriptKind::Positional {
+                index = self.complex_subscript(index)?;
+            }
             self.stack.push(index);
         }
 
@@ -500,7 +503,7 @@ impl Interpreter {
                     // Whatever (*) — all hash keys.
                     ValueView::Whatever => {
                         let pairs: Vec<(Value, bool)> =
-                            map.keys().map(|k| (Value::str(k.clone()), true)).collect();
+                            map.keys().map(|k| (map.typed_key(k), true)).collect();
                         let result = match adverb_bits {
                             0 => Value::array(
                                 pairs
@@ -561,7 +564,7 @@ impl Interpreter {
                     }
                     ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => {
                         let pairs: Vec<(Value, bool)> =
-                            map.keys().map(|k| (Value::str(k.clone()), true)).collect();
+                            map.keys().map(|k| (map.typed_key(k), true)).collect();
                         let result = match adverb_bits {
                             0 => Value::array(
                                 pairs

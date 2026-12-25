@@ -138,6 +138,9 @@ impl MethodFramePlan {
                         LocalInit::Param(idx)
                     }
                     LocalInit::Outer if declared_before_slot_use(cc, slot) => LocalInit::Declared,
+                    // A `my` of this body starts empty, as on the routine paths
+                    // (`BindingDesc::fresh_local`).
+                    LocalInit::Outer if cc.is_fresh_local(slot) => LocalInit::Nil,
                     init => init,
                 },
             )

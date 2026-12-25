@@ -158,7 +158,16 @@ impl Interpreter {
     /// float once their magnitude exceeds `f64`'s 52-bit mantissa (e.g. two
     /// `BigInt`s around `2**70`, 10 apart), collapsing a genuinely non-zero
     /// difference to zero (see #8591).
+    ///
+    /// A range of strings is counted by walking it: `"1".."10"` has one
+    /// element.
+    // Cost: O(1), O(e) for a string range, e = elements.
     pub(crate) fn range_elems_f64(v: &Value) -> f64 {
+        if Self::range_has_string_endpoints(v)
+            && !crate::builtins::methods_0arg::is_infinite_range(v)
+        {
+            return value_to_list(v).len() as f64;
+        }
         match v.view() {
             ValueView::Range(a, b) => {
                 if b == i64::MAX || a == i64::MIN {
@@ -268,12 +277,16 @@ impl Interpreter {
         if Self::range_has_string_endpoints(range) {
             let v_str = val.to_string_value();
             let (r_start, r_end) = range_raw_endpoints(range);
-            let start_is_whatever = matches!(
-                r_start.view(),
-                ValueView::Whatever | ValueView::HyperWhatever
-            );
-            let end_is_whatever =
-                matches!(r_end.view(), ValueView::Whatever | ValueView::HyperWhatever);
+            let start_is_whatever = match r_start.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => true,
+                ValueView::Num(n) => n == f64::NEG_INFINITY,
+                _ => false,
+            };
+            let end_is_whatever = match r_end.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => true,
+                ValueView::Num(n) => n == f64::INFINITY,
+                _ => false,
+            };
             let (r_min_s, r_max_s) = Self::range_raw_string_bounds(range);
             let min_ok = if start_is_whatever {
                 true

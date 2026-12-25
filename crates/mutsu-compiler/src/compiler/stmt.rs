@@ -1917,7 +1917,14 @@ impl Compiler {
                         && !name.starts_with('%')
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                     {
-                        default_trait_expr.unwrap_or(expr)
+                        // A computed default is evaluated once, by the trait,
+                        // which replaces the `Nil` stored here (#23939). A `&`
+                        // variable does not hold a `Nil` the trait could find.
+                        default_trait_expr
+                            .filter(|default| {
+                                matches!(default, Expr::Literal(_)) || name.starts_with('&')
+                            })
+                            .unwrap_or(expr)
                     } else if name.starts_with('&')
                         && !has_explicit_initializer
                         && !scalar_bind_decont
@@ -2131,6 +2138,7 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
+                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
                         self.code.ops[guard_idx] =
@@ -2143,6 +2151,7 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
+                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,

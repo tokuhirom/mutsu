@@ -31,6 +31,22 @@ pub(crate) fn positional_index_as_int(index: Value) -> Value {
     }
 }
 
+/// A range of strings used as a positional subscript selects by the strings it
+/// iterates (`@a["1".."3"]` is `@a["1", "2", "3"]`); every other subscript
+/// passes unchanged.
+// Cost: O(1), or O(n) for a range of n strings.
+pub(crate) fn string_range_subscript(index: Value) -> Value {
+    let is_string_range = matches!(
+        index.view(),
+        ValueView::GenericRange { start, end, .. } if is_str(start) && is_str(end)
+    );
+    if is_string_range {
+        Value::array(crate::runtime::utils::value_to_list(&index))
+    } else {
+        index
+    }
+}
+
 fn is_str(v: &Value) -> bool {
     matches!(v.view(), ValueView::Str(_))
 }
@@ -85,6 +101,7 @@ impl Interpreter {
         &mut self,
         index: Value,
     ) -> Result<Value, RuntimeError> {
+        let index = self.complex_subscript(string_range_subscript(index))?;
         let names_by_string = match index.view() {
             ValueView::Str(_) => true,
             ValueView::Array(items, _) => items.iter().any(is_str),

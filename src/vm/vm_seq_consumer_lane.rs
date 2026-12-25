@@ -64,7 +64,6 @@ impl Interpreter {
         named: Option<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
         if self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.types.registry().method_sym_ever_wrapped(name.sym)
             || self.types.pending_proxy_subclass_attr.is_some()
         {

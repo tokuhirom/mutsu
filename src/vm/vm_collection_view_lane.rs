@@ -36,9 +36,7 @@ impl Interpreter {
         name: super::vm_call_method_ops::MethodName<'_>,
     ) -> Option<Result<Value, RuntimeError>> {
         let values_only = self.values_read().take();
-        if !super::vm_element_producers::views_elements(name.raw)
-            || crate::runtime::find_method_intercept::any_user_find_method()
-        {
+        if !super::vm_element_producers::views_elements(name.raw) {
             return None;
         }
         let target = self.stack.last()?;

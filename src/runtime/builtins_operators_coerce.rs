@@ -227,10 +227,9 @@ impl Interpreter {
         }
         let result_len = if !dwim_left && !dwim_right {
             if left_len != right_len {
-                return Err(RuntimeError::new(format!(
-                    "Non-dwimmy hyper operator: left has {} elements, right has {}",
-                    left_len, right_len
-                )));
+                return Err(crate::vm::vm_hyper_ops::hyperop_nondwim_error(
+                    left_len, right_len, inner,
+                ));
             }
             left_len
         } else if dwim_left && dwim_right {

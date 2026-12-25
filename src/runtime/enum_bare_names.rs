@@ -294,7 +294,8 @@ impl crate::runtime::type_state::TypeState {
         let Some(pkg_name) = self.is_poisoned_enum_alias(name) else {
             return Ok(());
         };
-        let pkg_name = pkg_name.to_string();
+        // A `my` enum's key carries its declaration site: name it as written.
+        let pkg_name = crate::value::type_arg_display_name(pkg_name).into_owned();
         let message = format!(
             "Cannot directly use poisoned alias '{name}' because it was declared by \
              several enums. Please access it via explicit package name like: \

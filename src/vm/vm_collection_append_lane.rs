@@ -90,7 +90,6 @@ impl Interpreter {
             || quoted
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.types.pending_proxy_subclass_attr.is_some()
         {
             return None;
