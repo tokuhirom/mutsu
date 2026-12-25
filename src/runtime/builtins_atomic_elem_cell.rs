@@ -88,7 +88,7 @@ impl Interpreter {
                 ValueView::Array(items, _) => items.len() as i64,
                 _ => 0,
             };
-            self.call_sub_value(key.clone(), vec![Value::int(len)])?
+            self.call_index_code(key, len)?
         } else {
             key.clone()
         };

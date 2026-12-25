@@ -9,11 +9,11 @@
 //! (`carried_slots`), so an iteration replayed after a later bail recomputes
 //! and rewrites the same elements.
 
-use super::vm_kernel_elem::{
-    kernel_elem_push_int, kernel_elem_push_num, kernel_elem_read_int_view,
-    kernel_elem_read_num_view,
+use super::vm_kernel_elem::{kernel_elem_read_int_view, kernel_elem_read_num_view};
+use super::vm_kernel_elem_store::{
+    kernel_elem_push_int, kernel_elem_push_num, kernel_elem_store_int, kernel_elem_store_num,
+    kernel_named_store_int, named_key,
 };
-use super::vm_kernel_elem_store::{kernel_elem_store_int, kernel_elem_store_num};
 use super::vm_kernel_hash::{
     kernel_elem2_read_int, kernel_elem2_read_num, kernel_hash_delete_int,
     kernel_hash_delete_prefixed, kernel_hash_read_int, kernel_hash_read_num,
@@ -64,8 +64,8 @@ pub(super) struct ElemSigs {
     pub(super) code_offset: i32,
     /// Offset of the element views (`LoopCtx::elem_views`).
     pub(super) views_offset: i32,
-    /// Offset of the stored arrays' nodes (`LoopCtx::elem_store_nodes`).
-    pub(super) store_nodes_offset: i32,
+    /// Offset of the run's array table (`LoopCtx::elem_stores`).
+    pub(super) store_table_offset: i32,
 }
 
 impl Em<'_, '_> {
@@ -203,6 +203,9 @@ impl Em<'_, '_> {
     /// region never resizes an array it reads. `None`: no view for `slot`.
     pub(super) fn elems_len(&mut self, slot: u32) -> Option<ClValue> {
         let k = self.elem_reads.iter().position(|e| e.0 == slot)?;
+        if self.elem_reads[k].1 == super::vm_loop_kernel_types::ElemShape::Live {
+            return Some(self.elems_len_live(slot));
+        }
         use super::vm_kernel_elem::ElemView;
         let base = self.elem.views_offset + (k * std::mem::size_of::<ElemView>()) as i32;
         Some(self.b.ins().load(
@@ -277,22 +280,10 @@ impl Em<'_, '_> {
     }
 
     /// `@name[index] = value` (`IndexAssignExprNamed`, the name constant
-    /// `name_idx`) of an `Int`, through the shared in-range store's helper
-    /// (`vm_kernel_upvalue`).
-    pub(super) fn named_shared_store(&mut self, name_idx: u32, index: ClValue, value: ClValue) {
-        let (interp, code) = self.elem_ptrs();
-        let slot_v = self.b.ins().iconst(types::I32, name_idx as i64);
-        let f = self.b.ins().iconst(
-            self.ptr,
-            super::vm_kernel_upvalue::kernel_named_shared_store_int as *const () as usize as i64,
-        );
-        let call = self.b.ins().call_indirect(
-            self.elem.store_int,
-            f,
-            &[interp, code, slot_v, index, value],
-        );
-        let status = self.b.inst_results(call)[0];
-        self.guard_status(status);
+    /// `name_idx`) of an `Int`, into the node the entry resolved for the name.
+    pub(super) fn named_store(&mut self, name_idx: u32, index: ClValue, value: ClValue) {
+        let f = kernel_named_store_int as *const () as usize;
+        self.table_call(self.elem.store_int, f, named_key(name_idx), &[index, value]);
     }
 
     /// `%h{key}` for the read hash in `slot`, whose values are `kind`.
@@ -380,7 +371,7 @@ impl Em<'_, '_> {
     }
 
     /// `@a[index] = value` for the stored array in `slot`, through the node
-    /// the entry resolved for it (`LoopCtx::elem_store_nodes`).
+    /// the entry resolved for it (`LoopCtx::elem_stores`).
     pub(super) fn elem_store(&mut self, slot: u32, index: ClValue, value: ClValue, k: K) {
         let (f, sig) = if k == K::Int {
             (
@@ -393,31 +384,25 @@ impl Em<'_, '_> {
                 self.elem.store_num,
             )
         };
-        let nodes = self
-            .b
-            .ins()
-            .iadd_imm_s(self.ctxp, self.elem.store_nodes_offset as i64);
-        let unused = self.b.ins().iconst(self.ptr, 0);
-        let slot_v = self.b.ins().iconst(types::I32, slot as i64);
-        let f = self.b.ins().iconst(self.ptr, f as i64);
-        let call = self
-            .b
-            .ins()
-            .call_indirect(sig, f, &[nodes, unused, slot_v, index, value]);
-        let status = self.b.inst_results(call)[0];
-        self.guard_status(status);
+        self.table_call(sig, f, slot, &[index, value]);
     }
 
     /// `@a.push(value)` for the stored array in `slot`: the store helpers'
     /// signature, with an unused index.
     pub(super) fn elem_push(&mut self, slot: u32, value: ClValue, k: K) {
-        let f = if k == K::Int {
-            kernel_elem_push_int as *const () as usize
+        let (f, sig) = if k == K::Int {
+            (
+                kernel_elem_push_int as *const () as usize,
+                self.elem.store_int,
+            )
         } else {
-            kernel_elem_push_num as *const () as usize
+            (
+                kernel_elem_push_num as *const () as usize,
+                self.elem.store_num,
+            )
         };
         let index = self.b.ins().iconst(types::I64, 0);
-        self.store_via(f, slot, index, value, k);
+        self.table_call(sig, f, slot, &[index, value]);
     }
 
     /// `%h{key} = value` for the stored hash in `slot`.

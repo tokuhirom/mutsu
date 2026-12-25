@@ -233,6 +233,15 @@ impl Interpreter {
         let mut elem_stores = [(0u32, false); MAX_ELEMS];
         let mut node_ids = [0usize; MAX_ELEMS];
         let (mut nr, mut ns) = (0, 0);
+        // While other threads exist, an array the region reads is read
+        // through the run's store table under its guard, not through a view
+        // (ADR-23783 D3).
+        let shared = crate::value::container_lock::multi_mutator_threads_live();
+        let read_shape = if shared {
+            ElemShape::Live
+        } else {
+            ElemShape::Array
+        };
         for (i, e) in elems.iter().enumerate() {
             use super::vm_kernel_elem::{
                 kernel_elem_entry_ok, kernel_elem_kind_hint, kernel_elem_node_id,
@@ -271,7 +280,7 @@ impl Interpreter {
                     kernel_hash_kind_hint(self, e.slot).map(|k| (ElemShape::Hash, k))
                 } else {
                     kernel_elem_kind_hint(self, e.slot)
-                        .map(|k| (ElemShape::Array, k))
+                        .map(|k| (read_shape, k))
                         .or_else(|| {
                             kernel_elem2_kind_hint(self, e.slot).map(|k| (ElemShape::Grid, k))
                         })
@@ -435,14 +444,52 @@ impl Interpreter {
                 *view = v;
             }
         }
-        // The arrays the region stores into, resolved once for the run; the
-        // handles live on this frame until the run returns.
-        let Some(store_nodes) = super::vm_kernel_elem_store::StoreNodes::resolve(self, elem_stores)
+        // The arrays the region stores into, and the ones it reads through the
+        // table, resolved once for the run; the handles live on this frame
+        // until the run returns.
+        let table_slots =
+            elem_stores
+                .iter()
+                .filter(|s| !s.1)
+                .map(|s| s.0)
+                .chain(elem_reads.iter().filter_map(|r| {
+                    (r.1 == ElemShape::Live && !elem_stores.iter().any(|s| s.0 == r.0))
+                        .then_some(r.0)
+                }));
+        // A by-name store is the shared in-range store of a captured array,
+        // which exists only while other threads do.
+        if !shared && !info.named_stores.is_empty() {
+            return Ok(LoopOutcome::Declined);
+        }
+        let unset = Value::NIL;
+        let mut named = [(0u32, &unset); MAX_ELEMS];
+        for (i, &name_idx) in info.named_stores.iter().enumerate() {
+            // A package-qualified `@Pkg::name` persists through the package
+            // store, which this store is blind to.
+            if crate::qualified::is_package_array(code.const_sym(name_idx)) {
+                return Ok(LoopOutcome::Declined);
+            }
+            match (
+                named.get_mut(i),
+                self.shared_store_root(code, name_idx, None),
+            ) {
+                (Some(entry), Some(root)) => *entry = (name_idx, root),
+                _ => return Ok(LoopOutcome::Declined),
+            }
+        }
+        let named = named[..info.named_stores.len()].iter().copied();
+        let Some(mut stores) =
+            super::vm_kernel_elem_store::StoreTable::resolve(self, table_slots, named)
         else {
             return Ok(LoopOutcome::Declined);
         };
+        let poll_every = if info.quiet && stores.allow_stretches() {
+            super::vm_kernel_elem_store::STRETCH_ITERATIONS
+        } else {
+            LOOP_POLL_EVERY
+        };
         let mut ctx = LoopCtx {
-            poll: LOOP_POLL_EVERY,
+            poll: poll_every,
             inclusive: inclusive as u32,
             end,
             kctx: super::vm_kernel::fresh_kernel_ctx(),
@@ -452,7 +499,8 @@ impl Interpreter {
             list: list.map_or(std::ptr::null(), <[i64]>::as_ptr),
             items: items.map_or(std::ptr::null(), <[Value]>::as_ptr),
             elem_views,
-            elem_store_nodes: store_nodes.table(),
+            elem_stores: stores,
+            poll_every,
             str_held: super::vm_kernel_str::HeldStr::NONE,
             obj_guard,
             strv,
@@ -474,6 +522,7 @@ impl Interpreter {
             );
             f(&mut ctx, buf.as_mut_ptr())
         };
+        ctx.elem_stores.release();
         // A `Str` buffer the run still holds goes back into its slot before
         // anything reads the slot (the bail's rollback included).
         ctx.str_held.put_back(self);
@@ -635,6 +684,15 @@ impl Interpreter {
                     str_keys: typed.str_keys,
                     elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
                     upvalue_index_reads: typed.upvalue_index_reads,
+                    named_stores: typed.named_stores.clone().into_boxed_slice(),
+                    quiet: super::vm_loop_kernel_elems::region_is_quiet(
+                        code,
+                        shape,
+                        carried,
+                        elem_reads,
+                        elem_stores,
+                        &typed,
+                    ),
                     lex_free_sites: typed.lex_free_sites.clone().into_boxed_slice(),
                     objs: objs.clone(),
                     virt_decls: typed

@@ -78,6 +78,23 @@ fn parse_hyper_op_spelling(input: &str) -> Option<(String, bool, bool, usize)> {
         ));
     }
 
+    // `@a >>[&infix:<~>]=>> 3`: the brackets delimit the routine's name, which
+    // may hold marker characters of its own.
+    if after_left.starts_with("[&")
+        && let Some(close) = after_left.find("]=")
+        && !after_left[..close].contains(char::is_whitespace)
+        && let Some((_, dwim_right, right_len)) = HYPER_RIGHT_MARKERS
+            .iter()
+            .find(|(marker, ..)| after_left[close + 2..].starts_with(*marker))
+    {
+        return Some((
+            after_left[..close + 2].to_string(),
+            dwim_left,
+            *dwim_right,
+            left_len + close + 2 + right_len,
+        ));
+    }
+
     // Search for right delimiter within the operator string
     let mut search_limit = after_left.len().min(10);
     // Ensure we don't slice in the middle of a multi-byte UTF-8 character

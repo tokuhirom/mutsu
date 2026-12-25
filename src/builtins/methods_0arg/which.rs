@@ -58,6 +58,7 @@ pub(crate) fn has_value_identity(v: &Value) -> bool {
                     | ValueView::Package(_)
                     | ValueView::CustomType(_)
             ) || is_blob(v)
+                || holds_identity_payload(v)
         }
     }
 }
@@ -69,6 +70,14 @@ fn is_blob(v: &Value) -> bool {
     matches!(v.view(), ValueView::Instance { class_name, attributes, .. }
         if crate::value::buf_class_names::is_blob_like_class(class_name.as_str())
             && crate::value::value_buf::buf_len(&attributes).is_some())
+}
+
+/// Whether `v` is an instance of a subclass of a value type (`Int`,
+/// `Str`, `Set`, ...), which is identified by its value as they are.
+// Cost: O(1).
+fn holds_identity_payload(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Instance { attributes, .. }
+        if crate::value::numeric_payload::identity_payload_of(&attributes).is_some())
 }
 
 /// The identity of `target`: `ValueObjAt` for a value type (content-keyed),
@@ -279,6 +288,15 @@ pub(crate) fn which_of(target: &Value) -> Value {
         // (which every evaluation of a literal shares).
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
             runtime::utils::value_which_key(target)
+        }
+        ValueView::Instance { class_name, .. } if holds_identity_payload(target) => {
+            // The key names a lexical class by its storage name.
+            let key = runtime::utils::value_which_key(target);
+            let held = key.split_once('|').map_or("", |(_, held)| held);
+            format!(
+                "{}|{held}",
+                crate::value::user_facing_type_name(class_name.as_str())
+            )
         }
         ValueView::Instance { .. } if is_blob(target) => runtime::utils::value_which_key(target),
         ValueView::Instance { class_name, id, .. } => {

@@ -33,6 +33,7 @@ pub(crate) use super::vm_method_lean_shapes::lean_attributive_named_ok;
 use super::vm_method_lean_shapes::{lean_param_ok_where, lean_plain_named_ok};
 pub(super) use super::vm_method_lean_shapes::{lean_type_ok, plain_class_name};
 use super::*;
+use crate::opcode::frame_needs::FrameNeeds;
 use crate::vm::vm_method_frame_plan::LocalInit;
 
 /// Whether `def` (compiled as `cc`, declared by `owner`, called on
@@ -99,6 +100,16 @@ pub(crate) enum LeanShapes {
     PhaseStep,
 }
 
+/// The body features a lean method frame does not provide.
+const LEAN_REFUSES: FrameNeeds = FrameNeeds::NONE
+    .with(FrameNeeds::CALLER_FRAME)
+    .with(FrameNeeds::DISPATCHER)
+    .with(FrameNeeds::CALL_CAPTURE)
+    .with(FrameNeeds::NAMED_SLURPY_READ)
+    .with(FrameNeeds::STATE)
+    .with(FrameNeeds::CLASS_DECL)
+    .with(FrameNeeds::INNER_ROUTINE);
+
 /// [`lean_frame_eligible`] for the given shapes.
 // Cost: O(p + l), p = parameters, l = local slots.
 pub(crate) fn lean_frame_eligible_with(
@@ -113,13 +124,7 @@ pub(crate) fn lean_frame_eligible_with(
     let owner_name = owner.as_str();
     can_skip_merge
         && def.deprecated_message.is_none()
-        && !cc.uses_callframe
-        && !cc.uses_dispatcher
-        && !cc.uses_capture
-        && !cc.may_observe_named_slurpy
-        && cc.state_locals.is_empty()
-        && cc.class_decl_plans.is_empty()
-        && !cc.declares_inner_routines()
+        && !cc.frame_needs().any_of(LEAN_REFUSES)
         // A capture of the declaring scope (a class declared in a script's
         // mainline or a routine) is installed into the frame env as the fast
         // binder does (`install_method_capture_fast`). A class-how added
@@ -324,7 +329,15 @@ impl Interpreter {
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let result = self.call_compiled_method_lean_in_unit(call, args, base, resume);
         self.current_unit = saved_unit;
-        result
+        result.map_err(|err| {
+            self.binder_error_in_method(
+                err,
+                call.owner_sym,
+                call.method_sym,
+                call.method_def,
+                call.cc,
+            )
+        })
     }
 
     fn call_compiled_method_lean_in_unit(

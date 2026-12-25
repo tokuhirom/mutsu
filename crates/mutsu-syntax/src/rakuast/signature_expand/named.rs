@@ -5,7 +5,9 @@ use super::predeclare;
 use crate::ast::var_marks::TermMark;
 use crate::ast::{Expr, ParamDef, ParamTrait, SignatureDecl, SignatureVar, Stmt, signature_bind};
 
-/// Whether `decl` has a parameter the positional expansion does not read.
+/// Whether a bind of `decl` goes through the routine binder: always, except
+/// for a declaration that carries more than a parameter can (a variable trait,
+/// `our`, `state`) or whose groups were flattened into its variables.
 // Cost: O(v), v = declared variables.
 pub(super) fn needs_binder(decl: &SignatureDecl) -> bool {
     decl.params.is_some()
@@ -13,6 +15,14 @@ pub(super) fn needs_binder(decl: &SignatureDecl) -> bool {
             .vars
             .iter()
             .any(|var| var.is_named || (var.is_slurpy && var.name.starts_with('%')))
+        || !(decl.has_nested_group
+            || decl.is_our
+            || decl.is_state
+            || decl.group_default.is_some()
+            || decl
+                .vars
+                .iter()
+                .any(|var| var.container_default.is_some() || var.complaint.is_some()))
 }
 
 /// Bind `rhs` to the signature `decl` writes, and declare each of its variables
@@ -41,7 +51,7 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
     }
     let writable = writable_names(&params);
     let names: Vec<String> = decl.vars.iter().map(storage_name).collect();
-    let signature = signature_bind::signature_of_routine(params, None);
+    let signature = crate::parser::signature_literal_expr(params, None);
     // The variables are declared before the right-hand side runs, which already
     // sees them.
     let predeclared = predeclare::predeclared_names(decl);
@@ -87,7 +97,7 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
         if is_scalar && !binds_container {
             stmts.push(Stmt::MarkReadonly(
                 var.name.clone(),
-                crate::ast::ReadonlyKind::Immutable,
+                crate::ast::ReadonlyKind::Alias,
             ));
         }
     }

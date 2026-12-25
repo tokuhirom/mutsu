@@ -31,7 +31,7 @@ fn is_normalized_datetime_subclass_ctor_args(args: &[Value]) -> bool {
 // Cost: O(m), m = the MRO's length.
 pub(crate) fn default_new_accepts_positionals(class_mro: &[Symbol]) -> bool {
     class_mro.iter().any(|n| {
-        *n == crate::sym!("Array") || *n == crate::sym!("List") || *n == crate::sym!("Int") || *n == crate::sym!("Num") || *n == crate::sym!("Rat") || *n == crate::sym!("Hash") || *n == crate::sym!("Map")
+        *n == crate::sym!("Array") || *n == crate::sym!("List") || *n == crate::sym!("Int") || *n == crate::sym!("Num") || crate::sym_in!(*n, "Rat" | "FatRat" | "Complex") || *n == crate::sym!("Hash") || *n == crate::sym!("Map")
             // The QuantHash types take their elements positionally
             // (`Mix.new(4, 4, 5)`), so a subclass's `new` that defers with
             // `callwith 4` reaches that constructor (#21554, Clifford).
@@ -1694,6 +1694,14 @@ impl Interpreter {
                     }
                     if !default_new_accepts_positionals(&class_mro) {
                         return Err(constructor_positional_error(class_name.as_str()));
+                    }
+                    // A number's subclass takes what the number's `new` takes.
+                    for base in ["Rat", "FatRat", "Complex"] {
+                        if class_mro.contains(&crate::symbol::Symbol::intern(base))
+                            && let Some(refused) = self.native_ctor_refusal(base, &args)
+                        {
+                            return Err(refused);
+                        }
                     }
                 }
                 // A `|@x` slip (or a `Seq`) passed to an `@`-sigiled attribute

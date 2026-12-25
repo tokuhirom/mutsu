@@ -53,8 +53,9 @@ throws-like 'my (\a, \b) := (1,)', X::AdHoc,
     is-deeply @r, [2, 3], 'a slurpy takes the surplus';
 }
 {
-    my ($a, *@r) := (1..*);
-    is $a, 1, 'a lazy RHS feeding a slurpy is not reified by the check';
+    try { my ($a, *@r) := (1..*) }
+    like $!.message, /'expected at least 1 argument but got only 0'/,
+        'an endless Range has no positional parts, and is not reified';
 }
 {
     my ($a, $b) = (1,);
