@@ -261,6 +261,13 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     }
 }
 
+/// The signature a judged `sub` was declared with.
+#[derive(Clone, Copy)]
+struct Declared<'ast> {
+    params: &'ast [ParamDef],
+    return_type: Option<&'ast str>,
+}
+
 /// Which of rakudo's static checks judges a callee: an `only` sub's, a
 /// multi's, which tries every candidate as the dispatcher would, or a core
 /// routine's.
@@ -368,8 +375,8 @@ impl Interpreter {
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 Some(None) => continue,
-                Some(Some(params)) => {
-                    inner = (Rules::Only, vec![params], vec![false]);
+                Some(Some(declared)) => {
+                    inner = (Rules::Only, vec![declared], vec![false]);
                     (&inner.0, &inner.1, &inner.2)
                 }
                 None => match callees.get(site.name) {
@@ -401,7 +408,7 @@ impl Interpreter {
             // `Rules::Core` has no candidates here: its arity was judged.
             let refuted = candidates
                 .iter()
-                .all(|params| self.refutes(params, &args, &survey.type_decls, *rules));
+                .all(|declared| self.refutes(declared.params, &args, &survey.type_decls, *rules));
             if !refuted {
                 continue;
             }
@@ -419,7 +426,7 @@ impl Interpreter {
                     .iter()
                     .zip(traited)
                     .filter(|(_, traited)| **traited)
-                    .map(|(params, _)| (site.name.to_string(), params.to_vec()))
+                    .map(|(declared, _)| (site.name.to_string(), declared.params.to_vec()))
                     .collect(),
             );
         }

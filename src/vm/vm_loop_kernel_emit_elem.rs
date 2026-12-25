@@ -66,6 +66,8 @@ pub(super) struct ElemSigs {
     pub(super) views_offset: i32,
     /// Offset of the run's array table (`LoopCtx::elem_stores`).
     pub(super) store_table_offset: i32,
+    /// Offset of the run's undo log (`LoopCtx::undo`).
+    pub(super) undo_offset: i32,
 }
 
 impl Em<'_, '_> {

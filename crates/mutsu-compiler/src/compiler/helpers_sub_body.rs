@@ -298,6 +298,10 @@ impl Compiler {
         deprecated_info: Option<(String, String, String, String)>,
     ) -> Option<crate::symbol::Symbol> {
         let outer_args = std::mem::take(&mut self.next_body_outer_args);
+        let candidate = match state_group {
+            Some(group) => crate::ast::stable_hash::stable_hash(group),
+            None => signature_identity(param_defs),
+        };
         // A parameter type naming a `constant T = Type` alias is its target
         // (#13728); the compiled function's own signature carries it too, so
         // the binder and the call-site checks judge the target (#21605).
@@ -366,22 +370,12 @@ impl Compiler {
             if let Some(group) = state_group {
                 format!("{}::&{}/shared:{}", self.current_package, name, group)
             } else {
-                let type_sig: Vec<String> = param_defs
-                    .iter()
-                    .filter(|pd| !pd.named && (!pd.slurpy || pd.name == "_capture"))
-                    .map(|pd| pd.type_constraint.clone().unwrap_or_default())
-                    .collect();
-                if !type_sig.is_empty() {
-                    format!(
-                        "{}::&{}/{}:{}",
-                        self.current_package,
-                        name,
-                        arity,
-                        type_sig.join(",")
-                    )
-                } else {
-                    format!("{}::&{}/{}", self.current_package, name, arity)
-                }
+                // The whole signature: candidates may differ only in a
+                // literal, a `where`, a smiley or a named parameter (#23940).
+                format!(
+                    "{}::&{}/{}:{candidate:x}",
+                    self.current_package, name, arity
+                )
             }
         } else {
             format!("{}::&{}/{}", self.current_package, name, arity)
@@ -659,6 +653,7 @@ impl Compiler {
         // Named subs are always routines — mark the compiled code so
         // call_compiled_closure catches CX::Return at the right boundary.
         sub_compiler.code.is_routine = true;
+        sub_compiler.code.mark_once_sites(|| candidate);
         // The routine's declaration line, i.e. the line the `sub`/`method`
         // keyword sits on: this is the ENCLOSING compiler's `last_source_line`
         // (the last `Stmt::SetLine` seen before the declaration statement), not
@@ -1066,7 +1061,11 @@ impl Compiler {
             let topic = self.regex_literal_topic_capture_for_rx(&(v.to_value()));
             self.compile_literal_constant_with_topic(&(v.to_value()), topic);
         } else {
+            // What a non-rw routine hands back is decontainerized below.
+            let decont = self.is_routine && !self.rw_tail;
+            let value_only = self.note_value_only(decont.then_some(expr));
             self.with_stmt_root(|c| c.compile_expr(expr));
+            self.value_only_expr = value_only;
             // A `.map` callback whose tail is a call (`{ { ...; $_ }($q) }`)
             // gets the callee's container back; the eager map would keep that
             // live cell for every element, where rakudo copies each value as it
@@ -1526,7 +1525,9 @@ impl Compiler {
             rw_tail: is_rw,
             ..BodyKind::default()
         };
-        self.compile_closure_body_of_kind(params, param_defs, body, kind)
+        let mut code = self.compile_closure_body_of_kind(params, param_defs, body, kind);
+        code.mark_once_sites(|| signature_identity(param_defs));
+        code
     }
 
     /// [`Self::compile_routine_closure_body`] for a method body: its call-only
@@ -1548,7 +1549,9 @@ impl Compiler {
             definite_return_marks_nested: Self::definite_return_marks_nested(return_type),
             ..BodyKind::default()
         };
-        self.compile_closure_body_of_kind(params, param_defs, body, kind)
+        let mut code = self.compile_closure_body_of_kind(params, param_defs, body, kind);
+        code.mark_once_sites(|| signature_identity(param_defs));
+        code
     }
 
     /// Whether a `return` compiled here stops at this body (`OpCode::Return`).
@@ -2261,4 +2264,11 @@ pub fn block_value_param_names(
         }
     }
     names
+}
+
+/// What tells a candidate of a multi from the others of its name: its whole
+/// signature, the same in every compilation of one declaration.
+// Cost: O(n) in the size of the parameter ASTs.
+fn signature_identity(param_defs: &[crate::ast::ParamDef]) -> u64 {
+    crate::ast::stable_hash::stable_hash(param_defs)
 }

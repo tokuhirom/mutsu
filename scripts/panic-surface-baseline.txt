@@ -123,6 +123,7 @@ panic crates/mutsu-compiler/src/compiler/mod.rs 4
 panic crates/mutsu-compiler/src/compiler/native_str_coercion.rs 1
 panic crates/mutsu-compiler/src/compiler/nqp_forms.rs 1
 panic crates/mutsu-compiler/src/compiler/stmt.rs 4
+panic crates/mutsu-core/src/builtins/unicode.rs 2
 panic crates/mutsu-core/src/gc/stw.rs 12
 panic crates/mutsu-core/src/gc/stw_help.rs 2
 panic crates/mutsu-core/src/opcode.rs 44
@@ -315,7 +316,6 @@ panic src/builtins/sampling/range.rs 2
 panic src/builtins/sampling/roll.rs 1
 panic src/builtins/split.rs 4
 panic src/builtins/transliterate.rs 1
-panic src/builtins/unicode.rs 2
 panic src/qualified_tail_index.rs 2
 panic src/runtime/accessors_misc.rs 1
 panic src/runtime/attach_target.rs 1
