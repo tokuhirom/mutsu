@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::scan::Scan;
 
-impl Scan {
+impl Scan<'_> {
     /// Judge each `&name` reference whose routine the unit declares nowhere,
     /// at any scope, as a call (`say &nosuch` is "Undeclared routine").
     // Cost: O(v + f * r), v = `&name` references, f = frames, r = routines each.

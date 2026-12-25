@@ -16,8 +16,9 @@
 //! under the key `Package::&name` — a spelling no method lookup produces.
 //!
 //! Visibility is per declaring body (#22244). A role body runs in, and
-//! registers its rules under, the class composing it, so [`DeclScopes`]
-//! remembers which role declared each rule and each lexical. When a rule's
+//! registers its rules under, the class composing it, so
+//! `FunctionDef::composed_role` keeps the role that declared a rule and
+//! [`DeclScopes`] the one that declared each lexical. When a rule's
 //! pattern is instantiated, its plain `<name ...>`, `<?name>` and `<!name>`
 //! calls of a lexical of the same body are bound to it
 //! ([`bind_lexical_subrule_refs`]); the unqualified registry walk
@@ -45,15 +46,13 @@ thread_local! {
     static LEXICAL_TOKENS_HIDDEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Which body a rule or a lexical rule was declared in, when that is not the
+/// Which body a lexical rule was declared in, when that is not the
 /// package it is registered under: a role body runs in (and registers its
 /// rules under) the class composing it, so a composed role's `my token x`
 /// and its rules all land in the class's registry. Lexical visibility is per
 /// body, so the role is remembered here (#22244).
 #[derive(Default)]
 struct DeclScopes {
-    /// (registered package, rule name) -> the role whose body declared it.
-    rules: std::collections::HashMap<(Symbol, Symbol), Symbol>,
     /// (registered package, lexical rule name) -> the role whose body
     /// declared it.
     lexicals: std::collections::HashMap<(Symbol, Symbol), Symbol>,
@@ -63,17 +62,9 @@ static DECL_SCOPES: std::sync::LazyLock<std::sync::RwLock<DeclScopes>> =
     std::sync::LazyLock::new(Default::default);
 
 /// The body `def` was declared in: its composing role, else its package.
-// Cost: one relaxed load when no lexical rule exists; else one read lock and
-// a hash probe.
+// Cost: O(1).
 fn rule_scope(def: &FunctionDef) -> Symbol {
-    if !lexical_tokens_exist() {
-        return def.package;
-    }
-    DECL_SCOPES
-        .read()
-        .ok()
-        .and_then(|s| s.rules.get(&(def.package, def.name)).copied())
-        .unwrap_or(def.package)
+    def.composed_role.unwrap_or(def.package)
 }
 
 /// The body that declared `package`'s lexical rule `name`, `None` when the
@@ -250,28 +241,6 @@ impl Interpreter {
             .filter(|role| role.as_str() != package)
     }
 
-    /// Remember that rule `def`, registered under `package`, was declared in
-    /// a role body composed into it (see [`DeclScopes`]).
-    // Cost: one read lock outside a composed role body (a write lock when it
-    // replaces a role's rule); else one write lock. A role's rule may precede
-    // the first lexical rule of the program, so this does not wait for one.
-    pub(crate) fn note_rule_decl_scope(&self, package: &str, def: &FunctionDef) {
-        let key = (def.package, def.name);
-        match self.composing_role_body(package) {
-            Some(role) => {
-                if let Ok(mut scopes) = DECL_SCOPES.write() {
-                    scopes.rules.insert(key, role);
-                }
-            }
-            None => {
-                let recorded = DECL_SCOPES.read().is_ok_and(|s| s.rules.contains_key(&key));
-                if recorded && let Ok(mut scopes) = DECL_SCOPES.write() {
-                    scopes.rules.remove(&key);
-                }
-            }
-        }
-    }
-
     /// The `FunctionDef` a `token`/`rule`/`regex` declaration registers.
     pub(crate) fn token_function_def(
         &self,
@@ -311,6 +280,7 @@ impl Interpreter {
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
+            composed_role: self.composing_role_body(package),
             routine_host: Default::default(),
         }
     }
@@ -338,7 +308,7 @@ impl Interpreter {
         let before = out.len();
         for def in found.iter() {
             if let Some(p) = Self::token_pattern_from_def(def) {
-                out.push((p, def.package, def.package, None));
+                out.push((p, def.package, self.types.rule_code_package(def), None));
             }
         }
         if out.len() > before {

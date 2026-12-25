@@ -62,7 +62,7 @@ impl Interpreter {
     pub(super) fn register_role_body_subs_per_composer(
         &mut self,
         class: &str,
-        class_body: &[crate::opcode::ClassBodyOp],
+        class_body: &crate::opcode::ClassBodyNames,
         (role_name, role): (&str, &RoleDef),
         (home, declared): (Symbol, &HashSet<String>),
         params: &[(String, Value)],
@@ -99,11 +99,9 @@ impl Interpreter {
         // the body's subs are declared again for this composer even when they
         // close over nothing of it, so they keep reaching each other and not
         // the other one's.
-        let shadowed = candidates.iter().any(|(_, name)| {
-            class_body.iter().any(|op| {
-                matches!(op, crate::opcode::ClassBodyOp::ClassSub { name: own, .. } if own == name)
-            })
-        }) || self.another_role_declares_sub(role_name, &candidates);
+        let shadowed = candidates
+            .iter()
+            .any(|(_, name)| class_body.subs.contains(name)) || self.another_role_declares_sub(role_name, &candidates);
         let subs: Vec<&crate::opcode::DeferredBodyOp> = candidates
             .into_iter()
             .filter(|(_, name)| {
@@ -227,12 +225,12 @@ impl Interpreter {
     /// too (`declared`: the role body's own). Each body then keeps its own
     /// variable, and the role's methods run in the scope
     /// (`role_method_scope`, #24086).
-    // Cost: O(v + b), v = `declared`, b = the class body's statements.
+    // Cost: O(v + b), v = `declared`, b = the names of `class_body`.
     pub(super) fn role_body_lexicals_home(
         &mut self,
         class: &str,
         role: &str,
-        class_body: &[crate::opcode::ClassBodyOp],
+        class_body: &crate::opcode::ClassBodyNames,
         declared: &HashSet<String>,
     ) -> Symbol {
         let class_sym = Symbol::intern(class);
@@ -253,11 +251,12 @@ impl Interpreter {
                 .read()
                 .get(class)
                 .is_some_and(|names| names.iter().any(|name| declared.contains(&bare(name))))
-                || class_body.iter().any(|op| {
-                    matches!(op, crate::opcode::ClassBodyOp::Other { raw, .. }
-                        if crate::opcode::deferred_body_op_declared_vars(raw)
-                            .iter()
-                            .any(|name| declared.contains(name.as_str())))
+                || class_body
+                    .vars
+                    .iter()
+                    .any(|name| declared.contains(name.as_str()))
+                || class_body.enum_keys.iter().any(|key| {
+                    declared.contains(&crate::runtime::enum_bare_names::enum_bare_key(key.as_str()))
                 }));
         if !taken {
             return class_sym;

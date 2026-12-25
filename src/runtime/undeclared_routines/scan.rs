@@ -32,7 +32,7 @@ use crate::regex_tree::RegexNode;
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
 
-use super::conditional;
+use super::{conditional, unit_exports};
 use super::names::{bare_name, is_term_decl, term_name};
 
 /// The lexical scope of one statement list below the unit's top level.
@@ -51,7 +51,9 @@ pub(super) struct Frame {
 }
 
 #[derive(Default)]
-pub(super) struct Scan {
+pub(super) struct Scan<'u> {
+    /// The unit's own statements.
+    unit: &'u [Stmt],
     pub(super) declared: HashSet<String>,
     /// The subset of `declared` that is a *routine* declaration (`sub`, `multi
     /// sub`). `declared` deliberately also absorbs variables and types, because
@@ -134,9 +136,10 @@ pub(crate) struct LoadedUse {
     pub(crate) imports: Vec<String>,
 }
 
-impl Scan {
-    pub(super) fn new(eval: bool, term_order: bool) -> Self {
+impl<'u> Scan<'u> {
+    pub(super) fn new(unit: &'u [Stmt], eval: bool, term_order: bool) -> Self {
         Scan {
+            unit,
             line: 1,
             term_order,
             terms: vec![HashSet::new()],
@@ -305,7 +308,7 @@ impl Scan {
     }
 }
 
-impl<'ast> Visit<'ast> for Scan {
+impl<'ast> Visit<'ast> for Scan<'_> {
     /// Every statement list below the unit's top level is a lexical scope of
     /// its own.
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
@@ -397,6 +400,15 @@ impl<'ast> Visit<'ast> for Scan {
                 Some(frame) => self.frames[frame].opaque_imports = true,
                 None => self.bail = true,
             },
+            // The names a module of this unit exports are known (#24122): its
+            // routines are declared unit-wide, its terms from here on.
+            Stmt::Import { module, tags, .. }
+                if unit_exports::exports_are_known(self.unit, module) =>
+            {
+                for term in unit_exports::imported_terms(self.unit, module, tags) {
+                    self.declare_term(&term, false);
+                }
+            }
             Stmt::No { .. } | Stmt::Need { .. } | Stmt::Import { .. } if !self.eval => self.bail = true,
             Stmt::Import { .. } => {
                 // An EVAL import may bind routines unknown to the parser.

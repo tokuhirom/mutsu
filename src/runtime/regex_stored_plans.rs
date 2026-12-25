@@ -82,7 +82,7 @@ impl Interpreter {
         let saved_err = crate::runtime::regex_parse::PENDING_REGEX_ERROR
             .with(|e| e.borrow_mut().take());
         for (package, name) in added {
-            for (text, pkg, _owner, _sym) in
+            for (text, pkg, owner, _sym) in
                 self.resolve_token_patterns_static_in_pkg(name.as_str(), package)
             {
                 if pkg != package
@@ -91,7 +91,7 @@ impl Interpreter {
                 {
                     continue;
                 }
-                let parsed = self.parse_candidate_in_pkg(&text, pkg);
+                let parsed = self.parse_candidate_in_pkg(&text, pkg, owner);
                 crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| e.borrow_mut().take());
                 let Some(parsed) = parsed else { continue };
                 let Some(inputs) = parsed.derived.plan_inputs.get() else {
