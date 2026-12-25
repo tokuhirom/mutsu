@@ -156,13 +156,15 @@ pub(crate) fn proto_positional_bounds(type_name: &str, method: &str) -> Option<(
 }
 
 /// The parameters and the return type a signature gist of the table stands
-/// for. The gist writes the anonymous invocant `$:` and its colon as `$::`; the
-/// parser wants the closing parenthesis after a `*%_`.
+/// for. The gist writes the invocant (`$`, `\SELF`) with two colons; the parser
+/// wants one, and the closing parenthesis after a `*%_`.
 // Cost: the parse of the parameter list.
 pub(crate) fn signature_params(gist: &str) -> Option<(Vec<crate::ast::ParamDef>, Option<String>)> {
     let list = gist.strip_prefix('(')?.strip_suffix(')')?;
-    let source = match list.split_once("$::") {
-        Some((before, after)) if !before.contains(',') => format!("{before}$:{after})"),
+    // `Cool.subst-mutate`'s invocant has a trait, which follows the colon.
+    let list = list.replacen(": is rw:", " is rw:", 1);
+    let source = match list.split_once(":: ") {
+        Some((before, after)) if !before.contains(',') => format!("{before}: {after})"),
         _ => format!("{list})"),
     };
     let (rest, params, returns) = crate::parser::parse_slang_signature(&source)?;
@@ -226,11 +228,14 @@ mod tests {
 
     #[test]
     fn every_method_signature_is_read() {
-        for entry in super::table().values().flat_map(|methods| methods.values()) {
-            if let Some(MethodFacts { signature, .. }) = entry.object {
-                assert!(super::signature_params(signature).is_some(), "{signature}");
-            }
-        }
+        let unread: Vec<&str> = super::table()
+            .values()
+            .flat_map(|methods| methods.values())
+            .filter_map(|entry| entry.object.as_ref())
+            .map(|MethodFacts { signature, .. }| *signature)
+            .filter(|signature| super::signature_params(signature).is_none())
+            .collect();
+        assert!(unread.is_empty(), "{unread:#?}");
     }
 
     #[test]

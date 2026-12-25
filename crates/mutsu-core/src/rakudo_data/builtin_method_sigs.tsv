@@ -10943,11 +10943,8 @@ StringyEnumeration	Str	=Mu (Mu $:: |)
 StringyEnumeration	Str	(Mu:U \v:: *%_)
 StringyEnumeration	Str	(Mu:D $:: *%_)
 StringyEnumeration	Str	(StringyEnumeration:D $:: *%_)
-Sub+{is-DEPRECATED}	DEPRECATED	~Attribute (Mu:D \fles:: *%_)
 Sub+{is-DEPRECATED}	DEPRECATED	-
-Sub+{is-nodal}	nodal	~is-nodal (Sub+{is-nodal} $:: *%_ --> Bool::True)
 Sub+{is-nodal}	nodal	-
-Sub+{is-pure}	is-pure	~is-pure (Sub+{is-pure} $:: *%_ --> Bool::True)
 Sub+{is-pure}	is-pure	-
 Submethod	gist	=Mu (Mu $:: |)
 Submethod	gist	(Mu:U $:: *%_)

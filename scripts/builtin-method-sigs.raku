@@ -54,7 +54,8 @@ for CORE::.keys.sort -> $name {
         next if $!;
     }
     for $mt.^methods(:local) -> $m {
-        with object-row($m) { %objects{$tn}{$m.name} //= $_ }
+        # A CORE sub mixed into (`Sub+{is-pure}`) is no type a program names.
+        with object-row($m) { %objects{$tn}{$m.name} //= $_ unless $tn.contains('+{') }
         unless $m.?is_dispatcher {
             %groups{$tn}{$m.name} = ['-'] unless %groups{$tn}{$m.name};
             next;
