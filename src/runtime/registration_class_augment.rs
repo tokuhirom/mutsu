@@ -568,13 +568,6 @@ impl Interpreter {
                         if decl.where_constraint.is_some() {
                             Self::mark_attr_where_constraint_seen();
                         }
-                        if decl.is_alias {
-                            crate::vm::vm_method_call_attrs::note_alias_meta_written();
-                            class_def.alias_attributes.insert(crate::runtime::alias_attribute_var(
-                &attr_name_str,
-                decl.sigil,
-            ));
-                        }
                         if let Some(tc) = &decl.type_constraint {
                             class_def
                                 .attribute_types

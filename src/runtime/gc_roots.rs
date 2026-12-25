@@ -331,6 +331,11 @@ impl Interpreter {
         for inner in self.module.world.exported_sub_values.read().values() {
             visit_map_values(visitor, inner);
         }
+        for names in self.module.world.export_tag_values.read().values() {
+            for (_, value) in names.values().flatten() {
+                visitor.visit_value(value);
+            }
+        }
         visit_opt(visitor, &self.types.trait_capture.value);
         visit_opt(visitor, &self.types.trait_capture.attr_value);
         for value in self.lexicals.our_table().values() {

@@ -342,6 +342,10 @@ impl Compiler {
             )
         });
         let mut hoisted_decls = Vec::new();
+        // The types those declarations name exist from compile time on.
+        if body_has_enter {
+            hoisted_decls.extend(Self::enter_type_shells(body));
+        }
         let mut phaser_decls = Vec::new();
         for stmt in body {
             if body_has_enter && Self::is_enter_hoistable_decl(stmt) {

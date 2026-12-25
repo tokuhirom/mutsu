@@ -13,7 +13,7 @@ use super::rebind::param_rebinds;
 use super::{Ctx, Scope, ScopeDiagnostic};
 use crate::ast::parsed::BlockParams;
 use crate::ast::var_marks::{DeclSite, TermMark};
-use crate::ast::{ConstantSigil, Expr, SignatureDecl, SrcSpan, Stmt};
+use crate::ast::{ConstantSigil, Expr, LitView, SignatureDecl, SrcSpan, Stmt};
 
 /// What declared a name of a scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +178,12 @@ impl Ctx {
             Expr::Spelled(spelled) => &spelled.expr,
             expr => expr,
         };
+        // A lexical a slang's action merged (`merge-generated-lexical-declaration`)
+        // is bound to the type object itself, which no source text spells. A
+        // later merge of the name takes its place.
+        let generated = marks.sigilless_decl
+            && matches!(value.peel_parens(), Expr::Literal(literal)
+                if matches!(literal.view(), LitView::Package(_) | LitView::Other));
         let renames = *constant == Some(ConstantSigil::Code) && matches!(value, Expr::CodeVar(_));
         let now = match written {
             _ if renames => Declared::Routine {
@@ -191,7 +197,7 @@ impl Ctx {
             return;
         };
         let same_declaration = site.is_some() && earlier == now;
-        if !written || same_declaration {
+        if !written || same_declaration || generated {
             return;
         }
         let family = matches!(earlier, Declared::Routine { family: true, .. });

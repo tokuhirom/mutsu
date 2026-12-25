@@ -15,7 +15,7 @@ use Test;
 # fixture `:a({:b(:c([...]))})` reaches `Crane::At.at($root, @path){$step} =
 # $value`, whose `$step` lands on the Pair `c => [...]`.
 
-plan 23;
+plan 25;
 
 sub id($x) is rw { return-rw $x }
 
@@ -170,4 +170,15 @@ class Walk {
     throws-like { $p<c>:delete }, X::AdHoc,
         'a removal from a Pair is still refused',
         message => 'Can not remove values from a Pair';
+}
+
+# --- a variable a closure uses -----------------------------------------------
+
+{
+    my $p = (c => [1, 2]);
+    my &f = { $p<c>[0] = 9 };
+    f();
+    is-deeply $p, (c => [9, 2]), 'an element store from a closure';
+    $p<c>[1] += 5;
+    is-deeply $p, (c => [9, 7]), '... and beside it';
 }

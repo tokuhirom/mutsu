@@ -2,6 +2,7 @@ pub mod comment_log;
 pub mod core_type_fold;
 pub mod decl_doc;
 mod expr;
+mod fatal_worries;
 pub mod static_outer_latch;
 mod type_qualify;
 pub use type_qualify::{UnitQualify, qualify_program as qualify_type_names};
@@ -958,13 +959,21 @@ pub(super) fn add_parse_warning(msg: String, line: i64) {
 // Cost: O(m), m = the message's length.
 pub(super) fn add_parse_worry(msg: String, line: i64, pointer: Option<String>) {
     let file = stmt::simple::parser_source_file();
-    let display_file = file.as_deref().unwrap_or("-e");
-    let mut tagged = format!("{WORRY_HEADER}\n    {msg}\n    at {display_file}:{line}");
-    if let Some(pointer) = pointer {
-        tagged.push_str("\n    ------> ");
-        tagged.push_str(&pointer);
-    }
+    let tagged = format!("{WORRY_HEADER}\n{}", worry_text(&msg, line, pointer));
     PARSE_WARNINGS.with(|w| w.borrow_mut().push((file, tagged)));
+}
+
+/// One worry as its "Potential difficulties" report lists it.
+// Cost: O(m), m = the message's length.
+fn worry_text(msg: &str, line: i64, pointer: Option<String>) -> String {
+    let file = stmt::simple::parser_source_file();
+    let display_file = file.as_deref().unwrap_or("-e");
+    let mut text = format!("    {msg}\n    at {display_file}:{line}");
+    if let Some(pointer) = pointer {
+        text.push_str("\n    ------> ");
+        text.push_str(&pointer);
+    }
+    text
 }
 
 /// The header rakudo lists a unit's compile-time worries under.
@@ -1826,7 +1835,10 @@ fn settle_unit(
         // is the answer outright, as it always was.
         return Err(render_parse_error(source, error));
     }
-    passes.publish_warnings();
+    if let Some(error) = passes.publish_warnings(stmts) {
+        // `use fatal` makes errors of the worries in its scope.
+        return Err(error);
+    }
     decl_doc::finish_unit();
     // Every decision the parser and its whole-unit passes make
     // about the unit's terms is made: they can carry where they
