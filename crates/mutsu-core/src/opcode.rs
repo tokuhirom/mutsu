@@ -3819,7 +3819,14 @@ pub enum OpCode {
     /// `grouped`: the bracket holds one item, a parenthesized list
     /// (`R[(1, 2)]`) or a scalar variable (`R[$list]`), which is ONE type
     /// argument of a role, as a call's `f((1, 2))` is one argument.
-    TypeNameSubscript { grouped: bool },
+    ///
+    /// `name_idx`: the constant that holds the bareword, which may turn out to
+    /// name a sub (`sub f { Int }; f[0]`): its result is subscripted as any
+    /// other value. `None` for a type the parser read as a literal.
+    TypeNameSubscript {
+        grouped: bool,
+        name_idx: Option<u32>,
+    },
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///

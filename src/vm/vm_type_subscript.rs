@@ -56,7 +56,9 @@ impl Interpreter {
     // parameterization.
     pub(super) fn exec_type_name_subscript_op(
         &mut self,
+        code: &CompiledCode,
         grouped: bool,
+        name_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         let [.., target, _] = self.stack.as_slice() else {
             return Ok(());
@@ -65,6 +67,9 @@ impl Interpreter {
         let ValueView::Package(name) = target.view() else {
             return Ok(());
         };
+        if name_idx.is_some_and(|idx| self.bare_word_is_call(code, idx, name)) {
+            return Ok(());
+        }
         if name == crate::symbol::wk::any() {
             return Err(crate::runtime::runtime_class_query::not_parametric_error(
                 name,
@@ -90,6 +95,21 @@ impl Interpreter {
         self.stack.push(Value::array(vec![ty]));
         self.stack.push(Value::int(0));
         Ok(())
+    }
+
+    /// Whether the bareword of constant `name_idx`, which answered the type
+    /// `ty`, was the call of a sub (`sub f { Int }; f[0]`) and not a type's
+    /// name or a constant that holds one.
+    // Cost: O(1) when the word is the type's own name, else a few probes.
+    fn bare_word_is_call(&mut self, code: &CompiledCode, name_idx: u32, ty: Symbol) -> bool {
+        let word = code.const_sym(name_idx);
+        let bare = crate::type_smiley::strip_type_smiley(word.as_str());
+        ty != word
+            && !self.has_type(bare)
+            && !self.env().contains_key(bare)
+            && (self.env().contains_key(&format!("&{bare}"))
+                || self.has_function(bare)
+                || self.has_multi_function(bare))
     }
 
     /// The operands of the positional subscript op at `ip` are on the stack:

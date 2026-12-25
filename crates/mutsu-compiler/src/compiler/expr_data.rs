@@ -1150,7 +1150,14 @@ impl Compiler {
                 // argument.
                 let grouped = matches!(index, Expr::Var(_))
                     || matches!(index, Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_)));
-                self.code.emit(OpCode::TypeNameSubscript { grouped });
+                let name_idx = match target {
+                    Expr::BareWord(name) => {
+                        Some(self.code.add_constant(Value::str(name.to_string())))
+                    }
+                    _ => None,
+                };
+                self.code
+                    .emit(OpCode::TypeNameSubscript { grouped, name_idx });
             }
             if use_autovivify {
                 self.emit_lex_import_subscript(is_positional);

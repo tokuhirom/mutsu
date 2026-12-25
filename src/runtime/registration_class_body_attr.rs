@@ -364,10 +364,14 @@ impl Interpreter {
         {
             self.set_current_package(cx.saved_package.clone());
             self.env = cx.saved_env.clone();
-            return Err(RuntimeError::new(format!(
-                "X::Comp::Trait::Duplicate: attribute '{}' already exists in class '{}' (possibly from role composition)",
-                attr_name_str, cx.name,
-            )));
+            return Err(RuntimeError::typed_msg(
+                "X::Role::Attribute::Exists",
+                format!(
+                    "Attribute '{}!{attr_name_str}' already exists in the class '{}', but a role also wishes to compose it",
+                    decl.sigil,
+                    crate::value::user_facing_type_name(cx.name),
+                ),
+            ));
         }
         // Rakudo complains only when it would have to generate the accessor:
         // a method of that name declared in the class body suppresses the
