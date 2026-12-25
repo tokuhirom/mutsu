@@ -295,6 +295,11 @@ impl Interpreter {
             // block imported (ADR-8751): its bareword calls read the sets of
             // the blocks running around it.
             compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
+            // Every scope of the chunk stands for a call that did not say
+            // which one it runs in: nothing is known then.
+            if let [scope] = self.eval_scope_names() {
+                compiler.seed_eval_nearest_code_vars(&scope.code_vars);
+            }
             // An `EVAL`'s own top-level `use` is lexical to the EVAL'd unit,
             // as a block's is to the block: it binds in an import set too.
             compiler.enter_eval_unit_lexical_uses(body);

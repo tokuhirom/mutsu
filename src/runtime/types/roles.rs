@@ -904,30 +904,32 @@ impl Interpreter {
                     class: Some(Value::package(mixin_class)),
                     role: Some(Symbol::intern(role_name)),
                 });
-            for (idx, attr) in role.attributes.iter().enumerate() {
+            let mut refused = None;
+            for attr in &role.attributes {
                 let attr_name = &attr.name;
                 let default_expr = &attr.default;
                 let sigil = &attr.sigil;
-                let value = if let Some(arg) = role_args.get(idx).filter(|_| !is_parameterisation) {
-                    // Only the `R(v)` spelling initialises an attribute; on
-                    // `role Q[::T] { has $.y }`, `Q[Str]` binds the type
-                    // parameter and leaves `$.y` at its default (raku:
-                    // `(1 but Q[Str]).y` is `Any`, not `Str`).
-                    // A named role initializer reaches this path as a
-                    // string-keyed Pair (`R(:attr(value))`). The role
-                    // initializer has one public attribute, so the payload
-                    // is the value to store; retaining the Pair itself makes
-                    // the accessor return `:attr(value)`.
-                    match arg.view() {
-                        ValueView::Pair(_, value) => value.clone(),
-                        _ => arg.clone(),
+                let supplied = role_args
+                    .first()
+                    .filter(|_| !is_parameterisation && attr.is_public);
+                let value = if let Some(arg) = supplied {
+                    // Only the `R(v)` spelling initialises an attribute, the
+                    // role's one public one; on `role Q[::T] { has $.y }`,
+                    // `Q[Str]` binds the type parameter and leaves `$.y` at its
+                    // default (raku: `(1 but Q[Str]).y` is `Any`, not `Str`).
+                    match self.role_supplied_attr_value(role_name, attr, Some(&mixins), arg) {
+                        Ok(value) => value,
+                        Err(e) => {
+                            refused = Some(e);
+                            break;
+                        }
                     }
                 } else if let Some(default_arg) = default_expr {
                     let raw = match self.eval_decl_trait_arg(default_arg) {
                         Ok(raw) => raw,
                         Err(e) => {
-                            self.end_scoped_fixtures(fixtures_mark);
-                            return Err(e);
+                            refused = Some(e);
+                            break;
                         }
                     };
                     let raw = match self.class_attr_assignment_source(
@@ -937,8 +939,8 @@ impl Interpreter {
                     ) {
                         Ok(raw) => raw,
                         Err(e) => {
-                            self.end_scoped_fixtures(fixtures_mark);
-                            return Err(e);
+                            refused = Some(e);
+                            break;
                         }
                     };
                     crate::runtime::methods_signature::coerce_attr_value_by_sigil(raw, *sigil)
@@ -1012,6 +1014,9 @@ impl Interpreter {
             }
             if let Some(saved) = saved_env {
                 self.env = saved;
+            }
+            if let Some(refused) = refused {
+                return Err(refused);
             }
         }
 

@@ -660,7 +660,7 @@ impl Interpreter {
                 .collect()
         };
         let captures =
-            self.declared_method_capture_envs(code, class, method_codes, outer_lexical_slots);
+            self.declared_method_capture_envs(code, class, method_codes, outer_lexical_slots, &[]);
         if captures.is_empty() {
             return false;
         }
@@ -743,7 +743,7 @@ impl Interpreter {
         // lexical type of an enclosing scope (#13014), or the role's own
         // lexical name.
         let outer_lexical_slots = &outer_lexical_slots[..];
-        let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = {
+        let (body_scalars, method_codes) = {
             let registry = self.types.registry();
             let Some(role_def) = registry
                 .roles
@@ -764,7 +764,18 @@ impl Interpreter {
             else {
                 return;
             };
-            role_def
+            let body_scalars: Vec<Symbol> = role_def
+                .deferred_body
+                .iter()
+                .flat_map(|op| crate::ast::scope_members(std::slice::from_ref(&op.raw)))
+                .filter_map(|stmt| match stmt {
+                    Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']) => {
+                        Some(Symbol::intern(name.trim_start_matches('$')))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = role_def
                 .methods
                 .values()
                 .flatten()
@@ -782,10 +793,16 @@ impl Interpreter {
                         .clone()
                         .map(|code| (code, decl_time_signature_reads(&def.param_defs)))
                 })
-                .collect()
+                .collect();
+            (body_scalars, method_codes)
         };
-        let captures =
-            self.declared_method_capture_envs(code, role, method_codes, outer_lexical_slots);
+        let captures = self.declared_method_capture_envs(
+            code,
+            role,
+            method_codes,
+            outer_lexical_slots,
+            &body_scalars,
+        );
         if captures.is_empty() {
             return;
         }
@@ -861,13 +878,18 @@ impl Interpreter {
 
     /// Shared core of the class and role passes: for each compiled method body,
     /// build the `Env` of the declaring frame's lexicals it actually closes
-    /// over, keyed by the body's `CompiledCode` identity.
+    /// over, keyed by the body's `CompiledCode` identity. `body_scalars` are the
+    /// scalars the package body itself declares: a read of one is no read of an
+    /// outer type of that spelling.
+    // Cost: O(m * f * (b + s)), m = methods, f = the free names of one,
+    // b = `body_scalars`, s = the declaring frame's slots.
     fn declared_method_capture_envs(
         &mut self,
         code: &CompiledCode,
         owner: &str,
         method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)>,
         outer_lexical_slots: &[(Symbol, u32)],
+        body_scalars: &[Symbol],
     ) -> std::collections::HashMap<usize, std::cell::RefCell<Vec<Env>>> {
         let lexical_type_aliases: Vec<Symbol> = owner
             .split_once('\u{0}')
@@ -887,6 +909,7 @@ impl Interpreter {
             // A variable the body only writes (`method inc { ++$x }`) is
             // captured like one it reads.
             let mut capture_syms = method_code.free_var_syms.clone();
+            let signature_names = signature_reads.clone();
             // So is one a string the body `EVAL`s may name, unless the body
             // declares that name itself.
             let named_by_string = method_code
@@ -936,6 +959,9 @@ impl Interpreter {
                     !captured_type_aliases.contains(sym)
                         && !outer_lexical_slots.iter().any(|(outer, _)| outer == *sym)
                         && sym.with_str(|name| !name.starts_with(['$', '@', '%', '&']))
+                        // `my $Local` in the role body, whose env key a type
+                        // `Local` shares. A signature names its types by it.
+                        && (signature_names.contains(sym) || !body_scalars.contains(sym))
                 })
                 .filter_map(|sym| {
                     // A scalar's env key carries no sigil, so `my Reg $instance`

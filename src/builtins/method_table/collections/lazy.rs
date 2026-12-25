@@ -102,15 +102,11 @@ pub(super) fn hyper(
     if matches!(target.view(), ValueView::LazyList(_)) {
         return None;
     }
-    if named.pairs().is_empty() {
-        Some(Ok(Value::hyper_seq(crate::runtime::value_to_list(target))))
-    } else {
-        Some(Interpreter::hyperize_with_config(
-            target,
-            "hyper",
-            named.pairs(),
-        ))
-    }
+    Some(Interpreter::hyperize_with_config(
+        target,
+        "hyper",
+        named.pairs(),
+    ))
 }
 
 /// `.race`: the elements as a `RaceSeq` (single-threaded: materialized).
@@ -123,15 +119,11 @@ pub(super) fn race(
     if matches!(target.view(), ValueView::LazyList(_)) {
         return None;
     }
-    if named.pairs().is_empty() {
-        Some(Ok(Value::race_seq(crate::runtime::value_to_list(target))))
-    } else {
-        Some(Interpreter::hyperize_with_config(
-            target,
-            "race",
-            named.pairs(),
-        ))
-    }
+    Some(Interpreter::hyperize_with_config(
+        target,
+        "race",
+        named.pairs(),
+    ))
 }
 
 /// `.lazy`: an already-lazy value stays itself (an unbounded range becomes a
