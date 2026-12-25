@@ -472,6 +472,12 @@ fn call_arg_kinds(cc: &CompiledCode, is_param_slot: &dyn Fn(u32) -> bool) -> Opt
             }
             OpCode::Return | OpCode::SetLocalDecl { .. } => {
                 stack.pop()?;
+                // `$x or return $y`: the return leaves the frame (a rebound
+                // `&return` keeps the lean one), so only the jump carries a
+                // stack to the join behind it.
+                if matches!(op, OpCode::Return) && at_target.iter().any(|(t, _)| *t == i + 1) {
+                    live = false;
+                }
             }
             // A declaration's preparation: no stack effect.
             OpCode::SetVarDynamic { .. } => {}

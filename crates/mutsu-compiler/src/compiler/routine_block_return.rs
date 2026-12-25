@@ -75,4 +75,27 @@ impl Compiler {
         }
         top
     }
+
+    /// Whether the call `name(args)` is the `return` control statement in term
+    /// position (`$x or return $y`), which [`Self::compile_return_term`]
+    /// compiles. Not one: a call of a routine the program declares under that
+    /// name, and several arguments (a list the call builds).
+    // Cost: O(1).
+    pub(super) fn is_return_term(&self, name: &Symbol, args: &[Expr]) -> bool {
+        *name == crate::sym!("return")
+            && args.len() <= 1
+            && !self.user_listop_shadows.contains("return")
+    }
+
+    /// Compile a [`Self::is_return_term`] as the statement: its op leaves the
+    /// frame, and pushes the term's value only when a lexically rebound
+    /// `&return` ran instead.
+    // Cost: O(n), n = the argument's size.
+    pub(super) fn compile_return_term(&mut self, args: &[Expr]) {
+        let value = args
+            .first()
+            .cloned()
+            .unwrap_or(Expr::Literal(crate::ast::Literal::NIL));
+        self.compile_stmt(&Stmt::Return(value));
+    }
 }
