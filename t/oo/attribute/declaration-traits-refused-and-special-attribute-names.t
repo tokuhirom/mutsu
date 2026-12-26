@@ -72,4 +72,12 @@ dies-ok { EVAL 'sub f is cached { 5 }; f' }, 'is cached is refused without the p
     is EVAL('my $x will complain { "no" } = 3; $x'), 3, 'so does :will-complain';
 }
 
+# A trait may be applied twice; a parent may not be named twice.
+{
+    lives-ok {
+        EVAL 'multi sub trait_mod:<is>(Mu:U $c, :$plain!) { }; class Twice is plain is plain { }'
+    }, 'a type may carry one trait twice';
+    dies-ok { EVAL 'class P { }; class Heir is P is P { }' }, '... but not one parent twice';
+}
+
 done-testing;

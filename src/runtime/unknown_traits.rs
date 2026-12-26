@@ -484,8 +484,10 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                     {
                         self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
                     }
-                    // A role may be composed again.
-                    if !seen.insert(parent) && !does_parents.contains(parent) {
+                    // A role may be composed again, and a trait applied again.
+                    let is_type = self.own_types.contains(parent)
+                        || self.interp.may_name_declaration_type(parent);
+                    if !seen.insert(parent) && is_type && !does_parents.contains(parent) {
                         self.report(super::registration_class_parents::repeated_parent_error(
                             &name.resolve(),
                             parent,
