@@ -61,6 +61,7 @@ impl Interpreter {
             | OpCode::Div
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
+            | OpCode::ForReboundSource { .. }
             | OpCode::GetGivenPointyTopic { .. }
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
@@ -69,7 +70,6 @@ impl Interpreter {
             | OpCode::ItemizeArg
             | OpCode::ItemizeVar { .. }
             | OpCode::ListInfixItem { .. }
-            | OpCode::ForReboundSource { .. }
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
             | OpCode::MakeListSlip(..)
