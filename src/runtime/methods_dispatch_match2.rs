@@ -510,6 +510,15 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // `Any.max` takes an instance only (`(Any:D: ...)`).
+        if let ValueView::Package(name) = target.view() {
+            return Err(super::methods_signature_errors::builtin_type_no_match(
+                &crate::value::user_facing_type_name(name.as_str()),
+                false,
+                method,
+                &args,
+            ));
+        }
         // Range.min/.max with adverbs (`:k`/`:kv`/`:p`/`:v`): a Range's extremum
         // is always its first (min) / last (max) element, so report the index
         // analytically rather than materialising (which can't handle `n..Inf`).
