@@ -69,7 +69,14 @@ pub(crate) fn invoke(
     };
     let flags = row(id).flags;
     if !flags.contains(RowFlags::INDEX_ARG) {
-        return None;
+        // A list's row coerces a number or a `Str` itself; any other argument
+        // that does `Int` (`@a.AT-POS(True)`) is handed to it as one.
+        return (method == crate::sym!("AT-POS"))
+            .then(|| int_of(arg))
+            .flatten()
+            .map(|index| {
+                interp.call_method_with_values(target.clone(), method.as_str(), vec![index])
+            });
     }
     if arg.dispatch_shape() == Some(DispatchShape::Int) {
         // An `Int` the row's handler declined: nothing else binds it.
