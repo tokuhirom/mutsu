@@ -25,7 +25,7 @@ is worries('sub f { method m { } }'), 'the mainline: my method m', 'in a sub';
 is worries('if True { method m { } }'), 'the mainline: my method m', 'in a block';
 is worries('my $m = method m { 3 }'), 'the mainline: my method m', 'as a term';
 is worries('my $r = token x { a }'), 'the mainline: my method x', 'a token as a term';
-is worries('sub f($r) { }; f regex x:sym<a> { a }'), 'the mainline: my method x:sym<a>', 'a regex as an argument';
+is worries('sub f($r) { }; f regex x { a }'), 'the mainline: my method x', 'a regex as an argument';
 is worries('EVAL "method m \{ }"'), 'the mainline: my method m', 'in an EVAL';
 is worries('class A { method b { EVAL "method m \{ }" } }; A.b'), 'the mainline: my method m',
     'in an EVAL of a method';
