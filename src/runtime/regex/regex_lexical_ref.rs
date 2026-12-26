@@ -143,6 +143,12 @@ impl Interpreter {
             },
             _ => value.without_regex_roles(),
         };
+        // A wrapped regex is a call of itself, which runs the wrappers.
+        let value = if self.regex_value_is_wrapped(&value) {
+            self.interpolated_regex_value(value)
+        } else {
+            value
+        };
         match value.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => Some(value),
             ValueView::Routine {
@@ -153,13 +159,22 @@ impl Interpreter {
             ValueView::Str(s) => Some(Value::regex(s.to_string())),
             // `<x=@(@w)>` / `<x={ @w }>`: an array is an alternation of its
             // elements, each a pattern; an empty one never matches.
-            ValueView::Array(items, _) => Some(Value::regex(alternation_pattern(
-                items.iter().map(|elt| match elt.view() {
-                    ValueView::Regex(pat) => pat.to_string(),
-                    ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
-                    _ => elt.to_string_value(),
-                }),
-            ))),
+            ValueView::Array(..) => {
+                // A regex that is more than its source is called by a name
+                // that the pattern's scope binds.
+                let (list, scope) = match self.regexes_by_reference(&value) {
+                    Some((list, scope)) => (list, Some(scope)),
+                    None => (value.clone(), None),
+                };
+                let pattern = alternation_pattern(
+                    list.as_list_items().unwrap_or_default().iter().map(|elt| match elt.view() {
+                        ValueView::Regex(pat) => pat.to_string(),
+                        ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
+                        _ => elt.to_string_value(),
+                    }),
+                );
+                Some(Value::regex_closure(std::sync::Arc::new(pattern), scope, None, None, None, None))
+            }
             _ => None,
         }
     }

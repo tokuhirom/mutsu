@@ -238,7 +238,13 @@ impl Ctx {
             let given = match arg {
                 Expr::Literal(literal) => match literal.view() {
                     LitView::Bool(_) => Given::value("Bool", Some(literal.clone())),
-                    LitView::Nil => return Some(("Nil".to_string(), literal.clone())),
+                    // The type object of a `Cool`, not a missing value.
+                    LitView::Nil => Given {
+                        name: "Nil".to_string(),
+                        defined: false,
+                        plain_class: false,
+                        value: Some(literal.clone()),
+                    },
                     _ => self.given(arg)?,
                 },
                 _ => self.given(arg)?,

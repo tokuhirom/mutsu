@@ -55,7 +55,7 @@ impl Interpreter {
         let call_args = if call_args.len() == 2 && crate::runtime::is_set_operator(name) {
             let mut walked = Vec::with_capacity(2);
             for arg in call_args {
-                let arg = self.iterable_instance_elements(arg)?;
+                let arg = self.iterable_instance_elements(unwrap_operand_value(arg))?;
                 let arg = crate::value::shaped_array::shaped_array_leaves_list(&arg).unwrap_or(arg);
                 walked.push(arg);
             }
@@ -87,7 +87,7 @@ impl Interpreter {
         if call_args.len() == 2 {
             match name {
                 "(elem)" | "∈" => {
-                    return self.eval_binary_with_junctions(
+                    return self.eval_counting_with_junctions(
                         call_args[0].clone(),
                         call_args[1].clone(),
                         Self::set_elem_core_values,
@@ -107,7 +107,7 @@ impl Interpreter {
                     );
                 }
                 "(cont)" | "∋" => {
-                    return self.eval_binary_with_junctions(
+                    return self.eval_counting_with_junctions(
                         call_args[0].clone(),
                         call_args[1].clone(),
                         Self::set_cont_core_values,
@@ -129,7 +129,7 @@ impl Interpreter {
                     } else {
                         |vm, l, r| vm.set_equality_core_values(l, r).map(Value::truth)
                     };
-                    return self.eval_binary_with_junctions(
+                    return self.eval_counting_with_junctions(
                         unwrap_operand_value(call_args[0].clone()),
                         unwrap_operand_value(call_args[1].clone()),
                         equality,
@@ -138,6 +138,10 @@ impl Interpreter {
                 // The set relations: a user candidate that lost to the core
                 // `(Any, Any)` one (`core_infix_verdict`) lands here.
                 "(<=)" | "⊆" | "(>=)" | "⊇" | "(<)" | "⊂" | "(>)" | "⊃" => {
+                    super::vm_set_ops::refuse_lazy_sets(
+                        &unwrap_operand_value(call_args[0].clone()),
+                        &unwrap_operand_value(call_args[1].clone()),
+                    )?;
                     let (left, right) = self.walk_set_operands(
                         None,
                         unwrap_operand_value(call_args[0].clone()),

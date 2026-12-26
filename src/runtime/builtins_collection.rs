@@ -494,10 +494,14 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_junction(
-        &self,
+        &mut self,
         name: &str,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        if let [only] = args.as_mut_slice() {
+            let list = std::mem::replace(only, Value::NIL);
+            *only = self.force_lazy_if_needed(list)?;
+        }
         // Delegate to the single shared implementation in `builtins` (the same
         // one the VM-native dispatch uses) so this is no longer a duplicate
         // tree-walk copy. See `crate::builtins::functions::build_junction`.

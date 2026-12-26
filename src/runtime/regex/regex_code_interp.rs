@@ -167,7 +167,7 @@ impl Interpreter {
     /// by the assertion `<.&name>`, and the scope that holds them under those
     /// names. `None` when it holds none.
     // Cost: O(k), k = the elements.
-    fn regexes_by_reference(
+    pub(super) fn regexes_by_reference(
         &self,
         value: &Value,
     ) -> Option<(Value, std::sync::Arc<crate::value::ValueMap>)> {

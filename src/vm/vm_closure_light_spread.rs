@@ -11,6 +11,46 @@ pub(super) enum SpreadArgs {
 }
 
 impl SpreadArgs {
+    /// The arguments `stack[start..end]` as the signature takes them, one per
+    /// slot the parameters have: a `|slip` spread into positionals exactly as
+    /// the ordinary value call spreads it (`spread_call_args_by_syntax`), a
+    /// parameter the call leaves out or names filled in, a destructured one
+    /// taken apart, the surplus packed for a slurpy. `Some(None)` when the
+    /// arguments are that already; `None` when the general binder has to
+    /// answer.
+    // Cost: O(1) for a plain signature and call; else as `of`, `fill`, `parts`
+    // and `slurp`.
+    pub(super) fn lay_out(
+        interp: &mut Interpreter,
+        code: &CompiledCode,
+        param_syms: &crate::value::ParamNameSyms,
+        (start, end): (usize, usize),
+        (slip, arg_sources_idx): (bool, Option<u32>),
+    ) -> Option<Option<Self>> {
+        let args = &interp.stack[start..end];
+        let spread = if slip {
+            Some(Self::of(code, arg_sources_idx, args)?)
+        } else if let Some(fill) = &param_syms.light_fill_params {
+            Some(Self::fill(fill, code, arg_sources_idx, args)?)
+        } else {
+            None
+        };
+        if let Some(parts) = &param_syms.light_parts_params {
+            return Self::parts(parts, spread.as_deref().unwrap_or(args)).map(Some);
+        }
+        if let Some(slurpy) = &param_syms.light_slurpy_params {
+            // What the call instruction knows of its arguments' containers;
+            // nothing has made another call since it set it.
+            let bare = interp.dispatch.call_site_bare_args.positional;
+            let args = match spread {
+                Some(spread) => spread,
+                None => Self::Items(args.to_vec()),
+            };
+            return Self::slurp(interp, slurpy, &args, bare).map(Some);
+        }
+        Some(spread)
+    }
+
     /// Spread `args`, the arguments of a call with a `|slip`. `None` when one
     /// of them is a named argument (a Pair the slip marked as one).
     ///
@@ -51,7 +91,7 @@ impl SpreadArgs {
     }
 
     /// Lay `args`, the arguments of a call that names none, out in the slots
-    /// of `params`: the arguments, then the items of the one it takes apart.
+    /// of `params`: the arguments, then the items of each it takes apart.
     /// `None` when the general binder has to answer: an argument that is no
     /// list of exactly that many items (an error, or a value with a `.Capture`
     /// of its own), one not read yet, or an item that is no plain value: a
@@ -61,27 +101,68 @@ impl SpreadArgs {
         params: &crate::param_parts_shape::LightPartsParams,
         args: &[Value],
     ) -> Option<Self> {
-        if args.len() + params.parts != params.params.len() {
+        if args.len() != params.arity {
             return None;
         }
-        let whole = args[params.whole].unwrap_varref();
-        if whole.holds_unread_list() {
-            return None;
+        let mut slots = Vec::with_capacity(params.params.len());
+        slots.extend(params.leading.iter().map(|&at| args[at].clone()));
+        for &(at, parts) in &params.wholes {
+            let whole = args[at].unwrap_varref();
+            if whole.holds_unread_list() {
+                return None;
+            }
+            let whole = whole.deref_container().into_descalarized();
+            let (items, kind) = whole.as_array()?;
+            if items.len() != parts
+                || kind == crate::value::ArrayKind::Lazy
+                || !items
+                    .iter()
+                    .all(|item| light_def_arg_is_object(item) || light_def_arg_is_plain_value(item))
+            {
+                return None;
+            }
+            slots.extend(items.iter().cloned());
+            // The whole itself is a value nothing reads, not the caller's
+            // variable.
+            if let Some(slot) = params.leading.iter().position(|&i| i == at) {
+                slots[slot] = whole.clone();
+            }
         }
-        let whole = whole.deref_container().into_descalarized();
-        let (items, kind) = whole.as_array()?;
-        if items.len() != params.parts
-            || kind == crate::value::ArrayKind::Lazy
-            || !items
-                .iter()
-                .all(|item| light_def_arg_is_object(item) || light_def_arg_is_plain_value(item))
+        Some(Self::Items(slots))
+    }
+
+    /// Lay `args`, the arguments of a call that names none, out in the slots
+    /// of `params`: what the fixed parameters leave packed into one fresh
+    /// Array, as [`Interpreter::bind_array_slurpy`] packs it for a sub. `None`
+    /// when the general binder has to answer: a missing argument, a surplus
+    /// one no `*@x` takes, a Pair, or a list that takes code to read. `bare`
+    /// is the call site's `BareArgs::positional`.
+    // Cost: O(a + e), a = arguments, e = elements of the array arguments.
+    pub(super) fn slurp(
+        interp: &mut Interpreter,
+        params: &crate::param_slurpy_shape::LightSlurpyParams,
+        args: &[Value],
+        bare: bool,
+    ) -> Option<Self> {
+        let (fixed, surplus) = args.split_at_checked(params.fixed)?;
+        if surplus
+            .iter()
+            .any(|arg| !params.list || arg.unwrap_varref().is_string_pair_value())
+            || !super::vm_method_array_slurpy::array_slurpy_args_light(0, surplus)
         {
             return None;
         }
         let mut slots = Vec::with_capacity(params.params.len());
-        slots.extend_from_slice(args);
-        slots[params.whole] = whole.clone();
-        slots.extend(items.iter().cloned());
+        slots.extend_from_slice(fixed);
+        if params.list {
+            let bare = bare
+                && params.exposed
+                && crate::runtime::callback_containers::all_bare_scalars(args);
+            slots.push(interp.bind_array_slurpy(surplus, bare));
+        }
+        if params.hash {
+            slots.push(Value::hash_bare_values(crate::value::ValueMap::default()));
+        }
         Some(Self::Items(slots))
     }
 
