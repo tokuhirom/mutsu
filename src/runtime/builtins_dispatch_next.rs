@@ -1384,6 +1384,23 @@ impl Interpreter {
                     }
                     return Ok(result);
                 }
+                Some(DeferralEntry::Proto { class, name, .. }) => {
+                    let (invocant, args) = {
+                        let frame = &mut self.dispatch.method_dispatch_stack[frame_idx];
+                        frame.remaining.remove(0);
+                        if let Some(new_args) = override_args {
+                            frame.args = new_args;
+                        }
+                        (frame.invocant.clone(), frame.args.clone())
+                    };
+                    let result = self
+                        .run_proto_from_class(&invocant, class.as_str(), &name, &args)
+                        .unwrap_or(Ok(Value::NIL))?;
+                    if tail_call {
+                        return Err(RuntimeError::return_signal(result));
+                    }
+                    return Ok(result);
+                }
                 Some(DeferralEntry::Candidate { .. }) => {}
             }
             if let Some(result) =
@@ -2035,6 +2052,11 @@ impl Interpreter {
         // the caller supplies the invocant explicitly (`nextone(self, $key)`),
         // so the candidate is returned as a plain routine value.
         if innermost == Some(DispatchFrameKind::Method) {
+            // The callee is a candidate itself, so an ancestor's proto body
+            // is not run for it.
+            if let Some(frame) = self.dispatch.method_dispatch_stack.last_mut() {
+                frame.take_candidates_from_protos();
+            }
             self.choose_unmatched_parent_multi()?;
             let method_name = self
                 .dispatch

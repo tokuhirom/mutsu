@@ -405,7 +405,7 @@ impl Compiler {
     /// the subscript of an element is evaluated here, once. `None`, with
     /// nothing emitted, for an operand that has no such form.
     // Cost: O(n), n = size of `operand` (it is copied).
-    fn hold_operand(&mut self, operand: &Expr) -> Option<Expr> {
+    pub(super) fn hold_operand(&mut self, operand: &Expr) -> Option<Expr> {
         let operand = operand.peel_parens();
         if self.sigilless_local_container_name(operand).is_some() {
             return Some(operand.clone());

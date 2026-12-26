@@ -250,6 +250,35 @@ impl Compiler {
         }
     }
 
+    /// Compile the left operand of `//`, `||` or `&&` as the test it is. An
+    /// element is brought into a form that reads the same twice, which is
+    /// answered: its container is read when the choice picks it.
+    // Cost: O(n), n = AST nodes of the operand.
+    fn compile_choice_left(&mut self, left: &Expr) -> Option<Expr> {
+        if !self.is_element_loop_source(left.peel_parens()) {
+            self.compile_expr(left);
+            return None;
+        }
+        self.outside_container_position(|c| {
+            let held = c.hold_operand(left);
+            c.compile_expr(held.as_ref().unwrap_or(left));
+            held
+        })
+    }
+
+    /// The choice picked its left operand, whose value is on the stack; `held`
+    /// is what [`Self::compile_choice_left`] answered for it.
+    // Cost: O(n), n = AST nodes of the operand.
+    fn finish_choice_left(&mut self, left: &Expr, held: Option<Expr>, as_item: bool) {
+        match held {
+            Some(element) => {
+                self.code.emit(OpCode::Pop);
+                self.compile_choice_operand(&element, as_item);
+            }
+            None => self.emit_choice_branch_tag(left, as_item),
+        }
+    }
+
     // Cost: O(n), n = AST nodes of the topic.
     fn compile_choice_topic_as(&mut self, topic: &Expr, as_item: bool) {
         let Some(choice) = Self::topic_choice(topic) else {
@@ -264,7 +293,7 @@ impl Compiler {
             } => {
                 // `JumpIfNotNil` / `JumpIfTrue` peek: the winning left operand
                 // stays on the stack.
-                self.compile_expr(left);
+                let held = self.compile_choice_left(left);
                 let jump_left = self.code.emit(if defined_test {
                     OpCode::JumpIfNotNil(0)
                 } else {
@@ -274,18 +303,18 @@ impl Compiler {
                 self.compile_choice_operand(right, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_left);
-                self.emit_choice_branch_tag(left, as_item);
+                self.finish_choice_left(left, held, as_item);
                 self.code.patch_jump(jump_end);
             }
             Choice::LeftIfFalse { left, right } => {
-                self.compile_expr(left);
+                let held = self.compile_choice_left(left);
                 self.code.emit(OpCode::Dup);
                 let jump_left = self.code.emit(OpCode::JumpIfFalse(0));
                 self.code.emit(OpCode::Pop);
                 self.compile_choice_operand(right, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_left);
-                self.emit_choice_branch_tag(left, as_item);
+                self.finish_choice_left(left, held, as_item);
                 self.code.patch_jump(jump_end);
             }
             Choice::Ternary {

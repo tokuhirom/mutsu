@@ -1684,11 +1684,11 @@ impl Interpreter {
         let (all_candidates, unmatched) =
             self.matched_deferral_candidates(receiver_class, method_name, args, invocant, None)?;
         let mut remaining = Vec::new();
-        let mut skipped = false;
+        let mut winner = None;
         for (owner, def) in all_candidates {
             let fp = self.caches.method_def_fingerprint(&def);
-            if !skipped && fp == chosen_fp {
-                skipped = true;
+            if winner.is_none() && fp == chosen_fp {
+                winner = Some((owner, def));
                 continue;
             }
             if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
@@ -1701,7 +1701,7 @@ impl Interpreter {
                 wraps_spliced: false,
             });
         }
-        Ok(remaining)
+        Ok(self.put_candidates_behind_protos(winner.as_ref(), method_name, remaining))
     }
 
     /// ADR-0019 E9b-2: build and push the SINGLE wrap-prefixed
