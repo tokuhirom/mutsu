@@ -67,3 +67,18 @@ $v.set([1, 2]) for ^2000;
     let entries = count(tier.expect("the tier's counters"), "entries");
     assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
 }
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_that_stores_an_array_copy_in_a_hash_runs_its_compiled_body() {
+    let code = r#"
+class H { has %!h; method keep($k, @x) { %!h{$k} = @x.clone; 1 } }
+my $h = H.new;
+my @x = 1, 2;
+$h.keep('a', @x) for ^2000;
+"#;
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let entries = count(tier.expect("the tier's counters"), "entries");
+    assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
+}

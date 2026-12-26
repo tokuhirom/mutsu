@@ -578,4 +578,7 @@ pub(super) enum SOp {
     /// `@!a[$i] = v` (index, value) into an existing element of the
     /// receiver's `@` attribute behind local slot `idx` (an effect).
     AttrElemStore(u32),
+    /// `%!h{key} = v` into the receiver's `%` attribute behind local slot
+    /// `idx`: key and value become the stored value (an effect).
+    AttrHashStore(u32),
 }

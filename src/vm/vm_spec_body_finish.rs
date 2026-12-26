@@ -170,6 +170,7 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::AttrArrayAssign(_)
                 | SOp::HashRowStore(_)
                 | SOp::AttrElemStore(_)
+                | SOp::AttrHashStore(_)
                 | SOp::FreePush(_)
                 | SOp::FreeHashStore(_)
         )
