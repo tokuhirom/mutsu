@@ -298,13 +298,13 @@ impl Interpreter {
         // A user object key of a `Str`-keyed hash is deleted under its `.Str`
         // (#13293).
         if let Some(last) = self.stack.last()
-            && Self::index_runs_str(last)
+            && Self::index_may_run_str(last)
             && let Some(hash) = slot
                 .and_then(|s| self.locals.get(s as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
         {
             let key = self.stack.pop().unwrap_or(Value::NIL);
-            let key = self.hash_key_through_user_str(&hash, key)?;
+            let key = self.key_to_delete(&hash, key)?;
             self.stack.push(key);
         }
         // Materialize a lazy key sequence before refreshing a scalar-held
@@ -779,6 +779,10 @@ impl Interpreter {
         } else {
             idx
         };
+        let idx = match self.place_env_get(place, &var_name).cloned() {
+            Some(held) => self.quanthash_changed_subscript(&held, idx)?,
+            None => idx,
+        };
         // Save idx for unmark step (idx is consumed by delete_from_container)
         let idx_for_unmark = idx.clone();
         let result = if let Some(container) = self.place_env_get_mut(place, &var_name) {
@@ -1010,6 +1014,7 @@ impl Interpreter {
         let idx = Self::range_as_keys(&target, idx);
         self.validate_object_hash_index(&target, &idx)?;
         let idx = self.object_hash_delete_key(&target, idx);
+        let idx = self.quanthash_changed_subscript(&target, idx)?;
         let result = Self::delete_from_container(&mut target, idx, "Any")?;
         self.stack.push(result);
         Ok(())

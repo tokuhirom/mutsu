@@ -19,7 +19,7 @@ impl Interpreter {
             _ => return crate::opcode::RegexLiteralFacts::default(),
         };
         let has_eval_block = pattern.contains("<{");
-        let has_code = has_eval_block || pattern.contains("$(") || {
+        let has_code = has_eval_block || pattern.contains("$(") || pattern.contains("@(") || {
             let b = pattern.as_bytes();
             b.iter().enumerate().any(|(i, &c)| {
                 c == b'{'

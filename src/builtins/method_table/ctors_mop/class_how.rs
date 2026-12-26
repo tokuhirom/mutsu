@@ -268,6 +268,13 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     row!(
         "Metamodel::ClassHOW",
+        "type_check",
+        2,
+        true,
+        |interp, _target, args, _named| Some(interp.mop_type_check(args))
+    ),
+    row!(
+        "Metamodel::ClassHOW",
         "lookup",
         2,
         true,

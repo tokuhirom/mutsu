@@ -305,6 +305,12 @@ impl Interpreter {
                 None => self.light_arg_is_any(a),
                 Some("Mu") => true,
                 Some(tc) if lean_type_ok(tc) => self.type_matches_value(tc, a),
+                Some(tc)
+                    if super::vm_method_lean_shapes::container_type(tc).is_some()
+                        && let Some(container) = self.inline_param_admission(tc) =>
+                {
+                    container.admits(a)
+                }
                 // A user class (admitted by `lean_frame_eligible`): an instance
                 // of exactly that class, or its type object (a nominal type
                 // with no smiley accepts it, and binds it as it is), passes.

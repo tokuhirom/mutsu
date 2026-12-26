@@ -86,6 +86,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NumMethod(_)
         | SOp::LocalMeta(..)
         | SOp::ArrayDecl { .. }
+        | SOp::ArrayRefill { .. }
         | SOp::MapDecl { .. }
         | SOp::KeyUpvalue { .. }
         | SOp::IndexUpvalue { .. }
@@ -103,6 +104,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::HashDeclList { .. }
         | SOp::IndexArgCode(_)
         | SOp::HashStore(_)
+        | SOp::CArrayNew { .. }
+        | SOp::PlainList
         | SOp::SeedSet { .. }
         | SOp::SlipRefill(_)
         | SOp::ReduceSlip { .. }
@@ -139,6 +142,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::HashRowStore(_)
         | SOp::AttrElemStore(_)
         | SOp::AttrHashStore(_)
+        | SOp::CArrayStore(_)
         | SOp::AggAccessor(..)
         // A leaf body runs where no frame continues it mid-loop.
         | SOp::ForStart { .. }
@@ -222,6 +226,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::AttrHashAssign(_)
             | SOp::AttrArrayAssign(_)
             | SOp::ArrayDecl { .. }
+            | SOp::ArrayRefill { .. }
             | SOp::MapDecl { .. }
             | SOp::KeyUpvalue { .. }
             | SOp::IndexUpvalue { .. }
@@ -238,6 +243,9 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::HashDeclList { .. }
             | SOp::IndexArgCode(_)
             | SOp::HashStore(_)
+            | SOp::CArrayNew { .. }
+            | SOp::CArrayStore(_)
+            | SOp::PlainList
             | SOp::SeedSet { .. }
             | SOp::ImportWord { .. }
             | SOp::IndexRecv(_)

@@ -24,6 +24,21 @@ impl Interpreter {
             return None;
         };
         let type_name = crate::value::user_facing_type_name(class.as_str());
+        self.type_object_refusal_as(target, &type_name, method, args)
+    }
+
+    /// [`Self::type_object_refusal`] with the type called `type_name`.
+    // Cost: that of `type_object_refusal`.
+    pub(super) fn type_object_refusal_as(
+        &mut self,
+        target: &Value,
+        type_name: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Option<RuntimeError> {
+        let ValueView::Package(class) = target.view() else {
+            return None;
+        };
         let owners = self.types.class_mro(class.as_str());
         let Some(facts) = owners
             .iter()
@@ -35,7 +50,7 @@ impl Interpreter {
                 .map(|owner| owner.as_str())
                 .take_while(|owner| !matches!(*owner, "Any" | "Mu" | "Cool"))
                 .any(|owner| builtin_method_sigs::declares_only_locally(owner, method))
-                .then(|| undefined_numeric::no_attributes(&type_name));
+                .then(|| undefined_numeric::no_attributes(type_name));
         };
         // A method every object has is no matter of the invocant's class.
         if matches!(facts.package, "Any" | "Mu" | "Cool") {
@@ -55,16 +70,16 @@ impl Interpreter {
             let signatures = builtin_method_sigs::candidate_signatures(facts.package, method)?;
             if !signatures.iter().any(binds) {
                 return Some(methods_signature_errors::builtin_type_no_match(
-                    &type_name, false, method, args,
+                    type_name, false, method, args,
                 ));
             }
         } else if instances_only(facts.signature) && !is_accessor(facts.package, method) {
             let invocant = facts.signature.trim_start_matches('(').split(":D").next()?;
             return Some(RuntimeError::parameter_invalid_concreteness(
-                invocant, &type_name, method, "self", true, true,
+                invocant, type_name, method, "self", true, true,
             ));
         }
-        Some(undefined_numeric::no_attributes(&type_name))
+        Some(undefined_numeric::no_attributes(type_name))
     }
 }
 
