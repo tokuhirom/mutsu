@@ -15,6 +15,31 @@
 use super::*;
 use crate::compiled_operator::{InfixRef, InfixShape, MetaLayer};
 
+/// Whether the core infix `op` sees its operands themselves, not only their
+/// values: it compares the containers, or its value is one of the operands.
+// Cost: O(1).
+fn answers_or_compares_operands(op: &str) -> bool {
+    matches!(
+        op,
+        "=:="
+            | "=>"
+            | ","
+            | "="
+            | "//"
+            | "||"
+            | "&&"
+            | "^^"
+            | "or"
+            | "and"
+            | "xor"
+            | "andthen"
+            | "notandthen"
+            | "orelse"
+            | "min"
+            | "max"
+    )
+}
+
 impl Interpreter {
     /// The left operand an assignment metaoperator gives `op`: `left`, or for
     /// an undefined one what `op` answers for no arguments.
@@ -78,6 +103,14 @@ impl Interpreter {
                 let left = self.auto_fetch_proxy(left)?;
                 let right = self.auto_fetch_proxy(right)?;
                 return self.eval_infix_leaf(op, &left, &right);
+            }
+            // So is the container a list holds for `$x` or `@a[0]`, unless
+            // the operator compares it or answers one of its operands.
+            if (left.is_container_ref() || right.is_container_ref())
+                && !answers_or_compares_operands(op.canonical())
+                && !self.user_infix_override(op.canonical())
+            {
+                return self.eval_infix_leaf(op, &left.deref_container(), &right.deref_container());
             }
             let result = self.eval_infix_leaf(op, left, right)?;
             return self.decont_user_infix_result(
