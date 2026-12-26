@@ -81,6 +81,47 @@ impl Interpreter {
         }
     }
 
+    /// `$object[*]`: what the object's iterator gives, which `.elems` does not
+    /// count (`$parts[*]` lists three pairs). `None` for an object that is its
+    /// own one element, for one made from `Array` or `List`, and where the
+    /// program has a `postcircumfix:<[ ]>` of its own that may want the object.
+    // Cost: O(n), n = the elements; O(1) besides the class lookups for `None`.
+    pub(super) fn iterated_whatever_slice(
+        &mut self,
+        object: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if self.user_subscript_candidate_possible(
+            crate::lexical_builtin_op::postcircumfix_of_subscript(true),
+            true,
+        ) {
+            return Ok(None);
+        }
+        if object.is_match_instance() {
+            return Ok(object
+                .match_list()
+                .map(|list| Value::array(crate::runtime::utils::value_to_list(&list))));
+        }
+        if let Some(storage) = self.storage_behind_subscript(object, false, "AT-KEY") {
+            return Ok(Some(Value::array(crate::runtime::utils::value_to_list(
+                &storage,
+            ))));
+        }
+        if let Some(items) = self.try_user_iterator_items(object)? {
+            return Ok(Some(Value::array(items)));
+        }
+        let is_supply = matches!(object.view(), ValueView::Instance { class_name, .. }
+            if class_name == crate::sym!("Supply"));
+        if !is_supply {
+            return Ok(None);
+        }
+        let list = self.try_compiled_method_or_interpret(object.clone(), "list", Vec::new())?;
+        let items = match list.view() {
+            ValueView::LazyList(pulled) => self.force_lazy_list_bridge(&pulled)?,
+            _ => crate::runtime::utils::value_to_list(&list),
+        };
+        Ok(Some(Value::array(items)))
+    }
+
     /// Whether a variable holding `held` is itself the element the subscript
     /// after `ip` names when its position is 0 (`$x[0]` of an `Int`). A hash or
     /// an object is asked only for a positional subscript.

@@ -15,8 +15,6 @@ impl Interpreter {
             ValueView::Package(name) => {
                 return match name.as_str() {
                     "Num" | "num" => Value::num(0.0),
-                    "Rat" => crate::value::make_rat(0, 1),
-                    "Complex" => Value::complex(0.0, 0.0),
                     "Bool" => Value::FALSE,
                     _ => Value::int(0),
                 };
@@ -283,16 +281,53 @@ pub(super) fn bound_slash_positional(slash: &Value, i: usize) -> Value {
     })
 }
 
-/// `$x++`'s new value: `.succ` (`builtins::value_succ`, ADR-0118), with
-/// 1 for a value it does not handle.
-pub(super) fn increment_value(value: &Value) -> Value {
-    crate::builtins::value_succ(value).unwrap_or_else(|| Value::int(1))
+/// `$x++`'s new value where no method can run: `.succ`
+/// (`builtins::value_succ`, ADR-0118), one more for an enum value that is an
+/// `Int` or a `Num`, and `None` for a value whose `.succ` has to be called.
+// Cost: O(n), n = numeric digits or string characters.
+pub(super) fn increment_value(value: &Value) -> Option<Value> {
+    crate::builtins::value_succ(value).or_else(|| crate::builtins::value_succ(&enum_number(value)?))
+}
+
+/// The number an enum value stands for, when `++` and `--` step it as one:
+/// an `Int` (`enum E <a b>`) or a `Num`. Those of another enum have the `.succ`
+/// of the enum itself.
+// Cost: O(1); O(n) for a big integer of n digits.
+fn enum_number(value: &Value) -> Option<Value> {
+    use crate::value::EnumValue;
+    match value.view() {
+        ValueView::Mixin(inner, _) => enum_number(inner),
+        ValueView::Enum { value, .. } => match value {
+            EnumValue::Int(n) => Some(Value::int(*n)),
+            EnumValue::Generic(held)
+                if matches!(held.view(), ValueView::Num(_) | ValueView::BigInt(_)) =>
+            {
+                Some((**held).clone())
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The `Int` or `Num` under the roles mixed into `value` (`5 but R`), which
+/// steps by itself: the role's `succ` is not asked.
+// Cost: O(d), d = mixin layers.
+pub(super) fn mixed_in_number(value: &Value) -> Option<Value> {
+    let ValueView::Mixin(inner, _) = value.view() else {
+        return None;
+    };
+    match inner.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_) => Some((**inner).clone()),
+        ValueView::Mixin(..) => mixed_in_number(inner),
+        _ => enum_number(inner),
+    }
 }
 
 /// The value an undefined `++`/`--` target starts from, given the declared
-/// type of the container it lives in. Raku's `postfix:<++>` is `.=succ` on
-/// the *current* value, and for an uninitialized slot that value is the
-/// declared type's own zero — `Bool` increments to `True`, not to `Int` 1.
+/// type of the container it lives in. Rakudo has `postfix:<++>` candidates for
+/// an undefined `Num` (`1e0`) and `Bool` (`True`); every other type takes the
+/// `Int` 1, which a `Rat` variable then refuses.
 /// A definiteness/coercion smiley (`Bool:D`) names the same base type, so
 /// it is stripped before the lookup.
 pub(crate) fn incdec_seed_for_constraint(constraint: &str) -> Value {
@@ -302,17 +337,15 @@ pub(crate) fn incdec_seed_for_constraint(constraint: &str) -> Value {
     };
     match base {
         "Num" | "num" => Value::num(0.0),
-        "Rat" => crate::value::make_rat(0, 1),
-        "Complex" => Value::complex(0.0, 0.0),
         "Bool" => Value::FALSE,
         _ => Value::int(0),
     }
 }
 
-/// `$x--`'s new value: `.pred` (`builtins::value_pred`, ADR-0118), with
-/// -1 for a value it does not handle.
-pub(crate) fn decrement_value(value: &Value) -> Value {
-    crate::builtins::value_pred(value).unwrap_or_else(|| Value::int(-1))
+/// `$x--`'s new value, as [`increment_value`] with `.pred`.
+// Cost: O(n), n = numeric digits or string characters.
+pub(crate) fn decrement_value(value: &Value) -> Option<Value> {
+    crate::builtins::value_pred(value).or_else(|| crate::builtins::value_pred(&enum_number(value)?))
 }
 
 /// True when a `GetGlobal` read of `name` that resolved through none of

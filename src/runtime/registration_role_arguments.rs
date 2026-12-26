@@ -77,6 +77,23 @@ pub(super) fn fill_role_arguments(
     Arc::new(filled)
 }
 
+impl RoleDef {
+    /// The arguments of the roles this one composes, now that its own
+    /// parameters `names` are bound to `values`.
+    // Cost: O(r * b * p), r = composed roles with arguments, b = their
+    // bindings, p = parameters.
+    pub(crate) fn arguments_of_ancestors(
+        &self,
+        names: &[String],
+        values: &[Value],
+    ) -> Vec<(String, RoleArguments)> {
+        self.ancestor_arguments
+            .iter()
+            .map(|(role, arguments)| (role.clone(), fill_role_arguments(arguments, names, values)))
+            .collect()
+    }
+}
+
 /// Two members' bindings name the same composition. A member of a role without
 /// parameters has none, or an empty list.
 // Cost: O(b), b = bindings.

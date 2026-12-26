@@ -419,6 +419,8 @@ impl Interpreter {
                 let _ = self.store_proxy_lvalue(&reference, save.value);
             }
             Some((container, key)) => {
+                let container = crate::vm::vm_storage_backed_instance::backing_container(&container)
+                    .unwrap_or(container);
                 // The element existed when it was saved (or was vivified by the
                 // temporizing assignment), so this write cannot need to grow
                 // anything the assignment did not already grow.

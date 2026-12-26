@@ -962,7 +962,7 @@ pub(crate) mod vm_stats;
 pub(crate) mod vm_stats_method_lanes;
 pub(crate) mod vm_stats_regex_vm;
 pub(crate) mod vm_stats_slow_path_sites;
-mod vm_storage_backed_instance;
+pub(crate) mod vm_storage_backed_instance;
 pub(crate) mod vm_string_regex_ops;
 mod vm_subscript_invocant_ref;
 mod vm_subscript_protocol;

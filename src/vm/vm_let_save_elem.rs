@@ -21,6 +21,12 @@ impl Interpreter {
         let key = self.stack.pop().unwrap_or(Value::NIL);
         let raw_container = self.stack.pop().unwrap_or(Value::NIL);
         let container = raw_container.deref_container().descalarize().clone();
+        // The elements of an `is Hash` / `is Array` object are its storage's.
+        // The save keeps the object, not the storage: a store detaches a
+        // storage that something else holds, so the restore looks it up again.
+        let storage = crate::vm::vm_storage_backed_instance::backing_container(&container);
+        let saved_in = container;
+        let container = storage.unwrap_or_else(|| saved_in.clone());
         // A `Buf` element or a QuantHash weight has no container to save; its
         // value is, and the restore stores it back (#23213).
         // (`is_positional` is not asked: `$b<a>` on a scalar arrives with it set.)
@@ -63,7 +69,7 @@ impl Interpreter {
                 element_value_for_save(&container, &key)
             };
             self.control
-                .let_saves_push_elem(container.clone(), key, old, is_temp);
+                .let_saves_push_elem(saved_in.clone(), key, old, is_temp);
         }
         if !vivified {
             self.stack.push(Value::FALSE);

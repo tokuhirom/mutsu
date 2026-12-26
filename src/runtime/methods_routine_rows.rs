@@ -219,12 +219,21 @@ impl Interpreter {
     // Cost: O(n), n = the length of the package's or the handle's name.
     pub(crate) fn routine_package(&self, target: &Value) -> Option<Value> {
         match target.view() {
-            ValueView::Sub(data) => Some(Value::package(
-                crate::runtime::registration_role_composition_scope::role_of_composition_scope(
-                    data.package,
-                )
-                .unwrap_or(data.package),
-            )),
+            ValueView::Sub(data) => {
+                // A `sub` written in a method registers under the package the
+                // method runs in; its compiled body knows where it was written.
+                let written_in = data
+                    .compiled_code
+                    .as_deref()
+                    .or_else(|| data.compiled_routine.as_deref().map(|routine| &*routine.code))
+                    .and_then(|code| code.package)
+                    .filter(|_| crate::qualified::is_global_package(data.package));
+                let package = written_in.unwrap_or(data.package);
+                Some(Value::package(
+                    crate::runtime::registration_role_composition_scope::role_of_composition_scope(package)
+                        .unwrap_or(package),
+                ))
+            }
             ValueView::Routine { package, name, .. } => Some(Value::package(
                 crate::qualified::package_parent(name)
                     .filter(|_| crate::qualified::is_qualified(name))

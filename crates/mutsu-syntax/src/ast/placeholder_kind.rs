@@ -296,15 +296,24 @@ pub fn placeholder_body_kind(stmt: &Stmt) -> PlaceholderBodyKind {
     }
 }
 
-/// `try EXPR`, `gather EXPR`, `once EXPR`: a statement prefix over a statement
-/// that is not a block. A `{ ... }` body starts with its line marker.
+/// `try EXPR`, `gather EXPR`, `once EXPR`, `supply EXPR`: a statement prefix
+/// over a statement that is not a block. A `{ ... }` body starts with its line
+/// marker.
 // Cost: O(1).
 pub fn is_blockless_prefix(expr: &Expr) -> bool {
-    matches!(
-        expr,
-        Expr::Try { body, .. } | Expr::Gather(body) | Expr::Once { body }
-            if !body.is_empty() && !matches!(body[0], Stmt::SetLine(..))
-    )
+    let body = match expr {
+        Expr::Try { body, .. } | Expr::Gather(body) | Expr::Once { body } => body,
+        Expr::Ast(node) if let super::parsed::ParsedExpr::Supply(body) = &**node => body,
+        // What the lowering makes of a `supply`.
+        Expr::Lambda { param, body, .. }
+            if param.starts_with(crate::parser::SUPPLY_EMITTER_PREFIX) =>
+        {
+            body
+        }
+        _ => return false,
+    };
+    body.first()
+        .is_some_and(|first| !matches!(first, Stmt::SetLine(..)))
 }
 
 /// The body the parser wrapped in the block literal `arg` for a `start`, and
@@ -357,6 +366,8 @@ pub fn placeholder_body_kind_expr(expr: &Expr) -> PlaceholderBodyKind {
             is_whatever_code: true,
             ..
         } => PlaceholderBodyKind::Transparent,
+        // Without a block, the placeholders are the enclosing block's.
+        _ if is_blockless_prefix(expr) => PlaceholderBodyKind::Transparent,
         // A real closure (`sub {}`/`-> {}`/an already-signatured block)
         // supplies the caller's own arguments; it is its own placeholder
         // scope already, so the shallow walks never need to look inside it.
@@ -376,8 +387,6 @@ pub fn placeholder_body_kind_expr(expr: &Expr) -> PlaceholderBodyKind {
         // above: the chained-comparison desugar's synthetic `DoBlock` relies
         // on this leak to attach `$^p` to the enclosing block.
         Expr::DoBlock { .. } => PlaceholderBodyKind::Transparent,
-        // Without a block, the placeholders are the enclosing block's.
-        _ if is_blockless_prefix(expr) => PlaceholderBodyKind::Transparent,
         // `Try`/`PhaserExpr`/`Once` do not take a signature in raku — ADR-0048
         // Phase 2 flips them to `NoSignature` via the catch-all below.
         _ => PlaceholderBodyKind::NoSignature,

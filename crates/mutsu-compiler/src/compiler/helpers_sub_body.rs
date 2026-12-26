@@ -396,6 +396,7 @@ impl Compiler {
         // (e.g. `Test2::&pkg/0`) used to scope state variables; it is not the
         // package the sub was declared in. `$?PACKAGE` must resolve to the
         // declaring package, so capture that here before overwriting.
+        self.hand_rules_to(&mut sub_compiler, body);
         sub_compiler.enclosing_package = Some(
             self.enclosing_package
                 .clone()
@@ -1626,6 +1627,7 @@ impl Compiler {
         self.inherit_enclosing_scopes(&mut sub_compiler);
         sub_compiler.narrow_rebound_scalars(body);
         self.inherit_block_lexsubs(&mut sub_compiler);
+        sub_compiler.note_body_rules(body);
         self.inherit_block_lexical_types(&mut sub_compiler);
         self.inherit_enclosing_enum_keys(&mut sub_compiler);
         if std::mem::take(&mut self.next_body_wraps_construct) {
@@ -1772,7 +1774,14 @@ impl Compiler {
         // Emitted before the hoist below, whose `RegisterDecl` ops must fall
         // inside the range. Routine bodies keep their declarations (a named sub
         // registers into its enclosing package).
-        let routine_scope_idx = if !is_routine && Self::stmts_declare_routines(body) {
+        // A rule is lexical to a routine body as well.
+        let scopes_routines = if is_routine {
+            body.iter()
+                .any(super::helpers_ast_utils::is_lexical_rule_decl)
+        } else {
+            Self::stmts_declare_routines(body)
+        };
+        let routine_scope_idx = if scopes_routines {
             Some(sub_compiler.code.emit(OpCode::RoutineScope { body_end: 0 }))
         } else {
             None

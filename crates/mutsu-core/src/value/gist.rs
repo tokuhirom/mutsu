@@ -558,9 +558,7 @@ fn gist_value_node(value: &Value) -> String {
         } if class_name == crate::sym!(crate::value::label::LABEL_CLASS) => {
             crate::value::label::label_gist(&attributes.as_map())
         }
-        ValueView::Instance { attributes, .. } if value.is_match_instance() => {
-            match_gist(&(attributes).as_map(), 0)
-        }
+        ValueView::Instance { .. } if value.is_match_instance() => match_gist(value, 0),
         // A grammar `token`/`rule`/`regex` method object gists as its
         // declaration source (`token love { ... }`).
         ValueView::Instance { attributes, .. }
@@ -722,7 +720,24 @@ fn gist_value_node(value: &Value) -> String {
 ///
 /// A quantified capture (`(\w)+`) is a list of Match values, each emitted under
 /// the same index. `depth` controls indentation (one leading space per level).
-pub fn match_gist(attributes: &AttrMap, depth: usize) -> String {
+// Cost: O(c + n), c = captures (recursively), n = chars of the match.
+pub fn match_gist(matched: &Value, depth: usize) -> String {
+    match_gist_with(matched, depth, &mut |_| None)
+}
+
+/// [`match_gist`] with the text of each match that `own_text` knows another
+/// one for.
+// Cost: O(c + n), c = captures (recursively), n = chars of the match, plus one
+// `own_text` for each.
+pub fn match_gist_with(
+    matched: &Value,
+    depth: usize,
+    own_text: &mut dyn FnMut(&Value) -> Option<String>,
+) -> String {
+    let ValueView::Instance { attributes, .. } = matched.view() else {
+        return String::new();
+    };
+    let attributes = &attributes.as_map();
     // A failed `.subparse` Match renders as `#<failed match>` (Rakudo).
     if attributes
         .get("__failed_match__")
@@ -730,13 +745,15 @@ pub fn match_gist(attributes: &AttrMap, depth: usize) -> String {
     {
         return "#<failed match>".to_string();
     }
-    let matched = crate::value::match_view::live_cursor_text(attributes).unwrap_or_else(|| {
-        attributes
-            .get("str")
-            .map(|s| s.to_string_value())
-            .unwrap_or_default()
-    });
-    let mut out = format!("\u{FF62}{}\u{FF63}", matched);
+    let text = own_text(matched)
+        .or_else(|| crate::value::match_view::live_cursor_text(attributes))
+        .unwrap_or_else(|| {
+            attributes
+                .get("str")
+                .map(|s| s.to_string_value())
+                .unwrap_or_default()
+        });
+    let mut out = format!("\u{FF62}{}\u{FF63}", text);
 
     // Flatten captures into (from, label, match-value) entries so a quantified
     // capture contributes one entry per repetition, then order by match start
@@ -801,14 +818,12 @@ pub fn match_gist(attributes: &AttrMap, depth: usize) -> String {
 
     let indent = " ".repeat(depth + 1);
     for (_, label, val) in entries {
-        if let ValueView::Instance { attributes, .. } = val.view() {
-            out.push_str(&format!(
-                "\n{}{} => {}",
-                indent,
-                label,
-                match_gist(&(attributes).as_map(), depth + 1)
-            ));
-        }
+        out.push_str(&format!(
+            "\n{}{} => {}",
+            indent,
+            label,
+            match_gist_with(&val, depth + 1, own_text)
+        ));
     }
     out
 }

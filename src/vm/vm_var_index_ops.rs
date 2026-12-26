@@ -1273,15 +1273,12 @@ impl Interpreter {
         {
             return Err(RuntimeError::cannot_lazy("elems"));
         }
-        // `$parts[*]` lists the three part pairs, although `.elems` is 1.
         if is_positional
             && matches!(index.view(), ValueView::Whatever)
-            && matches!(target.view(), ValueView::Instance { class_name, .. }
-                if class_name == crate::sym!("IO::Path::Parts"))
-            && let Some(pairs) =
-                crate::builtins::method_table::io_concurrency::io_path_parts::all_pairs(&target)
+            && matches!(target.view(), ValueView::Instance { .. })
+            && let Some(elements) = self.iterated_whatever_slice(&target)?
         {
-            self.stack.push(Value::array(pairs));
+            self.stack.push(elements);
             return Ok(());
         }
         // `Pkg::{*}` / `$stash{*}`: a stash is a Map of its symbols, so the

@@ -786,10 +786,11 @@ impl Interpreter {
         }
     }
 
-    /// The invocant of the running method frame's own record, by reference.
-    // Cost: O(1).
+    /// The invocant of the running method frame's own record, by reference. An
+    /// inlined bare block of the method runs under the method's record.
+    // Cost: O(b), b = the inlined block frames on top.
     pub(crate) fn frame_invocant_ref(&self) -> Option<&Value> {
-        if !self.routine_stack.last().is_some_and(|f| f.fixtures != 0) {
+        if !self.routine_stack.running_routine_has_record() {
             return None;
         }
         self.routine_stack.top_fixtures()?.invocant.as_ref()
@@ -797,10 +798,11 @@ impl Interpreter {
 
     /// The invocant of the running method frame's own record, to write through:
     /// the place a mutating call on `self` (`self.push(...)`) changes. `None`
-    /// when the running frame owns no record.
-    // Cost: O(1).
+    /// when the running frame owns no record, looking through inlined bare blocks
+    /// as [`Self::frame_invocant_ref`] does.
+    // Cost: O(b), b = the inlined block frames on top.
     pub(crate) fn frame_invocant_mut(&mut self) -> Option<&mut Value> {
-        if !self.routine_stack.last().is_some_and(|f| f.fixtures != 0) {
+        if !self.routine_stack.running_routine_has_record() {
             return None;
         }
         self.routine_stack.top_fixtures_mut()?.invocant.as_mut()

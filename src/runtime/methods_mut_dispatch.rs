@@ -116,11 +116,11 @@ impl Interpreter {
             );
             self.check_readonly_for_increment(target_var)?;
             let current = self.env.get(target_var).cloned().unwrap_or(target);
-            let current = crate::runtime::methods_mut::normalize_incdec_source_for_mut(current);
+            let current = Self::normalize_incdec_source(current);
             let updated = if method == "postfix:<++>" {
-                crate::runtime::methods_mut::increment_mut_target_value(&current)
+                self.increment_value_smart(&current)?
             } else {
-                crate::runtime::methods_mut::decrement_mut_target_value(&current)
+                self.decrement_value_smart(&current)?
             };
             self.env.insert(target_var.to_string(), updated);
             return Ok(current);
