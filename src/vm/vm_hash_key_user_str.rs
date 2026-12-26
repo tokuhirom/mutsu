@@ -14,6 +14,47 @@ fn holds_str_keys(target: &Value) -> bool {
 }
 
 impl Interpreter {
+    /// `index` as the `Str` the plain hash `target` is asked for, when reading
+    /// it runs code or warns: a type object, `Nil` or a code object. Rakudo
+    /// asks once more for an entry that is not there yet and is about to be
+    /// made, so an undefined key warns twice then.
+    // Cost: O(1) unless the key is such a value; then two `.Str` calls.
+    pub(crate) fn hash_key_through_str(
+        &mut self,
+        target: &Value,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !Self::key_runs_str(&index) || !holds_str_keys(target) {
+            return Ok(index);
+        }
+        let word = self.plain_hash_key(&index)?;
+        let probe = target.deref_container();
+        if let ValueView::Hash(entries) = probe.descalarize().view()
+            && !entries.contains_key(&word)
+        {
+            return Ok(Value::str(self.plain_hash_key(&index)?));
+        }
+        Ok(Value::str(word))
+    }
+
+    /// [`Self::hash_key_through_str`] for the key on top of the stack, with
+    /// the hash below it.
+    // Cost: as `hash_key_through_str`.
+    pub(crate) fn hash_key_on_top_through_str(&mut self) -> Result<(), RuntimeError> {
+        let [.., target, key] = self.stack.as_slice() else {
+            return Ok(());
+        };
+        if !Self::key_runs_str(key) {
+            return Ok(());
+        }
+        let (target, key) = (target.clone(), key.clone());
+        let word = self.hash_key_through_str(&target, key)?;
+        if let Some(top) = self.stack.last_mut() {
+            *top = word;
+        }
+        Ok(())
+    }
+
     /// `index` with a user object key replaced by its `.Str`, when `target` is
     /// a plain (not object) `Hash` and the key's class defines its own `Str`.
     // Cost: O(1) for a key that is no instance and has no role mixed in; for

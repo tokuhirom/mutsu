@@ -5538,7 +5538,9 @@ impl Interpreter {
                 if self.rw_return_context {
                     self.exec_index_autovivify_lazy_op(true, *is_positional)?;
                 } else {
-                    self.exec_index_op_with_positional(*is_positional)?;
+                    self.with_key_site(code, *ip, 0, |vm| {
+                        vm.exec_index_op_with_positional(*is_positional)
+                    })?;
                     self.decont_native_pos_ref_on_top()?;
                 }
                 *ip += 1;
@@ -5559,7 +5561,9 @@ impl Interpreter {
                 if *is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
-                self.exec_index_invocant_ref_op(*is_positional, *vivify, *slice_cells, *cell)?;
+                self.with_key_site(code, *ip, 0, |vm| {
+                    vm.exec_index_invocant_ref_op(*is_positional, *vivify, *slice_cells, *cell)
+                })?;
                 *ip += 1;
             }
             // Cost: O(1) (element cell for a single index), otherwise as Index.
@@ -5568,7 +5572,7 @@ impl Interpreter {
                 if mark.is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
-                self.exec_index_arg_ref_op(code, mark)?;
+                self.with_key_site(code, *ip, 0, |vm| vm.exec_index_arg_ref_op(code, mark))?;
                 *ip += 1;
             }
             // Cost: O(c), c = registered candidates of the callee's name.
@@ -5579,7 +5583,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices.
             OpCode::IndexAutovivifyLazy { is_positional } => {
-                self.exec_index_autovivify_lazy_op(false, *is_positional)?;
+                self.with_key_site(code, *ip, 0, |vm| {
+                    vm.exec_index_autovivify_lazy_op(false, *is_positional)
+                })?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices.
@@ -5587,11 +5593,13 @@ impl Interpreter {
                 is_positional,
                 raw_list_elem,
             } => {
-                self.exec_index_autovivify_lazy_op_raw_list_elem(
-                    true,
-                    *is_positional,
-                    *raw_list_elem,
-                )?;
+                self.with_key_site(code, *ip, 0, |vm| {
+                    vm.exec_index_autovivify_lazy_op_raw_list_elem(
+                        true,
+                        *is_positional,
+                        *raw_list_elem,
+                    )
+                })?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices.
@@ -5614,7 +5622,9 @@ impl Interpreter {
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
-                            vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
+                            vm.with_key_site(code, *ip, 0, |vm| {
+                                vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
+                            })
                         })
                     })?;
                     self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
@@ -5623,7 +5633,7 @@ impl Interpreter {
             }
             // Cost: O(1) amortized for a single index/key; O(k) for a slice, k = indices.
             OpCode::DeleteIndexExpr(kind) => {
-                self.exec_delete_index_expr_op(*kind)?;
+                self.with_key_site(code, *ip, 0, |vm| vm.exec_delete_index_expr_op(*kind))?;
                 *ip += 1;
             }
             // Cost: O(d), d = indices (a shaped array's shape lookup is O(d) too, see array_depth).
@@ -6097,14 +6107,16 @@ impl Interpreter {
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                        vm.exec_inc_dec_index_dispatch(
-                            code,
-                            *name_idx,
-                            *slot,
-                            true,
-                            false,
-                            *is_positional,
-                        )
+                        vm.with_key_site(code, *ip, 0, |vm| {
+                            vm.exec_inc_dec_index_dispatch(
+                                code,
+                                *name_idx,
+                                *slot,
+                                true,
+                                false,
+                                *is_positional,
+                            )
+                        })
                     })?;
                 }
                 *ip += 1;
@@ -6117,14 +6129,16 @@ impl Interpreter {
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                        vm.exec_inc_dec_index_dispatch(
-                            code,
-                            *name_idx,
-                            *slot,
-                            false,
-                            false,
-                            *is_positional,
-                        )
+                        vm.with_key_site(code, *ip, 0, |vm| {
+                            vm.exec_inc_dec_index_dispatch(
+                                code,
+                                *name_idx,
+                                *slot,
+                                false,
+                                false,
+                                *is_positional,
+                            )
+                        })
                     })?;
                 }
                 *ip += 1;
@@ -6163,16 +6177,19 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                let stored = self.exec_index_assign_store(
-                    code,
-                    *ip,
-                    *name_idx,
-                    None,
-                    *is_positional,
-                    *index_first,
-                    *concat_append,
-                    *element_share,
-                );
+                let below = usize::from(*index_first) + usize::from(*concat_append);
+                let stored = self.with_key_site(code, *ip, below, |vm| {
+                    vm.exec_index_assign_store(
+                        code,
+                        *ip,
+                        *name_idx,
+                        None,
+                        *is_positional,
+                        *index_first,
+                        *concat_append,
+                        *element_share,
+                    )
+                });
                 self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
             }
@@ -6206,16 +6223,19 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                let stored = self.exec_index_assign_store(
-                    code,
-                    *ip,
-                    *name_idx,
-                    Some(*slot),
-                    *is_positional,
-                    *index_first,
-                    *concat_append,
-                    *element_share,
-                );
+                let below = usize::from(*index_first) + usize::from(*concat_append);
+                let stored = self.with_key_site(code, *ip, below, |vm| {
+                    vm.exec_index_assign_store(
+                        code,
+                        *ip,
+                        *name_idx,
+                        Some(*slot),
+                        *is_positional,
+                        *index_first,
+                        *concat_append,
+                        *element_share,
+                    )
+                });
                 self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
             }
@@ -6282,6 +6302,7 @@ impl Interpreter {
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                     vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
+                        vm.sync_source_line(code, *ip);
                         vm.exec_index_assign_expr_nested_op(
                             code,
                             *name_idx,
@@ -6427,14 +6448,16 @@ impl Interpreter {
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                        vm.exec_inc_dec_index_dispatch(
-                            code,
-                            *name_idx,
-                            *slot,
-                            true,
-                            true,
-                            *is_positional,
-                        )
+                        vm.with_key_site(code, *ip, 0, |vm| {
+                            vm.exec_inc_dec_index_dispatch(
+                                code,
+                                *name_idx,
+                                *slot,
+                                true,
+                                true,
+                                *is_positional,
+                            )
+                        })
                     })?;
                 }
                 *ip += 1;
@@ -6447,14 +6470,16 @@ impl Interpreter {
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                        vm.exec_inc_dec_index_dispatch(
-                            code,
-                            *name_idx,
-                            *slot,
-                            false,
-                            true,
-                            *is_positional,
-                        )
+                        vm.with_key_site(code, *ip, 0, |vm| {
+                            vm.exec_inc_dec_index_dispatch(
+                                code,
+                                *name_idx,
+                                *slot,
+                                false,
+                                true,
+                                *is_positional,
+                            )
+                        })
                     })?;
                 }
                 *ip += 1;
@@ -6974,7 +6999,7 @@ impl Interpreter {
             // Cost: O(1) for a single key; O(k) for a slice, k = indices;
             // O(j) for a Junction key, j = eigenstates.
             OpCode::ExistsIndexAdv(flags) => {
-                self.exec_exists_index_adv_op(*flags, None)?;
+                self.with_key_site(code, *ip, 0, |vm| vm.exec_exists_index_adv_op(*flags, None))?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice (name copy O(m)).
@@ -7024,21 +7049,23 @@ impl Interpreter {
                 qq_thunks,
             } => {
                 self.sync_source_line(code, *ip);
-                self.exec_subst_op(
-                    code,
-                    *pattern_idx,
-                    *replacement_idx,
-                    *samecase,
-                    *sigspace,
-                    *samemark,
-                    *samespace,
-                    *global,
-                    *nth,
-                    *x,
-                    *start,
-                    *replacement_thunk,
-                    qq_thunks.as_deref().map(Vec::as_slice),
-                )?;
+                self.at_operand_site(code, *ip, |vm| {
+                    vm.exec_subst_op(
+                        code,
+                        *pattern_idx,
+                        *replacement_idx,
+                        *samecase,
+                        *sigspace,
+                        *samemark,
+                        *samespace,
+                        *global,
+                        *nth,
+                        *x,
+                        *start,
+                        *replacement_thunk,
+                        qq_thunks.as_deref().map(Vec::as_slice),
+                    )
+                })?;
                 *ip += 1;
             }
             // Cost: as Subst, O(n + r + t) plus engine work and the thunks' runs.
@@ -7057,21 +7084,23 @@ impl Interpreter {
                 qq_thunks,
             } => {
                 self.sync_source_line(code, *ip);
-                self.exec_non_destructive_subst_op(
-                    code,
-                    *pattern_idx,
-                    *replacement_idx,
-                    *samecase,
-                    *sigspace,
-                    *samemark,
-                    *samespace,
-                    *global,
-                    *nth,
-                    *x,
-                    *start,
-                    *replacement_thunk,
-                    qq_thunks.as_deref().map(Vec::as_slice),
-                )?;
+                self.at_operand_site(code, *ip, |vm| {
+                    vm.exec_non_destructive_subst_op(
+                        code,
+                        *pattern_idx,
+                        *replacement_idx,
+                        *samecase,
+                        *sigspace,
+                        *samemark,
+                        *samespace,
+                        *global,
+                        *nth,
+                        *x,
+                        *start,
+                        *replacement_thunk,
+                        qq_thunks.as_deref().map(Vec::as_slice),
+                    )
+                })?;
                 *ip += 1;
             }
             // Cost: O(n * k), n = chars of the topic, k = expanded from-chars (linear scan per

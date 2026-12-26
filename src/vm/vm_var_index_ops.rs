@@ -404,6 +404,7 @@ impl Interpreter {
         self.seq_subscript_on_top()?;
         if !is_positional {
             self.aggregate_key_on_top();
+            self.hash_key_on_top_through_str()?;
         } else {
             self.array_position_on_top()?;
         }

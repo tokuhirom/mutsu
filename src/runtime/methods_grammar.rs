@@ -448,6 +448,32 @@ impl Interpreter {
         parsed
     }
 
+    /// The text a grammar parses for `source`: an undefined value or an object
+    /// is asked for its `.Str`, which warns or runs the class's own method.
+    /// `.parse` then compares the end of the match with `.chars`, which only
+    /// `Cool` types have.
+    // Cost: O(1) for a `Str`; otherwise the value's `.Str`.
+    fn defined_parse_subject(
+        &mut self,
+        source: Value,
+        method: GrammarParse,
+    ) -> Result<Value, RuntimeError> {
+        let held = source.deref_container();
+        let undefined = matches!(held.view(), ValueView::Package(_));
+        if !undefined && !held.is_nil() && !matches!(held.view(), ValueView::Instance { .. }) {
+            return Ok(source);
+        }
+        let text = if held.is_nil() {
+            self.plain_hash_key(&held)?
+        } else {
+            self.render_str_value_checked(&held)?
+        };
+        if undefined && method.is_full() && !self.type_matches_value("Str", &held) {
+            self.call_method_with_values(held, "chars", Vec::new())?;
+        }
+        Ok(Value::str(text))
+    }
+
     fn dispatch_package_parse_impl(
         &mut self,
         receiver: Option<&Value>,
@@ -542,6 +568,11 @@ impl Interpreter {
             return Err(RuntimeError::new(
                 "Too few positionals passed; expected 2 arguments but got 1",
             ));
+        };
+        let source_text = if method.reads_file() {
+            source_text
+        } else {
+            self.defined_parse_subject(source_text, method)?
         };
         // The subject as the payload the match runs on: a `Str` argument's own
         // payload, primed in the regex engine's subject cache, so parsing the

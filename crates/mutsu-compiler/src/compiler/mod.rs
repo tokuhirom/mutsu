@@ -2005,6 +2005,9 @@ pub struct Compiler {
     /// The invocant temporaries of `$o.m ~~ s///` whose fallback form is being
     /// compiled (`expr_call_result`).
     subst_invocants: std::collections::HashMap<String, Expr>,
+    /// What the source calls the text of the `s///` that is compiled next, the
+    /// left side of its `~~` (`Some(None)`: it has no name). `None`: the topic.
+    subst_subject: Option<Option<Symbol>>,
     /// ADR-0059: when true we are compiling the operand of `return-rw`, i.e. an
     /// expression that denotes a *storage location* the routine is handing to
     /// its caller, not a value. Every subscript on the path to that location is
@@ -2890,6 +2893,7 @@ impl Compiler {
             bind_terminal: false,
             call_result_methods: Default::default(),
             subst_invocants: Default::default(),
+            subst_subject: None,
             rw_return_operand: false,
             rw_tail: false,
             rw_tail_elems_only: false,

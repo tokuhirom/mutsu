@@ -198,6 +198,22 @@ impl Compiler {
         }
     }
 
+    /// [`Self::note_coercion_receiver`] for the text of the `s///` or `S///`
+    /// that is about to be emitted.
+    // Cost: O(1).
+    pub(super) fn note_subst_subject(&mut self, subject: Option<Option<Symbol>>) {
+        let name = subject.unwrap_or_else(|| Some(Symbol::intern("$_")));
+        self.code.note_interp_part_names(vec![name]);
+    }
+
+    /// [`Self::note_coercion_receiver`] for the key of the element op that is
+    /// about to be emitted: `%h{$key}` with an undefined `$key`.
+    pub(super) fn note_subscript_key(&mut self, index: &Expr, is_positional: bool) {
+        if !is_positional && let Some(name) = self.interpolation_part_name(index.peel_parens()) {
+            self.code.note_interp_part_names(vec![Some(name)]);
+        }
+    }
+
     /// [`Self::note_coercion_receiver`] for `@a>>.Str`: its receivers are the
     /// elements of the array or hash variable `target`.
     pub(super) fn note_hyper_coercion_receiver(
