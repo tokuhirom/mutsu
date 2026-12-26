@@ -8,3 +8,5 @@
 - A number stored in a variable whose type is an enum of integers
   (`enum C <R G>; my C $c = 5`) is refused at compile time with
   `X::Syntax::Number::LiteralType`, also in code that never runs.
+- The "Unsupported use of do...while" error points behind the condition, and
+  an error in the condition is reported first.
