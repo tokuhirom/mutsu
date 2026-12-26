@@ -6,7 +6,9 @@
 //! - whether any built-in row is named by the method at this arity;
 //! - whether the site is a `map`/`grep`/`first` on an `@` variable (left to
 //!   the rw-writeback dispatch);
-//! - whether the receiver variable is an `@!`/`%!` attribute;
+//! - whether the receiver variable is an `@!`/`%!` attribute, whose container
+//!   a mutating method may have to be stored back into (a method that only
+//!   reads it has nothing to store);
 //! - whether every argument source is positional;
 //! - for an inline receiver, whether the name is one the full path treats
 //!   specially (`perl`, `throw`, ...);
@@ -31,6 +33,10 @@ pub(super) const MAX_LANE_ARITY: usize = 2;
 /// Names an inline-receiver `CallMethod` always leaves to the full path.
 const INLINE_RECEIVER_FULL_PATH: [&str; 5] =
     ["perl", "throw", "of", "package_at_key", "ASSIGN-KEY"];
+
+/// Methods that read an aggregate and answer a value of their own: on `@.x` or
+/// `%!h` they leave no container for the attribute to take back.
+const ATTRIBUTE_READS: [&str; 5] = ["elems", "end", "sum", "Int", "Numeric"];
 
 /// Whether the static half of the lane admits the method call at
 /// `code.ops[ip]` (see the module doc). `false` for any other op.
@@ -84,8 +90,9 @@ fn compute_method_site_static(code: &CompiledCode, ip: usize) -> bool {
         && !(matches!(name, "map" | "grep" | "first")
             && target_name_idx.is_some_and(|t| crate::vm::vm_value_helpers::const_str(code, t).starts_with(['@', '%'])))
         // A property of the receiver variable, not of the method.
-        && !target_name_idx
+        && !(target_name_idx
             .is_some_and(|t| crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(crate::vm::vm_value_helpers::const_str(code, t)))
+            && !(arity == 0 && ATTRIBUTE_READS.contains(&name)))
         && (target_name_idx.is_some() || !INLINE_RECEIVER_FULL_PATH.contains(&name))
         && (arity != 0 || !matches!(name, "sort" | "reverse" | "Seq") || only_values_read(code, ip))
         && (arity == 0
