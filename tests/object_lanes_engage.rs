@@ -7,19 +7,27 @@
 
 use std::process::Command;
 
-fn outcome(code: &str, counter: &str) -> u64 {
+fn stats(code: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_mutsu"))
         .args(["-e", code])
         .env("MUTSU_VM_STATS", "1")
         .output()
         .expect("failed to spawn mutsu");
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(output.status.success(), "program failed: {stderr}");
     stderr
+}
+
+fn count(stats: &str, counter: &str) -> u64 {
+    stats
         .split_whitespace()
         .find_map(|word| word.strip_prefix(counter)?.strip_prefix('='))
         .and_then(|value| value.parse().ok())
         .unwrap_or(0)
+}
+
+fn outcome(code: &str, counter: &str) -> u64 {
+    count(&stats(code), counter)
 }
 
 #[test]
@@ -54,6 +62,8 @@ class V { has @.a; method set(@v) { @!a = @v; 1 } }
 my $v = V.new;
 $v.set([1, 2]) for ^2000;
 "#;
-    let entries = outcome(code, "entries");
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let entries = count(tier.expect("the tier's counters"), "entries");
     assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
 }
