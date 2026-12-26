@@ -59,6 +59,22 @@ impl Interpreter {
             || self.try_smart_match(value, endpoint)?)
     }
 
+    /// Whether the type object `endpoint` accepts `value`.
+    // Cost: O(1), plus the user `ACCEPTS` and `where` calls.
+    pub(crate) fn type_endpoint_accepts(
+        &mut self,
+        value: &Value,
+        endpoint: &Value,
+    ) -> Result<bool, RuntimeError> {
+        if let ValueView::Package(name) = endpoint.view() {
+            let name = name.as_str();
+            if matches!(name, "Any" | "Mu") || Self::seq_type_matches(value, name) {
+                return Ok(true);
+            }
+        }
+        self.object_endpoint_accepts(value, endpoint)
+    }
+
     /// The sequence after a pair, a type object or one Bool: two of the same one in a row
     /// repeat for ever, and any other pair steps with its `.succ` (`.pred`
     /// when it is after the endpoint), which `Pair` does not have (`True.succ`

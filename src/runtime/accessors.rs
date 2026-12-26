@@ -875,7 +875,8 @@ pub(super) fn normalize_categorical_operator_name(name: &str) -> String {
     // a name that reaches here as a runtime string has to agree. The
     // `infix:<<x>>` spelling is deliberately left alone — it is ambiguous
     // with a single-angle name whose body is itself bracketed.
-    if let Some(colon) = name.find(":\u{ab}")
+    if !name.is_ascii()
+        && let Some(colon) = name.find(":\u{ab}")
         && let Some(body) = name[colon + 1 + '\u{ab}'.len_utf8()..].strip_suffix('\u{bb}')
     {
         return format!("{}:<{}>", &name[..colon], body);

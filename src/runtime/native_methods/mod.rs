@@ -115,7 +115,7 @@ pub(in crate::runtime) use state_supplier::{
     register_supplier_forward_tap, register_supplier_head_tap, register_supplier_tail_tap,
     register_supplier_lines_transform_tap,
     register_supplier_produce_tap, register_supplier_quit_callback, register_supplier_reduce_tap,
-    register_supplier_share_output, register_supplier_tap,
+    register_supplier_tap,
     register_supplier_transform_tap, register_supplier_unique_transform_tap,
     register_supplier_whenever_quit_callback, register_supplier_words_transform_tap,
     register_supplier_zip_latest_tap, register_supplier_zip_tap, register_zip_latest_state,

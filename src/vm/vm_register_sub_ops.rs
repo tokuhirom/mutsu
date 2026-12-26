@@ -303,10 +303,11 @@ impl Interpreter {
             self.restamp_anchored_dispatchees(plan.site.0, parse_stamped);
             return Ok(());
         }
-        let routine = if frame_lexical {
-            self.frame_lexical_code_object(code, plan.name)
-        } else {
-            Some(self.resolve_code_var(plan.name.as_str()))
+        let routine = match plan.frame_lexical.filter(|_| frame_lexical) {
+            // The plan's own reference: a mainline block's routine is not
+            // among the names its chunk lists (ADR-20766).
+            Some(r) => self.frame_lexical_value(r),
+            None => Some(self.resolve_code_var(plan.name.as_str())),
         };
         if let Some(routine) = routine.filter(|routine| !routine.is_nil()) {
             self.adopt_scope_routine_prototype(plan.site.0, &routine);

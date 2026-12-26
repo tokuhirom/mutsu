@@ -174,7 +174,7 @@ impl Compiler {
         if self.block_decl_tracker.is_empty() {
             return;
         }
-        self.record_block_decl(&name.resolve());
+        self.record_block_decl(name.as_str());
         self.record_block_decl(&crate::term_names::lexical_type_key_sym(name).resolve());
     }
 

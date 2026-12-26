@@ -57,18 +57,7 @@ impl Interpreter {
                     let downstream_id = crate::runtime::native_methods::next_supplier_id();
                     // `share` taps its source, so over a `schedule-on` one the
                     // values, and the end, arrive on the scheduler (#9932).
-                    if attributes.contains_key("scheduler") {
-                        self.tap_supply_into(&Self::supply_from_attrs(attributes), downstream_id)?;
-                    } else {
-                        crate::runtime::native_methods::register_supplier_forward_tap(
-                            source_id,
-                            downstream_id,
-                        );
-                        crate::runtime::native_methods::register_supplier_share_output(
-                            source_id,
-                            downstream_id,
-                        );
-                    }
+                    self.tap_supply_into(&Self::supply_from_attrs(attributes), downstream_id)?;
                     let (_, done, quit_reason) =
                         crate::runtime::native_methods::supplier_status(source_id);
                     let mut shared_attrs = HashMap::new();
@@ -84,14 +73,16 @@ impl Interpreter {
                     return Ok(Value::make_instance(crate::sym!("Supply"), shared_attrs));
                 }
 
-                // A materialized Supply has no producer to share. Preserve
-                // its ordinary replay behavior rather than inventing a live
-                // source that could never complete.
-                Ok(Value::make_instance_with_id(
-                    crate::sym!("Supply"),
-                    attributes.clone(),
-                    0,
-                ))
+                // A Supply that holds its values emits them all, and ends, to
+                // the tap `share` puts on it: who taps the shared one is late.
+                let supplier_id = crate::runtime::native_methods::next_supplier_id();
+                let mut shared_attrs = HashMap::new();
+                shared_attrs.insert("values".to_string(), Value::array(Vec::new()));
+                shared_attrs.insert("taps".to_string(), Value::array(Vec::new()));
+                shared_attrs.insert("live".to_string(), Value::TRUE);
+                shared_attrs.insert("supplier_id".to_string(), Value::int(supplier_id as i64));
+                self.tap_supply_into(&Self::supply_from_attrs(attributes), supplier_id)?;
+                Ok(Value::make_instance(crate::sym!("Supply"), shared_attrs))
             }
             // `live` is a real method (`method live(Supply:D: --> Bool:D)`), not
             // an attribute accessor: every Supply answers it, including the ones
@@ -1067,7 +1058,14 @@ impl Interpreter {
                             _ => {}
                         }
                     } else {
-                        batch_elems = Some(arg.to_f64() as usize);
+                        let positional = args
+                            .iter()
+                            .filter(|a| !matches!(a.view(), ValueView::Pair(..)))
+                            .count();
+                        return Err(RuntimeError::new(format!(
+                            "Too many positionals passed; expected 1 argument but got {}",
+                            positional + 1
+                        )));
                     }
                 }
                 // `:elems` is 0 by default: without a time each value is a

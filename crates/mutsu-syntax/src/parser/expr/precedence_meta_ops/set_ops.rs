@@ -1,13 +1,9 @@
 use crate::ast::Expr;
 use crate::parser::expr::operators::enrich_expected_error;
-use crate::parser::helpers::{is_ident_char, ws};
+use crate::parser::helpers::ws;
 use crate::parser::parse_result::PError;
 use crate::parser::parse_result::PResult;
 use crate::token_kind::{NOT_THREADED, TokenKind};
-
-use super::hyper_concat::concat_expr;
-use super::meta_bracket::block_newline_terminates;
-use super::reverse_assoc::{ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix};
 
 /// True if `input` begins with one of the `(...)`-delimited (or Unicode-glyph)
 /// set/baggy infix operators, e.g. `(elem)`, `(cont)`, `(<=)`, `∈`. Used by the
@@ -189,7 +185,7 @@ fn is_iffy_set_op(tok: &TokenKind) -> bool {
 /// One application of an operator of `ops` that a declaration in scope
 /// redefines, at the place of the core operator.
 // Cost: O(n), n = the operand's length.
-fn redeclared_infix<'a>(
+pub fn redeclared_infix<'a>(
     r: &'a str,
     left: &mut Expr,
     ops: &[&str],
@@ -203,208 +199,41 @@ fn redeclared_infix<'a>(
     try_custom_infix_word(r, left, level - 1, level, operand)
 }
 
-/// The junctive-and set operators (`(&)`, `∩`), which bind tighter than the
-/// other set operators (`∪`, `(|)`, `(-)`, ...), as in rakudo (`q=` vs `p=`).
-// Cost: O(n), n = the operands' length.
-fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = concat_expr(input)?;
-    // Whether `left` is an application this loop built (#18907).
-    let mut built_here = false;
-    let mut shifted = Shifted::default();
-    loop {
-        let built_here_before = std::mem::replace(&mut built_here, true);
-        let (r, _) = ws(rest)?;
-        // No operator of this level, which is tighter than item assignment,
-        // can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_tight_infix_at(r) {
-            break;
-        }
-        if block_newline_terminates(input, rest, r, &left) {
-            break;
-        }
-        if let Some(new_rest) = reversed_infix(
-            r,
-            &mut left,
-            built_here_before,
-            &mut shifted,
-            ReverseLevel::SetAnd,
-            &concat_expr,
-        )? {
-            rest = new_rest;
-            continue;
-        }
-        if let Some(new_rest) = redeclared_infix(r, &mut left, &["(&)"], &concat_expr)? {
-            rest = new_rest;
-            continue;
-        }
-        let Some((tok, len)) = parse_set_op(r) else {
-            break;
-        };
-        let is_and = matches!(&tok, TokenKind::SetIntersect)
-            || matches!(&tok, TokenKind::Ident(name) if name == "\u{2229}");
-        if !is_and {
-            break;
-        }
-        let after_op = &r[len..];
-        if after_op.starts_with('=') && !after_op.starts_with("==") && !after_op.starts_with("=>") {
-            break;
-        }
-        let form = crate::parser::expr::operators::sequential_form(r);
-        reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
-        let (r, _) = ws(after_op)?;
-        let (r, right) = concat_expr(r).map_err(|err| {
-            enrich_expected_error(err, "expected expression after set operator", r.len())
-        })?;
-        left = Expr::Binary {
-            left: Box::new(left),
-            op: tok,
-            right: Box::new(right),
-            form,
-        };
-        rest = r;
+/// One of the set operators that build a set, at the start of `r`, of the
+/// junctive-and level (`(&)`, `(.)`) or of the junctive-or one (`(|)`, `(-)`,
+/// `(^)`, `(+)`): its token and length. `None` for the compound assignments
+/// (`∪=`, `(-)=`), which the assignment layers read.
+// Cost: O(1).
+pub fn set_algebra_at(r: &str, and_level: bool) -> Option<(TokenKind, usize)> {
+    let (tok, len) = parse_set_op(r)?;
+    let is_and = match &tok {
+        TokenKind::SetIntersect | TokenKind::SetMultiply => true,
+        TokenKind::Ident(name) => matches!(name.as_str(), "∩" | "⊍"),
+        _ => false,
+    };
+    if is_iffy_set_op(&tok) || is_and != and_level {
+        return None;
     }
-    Ok((rest, shifted.finish(left)))
+    let after = &r[len..];
+    let assigns = after.starts_with('=') && !after.starts_with("==") && !after.starts_with("=>");
+    (!assigns).then_some((tok, len))
 }
 
-/// Structural infix: but, does, set operators
-pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = junctive_and_set_expr(input)?;
-    // Whether `left` is an application this loop built (#18907).
-    let mut built_here = false;
-    let mut shifted = Shifted::default();
-    loop {
-        let built_here_before = std::mem::replace(&mut built_here, true);
-        let (r, _) = ws(rest)?;
-        // No operator of this level, which is tighter than item assignment,
-        // can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_tight_infix_at(r) {
-            break;
-        }
-        if block_newline_terminates(input, rest, r, &left) {
-            break;
-        }
-        if let Some(new_rest) = redeclared_infix(
-            r,
-            &mut left,
-            &["but", "does", "(|)", "(-)", "(^)", "(+)", "(.)"],
-            &junctive_and_set_expr,
-        )? {
-            rest = new_rest;
-            continue;
-        }
-        let localized = crate::parser::stmt::simple::l10n_match_infix(r);
-        let (but_len, does_len) = match localized.as_ref().map(|(name, len)| (name.as_str(), *len))
-        {
-            Some(("but", len)) => (len, 0),
-            Some(("does", len)) => (0, len),
-            _ => (0, 0),
-        };
-        if (but_len > 0)
-            || (but_len == 0
-                && r.starts_with("but")
-                && !is_ident_char(r.as_bytes().get(3).copied()))
-        {
-            let len = if but_len > 0 { but_len } else { 3 };
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = concat_expr(r).map_err(|err| {
-                enrich_expected_error(err, "expected expression after 'but'", r.len())
-            })?;
-            let (r, right) = mixin_value_adverb(r, right)?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: TokenKind::Ident("but".to_string()),
-                right: Box::new(right),
-                form: Default::default(),
-            };
-            rest = r;
-            continue;
-        }
-        if (does_len > 0)
-            || (does_len == 0
-                && r.starts_with("does")
-                && !is_ident_char(r.as_bytes().get(4).copied()))
-        {
-            let len = if does_len > 0 { does_len } else { 4 };
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = concat_expr(r).map_err(|err| {
-                enrich_expected_error(err, "expected expression after 'does'", r.len())
-            })?;
-            let (r, right) = mixin_value_adverb(r, right)?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: TokenKind::Ident("does".to_string()),
-                right: Box::new(right),
-                form: Default::default(),
-            };
-            rest = r;
-            continue;
-        }
-        if let Some(new_rest) = reversed_infix(
-            r,
-            &mut left,
-            built_here_before,
-            &mut shifted,
-            ReverseLevel::SetOr,
-            &junctive_and_set_expr,
-        )? {
-            rest = new_rest;
-            continue;
-        }
-        // The set *relations* (`(elem)`, `(<=)`, `!(cont)`, `≡`, ...) are iffy
-        // chaining operators, looser than `..`: `set_relation_tail` parses them
-        // from the comparison level.
-        if parse_negated_set_op(r).is_some() {
-            break;
-        }
-        // Set operators: (|), (&), (-), (^), (<=), (>=), (<), (>), (elem), (cont)
-        if let Some((tok, len)) = parse_set_op(r) {
-            if is_iffy_set_op(&tok) {
-                break;
-            }
-            // `∪=`, `(&)=`, `(-)=`, … are set-operator *compound assignments*
-            // (`lhs OP= rhs`), not an infix set op followed by a stray `=`.
-            // Stop here so the assignment handler parses the whole statement;
-            // otherwise the infix branch consumes `∪` and chokes on `=`.
-            let after_op = &r[len..];
-            let algebra = matches!(
-                tok,
-                TokenKind::SetUnion
-                    | TokenKind::SetIntersect
-                    | TokenKind::SetMultiply
-                    | TokenKind::SetDiff
-                    | TokenKind::SetSymDiff
-                    | TokenKind::SetAddition
-            ) || matches!(&tok, TokenKind::Ident(name) if matches!(name.as_str(), "∪" | "∩" | "⊎" | "⊍" | "∖" | "⊖"));
-            if algebra
-                && after_op.starts_with('=')
-                && !after_op.starts_with("==")
-                && !after_op.starts_with("=>")
-            {
-                break;
-            }
-            reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
-            let form = crate::parser::expr::operators::sequential_form(r);
-            let written = r;
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = junctive_and_set_expr(r).map_err(|err| {
-                enrich_expected_error(err, "expected expression after set operator", r.len())
-            })?;
-            crate::parser::primary::sunk_spans::note_infix(written, r);
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: tok,
-                right: Box::new(right),
-                form,
-            };
-            rest = r;
-            continue;
-        }
-        break;
-    }
-    Ok((rest, shifted.finish(left)))
+/// One application of a set operator of a junctive level that a declaration in
+/// scope redefines.
+// Cost: O(n), n = the operand's length.
+pub fn redeclared_set_algebra<'a>(
+    r: &'a str,
+    left: &mut Expr,
+    and_level: bool,
+    operand: &dyn Fn(&str) -> PResult<'_, Expr>,
+) -> Result<Option<&'a str>, PError> {
+    let ops: &[&str] = if and_level {
+        &["(&)", "(.)"]
+    } else {
+        &["(|)", "(-)", "(^)", "(+)"]
+    };
+    redeclared_infix(r, left, ops, operand)
 }
 
 /// One set relation (`(elem)`, `(<=)`, `!(cont)`, `∌`, `≡`, ...) after `left`, at
@@ -494,7 +323,7 @@ pub fn set_relation_tail<'a>(
 /// becomes `R => V` marked [`crate::ast::BinaryForm::MixinValue`] (#20550).
 /// Any other adverb is left alone: rakudo's `infix:<does>` takes only
 /// `:value`.
-fn mixin_value_adverb(input: &str, role: Expr) -> PResult<'_, Expr> {
+pub fn mixin_value_adverb(input: &str, role: Expr) -> PResult<'_, Expr> {
     let (r, _) = ws(input)?;
     if !r.starts_with(":value") {
         return Ok((input, role));
