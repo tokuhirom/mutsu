@@ -445,13 +445,29 @@ impl Compiler {
                     if matches!(l.view(), crate::ast::LitView::Str(s) if s == key)))
     }
 
+    /// Whether the call `name(...)` converts to a type of a scope around this
+    /// frame, which the bare word `name` is pinned to.
+    // Cost: O(s), s = scope frames.
+    fn calls_written_type(&self, name: &str) -> bool {
+        let routine = format!("&{name}");
+        self.written_enum_key(name).is_none()
+            && self.written_type_word(name).is_some()
+            && !self
+                .full_scope_chain()
+                .iter()
+                .any(|frame| frame.contains_key(&routine))
+    }
+
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
         self.fold_lexical_sub_free_vars(name);
         // `Str(1)` beside a `my enum Str`: the call converts to the type the
         // scope declares, not to the core one the name is built in for.
+        // And `A(1)` in a routine converts to the `A` around the routine, not
+        // to one of the block that calls it.
         if name
             .with_str(|name| self.shadowed_core_type_constraint(name))
             .is_some()
+            || self.calls_written_type(name.as_str())
         {
             self.compile_expr_call_on(&Expr::BareWord(name.resolve().to_string()), args);
             return;

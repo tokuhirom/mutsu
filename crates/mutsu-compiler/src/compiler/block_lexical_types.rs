@@ -249,14 +249,18 @@ impl Compiler {
             // A `my enum` is registered by its site
             // (`TypeState::enum_storage_key`).
             None if !self.in_role_body
-                && !self.current_package.contains("::&")
+                && (in_global || !self.current_package.contains("::&"))
                 && let Stmt::EnumDecl {
                     is_my: true,
                     decl_id: id @ 1..,
                     ..
                 } = stmt =>
             {
-                let qualified = self.declared_type_name(&spelled, false);
+                let qualified = if in_global {
+                    spelled.clone()
+                } else {
+                    self.declared_type_name(&spelled, false)
+                };
                 Some(format!("{qualified}\u{0}{id}"))
             }
             None if in_global => None,
