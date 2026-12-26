@@ -146,7 +146,11 @@ impl SpreadArgs {
         if surplus
             .iter()
             .any(|arg| !params.list || arg.unwrap_varref().is_string_pair_value())
-            || !super::vm_method_array_slurpy::array_slurpy_args_light(0, surplus)
+            || !(if params.onearg {
+                super::vm_method_array_slurpy::onearg_slurpy_args_light(surplus)
+            } else {
+                super::vm_method_array_slurpy::array_slurpy_args_light(0, surplus)
+            })
         {
             return None;
         }
@@ -156,7 +160,11 @@ impl SpreadArgs {
             let bare = bare
                 && params.exposed
                 && crate::runtime::callback_containers::all_bare_scalars(args);
-            slots.push(interp.bind_array_slurpy(surplus, bare));
+            slots.push(if params.onearg {
+                interp.bind_onearg_slurpy(surplus)
+            } else {
+                interp.bind_array_slurpy(surplus, bare)
+            });
         }
         if params.hash {
             slots.push(Value::hash_bare_values(crate::value::ValueMap::default()));

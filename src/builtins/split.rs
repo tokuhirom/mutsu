@@ -107,12 +107,21 @@ impl SplitOpts {
     }
 }
 
+/// Refuses a limit that is no number: a text that does not read as one, or
+/// code (`.split("b", { 2 })`), which these methods do not call.
+// Cost: O(n), n = length of a Str limit; O(1) otherwise.
+pub(crate) fn require_limit_number(limit: &Value) -> Result<(), RuntimeError> {
+    crate::runtime::utils::check_str_numeric(limit)?;
+    crate::runtime::require_numeric_candidate(limit)
+}
+
 pub(crate) fn parse_split_limit(value: &Value) -> Result<Option<usize>, RuntimeError> {
     match value.view() {
         ValueView::Whatever | ValueView::HyperWhatever => return Ok(None),
         _ => {}
     }
 
+    require_limit_number(value)?;
     let numeric = value.to_f64();
     if numeric.is_nan() {
         let msg = "X::TypeCheck::Argument: split() limit must be an Int-compatible value, not NaN"
@@ -369,7 +378,8 @@ pub(crate) fn split_by_strings(
     splitters: &[String],
     limit: Option<usize>,
 ) -> Vec<(Piece, Option<SplitMatch>)> {
-    if limit == Some(0) {
+    // Without a splitter there is nothing to split by, and no piece.
+    if limit == Some(0) || splitters.is_empty() {
         return Vec::new();
     }
     let mut result = Vec::new();
@@ -580,6 +590,10 @@ fn get_string_splitters(splitter: &Value) -> Option<Vec<String>> {
     };
     match splitter.view() {
         _ if not_plain(splitter) => None,
+        // The splitters of a range or a `Seq` are its elements, which the
+        // interpreter lists.
+        ValueView::Seq(_) | ValueView::LazyList(_) => None,
+        _ if splitter.is_range() => None,
         ValueView::Array(items, _) => {
             let mut strings = Vec::new();
             for item in items.iter() {

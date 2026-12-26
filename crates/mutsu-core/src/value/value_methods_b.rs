@@ -403,6 +403,11 @@ impl Value {
             // `gc_contents_mut`. No borrow into the items is live across the
             // promotion below.
             let data = unsafe { crate::value::gc_contents_mut(&arc) };
+            // An already-promoted element hands out its own word, so a
+            // holder's itemized flavour (ADR-0079) survives into the binding.
+            if data[idx].is_container_ref() {
+                return Some(data[idx].clone());
+            }
             // A typed array's element constraint rides on the promoted cell
             // (ADR-0036 slice 4), so a write through the cell — an lvalue
             // return, a `:=` alias — is checked exactly like `@a[i] = v`.
@@ -429,11 +434,6 @@ impl Value {
             // (#20085); the cell stays a hole until something is written.
             let null_read = data.array_null_read(kind, idx, &data[idx]);
             let elem = &mut data.live_mut()[idx];
-            // An already-promoted element hands out its own word, so a
-            // holder's itemized flavour (ADR-0079) survives into the binding.
-            if elem.is_container_ref() {
-                return Some(elem.clone());
-            }
             // Only promote a *scalar* leaf to a cell. A container element
             // (Array/Hash) is an intermediate level of a deeper path
             // (`$s[1][1]`, `$s[1]<k>`); return the element value itself —
