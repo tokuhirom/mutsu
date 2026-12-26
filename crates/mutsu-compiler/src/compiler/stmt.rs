@@ -717,7 +717,7 @@ impl Compiler {
         )
     }
 
-    fn is_start_call(expr: &Expr) -> bool {
+    pub(super) fn is_start_call(expr: &Expr) -> bool {
         matches!(expr, Expr::Call { name, .. } if name.as_str() == "start")
     }
 
@@ -903,6 +903,8 @@ impl Compiler {
                 self.compile_block_require(expr, &symbols);
             }
             Stmt::Expr(expr) => {
+                let sunk_start = super::sunk_tail::sunk_start(expr);
+                let expr = sunk_start.as_ref().unwrap_or(expr);
                 // See `Compiler::sunk_list_assign_result` — the statement's
                 // value is about to be unconditionally discarded below, so a
                 // top-level list assignment doesn't need to build its own
@@ -4035,7 +4037,8 @@ impl Compiler {
                 // execution, so its own `state` restarts each time -- see
                 // `OpCode::ResetStateLocals`. A statement-modifier `when` has no
                 // block of its own.
-                if !*is_statement_modifier {
+                let has_handler = Self::has_catch_or_control(body);
+                if !*is_statement_modifier && !has_handler {
                     self.hoist_sub_decls(body, true);
                 }
                 let state_reset = self.emit_branch_state_reset(body, *is_statement_modifier);
@@ -4046,11 +4049,17 @@ impl Compiler {
                 // must not raise (`given 5 { when 6 { $^c }; say "no match" }`
                 // prints "no match" in raku).
                 self.emit_inlined_body_placeholder_binds(body, ArgSupply::None);
+                if has_handler {
+                    // The region leaves the value the clause succeeds with.
+                    self.next_try_is_block = true;
+                    self.rw_tail_branch = rw_branch;
+                    self.compile_implicit_try(body);
+                }
                 // A body with ENTER/LEAVE/KEEP/UNDO phasers is a real block
                 // scope: its LEAVE fires however the clause exits (a matched
                 // body succeeds, or dies), with the body's value still left
                 // for the `When` op to succeed with -- as an `if` branch does.
-                if Self::has_inline_scope_phasers(body) {
+                else if Self::has_inline_scope_phasers(body) {
                     self.compile_phaser_block_scope(body, PhaserBlockResult::Push);
                 } else {
                     for (i, s) in body.iter().enumerate() {
@@ -4095,9 +4104,10 @@ impl Compiler {
                 // Like a `when` body: a re-cloned block, so its `state` restarts.
                 let state_reset = self.emit_nested_block_state_reset(body);
                 if Self::has_catch_or_control(body) {
+                    // The region leaves the value the clause succeeds with.
                     self.next_try_is_block = true;
+                    self.rw_tail_branch = rw_branch;
                     self.compile_implicit_try(body);
-                    self.code.emit(OpCode::Pop);
                 } else if Self::has_inline_scope_phasers(body) {
                     // As for a `when` body: a phaser block scope.
                     self.compile_phaser_block_scope(body, PhaserBlockResult::Push);

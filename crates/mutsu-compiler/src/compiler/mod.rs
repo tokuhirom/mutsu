@@ -7141,7 +7141,12 @@ impl Compiler {
             .iter()
             .any(|s| matches!(s, Stmt::Catch(_) | Stmt::Control(_)));
         if has_catch {
-            self.compile_implicit_try(stmts);
+            // The handler covers the sinking of the program's last statement.
+            if self.unit_tail_sinks {
+                self.compile_implicit_try_sunk(stmts);
+            } else {
+                self.compile_implicit_try(stmts);
+            }
             self.emit_unit_tail_result();
         } else if (self.is_routine && Self::has_block_enter_leave_phasers(stmts))
             || (self.in_eval_unit && Self::has_exit_phasers(stmts))
@@ -7191,7 +7196,14 @@ impl Compiler {
                     stmt
                 };
                 let sunk_tail = self.unit_tail_sinks
-                    && matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_));
+                    && matches!(
+                        stmt,
+                        Stmt::Expr(_)
+                            | Stmt::Call { .. }
+                            | Stmt::Block(_)
+                            | Stmt::If { .. }
+                            | Stmt::Given { .. }
+                    );
                 let is_last = is_last && !sunk_tail;
                 // `also is TRAIT;` of a unit package applies a trait; it has no value.
                 let declares_trait =

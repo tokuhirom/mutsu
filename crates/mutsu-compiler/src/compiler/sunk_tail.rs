@@ -89,7 +89,8 @@ fn value_may_sink(stmt: &Stmt) -> bool {
         |body: &[Stmt]| last_value_stmt(body, TailSkip::Markers).is_some_and(value_may_sink);
     match stmt {
         Stmt::Expr(expr) => expr_may_sink(expr),
-        Stmt::Call { .. } => true,
+        // `fail` leaves the routine or the `start` block instead of answering.
+        Stmt::Call { name, .. } => *name != crate::sym!("fail"),
         Stmt::If {
             then_branch,
             else_branch,
@@ -109,12 +110,37 @@ fn expr_may_sink(expr: &Expr) -> bool {
     match expr {
         Expr::Grouped(inner) => expr_may_sink(inner),
         Expr::Literal(lit) => lit.as_regex().is_some(),
-        Expr::PostfixOp { .. } | Expr::Unary { .. } => false,
+        Expr::Call { name, .. } => *name != crate::sym!("fail"),
+        Expr::PostfixOp { .. } => false,
+        // A numeric prefix answers a `Failure` for a text without a number.
+        Expr::Unary { op, .. } => matches!(op, TokenKind::Plus | TokenKind::Minus),
         _ => {
             !Compiler::stmt_value_is_bare_container_read(expr)
                 && !Compiler::stmt_value_is_assignment(expr)
         }
     }
+}
+
+/// The `start { ... }` `expr`, written as a statement, with the value of its
+/// block sunk: nobody holds the promise that would keep it. `None` when the
+/// block needs no change and for any other expression.
+// Cost: as `sunk_body`.
+pub(super) fn sunk_start(expr: &Expr) -> Option<Expr> {
+    if !Compiler::is_start_call(expr) {
+        return None;
+    }
+    let mut start = expr.clone();
+    let Expr::Call { args, .. } = &mut start else {
+        return None;
+    };
+    let [arg] = args.as_mut_slice() else {
+        return None;
+    };
+    let sunk = sunk_body(crate::ast::start_block_body(arg)?.0)?;
+    if let Expr::AnonSub { body, .. } | Expr::AnonSubParams { body, .. } = arg {
+        *body = sunk;
+    }
+    Some(start)
 }
 
 /// Whether `left OP right` hands on a fresh value of an operand, whose user
