@@ -42,6 +42,22 @@ impl TraitQuery {
 }
 
 impl Interpreter {
+    /// The names of the roles that the core traits of the code object `target`
+    /// mix in, in a fixed order (rakudo: as written).
+    // Cost: that of four `declared_trait_answer`s.
+    pub(crate) fn core_trait_roles(&self, target: &Value) -> Vec<&'static str> {
+        [
+            (TraitQuery::HiddenFromBacktrace, "is-hidden-from-backtrace"),
+            (TraitQuery::Deprecated, "is-DEPRECATED"),
+            (TraitQuery::Nodal, "is-nodal"),
+            (TraitQuery::Pure, "is-pure"),
+        ]
+        .into_iter()
+        .filter(|(query, _)| self.declared_trait_answer(target, *query).is_some())
+        .map(|(_, role)| role)
+        .collect()
+    }
+
     /// What the code object `target` answers for `query`; `None` when its
     /// routine does not have the trait, and so no such method.
     // Cost: O(log p) for a core routine, p = the pure ones; O(1) otherwise.

@@ -75,6 +75,17 @@ impl Interpreter {
             _ => None,
         }
         .filter(|_| values.len() == 1);
+        // `@a.unshift: $buf` adds the elements of the one buffer it is given;
+        // `push` refuses it.
+        let values = match values.as_slice() {
+            [buffer] if method == "unshift" => {
+                match crate::runtime::buf_elements::native_elements_array(buffer) {
+                    Some(elements) => crate::runtime::value_to_list(&elements),
+                    None => values,
+                }
+            }
+            _ => values,
+        };
         let mut taken = Vec::with_capacity(values.len());
         for value in values {
             // Only a refused value is looked at again: the common store pays

@@ -751,6 +751,7 @@ pub mod failure_class;
 mod inline_given;
 pub mod param_trait_meta;
 mod parked_frame;
+pub mod proc_status;
 mod range_written;
 pub mod sig_elem_flags;
 pub mod signature;

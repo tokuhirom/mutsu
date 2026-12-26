@@ -7,7 +7,7 @@ use super::super::*;
 use crate::runtime::resolution_caches::MemoCheck;
 
 impl Interpreter {
-    /// The built-in type of a plain `List`, `Array` or `Hash` receiver, whose
+    /// The built-in type of a plain `List`, `Array`, `Hash` or `Seq` receiver, whose
     /// nominal type checks the scalar memo may answer exactly as it answers a
     /// plain scalar's, else `None`. Such a container's class and roles are
     /// fixed by its built-in type: what it holds plays no part in a nominal
@@ -43,7 +43,8 @@ impl Interpreter {
                 ValueView::Seq(body) => match body.view() {
                     crate::value::SeqView::List => Some(crate::sym!("List")),
                     crate::value::SeqView::ItemList => Some(crate::sym!("\u{0}item:List")),
-                    _ => None,
+                    crate::value::SeqView::Seq => Some(crate::sym!("Seq")),
+                    crate::value::SeqView::ItemSeq => Some(crate::sym!("\u{0}item:Seq")),
                 },
                 _ => None,
             };

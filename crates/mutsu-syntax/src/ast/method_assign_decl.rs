@@ -60,7 +60,7 @@ pub fn invocant(name: &str, type_constraint: Option<&str>, is_v6c: bool) -> Expr
             let target = if is_v6c {
                 c
             } else {
-                crate::type_smiley::strip_type_smiley(c)
+                crate::type_smiley::constructed_type_name(c)
             };
             Expr::BareWord(target.to_string())
         }

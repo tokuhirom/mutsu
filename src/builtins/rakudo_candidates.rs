@@ -156,6 +156,46 @@ pub(crate) fn core_sub_candidates(name: &str) -> &'static [CoreCandidate] {
     }
 }
 
+/// The signatures of the candidates of the core sub `name`, without building
+/// the table of all of them.
+// Cost: O(n log b + r), n = |name|, b = bytes of the snapshot (a binary search
+// of its lines: the sub rows come first and are sorted by name), r = bytes of
+// the rows found.
+pub(crate) fn core_sub_signatures(name: &str) -> impl Iterator<Item = &'static str> {
+    let bytes = SNAPSHOT.as_bytes();
+    let (mut from, mut to) = (0, bytes.len());
+    while from < to {
+        let middle = from + (to - from) / 2;
+        let start = bytes[from..middle]
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(from, |at| from + at + 1);
+        let line = SNAPSHOT[start..].lines().next().unwrap_or_default();
+        let before = line
+            .strip_prefix("sub\t")
+            .and_then(|rest| rest.split('\t').next())
+            .is_some_and(|row| row < name);
+        // The comment lines at the top come before every row.
+        if before || line.starts_with('#') {
+            from = (start + line.len() + 1).min(bytes.len());
+        } else {
+            to = start;
+        }
+    }
+    let wanted = name.to_string();
+    SNAPSHOT[from..]
+        .lines()
+        .map(|line| line.split('\t'))
+        .take_while(move |cols| {
+            let mut cols = cols.clone();
+            cols.next() == Some("sub") && cols.next() == Some(wanted.as_str())
+        })
+        .filter_map(|mut cols| {
+            cols.nth(1)?;
+            Some(candidate(cols)?.signature)
+        })
+}
+
 /// `infix:<>>` -> `infix:«>»`: the `«»` spelling Rakudo gives an operator
 /// name whose symbol contains `<` or `>`, or `None` for any other name.
 // Cost: O(n), n = name length.
@@ -198,6 +238,16 @@ mod tests {
                 .all(|l| !l.starts_with("sub\t")),
             "every sub row must precede the first method row (`rows` reads each kind's stretch)"
         );
+    }
+
+    #[test]
+    fn a_routine_is_found_without_the_table() {
+        for name in derived_core_sub_names() {
+            let found: Vec<_> = core_sub_signatures(name).collect();
+            let table: Vec<_> = sub_lookup(name).iter().map(|c| c.signature).collect();
+            assert_eq!(found, table, "{name}");
+        }
+        assert_eq!(core_sub_signatures("no-such-routine").count(), 0);
     }
 
     /// The sub rows' names, deduplicated and sorted by byte order: what

@@ -139,9 +139,8 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             // combinations($iterable) => $iterable.combinations
             let items = match arg.view() {
                 ValueView::Int(n) => {
-                    if n < 0 {
-                        return Some(Ok(Value::seq(Vec::new())));
-                    }
+                    // A negative count has the combinations of nothing.
+                    let n = n.max(0);
                     let items: Vec<Value> = (0..n).map(Value::int).collect();
                     return Some(Ok(
                         crate::builtins::methods_0arg::collection::combinations_seq(items, 0, n),
@@ -819,7 +818,6 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             // `ords` returns a Seq (like `comb`), not a List.
             Some(Ok(Value::seq(codes)))
         }
-        "gist" => Some(Ok(Value::str(arg.to_string_value()))),
         _ => None,
     }
 }

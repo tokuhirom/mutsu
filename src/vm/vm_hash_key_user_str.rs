@@ -16,8 +16,8 @@ fn holds_str_keys(target: &Value) -> bool {
 impl Interpreter {
     /// `index` with a user object key replaced by its `.Str`, when `target` is
     /// a plain (not object) `Hash` and the key's class defines its own `Str`.
-    // Cost: O(1) for a non-instance key; for an instance one memoized
-    // `has_user_method` probe plus the user `Str` call.
+    // Cost: O(1) for a key that is no instance and has no role mixed in; for
+    // an instance one memoized `has_user_method` probe plus the user `Str` call.
     pub(crate) fn hash_key_through_user_str(
         &mut self,
         target: &Value,
@@ -28,6 +28,31 @@ impl Interpreter {
         if matches!(index.view(), ValueView::Sub(_)) && holds_str_keys(target) {
             return self.try_compiled_method_or_interpret(index, "Str", vec![]);
         }
+        if let ValueView::Mixin(inner, _) = index.view() {
+            let word = if !holds_str_keys(target) {
+                None
+            } else if crate::vm::vm_comparison_order_ops::is_allomorph(&index) {
+                Some(index.to_string_value())
+            } else {
+                match inner.view() {
+                    // A `Str` is the key as it is, whatever is mixed in.
+                    ValueView::Str(_) => Some(inner.to_string_value()),
+                    ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Rat(..)
+                    | ValueView::Num(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Enum { .. }
+                    | ValueView::Mixin(..) => {
+                        let word =
+                            self.try_compiled_method_or_interpret(index.clone(), "Str", vec![])?;
+                        Some(word.to_string_value())
+                    }
+                    _ => None,
+                }
+            };
+            return Ok(word.map_or(index, Value::str));
+        }
         let ValueView::Instance { class_name, .. } = index.view() else {
             return Ok(index);
         };
@@ -36,6 +61,88 @@ impl Interpreter {
             return Ok(index);
         }
         self.try_compiled_method_or_interpret(index, "Str", vec![])
+    }
+
+    /// The arguments of `method`, handed to `storage`, the hash behind an
+    /// instance of an `is Hash` class: a string-keyed one reads its key as a
+    /// `Str` (`$h{7}`, `$h{<7>}`).
+    // Cost: O(n), n = arguments, plus the `Str` call of an object key.
+    pub(crate) fn storage_key_args<'a>(
+        &mut self,
+        storage: &Value,
+        method: &str,
+        args: &'a [Value],
+    ) -> Result<std::borrow::Cow<'a, [Value]>, RuntimeError> {
+        if !matches!(
+            method,
+            "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY" | "ASSIGN-KEY" | "BIND-KEY"
+        ) || !holds_str_keys(storage)
+        {
+            return Ok(std::borrow::Cow::Borrowed(args));
+        }
+        let Some((key, rest)) = args.split_first() else {
+            return Ok(std::borrow::Cow::Borrowed(args));
+        };
+        let key = key.deref_container();
+        let word = match key.view() {
+            ValueView::Str(_) => return Ok(std::borrow::Cow::Borrowed(args)),
+            ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Rat(..)
+            | ValueView::Num(_)
+            | ValueView::Bool(_)
+            | ValueView::Enum { .. } => Value::str(key.to_string_value()),
+            _ => self.hash_key_through_user_str(storage, key)?,
+        };
+        let mut read = Vec::with_capacity(args.len());
+        read.push(word);
+        read.extend_from_slice(rest);
+        Ok(std::borrow::Cow::Owned(read))
+    }
+
+    /// `index` as the `Str` the hash behind `target` stores, when `target` is
+    /// an instance of an `is Hash` class that has no `AT-KEY` of its own
+    /// (`$h{7}`, `$h{7.0}`); any other index is handed back.
+    // Cost: O(1) unless `index` is a number or an enum value; then O(d),
+    // d = the class's MRO.
+    pub(crate) fn hash_subclass_key(
+        &mut self,
+        target: &Value,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !matches!(
+            index.view(),
+            ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Rat(..)
+                | ValueView::Num(_)
+                | ValueView::Bool(_)
+                | ValueView::Enum { .. }
+                | ValueView::Mixin(..)
+        ) {
+            return Ok(index);
+        }
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return Ok(index);
+        };
+        let Some(storage) = attributes
+            .as_map()
+            .get(crate::symbol::wk::hash_storage())
+            .cloned()
+        else {
+            return Ok(index);
+        };
+        if self.has_user_method_including_role(class_name.as_str(), "AT-KEY") {
+            return Ok(index);
+        }
+        let args = [index];
+        let read = self.storage_key_args(&storage, "AT-KEY", &args)?;
+        Ok(read[0].clone())
     }
 
     /// The key argument of an associative method (`AT-KEY`, ...) on a
@@ -52,7 +159,12 @@ impl Interpreter {
             "ASSIGN-KEY" | "BIND-KEY" => 2,
             _ => return Ok(()),
         };
-        if args.len() == key_args && matches!(args[0].view(), ValueView::Instance { .. }) {
+        if args.len() == key_args
+            && matches!(
+                args[0].view(),
+                ValueView::Instance { .. } | ValueView::Mixin(..)
+            )
+        {
             let key = std::mem::replace(&mut args[0], Value::NIL);
             args[0] = self.hash_key_through_user_str(target, key)?;
         }

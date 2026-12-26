@@ -2237,6 +2237,13 @@ pub enum OpCode {
     /// that take it apart. Stack: `[v, signature] → [Nil]`; `min` and `max`
     /// are the positional counts of `mutsu_syntax::unpack_check`.
     UnpackCheck { min: i32, max: i32 },
+    /// Whether [`OpCode::UnpackCheck`] would certainly pass `v`, so that its
+    /// Signature need not be made. Stack: `[v] → [Bool]`.
+    UnpackFits { min: i32, max: i32 },
+    /// The named argument `name_idx` of `v`'s Capture, as a destructuring
+    /// pattern (`-> (:$key, :$value)`) takes it: the part, `Mu` when it is
+    /// absent; with `exists`, whether it is there. Stack: `[v] → [part]`.
+    UnpackNamed { name_idx: u32, exists: bool },
     /// `[v] → [cell]`: a block's plain (read-only) scalar parameter returned
     /// as the block's value is that parameter's own read-only `Scalar`, a
     /// fresh one per call (#17134): `-> $k { $k }($a).VAR.^name` is `Scalar`,
@@ -8868,6 +8875,10 @@ pub struct CompiledCode {
     /// `Interpreter::capture_readonly_state`). A top-level routine's free
     /// variables belong to no running frame. Set by the sub-body compile.
     pub declared_in_routine: bool,
+    /// This chunk is a routine written in a role's body, at any depth: it runs
+    /// in the scope of the composition whose code calls it, not in the package
+    /// it compiled for (`Interpreter::composition_scope_of`).
+    pub declared_in_role: bool,
     /// A named routine body declared outside every routine and closure body:
     /// its lexical outer is the program scope, so its frame's by-name lookups
     /// of lexicals skip the caller frames (ADR-12529 phase 3,
@@ -10993,6 +11004,7 @@ impl CompiledCode {
             declarator_doc: None,
             writes_topic: false,
             declared_in_routine: false,
+            declared_in_role: false,
             outer_is_unit: false,
             unit_mainline: false,
             owed_arg_masks: Vec::new(),

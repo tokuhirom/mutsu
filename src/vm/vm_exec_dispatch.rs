@@ -1472,6 +1472,17 @@ impl Interpreter {
                         let old = self.env().get(&name).cloned().unwrap_or(Value::NIL);
                         let coerced = runtime::coerce_to_array(raw_val);
                         self.array_assign_nil_container_default(&name, &old, coerced)
+                    } else if let Some(elements) = {
+                        // `@!x` lives in the invocant's attribute cell.
+                        let current = self
+                            .env()
+                            .get(&name)
+                            .cloned()
+                            .or_else(|| self.read_self_attr_cell(&name))
+                            .unwrap_or(Value::NIL);
+                        self.native_array_buffer_elements(None, &name, &current, &raw_val)
+                    } {
+                        elements
                     } else if let Some(decomposed) =
                         self.array_assign_decomposed_instance(&raw_val)?
                     {
@@ -3275,6 +3286,21 @@ impl Interpreter {
                 let value = self.stack.pop().unwrap_or(Value::NIL);
                 self.check_unpack(&value, &sig, *min, *max)?;
                 self.stack.push(Value::NIL);
+                *ip += 1;
+            }
+            // Cost: O(e), e = elements of the list taken apart.
+            OpCode::UnpackFits { min, max } => {
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                let fits = crate::runtime::unpack_check::unpack_fits(&value, *min, *max);
+                self.stack.push(Value::truth(fits));
+                *ip += 1;
+            }
+            // Cost: O(1) expected for a Pair or a Hash; else the value's `Capture`.
+            OpCode::UnpackNamed { name_idx, exists } => {
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                let name = code.constants[*name_idx as usize].as_str().unwrap_or("");
+                let part = self.unpack_named_part(&value, name, *exists)?;
+                self.stack.push(part);
                 *ip += 1;
             }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.

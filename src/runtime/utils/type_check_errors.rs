@@ -132,6 +132,15 @@ pub(crate) fn got_type_name(val: &Value) -> String {
                 .unwrap_or("array")
                 .to_string()
         }
+        // With the roles mixed in: `Int+{R}`.
+        ValueView::Mixin(..) => crate::value::types::what_type_name(val),
+        // A routine names the roles added to its declaration: `Sub+{R}`.
+        ValueView::Sub(data) => {
+            match data.routine_cell.composed_view(val.clone()) {
+                Some(composed) => crate::value::types::what_type_name(&composed),
+                None => value_type_name(val).to_string(),
+            }
+        }
         _ => value_type_name(val).to_string(),
     }
 }

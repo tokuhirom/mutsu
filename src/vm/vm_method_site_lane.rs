@@ -5,7 +5,7 @@
 //! reaches the native dispatch: accessor and constructor lanes, user
 //! `find_method`, Proxy and lazy-Seq handling, Failure explosion, the lever-A
 //! augment gate, the receiver writeback around the call. For a plain receiver
-//! of a [`DispatchShape`](crate::value::DispatchShape) whose method has a row
+//! of a [`DispatchShape`] whose method has a row
 //! in the built-in method table, every one of those probes answers "no", and
 //! the row answers the call. Measured before this lane (ADR-11276 §9), the
 //! probes were ~4,700 of the ~6,300 instructions an `@a.elems` cost.
