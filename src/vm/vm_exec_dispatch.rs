@@ -2851,6 +2851,13 @@ impl Interpreter {
                     // bind (`Foo::<Bar> := 42`) installs a term instead.
                     if !is_bind_ctx && !is_rebind {
                         self.lexicals.note_qualified_scalar_store(&name);
+                        // So does an unqualified one: `$c` is no term `c`
+                        // (#24732).
+                        if !name.starts_with(['@', '%', '&', '*', '\\', '$'])
+                            && !crate::qualified::is_qualified(name_sym)
+                        {
+                            self.lexicals.our_table_mark_term(name_sym, false);
+                        }
                     }
                 }
                 // Eager `our`-alias sync: a package-qualified store (`$Foo::b = v`)

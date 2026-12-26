@@ -25,7 +25,7 @@
 //! phaser-reordered tree, where declarations have been hoisted and the order
 //! is gone, so it takes every term as declared everywhere.
 
-use crate::ast::{AssignOp, CallArg, Expr, LitView, ParamDef, Stmt};
+use crate::ast::{AssignOp, CallArg, ConstantSigil, Expr, LitView, ParamDef, Stmt};
 use crate::ast_visit::{
     NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_regex_tree,
     walk_stmt, walk_stmts,
@@ -60,10 +60,11 @@ pub(super) struct Scan<'u> {
     imports_known: Option<bool>,
     pub(super) declared: HashSet<String>,
     /// The subset of `declared` that is a *routine* declaration (`sub`, `multi
-    /// sub`). `declared` deliberately also absorbs variables and types, because
-    /// suppressing a call on any of them is the safe direction — but a
-    /// suggestion drawn from it would propose a variable as the routine the
-    /// user meant, which rakudo never does. Suggestions read this instead.
+    /// sub`), plus the unit's top-level variables with their sigils
+    /// (`unit_variables`). `declared` also absorbs types and terms, because
+    /// suppressing a call on any of them is the safe direction, but a
+    /// suggestion drawn from it would propose a type as the routine the user
+    /// meant. Suggestions read this instead.
     pub(super) declared_routines: HashSet<String>,
     /// The routines declared inside some routine body, which `declared` does
     /// not hold (they are in their [`Frame`]).
@@ -97,6 +98,10 @@ pub(super) struct Scan<'u> {
     enum_keys: Vec<String>,
     /// The `my` type whose declaration the walk entered last, likewise.
     lexical_type: Option<Symbol>,
+    /// The method or token of a package whose declaration the walk entered
+    /// last: found through an invocant or a grammar, it declares no `foo` of
+    /// the scope.
+    method_name: Option<Symbol>,
     pub(super) line: i64,
     /// The walk is past a `unit module` / `unit package` header.
     unit_package: bool,
@@ -125,6 +130,13 @@ pub(super) struct Scan<'u> {
     /// The `Stmt::VarDecl` being walked declares a sigiled variable: a
     /// lowered `my $x` names it `x`, the bare spelling of a term (#22183).
     plain_var_decl: bool,
+    /// The bare names of the unit's plain variables (`$x`, `@x`, `%x`),
+    /// parameters included. None of them declares the term `x` (#24732).
+    variables: HashSet<String>,
+    /// Block parameters by their bare names, which do not tell `$x` from `\x`:
+    /// one that no `$x` parameter explains counts as a declaration
+    /// ([`Scan::declare_block_params`]).
+    block_params: HashSet<String>,
     /// The `Stmt::VarDecl` being walked declares for its package.
     our_var_decl: bool,
     /// The walk is in the body of a `BEGIN` of the unit's top level.
@@ -151,6 +163,16 @@ impl<'u> Scan<'u> {
             terms: vec![HashSet::new()],
             eval,
             ..Default::default()
+        }
+    }
+
+    /// Count the block parameters no walked signature described as declarations.
+    // Cost: O(p), p = block parameters of the unit.
+    pub(super) fn declare_block_params(&mut self) {
+        for name in std::mem::take(&mut self.block_params) {
+            if !self.variables.contains(&name) {
+                self.declare(&name);
+            }
         }
     }
 
@@ -414,6 +436,17 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         {
             self.record_code_var(routine);
         }
+        // `foo = 3` assigns to the term `foo`, not to a `$foo` (#24732).
+        if let Stmt::Assign {
+            name,
+            op: AssignOp::Assign,
+            target_is_sigilless: true,
+            ..
+        } = stmt
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+        {
+            self.record_call(name);
+        }
         if let Stmt::Package { name, .. }
         | Stmt::ClassDecl { name, .. }
         | Stmt::RoleDecl { name, .. }
@@ -425,6 +458,23 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             }
         }
         self.declare_lexical_type(stmt);
+        self.method_name = match stmt {
+            Stmt::MethodDecl {
+                name,
+                is_my: false,
+                is_our: false,
+                is_export: false,
+                ..
+            }
+            | Stmt::TokenDecl {
+                name,
+                is_my: false,
+                is_our: false,
+                is_export: false,
+                ..
+            } => Some(*name),
+            _ => None,
+        };
         // The `EVAL` scan keeps walking after a bail: its declarations also
         // feed the undeclared-name check (`scope_blind_declared_names`).
         if self.bail && !self.eval {
@@ -438,9 +488,19 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         } = stmt
         {
             self.our_var_decl = *is_our;
-            self.plain_var_decl = constant.is_none()
+            self.plain_var_decl = constant.is_none_or(|sigil| {
+                !matches!(sigil, ConstantSigil::Term | ConstantSigil::Code)
+            })
                 && !marks.sigilless_decl
                 && marks.term == crate::ast::var_marks::TermMark::No;
+        }
+        if let Stmt::If {
+            binding_var: Some(name),
+            ..
+        } = stmt
+        {
+            // `if E -> \x` is lowered to a declaration in the body.
+            self.variables.insert(bare_name(name).to_string());
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
@@ -689,6 +749,19 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             };
             self.record_call(base);
         }
+        // `-> $x { }`, whose parameter is no `ParamDef`.
+        if let Expr::Lambda {
+            param,
+            param_sigilless,
+            ..
+        } = expr
+        {
+            if *param_sigilless {
+                self.declare(param);
+            } else {
+                self.variables.insert(bare_name(param).to_string());
+            }
+        }
         // `f := 3`: a bare name is a term in scope, or a call.
         if let Expr::AssignExpr {
             name,
@@ -802,6 +875,11 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if let Some(capture) = &param.type_capture {
             self.declare(capture);
         }
+        if param.sigilless || param.name.starts_with('&') {
+            self.declare(&param.name);
+        } else {
+            self.variables.insert(bare_name(&param.name).to_string());
+        }
         walk_param(self, param);
     }
 
@@ -818,28 +896,35 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.declare_routine(name);
             }
             NameKind::Decl if self.enum_keys.iter().any(|k| k == name) => {}
+            NameKind::Decl if self.method_name.is_some_and(|m| m.as_str() == name) => {
+                self.method_name = None;
+            }
             NameKind::Decl if self.lexical_type.is_some_and(|ty| ty.as_str() == name) => {
                 self.lexical_type = None;
             }
             NameKind::VarDecl => {
+                // `constant &x` is named `x`.
                 let plain = std::mem::take(&mut self.plain_var_decl);
-                if is_term_decl(name) && !plain {
-                    self.declare_term(name, self.our_var_decl);
-                } else {
+                if name.starts_with('&') {
                     self.declare(name);
+                } else if plain || !is_term_decl(name) {
+                    self.variables.insert(bare_name(name).to_string());
+                } else {
+                    self.declare_term(name, self.our_var_decl);
                 }
             }
-            // Declarations are collected scope-blind. Assignment targets are
-            // not declarations, but suppressing calls to an assigned name is
-            // the safe (false-negative) direction. A callable parameter
+            // Declarations are collected scope-blind. A callable parameter
             // (`&f`, also a role's `role R[&f]`) is in scope as the routine
             // `f`.
             // The bare name of `f := 3` is judged as a call, `&f` as a routine.
-            NameKind::AssignTarget if name.starts_with(['\\', '&']) => {}
+            // An assignment declares nothing.
+            NameKind::AssignTarget => {}
+            // `visit_param` has told a variable from a term.
+            NameKind::Param => {}
+            NameKind::BlockParam => {
+                self.block_params.insert(bare_name(name).to_string());
+            }
             NameKind::Decl
-            | NameKind::AssignTarget
-            | NameKind::Param
-            | NameKind::BlockParam
             // A label (`L: for ...`) is a term in its scope (`last L`,
             // `:label(L)`).
             | NameKind::Label => self.declare(name),

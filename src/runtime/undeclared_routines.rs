@@ -20,7 +20,7 @@
 //! call-walker descends into also has its declarations collected — both are
 //! gathered in the same traversal to keep them symmetric.
 
-use crate::ast::{Stmt, UndeclaredRoutineCall};
+use crate::ast::{ConstantSigil, Stmt, UndeclaredRoutineCall};
 use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueMap, ValueView};
 use std::collections::HashSet;
 
@@ -349,6 +349,44 @@ fn body_scoped_calls(calls: &[(String, i64)], body_routines: &HashSet<String>) -
         .collect()
 }
 
+/// The variables the unit declares at its top level, with their sigils: rakudo
+/// offers them for a routine nothing declares (`foo` for `$foo`, #24732). It
+/// judges the names at the end of the unit, so one declared in a block is not
+/// offered.
+// Cost: O(n), n = the unit's top-level statements.
+pub(super) fn unit_variables(stmts: &[Stmt]) -> HashSet<String> {
+    crate::ast::scope_members(stmts)
+        .filter_map(|stmt| match stmt {
+            Stmt::VarDecl {
+                name,
+                marks,
+                constant,
+                ..
+            } if !matches!(
+                constant,
+                Some(ConstantSigil::Term | ConstantSigil::Code)
+            ) && !marks.sigilless_decl
+                && marks.term == crate::ast::var_marks::TermMark::No
+                && !name.starts_with('&') =>
+            {
+                Some(name)
+            }
+            _ => None,
+        })
+        .filter(|name| !crate::qualified::is_qualified_str(name))
+        .filter_map(|name| {
+            let bare = name.trim_start_matches(['$', '@', '%']);
+            if !bare.starts_with(|c: char| c.is_alphabetic()) {
+                None
+            } else if bare.len() == name.len() {
+                Some(format!("${name}"))
+            } else {
+                Some(name.clone())
+            }
+        })
+        .collect()
+}
+
 fn scan_unit(stmts: &[Stmt], mode: ScanMode) -> Scan<'_> {
     scan_unit_ordered(stmts, mode, false)
 }
@@ -365,6 +403,8 @@ fn scan_unit_ordered(stmts: &[Stmt], mode: ScanMode, term_order: bool) -> Scan<'
             }
         }
     }
+    scan.declare_block_params();
+    scan.declared_routines.extend(unit_variables(stmts));
     scan.resolve_body_scoped_calls();
     scan.adopt_code_vars();
     scan
@@ -707,10 +747,11 @@ impl Interpreter {
             if terms.is_empty() {
                 return Ok(());
             }
+            let own = unit_variables(stmts);
             return Err(undeclared_routines_report(
                 terms
                     .iter()
-                    .map(|(name, line)| self.types.undeclared_term_entry(name, *line))
+                    .map(|(name, line)| self.types.undeclared_term_entry(name, *line, &own))
                     .collect(),
             ));
         };
@@ -792,8 +833,8 @@ impl Interpreter {
             // (ADR-8751): an `EVAL` in that block calls it.
             || self.lexically_imported_routine(name)
             || self.env().contains_key(&format!("&{}", name))
-            || self.env().contains_key(name)
-            || self.has_our_var(name)
+            || self.env_holds_term(name, &found.declared_routines)
+            || !found.declared_routines.contains(&format!("${name}")) && self.has_our_term(name)
             // A sigilless constant in scope: an `EVAL` of a bare term
             // (`EVAL 'indiana-pi'` for a `--> indiana-pi` return value).
             || self.term_binding(name).is_some()
@@ -897,7 +938,9 @@ impl Interpreter {
         }
         let terms = terms
             .iter()
-            .map(|(name, line)| self.types.undeclared_term_entry(name, *line));
+            .map(|(name, line)| {
+                self.types.undeclared_term_entry(name, *line, &found.declared_routines)
+            });
         let entries: Vec<(String, i64, Vec<String>)> = if found.condition_slots.is_empty() {
             undeclared
                 .into_iter()
@@ -1014,10 +1057,17 @@ impl crate::runtime::type_state::TypeState {
     /// routine carries the routine names close to it, and one that may be a
     /// misspelled type the type names, as rakudo's `routine_suggestion` and
     /// `type_suggestion` do (#20060, #20056).
+    /// `own` holds the names of the unit around it, as
+    /// `suggest_routine_names_including` takes them.
     // Cost: the cost of `suggest_routine_names` or `suggest_type_names`.
-    pub(crate) fn undeclared_term_entry(&self, name: &str, line: i64) -> (String, i64, Vec<String>) {
+    pub(crate) fn undeclared_term_entry(
+        &self,
+        name: &str,
+        line: i64,
+        own: &HashSet<String>,
+    ) -> (String, i64, Vec<String>) {
         let suggestions = if name.starts_with('&') || name >= "a" {
-            self.suggest_routine_names(name)
+            self.suggest_routine_names_including(name, own)
         } else {
             self.suggest_type_names(name)
         };

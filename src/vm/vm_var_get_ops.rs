@@ -12,6 +12,13 @@ fn is_decl_seed(v: &Value) -> bool {
     matches!(v.view(), ValueView::Package(p) if p == crate::symbol::wk::any())
 }
 
+/// The error of a bare word that only spells a `$`-scalar of its scope: `$bar`
+/// is not the term `bar` (#11898).
+// Cost: O(l), l = length of the name.
+fn bare_name_of_a_scalar(name: &str, line: i64) -> RuntimeError {
+    crate::runtime::undeclared_routines::undeclared_routine_error(name, line, Vec::new())
+}
+
 impl Interpreter {
     /// The name of the type object a bareword that `has_type`/`is_builtin_type`
     /// already accepted must resolve to.
@@ -1386,7 +1393,9 @@ impl Interpreter {
             // class (`{ my class B { } }; B.new`) reaches the undeclared-name
             // error below instead of degrading to the bareword string "B".
             // Its `our`-variable case is covered by the shared branch further on.
-            if let Some(our_val) = self.get_our_var(name) {
+            if self.has_our_term(name)
+                && let Some(our_val) = self.get_our_var(name)
+            {
                 // Single-character `our`-scoped constant declared in an inner
                 // block (see the multi-char case below for rationale).
                 our_val
@@ -1402,6 +1411,9 @@ impl Interpreter {
                 // the GLOBAL stash (or a loaded module's merge) holds, as the
                 // longer names below find it (#21601).
                 global
+            } else if over_scalar {
+                // As for a longer name below: `$c` is not the term `c` (#24732).
+                return Err(bare_name_of_a_scalar(name, self.cur_source_line));
             } else {
                 Value::str(name.to_string())
             }
@@ -1418,7 +1430,9 @@ impl Interpreter {
                 attrs,
             )));
             return Err(err);
-        } else if let Some(our_val) = self.get_our_var(name) {
+        } else if self.has_our_term(name)
+            && let Some(our_val) = self.get_our_var(name)
+        {
             // `our`-scoped constants (and `our` variables) declared in an inner
             // block survive block-scope restoration in the package store
             // (`our_vars`) even though the lexical env entry was discarded.
@@ -1447,7 +1461,7 @@ impl Interpreter {
             // (every env key, routine and class), ~1 ms with Red loaded, and
             // `IterationEnd` is read on every `pull-one`.
             && let Some(global_val) =
-                Self::stash_lookup_symbol(&self.package_stash_value("GLOBAL"), name)
+                Self::stash_lookup_term(&self.package_stash_value("GLOBAL"), name)
         {
             // `GLOBAL::<Name> := Name` published the symbol to every scope,
             // including code that never imported the module declaring it.
@@ -1517,13 +1531,7 @@ impl Interpreter {
         } else if over_scalar {
             // The bare word only spells a `$`-scalar of this scope, and `$bar`
             // is not the term `bar` (#11898): rakudo's "Undeclared routine".
-            return Err(
-                crate::runtime::undeclared_routines::undeclared_routine_error(
-                    name,
-                    self.cur_source_line,
-                    Vec::new(),
-                ),
-            );
+            return Err(bare_name_of_a_scalar(name, self.cur_source_line));
         } else {
             Value::str(name.to_string())
         };

@@ -611,6 +611,16 @@ impl Interpreter {
             .is_some_and(|real| self.lexicals.our_table().contains_key(real.as_deref().unwrap_or(key)))
     }
 
+    /// Whether the package store holds the term `name`: not an `our $name`,
+    /// whose key is spelled the same (#24732). The check before a unit runs
+    /// leaves out the unit's own variables (`unit_variables`), whose entries it
+    /// may find made but not marked.
+    // Cost: as `has_our_var`.
+    pub(crate) fn has_our_term(&self, name: &str) -> bool {
+        self.has_our_var(name)
+            && !Symbol::lookup(name).is_some_and(|sym| self.lexicals.our_table().is_scalar_key(sym))
+    }
+
     /// The store spelling [`Self::get_our_var`] reads `key` under: `Some(None)`
     /// for `key` itself, `Some(Some(real))` for a redirect, `None` for a key
     /// that cannot be stored.

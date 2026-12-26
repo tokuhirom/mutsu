@@ -203,6 +203,8 @@ struct UndeclaredName<'a> {
     /// Everything the unit declares, scope-blind (the safe direction: a name
     /// declared anywhere is never reported).
     declared: &'a HashSet<String>,
+    /// The unit's top-level variables, with their sigils.
+    own: HashSet<String>,
     /// Which of them are types of a package's body, known only there.
     package_types: PackageTypes,
     /// The packages whose body the walk is in, outermost first.
@@ -307,7 +309,7 @@ impl UndeclaredName<'_> {
                     .is_some())
             // The env entry `_` is the topic `$_`, never a term: a sigilless
             // `_` lives under its term key `\_` (ADR-12441).
-            || (name != "_" && interp.env().contains_key(name))
+            || (name != "_" && interp.env_holds_term(name, &self.own))
             || interp.env().contains_key(&format!("&{name}"))
             // An enum key in the bare-name namespace: one the caller's scope
             // declared (env), or a loaded module's top-level key visible from
@@ -322,7 +324,7 @@ impl UndeclaredName<'_> {
             || interp.term_binding(name).is_some()
             // `our`-scoped constants/variables installed in the package
             // survive in `our_vars` even after their lexical block exits.
-            || interp.has_our_var(name)
+            || !self.own.contains(&format!("${name}")) && interp.has_our_term(name)
             // A file-scope constant of the running routine's own module.
             || interp.module_scope_lexical(name).is_some()
             // A type of the running package's own (a module routine's
@@ -347,7 +349,11 @@ impl UndeclaredName<'_> {
             || crate::parser::is_imported_function(name)
             || crate::parser::is_imported_value_term(name)
             // `GLOBAL::<Name> := Name` published a type to every scope.
-            || Interpreter::stash_lookup_symbol(&interp.package_stash_value_ref_for_type("GLOBAL"), name)
+            || !self.own.contains(&format!("${name}"))
+                && Interpreter::stash_lookup_term(
+                    &interp.package_stash_value_ref_for_type("GLOBAL"),
+                    name,
+                )
                 .is_some()
     }
 }
@@ -500,6 +506,7 @@ impl Interpreter {
         let mut scan = UndeclaredName {
             interp: self,
             declared,
+            own: super::undeclared_routines::unit_variables(stmts),
             package_types: PackageTypes::of_unit(stmts),
             open_packages: Vec::new(),
             found: None,
@@ -593,6 +600,63 @@ impl Interpreter {
         })
     }
 
+    /// The variables in scope at the running `EVAL` call, with their sigils.
+    // Cost: O(n), n = the names of the scopes around the call.
+    fn eval_scope_variables(&self) -> impl Iterator<Item = String> + '_ {
+        self.eval_scope_names()
+            .iter()
+            .flat_map(|scope| &scope.names)
+            .filter_map(|name| {
+                if name.starts_with(['@', '%']) {
+                    Some(name.clone())
+                } else {
+                    name.starts_with(|c: char| c.is_alphabetic())
+                        .then(|| format!("${name}"))
+                }
+            })
+    }
+
+    /// Whether the bare word `name` reads the env entry of that name. A term is
+    /// stored under its term key and a type under its bare name, but a `$c` has
+    /// its entry under `c` too, and does not declare the term `c` (#24732).
+    /// `own` holds the judged unit's own variables with their sigils
+    /// (`unit_variables`): a constant or an `our` one is entered before the
+    /// unit runs.
+    // Cost: O(d + s log n), d = env tiers, s = the scopes around the running
+    // `EVAL` call, n = their names.
+    pub(crate) fn env_holds_term(&self, name: &str, own: &HashSet<String>) -> bool {
+        let Some(value) = self.env().get(name) else {
+            return false;
+        };
+        let is_variable = own.contains(&format!("${name}"))
+            || self.eval_scope_names().iter().any(|scope| {
+                scope
+                    .names
+                    .binary_search_by(|known| known.as_str().cmp(name))
+                    .is_ok()
+            });
+        match value.view() {
+            // The variable may hold a type of another name.
+            ValueView::Package(package) => {
+                !is_variable
+                    || crate::qualified::unqualified_part(Symbol::intern(
+                        &crate::value::type_arg_display_name(package.as_str()),
+                    ))
+                    .as_str()
+                        == name
+            }
+            ValueView::ParametricRole { .. }
+            | ValueView::CustomType(_)
+            | ValueView::Mixin(..)
+            | ValueView::Enum { .. }
+            | ValueView::Instance { .. }
+            | ValueView::Routine { .. }
+            | ValueView::Sub(_) => !is_variable,
+            // Plain data: a variable's, whichever scope left it here.
+            _ => false,
+        }
+    }
+
     /// Reject a bareword term that names nothing — not a type, routine,
     /// constant or other declaration of this unit, nor anything the caller
     /// has in scope — anywhere in an `EVAL`'d snippet (rakudo: "Undeclared
@@ -646,9 +710,11 @@ impl Interpreter {
         if undeclared.is_empty() {
             return Ok(());
         }
+        let mut own = super::undeclared_routines::unit_variables(stmts);
+        own.extend(self.eval_scope_variables());
         let mut entries: Vec<(String, i64, Vec<String>)> = undeclared
             .iter()
-            .map(|(name, line)| self.types.undeclared_term_entry(name, *line))
+            .map(|(name, line)| self.types.undeclared_term_entry(name, *line, &own))
             .collect();
         for (name, line) in self.eval_undeclared_call_names(stmts) {
             if !entries.iter().any(|(n, ..)| *n == name) {
