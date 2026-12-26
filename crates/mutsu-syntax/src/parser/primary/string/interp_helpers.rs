@@ -503,35 +503,14 @@ where
     Some(remainder)
 }
 
-pub fn has_malformed_angle_interpolation(rest: &str) -> bool {
-    let mut chars = rest.chars();
-    let Some(sigil) = chars.next() else {
-        return false;
-    };
-    if !matches!(sigil, '$' | '@' | '%') {
-        return false;
+/// The compile error of an interpolated variable whose `<` subscript nothing
+/// closes (`"%h<a"`).
+// Cost: O(n), n = length of the name and of the text up to the closer.
+pub fn unclosed_angle_index(rest: &str) -> Option<crate::parser::PError> {
+    let after_sigil = rest.strip_prefix(['$', '@', '%'])?;
+    let index = after_sigil.trim_start_matches(|c: char| c.is_alphanumeric() || "_-".contains(c));
+    if index.len() == after_sigil.len() {
+        return None;
     }
-    let mut after_name = chars.as_str();
-    let mut saw_name = false;
-    while let Some(ch) = after_name.chars().next() {
-        if ch.is_alphanumeric() || ch == '_' || ch == '-' {
-            saw_name = true;
-            after_name = &after_name[ch.len_utf8()..];
-        } else {
-            break;
-        }
-    }
-    if !saw_name {
-        return false;
-    }
-    if let Some(after_open) = after_name.strip_prefix("<<") {
-        return !after_open.contains(">>");
-    }
-    if let Some(after_open) = after_name.strip_prefix('«') {
-        return !after_open.contains('»');
-    }
-    if let Some(after_open) = after_name.strip_prefix('<') {
-        return !after_open.contains('>');
-    }
-    false
+    super::interp_error::unclosed_words(index)
 }

@@ -238,8 +238,8 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
             }
             continue;
         }
-        if has_malformed_angle_interpolation(rest) {
-            return Err(PError::expected("closing '>' in interpolated index"));
+        if let Some(error) = unclosed_angle_index(rest) {
+            return Err(error);
         }
         if let Some(r) =
             interpolate_var(rest, &mut parts, &mut current).map_err(|e| e.or_at(rest))?
@@ -463,8 +463,8 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
             }
             continue;
         }
-        if has_malformed_angle_interpolation(rest) {
-            return Err(PError::expected("closing '>' in interpolated index"));
+        if let Some(error) = unclosed_angle_index(rest) {
+            return Err(error);
         }
         if let Some(r) =
             interpolate_var(rest, &mut parts, &mut current).map_err(|e| e.or_at(rest))?

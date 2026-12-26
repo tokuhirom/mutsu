@@ -420,7 +420,11 @@ pub fn interpolate_qq_content(content: &str) -> Result<crate::ast::Expr, ParseFa
         content,
         &primary::quote_adverbs::QuoteFlags::qq_double(),
     )
-    .map_err(|e| render_parse_error(content, e))
+    .map_err(|mut error| {
+        // `content` is a copy: a place in it is no place in the source.
+        error.remaining_len = None;
+        render_parse_error(content, error)
+    })
 }
 
 /// Parse a heredoc body string as an interpolated (qq-style) string expression.
