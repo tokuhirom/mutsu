@@ -1,4 +1,3 @@
-EVAL	($code, Str :$lang where { ... }, PseudoStash :$context, Str(Any) :$filename = Str, :$check)
 EVALFILE	($filename, :$lang = "Raku", :$check)
 abs	(\a)	(Real:D $a)	(Int:D \a --> Int:D)	(int $a --> int)	(uint $a --> uint)	(Num:D $a --> Num:D)	(num $a --> num)	(Complex:D $a --> Num:D)
 acos	(Numeric \x)	(Cool \x)	(num $x --> num)
