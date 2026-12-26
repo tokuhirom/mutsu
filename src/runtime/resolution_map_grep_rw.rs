@@ -99,6 +99,7 @@ impl Interpreter {
                 requires_full_binding
                     || is_routine_callback
                     || super::resolution_map_grep::sub_is_call_carrier(&data)
+                    || super::callback_containers::hands_out_capture(&data)
                     || super::resolution_map_grep::sub_reads_block_var(&data)
                     || super::resolution_map_grep::sub_declares_named_routines(&data)
             };

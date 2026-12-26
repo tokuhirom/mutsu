@@ -2184,7 +2184,11 @@ impl Interpreter {
                     typed_copy_topic = Some((name.as_str(), sym, pd));
                     continue;
                 }
-                self.bind_param_type_constraint_sym(name, sym, pd.assignment_type_constraint());
+                self.bind_param_type_constraint_sym(
+                    name,
+                    sym,
+                    self.param_container_type(pd).as_deref(),
+                );
             }
         }
         self.request_call_capture(cc.uses_capture, Some(&base));
@@ -2437,7 +2441,11 @@ impl Interpreter {
             false,
         );
         if let Some((name, sym, pd)) = typed_copy_topic {
-            self.bind_param_type_constraint_sym(name, sym, pd.assignment_type_constraint());
+            self.bind_param_type_constraint_sym(
+                name,
+                sym,
+                self.param_container_type(pd).as_deref(),
+            );
         }
 
         // Execute bytecode (same as slow path)

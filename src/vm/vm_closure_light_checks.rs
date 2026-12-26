@@ -24,7 +24,7 @@ impl Interpreter {
                 self.bind_param_type_constraint_sym(
                     &pd.name,
                     param.sym(),
-                    pd.assignment_type_constraint(),
+                    self.param_container_type(pd).as_deref(),
                 );
             }
         }
