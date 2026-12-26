@@ -127,10 +127,13 @@ impl Interpreter {
                 && !matches!(val.view(), ValueView::Mixin(inner, _)
                     if matches!(inner.view(), ValueView::Instance { class_name, .. }
                         if self.has_user_method(class_name.as_str(), "STORE")))
-                && (self.types.mixin_composes_method(&val, "sink")
-                    || matches!(val.view(), ValueView::Mixin(inner, _)
-                        if matches!(inner.view(), ValueView::Instance { class_name, .. }
-                            if self.has_user_method(class_name.as_str(), "sink"))));
+                && self.types.mixin_composes_method(&val, "sink");
+            // The object under a mixin whose roles have no `sink`.
+            let mixed_over = match val.view() {
+                ValueView::Mixin(inner, _) if user_sink && !mixin_sink => Some(Value::clone(inner)),
+                _ => None,
+            };
+            let object = mixed_over.as_ref().unwrap_or(&val);
             // A lazy Match answers its class without the view, which
             // would force its materialization.
             let instance_class = if !user_sink || mixin_sink {
@@ -138,7 +141,8 @@ impl Interpreter {
             } else if val.is_lazy_match_value() {
                 Some(val.match_dispatch_class())
             } else {
-                val.plain_instance_class()
+                object
+                    .plain_instance_class()
                     .map(|class_name| class_name.as_str())
             };
             let sink_class = instance_class.filter(|cn| {
@@ -171,7 +175,7 @@ impl Interpreter {
                 return Ok(());
             }
             if let Some(cn) = sink_class {
-                let attrs = match val.view() {
+                let attrs = match object.view() {
                     ValueView::Instance { attributes, .. } => attributes.to_map(),
                     _ => AttrMap::new(),
                 };

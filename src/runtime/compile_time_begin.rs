@@ -989,6 +989,12 @@ impl Interpreter {
                     let alias = format!("{}GLOBAL::{}", &name[..1], &name[1..]);
                     stash_aliases.push((alias.clone(), self.env.insert(alias, start.clone())));
                 }
+                // A term constant is reached under its term key too, as at run
+                // time: an `EVAL` of the run resolves the bare word by it.
+                if unit_names.constant(name) || scope_constant(name) {
+                    let key = crate::term_names::term_key(name);
+                    stash_aliases.push((key.clone(), self.env.insert(key, start.clone())));
+                }
                 // The container is the variable's, so it carries its name
                 // (`$_.VAR.name` in a `will begin`), as the run's does. An
                 // array's or a hash's is the aggregate's descriptor (#20883).

@@ -8,6 +8,7 @@ pub(crate) use crate::term_names::*;
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::Value;
+use crate::value::ValueView;
 
 impl Interpreter {
     /// The live `env` value of the sigil-less constant spelled `name`, if one
@@ -150,7 +151,7 @@ impl Interpreter {
         self.type_name_binding(name)
             .or_else(|| self.enum_bare_value(name))
             .or_else(|| Self::core_numeric_term(name))
-            .filter(|bound| !matches!(bound.view(), crate::value::ValueView::Package(_)))
+            .filter(|bound| !matches!(bound.view(), ValueView::Package(_)))
     }
 
     /// The value that `constraint`, the type of a variable or an attribute,
@@ -197,7 +198,31 @@ impl Interpreter {
         !crate::runtime::utils::is_known_type_constraint(name)
             && self
                 .type_name_binding(name)
-                .is_some_and(|v| !matches!(v.view(), crate::value::ValueView::Package(_)))
+                .is_some_and(|v| !matches!(v.view(), ValueView::Package(_)))
+    }
+
+    /// Whether the env or the `our` store has an entry under the bare `name`
+    /// that a bare word `name` can mean: a type, an enum key. The entry of a
+    /// scalar `$name` has the same spelling; one that holds a plain value is
+    /// told by it, an undefined one is not.
+    // Cost: O(1) expected, plus the cost of `get_our_var`.
+    pub(crate) fn bare_entry_is_a_term(&self, name: &str) -> bool {
+        let is_term = |entry: &Value| {
+            let value = entry.deref_container();
+            !crate::runtime::types::value_is_defined(&value)
+                || matches!(
+                    value.view(),
+                    ValueView::Enum { .. }
+                        | ValueView::Mixin(..)
+                        | ValueView::Sub(..)
+                        | ValueView::WeakSub(..)
+                        | ValueView::Routine { .. }
+                )
+        };
+        match self.env().get(name) {
+            Some(entry) => is_term(entry),
+            None => self.get_our_var(name).is_some_and(|entry| is_term(&entry)),
+        }
     }
 
     /// A lexical declaration's type identity, independent of a same-named scalar.

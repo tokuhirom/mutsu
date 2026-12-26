@@ -7,6 +7,7 @@
 //! every position rakudo judges it — a routine body, a method of a class, a
 //! closure, a parameter default — not only at the snippet's top level.
 
+use super::eval_var_scan::spelling::ScalarSpellings;
 use super::package_type_names::{PackageTypes, package_with_body};
 use super::undeclared_routines::scope_blind_declared_names;
 use super::*;
@@ -205,6 +206,8 @@ struct UndeclaredName<'a> {
     declared: &'a HashSet<String>,
     /// Which of them are types of a package's body, known only there.
     package_types: PackageTypes,
+    /// Which scalars the unit declares with their `$`.
+    spellings: ScalarSpellings,
     /// The packages whose body the walk is in, outermost first.
     open_packages: Vec<Symbol>,
     found: Option<String>,
@@ -307,7 +310,10 @@ impl UndeclaredName<'_> {
                     .is_some())
             // The env entry `_` is the topic `$_`, never a term: a sigilless
             // `_` lives under its term key `\_` (ADR-12441).
-            || (name != "_" && interp.env().contains_key(name))
+            // So is a `$x` the unit declares: the entry `x` is its value.
+            || (name != "_"
+                && !self.spellings.is_only_sigiled(name)
+                && interp.bare_entry_is_a_term(name))
             || interp.env().contains_key(&format!("&{name}"))
             // An enum key in the bare-name namespace: one the caller's scope
             // declared (env), or a loaded module's top-level key visible from
@@ -320,9 +326,6 @@ impl UndeclaredName<'_> {
             || Interpreter::is_builtin_enum_variant(name)
             // An in-scope sigil-less constant (#9962).
             || interp.term_binding(name).is_some()
-            // `our`-scoped constants/variables installed in the package
-            // survive in `our_vars` even after their lexical block exits.
-            || interp.has_our_var(name)
             // A file-scope constant of the running routine's own module.
             || interp.module_scope_lexical(name).is_some()
             // A type of the running package's own (a module routine's
@@ -421,7 +424,9 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
             return;
         }
         if let Expr::BareWord(name) = expr
-            && (!self.type_like_only || reads_as_type(name))
+            && (!self.type_like_only
+                || reads_as_type(name)
+                || self.spellings.is_only_sigiled(name))
             && !self.is_known(name)
         {
             self.note(name);
@@ -500,6 +505,7 @@ impl Interpreter {
         let mut scan = UndeclaredName {
             interp: self,
             declared,
+            spellings: ScalarSpellings::of_unit(stmts),
             package_types: PackageTypes::of_unit(stmts),
             open_packages: Vec::new(),
             found: None,
