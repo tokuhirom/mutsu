@@ -60,6 +60,9 @@ const PACKAGE_TRAITS: &[&str] = &[
     "ctype",
     "unsigned",
     "nativesize",
+    "array_type",
+    "leading_docs",
+    "trailing_docs",
 ];
 
 /// The `is` traits NativeCall takes on a routine.
