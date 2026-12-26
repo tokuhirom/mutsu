@@ -224,6 +224,7 @@ impl Interpreter {
             | OpCode::PopBlockFrame
             | OpCode::PushBlockFrame
             | OpCode::ReplaceBelow(..)
+            | OpCode::ReverseTop(..)
             | OpCode::SeqToList
             | OpCode::SinkPopAssign
             | OpCode::StartPrefix
@@ -435,7 +436,7 @@ impl Interpreter {
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
             | OpCode::PopScalarBesideType { .. }
-            | OpCode::PreloadModule(..)
+            | OpCode::PreloadModule { .. }
             | OpCode::ProtectRegion { .. }
             | OpCode::PushScalarBesideType(..)
             | OpCode::RegisterDecl(..)

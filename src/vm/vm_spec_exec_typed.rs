@@ -92,8 +92,11 @@ impl Interpreter {
                 let matched = match memo_answer(memo, kind) {
                     Some(m) => m,
                     None => {
-                        let m = self.spec_scalar_type_match(body, usize::from(at), left)?;
-                        remember(memo, kind, m);
+                        let (m, by_kind) =
+                            self.spec_scalar_type_match(body, usize::from(at), left)?;
+                        if by_kind {
+                            remember(memo, kind, m);
+                        }
                         m
                     }
                 };
@@ -166,6 +169,7 @@ impl Interpreter {
             None => constraint,
         };
         !root.is_empty()
+            && !super::vm_spec_body_typed::value_decides_type(root)
             && !self.has_type_capture_binding(root)
             && !self.types.package_type_aliases.contains_name(root)
             && crate::runtime::utils::is_known_type_constraint(root)
@@ -228,7 +232,7 @@ impl Interpreter {
         body: &CompiledCode,
         at: usize,
         left: Value,
-    ) -> Option<bool> {
+    ) -> Option<(bool, bool)> {
         let right = self.spec_match_type(body, at)?;
         let ty = right.package_symbol()?;
         if !left.is_builtin_scalar() && !self.spec_class_answers_match(&left, ty) {
@@ -238,7 +242,7 @@ impl Interpreter {
             return None;
         }
         if let Some(m) = self.remembered_scalar_type_match(&left, ty) {
-            return Some(m);
+            return Some((m, true));
         }
         let out = self
             .eval_smartmatch_with_junctions_ex(left.clone(), right, false, false)
@@ -248,7 +252,12 @@ impl Interpreter {
             _ => return None,
         };
         self.remember_scalar_type_match(&left, ty, m);
-        Some(m)
+        // A subset, `UInt` or a sized native type looks at the value: the
+        // shared memo admits none of them, and neither does a class.
+        let by_kind = !left.is_builtin_scalar()
+            || self.remembered_scalar_type_match(&left, ty).is_some()
+            || self.spec_plain_class_constraint(ty.as_str());
+        Some((m, by_kind))
     }
 
     /// Whether `left ~~ ty` asks nothing but the class of `left`: an object

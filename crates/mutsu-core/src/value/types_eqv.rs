@@ -17,6 +17,16 @@ pub enum InstanceEqv {
     Structural,
 }
 
+/// What [`EqvInstanceHook::seq_operands`] makes of two Seqs.
+pub enum SeqOperands {
+    /// Compare them as they are.
+    AsHeld,
+    /// Compare these instead: both have run.
+    Run(Value, Value),
+    /// The answer is already known.
+    Decided(bool),
+}
+
 /// Decides same-class user-instance pairs for [`Value::eqv_with`].
 pub trait EqvInstanceHook {
     fn instance_eqv(&mut self, a: &Value, b: &Value) -> InstanceEqv;
@@ -42,6 +52,15 @@ pub trait EqvInstanceHook {
     /// reads its elements. Pulling runs user code, so the pure walk cannot.
     fn reify_list(&mut self, _list: &Value) {}
 
+    /// Two Seqs (or lists kept lazy) met in the walk. `eqv` iterates both,
+    /// which runs the code of one that has not run and uses each up.
+    /// `in_object` says that they are attribute values: Rakudo compares those
+    /// by their `.raku`, which leaves the Seqs usable
+    /// ([`Self::attribute_value_eqv`]).
+    fn seq_operands(&mut self, _a: &Value, _b: &Value, _in_object: bool) -> SeqOperands {
+        SeqOperands::AsHeld
+    }
+
     /// Whether two attribute values the structural walk found different are
     /// still `eqv` the way Rakudo's default `.raku` sees them: that rendering
     /// reads each attribute by its `.raku`, so two distinct type objects that
@@ -66,7 +85,22 @@ struct EqvCtx<'h> {
     /// Array/Hash node pairs already under comparison: a container that holds
     /// itself (`%h<self> := %h`) is compared once, not descended forever.
     containers: std::collections::HashSet<(usize, usize)>,
+    /// Whether the pair under comparison is inside an attribute's value.
+    in_object: bool,
     hook: &'h mut dyn EqvInstanceHook,
+}
+
+/// Whether `v` is iterated by `eqv`: a Seq, or a list kept lazy.
+// Cost: O(1).
+fn iterates(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Seq(body) => !matches!(
+            body.view(),
+            crate::value::SeqView::List | crate::value::SeqView::ItemList
+        ),
+        ValueView::LazyList(_) => true,
+        _ => false,
+    }
 }
 
 impl Value {
@@ -91,6 +125,7 @@ impl Value {
         let mut seen = EqvCtx {
             pairs: std::collections::HashSet::new(),
             containers: std::collections::HashSet::new(),
+            in_object: false,
             hook,
         };
         self.eqv_inner(other, &mut seen)
@@ -124,6 +159,26 @@ impl Value {
         if matches!(other.view(), ValueView::HashEntryRef { .. }) {
             return self.eqv_inner(&other.hash_entry_read(), seen);
         }
+        // A lazy list in list context is a List: it is run for one too.
+        let iterated = match (iterates(self), iterates(other)) {
+            (true, true) => true,
+            (true, false) => matches!(self.view(), ValueView::LazyList(_)),
+            (false, true) => matches!(other.view(), ValueView::LazyList(_)),
+            (false, false) => false,
+        };
+        if iterated {
+            match seen.hook.seq_operands(self, other, seen.in_object) {
+                SeqOperands::AsHeld => {}
+                SeqOperands::Run(a, b) => return a.eqv_read(&b, seen),
+                SeqOperands::Decided(answer) => return answer,
+            }
+        }
+        self.eqv_read(other, seen)
+    }
+
+    /// [`Self::eqv_inner`] of two values that are neither containers nor Seqs
+    /// left to run.
+    fn eqv_read(&self, other: &Self, seen: &mut EqvCtx<'_>) -> bool {
         // User objects can contain back-references (for example a
         // configuration owns its evaluator while the evaluator owns the
         // configuration). Treat a repeated pair of object identities as an
@@ -667,7 +722,8 @@ impl Value {
                 };
                 let a_entries = visible_entries(&a_map);
                 let b_entries = visible_entries(&b_map);
-                a_entries.len() == b_entries.len()
+                let outer = std::mem::replace(&mut seen.in_object, true);
+                let equal = a_entries.len() == b_entries.len()
                     && a_entries.iter().all(|(key, value)| {
                         b_entries
                             .iter()
@@ -676,7 +732,9 @@ impl Value {
                                 value.eqv_inner(other, seen)
                                     || seen.hook.attribute_value_eqv(value, other) == Some(true)
                             })
-                    })
+                    });
+                seen.in_object = outer;
+                equal
             }
             // The Nil value IS the Nil type object: a `Package("Nil")` obtained
             // via type lookup (`::('Nil')`) denotes the same singleton.

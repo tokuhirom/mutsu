@@ -1120,6 +1120,16 @@ impl Value {
         Gc::new(map.into())
     }
 
+    /// What `$(value)`, `item(value)` and `value.item` answer: the value in a
+    /// Scalar of its own. `Nil` assigned to a Scalar leaves its default, `Any`.
+    // Cost: O(1), as `item`.
+    pub fn item_of(value: &Value) -> Value {
+        if value.is_nil() {
+            return Value::package(crate::symbol::wk::any());
+        }
+        value.clone().item()
+    }
+
     /// Coerce a value into item context (`.item` method).
     /// Arrays get their kind itemized, hashes get their itemization flag set
     /// (mirroring `ArrayKind` — the value stays a `Value::Hash` so it never

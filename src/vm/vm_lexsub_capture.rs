@@ -660,6 +660,44 @@ impl Interpreter {
         Some(boxed)
     }
 
+    /// Give `code`'s own `my` variable `sym` in `slot` a binding cell, for a
+    /// sub that rebinds it. The container in it carries the declared type, as
+    /// a write through it does not go by the name.
+    // Cost: O(d), d = env depth, and O(s), s = the slots of the name.
+    pub(super) fn seat_rebound_slot(&mut self, code: &CompiledCode, slot: usize, sym: Symbol) {
+        let Some(cur) = self.locals.get(slot).cloned() else {
+            return;
+        };
+        if cur.is_nil()
+            || !code.my_declared_sym.contains(&sym)
+            || code.locals_sym.get(slot) != Some(&sym)
+            || !sym.with_str(crate::env::is_user_variable_key)
+            || Self::binding_cell_of(&cur).is_some()
+        {
+            return;
+        }
+        let shadowed = self.slot_is_shadowed_in_env(code, slot, &cur);
+        let container = if cur.is_container_ref() {
+            cur
+        } else {
+            let boxed = cur.into_container_ref();
+            let name = sym.resolve();
+            if !name.starts_with(['@', '%', '&'])
+                && let Some(declared) = self.held_slot_scalar_type(code, slot, &name)
+                && declared != "Mu"
+                && let ValueView::ContainerRef(cell) = boxed.view()
+            {
+                crate::value::register_container_constraint_named(&cell, &declared, &name);
+            }
+            boxed
+        };
+        let binding = crate::vm::vm_register_ops::wrap_in_binding_cell(container);
+        self.locals[slot] = binding.clone();
+        if !shadowed {
+            self.env_mut().insert_sym(sym, binding);
+        }
+    }
+
     /// Whether the env binds the name of `code`'s local `slot`, which holds
     /// `cur`, to another of `code`'s locals of that name now.
     // Cost: O(1) for a name with one slot; else O(s + d), s = its slots, d = env

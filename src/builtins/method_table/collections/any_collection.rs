@@ -192,6 +192,7 @@ pub(crate) fn end(target: &Value, _args: &[Value]) -> Option<Result<Value, Runti
         ValueView::Bag(items, _) => last(items.len()),
         ValueView::Mix(items, _) => last(items.len()),
         ValueView::Junction { values, .. } => last(values.len()),
+        ValueView::Capture { positional, .. } => last(positional.len()),
         ValueView::Instance {
             class_name,
             attributes,

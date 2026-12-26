@@ -109,8 +109,8 @@ impl Compiler {
 
     /// Fill `CompiledCode::writable_free_scalars`, once the code's free
     /// variables are final.
-    // Cost: O(f * (d + w)), f = the code's free variables, d = the depth of the
-    // lexical scope chain around the code, w = `origin_writable_scalars`.
+    // Cost: O(f * d), f = the code's free variables, d = the depth of the
+    // lexical scope chain around the code.
     pub(super) fn record_writable_free_scalars(&mut self) {
         let writable = |sym: &Symbol| {
             sym.with_str(|name| {
@@ -120,10 +120,7 @@ impl Compiler {
                         .iter()
                         .rev()
                         .find(|frame| frame.contains_key(name))
-                        .map_or_else(
-                            || self.origin_writable_scalars.contains(sym),
-                            |frame| frame.writable_scalar(name),
-                        )
+                        .is_some_and(|frame| frame.writable_scalar(name))
             })
         };
         self.code.writable_free_scalars = self

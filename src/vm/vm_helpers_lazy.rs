@@ -1631,6 +1631,7 @@ impl Interpreter {
         // The body runs under its OWN readonly context, not the consumer
         // frame's (see take_readonly_state).
         let saved_readonly = self.lexicals.take_readonly_state();
+        self.lexicals.enter_gather_readonly(list);
         // A `samewith` in the body means the routine the gather was WRITTEN in,
         // not whichever routine is forcing it now — re-push the context the
         // gather captured at creation.
@@ -1639,6 +1640,7 @@ impl Interpreter {
         // the consuming caller's unit.
         let saved_unit = list
             .origin
+            .as_ref()
             .map(|origin| std::mem::replace(&mut self.current_unit, origin.unit));
         // A bare (unqualified) call in the body resolves against
         // `current_package` at run time — restore it to the package the
@@ -1997,7 +1999,7 @@ impl Interpreter {
         // case relied solely on the blanket `env_dirty` reconcile (the surface
         // docs/captured-outer-cell-sharing.md is retiring).
         self.coherence
-            .record_eager_block_free_var_writeback(cc.as_ref(), &[]);
+            .record_gather_free_var_writeback(cc.as_ref(), &list.env);
 
         // Restore Interpreter state
         self.lexicals.state_scope_id.set(saved_state_scope);

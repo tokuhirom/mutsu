@@ -9,9 +9,10 @@
 //! `cached_no_sink` became before them.
 
 use crate::symbol::Symbol;
+use crate::value::CapturedReadonly;
 
 /// The compunit and package a `gather` was evaluated in.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct GatherOrigin {
     /// `current_unit` at the `gather`: private compunit routines resolve from it.
     pub unit: Symbol,
@@ -22,4 +23,7 @@ pub struct GatherOrigin {
     /// The body is a loop used as an expression, whose sequence collects the
     /// iterations' values: a `take` in it goes to a `gather` further out.
     pub loop_values: bool,
+    /// Which of the outer variables the body writes were read-only where the
+    /// `gather` was evaluated: a parameter there stays read-only in the body.
+    pub readonly: Option<CapturedReadonly>,
 }

@@ -682,11 +682,11 @@ impl Interpreter {
         // ever running the body. Force it here, into the SAME view its own
         // method dispatch would produce (`vm_call_method_ops.rs`'s
         // `in_list_context` branch), so the comparison sees a real List/Array.
-        // A genuinely lazy list (`eqv_would_hang`) is left alone: the caller
+        // A list that `.is-lazy` is left alone: the caller
         // has already decided those cases without iterating.
         if value.is_lazy_list_value()
             && let ValueView::LazyList(ll) = value.view()
-            && !ll.eqv_would_hang()
+            && !ll.is_lazy_now()
         {
             let items = self.force_lazy_list_vm(&ll)?;
             return Ok(if ll.in_list_context() {
@@ -721,6 +721,27 @@ impl Interpreter {
         } else {
             value
         })
+    }
+
+    /// Two Seqs, or lists kept lazy, inside the operands of an `eqv`, run and
+    /// used up; `None` when only one of them is lazy.
+    // Cost: the run of both.
+    pub(super) fn eqv_seq_operands(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<Option<(Value, Value)>, RuntimeError> {
+        match (lazy_eqv_type(left), lazy_eqv_type(right)) {
+            (None, None) => {}
+            (Some(a), Some(b)) if a == b => return Err(RuntimeError::cannot_lazy_action("eqv")),
+            _ => return Ok(None),
+        }
+        let left = self.reify_or_consume_eqv_operand(left.clone())?;
+        let right = self.reify_or_consume_eqv_operand(right.clone())?;
+        Ok(Some((
+            self.resolve_proxies_in_value(&left)?,
+            self.resolve_proxies_in_value(&right)?,
+        )))
     }
 
     pub(super) fn exec_eqv_op(&mut self) -> Result<(), RuntimeError> {
@@ -1172,13 +1193,13 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
     }
 }
 
-/// The `.WHAT`-flavoured type tag of a *genuinely lazy* iterable (one that
-/// `eqv` cannot compare without iterating forever), or `None` when the value
-/// is not lazy. The tag follows `.WHAT`: a bare lazy `Seq` is `Seq`, a
+/// The `.WHAT`-flavoured type tag of an iterable that `.is-lazy` (a finite one
+/// marked `lazy` included), which `eqv` does not iterate, or `None` when the
+/// value is not lazy. The tag follows `.WHAT`: a bare lazy `Seq` is `Seq`, a
 /// `.List`-coerced one is `List`, a lazy-tailed `Array` is `Array`.
 fn lazy_eqv_type(v: &Value) -> Option<&'static str> {
     match v.view() {
-        ValueView::LazyList(ll) if ll.eqv_would_hang() => {
+        ValueView::LazyList(ll) if ll.is_lazy_now() => {
             Some(if ll.in_list_context() { "List" } else { "Seq" })
         }
         ValueView::Array(_, kind) if kind.is_lazy() => Some("Array"),

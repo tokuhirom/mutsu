@@ -5,7 +5,7 @@ use Test;
 # into a meaningless block `{ name; value }` that evaluated both sides and
 # discarded the bind, so the error never fired.
 
-plan 6;
+plan 11;
 
 {
     constant baka = 42;
@@ -39,4 +39,17 @@ plan 6;
     my \term = 5;
     is term, 5, 'sigilless term reads back its value';
     dies-ok { EVAL 'term := 6' }, 'rebinding a sigilless term dies';
+}
+
+# The error is a compile-time one, also for the scope around an `EVAL`.
+{
+    constant outer = 1;
+    my \term = 5;
+    throws-like 'outer := 2', X::Bind::Rebind, 'a constant around the EVAL';
+    throws-like 'term := 2', X::Bind::Rebind, 'a term around the EVAL';
+    sub f(\param) { EVAL 'param := 2' }
+    throws-like { f 1 }, X::Bind::Rebind, 'a sigilless parameter';
+    my $x = 1;
+    throws-like 'say($x := 2)', X::Bind, 'a variable, inside an expression';
+    is EVAL('my $y; my $z = 3; ($y := $z) + 1'), 4, 'a variable of the EVAL can be bound there';
 }
