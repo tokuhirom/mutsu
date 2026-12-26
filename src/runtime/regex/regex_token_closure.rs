@@ -113,6 +113,10 @@ impl Interpreter {
         pkg: Symbol,
         prior: Option<SavedDynParams>,
     ) -> Option<SavedDynParams> {
+        let prior = match self.install_held_rule_scope(name, prior) {
+            Ok(installed) => return installed,
+            Err(prior) => prior,
+        };
         if !ANY_TOKEN_CAPTURE.load(Ordering::Relaxed) {
             return prior;
         }
@@ -158,6 +162,9 @@ impl Interpreter {
         name: &str,
         pkg: Symbol,
     ) -> bool {
+        if self.held_rule_scope(name).is_some() {
+            return true;
+        }
         if !ANY_TOKEN_CAPTURE.load(Ordering::Relaxed) {
             return false;
         }

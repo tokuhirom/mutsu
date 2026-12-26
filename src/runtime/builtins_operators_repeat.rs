@@ -164,7 +164,18 @@ impl Interpreter {
         right: &Value,
         fresh: bool,
     ) -> Result<Value, RuntimeError> {
-        const EAGER_LIMIT: usize = Interpreter::REPEAT_EAGER_LIMIT;
+        let (count, right) = self.repeat_count(left, right)?;
+        self.repeat_counted(left, &right, count, fresh)
+    }
+
+    /// The count of `left xx right`, `None` for an endless one, with the number
+    /// `right` stands for.
+    // Cost: O(1), plus the `.Num` of an object.
+    pub(crate) fn repeat_count(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(Option<i64>, Value), RuntimeError> {
         let defined = self.undefined_repeat_count("xx", left, right.clone())?;
         let right = &defined;
         self.read_unread_seq(right)?;
@@ -185,7 +196,19 @@ impl Interpreter {
             right
         };
         crate::vm::vm_undefined_operands::refuse_lazy_operand(right)?;
-        let count = Self::parse_repeat_count(right)?;
+        Ok((Self::parse_repeat_count(right)?, right.clone()))
+    }
+
+    /// [`Self::list_repeat`] with the count that [`Self::repeat_count`] gave.
+    // Cost: as `list_repeat`.
+    pub(crate) fn repeat_counted(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        count: Option<i64>,
+        fresh: bool,
+    ) -> Result<Value, RuntimeError> {
+        const EAGER_LIMIT: usize = Interpreter::REPEAT_EAGER_LIMIT;
         match count {
             Some(n) if n <= 0 => Ok(Value::seq(Vec::new())),
             Some(n) if (n as usize) <= EAGER_LIMIT => {

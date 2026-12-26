@@ -17,6 +17,7 @@
 //! (`Interpreter::pack_light_slurpies`).
 
 use super::*;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Whether `pd` is a plain positional slurpy the fast binder fills: `*@x`
 /// with no type, `where`, sub-signature or trait.
@@ -92,7 +93,81 @@ fn flat_value(v: &Value) -> bool {
     }
 }
 
+/// Whether the specializing tier may compile `cc` now.
+// Cost: O(1).
+#[cfg(feature = "jit")]
+fn spec_settled(cc: &CompiledCode) -> bool {
+    cc.jit.spec.settled()
+}
+
+/// Without the JIT no method's feedback settles.
+// Cost: O(1).
+#[cfg(not(feature = "jit"))]
+fn spec_settled(_: &CompiledCode) -> bool {
+    false
+}
+
 impl Interpreter {
+    /// The arguments of a call of `plan`'s method, whose `*@x` alone keeps it
+    /// off the lean frame (`MethodCallPlan::lean_but_slurpy`), with the
+    /// surplus positional ones packed into the Array `*@x` binds: the lean
+    /// frame and a compiled body bind that like any `@x` argument. The named
+    /// arguments follow it. `None` when an ordinary parameter is left out,
+    /// or when `args` were not admitted ([`array_slurpy_args_light`]).
+    // Cost: O(a + e), a = arguments, e = elements of the array arguments.
+    pub(super) fn pack_method_slurpy(
+        &mut self,
+        plan: &super::vm_method_call_plan::MethodCallPlan,
+        args: &[Value],
+    ) -> Option<Vec<Value>> {
+        let lead = plan.array_slurpy?;
+        let slurpy = plan.def.param_defs.iter().find(|pd| pd.slurpy)?;
+        debug_assert!(array_slurpy_args_light(lead, args));
+        let mut packed = Vec::with_capacity(lead + 1);
+        let mut positional = args.iter().enumerate();
+        while packed.len() < lead {
+            let (_, arg) = positional.find(|(_, a)| !a.is_string_pair_value())?;
+            packed.push(arg.clone());
+        }
+        let rest = positional.next().map_or(args.len(), |(i, _)| i);
+        let bare = self.dispatch.call_site_bare_args.positional && slurpy.elems_exposed;
+        packed.push(self.bind_array_slurpy(&args[rest..], bare));
+        packed.extend(args.iter().filter(|a| a.is_string_pair_value()).cloned());
+        Some(packed)
+    }
+
+    /// [`Self::try_planned_method_spec`] for a plan off the lean frame only
+    /// for its `*@x`. A body that stops keeps the Array it ran with for the
+    /// frame (`SpecResume::packed_args`).
+    // Cost: as that one, plus `pack_method_slurpy` when a body may run.
+    pub(super) fn try_slurpy_method_spec(
+        &mut self,
+        (plan, method_sym): (&super::vm_method_call_plan::MethodCallPlan, Symbol),
+        target: &Value,
+        args: &[Value],
+        resume: &mut Option<Box<super::vm_spec_run::SpecResume>>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let may_run = match plan.spec.get() {
+            Some(body) => body.is_some_and(|body| !body.disabled.load(Relaxed)),
+            None => plan.def.compiled_code.as_deref().is_some_and(spec_settled),
+        };
+        if !may_run {
+            return None;
+        }
+        let packed = self.pack_method_slurpy(plan, args)?;
+        let done = self.run_planned_method_spec(
+            (plan, method_sym),
+            target,
+            &packed,
+            &mut None,
+            (resume, None),
+        );
+        if let Some(resume) = resume {
+            resume.packed_args = Some(packed);
+        }
+        done
+    }
+
     /// The Array `*@x` binds: the positional arguments of `args`, flattened
     /// as the general binder does. Only for arguments
     /// [`array_slurpy_args_light`] admitted.

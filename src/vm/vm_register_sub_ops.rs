@@ -1656,6 +1656,9 @@ impl Interpreter {
             plan.multi,
             plan.source_line,
         )?;
+        if plan.is_my && !plan.multi {
+            self.hold_declared_rule(&name, &plan.params, &plan.param_defs, plan.source_line);
+        }
         if plan.is_our {
             self.note_our_token(&name);
         }

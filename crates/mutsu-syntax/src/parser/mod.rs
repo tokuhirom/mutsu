@@ -199,6 +199,7 @@ mod unclosed;
 mod unit_passes;
 pub mod unit_revisions;
 pub mod unit_state;
+mod useless_has;
 mod whenever_scope;
 use std::sync::OnceLock;
 
@@ -847,7 +848,7 @@ pub fn parse_nested_block_fragment(
 /// starts from.
 struct InheritedScopes {
     scopes: Vec<stmt::simple::LexicalScope>,
-    package_path: Vec<String>,
+    package_path: Vec<stmt::simple::PackageLevel>,
     language_version: String,
 }
 

@@ -4218,8 +4218,8 @@ impl Interpreter {
             // Cost: O(k * s), k = repeat count up to 10**6, s = Slip width
             // (materialized eagerly); for `xx *` or a larger count, O(1) and a
             // lazy stage (see exec_list_repeat_op).
-            OpCode::ListRepeat { fresh } => {
-                self.exec_list_repeat_op(*fresh)?;
+            OpCode::ListRepeat { fresh, thunk } => {
+                self.exec_list_repeat_op(*fresh, *thunk)?;
                 *ip += 1;
             }
             // Cost: O(p), p = parameters of the right callable (its signature is
@@ -4664,7 +4664,7 @@ impl Interpreter {
             // Cost: O(1), or O(k) for a Seq of k stored elements.
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack.push(val.listify_repeat_operand());
+                self.stack.push(val.into_repetition());
                 *ip += 1;
             }
             // Cost: O(k), k = elements (copied into a Seq); O(1) for a non-List.
