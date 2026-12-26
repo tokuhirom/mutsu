@@ -2117,6 +2117,15 @@ impl Interpreter {
                         ),
                     ));
                 }
+                // `Mu.ACCEPTS` of a value whose class has no row for it: the
+                // answer of `$topic ~~ $value`.
+                if method == "ACCEPTS"
+                    && let [topic] = args.as_slice()
+                    && !matches!(target.view(), ValueView::Package(_))
+                {
+                    let topic = topic.clone();
+                    return self.try_smart_match(&topic, &target).map(Value::truth);
+                }
                 // Every object has `Mu`'s multis (`print`, `note`, ...): a call
                 // that reaches here with a positional none of mutsu's paths
                 // took fails their dispatch (`1.print(2)`), not the lookup.

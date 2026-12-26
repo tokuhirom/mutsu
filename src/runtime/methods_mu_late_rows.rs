@@ -284,7 +284,7 @@ impl crate::runtime::type_state::TypeState {
                 matches!(isa_arg.view(), ValueView::Str(_)) && class_name == target_name,
             );
         }
-        if self.class_mro(class_name).contains(&crate::symbol::Symbol::intern(&target_name)) {
+        if self.derives_from(class_name, &target_name) {
             return Value::TRUE;
         }
         if let ValueView::Str(shown) = isa_arg.view()
@@ -293,6 +293,20 @@ impl crate::runtime::type_state::TypeState {
             return Value::TRUE;
         }
         Value::truth(target.is_match_instance() && target.isa_check(&target_name))
+    }
+
+    /// Whether the class named `class_name` is `ancestor` or derives from it. A
+    /// core class that is not in the registry (`Signature`, `Parameter`) has a
+    /// chain of only itself there; it is an `Any` all the same.
+    // Cost: O(m), m = the class's MRO length.
+    fn derives_from(&self, class_name: &str, ancestor: &str) -> bool {
+        self.class_mro(class_name)
+            .contains(&crate::symbol::Symbol::intern(ancestor))
+            || (matches!(ancestor, "Any" | "Mu")
+                && !matches!(class_name, "Mu" | "Junction")
+                && !self.registry().classes.contains_key(class_name)
+                && (class_name == "IO::Special"
+                    || crate::ast::core_named_type::is_core_type_name(class_name)))
     }
 
     /// Whether the argument `isa_arg` of an `isa` call, whose type is
@@ -401,8 +415,6 @@ impl crate::runtime::type_state::TypeState {
         if self.is_role_type_name(&pkg_name) {
             return Some(Value::truth(target_name == "Any" || target_name == "Mu"));
         }
-        Some(Value::truth(
-            self.class_mro(&pkg_name).contains(&crate::symbol::Symbol::intern(&target_name)),
-        ))
+        Some(Value::truth(self.derives_from(&pkg_name, &target_name)))
     }
 }
