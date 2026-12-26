@@ -280,6 +280,26 @@ impl Interpreter {
         }
     }
 
+    /// [`TypeState::regex_routine_defs`], and for a `my regex` that a role's
+    /// method declared while it ran for the class composing the role, which
+    /// is where the rule is registered, the one in reach that answers
+    /// `package`.
+    ///
+    /// [`TypeState::regex_routine_defs`]: crate::runtime::type_state::TypeState::regex_routine_defs
+    // Cost: as `regex_routine_defs`, then one `resolve_token_defs`.
+    pub(crate) fn declarations_of_regex(
+        &self,
+        package: Symbol,
+        name: Symbol,
+    ) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
+        self.types.regex_routine_defs(package, name).or_else(|| {
+            self.resolve_token_defs(name.as_str()).filter(|defs| {
+                defs.first()
+                    .is_some_and(|def| rule_declaring_package(def) == package)
+            })
+        })
+    }
+
     /// The role whose body is running composed into `package`, if any.
     // Cost: O(1).
     pub(crate) fn composing_role_body(&self, package: &str) -> Option<Symbol> {

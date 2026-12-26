@@ -1152,6 +1152,7 @@ mod for_multi_slot;
 pub mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
+mod frame_lexical_hoist;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
 mod gather_body;
@@ -1723,6 +1724,10 @@ pub struct Compiler {
     /// Native storage and arithmetic need the target (`int64`), while runtime
     /// diagnostics retain the source alias (`time`).
     pub type_aliases: HashMap<String, String>,
+    /// While a scope's routines are hoisted: the types the scope declares
+    /// ahead of the routine at hand, spelled and registered
+    /// ([`Compiler::hoist_subs_in_order`]).
+    hoist_types_seen: Vec<(String, Option<String>)>,
     /// Type aliases visible from an enclosing compiler (routine/closure body).
     pub outer_type_aliases: HashMap<String, String>,
     /// When `Some`, every `my`/`state` variable declaration compiled while the
@@ -2804,6 +2809,7 @@ impl Compiler {
             static_class: None,
             static_class_hidden: false,
             type_aliases: HashMap::new(),
+            hoist_types_seen: Vec::new(),
             outer_type_aliases: HashMap::new(),
             block_decl_tracker: Vec::new(),
             decl_scope_depth: 0,

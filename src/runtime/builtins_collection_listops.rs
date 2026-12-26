@@ -563,7 +563,7 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(super) fn builtin_flat(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(crate) fn builtin_flat(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // A lazy-tail Slip argument flattens its ending lazy items (#13117).
         let reified = self.reify_lazy_slip_args(args)?;
         let args = reified.as_deref().unwrap_or(args);
