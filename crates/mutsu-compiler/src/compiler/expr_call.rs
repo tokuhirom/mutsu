@@ -595,7 +595,7 @@ impl Compiler {
             return;
         }
         // `WHAT(x)`, `DEFINITE(x)`, ...: the method call (mop_macro_call.rs).
-        if self.try_compile_mop_macro_call(name, args) {
+        if !suppress_listop_rewrite && self.try_compile_mop_macro_call(name, args) {
             return;
         }
         // An atomic routine on an array/hash element (#11812): see
@@ -849,6 +849,17 @@ impl Compiler {
         {
             let result = self.assign_to_call_result(call.callable.clone(), call.value.clone());
             self.compile_expr(&result);
+            return;
+        }
+        // `(($x = 5) = 6) = 7`: the inner assignments run first.
+        if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() == 3
+            && let Some(source) = self.run_assign_to_assigned(call.callable)
+        {
+            self.compile_expr(&crate::rakuast::lower_expression_assign(
+                crate::ast::parsed::Assign::written(source, call.value.clone()),
+            ));
             return;
         }
         // (state $x) = expr  /  (state @x) = expr  /  (state %x) = expr

@@ -1,4 +1,5 @@
 use Test;
+use nqp;
 
 # An `nqp::` VALUE op is a compiler-known primitive in a reserved namespace, so
 # it compiles to `OpCode::NqpOp` with the op resolved to a dense id at compile

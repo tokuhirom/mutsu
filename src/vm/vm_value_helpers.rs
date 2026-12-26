@@ -192,12 +192,11 @@ impl Interpreter {
         name_sym: Option<Symbol>,
         value: Value,
     ) -> Value {
-        // A subset anywhere in the program can redirect a native type name
-        // (`subset int of ...`), so the bake below would no longer be
-        // self-describing — see `native_typed_store_is_identity`'s identical
-        // guard.
+        // A subset declared under a native type's name (`subset int of ...`)
+        // redirects it, so the bake below would no longer be self-describing
+        // — see `native_typed_store_is_identity`'s identical guard.
         if let Some(idx) = slot
-            && self.types.registry().subsets.is_empty()
+            && self.types.subsets_keep_core_names()
         {
             match code.declared_constraint(idx as usize) {
                 DeclaredConstraint::NativeInt => {

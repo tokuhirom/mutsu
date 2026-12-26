@@ -246,6 +246,14 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        let takes_fixed_arity = matches!(
+            name,
+            "slurp" | "spurt" | "open" | "close" | "dir" | "copy" | "rename" | "move" | "mkdir"
+                | "link" | "symlink"
+        );
+        if takes_fixed_arity && let Some(refusal) = Self::io_arity_refusal(name, args) {
+            return Some(Err(refusal));
+        }
         if let Err(err) = crate::runtime::io_env::refuse_empty_paths(name, args) {
             return Some(Err(err));
         }
@@ -267,6 +275,48 @@ impl Interpreter {
             _ => return None,
         };
         Some(r)
+    }
+
+    /// The error of a call of the I/O routine `name` that passes a number of
+    /// positionals no candidate takes.
+    // Cost: O(a + log b + c), a = arguments, b = bytes of the signature table,
+    // c = candidates of the routine.
+    fn io_arity_refusal(name: &str, args: &[Value]) -> Option<RuntimeError> {
+        use crate::builtins::rakudo_protos::{ProtoArity, routine_arity};
+        let given = args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+            .count();
+        let arity = match name {
+            // `open` passes its other arguments on to `IO::Path.open`, which
+            // takes no positional.
+            "open" => ProtoArity { required: 1, most: Some(1) },
+            _ => routine_arity(name)?,
+        };
+        if !arity.takes(given) {
+            return Some(RuntimeError::new(arity.mismatch_message(given)));
+        }
+        let most = match name {
+            "slurp" | "dir" => 1,
+            "spurt" => 2,
+            _ => return None,
+        };
+        (given > most).then(|| Self::core_sub_no_match(name, args))
+    }
+
+    /// The `X::Multi::NoMatch` of a call of the core multi `name`, with the
+    /// signatures of its candidates.
+    // Cost: O(a + c), a = arguments, c = candidates.
+    fn core_sub_no_match(name: &str, args: &[Value]) -> RuntimeError {
+        let mut message = format!(
+            "Cannot resolve caller {}; none of these signatures matches:",
+            super::dispatch_proto_call::multi_call_profile(name, args)
+        );
+        for candidate in crate::builtins::rakudo_candidates::core_sub_candidates(name) {
+            message.push_str("\n    ");
+            message.push_str(candidate.signature.trim_start_matches(':'));
+        }
+        Self::multi_no_match_exception(name, message)
     }
 
     pub(super) fn builtin_slurp(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -527,10 +577,19 @@ impl Interpreter {
         }
     }
 
+    /// `close $handle` and `close $channel`: the method of the argument.
+    // Cost: the method's own, plus a type check.
     pub(super) fn builtin_close(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let handle = args
-            .first()
-            .ok_or_else(|| RuntimeError::new("close requires a handle"))?;
-        Ok(Value::truth(self.close_handle_value(handle)?))
+        let target = args.first().map(Value::deref_container);
+        match target {
+            Some(target)
+                if !target.is_package_value()
+                    && (self.type_matches_value("IO::Handle", &target)
+                        || self.type_matches_value("Channel", &target)) =>
+            {
+                self.call_method_with_values(target, "close", vec![])
+            }
+            _ => Err(Self::core_sub_no_match("close", args)),
+        }
     }
 }

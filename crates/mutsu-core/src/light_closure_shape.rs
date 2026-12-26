@@ -855,6 +855,7 @@ impl LightClosureShape {
                 | OpCode::IntBitNeg
                 | OpCode::Dup
                 | OpCode::ReplaceBelow(_)
+                | OpCode::ReverseTop(_)
                 | OpCode::Pop
                 | OpCode::SinkPop(..)
                 | OpCode::SinkPopKeepProxy(..)

@@ -14,6 +14,7 @@ is $proc.err.slurp(:close), '', 'there is no compile-time diagnostic';
 # BEGIN, so it exercises the retained tree rather than the replay path.
 my $rewrite = q:to/END/;
 CHECK {
+    use nqp;
     sub walk($n) {
         if $n.^name eq 'RakuAST::ApplyDottyInfix'
             && $n.left.^name eq 'RakuAST::IntLiteral' && $n.left.value == 41 {

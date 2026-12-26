@@ -1,4 +1,5 @@
 use Test;
+use nqp;
 use NativeCall;
 
 # The four `nqp::` ops `NativeHelpers::Blob` / `NativeHelpers::Pointer` are

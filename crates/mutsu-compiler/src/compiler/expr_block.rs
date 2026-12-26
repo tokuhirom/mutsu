@@ -773,7 +773,11 @@ impl Compiler {
                     if preapply_default {
                         self.emit_state_store_into_defaulted(slot);
                     }
-                    self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                    self.emit_state_shape_mark(
+                        name,
+                        marks.shaped || !*has_initializer,
+                        default_trait_expr.is_some(),
+                    );
                     let ip = self.code.ops.len();
                     let key_sym = if let Some((guard_idx, key_sym)) = state_guard {
                         // A taken guard lands on the `StateVarInit` below.
@@ -880,7 +884,7 @@ impl Compiler {
                         && let Some(tc) = type_constraint
                         && !custom_traits.iter().any(|(t, _)| t == "default")
                     {
-                        let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                        let tc_idx = self.checked_type_constant(tc);
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
                         self.code.emit(OpCode::TypeCheck(
                             tc_idx,
@@ -939,11 +943,15 @@ impl Compiler {
                     // argument gets the mark but no raw copy, which nothing
                     // here would consume.
                     let container_decl = name.starts_with('@') || name.starts_with('%');
-                    let mut raw_init_pending = container_decl
+                    // A declaration without an initializer has nothing to feed
+                    // it: `f (my @x is C), 1` starts with an empty `C`.
+                    let mut raw_init_pending = has_initializer
+                        && container_decl
                         && custom_traits
                             .iter()
                             .any(|(t, a)| a.is_none() && Self::is_type_named_trait(t));
-                    if container_decl
+                    if has_initializer
+                        && container_decl
                         && custom_traits
                             .iter()
                             .any(|(t, _)| Self::is_type_named_trait(t))
@@ -1216,7 +1224,7 @@ impl Compiler {
                             let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                             self.emit_set_var_type(name, name_idx2, tc_idx, false);
                             // TypeCheck wraps the value on the stack for native types
-                            let tc_idx2 = self.code.add_constant(Value::str(tc.clone()));
+                            let tc_idx2 = self.checked_type_constant(&tc);
                             self.code
                                 .emit(OpCode::TypeCheck(tc_idx2, None, false, false));
                             // Now Dup the wrapped value and store
@@ -1314,7 +1322,7 @@ impl Compiler {
                                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                                         self.emit_set_var_type(name, name_idx, tc_idx, false);
                                     }
-                                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                                    let tc_idx = self.checked_type_constant(tc);
                                     let display_name = format!("${}", name);
                                     let var_name_idx =
                                         self.code.add_constant(Value::str(display_name));
@@ -1525,6 +1533,7 @@ impl Compiler {
                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                         self.emit_set_var_type(name, name_idx, tc_idx, false);
                         let var_name_idx = self.code.add_constant(Value::str(format!("${name}")));
+                        let tc_idx = self.checked_type_constant(tc);
                         self.code.emit(OpCode::TypeCheck(
                             tc_idx,
                             Some(var_name_idx),
@@ -1992,7 +2001,8 @@ impl Compiler {
                     continue;
                 }
                 // `f($buf.list[0])` hands over the element's container.
-                let cells = super::list_item_cells::element_of_containers(arg);
+                let cells =
+                    self.core_list_cells(arg, super::list_item_cells::element_of_containers);
                 let arg = cells.as_ref().unwrap_or(arg);
                 // The parser's callsite-line marker (`c()`) is a constant
                 // named Pair: load it whole instead of building it with
@@ -2099,7 +2109,8 @@ impl Compiler {
                     continue;
                 }
                 // `f($buf.list[0])` hands over the element's container.
-                let cells = super::list_item_cells::element_of_containers(arg);
+                let cells =
+                    self.core_list_cells(arg, super::list_item_cells::element_of_containers);
                 let arg = cells.as_ref().unwrap_or(arg);
                 if matches!(arg, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
                 {
