@@ -440,6 +440,7 @@ impl OpCode {
             | OpCode::MultiDimIndexBindRef { .. }
             | OpCode::ForElementSource(..)
             | OpCode::ForBufElements
+            | OpCode::HasOwnMethod(..)
             | OpCode::HeldCells(..)
             | OpCode::HyperSlice(..)
             | OpCode::StringConcat(..)

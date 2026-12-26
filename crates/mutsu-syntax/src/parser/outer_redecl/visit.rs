@@ -364,7 +364,9 @@ impl VisitMut for Ctx {
             // accepts `has $.a = $y; my $y`).
             Stmt::HasDecl { .. } => {
                 self.check_attribute_literal(stmt);
-                self.check_attribute_default(stmt);
+                if !self.check_native_attribute_default(stmt) {
+                    self.check_attribute_default(stmt);
+                }
                 self.imply_bare_attribute(stmt);
                 // The argument of `is default(EXPR)` is evaluated in the
                 // class's own scope. It also stands in for an initializer that

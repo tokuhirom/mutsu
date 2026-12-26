@@ -81,6 +81,7 @@ pub(crate) fn compute_grep_indices(original_items: &[Value], filtered: &Value) -
 }
 
 /// Adverb mode for grep: controls what is returned.
+#[derive(Clone, Copy)]
 pub(crate) enum GrepAdverb {
     /// :v (default) — return matching values
     V,

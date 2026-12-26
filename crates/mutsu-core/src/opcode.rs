@@ -944,8 +944,28 @@ pub struct RuntimeHasDeclSpec {
 pub const CLIENT_CALLER_DEPTH: u32 = u32::MAX;
 
 /// Where the literal half of a call site's `literal_native_args` mask
-/// starts: bit `i` marks a native argument, bit `16 + i` a literal one.
+/// starts: bit `i` marks a native argument, bit `16 + i` a literal one, and
+/// both together an unsigned native one ([`unsigned_native_bits`]).
 pub const LITERAL_MASK_SHIFT: u32 = 16;
+
+/// The bits of a `literal_native_args` mask that mark argument `position` as an
+/// unsigned native value; none past the positions the mask has room for.
+// Cost: O(1).
+pub const fn unsigned_native_bits(position: usize) -> u32 {
+    if position < LITERAL_MASK_SHIFT as usize {
+        (1 << position) | (1 << (position as u32 + LITERAL_MASK_SHIFT))
+    } else {
+        0
+    }
+}
+
+/// Whether the mask `literal_native_args` marks argument `position` as an
+/// unsigned native value.
+// Cost: O(1).
+pub const fn marks_unsigned_native(literal_native_args: u32, position: usize) -> bool {
+    let bits = unsigned_native_bits(position);
+    bits != 0 && literal_native_args & bits == bits
+}
 
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
@@ -4269,6 +4289,10 @@ pub enum OpCode {
     /// value stays itself.
     /// Stack: `[v] → [list | v]`
     HeldCells(HeldCells),
+    /// Whether the program declares the method named by the constant for the
+    /// value on top of the stack.
+    /// Stack: `[v] → [v, Bool]`
+    HasOwnMethod(u32),
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
     HyperSlice(u8),
@@ -9970,6 +9994,9 @@ pub struct CompiledCode {
     /// The same twin of a block that calls methods, which only a call of the
     /// block runs; settled by its first call with one argument.
     pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// This is a twin [`CompiledCode::derive_topic_call_code`] made: the last
+    /// slot holds the topic.
+    pub topic_in_last_slot: bool,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -11179,6 +11206,7 @@ impl CompiledCode {
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
             topic_call_code: std::sync::OnceLock::new(),
+            topic_in_last_slot: false,
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             take_reach: std::sync::OnceLock::new(),

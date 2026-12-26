@@ -362,6 +362,7 @@ impl Interpreter {
                         // only a definite value is compared by value.
                         && self
                             .type_name_binding(base)
+                            .or_else(|| self.constraint_value(base))
                             .is_some_and(|v| crate::runtime::types::value_is_concrete(&v)))
             })
     }

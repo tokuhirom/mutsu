@@ -4112,6 +4112,15 @@ pub enum PipeAdaptor {
     Distinct(Box<DistinctState>),
     /// `.produce(&op)`: running fold, emitting every intermediate value.
     Produce { op: Value, acc: Option<Value> },
+    /// `.toggle(*@conditions, :$off)`: `tests` holds the conditions, read as
+    /// the switch needs them. `turn` is the condition in use, `current` that
+    /// condition once it is read.
+    Toggle {
+        tests: Value,
+        turn: usize,
+        current: Option<Value>,
+        on: bool,
+    },
     /// `Z` / `zip`: row `i` combines element `i` of every operand; ends as
     /// soon as any operand is exhausted. Uses the owning spec's `source_idx`
     /// as the row index.

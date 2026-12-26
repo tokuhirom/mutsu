@@ -14,6 +14,7 @@
 
 pub(crate) use super::vm_attr_param_slots::{AttrSlotHint, AttrTarget};
 use super::*;
+use crate::runtime::AttributiveFill;
 
 /// What a caller of [`Interpreter::bind_named_param_fast`] has to do besides
 /// installing the returned value.
@@ -106,10 +107,8 @@ impl Interpreter {
             && let Some(cell) = attrs_cell
             && let Some(sigil @ ('@' | '%')) = crate::value::attr_twigil_sigil(&pd.name)
             && (bound.is_some()
-                || (pd.default.is_none()
-                    && method_def
-                        .named_fast(idx)
-                        .is_none_or(|plan| plan.fill.is_none())))
+                || pd.default.is_none()
+                || method_def.attributive_fill(idx).is_some())
             && let Some(stored) = self.bind_attr_aggregate_in_place(
                 owner_sym,
                 method_def,
@@ -157,6 +156,12 @@ impl Interpreter {
                 .and_then(|plan| plan.fill.clone())
             {
                 Some(default) => default,
+                None if let Some(fill) = method_def.attributive_fill(idx) => match fill {
+                    AttributiveFill::Scalar(value) => value.clone(),
+                    AttributiveFill::EmptyContainer => {
+                        crate::runtime::types::missing_optional_param_value(pd)
+                    }
+                },
                 None if let Some(default) = self.omitted_type_default(method_def, idx) => default,
                 None if pd.default.is_some() && method_def.default_prologue(idx) => {
                     outcome = NamedParamBind::DeferredDefault;

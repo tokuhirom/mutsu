@@ -26,7 +26,8 @@ impl Interpreter {
         !shape.needs_names
             && shape.param_method_sites.iter().all(|&(slot, ip)| {
                 let ip = ip as usize;
-                args.get(slot as usize).is_some_and(|arg| {
+                shape.arg_of_slot(slot).is_some_and(|arg| {
+                    let arg = &args[arg];
                     if arg.is_array_view_value() {
                         self.list_row_front_row(code, ip, arg).is_some()
                     } else {
@@ -72,6 +73,7 @@ impl Interpreter {
                 code.local_sym(slot)
             };
             if let Some(sym) = sym {
+                let slot = slot + shape.first_param as usize;
                 frame.insert_sym(sym, self.locals[slot].clone());
             }
         }

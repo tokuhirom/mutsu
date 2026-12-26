@@ -39,6 +39,7 @@
 //! [`AttrStoreKind::PlainHash`]: crate::value::AttrStoreKind::PlainHash
 
 use super::*;
+use crate::runtime::AttributiveFill;
 use crate::value::{ArrayKind, AttrStoreKind};
 
 /// The layout slot of each attributive parameter of one phase-step
@@ -171,20 +172,28 @@ impl Interpreter {
             }
             let supplied = crate::vm::vm_call_eligibility::named_arg_value(pd, args);
             let omitted = supplied.is_none();
+            let mut type_default = false;
             let value = match supplied {
                 Some(value) => value.deref_container(),
                 // An omitted `@`/`%`/`&` parameter resets its attribute.
                 None if sigil != '$' => continue,
-                None => match def.named_fast(idx).and_then(|plan| plan.fill.clone()) {
-                    Some(default) => default,
-                    None => crate::runtime::types::missing_optional_param_value(pd),
+                None => match def.attributive_fill(idx) {
+                    Some(AttributiveFill::Scalar(value)) => value.clone(),
+                    _ => match self.omitted_type_default(def, idx) {
+                        Some(default) => {
+                            type_default = true;
+                            default
+                        }
+                        None => crate::runtime::types::missing_optional_param_value(pd),
+                    },
                 },
             };
             // The fast binders leave a computed default to the method body,
             // which does not check it.
             let computed = omitted
                 && pd.default.is_some()
-                && def.named_fast(idx).is_none_or(|plan| plan.fill.is_none());
+                && !type_default
+                && def.attributive_fill(idx).is_none();
             let kind = {
                 let map = cell.as_map();
                 let (_, slot) =

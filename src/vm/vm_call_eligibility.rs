@@ -760,7 +760,10 @@ pub(super) fn named_param_fast_eligible(
     if crate::value::attr_twigil_base(&pd.name).is_some() && !base_is_instance {
         return false;
     }
-    if (pd.default.is_some() || pd.required) && named_arg_value(pd, args).is_none() {
+    if (pd.required
+        || (pd.default.is_some() && crate::runtime::AttributiveFill::of_param(pd).is_none()))
+        && named_arg_value(pd, args).is_none()
+    {
         return false;
     }
     true

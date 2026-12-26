@@ -33,6 +33,18 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        // A `.map` / `.grep` nothing has read runs as the rows are read.
+        if matches!(meta, MetaKind::Zip | MetaKind::Cross)
+            && (left.is_seq_value() || right.is_seq_value())
+        {
+            let operands = [left.clone(), right.clone()];
+            let combine = meta_row_combine(op, matches!(meta, MetaKind::Zip));
+            let combine = self.captured_row_combine(combine);
+            if let Some(rows) = self.rows_over_unread(meta, &operands, &combine)? {
+                self.stack.push(rows);
+                return Ok(());
+            }
+        }
         // Both iterate their operands, consuming an uncached Seq; a plain
         // gather is streamed through a pipe over its body (ADR-11678), so
         // `(gather { loop { ... } }) Z (1..3)` stays lazy.
@@ -140,13 +152,18 @@ impl Interpreter {
                         } else {
                             let mut results =
                                 Vec::with_capacity(left_list.len() * right_list.len());
-                            for l in &left_list {
-                                for r in &right_list {
+                            for (i, l) in left_list.iter().enumerate() {
+                                for (j, r) in right_list.iter().enumerate() {
                                     results.push(if rows_whole {
                                         let row = vec![l.clone(), r.clone()];
                                         self.combine_row(&meta_row_combine(op_sym, false), row)?
                                     } else {
-                                        self.eval_infix_shape(op_shape.as_ref(), l, r)?
+                                        self.eval_infix_on_elements(
+                                            op_shape.as_ref(),
+                                            [l, r],
+                                            [&left, &right],
+                                            [i, j],
+                                        )?
                                     });
                                 }
                             }
@@ -194,11 +211,17 @@ impl Interpreter {
                                 results.push(self.combine_row(&combine, row)?);
                             }
                         } else {
-                            for row in rows {
+                            let [left, right] = &columns;
+                            for (i, row) in rows.into_iter().enumerate() {
                                 let mut it = row.into_iter();
                                 let l = it.next().unwrap_or(Value::NIL);
                                 let r = it.next().unwrap_or(Value::NIL);
-                                results.push(self.eval_infix_shape(op_shape.as_ref(), &l, &r)?);
+                                results.push(self.eval_infix_on_elements(
+                                    op_shape.as_ref(),
+                                    [&l, &r],
+                                    [left, right],
+                                    [i, i],
+                                )?);
                             }
                         }
                         // `Z` is a Seq (so `.^name` is Seq, `.raku` shows `.Seq`).
@@ -384,6 +407,17 @@ impl Interpreter {
             return Ok(());
         }
         let op_sym = op;
+        // A `.map` / `.grep` nothing has read runs as the rows are read.
+        if matches!(meta, MetaKind::Zip | MetaKind::Cross)
+            && operands.iter().any(Value::is_seq_value)
+        {
+            let combine = meta_row_combine(op_sym, matches!(meta, MetaKind::Zip) && n == 2);
+            let combine = self.captured_row_combine(combine);
+            if let Some(rows) = self.rows_over_unread(meta, &operands, &combine)? {
+                self.stack.push(rows);
+                return Ok(());
+            }
+        }
         // A plain gather or a deferred `.map` / `.grep` operand is read whole,
         // as `exec_meta_op` reads its two.
         for operand in &operands {

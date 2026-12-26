@@ -76,18 +76,28 @@ fn dispatch_keys_same(seen: &Value, key: &Value) -> bool {
 }
 
 /// Parse the `:as(...)` / `:with(...)` adverbs shared by `unique`,
-/// `repeated` and `squish` (a false value is the same as leaving it out).
-pub(crate) fn distinct_adverbs(args: &[Value]) -> (Option<Value>, Option<Value>) {
+/// `repeated` and `squish`. The candidates take a `Callable`, so another value
+/// reaches the one without that adverb and is ignored there; `squish` declares
+/// `:&with` in both of its candidates and keeps it, to refuse it.
+// Cost: O(a), a = arguments.
+pub(crate) fn distinct_adverbs(
+    mode: DistinctMode,
+    args: &[Value],
+) -> (Option<Value>, Option<Value>) {
     let mut as_func: Option<Value> = None;
     let mut with_func: Option<Value> = None;
     for arg in args {
         if let Some((key, value)) = adverb_pair(arg) {
             // `:$with` passes the variable's container; the adverb is the
             // callable it holds.
-            if key == "as" && value.truthy() {
-                as_func = Some(value.deref_container());
-            } else if key == "with" && value.truthy() {
-                with_func = Some(value.deref_container());
+            let value = value.deref_container();
+            let callable = crate::runtime::refused_argument::may_be_callable(value.descalarize());
+            if key == "as" && callable {
+                as_func = Some(value);
+            } else if key == "with"
+                && (callable || mode == DistinctMode::Squish && value.truthy())
+            {
+                with_func = Some(value);
             }
         }
     }
@@ -230,7 +240,7 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (as_func, with_func) = distinct_adverbs(args);
+        let (as_func, with_func) = distinct_adverbs(DistinctMode::Unique, args);
 
         let items: Vec<Value> = if let Some(list_items) = target.as_list_items() {
             list_items.to_vec()
@@ -267,7 +277,7 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (as_func, with_func) = distinct_adverbs(args);
+        let (as_func, with_func) = distinct_adverbs(DistinctMode::Repeated, args);
 
         let items: Vec<Value> = if let Some(list_items) = target.as_list_items() {
             list_items.to_vec()
@@ -306,7 +316,7 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (as_func, with_func) = distinct_adverbs(args);
+        let (as_func, with_func) = distinct_adverbs(DistinctMode::Squish, args);
         let items: Vec<Value> = if let Some(list_items) = target.as_list_items() {
             list_items.to_vec()
         } else if let ValueView::LazyList(ll) = target.view() {

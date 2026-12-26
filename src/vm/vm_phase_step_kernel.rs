@@ -115,6 +115,7 @@ impl Interpreter {
             && self.commit_phase_stores(&pk.code, inv, buf);
         if ran {
             kernel.bail_streak.store(0, Relaxed);
+            crate::vm::vm_stats::record_dispatch_entry_outcome("phase-step", "kernel");
         } else if kernel.bail_streak.fetch_add(1, Relaxed) + 1 >= MAX_BAIL_STREAK {
             kernel.disabled.store(true, Relaxed);
         }

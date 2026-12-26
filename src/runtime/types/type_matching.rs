@@ -212,6 +212,13 @@ impl Interpreter {
         constraint: &str,
         aliases: &[(String, String)],
     ) -> String {
+        if let Some((target, source)) = crate::type_smiley::split_coercion(constraint) {
+            return format!(
+                "{}({})",
+                self.resolve_parameterized_alias_base(target, aliases),
+                self.resolve_parameterized_alias_base(source, aliases)
+            );
+        }
         if let Some(open) = constraint.find('[')
             && constraint.ends_with(']')
         {
@@ -233,7 +240,7 @@ impl Interpreter {
             .map(|(_, target)| target.clone())
             .or_else(|| self.type_alias_target(base));
         match (target, smiley) {
-            (Some(target), Some(smiley)) => format!("{target}:{smiley}"),
+            (Some(target), Some(smiley)) => format!("{target}{smiley}"),
             (Some(target), None) => target,
             (None, _) => constraint.to_string(),
         }
@@ -2781,8 +2788,7 @@ impl Interpreter {
         // resort, for the same reason as above -- a real type name never
         // reaches here with a match still possible.
         if !crate::runtime::utils::is_known_type_constraint(constraint)
-            && let Some(bound) = self.type_name_binding(constraint)
-            && !matches!(bound.view(), ValueView::Package(_))
+            && let Some(bound) = self.constraint_value(constraint)
         {
             if matches!(bound.view(), ValueView::Instance { .. }) {
                 return self.value_constraint_accepts(&bound, value);

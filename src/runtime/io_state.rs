@@ -17,6 +17,11 @@ pub(crate) struct IoState {
     is_thread_clone: bool,
     pub(crate) warn_output: String,
     pub(crate) warn_suppression_depth: usize,
+    /// The names of the two elements a hyper, `Z`, `X` or reduction step is
+    /// about to combine, for the
+    /// "Use of uninitialized value" warning. Set only when one of them is
+    /// undefined, taken by the operator that numifies them.
+    pub(crate) element_operand_names: Option<Box<[Option<String>; 2]>>,
     /// `control_handlers.len()` recorded at each active `push_warn_suppression`
     /// call (`quietly`, the Hash hyper). A `warn` raised while suppressed must
     /// resume in place rather than reach a CONTROL handler registered outside
@@ -81,6 +86,7 @@ impl IoState {
             is_thread_clone: false,
             warn_output: String::new(),
             warn_suppression_depth: 0,
+            element_operand_names: None,
             warn_suppression_boundaries: Vec::new(),
             surfaced_parse_warnings: std::collections::HashSet::new(),
             tap: TapState::default(),
@@ -150,6 +156,7 @@ impl IoState {
             is_thread_clone: true,
             warn_output: String::new(),
             warn_suppression_depth: 0,
+            element_operand_names: None,
             warn_suppression_boundaries: Vec::new(),
             surfaced_parse_warnings: std::collections::HashSet::new(),
             tap: self.tap.clone_for_thread(),

@@ -113,6 +113,7 @@ impl AttributeTraits {
                         .ok_or_else(|| unsupported("attribute `is default` without a value"))?;
                     trait_is("default", Some(trait_argument(names, value)?))
                 }
+                AttrTrait::BareDefault => trait_is("default", None),
                 AttrTrait::Built => match self.is_built {
                     Some(crate::ast::BuiltTrait::No) => trait_is(
                         "built",
@@ -398,6 +399,10 @@ fn lower_trait_is(
         ("default", Some(value)) => {
             traits.is_default = Some(value);
             traits.order.push(AttrTrait::Default);
+        }
+        ("default", None) => {
+            traits.is_default = Some(Expr::Literal(crate::ast::Literal::TRUE));
+            traits.order.push(AttrTrait::BareDefault);
         }
         ("built", None) => {
             traits.is_built = Some(crate::ast::BuiltTrait::Yes);

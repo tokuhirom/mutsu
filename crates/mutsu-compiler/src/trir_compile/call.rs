@@ -141,14 +141,19 @@ impl TrirCompiler<'_> {
         };
         let idx = self.calls.len() as u32;
         let resolved = matches!(site_callee, TrCallee::Trir { .. });
-        let native_args = plan.iter().enumerate().take(32).fold(0, |mask, (i, arg)| {
-            let native = match arg {
-                TrArg::Native(..) | TrArg::Ref(..) => true,
-                TrArg::Obj(slot) => self.native_str_slots.contains(slot),
-                _ => false,
-            };
-            mask | (u32::from(native) << i)
-        });
+        let mask_width = crate::opcode::LITERAL_MASK_SHIFT as usize;
+        let native_args = plan
+            .iter()
+            .enumerate()
+            .take(mask_width)
+            .fold(0, |mask, (i, arg)| {
+                let native = match arg {
+                    TrArg::Native(..) | TrArg::Ref(..) => true,
+                    TrArg::Obj(slot) => self.native_str_slots.contains(slot),
+                    _ => false,
+                };
+                mask | (u32::from(native) << i)
+            });
         self.calls.push(TrInnerCall {
             callee: site_callee,
             name: sym,

@@ -396,7 +396,7 @@ fn grab_set(node: &mut Value, method: &str, args: &[Value]) -> Result<Value, Run
 
 fn grab_bag(node: &mut Value, method: &str, args: &[Value]) -> Result<Value, RuntimeError> {
     if is_nan_count(args) {
-        return Err(RuntimeError::new("Cannot convert NaN to Int"));
+        return Err(RuntimeError::cannot_convert_number(f64::NAN, "Int"));
     }
     let single = args.is_empty();
     let grabbed = node.with_bag_mut(|gc, _| {
