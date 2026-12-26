@@ -170,6 +170,13 @@ pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
             return std::borrow::Cow::Owned(display);
         }
     }
+    // The element type of an attribute with a `where` (`Positional[<anon>]`).
+    if let Some((outer, argument)) = name.split_once("[__mutsu_anon_subset_") {
+        let rest = argument.trim_start_matches(|c: char| c.is_ascii_digit());
+        return std::borrow::Cow::Owned(
+            user_facing_type_name(&format!("{outer}[<anon>{rest}")).into_owned(),
+        );
+    }
     if !name.contains('\u{0}') {
         // Fast path: nothing mangled anywhere, no allocation needed.
         if let Some(display) = anon_type_display_name(name) {

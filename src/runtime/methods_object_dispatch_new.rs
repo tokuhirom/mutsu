@@ -2598,9 +2598,9 @@ impl Interpreter {
                         // (`Sub`, `Block`, `Method`, `Regex`, ...), `Junction`
                         // and `Failure`: they have no useful empty instance.
                         if resolved == "UInt" || self.types.is_subset_type_name(&resolved) {
-                            return Err(RuntimeError::new(format!(
-                                "You cannot create an instance of this type ({resolved})"
-                            )));
+                            return Err(RuntimeError::constrained_type_instantiation(
+                                &crate::value::user_facing_type_name(&resolved),
+                            ));
                         }
                         let mro = crate::builtin_types::catalog::builtin_type_mro_syms(&resolved);
                         let refused = resolved == "Junction"
