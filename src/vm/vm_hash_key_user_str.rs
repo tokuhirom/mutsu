@@ -364,6 +364,10 @@ impl Interpreter {
                 }
             }
             ValueView::Instance { class_name, .. } => {
+                // So is an object of a class derived from `Str`.
+                if let Some(text) = crate::runtime::str_subclass_payload(key) {
+                    return Ok(Some(text));
+                }
                 if !self.has_user_method(&class_name.resolve(), "Str") {
                     return Ok(None);
                 }

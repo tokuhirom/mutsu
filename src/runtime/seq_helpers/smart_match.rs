@@ -101,6 +101,10 @@ impl Interpreter {
                 .map(|v| v.to_string_value())
                 .unwrap_or_default();
         }
+        // An object of a class derived from `Str` is the string it holds.
+        if let Some(text) = crate::runtime::str_subclass_payload(left) {
+            return text.to_string_value();
+        }
         if let ValueView::Instance { class_name, .. } = left.view()
             && (self.has_user_method(class_name.as_str(), "Str")
                 || Self::is_systemic_class(class_name.as_str()))

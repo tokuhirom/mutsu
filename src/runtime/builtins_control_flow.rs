@@ -371,6 +371,19 @@ impl Interpreter {
 
     pub(super) fn builtin_warn(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let mut message = String::new();
+        // The messages are a slurpy: a list among them is its elements.
+        let spread;
+        let args = if args
+            .iter()
+            .any(|arg| matches!(arg.view(), ValueView::Array(_, kind) if !kind.is_itemized()))
+        {
+            let mut items = Vec::new();
+            crate::runtime::types::flatten_into_slurpy(args, &mut items);
+            spread = items;
+            &spread[..]
+        } else {
+            args
+        };
         for arg in args {
             message.push_str(&match arg.view() {
                 ValueView::Package(class) if self.has_user_method(class.as_str(), "Str") => {
@@ -380,7 +393,12 @@ impl Interpreter {
                 ValueView::Package(class) => self
                     .warn_type_object_string_context(class.as_str(), false)?
                     .to_string_value(),
-                _ => arg.to_string_value().to_string(),
+                ValueView::Nil => String::new(),
+                // Each argument gives its `.Str`, an object in a list too.
+                _ => self
+                    .coerce_stringy_operand(arg.clone())?
+                    .to_string_value()
+                    .to_string(),
             });
         }
         if message.is_empty() {

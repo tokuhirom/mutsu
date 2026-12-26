@@ -898,7 +898,10 @@ impl Interpreter {
                 // As for prefix `~`: only a missing method falls back to the
                 // default rendering; a user `Stringy`/`Str` that dies makes
                 // the interpolation die.
-                if self.probes_stringy_before_str(&cn) {
+                // A `Stringy` that is only inherited calls the class's own `Str`.
+                if self.probes_stringy_before_str(&cn)
+                    && (!self.has_user_method(&cn, "Str") || self.has_user_method(&cn, "Stringy"))
+                {
                     match self.try_compiled_method_or_interpret(v.clone(), "Stringy", Vec::new()) {
                         Ok(str_result) => {
                             push_user_answer!(self, result, str_result, n, caller_code);
