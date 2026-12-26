@@ -34,9 +34,20 @@ fn unread_body(value: &Value) -> Option<std::sync::Arc<SeqBody>> {
 }
 
 impl Interpreter {
+    /// Whether the operators here read `value` as their result is read: a
+    /// `.map` / `.grep` whose callback can be seen running, or an iterator of
+    /// the program.
+    // Cost: O(b), b = bytecode of the callback; O(1) for an object.
+    fn is_read_late(&mut self, value: &Value) -> bool {
+        match unread_body(value) {
+            Some(body) => !self.map_grep_is_silent(&body),
+            None => self.pulls_an_iterator(value),
+        }
+    }
+
     /// The rows of `operands` as a Seq that reads its operands as it is read,
     /// when one of them is a `.map` / `.grep` whose callback can be seen
-    /// running. `None` leaves the operands alone, for the usual paths.
+    /// running, or an iterator of the program. `None` leaves the operands alone, for the usual paths.
     // Cost: O(n) for n operands none of which is an unread `.map` / `.grep`;
     // else O(b + e), b = bytecode of the callbacks, e = elements of the
     // finite operands, and O(n) pulls per row read later.
@@ -46,10 +57,7 @@ impl Interpreter {
         operands: &[Value],
         combine: &RowCombine,
     ) -> Result<Option<Value>, RuntimeError> {
-        let streams = |this: &Self, value: &Value| {
-            unread_body(value).is_some_and(|body| !this.map_grep_is_silent(&body))
-        };
-        if !operands.iter().any(|value| streams(self, value)) {
+        if !operands.iter().any(|value| self.is_read_late(value)) {
             return Ok(None);
         }
         let zip = matches!(meta, MetaKind::Zip);
@@ -57,6 +65,10 @@ impl Interpreter {
         let mut columns = Vec::with_capacity(operands.len());
         for operand in operands {
             if let Some(pipe) = unread_body(operand).and_then(|body| self.map_grep_stream(&body)) {
+                columns.push(PullOperand::Source(pipe));
+                continue;
+            }
+            if let Some(pipe) = self.iterator_stream(operand)? {
                 columns.push(PullOperand::Source(pipe));
                 continue;
             }
@@ -115,10 +127,7 @@ impl Interpreter {
         }
         let (named, listed): (Vec<Value>, Vec<Value>) =
             args.iter().cloned().partition(Value::is_any_pair_value);
-        if !listed
-            .iter()
-            .any(|arg| unread_body(arg).is_some_and(|body| !self.map_grep_is_silent(&body)))
-        {
+        if !listed.iter().any(|arg| self.is_read_late(arg)) {
             return Ok(None);
         }
         match name {
@@ -316,6 +325,9 @@ impl Interpreter {
         args.iter()
             .map(|arg| {
                 if let Some(pipe) = unread_body(arg).and_then(|body| self.map_grep_stream(&body)) {
+                    return Ok(pipe);
+                }
+                if let Some(pipe) = self.iterator_stream(arg)? {
                     return Ok(pipe);
                 }
                 self.reify_map_grep_seq(arg)?;
