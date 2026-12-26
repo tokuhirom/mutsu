@@ -173,11 +173,16 @@ impl Interpreter {
     ) -> Value {
         let mut scope: ValueMap = ValueMap::default();
         let mut routines = String::new();
+        let mut held = crate::runtime::regex::regex_held_rules::HeldRules::new();
         for (sym, slot) in captures {
             let name = sym.resolve();
             if *slot == crate::opcode::LEXSUB_BINDING {
                 if let Some(v) = self.regex_lexsub_binding(code, *sym) {
                     Self::add_regex_routine(&mut routines, &name);
+                    let mut held_scope = Vec::new();
+                    let rule = Symbol::intern(name.trim_start_matches('&'));
+                    Self::hold_rule_binding(rule, &v, &mut held, &mut held_scope);
+                    scope.extend(held_scope);
                     scope.insert(name.to_string(), v);
                 }
                 continue;
@@ -329,12 +334,28 @@ impl Interpreter {
         if scope.is_empty() && topic.is_none() {
             return base.fresh_regex_code_object();
         }
+        // The calls of a scope's `my regex` are bound to that very rule; the
+        // regex still shows as it was written.
+        let bound = match base.view() {
+            ValueView::Regex(p) => {
+                crate::runtime::regex::regex_held_rules::bind_held_rules(&p, &held).inspect(|_| {
+                    let written = Value::regex_written_pattern_key().resolve();
+                    scope.insert(written, Value::str(p.to_string()));
+                })
+            }
+            ValueView::RegexWithAdverbs(a) => {
+                crate::runtime::regex::regex_held_rules::bind_held_rules(&a.pattern, &held)
+            }
+            _ => None,
+        };
+        let bound = bound.map(std::sync::Arc::new);
         let scope = (!scope.is_empty()).then(|| std::sync::Arc::new(scope));
         let topic_only = scope.is_none();
         match base.view() {
             ValueView::Regex(p) => {
+                let rebound = bound.is_some();
                 let closure = Value::regex_closure(
-                    std::sync::Arc::clone(&p),
+                    bound.unwrap_or_else(|| std::sync::Arc::clone(&p)),
                     scope,
                     // An anonymous declarator term's signature rides on the value;
                     // attaching the defining scope must not drop it.
@@ -345,10 +366,11 @@ impl Interpreter {
                     // the ones the phaser lift rewrote (#10550), and the
                     // pattern text still spells the phasers it took out.
                     base.regex_source_tree_arc().filter(|tree| {
-                        topic_only
-                            || tree.contains_array_interpolation()
-                            || tree.contains_regex_value_interpolation()
-                            || tree.interpolation_names().is_empty()
+                        !rebound
+                            && (topic_only
+                                || tree.contains_array_interpolation()
+                                || tree.contains_regex_value_interpolation()
+                                || tree.interpolation_names().is_empty())
                     }),
                     topic,
                     base.regex_declared_source_arc(),
@@ -362,6 +384,11 @@ impl Interpreter {
             }
             ValueView::RegexWithAdverbs(a) => {
                 let mut adv = a.clone();
+                if let Some(bound) = bound {
+                    let written = std::mem::replace(&mut adv.pattern, bound);
+                    adv.display_pattern
+                        .get_or_insert_with(|| std::sync::Arc::from(written.as_str()));
+                }
                 adv.captured = scope;
                 adv.topic = topic;
                 Value::regex_with_adverbs(adv)
@@ -1260,11 +1287,11 @@ impl Interpreter {
             ) {
                 continue;
             }
-            // A `:=` alias of a variable declared outside the loop
-            // (`my $y := $outer`, `my \w = $k`) holds that variable's own
-            // cell, named after it: the binding is the outer container, which
-            // a later write reaches, so the closure keeps the cell (#22400).
-            if self.capture_aliases_outer_variable(code, *sym, env) {
+            // A `:=` alias of another variable (`my $y := $outer`, `my \w =
+            // $k`) holds that variable's own cell: the binding is that
+            // container, which a later write reaches, so the closure keeps the
+            // cell (#22400).
+            if self.capture_aliases_variable(code, *sym, env) {
                 continue;
             }
             // A `:=` bind to an element (`my $x := @src[$i]`) holds the
@@ -1319,11 +1346,13 @@ impl Interpreter {
     }
 
     /// Whether the captured `sym` holds a cell another variable of the
-    /// creating frame is bound to, one no enclosing loop body declares: a
-    /// `:=` alias of an outer variable (#22400).
+    /// creating frame is bound to: a `:=` alias of an outer variable (#22400)
+    /// or of one the loop's body declares, whose container is new in each
+    /// iteration. A loop's parameter does not count, since its slot is written
+    /// again for the next element.
     // Cost: O(n), n = the creating frame's locals; only for a cell capture
     // the freeze would otherwise snapshot.
-    fn capture_aliases_outer_variable(&self, code: &CompiledCode, sym: Symbol, env: &Env) -> bool {
+    fn capture_aliases_variable(&self, code: &CompiledCode, sym: Symbol, env: &Env) -> bool {
         let Some(held) = env.get_sym(sym) else {
             return false;
         };
@@ -1335,11 +1364,13 @@ impl Interpreter {
             local.nanbox_bits() == bits
                 && code.locals_sym.get(idx).is_some_and(|&owner| {
                     owner != sym
-                        && !self
-                            .topic_state
-                            .loop_local_vars
-                            .iter()
-                            .any(|set| set.contains(&owner))
+                        && !code.for_loop_param_syms.contains(&owner)
+                        && !owner.with_str(|name| {
+                            self.topic_state
+                                .active_loop_param_names
+                                .iter()
+                                .any(|set| set.contains(name.trim_start_matches('$')))
+                        })
                 })
         })
     }

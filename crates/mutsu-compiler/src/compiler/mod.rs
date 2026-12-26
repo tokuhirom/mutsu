@@ -1414,6 +1414,12 @@ pub struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// The `my regex` / `token` / `rule` names of the active scopes with their
+    /// scope level, which `MY::` lists as `&name`.
+    scope_rule_decls: Vec<(usize, Symbol)>,
+    /// The names among the block-declared routines (`block_lexsub_decls`,
+    /// `enclosing_lexsubs`) that a `my regex` declares.
+    lexical_rules: Vec<Symbol>,
     /// Mainline blocks whose routines may be block-lexical frame lexicals,
     /// innermost last (ADR-20766, `block_lexical_routines.rs`).
     block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
@@ -2105,7 +2111,7 @@ pub struct Compiler {
     pending_rw_arg_list_callee: Option<String>,
     /// When true, the next `Expr::ArrayLiteral` compiled is the argument list
     /// of a parser-rewritten lvalue call (`$o.m($k, :d(0)) = v`,
-    /// `f($k, :d(0)) = v`): a fat-arrow / colonpair element is a NAMED
+    /// `f($k, :d(0)) = v`, `$code($k, :d(0)) = v`): a fat-arrow / colonpair element is a NAMED
     /// argument of the real callee, so it mints the named flavour (ADR-0021)
     /// as a call's own argument list would. Read and cleared at entry, like
     /// `pending_rw_arg_list_callee`.
@@ -2783,6 +2789,8 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            scope_rule_decls: Vec::new(),
+            lexical_rules: Vec::new(),
             block_lex_marks: Vec::new(),
             decl_transparent_levels: Vec::new(),
             unit_block_lexical_types: Default::default(),
@@ -4852,6 +4860,7 @@ impl Compiler {
         self.scope_routine_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexsub_decls.retain(|&(level, _)| level <= depth);
+        self.scope_rule_decls.retain(|&(level, _)| level <= depth);
         self.block_lexical_type_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexical_subset_decls

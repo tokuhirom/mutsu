@@ -362,7 +362,8 @@ impl Interpreter {
                     // `X::NoSuchSymbol` Failure (6.e), which the plain read
                     // answers.
                     ValueView::Hash(h) => h.declared_type.as_deref() != Some("PseudoStash"),
-                    ValueView::Array(..) => true,
+                    // A Capture holds the containers of the arguments.
+                    ValueView::Array(..) | ValueView::Capture { .. } => true,
                     ValueView::Instance { class_name, .. } => class_name == crate::sym!("Stash"),
                     _ => false,
                 }
@@ -439,6 +440,13 @@ impl Interpreter {
             self.stack.truncate(n - 2);
             self.stack.push(elem);
             return Ok(());
+        }
+        if is_positional
+            && let [.., target, index] = self.stack.as_slice()
+            && matches!(index.view(), ValueView::Sub(_))
+        {
+            let target = target.clone();
+            self.place_whatever_capture_index(&target);
         }
         if terminal
             && let [.., target, index] = self.stack.as_slice()

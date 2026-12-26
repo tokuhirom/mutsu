@@ -91,7 +91,7 @@ fn rule_scope(def: &FunctionDef) -> Symbol {
 /// The body that declared `package`'s lexical rule `name`, `None` when the
 /// package has no such lexical.
 // Cost: one read lock and a hash probe.
-fn lexical_scope(package: Symbol, name: Symbol) -> Option<Symbol> {
+pub(crate) fn lexical_scope(package: Symbol, name: Symbol) -> Option<Symbol> {
     DECL_SCOPES
         .read()
         .ok()
@@ -149,7 +149,8 @@ fn lexical_token_key(scope: &str, name: &str) -> Option<Symbol> {
 /// composed role's `my token comment` is in scope of the role's own rules
 /// only; a rule of another role calls the method `comment`.
 ///
-/// `None` when nothing is bound. Aliased (`<a=name>`), dotted (`<.name>`) and
+/// `None` when nothing is bound, as for the `<name>` of a code block, a quoted
+/// string or a capture (`$<name>`). Aliased (`<a=name>`), dotted (`<.name>`) and
 /// char-class (`<+name>`) references are left alone: a dotted call is a
 /// method call, and the other two still reach the lexical through the
 /// registry walk's fallback. Rewriting is idempotent: a bound reference is
@@ -164,66 +165,12 @@ pub(crate) fn bind_lexical_subrule_refs(def: &FunctionDef, pattern: &str) -> Opt
     }
     let scope = rule_scope(def);
     let pkg = package.resolve();
-    let bytes = pattern.as_bytes();
-    let mut out: Option<String> = None;
-    let mut copied = 0usize;
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] != b'<' || (i > 0 && bytes[i - 1] == b'\\') {
-            i += 1;
-            continue;
-        }
-        let mut j = i + 1;
-        let assertion = matches!(bytes.get(j), Some(b'?') | Some(b'!'));
-        if assertion {
-            j += 1;
-        }
-        let start = j;
-        if !bytes.get(j).is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_') {
-            i += 1;
-            continue;
-        }
-        while j < bytes.len() {
-            let b = bytes[j];
-            let joiner = (b == b'-' || b == b'\'')
-                && bytes.get(j + 1).is_some_and(|n| n.is_ascii_alphabetic() || *n == b'_');
-            if b.is_ascii_alphanumeric() || b == b'_' || joiner {
-                j += 1;
-            } else {
-                break;
-            }
-        }
-        let ident = &pattern[start..j];
-        let follows = &pattern[j..];
-        let plain_end = follows.starts_with('>')
-            || follows.starts_with('(')
-            || follows.starts_with(char::is_whitespace)
-            || follows
-                .strip_prefix(':')
-                .is_some_and(|args| !args.starts_with([':', 's']));
-        if !plain_end || ident == "sym" {
-            i = j;
-            continue;
-        }
-        if Symbol::lookup(ident)
-            .is_none_or(|name| lexical_scope(package, name) != Some(scope))
-        {
-            i = j;
-            continue;
-        }
-        let buf = out.get_or_insert_with(|| String::with_capacity(pattern.len() + 32));
-        buf.push_str(&pattern[copied..start]);
-        if assertion {
-            buf.push_str(&format!("{pkg}::&{ident}"));
-        } else {
-            buf.push_str(&format!("{ident}=.{pkg}::&{ident}"));
-        }
-        copied = j;
-        i = j;
-    }
-    let mut buf = out?;
-    buf.push_str(&pattern[copied..]);
-    Some(buf)
+    crate::regex_syntax::rule_call_sites::bind_rule_calls(pattern, |ident| {
+        let own = ident != "sym"
+            && Symbol::lookup(ident)
+                .is_some_and(|name| lexical_scope(package, name) == Some(scope));
+        own.then(|| format!("{pkg}::&{ident}"))
+    })
 }
 
 impl Interpreter {

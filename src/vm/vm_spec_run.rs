@@ -47,6 +47,9 @@ pub(crate) struct SpecResume {
     /// The body stopped inside a `do given`: its `DoGivenExpr` op, and the
     /// first op of the clause the frame starts with (`vm_spec_body_given`).
     pub(super) given_from: Option<(usize, usize)>,
+    /// The arguments the body ran with, when its `*@x` was packed for it:
+    /// the frame binds the same Array (`pack_method_slurpy`).
+    pub(super) packed_args: Option<Vec<Value>>,
 }
 
 /// The attribute stores a body has buffered, in body order.
@@ -114,7 +117,8 @@ impl Interpreter {
     }
 
     /// [`Self::try_planned_method_spec`], or with `light` set
-    /// [`Self::run_light_method_spec`].
+    /// [`Self::run_light_method_spec`]. For a plan with `lean_but_slurpy`,
+    /// `args` are packed (`pack_method_slurpy`).
     // Cost: as theirs.
     pub(super) fn run_planned_method_spec(
         &mut self,
@@ -125,7 +129,7 @@ impl Interpreter {
         (resume, light): (&mut Option<Box<SpecResume>>, Option<u8>),
     ) -> Option<Result<Value, RuntimeError>> {
         if !super::vm_spec_tier::spec_tier_enabled()
-            || !plan.lean
+            || !(plan.lean || plan.lean_but_slurpy)
             || plan.container_params
             || plan.named_slurpy
             || plan.where_guard.is_some()

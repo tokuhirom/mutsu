@@ -433,6 +433,8 @@ fn const_num_rhs(body: &CompiledCode, from: usize, to: usize) -> Option<Vec<f64>
                 let r = stack.pop()?;
                 stack.last_mut()?.extend(r);
             }
+            // The body checks these first (`match_nums_imports`).
+            OpCode::LexImportInfix { .. } => {}
             _ => return None,
         }
     }
@@ -440,6 +442,28 @@ fn const_num_rhs(body: &CompiledCode, from: usize, to: usize) -> Option<Vec<f64>
         Ok([nums]) => Some(nums),
         Err(_) => None,
     }
+}
+
+/// The import probes in front of the `|`s on the right side of the
+/// `MatchNums` at body op `at`, as `(chain, name)`: the numbers are what the
+/// side gives only while none finds an operator.
+// Cost: O(r), r = right-side ops.
+pub(super) fn match_nums_imports(
+    body: &CompiledCode,
+    at: usize,
+) -> impl Iterator<Item = (u32, u32)> {
+    let end = match body.ops.get(at) {
+        Some(OpCode::SmartMatchExpr { rhs_end, .. }) => *rhs_end as usize,
+        _ => at,
+    };
+    let side = body.ops.get(at + 1..end).unwrap_or_default();
+    side.iter().filter_map(|op| match op {
+        OpCode::LexImportInfix {
+            chain_idx,
+            name_idx,
+        } => Some((*chain_idx, *name_idx)),
+        _ => None,
+    })
 }
 
 /// The join an op at body op `at` that the tier does not compile can skip

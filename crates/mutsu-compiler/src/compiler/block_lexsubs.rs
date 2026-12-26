@@ -37,6 +37,7 @@ use super::frame_lexical_ast_scan::NamedApart;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, contains_word};
 use crate::symbol::Symbol;
+use mutsu_core::regex_syntax::rule_call_sites::calls_rule;
 
 impl Compiler {
     /// Record the plain routines `stmts` declares at its top level as bindings
@@ -52,6 +53,11 @@ impl Compiler {
                 && !self.block_lexsub_decls.contains(&(level, name))
             {
                 self.block_lexsub_decls.push((level, name));
+                if matches!(stmt, Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. })
+                    && !self.lexical_rules.contains(&name)
+                {
+                    self.lexical_rules.push(name);
+                }
             }
         }
     }
@@ -210,7 +216,36 @@ impl Compiler {
     /// records, r = its active routine declarations.
     pub(super) fn inherit_block_lexsubs(&self, sub: &mut Compiler) {
         sub.enclosing_lexsubs = self.lexsubs_in_scope();
+        sub.lexical_rules.clone_from(&self.lexical_rules);
         sub.enclosing_rules.clone_from(&self.enclosing_rules);
+    }
+
+    /// Hand a named sub's compiler the `my regex`es of the blocks around it.
+    /// It reaches their routines by name.
+    // Cost: O(1) without one, else as `lexsubs_in_scope`.
+    pub(super) fn inherit_lexical_rules(&self, sub: &mut Compiler) {
+        if self.lexical_rules.is_empty() {
+            return;
+        }
+        let mut names = self.lexsubs_in_scope();
+        names.retain(|name| self.lexical_rules.contains(name));
+        sub.enclosing_lexsubs = names;
+        sub.lexical_rules.clone_from(&self.lexical_rules);
+    }
+
+    /// Note the enclosing blocks' routines among the `captures` of a regex
+    /// literal compiled here ([`Self::note_lexsub_ref`]).
+    // Cost: O(c * r), c = the captures, r = as `reads_enclosing_lexsub`.
+    pub(super) fn note_regex_lexsubs(&mut self, captures: &[(Symbol, u32)]) {
+        for (amp, slot) in captures {
+            if *slot != crate::opcode::LEXSUB_BINDING {
+                continue;
+            }
+            let name = amp.with_str(|n| Symbol::intern(n.trim_start_matches('&')));
+            if self.reads_enclosing_lexsub(name) {
+                self.note_lexsub_ref(name);
+            }
+        }
     }
 
     /// The block-declared routines visible here, as
@@ -262,19 +297,24 @@ impl Compiler {
     /// the code is compiled when it first runs, wherever the regex is matched,
     /// so the literal holds their bindings as a closure would. A name the
     /// pattern merely mentions is captured too, which costs an entry and
-    /// changes nothing.
-    // Cost: O(1) for a pattern without a block, an interpolation or a call, else
-    // O(n * p), n = the routines, code variables and terms in scope, p =
-    // `pattern`.
+    /// changes nothing. A `my regex` of those scopes is held as well when the
+    /// pattern calls it (`<name>`), for the call to reach that very rule
+    /// (`regex_held_rules`).
+    // `<&name>` calls one too.
+    // Cost: O(1) for a pattern without a block, an interpolation or a rule
+    // call, else O(n * p), n = the routines, rules, code variables and terms in
+    // scope, p = `pattern`.
     pub(super) fn regex_code_routine_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
-        if !pattern.contains(['{', '(']) {
-            return self.regex_rule_captures(pattern);
+        let runs_code = pattern.contains(['{', '(', '&']);
+        if !runs_code && !pattern.contains('<') {
+            return Vec::new();
         }
         let vars = self.visible_code_var_names();
         let mut captures: Vec<(Symbol, u32)> = vars
             .iter()
             .filter(|amp| {
-                contains_word(pattern, &amp[1..])
+                runs_code
+                    && contains_word(pattern, &amp[1..])
                     && Self::plain_lexsub_ident(Symbol::intern(&amp[1..]))
             })
             .map(|amp| {
@@ -285,9 +325,18 @@ impl Compiler {
                 )
             })
             .collect();
-        for name in self.lexsubs_in_scope() {
+        let mut names = self.lexsubs_in_scope();
+        for &rule in &self.enclosing_rules {
+            if !names.contains(&rule) {
+                names.push(rule);
+            }
+        }
+        for name in names {
             let amp = format!("&{name}");
-            if !vars.contains(&amp) && contains_word(pattern, name.as_str()) {
+            if !vars.contains(&amp)
+                && ((runs_code && contains_word(pattern, name.as_str()))
+                    || calls_rule(pattern, name.as_str()))
+            {
                 captures.push((Symbol::intern(&amp), crate::opcode::LEXSUB_BINDING));
             }
         }
@@ -298,7 +347,7 @@ impl Compiler {
             &self.enclosing_term_constants,
         ];
         for name in terms.into_iter().flatten() {
-            if contains_word(pattern, name) {
+            if runs_code && contains_word(pattern, name) {
                 let key = crate::term_names::term_key(name);
                 let slot = self.local_map.get(key.as_str()).copied();
                 captures.push((
@@ -311,6 +360,49 @@ impl Compiler {
         captures.sort_by_key(|(name, _)| name.as_str());
         captures.dedup();
         captures
+    }
+
+    /// Those of [`Self::regex_code_routine_captures`] that are a `my regex`.
+    // Cost: O(1) outside the scope of one, else as
+    // `regex_code_routine_captures`.
+    pub(super) fn regex_rule_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
+        if self.lexical_rules.is_empty() && self.enclosing_rules.is_empty() {
+            return Vec::new();
+        }
+        let mut captures = self.regex_code_routine_captures(pattern);
+        captures.retain(|(amp, slot)| {
+            *slot == crate::opcode::LEXSUB_BINDING
+                && self
+                    .lexical_rules
+                    .iter()
+                    .chain(&self.enclosing_rules)
+                    .any(|rule| crate::symbol::amp_sym(*rule) == *amp)
+        });
+        captures
+    }
+
+    /// The `captures` of the rule `name`'s declaration, minus its own binding
+    /// and its `params`.
+    // Cost: O(c * p), c = the captures, p = the parameters.
+    pub(super) fn without_own_names(
+        captures: Option<std::sync::Arc<Vec<(Symbol, u32)>>>,
+        name: Symbol,
+        params: &[String],
+    ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
+        let own_binding = crate::symbol::amp_sym(name);
+        let own = |held: Symbol| {
+            held == own_binding
+                || held.with_str(|held| {
+                    params
+                        .iter()
+                        .any(|param| held == param.trim_start_matches('$'))
+                })
+        };
+        let mut captures = captures?;
+        if captures.iter().any(|(held, _)| own(*held)) {
+            std::sync::Arc::make_mut(&mut captures).retain(|(held, _)| !own(*held));
+        }
+        (!captures.is_empty()).then_some(captures)
     }
 
     /// Compile the body of the routine `sub`, whose rules (`my regex g`) and
@@ -332,29 +424,6 @@ impl Compiler {
                 self.enclosing_rules.push(name);
             }
         }
-    }
-
-    /// The rules and routines of the scopes around a regex literal that it
-    /// may call as `<name>`, for a pattern that holds no code.
-    // Cost: O(1) for a pattern without `<`, else O(n * p), n = the routines
-    // in scope, p = `pattern`.
-    fn regex_rule_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
-        if !pattern.contains('<') {
-            return Vec::new();
-        }
-        let mut names = self.lexsubs_in_scope();
-        for &rule in &self.enclosing_rules {
-            if !names.contains(&rule) {
-                names.push(rule);
-            }
-        }
-        let mut captures: Vec<(Symbol, u32)> = names
-            .into_iter()
-            .filter(|name| contains_word(pattern, name.as_str()))
-            .map(|name| (crate::symbol::amp_sym(name), crate::opcode::LEXSUB_BINDING))
-            .collect();
-        captures.sort_by_key(|(amp, _)| amp.as_str());
-        captures
     }
 
     /// Whether `name` (with its `&`) is a routine's name rather than a code

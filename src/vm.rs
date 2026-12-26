@@ -947,6 +947,7 @@ mod vm_spec_ops;
 mod vm_spec_osr;
 mod vm_spec_reduce;
 mod vm_spec_run;
+mod vm_spec_slip_call;
 mod vm_spec_stack;
 mod vm_spec_str_cmp;
 mod vm_spec_sub;
