@@ -439,6 +439,9 @@ impl Interpreter {
         // A body that can observe nothing below runs light (#8335).
         if explicit_topic.is_none()
             && !capture_rw_topic
+            // The light call runs every `where` and reports a failure in full.
+            && !((constraints_verified || suppress_bind_enhance)
+                && data.param_defs.iter().any(|pd| pd.where_constraint.is_some()))
             && let Some(out) = self.try_call_closure_light(data, cc, &args, compiled_fns, false)
         {
             return out;

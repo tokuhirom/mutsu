@@ -64,7 +64,7 @@ use std::borrow::Cow;
 
 /// How a qualifying call's arguments bind (`try_call_closure_light`).
 #[derive(Clone, Copy)]
-enum LightBind<'a> {
+pub(super) enum LightBind<'a> {
     /// A bare-identifier signature: `closure_light_bind`'s item binding.
     Legacy,
     /// A plain `ParamDef` signature: `closure_light_def_bind`'s.
@@ -88,6 +88,8 @@ struct LightAdmission<'a> {
     /// body calls a method that looks at names, or the caller holds a
     /// container under a parameter's name.
     needs_names: bool,
+    /// A parameter has a `where` clause to run before the body.
+    runs_wheres: bool,
 }
 
 /// Make `frame`, the env of a call of `data`, resolve a lexical through the
@@ -593,6 +595,16 @@ impl Interpreter {
         if shape.written_params != 0 && !self.light_copies_take_stores(cc, shape, &bind) {
             return None;
         }
+        let mut runs_wheres = false;
+        if let LightBind::Def(params) = bind
+            && params.iter().any(crate::vm::LightDefParam::checked)
+        {
+            // A clause reads its variables by name, from the closure's scope.
+            if !self.light_params_can_be_named(data, cc) {
+                return None;
+            }
+            runs_wheres = true;
+        }
         let admitted = match bind {
             // `closure_light_def_bind`'s argument gate, less its source-name
             // half for a plain parameter: a source hands a plain parameter
@@ -664,7 +676,8 @@ impl Interpreter {
             bind,
             upvalues,
             returns,
-            needs_names: needs_names || names_params,
+            needs_names: needs_names || names_params || runs_wheres,
+            runs_wheres,
         })
     }
 
@@ -696,9 +709,11 @@ impl Interpreter {
             .all(|i| {
                 params[i].copy()
                     && self.env_free_name_checks(cc, &cc.locals[i], i, (false, false))
-                    && !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(
-                        params[i].sym(),
-                    )
+                    // A typed one's record is the call's own.
+                    && (params[i].nominal().is_some()
+                        || !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(
+                            params[i].sym(),
+                        ))
             })
     }
 
@@ -799,6 +814,7 @@ impl Interpreter {
         // the tier's own entry costs.
         let tiered = !shape.routine
             && shape.written_params == 0
+            && !admitted.runs_wheres
             && !shape.uses_capture_env()
             && (shape.declares(cc)
                 || !shape.lexical_calls.is_empty()
@@ -886,6 +902,7 @@ impl Interpreter {
                     self.lexicals.unmark_readonly_sym(sym);
                 }
             }
+            self.record_light_copy_types(data, &admitted.bind);
         }
 
         let saved_line = self.cur_source_line;
@@ -919,7 +936,11 @@ impl Interpreter {
         let frame_caller_code = self.current_code;
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let entry_call_depth = self.call_frames.len();
+        let mut unbound = None;
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if admitted.runs_wheres {
+                self.run_light_closure_wheres(data, &admitted.bind, &mut unbound)?;
+            }
             if spec_framed {
                 match self.try_closure_spec(data, cc, upvalues, params, compiled_fns, true) {
                     ClosureSpec::Done(result) => {
@@ -994,6 +1015,9 @@ impl Interpreter {
             saved_line,
             entry_given_depth,
         );
+        if let Some(args) = unbound {
+            return result.map_err(|e| self.light_closure_bind_error(e, data, &args));
+        }
         self.check_light_return(data, cc, admitted.returns && !failed, result)
     }
 
@@ -1070,7 +1094,10 @@ impl Interpreter {
             return false;
         };
         if ip + 2 != code.ops.len()
-            || (slot < shape.params as usize && shape.written_params & (1u64 << slot) == 0)
+            || (slot < shape.params as usize
+                && (shape.written_params & (1u64 << slot) == 0
+                    // A typed copy's container knows its type.
+                    || crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym)))
             || code.local_sym(slot) != Some(sym)
             || !self
                 .locals
