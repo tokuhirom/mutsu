@@ -139,8 +139,8 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
 // d = the declarations.
 fn dynvar_decls(pattern: &RegexPattern, atoms: &[RegexAtom]) -> Box<[String]> {
     use crate::runtime::methods_grammar::{deferred_dynvar_decl, dynamic_decl_var_key};
-    let declaration = |atom| match atom {
-        &RegexAtom::VarDecl { ref code }
+    let declaration = |atom: &RegexAtom| match atom {
+        RegexAtom::VarDecl { code }
             if !super::rx_temporize::is_temporizing(code)
                 && dynamic_decl_var_key(code).is_some() =>
         {
