@@ -70,11 +70,11 @@ impl Interpreter {
                     caps
                 });
         }
-        self.regex_match_end_from_caps_in_pkg(&parsed, orig_chars, pos, pkg)
-            .map(|(end, mut caps)| {
-                caps.finish_span(pos, end);
-                caps.set_target(Some(target.clone()));
-                caps
-            })
+        let (end, mut caps) =
+            self.regex_match_end_from_caps_in_pkg(&parsed, orig_chars, pos, pkg)?;
+        caps.finish_span(pos, end);
+        caps.set_target(Some(target.clone()));
+        self.persist_embedded_my_decls(&caps, &HashSet::new());
+        Some(caps)
     }
 }

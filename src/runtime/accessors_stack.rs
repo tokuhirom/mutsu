@@ -1666,14 +1666,20 @@ impl Interpreter {
     /// `group-of { … my class Foo {} … }` named the class `Test::Util::Foo`
     /// and every message quoting it diverged from raku
     /// (roast/integration/error-reporting.t).
-    // Cost: O(1).
+    ///
+    /// A block of a role's method carries the role as its package; called in
+    /// the composition its method runs in, it stays there.
+    // Cost: O(1); O(n), n = the length of the running package's name, in a
+    // role body's composition scope.
     pub(crate) fn enter_closure_package(
         &mut self,
         data: &crate::value::SubData,
     ) -> Option<CurrentPackageGuard> {
         let pkg = data.package.as_str();
-        (data.package != self.current_package_sym()
+        let current = self.current_package_sym();
+        (data.package != current
             && !pkg.is_empty()
+            && !self.runs_in_composition_of(data.package, current)
             && !crate::runtime::utils::has_routine_scope_marker(pkg))
         .then(|| self.enter_package_guarded_sym(data.package))
     }

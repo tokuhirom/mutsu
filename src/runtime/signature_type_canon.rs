@@ -170,6 +170,12 @@ impl Interpreter {
             if self.env_key_imported_by_loader(sym) {
                 return None;
             }
+            // `T` of an enclosing `::T $x` is another type in each call, while
+            // the compiled body of the declared routine is shared by all of
+            // them: it stays the spelling, resolved where a call binds it.
+            if self.has_type_capture_binding(base) {
+                return None;
+            }
             self.resolve_type_alias_chain(base)?
         };
         // Preserve subset identity across signature reflection: a lexical

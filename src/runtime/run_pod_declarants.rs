@@ -23,9 +23,12 @@ impl Interpreter {
         let mut declarants = ValueMap::default();
         self.declarator_docs.lexical_types = Default::default();
         // Only a declarator block reads a declarant: a unit without one needs
-        // none, and building them clones every routine body.
+        // none, and `documented` keeps the others to the documented ones,
+        // since building one clones its routine's body.
         if !self.declarator_docs.doc_comment_list.is_empty() {
+            let documented = DocumentedKeys::of(&self.declarator_docs.doc_comment_list);
             let mut scan = PodDeclarants {
+                documented: &documented,
                 package: DeclaringPackage {
                     name: "GLOBAL".to_string(),
                     storage: "GLOBAL".to_string(),
@@ -85,26 +88,52 @@ fn lexical_type_storage(
     Some(format!("{qualified}\u{0}{decl_id}"))
 }
 
-/// File a declarant under its plain key, and -- for a `multi` candidate --
-/// under the `<key>/multi.<n>` form the parser's doc table
-/// (`parser::decl_doc`) uses to keep one candidate's `#|` comment from
-/// overwriting its siblings'. The counter map spans the whole compilation
-/// unit, exactly as the parser's does, so the two agree on which
-/// candidate is which.
-fn insert_pod_declarant(
-    out: &mut ValueMap,
-    multi_counters: &mut HashMap<String, usize>,
-    key: String,
-    is_multi: bool,
-    value: Value,
-) {
-    if is_multi {
-        let counter = multi_counters.entry(key.clone()).or_insert(0);
-        let multi_key = format!("{key}/multi.{counter}");
-        *counter += 1;
-        out.insert(multi_key, value.clone());
+/// The keys the unit's declarator blocks look their declarants up by
+/// (`add_declarator_pod_entries`).
+struct DocumentedKeys {
+    keys: HashSet<String>,
+    /// Whether any parameter carries documentation.
+    params: bool,
+}
+
+impl DocumentedKeys {
+    // Cost: O(n), n = total length of the keys in `docs`.
+    fn of(docs: &[DocComment]) -> Self {
+        let mut keys = HashSet::new();
+        for doc in docs.iter().filter(|doc| !doc.is_anonymous) {
+            keys.insert(doc.key.clone());
+            keys.insert(doc.wherefore_name.clone());
+        }
+        Self {
+            keys,
+            params: docs.iter().any(|doc| doc.kind == DocDeclKind::Param),
+        }
     }
-    out.insert(key, value);
+}
+
+/// The keys a routine's declarant is filed under: its plain key, and -- for a
+/// `multi` candidate -- the `<key>/multi.<n>` form the parser's doc table
+/// (`parser::decl_doc`) uses to keep one candidate's `#|` comment from
+/// overwriting its siblings'. Empty when no comment asks for either. The
+/// counter map spans the whole compilation unit, exactly as the parser's
+/// does, and counts undocumented candidates too, so the two agree on which
+/// candidate is which.
+fn routine_declarant_keys(
+    documented: &DocumentedKeys,
+    multi_counters: &mut HashMap<String, usize>,
+    key: &str,
+    is_multi: bool,
+) -> Vec<String> {
+    let mut keys = vec![key.to_string()];
+    if is_multi {
+        let counter = multi_counters.entry(key.to_string()).or_insert(0);
+        keys.push(format!("{key}/multi.{counter}"));
+        *counter += 1;
+    }
+    if !keys.iter().any(|key| documented.keys.contains(key)) {
+        keys.clear();
+    }
+    keys
 }
 
 /// File one concrete `Parameter` per declared parameter, under the
@@ -145,6 +174,7 @@ fn collect_pod_param_declarants(owner_key: &str, param_defs: &[ParamDef], out: &
 fn record_pod_declarant(
     stmt: &Stmt,
     declaring: &DeclaringPackage,
+    documented: &DocumentedKeys,
     out: &mut ValueMap,
     multi_counters: &mut HashMap<String, usize>,
 ) {
@@ -160,28 +190,29 @@ fn record_pod_declarant(
             multi,
             ..
         } => {
+            let key = format!("&{}", name.resolve());
+            if documented.params {
+                collect_pod_param_declarants(&key, param_defs, out);
+            }
+            let keys = routine_declarant_keys(documented, multi_counters, &key, *multi);
+            if keys.is_empty() {
+                return;
+            }
             let mut sub_env = crate::env::Env::new();
             if *multi {
                 sub_env.insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
             }
             record_declarant_return_type(&mut sub_env, return_type.as_deref());
-            let key = format!("&{}", name.resolve());
-            collect_pod_param_declarants(&key, param_defs, out);
-            insert_pod_declarant(
-                out,
-                multi_counters,
-                key,
-                *multi,
-                Value::make_sub(
-                    crate::symbol::Symbol::intern(package),
-                    *name,
-                    params.clone(),
-                    param_defs.clone(),
-                    body.clone(),
-                    *is_rw,
-                    sub_env,
-                ),
+            let declarant = Value::make_sub(
+                crate::symbol::Symbol::intern(package),
+                *name,
+                params.clone(),
+                param_defs.clone(),
+                body.clone(),
+                *is_rw,
+                sub_env,
             );
+            out.extend(keys.into_iter().map(|key| (key, declarant.clone())));
         }
         Stmt::MethodDecl {
             name,
@@ -194,6 +225,14 @@ fn record_pod_declarant(
             multi,
             ..
         } => {
+            let key = crate::qualified::qualified_text(package, name).as_str();
+            if documented.params {
+                collect_pod_param_declarants(key, param_defs, out);
+            }
+            let keys = routine_declarant_keys(documented, multi_counters, key, *multi);
+            if keys.is_empty() {
+                return;
+            }
             let mut method_env = crate::env::Env::new();
             if *multi {
                 method_env.insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
@@ -280,23 +319,16 @@ fn record_pod_declarant(
                     trait_args: Vec::new(),
                 });
             }
-            let key = crate::qualified::qualified_text(package, name).as_str();
-            collect_pod_param_declarants(key, param_defs, out);
-            insert_pod_declarant(
-                out,
-                multi_counters,
-                key.to_string(),
-                *multi,
-                Value::make_sub(
-                    crate::symbol::Symbol::intern(package),
-                    *name,
-                    method_params,
-                    method_param_defs,
-                    body.clone(),
-                    *is_rw,
-                    method_env,
-                ),
+            let declarant = Value::make_sub(
+                crate::symbol::Symbol::intern(package),
+                *name,
+                method_params,
+                method_param_defs,
+                body.clone(),
+                *is_rw,
+                method_env,
             );
+            out.extend(keys.into_iter().map(|key| (key, declarant.clone())));
         }
         Stmt::HasDecl {
             name,
@@ -308,6 +340,10 @@ fn record_pod_declarant(
         } => {
             let bare = name.resolve();
             let full_name = format!("{sigil}!{bare}");
+            let key = crate::qualified::qualified_text(package, &full_name).as_str();
+            if !documented.keys.contains(key) {
+                return;
+            }
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("name".to_string(), Value::str(full_name.clone()));
             attrs.insert("__mutsu_attr_name".to_string(), Value::str(bare));
@@ -337,7 +373,6 @@ fn record_pod_declarant(
                 sigil: *sigil,
                 name: *name,
             };
-            let key = crate::qualified::qualified_text(package, &full_name).as_str();
             let attribute = super::attribute_identity::attribute_meta_object(identity, attrs);
             out.insert(nth_key(key, declaring.nth), attribute.clone());
             out.insert(key.to_string(), attribute);
@@ -371,6 +406,7 @@ pub(super) fn nth_key(key: &str, nth: usize) -> String {
 struct PodDeclarants<'a> {
     /// The package the current statement declares into.
     package: DeclaringPackage,
+    documented: &'a DocumentedKeys,
     out: &'a mut ValueMap,
     multi_counters: HashMap<String, usize>,
     types: super::lexical_type_docs::TypeCounter,
@@ -383,7 +419,13 @@ impl<'ast> crate::ast_visit::Visit<'ast> for PodDeclarants<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        record_pod_declarant(stmt, &self.package, self.out, &mut self.multi_counters);
+        record_pod_declarant(
+            stmt,
+            &self.package,
+            self.documented,
+            self.out,
+            &mut self.multi_counters,
+        );
         let name = match stmt {
             Stmt::ClassDecl { name, .. }
             | Stmt::RoleDecl { name, .. }

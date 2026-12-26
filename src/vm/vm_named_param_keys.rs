@@ -1,15 +1,14 @@
 //! Which named arguments a named parameter takes on the fast binders
 //! (`named_param_fast_eligible`, `bind_named_param_fast`, the lean frame):
-//! a plain `:@x`/`:%x`, an `is copy` one, and a named alias's two names.
+//! a plain `:@x`/`:%x`, an `is copy` one, and a named alias's names.
 
 use super::*;
 
-/// The inner parameter of a named alias `:fb(:$functional-bounds)`: one
-/// plain, untyped, default-less named scalar whose local the alias binds too
-/// (`MethodFramePlan::build`). The outer parameter keeps the type, default
-/// and traits; an argument under either name binds both.
+/// The inner parameter of the named alias `pd`, when both are what the fast
+/// binders take: a plain, untyped, default-less named scalar. `inner` may be
+/// an alias itself (`:deep(:deep-copy(:$clone))`).
 // Cost: O(1).
-pub(crate) fn named_alias_inner(pd: &crate::ast::ParamDef) -> Option<&crate::ast::ParamDef> {
+fn alias_link(pd: &crate::ast::ParamDef) -> Option<&crate::ast::ParamDef> {
     let [inner] = pd.sub_signature.as_deref()? else {
         return None;
     };
@@ -25,10 +24,8 @@ pub(crate) fn named_alias_inner(pd: &crate::ast::ParamDef) -> Option<&crate::ast
         && pd.named_alias
         && plain(&pd.name)
         && inner.named
-        && !inner.named_alias
+        && inner.named_alias == inner.sub_signature.is_some()
         && plain(&inner.name)
-        && inner.name != pd.name
-        && inner.sub_signature.is_none()
         && inner.type_constraint.is_none()
         && inner.type_capture.is_none()
         && inner.default.is_none()
@@ -44,14 +41,51 @@ pub(crate) fn named_alias_inner(pd: &crate::ast::ParamDef) -> Option<&crate::ast
     .then_some(inner)
 }
 
+/// The innermost parameter of a named alias `:fb(:$functional-bounds)` or a
+/// nested one `:deep(:deep-copy(:$clone))`: one plain, untyped, default-less
+/// named scalar whose local the alias binds too (`MethodFramePlan::build`).
+/// The outer parameter keeps the type, default and traits; an argument under
+/// any of the names binds them all. `None` for another shape, and when a
+/// name repeats.
+// Cost: O(n^2), n = names of the alias (two for most).
+pub(crate) fn named_alias_inner(pd: &crate::ast::ParamDef) -> Option<&crate::ast::ParamDef> {
+    let mut inner = alias_link(pd)?;
+    while inner.named_alias {
+        inner = alias_link(inner)?;
+    }
+    let repeats = |name: &str| {
+        1 < std::iter::once(pd)
+            .chain(alias_links(pd))
+            .filter(|p| p.name == name)
+            .count()
+    };
+    (!repeats(&pd.name) && !alias_links(pd).any(|p| repeats(&p.name))).then_some(inner)
+}
+
+/// The parameters nested in the alias `pd`, outermost first.
+// Cost: O(1) a step.
+fn alias_links(pd: &crate::ast::ParamDef) -> impl Iterator<Item = &crate::ast::ParamDef> {
+    std::iter::successors(alias_link(pd), |inner| alias_link(inner))
+}
+
+/// The names nested in the named alias `pd` ([`named_alias_inner`]),
+/// outermost first; nothing for any other parameter.
+// Cost: as `named_alias_inner`, then O(1) a step.
+pub(crate) fn named_alias_names(pd: &crate::ast::ParamDef) -> impl Iterator<Item = &str> {
+    named_alias_inner(pd)
+        .map(|_| alias_links(pd).map(|p| p.name.as_str()))
+        .into_iter()
+        .flatten()
+}
+
 /// The value of the last named argument the named parameter `pd` binds: its
 /// fast match key (`named_param_fast_match_key`, `plain_aggregate_named_key`)
-/// or, for an alias, its inner parameter's name.
-// Cost: O(a), a = arguments.
+/// or, for an alias, one of its nested names.
+// Cost: O(a * n), a = arguments, n = names of the parameter.
 pub(crate) fn named_arg_value(pd: &crate::ast::ParamDef, args: &[Value]) -> Option<Value> {
     let key = crate::runtime::Interpreter::named_param_fast_match_key(pd)
         .or_else(|| plain_aggregate_named_key(pd).map(|(_, key)| key))?;
-    let alias = named_alias_inner(pd).map(|inner| inner.name.as_str());
+    let alias = named_alias_inner(pd).is_some();
     args.iter().rev().find_map(|a| {
         let a = a.unwrap_varref();
         // The tag test spares the positional arguments a full `view()`.
@@ -59,7 +93,9 @@ pub(crate) fn named_arg_value(pd: &crate::ast::ParamDef, args: &[Value]) -> Opti
             return None;
         }
         match a.view() {
-            ValueView::Pair(k, v) if k.as_str() == key || alias == Some(k.as_str()) => {
+            ValueView::Pair(k, v)
+                if k.as_str() == key || (alias && alias_links(pd).any(|p| p.name == *k)) =>
+            {
                 // A variable bound to a missing element gives a parameter
                 // that binds values what it reads as (#24468).
                 Some(
@@ -83,7 +119,7 @@ pub(crate) fn named_param_takes_key(pd: &crate::ast::ParamDef, k: &str) -> bool 
         && (crate::runtime::Interpreter::named_param_fast_match_key(pd)
             .or_else(|| plain_aggregate_named_key(pd).map(|(_, key)| key))
             == Some(k)
-            || named_alias_inner(pd).is_some_and(|inner| inner.name == k))
+            || named_alias_names(pd).any(|name| name == k))
 }
 
 /// No trait but `is copy`, which the fast binders' named arm gives its own

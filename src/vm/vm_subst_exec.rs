@@ -355,6 +355,7 @@ impl Interpreter {
         let outcome = crate::runtime::runtime_init::surface_regex_error(
             self.run_subst_with_qq_thunks(&op, qq_thunks),
         )?;
+        self.drain_pending_local_updates_after_call(code);
         if outcome.matched {
             self.write_subst_topic_checked(code, Value::str(outcome.text))?;
         }
@@ -427,6 +428,7 @@ impl Interpreter {
         let outcome = crate::runtime::runtime_init::surface_regex_error(
             self.run_subst_with_qq_thunks(&op, qq_thunks),
         )?;
+        self.drain_pending_local_updates_after_call(code);
         // S/// sets $/ to the match (without mutating $_) and yields the string.
         let slash = outcome.slash.clone();
         self.env_mut().assign_match_var(slash.clone());

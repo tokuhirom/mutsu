@@ -27,8 +27,12 @@
 //! On a replay the lane checks again what can change without a registry
 //! write: the lexical remap of the written qualifier (another scope may name
 //! another class), a wrap of the method, a user `^find_method`, a pending
-//! accessor-ref request. It takes only arguments the probe chain hands on
-//! unchanged: plain values, no named or spread arguments, no containers.
+//! accessor-ref request. It takes any call whose arguments the probe chain
+//! hands on unchanged: plain values. A call with a named argument, a
+//! variable's own cell or an `Array`/`Hash` (`self.A::copy($from, :$clone)`)
+//! is taken only when the method has a call plan for it, which was decided
+//! for exactly those argument kinds, as the plain-method lane takes one. A
+//! spread (`|@a`) is not taken.
 //! It then runs the frame exactly as `dispatch_qualified_call` does: the
 //! qualifier's dispatch frame (deferral follows the qualifier's chain), the
 //! resolved body, the attribute commit and the returned-Proxy fetch. The body
@@ -108,6 +112,7 @@ impl Interpreter {
     // qualifier's remap; then the method body.
     pub(super) fn try_qualified_method_lane(
         &mut self,
+        code: &CompiledCode,
         name: super::vm_call_method_ops::MethodName<'_>,
         arity: u32,
         modifier_idx: Option<u32>,
@@ -117,7 +122,6 @@ impl Interpreter {
         if self.caches.qualified_method_memo.is_empty()
             || modifier_idx.is_some()
             || quoted
-            || arg_sources_idx.is_some()
             || self.accessor_ref().get()
             || self.caches.qualified_method_memo_generation
                 != self.types.registry_write_generation()
@@ -134,39 +138,64 @@ impl Interpreter {
             .qualified_method_memo
             .get(&(class_name, name.sym))?
             .clone();
-        if !self.stack[base + 1..].iter().all(qualified_lane_arg)
+        if !self.stack[base + 1..].iter().all(qualified_plan_arg)
             || self.types.registry().method_name_ever_wrapped(&memo.actual)
             || self.lexical_env_remap_name(&memo.written) != memo.qualifier
         {
             return None;
         }
+        // `true` means a `|` spread at the call site.
+        let decoded = self.decode_arg_sources_shared(code, arg_sources_idx);
+        if decoded.as_ref().is_some_and(|(_, spread)| *spread) {
+            return None;
+        }
         let args = self.stack.split_off(base + 1);
         let target = self.stack.pop()?;
-        self.dispatch.call_arg_source_slots.clear();
-        self.dispatch.set_pending_call_arg_sources(None);
-        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "qualified-lane");
-        Some(self.run_qualified_method_memo(&memo, name.sym, target, args))
-    }
-
-    /// `dispatch_qualified_call`'s frame around the recorded method: through
-    /// the method's call plan (`vm_method_call_plan`) when it has one for
-    /// these argument types, else through the resolved-method runner.
-    /// `called` is the name as called, qualifier included.
-    // Cost: the method body, plus O(a) to key the plan, a = arguments.
-    fn run_qualified_method_memo(
-        &mut self,
-        memo: &QualifiedMethodMemo,
-        called: Symbol,
-        target: Value,
-        args: Vec<Value>,
-    ) -> Result<Value, RuntimeError> {
-        let (target, args) = match self.qualified_method_plan(memo, called, &target, &args) {
-            Some(plan) => match self.replay_qualified_plan(memo, &plan, target, args) {
-                Ok(result) => return result,
+        let plan = self.qualified_method_plan(&memo, name.sym, &target, &args);
+        let plain = args.iter().all(qualified_lane_arg);
+        if !plain && plan.is_none() {
+            self.stack.push(target);
+            self.stack.extend(args);
+            return None;
+        }
+        // With no source to publish the companion slots are stale ones.
+        if decoded.is_none() {
+            self.dispatch.call_arg_source_slots.clear();
+        }
+        self.dispatch
+            .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
+        let (target, args) = match plan {
+            Some(plan) => match self.replay_qualified_plan(&memo, &plan, target, args) {
+                Ok(result) => {
+                    crate::vm::vm_stats::record_dispatch_entry_outcome(
+                        "callmethod",
+                        "qualified-lane",
+                    );
+                    return Some(result);
+                }
                 Err(declined) => declined,
             },
             None => (target, args),
         };
+        if !plain {
+            self.stack.push(target);
+            self.stack.extend(args);
+            return None;
+        }
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "qualified-lane");
+        Some(self.run_qualified_method_memo(&memo, target, args))
+    }
+
+    /// `dispatch_qualified_call`'s frame around the recorded method, run
+    /// through the resolved-method runner: the call has no plan
+    /// (`vm_method_call_plan`), or its plan declined these arguments.
+    // Cost: the method body.
+    fn run_qualified_method_memo(
+        &mut self,
+        memo: &QualifiedMethodMemo,
+        target: Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
         let ValueView::Instance { attributes, .. } = target.view() else {
             return Err(RuntimeError::new(
                 "qualified method lane: receiver is not an instance",
@@ -307,6 +336,28 @@ impl Interpreter {
             return self.proxy_fetch(&result, None, &memo.qualifier, &attributes.to_map(), 0);
         }
         Ok(result)
+    }
+}
+
+/// An argument a call plan may be decided for (`plan_arg_kind_ok`) that no
+/// probe in the chain rewrites or reifies on the way: a plain value, an
+/// `Array`/`Hash`, or a variable's own cell holding one, alone or as a named
+/// argument's value.
+// Cost: O(1).
+fn qualified_plan_arg(arg: &Value) -> bool {
+    let holds_plain = |v: &Value| {
+        let plain =
+            |v: &Value| qualified_lane_arg(v) || v.is_array_view_value() || v.is_hash_view_value();
+        !v.needs_hllize_for_binding()
+            && if v.is_container_ref() {
+                plain(&v.deref_container())
+            } else {
+                plain(v)
+            }
+    };
+    match arg.is_string_pair_value().then(|| arg.view()) {
+        Some(ValueView::Pair(_, value)) => holds_plain(value),
+        _ => holds_plain(arg),
     }
 }
 

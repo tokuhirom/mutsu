@@ -77,6 +77,27 @@ impl Interpreter {
         let left_name = crate::vm::vm_value_helpers::const_str(code, left_name_idx);
         let right_name = crate::vm::vm_value_helpers::const_str(code, right_name_idx);
 
+        // A package's variable (`our $a`) is the cell of its store, and a
+        // variable the running sub closes over its captured cell. No other
+        // cell stands for it, so there a difference decides too (#24514).
+        let mut package_cell = |name_idx: u32, slot: u32| {
+            if slot != crate::opcode::NO_LOCAL_SLOT {
+                return None;
+            }
+            let sym = code.const_sym(name_idx);
+            let cell = if crate::qualified::is_qualified(sym) {
+                self.get_our_var(&self.package_container_key(sym.as_str()))
+            } else {
+                self.outer_store_lexical_cell(code, sym)
+                    .or_else(|| self.lexsub_frame_cell_of(code, sym).cloned())
+                    .or_else(|| self.unit_lexical_slot(sym.as_str(), Some(sym)))
+            };
+            cell.filter(Value::is_container_ref)
+        };
+        let (left_package, right_package) = (
+            package_cell(left_name_idx, left_slot),
+            package_cell(right_name_idx, right_slot),
+        );
         // Both names hold the SAME shared cell in their own local slots (two
         // light-bound `is rw` or sigilless parameters given one variable):
         // one container, though the light binders record no by-name alias for
@@ -97,14 +118,33 @@ impl Interpreter {
             .filter(|v| matches!(v.view(), ValueView::ContainerRef(_)))
             .cloned()
         };
-        if let (Some(a), Some(b)) = (
-            slot_cell(left_name, left_slot),
-            slot_cell(right_name, right_slot),
-        ) && let (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) = (a.view(), b.view())
-            && crate::gc::Gc::ptr_eq(&Self::value_cell_of(&x), &Self::value_cell_of(&y))
+        let is_package = left_package.is_some() || right_package.is_some();
+        // A scalar slot bound to the package's variable holds its cell, so a
+        // slot without one is another variable.
+        let plain_slot = |name: &str, slot: u32| {
+            slot != crate::opcode::NO_LOCAL_SLOT
+                && !name.starts_with(['@', '%', '&'])
+                && self
+                    .locals
+                    .get(slot as usize)
+                    .is_some_and(|v| !v.is_container_ref())
+        };
+        if (left_package.is_some() && plain_slot(right_name, right_slot))
+            || (right_package.is_some() && plain_slot(left_name, left_slot))
         {
-            self.stack.push(Value::TRUE);
+            self.stack.push(Value::FALSE);
             return;
+        }
+        if let (Some(a), Some(b)) = (
+            left_package.or_else(|| slot_cell(left_name, left_slot)),
+            right_package.or_else(|| slot_cell(right_name, right_slot)),
+        ) && let (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) = (a.view(), b.view())
+        {
+            let same = crate::gc::Gc::ptr_eq(&Self::value_cell_of(&x), &Self::value_cell_of(&y));
+            if same || is_package {
+                self.stack.push(Value::truth(same));
+                return;
+            }
         }
 
         // Resolve alias chains to find the binding root of each variable.
