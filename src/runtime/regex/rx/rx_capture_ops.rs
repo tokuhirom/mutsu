@@ -143,30 +143,35 @@ impl Interpreter {
                     debug_assert!(false, "a compiled lookaround's body compiles");
                     return None;
                 };
-                let vars = levels.top().caps().regex_vars_shared().cloned();
+                let mut vars = levels.top().lexicals();
                 // The body is a cursor of its own (rakudo): its `$/` starts
                 // where it does and holds none of the enclosing captures, but
                 // its code reads and writes the enclosing `:my` lexicals.
-                let run = |interp: &mut Interpreter, from: usize, end: Option<usize>| {
+                let mut run = |interp: &mut Interpreter, from: usize, end: Option<usize>| {
                     // A straight body (literals and classes, the usual
                     // look-around) has one possible end and no code to write
                     // a lexical with: its atoms answer it without a nested
                     // run. With enclosing `:my` lexicals the run keeps
                     // handing them back, so it is taken as before.
                     if body.straight && vars.is_none() {
-                        let found = interp.rx_straight_end(body, chars, from, pkg)?;
-                        return end
-                            .is_none_or(|end| end == found)
-                            .then(RegexCaptures::default);
+                        let found = interp.rx_straight_end(body, chars, from, pkg);
+                        let Some(found) = found else { return false };
+                        return end.is_none_or(|end| end == found);
                     }
                     let mut seed = RegexCaptures {
                         match_from: from,
                         ..Default::default()
                     };
                     seed.set_regex_vars_shared(vars.clone());
-                    interp
-                        .rx_run_seeded(body, chars, from, pkg, end, Some(seed))
-                        .map(|(_, caps)| caps)
+                    // Found or not, negated or not, the writes its code made
+                    // to those lexicals are real.
+                    let ran = interp.rx_run_seeded(body, chars, from, pkg, end, Some(seed));
+                    let found = ran.is_ok();
+                    vars = match ran {
+                        Ok((_, caps)) => caps.regex_vars_shared().cloned(),
+                        Err(left) => left,
+                    };
+                    found
                 };
                 let found = if *is_behind {
                     // A start earlier than `pos` minus the most the body can
@@ -178,31 +183,20 @@ impl Interpreter {
                     // Matched as rakudo does, reversed, where the pattern
                     // flips; it runs no code, so it writes no lexicals.
                     match self.lookbehind_flipped(pattern, chars, pos, floor, program.markless, pkg) {
-                        Some(true) => Some(RegexCaptures::default()),
-                        Some(false) => None,
+                        Some(found) => found,
                         None => (floor..=pos)
                         .filter(|&from| {
                             !program.markless
                                 || super::super::regex_helpers::is_grapheme_boundary(chars, from)
                         })
-                        .find_map(|from| run(self, from, Some(pos))),
+                        .any(|from| run(self, from, Some(pos))),
                     }
                 } else {
                     run(self, pos, None)
                 };
-                match (found, *negated) {
-                    (Some(mut inner), false) => {
-                        // A lookaround publishes no captures, but the writes its
-                        // code made to the enclosing `:my` lexicals are real.
-                        let written = inner.take_regex_vars();
-                        if !written.is_empty() {
-                            let mut delta = RegexCaptures::default();
-                            delta.extend_regex_vars(written);
-                            levels.edit(|s| s.merge_delta(delta));
-                        }
-                    }
-                    (None, true) => {}
-                    _ => return None,
+                levels.set_lexicals(vars);
+                if found == *negated {
+                    return None;
                 }
             }
             // Cost: O(1) amortized to merge the delta, plus `regex_code_atom`'s
@@ -338,8 +332,20 @@ impl Interpreter {
                             None,
                         )
                     });
-                    let (_, mut caps) =
-                        self.rx_run_seeded(branch_program, chars, from, pkg, Some(pos), seed)?;
+                    let ran =
+                        self.rx_run_seeded(branch_program, chars, from, pkg, Some(pos), seed);
+                    let mut caps = match ran {
+                        Ok((_, caps)) => caps,
+                        Err(left) => {
+                            if seeded {
+                                levels.set_lexicals(left);
+                            }
+                            return None;
+                        }
+                    };
+                    if seeded {
+                        levels.set_lexicals(caps.regex_vars_shared().cloned());
+                    }
                     caps.set_outer_backref(None);
                     merged = merge_regex_captures(merged, caps);
                 }

@@ -670,7 +670,7 @@ mod vm_closed_shape_sort;
 mod vm_compound_head;
 mod vm_data_push_by_value;
 pub(crate) mod vm_deferred_call_plan;
-mod vm_element_operand_name;
+pub(crate) mod vm_element_operand_name;
 pub(crate) mod vm_indirect_symbol_bind;
 mod vm_instance_native_owner_rows;
 mod vm_lazy_pipe_stage;

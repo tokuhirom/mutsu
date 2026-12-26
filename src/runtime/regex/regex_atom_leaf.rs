@@ -161,10 +161,11 @@ impl Interpreter {
             return self.var_assertion_target(val, ignore_case);
         }
         // `Nil` and a type object match nothing, as rakudo's
-        // interpolation of an undefined value does.
+        // interpolation of an undefined value does. So does a variable of the
+        // pattern whose declaration has not run.
         if val
             .as_ref()
-            .is_some_and(|v| matches!(v.view(), ValueView::Nil | ValueView::Package(_)))
+            .is_none_or(|v| matches!(v.view(), ValueView::Nil | ValueView::Package(_)))
         {
             return VarInterpTarget::End(None);
         }

@@ -53,12 +53,30 @@ impl Parser {
     /// node because their RakuAST shape omits the Lookahead wrapper. Escaped
     /// characters and ordinary scalar interpolations are accepted when the
     /// nested tree already has a source and execution representation.
-    /// `$(EXPR)>` / `@(EXPR)>` / `%(EXPR)>` after the `<`; `None` (position
-    /// unchanged) for any other shape.
+    /// `$(EXPR)>` / `@(EXPR)>` / `%(EXPR)>` / `@$ref>` / `$$ref>` after the
+    /// `<`; `None` (position unchanged) for any other shape.
     // Cost: O(n), n = length of the expression source.
     fn parse_assertion_contextualizer(&mut self, sequential: bool) -> Option<RegexNode> {
         let start = self.pos;
         if !matches!(self.chars.get(start), Some('$' | '@' | '%')) {
+            return None;
+        }
+        let sigil = self.chars[start];
+        if sigil != '%' && self.chars.get(start + 1) == Some(&'$') {
+            self.pos = start + 2;
+            if let Some(name) = self.parse_variable_name()
+                && self.consume_if('>')
+            {
+                return Some(RegexNode::Extension(
+                    RegexExtension::ContextualizedVariable {
+                        sigil,
+                        name,
+                        sequential,
+                        assertion: true,
+                    },
+                ));
+            }
+            self.pos = start;
             return None;
         }
         let node = if self.chars.get(start + 1) == Some(&'(') {

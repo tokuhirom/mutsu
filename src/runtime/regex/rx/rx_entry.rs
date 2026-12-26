@@ -144,6 +144,9 @@ pub(super) fn program_or_raise(pattern: &RegexPattern) -> Option<Arc<RxProgram>>
     None
 }
 
+/// The `:my` lexicals of a regex as a nested run of a part of it left them.
+pub(super) type LexicalsLeft = Option<Arc<crate::value::regex_caps::RegexVarMap>>;
+
 impl Interpreter {
     /// The first (highest-priority) match of `pattern` at `start`.
     // Cost: the match itself.
@@ -333,12 +336,13 @@ impl Interpreter {
         pkg: Symbol,
         end: Option<usize>,
     ) -> Option<(usize, RegexCaptures)> {
-        self.rx_run_seeded(program, chars, start, pkg, end, None)
+        self.rx_run_seeded(program, chars, start, pkg, end, None).ok()
     }
 
     /// [`Self::rx_run`], with the pattern level starting from `seed` (an
     /// inline level's captures, `rx_levels::inline_level_caps`) instead of
-    /// empty: a nested run that is part of the enclosing regex.
+    /// empty: a nested run that is part of the enclosing regex. One that fails
+    /// answers what it left in that regex's `:my` lexicals.
     // Cost: as `rx_run`.
     pub(super) fn rx_run_seeded(
         &mut self,
@@ -348,7 +352,7 @@ impl Interpreter {
         pkg: Symbol,
         end: Option<usize>,
         seed: Option<RegexCaptures>,
-    ) -> Option<(usize, RegexCaptures)> {
+    ) -> Result<(usize, RegexCaptures), LexicalsLeft> {
         let goal = end.map_or(Goal::First, Goal::End);
         self.rx_run_goal_seeded(program, chars, start, pkg, goal, seed)
     }
@@ -362,6 +366,7 @@ impl Interpreter {
         goal: Goal<'_>,
     ) -> Option<(usize, RegexCaptures)> {
         self.rx_run_goal_seeded(program, chars, start, pkg, goal, None)
+            .ok()
     }
 
     fn rx_run_goal_seeded(
@@ -372,7 +377,8 @@ impl Interpreter {
         pkg: Symbol,
         goal: Goal<'_>,
         seed: Option<RegexCaptures>,
-    ) -> Option<(usize, RegexCaptures)> {
+    ) -> Result<(usize, RegexCaptures), LexicalsLeft> {
+        let seeded = seed.is_some();
         let _region = crate::profile::enter(crate::profile::Region::Regex);
         let mut scratch = SCRATCH.with(|s| s.borrow_mut().pop()).unwrap_or_default();
         // A program with no call never builds a frame: its loop is compiled
@@ -382,7 +388,11 @@ impl Interpreter {
         } else {
             self.rx_run_in::<false>(program, chars, start, pkg, goal, seed, &mut scratch)
         };
-        let result = end.map(|end| (end, scratch.levels.take_top()));
+        let result = match end {
+            Some(end) => Ok((end, scratch.levels.take_top())),
+            None if seeded => Err(scratch.levels.lexicals_left()),
+            None => Err(None),
+        };
         SCRATCH.with(|s| s.borrow_mut().push(scratch));
         result
     }

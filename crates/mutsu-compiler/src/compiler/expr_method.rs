@@ -876,7 +876,7 @@ impl Compiler {
                 );
                 return;
             }
-            if let Some(var_name) = self.postfix_index_name(delete_target) {
+            if let Some(var_name) = self.written_container_name(delete_target) {
                 if Self::index_assign_target_requires_eval(delete_target) {
                     self.compile_expr(delete_target);
                     self.code.emit(OpCode::Pop);

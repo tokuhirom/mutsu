@@ -8,7 +8,9 @@
 //! group that has already closed, so every change is journaled: a store
 //! mutation records the level and its trail mark, a close keeps the popped
 //! store whole. Rewinding the journal restores the stack of levels, and each
-//! level's own trail restores its captures, exactly.
+//! level's own trail restores its captures, exactly. The `:my` lexicals are the
+//! exception: they are variables, not captures, so a level that ends, whether it
+//! closed or was abandoned, leaves its values to the level below.
 //!
 //! A separated quantifier (`atom +% sep`) matches each atom and separator in
 //! a level of its own and keeps the closed levels' captures in `collected`,
@@ -18,6 +20,7 @@
 use std::sync::Arc;
 
 use super::super::regex_trail::{CapStore, Undo};
+use crate::value::regex_caps::RegexVarMap;
 use crate::runtime::regex_types::{OuterBackrefCaps, RegexCaptures};
 use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 
@@ -147,10 +150,11 @@ impl Levels {
             let vars = self.top().caps().regex_vars_shared().cloned();
             caps.set_regex_vars_shared(vars);
         }
-        let store = match self.spare_trails.pop() {
+        let mut store = match self.spare_trails.pop() {
             Some(trail) => CapStore::with_trail(caps, trail),
             None => CapStore::new(caps),
         };
+        store.set_own_regex(!inherit);
         self.stack.push(store);
         self.journal.push(Journal::Opened);
     }
@@ -203,13 +207,49 @@ impl Levels {
     // Cost: O(c), c = the level's captures (one snapshot; the store itself is
     // kept for a backtrack into the group).
     pub(super) fn close(&mut self) -> RegexCaptures {
-        let store = self.stack.pop().expect("an open capture level");
+        let mut store = self.stack.pop().expect("an open capture level");
+        self.hand_down_lexicals(&store);
         let mut caps = store.snapshot();
         // An inline level's view of the enclosing level is read-only and never
         // travels out with its captures.
         caps.set_outer_backref(None);
+        if !store.own_regex() {
+            // A backtrack into the level gives it the lexicals as they are then.
+            store.set_lexicals(None);
+        }
         self.journal.push(Journal::Closed(store));
         caps
+    }
+
+    /// The level `closed`, just taken off the stack, was part of the regex of
+    /// the level below: hand the `:my` lexicals it leaves to that level. It
+    /// started from that level's own, so they replace them.
+    // Cost: O(1).
+    fn hand_down_lexicals(&mut self, closed: &CapStore) {
+        if !closed.own_regex()
+            && let Some(below) = self.stack.last_mut()
+        {
+            below.set_lexicals(closed.lexicals());
+        }
+    }
+
+    /// The `:my` lexicals of the pattern level at the end of a run that failed,
+    /// wherever it stopped: what the run wrote stays written.
+    // Cost: O(l), l = the levels left open.
+    pub(super) fn lexicals_left(&mut self) -> Option<Arc<RegexVarMap>> {
+        while self.stack.len() > 1 {
+            let Some(store) = self.stack.pop() else { break };
+            self.hand_down_lexicals(&store);
+        }
+        self.top().lexicals()
+    }
+
+    /// Give the innermost level the lexicals of a nested run seeded from it.
+    // Cost: O(1).
+    pub(super) fn set_lexicals(&mut self, vars: Option<Arc<RegexVarMap>>) {
+        if let Some(store) = self.stack.last_mut() {
+            store.set_lexicals(vars);
+        }
     }
 
     /// [`Self::close`] for a level nothing can resume in: the journal back to
@@ -218,10 +258,12 @@ impl Levels {
     // Cost: O(1) for the captures (moved out), plus the entries dropped (each
     // once).
     pub(super) fn close_forget(&mut self, from: usize) -> RegexCaptures {
-        let Some((caps, trail)) = self.stack.pop().map(CapStore::into_parts) else {
+        let Some(store) = self.stack.pop() else {
             self.journal.truncate(from);
             return RegexCaptures::default();
         };
+        self.hand_down_lexicals(&store);
+        let (caps, trail) = store.into_parts();
         self.journal.truncate(from);
         if trail.capacity() > 0 && self.spare_trails.len() < SPARE_TRAILS {
             let mut trail = trail;
@@ -250,7 +292,10 @@ impl Levels {
     /// separated quantifier: an atom's, or (`sep`) a separator's.
     // Cost: O(c), as `close`.
     pub(super) fn collect(&mut self, sep: bool) {
-        let caps = self.close();
+        let mut caps = self.close();
+        // The level below has the lexicals; later iterations may write them
+        // again before these captures are folded into it.
+        caps.set_regex_vars_shared(None);
         self.collected.push((sep, caps));
         self.journal.push(Journal::Collected);
     }
@@ -278,16 +323,24 @@ impl Levels {
         entries
     }
 
-    /// Undo everything journaled since `mark`.
+    /// Undo everything journaled since `mark`, except what was written to the
+    /// `:my` lexicals (`CapStore::adopt_lexicals`).
     // Cost: O(k), k = the journaled changes undone (each undone once).
     pub(super) fn rewind(&mut self, mark: usize) {
         while self.journal.len() > mark {
             match self.journal.pop().expect("journal entry") {
                 Journal::Edit { level, mark } => self.stack[level as usize].rewind(mark),
                 Journal::Opened => {
-                    self.stack.pop();
+                    if let Some(store) = self.stack.pop() {
+                        self.hand_down_lexicals(&store);
+                    }
                 }
-                Journal::Closed(store) => self.stack.push(store),
+                Journal::Closed(mut store) => {
+                    if !store.own_regex() {
+                        store.set_lexicals(self.top().lexicals());
+                    }
+                    self.stack.push(store);
+                }
                 Journal::Collected => {
                     self.collected.pop();
                 }
