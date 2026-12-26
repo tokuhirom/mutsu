@@ -69,6 +69,61 @@ pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value:
     Some(plan.fill)
 }
 
+/// What an omitted attributive named parameter with a constant default
+/// (`:$!a = 3`, `:@!b = Empty`) stores in its attribute.
+#[derive(Debug, Clone)]
+pub enum AttributiveFill {
+    /// A `$` parameter's immutable scalar.
+    Scalar(crate::value::Value),
+    /// An `@`/`%` parameter's empty container: the attribute's assignment
+    /// from nothing, which is what the same parameter without a default does.
+    EmptyContainer,
+}
+
+impl AttributiveFill {
+    /// The fill of `pd`; `None` when it is not attributive, has no default, or
+    /// has one that must be evaluated on each call.
+    // Cost: O(1).
+    pub fn of_param(pd: &crate::ast::ParamDef) -> Option<Self> {
+        use crate::ast::Expr;
+        use crate::opcode::CompiledFunction;
+        use crate::value::ValueView;
+        use crate::value::ExprConstantExt as _;
+        let default = pd.default.as_ref()?;
+        crate::value::attr_twigil_base(&pd.name)?;
+        match crate::value::attr_twigil_sigil(&pd.name).unwrap_or('$') {
+            // `Nil` is not a value to store: it resets the attribute, which
+            // the general binder does.
+            '$' => CompiledFunction::constant_default_value(default)
+                .filter(|value| {
+                    !value.is_nil()
+                        && (matches!(default, Expr::Whatever | Expr::WhateverArg)
+                            || CompiledFunction::is_immutable_scalar_literal(value))
+                })
+                .map(Self::Scalar),
+            // Any other default for a hash is a type error the general binder
+            // raises: neither `Empty` nor `[]` is Associative.
+            '%' => matches!(default, Expr::Hash(pairs, _) if pairs.is_empty())
+                .then_some(Self::EmptyContainer),
+            '@' => {
+                let inner = match default {
+                    Expr::Grouped(inner) => inner.as_ref(),
+                    other => other,
+                };
+                let empty = match inner {
+                    Expr::Literal(_) => inner.constant_value().is_some_and(
+                        |value| matches!(value.view(), ValueView::Slip(items) if items.is_empty()),
+                    ),
+                    Expr::ArrayLiteral(items) | Expr::BracketArray(items, _) => items.is_empty(),
+                    _ => false,
+                };
+                empty.then_some(Self::EmptyContainer)
+            }
+            _ => None,
+        }
+    }
+}
+
 impl NamedFast {
     /// Whether an unsupplied `pd` (whose plan this is) binds the type object
     /// `missing_optional_param_value` gives it, so the fast
