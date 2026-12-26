@@ -1228,6 +1228,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outer_words;
 mod outside_scopes;
 mod package_runtime_body;
 mod package_stash_assign;
@@ -4548,7 +4549,8 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return;
         }
-        if self.try_emit_visible_outer_read(&bare, depth)
+        if self.emit_outer_scope_word(&bare, depth)
+            || self.try_emit_visible_outer_read(&bare, depth)
             || self.try_emit_outer_capture_read(&bare, depth)
             || self.emit_later_decl_read(&bare, depth)
         {
@@ -4583,6 +4585,9 @@ impl Compiler {
 
     pub(super) fn emit_outers_var_access(&mut self, bare: String) {
         self.code.names_enclosing_scope = true;
+        if self.outers_declaring_depth(&bare).is_none() && self.emit_outers_scope_word(&bare) {
+            return;
+        }
         self.emit_enclosing_params_access(bare);
     }
 
@@ -4616,6 +4621,9 @@ impl Compiler {
         // From a nested scope it is the `OUTER::` that many scopes out.
         if let Some(depth) = self.unit_scope_depth().filter(|depth| *depth > 0) {
             self.emit_outer_scope_read(bare, depth);
+            return;
+        }
+        if self.unit_scope_depth() == Some(0) && self.emit_outer_scope_word(&bare, 0) {
             return;
         }
         let res = lex_scope::resolve_unit(

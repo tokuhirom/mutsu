@@ -491,6 +491,9 @@ impl Compiler {
                 {
                     return;
                 }
+                if self.emit_outer_bareword(name) {
+                    return;
+                }
                 // `OUTER::OUTER::Inner` names the type that scope declares,
                 // whatever a nearer scope's same-named type shadows (#18213).
                 if let Some((bare, depth)) = Self::outer_qualified_bareword(name)
