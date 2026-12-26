@@ -82,11 +82,33 @@ impl Ctx {
     /// has none before it is named: `my ($a, @_)` repeats nothing.
     // Cost: O(1).
     fn is_unread_slurpy(&self, symbol: &str, earlier: Option<Declared>) -> bool {
-        let routine = self
-            .scopes
-            .last()
-            .is_some_and(|scope| scope.kind == super::ScopeKind::Sub);
+        let routine = self.scopes.last().is_some_and(|scope| match scope.kind {
+            super::ScopeKind::Sub => true,
+            super::ScopeKind::Method => symbol == "%_",
+            _ => false,
+        });
         !routine && earlier == Some(Declared::Implied) && is_slurpy(symbol)
+    }
+
+    // Cost: O(1).
+    fn in_method(&self) -> bool {
+        self.scopes
+            .last()
+            .is_some_and(|scope| scope.kind == super::ScopeKind::Method)
+    }
+
+    /// Whether `symbol` is an `@_` or `%_` the innermost scope cannot take as a
+    /// parameter: a pointy block has the ones it wrote, a method only `%_`.
+    // Cost: O(1).
+    fn lacks_slurpy(&self, symbol: &str) -> bool {
+        self.scopes.last().is_some_and(|scope| {
+            let refused = match scope.kind {
+                super::ScopeKind::Pointy => is_slurpy(symbol),
+                super::ScopeKind::Method => symbol == "@_",
+                _ => false,
+            };
+            refused && !scope.symbols.contains_key(symbol)
+        })
     }
 
     // Cost: O(n), n = the names.
@@ -125,8 +147,12 @@ impl Ctx {
         match params {
             BlockParams::None if topic => self.imply_topic(),
             BlockParams::None => {}
-            BlockParams::List(defs) => self.note_params(param_rebinds(defs)),
+            BlockParams::List(defs) => {
+                self.mark_kind(super::ScopeKind::Pointy);
+                self.note_params(param_rebinds(defs));
+            }
             BlockParams::Topic { name, def } => {
+                self.mark_kind(super::ScopeKind::Pointy);
                 if let Some(name) = name {
                     self.imply_param(name, name.starts_with('\\'));
                 }
@@ -224,6 +250,10 @@ impl Ctx {
         {
             self.found = Some(ScopeDiagnostic::RedeclaredSymbol(term.to_string(), line));
         }
+        if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
+            self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
+            return;
+        }
         // A routine or a block has an `@_` and a `%_` as soon as they are named.
         let implied = (!fatal && is_slurpy(&symbol)).then_some(Declared::Implied);
         let Some(earlier) = self.declare_symbol(symbol.clone(), now).or(implied) else {
@@ -275,7 +305,9 @@ impl Ctx {
                 group.declared_at.is_some() && !seen.contains(&symbol) && earlier == Some(now);
             seen.insert(symbol.clone());
             let free = self.is_unread_slurpy(&symbol, earlier);
-            if earlier.is_some() && !free && !repeated && self.found.is_none() {
+            // A method has a `%_` of its own.
+            let taken = earlier.is_some() || (symbol == "%_" && self.in_method());
+            if taken && !free && !repeated && self.found.is_none() {
                 let symbol = symbol.trim_start_matches('\\').to_string();
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, self.line));
             }

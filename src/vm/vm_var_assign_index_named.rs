@@ -2509,6 +2509,7 @@ impl Interpreter {
                             constraint,
                             value,
                             bind_mode,
+                            None,
                         ));
                     }
                 }
@@ -2794,6 +2795,7 @@ impl Interpreter {
                         constraint,
                         &val,
                         bind_mode,
+                        Some(&idx),
                     );
                     // A single-element store can resume (#14153); a slice
                     // fails part way and keeps unwinding.
@@ -5446,7 +5448,7 @@ impl Interpreter {
         if self.declared_type_accepts(&ty, &val)? {
             Ok(val)
         } else {
-            Err(self.element_refusal(Some(container), None, &ty, &val, false))
+            Err(self.element_refusal(Some(container), None, &ty, &val, false, None))
         }
     }
 
