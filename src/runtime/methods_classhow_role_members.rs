@@ -31,10 +31,7 @@ impl Interpreter {
         let Some(role_def) = role_def else {
             return result;
         };
-        let mut names: Vec<&String> = role_def.methods.keys().collect();
-        names.sort();
-        for method_name in names {
-            let overloads = &role_def.methods[method_name];
+        for (method_name, overloads) in role_def.methods.iter() {
             let own: Vec<MethodDef> = overloads
                 .iter()
                 .filter(|m| m.role_origin.as_deref().is_none_or(|origin| origin == role_name))

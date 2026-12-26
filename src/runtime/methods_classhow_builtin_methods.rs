@@ -80,28 +80,18 @@ impl Interpreter {
                 self.push_native_method_objects(&names, "Enumeration", &mut result);
                 return Ok(Value::array(result));
             }
-            // Rakudo's compose protocol installs a class-local POPULATE
-            // candidate even when the class declares no constructor hook.
-            // Keep it in the local method view only once this class has
-            // completed its native compose step.
-            let has_local_populate = self
-                .types.registry()
-                .user_method_overloads(&class_name, "POPULATE")
-                .is_some();
-            if !has_local_populate
-                && self.types.registry().composed_classes.contains(&class_name)
-            {
-                self.push_native_method_objects(&["POPULATE"], &class_name, &mut result);
-            }
             // Also include methods from runtime-mixed-in roles
             for role_name in &mixin_role_names {
                 self.collect_role_methods(role_name, private, &mut result);
             }
-            // Built-in types have no registry entry; their declared own list
-            // (leaf methods up to the coercion tail) approximates :local.
-            if result.is_empty() && !self.types.registry().classes.contains_key(&class_name) {
-                let names =
+            // A built-in type lists its catalog entry, or what rakudo's class
+            // declares when the catalog has none (`CX::Next`).
+            if result.is_empty() {
+                let mut names =
                     crate::builtins::builtin_type_methods::builtin_type_method_names(&class_name);
+                if names.is_empty() {
+                    names = crate::builtins::method_introspection::own_names_for_owner(&class_name);
+                }
                 self.push_native_method_objects(&names, &class_name, &mut result);
             }
         } else {
@@ -156,6 +146,9 @@ impl Interpreter {
                     continue;
                 }
                 self.collect_class_methods(cn, private, &mut result);
+                if cn != class_name {
+                    self.collect_inherited_submethods(cn, &mut result);
+                }
             }
 
             // For built-in types that don't have class defs, add known methods.

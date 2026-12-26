@@ -599,15 +599,12 @@ impl Interpreter {
             // A `:D`/`:U` on one attribute says nothing about the others.
             let mro = self.types.mro_readonly(cn_resolved);
             let registry = self.types.registry();
-            let smileyed = |name: &str| {
-                has_smiley
-                    && mro.iter().any(|cls| {
-                        registry
-                            .classes
-                            .get(cls)
-                            .is_some_and(|cd| cd.attribute_smileys.contains_key(name))
-                    })
+            let smiley = |name: &str| {
+                mro.iter().filter(|_| has_smiley).find_map(|cls| {
+                    registry.classes.get(cls)?.attribute_smileys.get(name)
+                })
             };
+            let smileyed = |name: &str| smiley(name).is_some();
             let mut seen = rustc_hash::FxHashSet::default();
             let mut kinds = Vec::with_capacity(attr_syms.len());
             for (i, (a, sym)) in class_attrs.iter().zip(attr_syms.iter()).enumerate() {
@@ -634,12 +631,17 @@ impl Interpreter {
                         crate::value::AttrStoreKind::PlainHash
                     } else if a.sigil != '$'
                         || a.where_constraint.is_some()
-                        || smileyed(&a.name)
                         || attr_is_types.contains_key(&a.name)
                     {
                         crate::value::AttrStoreKind::Decline
                     } else {
-                        crate::value::AttrStoreKind::classify(attr_constraints[i].as_deref())
+                        let kind =
+                            crate::value::AttrStoreKind::classify(attr_constraints[i].as_deref());
+                        match smiley(&a.name).map(String::as_str) {
+                            None => kind,
+                            Some("D") => kind.with_definite_smiley(),
+                            Some(_) => crate::value::AttrStoreKind::Decline,
+                        }
                     },
                 );
             }

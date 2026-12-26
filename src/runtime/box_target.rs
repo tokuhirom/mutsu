@@ -156,6 +156,6 @@ impl crate::runtime::type_state::TypeState {
         let reg = self.registry();
         reg.nativecall_classes.contains(class)
             || reg.cstr_classes.contains(class)
-            || reg.async_repr_classes.contains_key(class)
+            || reg.named_repr_classes.contains_key(class)
     }
 }

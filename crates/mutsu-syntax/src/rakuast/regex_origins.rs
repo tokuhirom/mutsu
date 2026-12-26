@@ -146,6 +146,10 @@ impl Walk<'_> {
                             return None;
                         }
                         self.blank();
+                        // `a || | b`
+                        if self.text[self.at..].starts_with('|') {
+                            return None;
+                        }
                         // `a |& b`: a branch may open with a conjunction.
                         if self.text[self.at..].starts_with('&')
                             && !self.text[self.at..].starts_with("&&")

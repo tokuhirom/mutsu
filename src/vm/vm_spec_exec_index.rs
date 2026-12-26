@@ -372,14 +372,16 @@ impl Interpreter {
     /// `$o.acc{$k} = v` by the general path's own lane
     /// (`try_accessor_hash_elem_store_lane`): a Str key into a plain public
     /// `%` attribute's Hash through its generated accessor, the value type
-    /// checked. The body's stores commit first, as before a call: the
+    /// checked; with `positional`, `$o.acc[$i] = v` into an `@` attribute's
+    /// Array (`try_accessor_array_elem_store_lane`). The body's stores commit
+    /// first, as before a call: the
     /// receiver may be `$o`. `None` (the frame's call) for any other shape,
     /// with the five operands left on the stack.
     // Cost: O(1) expected, plus the lane's accessor and type checks.
     pub(super) fn spec_accessor_elem_store(
         &mut self,
         run: &SpecRun<'_>,
-        at: u16,
+        (at, positional): (u16, bool),
         stack: &mut SpecStack,
         stores: &mut SpecStores,
         effected: &mut bool,
@@ -392,7 +394,13 @@ impl Interpreter {
         }
         *effected = true;
         self.sync_source_line(run.body, usize::from(at));
-        let stored = match self.try_accessor_hash_elem_store_lane(stack.top(5)?)? {
+        let operands = stack.top(5)?;
+        let stored = if positional {
+            self.try_accessor_array_elem_store_lane(operands)?
+        } else {
+            self.try_accessor_hash_elem_store_lane(operands)?
+        };
+        let stored = match stored {
             Ok(v) => v,
             Err(e) => return Some(Step::Err(e)),
         };

@@ -43,8 +43,8 @@ pub fn split_top_level_commas(content: &str) -> Vec<&str> {
 }
 
 /// After an `@`/`%` sigil, split off the variable name, allowing an optional
-/// attribute twigil (`!` or `.`) or dynamic twigil (`*`) which is kept as a
-/// name prefix — matching the non-interpolated parse where `@!attr`/`@.attr`/
+/// attribute twigil (`!` or `.`), dynamic twigil (`*`), placeholder twigil (`^`
+/// or `:`) or compile-time twigil (`?`) which is kept as a name prefix — matching the non-interpolated parse where `@!attr`/`@.attr`/
 /// `@*ARGS` become `ArrayVar("!attr")` / `ArrayVar(".attr")` /
 /// `ArrayVar("*ARGS")`. Returns `(twigil_prefixed_name, rest_after_name)`, or
 /// `None` when what follows the sigil is not a (possibly twigilled) identifier.
@@ -55,7 +55,7 @@ pub fn split_top_level_commas(content: &str) -> Vec<&str> {
 fn split_interp_var_name(var_rest: &str) -> Option<(&str, &str)> {
     let twigil_len = if matches!(
         var_rest.as_bytes().first(),
-        Some(b'!') | Some(b'.') | Some(b'*')
+        Some(b'!' | b'.' | b'*' | b'^' | b':' | b'?')
     ) && var_rest[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
     {
         1
@@ -217,9 +217,8 @@ pub fn try_interpolate_var<'a>(
             return Some(var_rest);
         }
         // `$(...)` is the item contextualizer it is outside a string.
-        if next == '('
-            && let Ok((after, expr)) = crate::parser::primary::var::scalar_var(rest)
-        {
+        let context = (next == '(').then(|| crate::parser::primary::var::scalar_var(rest));
+        if let Some(Ok((after, expr))) = context {
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
@@ -283,6 +282,12 @@ pub fn try_interpolate_var<'a>(
                     parts.push(expr);
                     return Some(remainder);
                 }
+            }
+            if let Some(Err(error)) = context
+                && error.is_fatal()
+            {
+                interp_error::refuse(error);
+                return None;
             }
         }
         // A RakuDoc variable (`"$=pod"`) and a slang's (`"$~MAIN"`): the
@@ -400,10 +405,14 @@ pub fn try_interpolate_var<'a>(
     }
     if rest.starts_with('@') && rest.len() > 1 {
         let next = rest.as_bytes()[1] as char;
-        // Double-sigil interpolation: @$name, @@name, @%name, @&name
+        // `@$name[]`, `@%name[]`, ...
         if matches!(next, '$' | '@' | '%' | '&')
-            && let Some(result) =
-                try_double_sigil_interp(rest, parts, current, parse_postcircumfix_index)
+            && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
+                rest,
+                parts,
+                current,
+                parse_postcircumfix_index,
+            )
         {
             return Some(result);
         }
@@ -477,10 +486,14 @@ pub fn try_interpolate_var<'a>(
     }
     if rest.starts_with('%') && rest.len() > 1 {
         let next = rest.as_bytes()[1] as char;
-        // Double-sigil interpolation: %$name, %@name, %%name, %&name
+        // `%$name<k>`, `%@name[]`, ...
         if matches!(next, '$' | '@' | '%' | '&')
-            && let Some(result) =
-                try_double_sigil_interp(rest, parts, current, parse_postcircumfix_index)
+            && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
+                rest,
+                parts,
+                current,
+                parse_postcircumfix_index,
+            )
         {
             return Some(result);
         }
@@ -547,10 +560,14 @@ pub fn try_interpolate_var<'a>(
     // &func() interpolation — only with parentheses
     if rest.starts_with('&') && rest.len() > 1 {
         let next = rest.as_bytes()[1] as char;
-        // Double-sigil interpolation: &$name, &@name, &%name
+        // `&$name()`, ...
         if matches!(next, '$' | '@' | '%')
-            && let Some(result) =
-                try_double_sigil_interp(rest, parts, current, parse_postcircumfix_index)
+            && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
+                rest,
+                parts,
+                current,
+                parse_postcircumfix_index,
+            )
         {
             return Some(result);
         }

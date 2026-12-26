@@ -26,7 +26,7 @@ is EVAL(Q[my @a; (*, @a) = 1, 2, 3; @a.raku].AST), '[2, 3]', 'leading * skips on
 is EVAL(Q[class Cr { has $.a is rw }; my Cr $o .= new; $o.a = 5; $o.a].AST), 5,
     'a method-call assignment writes through the accessor';
 is EVAL(Q[my $v; sub g is rw { $v }; g() = 7; $v].AST), 7, 'a call assignment writes through';
-is EVAL(Q[my $w; my $c = sub is rw { $w }; $c() = 8; $w].AST), 8, 'a callable assignment writes through';
+is EVAL(Q[my $w; my $c = sub () is rw { $w }; $c() = 8; $w].AST), 8, 'a callable assignment writes through';
 
 my $ast = Q[my @a; (@a, *) = 1, 2, 3].AST;
 is EVAL($ast.raku).raku, $ast.raku, 'round trip';

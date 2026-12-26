@@ -750,12 +750,84 @@ pub(super) fn repr_name(input: &str) -> PResult<'_, Option<String>> {
         let (rest, name) = parse_trait_angle_arg(input)?;
         return Ok((ws(rest)?.0, Some(name)));
     }
+    if !input.starts_with('(') {
+        return Err(crate::parser::parse_result::PError::comp_adhoc_at(
+            "is repr(...) trait needs a parameter".to_string(),
+            input,
+        ));
+    }
     let name = input.strip_prefix('(').map(|inner| {
         let end = inner.find(')').unwrap_or(inner.len());
         let name = inner[..end].trim().trim_matches('\'').trim_matches('"');
         name.to_string()
     });
     Ok((ws(skip_balanced_parens(input))?.0, name))
+}
+
+/// Refuses the argument `written` of a class's `is repr`: a literal that names
+/// no representation, or a variable, whose value the compiler does not know.
+// Cost: O(n), n = length of the argument.
+pub(super) fn refuse_repr(written: &str, name: &str, input: &str) -> Result<(), PError> {
+    let argument = written
+        .strip_prefix('(')
+        .and_then(|inner| inner.strip_suffix(')'))
+        .map(str::trim);
+    let message = match argument {
+        Some(argument) if argument.starts_with('$') => {
+            "is repr(...) trait value must be known at compile time".to_string()
+        }
+        Some(argument)
+            if name.contains(['\'', '"'])
+                || !(["'", "\""]
+                    .iter()
+                    .any(|quote| argument == format!("{quote}{name}{quote}"))) =>
+        {
+            return Ok(());
+        }
+        _ if name.is_empty() || crate::ast::repr_name::known_repr(name).is_some() => return Ok(()),
+        _ => format!("Lookup by name of unknown REPR: {name}"),
+    };
+    Err(PError::comp_adhoc_at(message, input))
+}
+
+/// Refuses `is repr("CStruct")` on a class that can hold no attribute: it has
+/// neither a parent nor a trait, and its body declares routines only.
+// Cost: O(s), s = statements of the class's body.
+fn refuse_empty_struct(stmt: &Stmt, input: &str) -> Result<(), PError> {
+    let Stmt::ClassDecl {
+        name,
+        name_expr: None,
+        parents,
+        does_parents,
+        repr: Some(repr),
+        body,
+        custom_traits,
+        is_unit: false,
+        ..
+    } = stmt
+    else {
+        return Ok(());
+    };
+    let routines_only = body.iter().all(|stmt| {
+        matches!(
+            stmt,
+            Stmt::SetLine(..) | Stmt::MethodDecl { .. } | Stmt::SubDecl { .. }
+        )
+    });
+    if repr != "CStruct"
+        || !parents.is_empty()
+        || !does_parents.is_empty()
+        || !custom_traits.is_empty()
+        || !routines_only
+    {
+        return Ok(());
+    }
+    Err(PError::comp_adhoc_at(
+        format!(
+            "Class {name} has no attributes, which is illegal with the CStruct representation."
+        ),
+        input,
+    ))
 }
 
 /// What follows `is DEPRECATED` and the replacement it may name (`("new")`,
@@ -927,6 +999,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     } = head;
 
     super::package_syntax::require_definition(input, r, "class")?;
+    super::package_syntax::require_block(r, "class")?;
 
     // A type can refer to itself from its own methods. Register its name before
     // parsing the body so `when Name { ... }` is recognized as a type matcher
@@ -1029,6 +1102,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         parent_args,
         body_parents,
     };
+    refuse_empty_struct(&class_stmt, input)?;
     if is_export && is_lexical {
         // A lexical `my class` cannot be wrapped with the runtime export marker:
         // the synthetic block would make the class itself block-local. Keep an

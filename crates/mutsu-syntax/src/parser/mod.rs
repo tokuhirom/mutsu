@@ -420,7 +420,11 @@ pub fn interpolate_qq_content(content: &str) -> Result<crate::ast::Expr, ParseFa
         content,
         &primary::quote_adverbs::QuoteFlags::qq_double(),
     )
-    .map_err(|e| render_parse_error(content, e))
+    .map_err(|mut error| {
+        // `content` is a copy: a place in it is no place in the source.
+        error.remaining_len = None;
+        render_parse_error(content, error)
+    })
 }
 
 /// Parse a heredoc body string as an interpolated (qq-style) string expression.
@@ -698,6 +702,9 @@ thread_local! {
     /// inside the EVAL'd code) fall back to mainline sink semantics.
     static EVAL_VALUE_TAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 
+    /// Set by [`set_eval_experimental`] and consumed by the next parse.
+    static EVAL_EXPERIMENTAL: std::cell::Cell<ExperimentalTraits> =
+        const { std::cell::Cell::new(ExperimentalTraits::NONE) };
     /// Set by [`set_eval_outside_classes`] and consumed by the next parse.
     static EVAL_OUTSIDE_CLASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// When set, the next `parse_program` call skips the sink-context warning
@@ -745,6 +752,28 @@ pub fn set_eval_value_tail() {
 // Cost: O(1).
 pub fn set_eval_outside_classes() {
     EVAL_OUTSIDE_CLASSES.with(|f| f.set(true));
+}
+
+/// The experimental traits a unit may use without a `use experimental` of its
+/// own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExperimentalTraits {
+    pub cached: bool,
+    pub will_complain: bool,
+}
+
+impl ExperimentalTraits {
+    pub const NONE: Self = Self {
+        cached: false,
+        will_complain: false,
+    };
+}
+
+/// Give the unit the next parse reads the experimental traits that are in
+/// effect where its `EVAL` or `.AST` is written.
+// Cost: O(1).
+pub fn set_eval_experimental(traits: ExperimentalTraits) {
+    EVAL_EXPERIMENTAL.with(|f| f.set(traits));
 }
 
 /// Consume the value-tail flag (one-shot).
@@ -829,6 +858,7 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take(&VCS_CONFLICT_MARKERS, Vec::new());
     unit.take_cell(&EVAL_VALUE_TAIL, false);
     unit.take_cell(&EVAL_OUTSIDE_CLASSES, false);
+    unit.take_cell(&EVAL_EXPERIMENTAL, ExperimentalTraits::NONE);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
     unit.take_cell(&FRAGMENT_DEPTH, 0);
@@ -1456,6 +1486,31 @@ fn symbol_after_term(source: &str, at: usize) -> Option<&'static str> {
     Some(if spaced { "Confused" } else { "Bogus postfix" })
 }
 
+/// Where rakudo reports the failure at byte `at` of `source`: what is missing
+/// after a term belongs right after the term, before the space that follows it
+/// (`say 1\u{23cf} 2`, `if 1\u{23cf} say 2`).
+// Cost: O(s), s = the white space.
+fn place_after_term(error: &PError, source: &str, at: usize) -> usize {
+    let belongs_to_term = error.messages.first().is_some_and(|message| {
+        [
+            "Two terms in a row",
+            "Missing block",
+            "Malformed initializer",
+            "Malformed my",
+            "Malformed our",
+            "Malformed state",
+            "Malformed has",
+        ]
+        .iter()
+        .any(|end| message.ends_with(end))
+    });
+    // A modifier where the block belongs is what is wrong: `if True \u{23cf}if { }`.
+    if !belongs_to_term || stmt::is_stmt_modifier_keyword(&source[at..]) {
+        return at;
+    }
+    source[..at].trim_end_matches([' ', '\t']).len()
+}
+
 /// Render one parser failure into the `ParseFailure` every consumer sees: its
 /// position in `source`, the `X::`-typed message where one of the failed
 /// alternatives diagnosed the input precisely, rakudo's `.pre`/`.post` context,
@@ -1498,12 +1553,17 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         if let Some(consumed) = e.consumed_from(source.len()) {
             // A failure in text the parser copied (an unescaped quote body)
             // counts from the end of the copy.
-            let consumed = source.floor_char_boundary(consumed);
+            let consumed = place_after_term(&e, source, source.floor_char_boundary(consumed));
             let near_offset = consumed;
             let (line_num, col_num) = line_col_at_offset(source, near_offset);
             err.set_line(Some(line_num));
             err.set_column(Some(col_num));
-            err.set_parse_pos(source[..near_offset].chars().count());
+            let pos = source[..near_offset].chars().count();
+            err.set_parse_pos(pos);
+            if e.exception.is_none() {
+                let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
+                err.set_pre_post_context(pre, post);
+            }
             // "Two terms in a row across lines" reports the failure at the
             // line that introduced the second term (matching rakudo's own
             // `at FILE:LINE`), but rakudo's `------>` snippet echoes the END
@@ -1815,6 +1875,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // program triggers (module loads, ...) uses plain mainline semantics.
     let eval_value_tail = take_eval_value_tail();
     let outside_classes = EVAL_OUTSIDE_CLASSES.with(|f| f.replace(false)) || !eval_value_tail;
+    let experimental = EVAL_EXPERIMENTAL.with(|f| f.replace(ExperimentalTraits::NONE));
     let suppress_sink = take_suppress_sink_warnings();
     let memo_enabled = parse_memo_enabled();
     if memo_enabled {
@@ -1827,6 +1888,12 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // since-dropped buffer at the same address (see `memo::MemoKey`).
     let _memo_generation = memo::begin_buffer_generation(input);
     stmt::reset_user_subs();
+    if experimental.cached {
+        stmt::simple::enable_experimental_cached();
+    }
+    if experimental.will_complain {
+        stmt::simple::enable_experimental_will_complain();
+    }
     stmt::simple::register_preload_module_exports();
     apply_inherited_scopes();
     let _core_type_fold = core_type_fold::begin_unit();

@@ -290,7 +290,13 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
                 }
             }
         }
-        if let Ok((rest, pd)) = parse_single_param(part)
+        let single = parse_single_param(part);
+        if let Err(error) = &single
+            && error.is_fatal()
+        {
+            return Err(error.clone());
+        }
+        if let Ok((rest, pd)) = single
             && rest.trim().is_empty()
         {
             let name = if let Some(captured) = pd.captured_type_name() {
@@ -393,6 +399,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     ) = header::parse(name_start, rest)?;
     rest = after_header;
     super::package_syntax::require_definition(name_start, rest, "role")?;
+    super::package_syntax::require_block(rest, "role")?;
 
     // A role can refer to itself from its own methods. Register its name before
     // parsing the body so `when RoleName { ... }` is recognized as a type

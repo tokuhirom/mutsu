@@ -413,7 +413,7 @@ impl Interpreter {
         let role_def = RoleDef {
             attributes: Vec::new(),
             attribute_built: HashMap::new(),
-            methods: HashMap::new(),
+            methods: Default::default(),
             // A yada-body forward declaration (`role Foo { ... }`) is a stub role:
             // mark it so the real definition that follows replaces it instead of
             // being treated as a second, conflicting role of the same name (which

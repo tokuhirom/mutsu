@@ -128,10 +128,12 @@ pub fn parse_quotewords_quoted_atom(input: &str) -> Result<Option<(&str, Expr)>,
     if let Some((rest, expr)) = parse_quotewords_unicode_quoted_atom(input) {
         return Ok(Some((rest, expr)));
     }
-    if let Ok((rest, expr)) = double_quoted_string(input) {
-        return Ok(Some((rest, expr)));
+    match double_quoted_string(input) {
+        Ok(read) => Ok(Some(read)),
+        // `«a "\d"»`: the string is one, with a mistake in it.
+        Err(error) if error.is_fatal() => Err(error),
+        Err(_) => Ok(None),
     }
-    Ok(None)
 }
 
 pub fn find_quotewords_atom_end(
@@ -336,9 +338,12 @@ fn strip_quotewords_comments(content: &str) -> Option<String> {
             let end = after.find('\n').unwrap_or(after.len());
             rest = &after[end..];
         } else {
-            let ch = rest.chars().next()?;
-            result.push(ch);
-            rest = &rest[ch.len_utf8()..];
+            // An escaped quote or `#` opens nothing.
+            let escaped = usize::from(rest.starts_with('\\'));
+            let len = rest.chars().take(1 + escaped).map(char::len_utf8).sum();
+            let (text, after) = rest.split_at(len);
+            result.push_str(text);
+            rest = after;
         }
     }
     Some(result)

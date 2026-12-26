@@ -284,14 +284,14 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     {
         let (after_ws, _) = ws(after_op)?;
         let comma_level = matches!(op, crate::parser::stmt::assign::CompoundAssignOp::Comma);
-        if let Ok((r, rhs)) = parse_compound_assign_rhs_mode(after_ws, comma_level, mode)
-            && let Ok(compound) = crate::parser::stmt::assign::written_compound_assignment(
-                expr.clone(),
-                op,
-                crate::ast::parsed::CompoundMeta::Plain,
-                rhs,
-            )
-        {
+        if let Some((r, rhs)) = crate::parser::parse_result::matched(
+            parse_compound_assign_rhs_mode(after_ws, comma_level, mode),
+        )? && let Ok(compound) = crate::parser::stmt::assign::written_compound_assignment(
+            expr.clone(),
+            op,
+            crate::ast::parsed::CompoundMeta::Plain,
+            rhs,
+        ) {
             return Ok((r, compound));
         }
     }
@@ -301,7 +301,9 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             crate::parser::stmt::assign::parse_set_compound_assign_op(r)
     {
         let (after_ws, _) = ws(after_op)?;
-        if let Ok((r, rhs)) = parse_compound_assign_rhs_mode(after_ws, false, mode) {
+        if let Some((r, rhs)) = crate::parser::parse_result::matched(
+            parse_compound_assign_rhs_mode(after_ws, false, mode),
+        )? {
             return Ok((
                 r,
                 crate::parser::stmt::assign::written_set_assignment(expr, spelling, rhs),
@@ -343,13 +345,13 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     // `word_infix_at`), so `not_expr_mode` above returns the bare lvalue here.
     if let Some((after_op, op_name)) = parse_custom_compound_assign_op(r) {
         let (after_ws, _) = ws(after_op)?;
-        if let Ok((r, rhs)) = parse_compound_assign_rhs_mode(after_ws, false, mode)
-            && let Ok(result) = crate::parser::stmt::assign::written_routine_compound_assignment(
-                expr.clone(),
-                op_name,
-                rhs,
-            )
-        {
+        if let Some((r, rhs)) = crate::parser::parse_result::matched(
+            parse_compound_assign_rhs_mode(after_ws, false, mode),
+        )? && let Ok(result) = crate::parser::stmt::assign::written_routine_compound_assignment(
+            expr.clone(),
+            op_name,
+            rhs,
+        ) {
             return Ok((r, result));
         }
     }

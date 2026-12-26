@@ -23,7 +23,8 @@ use super::*;
 /// Whether `def` (pinned for a phase step of `owner`) is bind-only: its
 /// compiled body has no ops and every parameter is the invocant, the implicit
 /// `*%_`, or an optional, untyped, trait-less attributive named parameter
-/// with no default or a constant one. Decided once at plan build.
+/// with no default, a constant one or a type name (which each call resolves
+/// anew). Decided once at plan build.
 // Cost: O(p), p = parameters.
 pub(super) fn phase_step_bind_only(def: &MethodDef) -> bool {
     let Some(cc) = def.compiled_code.as_ref() else {
@@ -42,23 +43,7 @@ pub(super) fn phase_step_bind_only(def: &MethodDef) -> bool {
             if pd.slurpy && pd.name == "%_" {
                 return true;
             }
-            pd.named
-                && crate::value::attr_twigil_base(&pd.name).is_some()
-                && Interpreter::named_param_fast_match_key(pd).is_some()
-                && !pd.required
-                && (pd.default.is_none() || def.attributive_fill(idx).is_some())
-                && pd.type_constraint.is_none()
-                && pd.where_constraint.is_none()
-                && pd.sub_signature.is_none()
-                && pd.outer_sub_signature.is_none()
-                && pd.code_signature.is_none()
-                && pd.captured_type_name().is_none()
-                && pd.literal_value.is_none()
-                && pd.shape_constraints.is_none()
-                && !pd.has_traits()
-                && !pd.slurpy
-                && !pd.double_slurpy
-                && !pd.sigilless
+            crate::vm::vm_method_lean_frame::lean_attributive_named_ok(def, idx, pd)
         })
 }
 

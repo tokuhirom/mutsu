@@ -120,9 +120,11 @@ impl Interpreter {
                 continue;
             }
             if !is_native {
-                return Err(RuntimeError::new(format!(
-                    "No such method 'set_{name}' for invocant of type 'Metamodel::ClassHOW'"
-                )));
+                let how = match self.class_is_grammar(type_name) {
+                    true => "Metamodel::GrammarHOW",
+                    false => "Metamodel::ClassHOW",
+                };
+                return Err(RuntimeError::meta_method_not_found(&format!("set_{name}"), how));
             }
             let value = match arg {
                 Some(arg) => self.eval_decl_trait_arg(arg)?,

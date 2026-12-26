@@ -47,8 +47,9 @@ impl Interpreter {
             }
         }
         drop(registry);
-        // Declaration order is not recorded per grammar; sort for a stable answer.
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        // By the line of the declaration, then by name: the order on one line
+        // is not recorded.
+        entries.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         for (name, line, file, params) in entries {
             if result.iter().any(|v| method_object_name_is(v, &name)) {
                 continue;
