@@ -1455,8 +1455,8 @@ impl Interpreter {
                 // variable.
                 let binds_any = spec.param_sigilless || spec.param_raw;
                 let bare_sigilless_source = binds_any
-                    && !is_itemized_aggregate(&item)
-                    && (spec.source_items_are_bare || (spec.do_writeback && bare_item));
+                    && ((spec.source_items_are_bare && !is_itemized_aggregate(&item))
+                        || (spec.do_writeback && bare_item));
                 // This iteration's binding shadows any same-named readonly
                 // binding outside the loop, including an `is copy` loop param.
                 if let Some(ref name) = param_name {
