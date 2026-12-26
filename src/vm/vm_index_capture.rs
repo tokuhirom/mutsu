@@ -9,6 +9,22 @@
 
 use super::*;
 
+/// The element at `i` of a Capture's `positional` arguments when it is an
+/// ordinary value or a variable that holds one: what the List of them answers
+/// (`ArrayData::plain_positional_read`). `None` leaves the read to the general
+/// path.
+// Cost: O(1).
+pub(super) fn plain_capture_element(positional: &[Value], i: i64) -> Option<Value> {
+    let value = positional.get(usize::try_from(i).ok()?)?.deref_container();
+    let ordinary = !(value.is_proxy_value()
+        || value.is_container_ref()
+        || value.is_varref()
+        || value.is_nil()
+        || value.is_package_value()
+        || matches!(value.view(), ValueView::HashEntryRef { .. }));
+    ordinary.then_some(value)
+}
+
 /// The List a positional subscript of `target` addresses when `target` is
 /// a (possibly itemized) Capture: its positional arguments.
 // Cost: O(p), p = the Capture's positional arguments (copied into the List).

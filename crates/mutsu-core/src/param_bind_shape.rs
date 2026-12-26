@@ -206,6 +206,9 @@ pub struct LightDefParam {
     /// The parameter has a `where` clause, which the call runs in its finished
     /// frame ([`light_call_params`]).
     checked: bool,
+    /// A trailing `|c`, bound to the Capture the call packs
+    /// ([`crate::param_slurpy_shape::light_slurpy_params`]).
+    capture: bool,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -237,6 +240,28 @@ impl LightDefParam {
             aggregate: None,
             ..aggregate_param(name, '@')
         }
+    }
+
+    /// The `|c` parameter whose slot is called `name`.
+    // Cost: O(n), n = the name's length.
+    pub(crate) fn capture_of(name: &str) -> Self {
+        LightDefParam {
+            bind: ScalarParamBind::Keep,
+            aggregate: None,
+            capture: true,
+            ..aggregate_param(name, '@')
+        }
+    }
+
+    /// Whether the parameter is bound to the argument itself, whose variable
+    /// it then aliases (`$x is raw`).
+    // Cost: O(1).
+    pub fn aliases_arg(&self) -> bool {
+        self.bind == ScalarParamBind::Keep && self.aggregate.is_none() && !self.capture
+    }
+
+    pub fn capture(&self) -> bool {
+        self.capture
     }
 
     pub fn sym(&self) -> Symbol {
@@ -404,6 +429,7 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
         copy: false,
         user_type: None,
         checked: false,
+        capture: false,
     })
 }
 
@@ -490,6 +516,7 @@ fn light_checked_param(param_defs: &[ParamDef], i: usize) -> Option<LightDefPara
         .filter(|param| param.aggregate.is_none() && param.bind != ScalarParamBind::Keep)
         .map(|param| LightDefParam {
             checked: true,
+            capture: false,
             ..param
         })
 }
@@ -522,6 +549,7 @@ fn aggregate_param(name: &str, sigil: char) -> LightDefParam {
         copy: false,
         user_type: None,
         checked: false,
+        capture: false,
     }
 }
 

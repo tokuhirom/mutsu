@@ -971,8 +971,12 @@ impl Interpreter {
         if i < 0 || target.is_lazy_match_value() {
             return None;
         }
-        let ValueView::Array(items, kind) = target.view() else {
-            return None;
+        let (items, kind) = match target.view() {
+            ValueView::Array(items, kind) => (items, kind),
+            ValueView::Capture { positional, .. } => {
+                return crate::vm::vm_index_capture::plain_capture_element(positional, i);
+            }
+            _ => return None,
         };
         // Another thread's `push`/`shift` can be restructuring the node; read
         // under its stripe (ADR-0068, #13016). One relaxed load until a second

@@ -137,6 +137,7 @@ pub mod opcode_sites;
 pub mod operand_path;
 #[doc(hidden)]
 pub mod param_bind_shape;
+mod param_capture_shape;
 #[doc(hidden)]
 pub mod param_code;
 pub mod param_fill_shape;

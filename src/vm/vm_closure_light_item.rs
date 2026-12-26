@@ -82,8 +82,17 @@ impl Interpreter {
                 .is_some_and(|shape| shape.as_ref().is_some_and(|s| s.lists_topic))
             || self.dispatch.wrap_skip_once.is_some()
             // What the call site knew about its arguments (`BareArgs`) is of
-            // the built-in's own call.
-            || data.param_name_syms().light_slurpy_params.is_some()
+            // the built-in's own call, and what container each is nobody does.
+            || data
+                .param_name_syms()
+                .light_slurpy_params
+                .as_ref()
+                .is_some_and(|slurpy| {
+                    !slurpy.capture
+                        || !cc.light_closure_shape.get().is_some_and(|shape| {
+                            shape.as_ref().is_some_and(|s| s.computes_with_capture)
+                        })
+                })
         {
             return None;
         }
