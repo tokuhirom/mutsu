@@ -1257,13 +1257,15 @@ impl Interpreter {
                 // Tag probes here and above, not `view()`: viewing a lazy
                 // Match item (`for @$0` in an action) would build the
                 // attribute map it defers.
-                let item_is_quanthash_weight = item.is_container_ref()
-                    && match item.view() {
-                        ValueView::ContainerRef(cell) => {
-                            crate::value::quanthash_weight_ref(&cell).is_some()
-                        }
-                        _ => false,
-                    };
+                // The batch of a `.kv` loop holds the weight in a cell of its own.
+                let item_is_quanthash_weight = source_mutable_quant && spec.kv_mode
+                    || item.is_container_ref()
+                        && match item.view() {
+                            ValueView::ContainerRef(cell) => {
+                                crate::value::quanthash_weight_ref(&cell).is_some()
+                            }
+                            _ => false,
+                        };
                 let aliased =
                     promoted.is_some() || (item_carries_cell && !item_is_quanthash_weight);
                 // An element bound to a bare value (`@a[0] := 5`, a `*@x` filled
@@ -1277,7 +1279,10 @@ impl Interpreter {
                         || spec.source_has_bare_items
                         || self.loop_source_var_is_value(spec, idx))
                         && !aliased
-                        && !item.is_proxy_value());
+                        && !item.is_proxy_value()
+                        // An itemized list stands for the `Scalar` around it.
+                        && !((spec.param_sigilless || spec.param_raw)
+                            && is_itemized_aggregate(&item)));
                 // The per-item sibling of the compile-time `source_items_are_bare`
                 // rejection above: an `is rw` parameter cannot bind an item that
                 // has no container behind it, and raku fails the bind rather than
@@ -1449,7 +1454,8 @@ impl Interpreter {
                 // the value-level `X::Assignment::RO` rather than a readonly
                 // variable.
                 let binds_any = spec.param_sigilless || spec.param_raw;
-                let bare_sigilless_source = spec.source_items_are_bare && binds_any;
+                let bare_sigilless_source =
+                    spec.source_items_are_bare && binds_any && !is_itemized_aggregate(&item);
                 // This iteration's binding shadows any same-named readonly
                 // binding outside the loop, including an `is copy` loop param.
                 if let Some(ref name) = param_name {
@@ -1613,7 +1619,7 @@ impl Interpreter {
                         &spec.rw_param_names,
                         &param_name,
                         idx,
-                        spec.kv_mode,
+                        spec.kv_mode.then_some(&item),
                         &hash_keys_for_writeback,
                     )
                 {
@@ -2350,4 +2356,11 @@ fn copied_loop_item(value: Value, constraint: Option<&str>) -> Value {
         Some("Any") => Value::package(crate::symbol::wk::any()),
         Some(_) => value,
     }
+}
+
+/// Whether `item` is a list or hash in a `$` container (`$[1, 2]`).
+// Cost: O(1).
+fn is_itemized_aggregate(item: &Value) -> bool {
+    item.hash_is_itemized()
+        || matches!(item.view(), ValueView::Array(_, kind) if kind.is_itemized())
 }

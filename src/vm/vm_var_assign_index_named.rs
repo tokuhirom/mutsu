@@ -4533,6 +4533,22 @@ impl Interpreter {
             })
             .flatten();
         drop(row_structure);
+        let instance_row = self.place_env_get_sym(place, var_sym).and_then(|root| {
+            crate::vm::vm_storage_backed_instance::peek_row(
+                root,
+                std::slice::from_ref(&inner_key),
+                &[inner_positional],
+            )
+        });
+        if self.store_into_row_storage(
+            code,
+            instance_row,
+            &outer_idx,
+            outer_positional,
+            &raw_val,
+        )? {
+            return Ok(());
+        }
         // A Capture's element takes the store itself (`@a[0][0] = 7` over a
         // `\($x)`).
         if let Some(stored) = row.as_ref().and_then(|row| {
@@ -6087,6 +6103,22 @@ impl Interpreter {
         let path_root = self.place_env_get_sym(place, var_sym).cloned();
         let key_objects =
             self.object_hash_path_keys(path_root, &indices_val, &positional_flags, &mut indices)?;
+        let instance_row = self.place_env_get_sym(place, var_sym).and_then(|root| {
+            crate::vm::vm_storage_backed_instance::peek_row(
+                root,
+                &indices[..depth - 1],
+                &positional_flags,
+            )
+        });
+        if self.store_into_row_storage(
+            code,
+            instance_row,
+            &indices_val[depth - 1],
+            positional_flags[depth - 1],
+            &raw_val_for_junction,
+        )? {
+            return Ok(());
+        }
         let val = raw_val_for_junction;
         // LHS binding (`$struct[..]<..>[..] := $scalar`): unwrap the bind
         // payload and promote the deep leaf element to a first-class

@@ -314,4 +314,65 @@ impl Interpreter {
         }
         storage_backed_write_target(held, positional)
     }
+
+    /// `%h<a>{index} = val` where `row`, the container `%h<a>`, is an
+    /// `is Array` / `is Hash` instance or an object hash: the store of
+    /// `$row{index} = val`, with its key object and its type checks. The assigned value is left on the
+    /// stack. `false`, and nothing done, for any other container.
+    // Cost: O(1) for any other container, else the element store's.
+    pub(super) fn store_into_row_storage(
+        &mut self,
+        code: &CompiledCode,
+        row: Option<Value>,
+        index: &Value,
+        positional: bool,
+        val: &Value,
+    ) -> Result<bool, RuntimeError> {
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        let held = row.deref_container();
+        let held = held.descalarize();
+        let storage = if is_storage_backed_instance(held) {
+            self.subclass_storage_for_store(held, positional, val)
+        } else {
+            matches!(held.view(), ValueView::Hash(map) if !positional && map.key_type.is_some())
+                .then(|| held.clone())
+        };
+        let Some(storage) = storage else {
+            return Ok(false);
+        };
+        // `Nil` leaves the default of the elements.
+        let val = if val.is_nil() {
+            self.nested_store_nil_default(Some(storage), positional)
+        } else {
+            val.clone()
+        };
+        if positional
+            && !Self::is_bind_index_value(&val)
+            && let ValueView::Instance { attributes, .. } = held.view()
+        {
+            let index = self.storage_store_index(index.clone(), &row);
+            let stored = self.assign_storage_elements(&attributes, &index, val)?;
+            self.stack.push(stored);
+            return Ok(true);
+        }
+        self.stack.push(row.clone());
+        self.stack.push(index.clone());
+        self.stack.push(val);
+        self.exec_index_assign_generic_op(code, positional)?;
+        Ok(true)
+    }
+}
+
+/// The element `keys` names, one subscript after the other from `root`. `None`
+/// when a step of the way is missing.
+// Cost: O(d), d = keys.
+pub(super) fn peek_row(root: &Value, keys: &[String], positional: &[bool]) -> Option<Value> {
+    let mut row = root.deref_container();
+    for (key, &positional) in keys.iter().zip(positional) {
+        let container = storage_backed_step_target(row.descalarize(), positional).unwrap_or(row);
+        row = crate::vm::vm_var_assign_bind_path::subscript_peek_step(&container, key, positional)?;
+    }
+    Some(row)
 }

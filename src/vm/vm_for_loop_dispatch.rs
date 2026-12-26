@@ -658,13 +658,21 @@ impl Interpreter {
                 && matches!(iterable.view(), ValueView::Array(..))
         });
         let mut all_items = items;
-        // `for x -> \e` over a name bound to a `$` variable that holds a list:
-        // the one item is itemized still.
-        if (spec.param_sigilless || spec.param_raw)
-            && matches!(iterable.view(), ValueView::Array(_, kind) if kind.is_itemized())
-            && let [item] = all_items.as_mut_slice()
+        // `for my @a = 1, 2 -> \a, \b`: the elements of an Array no name leads
+        // to are containers as well.
+        if spec.chunks_items()
+            && spec.do_writeback
+            && !spec.kv_mode
+            && !spec.values_mode
+            && spec
+                .multi_param_names
+                .iter()
+                .all(|name| crate::term_names::term_spelling(name).is_some())
+            && matches!(iterable.view(), ValueView::Array(_, kind) if kind.is_real_array())
+            && let Some(cells) = Self::array_element_cells(&iterable)
+            && cells.len() == all_items.len()
         {
-            *item = iterable.clone();
+            all_items = cells;
         }
         let mut resume = 0usize;
         loop {
