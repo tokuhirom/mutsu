@@ -48,13 +48,14 @@ const fn counted(
     owner: &'static str,
     name: &'static str,
     handler: crate::builtins::method_table::NarrowFn,
+    flags: RowFlags,
 ) -> MethodRow {
     MethodRow {
         owner,
         name,
         arity: 1,
         handler: Handler::Narrow(handler),
-        flags: RowFlags::ANY_ARGS,
+        flags: RowFlags::ANY_ARGS.or(flags),
         named: &[],
     }
 }
@@ -64,12 +65,17 @@ pub(super) static ROWS: &[MethodRow] = &[
     narrow("List", "head", 0, head_one),
     narrow("Map", "head", 0, head_one),
     any_type_object_ok("tail", 0, tail_one, RowFlags::CONSUMES),
-    any_type_object_ok("head", 1, list::head, RowFlags::ANY_ARGS),
+    any_type_object_ok(
+        "head",
+        1,
+        list::head,
+        RowFlags::ANY_ARGS.or(RowFlags::LIVE_VIEW),
+    ),
     any_type_object_ok("tail", 1, list::tail, RowFlags::CONSUMES),
     narrow("List", "tail", 0, tail_one),
     narrow("Array", "tail", 0, tail_one),
-    counted("List", "head", list::head),
-    counted("Map", "head", list::head),
+    counted("List", "head", list::head, RowFlags::LIVE_VIEW),
+    counted("Map", "head", list::head, RowFlags::NONE),
     narrow("List", "tail", 1, list::tail),
     narrow("Array", "tail", 1, list::tail),
     narrow("List", "sum", 0, list_aggregate::sum),

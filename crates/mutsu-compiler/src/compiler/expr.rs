@@ -1035,6 +1035,10 @@ impl Compiler {
                         // `$c[0]++` writes through. Tag it with its source name via
                         // WrapVarRef; MakeCapture boxes the named local into a shared
                         // cell. Non-variable items capture by value.
+                        // A readonly parameter is a value: nothing writes it.
+                        if c.is_readonly_param_operand(item) {
+                            continue;
+                        }
                         if let Expr::Var(name) = item
                             && !name.contains("::")
                         {
@@ -1054,9 +1058,18 @@ impl Compiler {
                     .enumerate()
                     .filter(|(_, item)| super::deferred_slip::slip_operand(item).is_some())
                     .fold(0, |mask, (i, _)| mask | (1 << i));
+                let readonly = items
+                    .iter()
+                    .take(32)
+                    .enumerate()
+                    .filter(|(_, item)| {
+                        matches!(item, Expr::Var(_)) && self.is_readonly_param_operand(item)
+                    })
+                    .fold(0, |mask, (i, _)| mask | (1 << i));
                 self.code.emit(OpCode::MakeCapture {
                     count: items.len() as u32,
                     slips,
+                    readonly,
                 });
             }
             // `$_ .= meth` / `.=meth`: compile the method result, then
