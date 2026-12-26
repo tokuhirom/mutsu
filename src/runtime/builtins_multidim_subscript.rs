@@ -1017,6 +1017,17 @@ impl Interpreter {
                     } else {
                         self.hash_key_through_user_str(&target, idx.clone())?
                     };
+                    // A type object is the key "", with a warning for each
+                    // lookup: one that finds an entry reads it again.
+                    let word = if !is_object_hash && Self::key_runs_str(&word) {
+                        let text = self.plain_hash_key(&word)?;
+                        if map.contains_key(&text) {
+                            self.plain_hash_key(&word)?;
+                        }
+                        Value::str(text)
+                    } else {
+                        word
+                    };
                     let key_str = hash_storage_key(is_object_hash, &word);
                     storage_keys.push(key_str.clone());
                     let key = if is_object_hash {
