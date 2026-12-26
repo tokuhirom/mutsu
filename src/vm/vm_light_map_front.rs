@@ -21,7 +21,8 @@ const KERNEL_ELEMENTS: usize = 16;
 /// Whether a loop that calls `data` once per element, because its signature
 /// needs the binder (`-> Int $x`, `-> ($a, $b)`, `|c`), may ask the light front
 /// first: nothing but the signature keeps the block off the loops' own body
-/// run. A `\a` is the element's container, which the front does not pass.
+/// run. A `\a` is the element's container, which the front passes only to a body
+/// that takes its value.
 // Cost: O(s + p), s = the block's top-level statements, p = its parameters.
 pub(crate) fn signature_block_runs_light(data: &SubData) -> bool {
     use crate::runtime::resolution_map_grep as loops;
@@ -32,7 +33,8 @@ pub(crate) fn signature_block_runs_light(data: &SubData) -> bool {
         && data
             .param_defs
             .iter()
-            .all(|pd| !pd.named && (pd.slurpy == pd.sigilless))
+            .all(|pd| !pd.named && (!pd.slurpy || pd.sigilless))
+        && super::vm_closure_light_item::sigilless_take_values(data)
         && data.compiled_code.as_ref().is_some_and(|cc| !cc.is_routine)
         && !loops::sub_is_call_carrier(data)
         && !loops::sub_reads_block_var(data)

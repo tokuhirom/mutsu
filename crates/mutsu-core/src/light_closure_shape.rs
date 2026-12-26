@@ -112,6 +112,9 @@ pub struct LightClosureShape {
     /// The last parameter, when it is a `|c`, serves for its elements' values
     /// alone (`param_capture_shape`).
     pub computes_with_capture: bool,
+    /// The plain `\a` parameters the body only computes with. The light call
+    /// binds no other `\a`.
+    pub value_params: crate::param_capture_shape::ValueParams,
     /// The parameter slots the body stores into, one bit each. Each must be
     /// an `is copy` parameter's.
     pub written_params: u64,
@@ -851,6 +854,11 @@ impl LightClosureShape {
                     cc.locals[last as usize].starts_with('\\')
                         && crate::param_capture_shape::computes_with_elements(cc, last)
                 }),
+            value_params: if topic_param {
+                Default::default()
+            } else {
+                crate::param_capture_shape::value_params(cc, params)
+            },
             written_params,
             makes_closures,
             written_captures: written_captures.into_boxed_slice(),

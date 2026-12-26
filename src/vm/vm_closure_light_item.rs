@@ -59,15 +59,37 @@ impl LightItemBlock {
     }
 }
 
+/// Whether every plain `\a` parameter of the block is one its body only
+/// computes with, so that its value serves for the element's container.
+// Cost: O(p), p = the block's parameters; once per code object also O(n), n =
+// the body's ops.
+pub(super) fn sigilless_take_values(data: &SubData) -> bool {
+    if !data.param_defs.iter().any(|pd| pd.sigilless && !pd.slurpy) {
+        return true;
+    }
+    data.compiled_code.as_ref().is_some_and(|cc| {
+        cc.light_closure_shape
+            .get_or_init(|| LightClosureShape::of(cc))
+            .as_ref()
+            .is_some_and(|shape| {
+                (0..data.param_defs.len())
+                    .filter(|&i| data.param_defs[i].sigilless && !data.param_defs[i].slurpy)
+                    .all(|i| i < 64 && shape.value_params.slots & (1u64 << i) != 0)
+            })
+    })
+}
+
 /// The argument the element `item` is to the block `data`: its value when the
 /// element is a cell and every parameter takes the value alone. An aggregate
 /// in a cell keeps it, which itemizes it, unless the parameter takes it apart.
 // Cost: O(p), p = the block's parameters and their traits.
 fn element_value(data: &SubData, item: &Value) -> Value {
     if !item.is_container_ref()
-        || data.param_defs.iter().any(|pd| {
-            pd.sigilless && !pd.slurpy || pd.traits.iter().any(|t| t == "rw" || t == "raw")
-        })
+        || data
+            .param_defs
+            .iter()
+            .any(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+        || !sigilless_take_values(data)
     {
         return item.clone();
     }

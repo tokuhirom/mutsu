@@ -656,7 +656,23 @@ impl Interpreter {
                 } else {
                     None
                 };
+                let value_params = shape.value_params;
+                // An object's own code may store into the variable a `\a` is.
+                if value_params.read_after_operator
+                    && !upvalues
+                        .iter()
+                        .flatten()
+                        .all(|v| light_def_arg_is_plain_value(&v.clone().deref_container()))
+                {
+                    return None;
+                }
                 params.iter().zip(args).enumerate().all(|(i, (p, a))| {
+                    if p.sigilless() {
+                        return value_params.slots & (1u64 << i) != 0
+                            && light_def_arg_is_plain_value(a)
+                            && p.nominal()
+                                .is_none_or(|n| self.light_nominal_admits(n.name(), n.admits(a)));
+                    }
                     if p.copy() && a.unwrap_varref().is_nil() {
                         return false;
                     }
