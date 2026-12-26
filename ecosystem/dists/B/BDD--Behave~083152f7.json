@@ -26,7 +26,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 1.46,
+        "secs": 1.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -36,7 +36,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 1.85,
+        "secs": 1.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -46,11 +46,11 @@
       "cmp": "no_baseline",
       "path": "t/cli/benchmark-format.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-fmt-test-2-1798241080081701.json: No such file or directory",
+        "first_failure": "Failed to open file /tmp/behave-fmt-test-2-1798295046286731.json: No such file or directory",
         "nok": 0,
         "ok": 4,
         "plan": 7,
-        "secs": 29.63,
+        "secs": 21.06,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -60,11 +60,11 @@
       "cmp": "no_baseline",
       "path": "t/cli/benchmark.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-baseline-test-2-1798241182663398.txt: No such file or directory",
+        "first_failure": "Failed to open file /tmp/behave-baseline-test-2-1798295124342017.txt: No such file or directory",
         "nok": 0,
         "ok": 7,
         "plan": 11,
-        "secs": 47.83,
+        "secs": 36.1,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -76,7 +76,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 78.78,
+        "secs": 58.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -86,7 +86,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 90.15,
+        "secs": 68.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -98,7 +98,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 19.7,
+        "secs": 15.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -108,7 +108,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 19.03,
+        "secs": 14.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -122,7 +122,7 @@
         "nok": 1,
         "ok": 15,
         "plan": 16,
-        "secs": 32.0,
+        "secs": 24.09,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -136,7 +136,7 @@
         "nok": 1,
         "ok": 1,
         "plan": 4,
-        "secs": 15.77,
+        "secs": 11.81,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -148,7 +148,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 14.79,
+        "secs": 11.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -158,7 +158,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 15.37,
+        "secs": 11.56,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -170,7 +170,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 30.65,
+        "secs": 22.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -180,7 +180,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 31.04,
+        "secs": 22.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -190,11 +190,11 @@
       "cmp": "no_baseline",
       "path": "t/cli/files.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/files-2-1798241718402607' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/files-2-1798295534903584' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 11,
-        "secs": 0.61,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -206,7 +206,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 9.66,
+        "secs": 6.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -216,7 +216,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 10.16,
+        "secs": 7.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -228,7 +228,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 9.45,
+        "secs": 6.86,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -238,7 +238,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 10.28,
+        "secs": 7.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -250,7 +250,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 9.55,
+        "secs": 6.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -260,7 +260,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 10.1,
+        "secs": 7.39,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -272,7 +272,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 9.74,
+        "secs": 7.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -282,7 +282,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 10.23,
+        "secs": 7.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -294,7 +294,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 17.57,
+        "secs": 11.59,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -304,7 +304,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 17.84,
+        "secs": 12.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -316,7 +316,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 9.67,
+        "secs": 6.99,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -326,7 +326,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 10.5,
+        "secs": 7.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -338,7 +338,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 20.32,
+        "secs": 13.96,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -348,7 +348,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 20.78,
+        "secs": 14.77,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -360,7 +360,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 9.07,
+        "secs": 6.72,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -370,7 +370,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 9.69,
+        "secs": 7.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -384,7 +384,7 @@
         "nok": 1,
         "ok": 8,
         "plan": 9,
-        "secs": 23.73,
+        "secs": 17.35,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -394,11 +394,11 @@
       "cmp": "no_baseline",
       "path": "t/cli/missing-specs-dir.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-no-specs-t-2-HPF8YOTARW' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-no-specs-t-2-HPFXNGCLX5' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 0.55,
+        "secs": 0.39,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -408,11 +408,11 @@
       "cmp": "no_baseline",
       "path": "t/cli/only-failures.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-only-failures-test-2-HPF8YPVCZ9' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-only-failures-test-2-HPFXNH3L2Y' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 15,
-        "secs": 0.7,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -424,7 +424,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 26.25,
+        "secs": 19.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -434,7 +434,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 27.12,
+        "secs": 19.59,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -446,7 +446,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 18.64,
+        "secs": 13.84,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -456,7 +456,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 19.01,
+        "secs": 14.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -470,7 +470,7 @@
         "nok": 1,
         "ok": 4,
         "plan": 14,
-        "secs": 9.52,
+        "secs": 7.1,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -482,7 +482,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 8.72,
+        "secs": 6.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -492,7 +492,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 9.21,
+        "secs": 6.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -502,11 +502,11 @@
       "cmp": "no_baseline",
       "path": "t/configuration/cli-features.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-cli-feat-t-2-1798242126436349.behave: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-cli-feat-t-2-1798295829947353.behave: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 7,
-        "secs": 0.66,
+        "secs": 0.49,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -516,11 +516,11 @@
       "cmp": "no_baseline",
       "path": "t/configuration/cli-precedence.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-cli-prec-t-2-1798242131345141.behave: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-cli-prec-t-2-1798295833547735.behave: Read-only file system",
         "nok": 0,
         "ok": 4,
         "plan": 14,
-        "secs": 3.6,
+        "secs": 2.6,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -532,7 +532,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.1,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -542,7 +542,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.6,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -552,11 +552,11 @@
       "cmp": "no_baseline",
       "path": "t/configuration/configuration.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-load-2-1798242140036517.behave: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-load-2-1798295840064206.behave: Read-only file system",
         "nok": 0,
         "ok": 55,
         "plan": 61,
-        "secs": 0.86,
+        "secs": 0.65,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -570,7 +570,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.36,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -584,7 +584,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 8,
-        "secs": 3.72,
+        "secs": 2.74,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -596,7 +596,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 0.35,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -606,7 +606,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 1.31,
+        "secs": 0.96,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -620,7 +620,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.38,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -632,7 +632,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.45,
+        "secs": 0.35,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -642,29 +642,30 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.88,
+        "secs": 0.71,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "No such method 'file' for invocant of type 'Any'",
         "nok": 0,
-        "ok": 11,
-        "plan": 11,
-        "secs": 0.46,
+        "ok": 9,
+        "plan": null,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/core/callsite.rakutest",
       "raku": {
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.65,
+        "secs": 0.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -674,11 +675,11 @@
       "cmp": "no_baseline",
       "path": "t/core/declaration-line.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-declaration-line-t-2-1798242159827369-spec.raku: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-declaration-line-t-2-1798295855550243-spec.raku: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.61,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -690,7 +691,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.39,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -700,7 +701,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.57,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -712,7 +713,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.39,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -722,7 +723,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.57,
+        "secs": 0.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -734,7 +735,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.07,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -744,7 +745,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.56,
+        "secs": 0.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -756,7 +757,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.4,
+        "secs": 0.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -766,7 +767,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.64,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -788,7 +789,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.42,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -798,11 +799,11 @@
       "cmp": "no_baseline",
       "path": "t/core/files.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-files-t-2-HPF91OO03N' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-files-t-2-HPFXPOSG4D' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 1.37,
+        "secs": 1.06,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -824,6 +825,139 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
+        "secs": 0.33,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/nesting.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 0.58,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.13,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/node-id.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.6,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/order.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.7,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 16,
+        "plan": 16,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/pending.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 16,
+        "plan": 16,
+        "secs": 0.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.23,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/core/runner-hooks.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.56,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "\u001b[36m⮑\u001b[0m  \u001b[33m'Sample Group'\u001b[0m",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/core/runner-results.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
         "secs": 0.44,
         "skip": 0,
         "todo": 0,
@@ -834,141 +968,9 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 0.7,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/core/nesting.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 0.78,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.16,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/core/node-id.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.76,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 18,
-        "plan": 18,
-        "secs": 0.53,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/core/order.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 18,
-        "plan": 18,
-        "secs": 0.91,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 16,
-        "plan": 16,
-        "secs": 0.56,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/core/pending.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 16,
-        "plan": 16,
-        "secs": 0.68,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 13,
-        "plan": 13,
-        "secs": 0.29,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/core/runner-hooks.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 13,
-        "plan": 13,
-        "secs": 0.7,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 8,
-        "plan": 8,
-        "secs": 0.23,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/core/runner-results.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 8,
-        "plan": 8,
-        "secs": 0.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 0.07,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -978,7 +980,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 0.58,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1000,7 +1002,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.59,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1012,7 +1014,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.41,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1022,7 +1024,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.66,
+        "secs": 0.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1044,7 +1046,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.5,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1056,7 +1058,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.04,
+        "secs": 0.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1066,7 +1068,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.49,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1080,7 +1082,7 @@
         "nok": 0,
         "ok": 46,
         "plan": null,
-        "secs": 0.82,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1092,7 +1094,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.04,
+        "secs": 0.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1102,7 +1104,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.48,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1124,7 +1126,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.55,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1138,7 +1140,7 @@
         "nok": 0,
         "ok": 15,
         "plan": null,
-        "secs": 0.71,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1160,7 +1162,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.48,
+        "secs": 0.35,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1174,7 +1176,7 @@
         "nok": 1,
         "ok": 9,
         "plan": 10,
-        "secs": 27.91,
+        "secs": 20.68,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -1186,7 +1188,7 @@
         "nok": 0,
         "ok": 53,
         "plan": 53,
-        "secs": 0.17,
+        "secs": 0.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1196,7 +1198,7 @@
         "nok": 0,
         "ok": 53,
         "plan": 53,
-        "secs": 1.02,
+        "secs": 0.79,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1206,11 +1208,11 @@
       "cmp": "no_baseline",
       "path": "t/dry-run/dry-run.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-dry-run-bad-2-1798242295878005-spec.raku: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-dry-run-bad-2-1798295957384136-spec.raku: Read-only file system",
         "nok": 0,
         "ok": 9,
         "plan": 10,
-        "secs": 27.46,
+        "secs": 20.49,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -1222,7 +1224,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.12,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1232,7 +1234,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.77,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1244,7 +1246,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 29.75,
+        "secs": 22.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1254,7 +1256,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 30.39,
+        "secs": 22.52,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1266,7 +1268,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 22.37,
+        "secs": 16.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1276,7 +1278,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 23.06,
+        "secs": 17.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1288,7 +1290,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.23,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1298,51 +1300,53 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 1.01,
+        "secs": 0.86,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 31,
+        "ok": 5,
         "plan": 31,
-        "secs": 0.59,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/aggregate-failures.rakutest",
       "raku": {
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 1.13,
+        "secs": 0.88,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 45,
+        "ok": 28,
         "plan": 45,
-        "secs": 0.5,
+        "secs": 0.38,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/all.rakutest",
       "raku": {
         "nok": 0,
         "ok": 45,
         "plan": 45,
-        "secs": 0.9,
+        "secs": 0.67,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1354,7 +1358,7 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
-        "secs": 0.07,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1364,6 +1368,98 @@
         "nok": 0,
         "ok": 17,
         "plan": 17,
+        "secs": 0.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 14,
+        "plan": 37,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/auto-aggregate-failures.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 37,
+        "plan": 37,
+        "secs": 0.93,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 32,
+        "plan": 54,
+        "secs": 0.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/be-between.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 54,
+        "plan": 54,
+        "secs": 0.65,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 21,
+        "plan": 35,
+        "secs": 0.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/be-nil.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 35,
+        "plan": 35,
+        "secs": 0.58,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 27,
+        "plan": 37,
+        "secs": 0.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/be-within.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 37,
+        "plan": 37,
         "secs": 0.59,
         "skip": 0,
         "todo": 0,
@@ -1371,65 +1467,158 @@
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
-        "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 0.95,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/auto-aggregate-failures.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 1.13,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 54,
-        "plan": 54,
-        "secs": 0.57,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/be-between.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 54,
-        "plan": 54,
-        "secs": 0.87,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
         "ok": 35,
+        "plan": 56,
+        "secs": 0.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/change-by.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 56,
+        "plan": 56,
+        "secs": 0.78,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 26,
+        "plan": 51,
+        "secs": 0.46,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/change-from-to.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 51,
+        "plan": 51,
+        "secs": 0.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 32,
+        "plan": 32,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/change-matcher.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 32,
+        "plan": 32,
+        "secs": 0.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 26,
         "plan": 35,
         "secs": 0.42,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
-      "path": "t/expectations/be-nil.rakutest",
+      "path": "t/expectations/change.rakutest",
       "raku": {
         "nok": 0,
         "ok": 35,
         "plan": 35,
+        "secs": 0.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/expectations/collection-type-parts.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.43,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 18,
+        "plan": 91,
+        "secs": 0.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/comparison.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 91,
+        "plan": 91,
+        "secs": 0.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 47,
+        "plan": 78,
+        "secs": 0.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/composable-matchers.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 78,
+        "plan": 78,
         "secs": 0.76,
         "skip": 0,
         "todo": 0,
@@ -1440,84 +1629,87 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 0.44,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/be-within.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 37,
-        "plan": 37,
-        "secs": 0.77,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 56,
-        "plan": 56,
-        "secs": 0.72,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/change-by.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 56,
-        "plan": 56,
-        "secs": 1.03,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 51,
-        "plan": 51,
-        "secs": 0.63,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/change-from-to.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 51,
-        "plan": 51,
-        "secs": 0.99,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 32,
-        "plan": 32,
+        "ok": 18,
+        "plan": 18,
         "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/expectations/change-matcher.rakutest",
+      "path": "t/expectations/composed-matcher-parts.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 32,
-        "plan": 32,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 33,
+        "plan": 67,
+        "secs": 0.47,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/custom-matchers.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 67,
+        "plan": 67,
+        "secs": 0.8,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 50,
+        "plan": 59,
+        "secs": 0.58,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/emit.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 59,
+        "plan": 59,
+        "secs": 1.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 23,
+        "plan": 73,
+        "secs": 0.41,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/eq.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 73,
+        "plan": 73,
         "secs": 0.73,
         "skip": 0,
         "todo": 0,
@@ -1528,185 +1720,9 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 35,
-        "plan": 35,
-        "secs": 0.57,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/change.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 35,
-        "plan": 35,
-        "secs": 0.81,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.07,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/collection-type-parts.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.56,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 91,
-        "plan": 91,
-        "secs": 0.58,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/comparison.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 91,
-        "plan": 91,
-        "secs": 0.92,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 78,
-        "plan": 78,
-        "secs": 0.6,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/composable-matchers.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 78,
-        "plan": 78,
-        "secs": 1.04,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 18,
-        "plan": 18,
-        "secs": 0.07,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/composed-matcher-parts.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 18,
-        "plan": 18,
-        "secs": 0.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 67,
-        "plan": 67,
-        "secs": 0.62,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/custom-matchers.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 67,
-        "plan": 67,
-        "secs": 1.1,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 59,
-        "plan": 59,
-        "secs": 1.02,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/emit.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 59,
-        "plan": 59,
-        "secs": 1.45,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 73,
-        "plan": 73,
-        "secs": 0.55,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/eq.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 73,
-        "plan": 73,
-        "secs": 0.96,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
         "ok": 29,
         "plan": 29,
-        "secs": 0.78,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1716,161 +1732,168 @@
         "nok": 0,
         "ok": 29,
         "plan": 29,
-        "secs": 1.06,
+        "secs": 0.87,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 54,
+        "ok": 28,
         "plan": 54,
-        "secs": 1.18,
+        "secs": 0.85,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/eventually.rakutest",
       "raku": {
         "nok": 0,
         "ok": 54,
         "plan": 54,
-        "secs": 1.54,
+        "secs": 1.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 14,
+        "ok": 11,
         "plan": 14,
-        "secs": 0.48,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/expect-actual-values.rakutest",
       "raku": {
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.75,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 13,
+        "ok": 2,
         "plan": 13,
-        "secs": 0.36,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/expect.rakutest",
       "raku": {
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.61,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 10,
+        "ok": 1,
         "plan": 10,
-        "secs": 0.4,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/expectation-readback.rakutest",
       "raku": {
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.68,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 47,
+        "ok": 34,
         "plan": 47,
-        "secs": 0.5,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/have-attributes.rakutest",
       "raku": {
         "nok": 0,
         "ok": 47,
         "plan": 47,
-        "secs": 0.93,
+        "secs": 0.71,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 43,
+        "ok": 29,
         "plan": 43,
-        "secs": 0.47,
+        "secs": 0.35,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/include.rakutest",
       "raku": {
         "nok": 0,
         "ok": 43,
         "plan": 43,
-        "secs": 0.84,
+        "secs": 0.65,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 34,
+        "ok": 16,
         "plan": 34,
-        "secs": 0.43,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/junction.rakutest",
       "raku": {
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 0.77,
+        "secs": 0.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1882,7 +1905,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 3.06,
+        "secs": 2.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1892,73 +1915,76 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 3.96,
+        "secs": 2.97,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 11,
-        "plan": 11,
-        "secs": 0.35,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/line-numbers.rakutest",
       "raku": {
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.9,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 34,
+        "ok": 23,
         "plan": 34,
-        "secs": 0.53,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/match.rakutest",
       "raku": {
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 0.79,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 30,
+        "ok": 15,
         "plan": 30,
-        "secs": 0.42,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/matcher.rakutest",
       "raku": {
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 0.78,
+        "secs": 0.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1970,7 +1996,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.05,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -1980,29 +2006,30 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.47,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 76,
+        "ok": 67,
         "plan": 76,
-        "secs": 1.14,
+        "secs": 0.8,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/promise.rakutest",
       "raku": {
         "nok": 0,
         "ok": 76,
         "plan": 76,
-        "secs": 1.53,
+        "secs": 1.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2014,7 +2041,7 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 0.06,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2024,139 +2051,191 @@
         "nok": 0,
         "ok": 27,
         "plan": 27,
-        "secs": 0.64,
+        "secs": 0.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 114,
+        "ok": 25,
         "plan": 114,
-        "secs": 0.76,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/raise-error.rakutest",
       "raku": {
         "nok": 0,
         "ok": 114,
         "plan": 114,
-        "secs": 1.27,
+        "secs": 0.95,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 31,
+        "ok": 3,
         "plan": 31,
-        "secs": 0.44,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/raise.rakutest",
       "raku": {
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 0.8,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 38,
+        "ok": 24,
         "plan": 38,
-        "secs": 0.47,
+        "secs": 0.35,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/respond-to.rakutest",
       "raku": {
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 0.89,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 76,
+        "ok": 23,
         "plan": 76,
-        "secs": 0.57,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/sequence.rakutest",
       "raku": {
         "nok": 0,
         "ok": 76,
         "plan": 76,
-        "secs": 1.0,
+        "secs": 0.75,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 83,
+        "ok": 68,
         "plan": 83,
-        "secs": 0.55,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/string-content.rakutest",
       "raku": {
         "nok": 0,
         "ok": 83,
         "plan": 83,
-        "secs": 0.98,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 31,
+        "ok": 3,
         "plan": 31,
-        "secs": 0.45,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/expectations/throw.rakutest",
       "raku": {
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 0.79,
+        "secs": 0.6,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 38,
+        "plan": 53,
+        "secs": 0.32,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/truthiness.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 53,
+        "plan": 53,
+        "secs": 0.57,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 43,
+        "plan": 67,
+        "secs": 0.39,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/expectations/type-checking.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 67,
+        "plan": 67,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2166,18 +2245,18 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 53,
-        "plan": 53,
-        "secs": 0.44,
+        "ok": 17,
+        "plan": 17,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/expectations/truthiness.rakutest",
+      "path": "t/focus-skip/focus.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 53,
-        "plan": 53,
+        "ok": 17,
+        "plan": 17,
         "secs": 0.77,
         "skip": 0,
         "todo": 0,
@@ -2188,53 +2267,9 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 67,
-        "plan": 67,
-        "secs": 0.52,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/expectations/type-checking.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 67,
-        "plan": 67,
-        "secs": 0.96,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 17,
-        "plan": 17,
-        "secs": 0.79,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/focus-skip/focus.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 17,
-        "plan": 17,
-        "secs": 0.96,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.61,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2244,7 +2279,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.76,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2256,7 +2291,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.21,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2266,7 +2301,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.56,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2280,7 +2315,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.39,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2294,7 +2329,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 0.57,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2316,7 +2351,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.53,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2330,7 +2365,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.41,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2342,7 +2377,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.17,
+        "secs": 0.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2352,7 +2387,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.65,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2366,7 +2401,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.41,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2378,7 +2413,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.25,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2388,7 +2423,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.72,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2402,51 +2437,53 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.44,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
         "nok": 0,
-        "ok": 11,
+        "ok": 6,
         "plan": 11,
-        "secs": 0.54,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/formatter/junit-tap-parts.rakutest",
       "raku": {
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.8,
+        "secs": 0.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 8,
+        "first_failure": "a failing one-liner records the failure under the derived description",
+        "nok": 1,
+        "ok": 7,
         "plan": 8,
-        "secs": 0.61,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/formatter/one-liner-description.rakutest",
       "raku": {
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.79,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2460,7 +2497,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.39,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2472,7 +2509,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.08,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2482,7 +2519,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.66,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2494,7 +2531,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.16,
+        "secs": 0.13,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2504,7 +2541,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.74,
+        "secs": 0.56,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2518,7 +2555,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.42,
+        "secs": 0.32,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2532,7 +2569,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.37,
+        "secs": 0.29,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -2544,7 +2581,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 0.91,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2554,7 +2591,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 0.96,
+        "secs": 0.75,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2566,7 +2603,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.13,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2576,7 +2613,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.58,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2588,7 +2625,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.26,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2598,7 +2635,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.65,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2610,7 +2647,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.2,
+        "secs": 0.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2620,7 +2657,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.66,
+        "secs": 0.52,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2632,7 +2669,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.64,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2642,7 +2679,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.68,
+        "secs": 0.54,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2654,7 +2691,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 0.95,
+        "secs": 0.75,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2664,7 +2701,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 1.02,
+        "secs": 0.78,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2676,7 +2713,7 @@
         "nok": 0,
         "ok": 146,
         "plan": 146,
-        "secs": 0.07,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2686,7 +2723,7 @@
         "nok": 0,
         "ok": 146,
         "plan": 146,
-        "secs": 0.62,
+        "secs": 0.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2698,7 +2735,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.1,
+        "secs": 0.08,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -2708,7 +2745,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.43,
+        "secs": 0.34,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -2722,7 +2759,7 @@
         "nok": 3,
         "ok": 1,
         "plan": 4,
-        "secs": 13.18,
+        "secs": 10.17,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -2744,7 +2781,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.44,
+        "secs": 0.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2756,7 +2793,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 0.95,
+        "secs": 0.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2766,7 +2803,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 22,
-        "secs": 1.24,
+        "secs": 1.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2778,7 +2815,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.84,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2788,7 +2825,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.81,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2800,7 +2837,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.78,
+        "secs": 0.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -2810,204 +2847,6 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 1.05,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 13,
-        "plan": 13,
-        "secs": 0.67,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/let/let-scoping.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 13,
-        "plan": 13,
-        "secs": 0.84,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.46,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/let/lets.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.67,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 0.38,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/let/runtime-let.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 0.53,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.86,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/let/subject.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 19,
-        "plan": 19,
-        "secs": 0.89,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 73,
-        "plan": 73,
-        "secs": 0.13,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/meta/provides.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 73,
-        "plan": 73,
-        "secs": 1.97,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 34,
-        "plan": 34,
-        "secs": 0.77,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/mocks/allow.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 34,
-        "plan": 34,
-        "secs": 1.02,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 14,
-        "plan": 14,
-        "secs": 0.04,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/mocks/arg-matcher.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 14,
-        "plan": 14,
-        "secs": 0.47,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 47,
-        "plan": 47,
-        "secs": 0.65,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/mocks/double.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 47,
-        "plan": 47,
-        "secs": 0.92,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 24,
-        "plan": 24,
-        "secs": 0.55,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/mocks/have-received-failures.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 24,
-        "plan": 24,
         "secs": 0.83,
         "skip": 0,
         "todo": 0,
@@ -3018,19 +2857,19 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 30,
-        "plan": 30,
-        "secs": 0.66,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/mocks/have-received.rakutest",
+      "path": "t/let/let-scoping.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 30,
-        "plan": 30,
-        "secs": 0.97,
+        "ok": 13,
+        "plan": 13,
+        "secs": 0.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3040,19 +2879,19 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 21,
-        "plan": 21,
-        "secs": 0.66,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/mocks/partial-mocking.rakutest",
+      "path": "t/let/lets.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 21,
-        "plan": 21,
-        "secs": 0.91,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.54,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3062,19 +2901,19 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 20,
-        "plan": 20,
-        "secs": 0.46,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/mocks/spy.rakutest",
+      "path": "t/let/runtime-let.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 20,
-        "plan": 20,
-        "secs": 0.66,
+        "ok": 4,
+        "plan": 4,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3084,18 +2923,62 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
-        "ok": 23,
-        "plan": 23,
-        "secs": 0.48,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       },
-      "path": "t/mocks/stub-registry.rakutest",
+      "path": "t/let/subject.rakutest",
       "raku": {
         "nok": 0,
-        "ok": 23,
-        "plan": 23,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 73,
+        "plan": 73,
+        "secs": 0.1,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/meta/provides.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 73,
+        "plan": 73,
+        "secs": 1.57,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 34,
+        "plan": 34,
+        "secs": 0.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/mocks/allow.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 34,
+        "plan": 34,
         "secs": 0.78,
         "skip": 0,
         "todo": 0,
@@ -3106,9 +2989,165 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
+        "ok": 14,
+        "plan": 14,
+        "secs": 0.03,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/mocks/arg-matcher.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 14,
+        "plan": 14,
+        "secs": 0.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 47,
+        "plan": 47,
+        "secs": 0.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/mocks/double.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 47,
+        "plan": 47,
+        "secs": 0.71,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 0,
+        "plan": 24,
+        "secs": 0.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/mocks/have-received-failures.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 24,
+        "plan": 24,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed in assignment; expected Failure but got Failure (Failure.new(file => ...)",
+        "nok": 0,
+        "ok": 1,
+        "plan": null,
+        "secs": 0.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/mocks/have-received.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 30,
+        "plan": 30,
+        "secs": 0.71,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 21,
+        "plan": 21,
+        "secs": 0.51,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/mocks/partial-mocking.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 21,
+        "plan": 21,
+        "secs": 0.68,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.36,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/mocks/spy.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 20,
+        "plan": 20,
+        "secs": 0.52,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 23,
+        "plan": 23,
+        "secs": 0.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/mocks/stub-registry.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 23,
+        "plan": 23,
+        "secs": 0.6,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.41,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3118,7 +3157,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.67,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3132,7 +3171,7 @@
         "nok": 5,
         "ok": 0,
         "plan": 9,
-        "secs": 13.35,
+        "secs": 10.04,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3142,11 +3181,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/bucket-filters.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-broken-t-2-HPF99RHZ6W-spec.raku: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-broken-t-2-HPFXW8LZE8-spec.raku: Read-only file system",
         "nok": 0,
         "ok": 16,
         "plan": 18,
-        "secs": 0.94,
+        "secs": 0.8,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3158,7 +3197,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 5.86,
+        "secs": 4.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3168,7 +3207,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 6.74,
+        "secs": 5.14,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3180,7 +3219,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 2.89,
+        "secs": 2.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3190,7 +3229,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 3.54,
+        "secs": 3.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3202,7 +3241,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 11.96,
+        "secs": 9.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3212,7 +3251,7 @@
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 12.74,
+        "secs": 10.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3224,7 +3263,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 0.1,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3234,7 +3273,7 @@
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 0.75,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3246,7 +3285,7 @@
         "nok": 0,
         "ok": 50,
         "plan": 50,
-        "secs": 0.08,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3256,7 +3295,7 @@
         "nok": 0,
         "ok": 50,
         "plan": 50,
-        "secs": 0.72,
+        "secs": 0.56,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3270,7 +3309,7 @@
         "nok": 7,
         "ok": 1,
         "plan": 8,
-        "secs": 12.57,
+        "secs": 9.5,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3280,11 +3319,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/interleaved-groups.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-interleaved-t-isolated-2-1798242740078029' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-interleaved-t-isolated-2-1798296322861292' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.62,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3298,7 +3337,7 @@
         "nok": 6,
         "ok": 8,
         "plan": 14,
-        "secs": 9.69,
+        "secs": 7.23,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3310,7 +3349,7 @@
         "nok": 0,
         "ok": 35,
         "plan": 35,
-        "secs": 0.32,
+        "secs": 0.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3320,7 +3359,7 @@
         "nok": 0,
         "ok": 35,
         "plan": 35,
-        "secs": 1.0,
+        "secs": 0.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3332,7 +3371,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.1,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3342,7 +3381,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.61,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3354,7 +3393,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.11,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3364,7 +3403,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.67,
+        "secs": 0.52,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3378,7 +3417,7 @@
         "nok": 5,
         "ok": 1,
         "plan": 6,
-        "secs": 12.96,
+        "secs": 9.8,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3390,7 +3429,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.08,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3400,7 +3439,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.63,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3422,7 +3461,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.62,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3434,7 +3473,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.26,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3444,7 +3483,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.76,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3458,7 +3497,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 9,
-        "secs": 0.53,
+        "secs": 0.41,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3468,11 +3507,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/parallel-mode.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-parallel-mode-t-2-1798242815847516' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-parallel-mode-t-2-1798296379556308' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 7,
         "plan": 9,
-        "secs": 0.68,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3482,11 +3521,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/parent-run.rakutest",
       "raku": {
-        "first_failure": "Failed to get the directory contents of '/tmp/behave-parent-run-t-2-HPF9CGJWGA': Failed to open dir: no such file or directory",
+        "first_failure": "Failed to get the directory contents of '/tmp/behave-parent-run-t-2-HPFXYAPHUT': Failed to open dir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": 17,
-        "secs": 0.78,
+        "secs": 0.59,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3500,7 +3539,7 @@
         "nok": 1,
         "ok": 8,
         "plan": 14,
-        "secs": 13.13,
+        "secs": 10.02,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3514,7 +3553,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.65,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3528,7 +3567,7 @@
         "nok": 3,
         "ok": 1,
         "plan": 4,
-        "secs": 24.7,
+        "secs": 18.0,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3542,7 +3581,7 @@
         "nok": 5,
         "ok": 0,
         "plan": 5,
-        "secs": 6.65,
+        "secs": 4.72,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3556,7 +3595,7 @@
         "nok": 6,
         "ok": 1,
         "plan": 7,
-        "secs": 18.66,
+        "secs": 13.81,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3568,7 +3607,7 @@
         "nok": 0,
         "ok": 36,
         "plan": 36,
-        "secs": 0.08,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3578,7 +3617,7 @@
         "nok": 0,
         "ok": 36,
         "plan": 36,
-        "secs": 0.71,
+        "secs": 0.54,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3590,7 +3629,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.15,
+        "secs": 0.12,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3600,7 +3639,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.75,
+        "secs": 0.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3610,11 +3649,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/runtime-registration.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-runtime-registration-t-isolated-2-1798243011949031' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-runtime-registration-t-isolated-2-1798296525384049' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.57,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3624,11 +3663,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/same-line-examples.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-same-line-t-isolated-2-1798243013808154' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-same-line-t-isolated-2-1798296526853806' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.7,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3640,7 +3679,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.13,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3650,7 +3689,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.73,
+        "secs": 0.59,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3664,7 +3703,7 @@
         "nok": 7,
         "ok": 3,
         "plan": 10,
-        "secs": 18.86,
+        "secs": 13.93,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3678,7 +3717,7 @@
         "nok": 4,
         "ok": 6,
         "plan": 10,
-        "secs": 36.11,
+        "secs": 26.85,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -3692,7 +3731,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 10,
-        "secs": 0.95,
+        "secs": 0.72,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3704,7 +3743,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.06,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3714,7 +3753,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.56,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3724,11 +3763,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/worker-exit-mid-file.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-exit-mid-file-t-isolated-2-1798243184538863' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-exit-mid-file-t-isolated-2-1798296652873757' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.57,
+        "secs": 0.44,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3738,11 +3777,11 @@
       "cmp": "no_baseline",
       "path": "t/parallel/worker-pool.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-worker-pool-t-2-HPF9IJXHMV' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-worker-pool-t-2-HPFY2TB8K0' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 10,
-        "secs": 0.72,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3764,7 +3803,7 @@
         "nok": 0,
         "ok": 3,
         "plan": 3,
-        "secs": 0.45,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3786,7 +3825,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.46,
+        "secs": 0.34,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3798,7 +3837,7 @@
         "nok": 0,
         "ok": 36,
         "plan": 36,
-        "secs": 0.26,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3808,7 +3847,7 @@
         "nok": 0,
         "ok": 36,
         "plan": 36,
-        "secs": 0.94,
+        "secs": 0.67,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3820,7 +3859,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.1,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3830,7 +3869,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.64,
+        "secs": 0.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3840,11 +3879,11 @@
       "cmp": "no_baseline",
       "path": "t/retry/failure-store.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-failure-store-test-2-HPF9IMVKZP.txt: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-failure-store-test-2-HPFY2VGV1L.txt: Read-only file system",
         "nok": 0,
         "ok": 1,
         "plan": 14,
-        "secs": 0.57,
+        "secs": 0.42,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -3856,7 +3895,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.28,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3866,7 +3905,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.86,
+        "secs": 0.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3878,7 +3917,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.58,
+        "secs": 0.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3888,7 +3927,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 1.13,
+        "secs": 0.88,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3900,7 +3939,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.04,
+        "secs": 0.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3910,7 +3949,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.53,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3922,7 +3961,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.74,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3932,7 +3971,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.87,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3954,7 +3993,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.54,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3966,7 +4005,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.65,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3976,7 +4015,7 @@
         "nok": 0,
         "ok": 13,
         "plan": 13,
-        "secs": 0.8,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3988,7 +4027,7 @@
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 22.38,
+        "secs": 15.64,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -3998,7 +4037,7 @@
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 22.64,
+        "secs": 16.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4010,7 +4049,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.13,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4020,7 +4059,7 @@
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 0.78,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4030,11 +4069,11 @@
       "cmp": "no_baseline",
       "path": "t/timing/benchmark-mode.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/benchmark-baseline-2-1798243246601610.txt: Read-only file system",
+        "first_failure": "Failed to open file /tmp/benchmark-baseline-2-1798296697504756.txt: Read-only file system",
         "nok": 0,
         "ok": 14,
         "plan": 18,
-        "secs": 1.12,
+        "secs": 0.81,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4044,11 +4083,11 @@
       "cmp": "no_baseline",
       "path": "t/timing/benchmark-reporting.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-rep-2-1798243249747523.txt: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-rep-2-1798296699758513.txt: Read-only file system",
         "nok": 0,
         "ok": 5,
         "plan": 12,
-        "secs": 0.93,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4060,7 +4099,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.22,
+        "secs": 0.16,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4070,7 +4109,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.88,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4082,7 +4121,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.29,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4092,7 +4131,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.85,
+        "secs": 0.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4104,7 +4143,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 0.52,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4114,7 +4153,7 @@
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 1.06,
+        "secs": 0.82,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4126,7 +4165,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.05,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4136,7 +4175,7 @@
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.56,
+        "secs": 0.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4148,7 +4187,7 @@
         "nok": 0,
         "ok": 35,
         "plan": 35,
-        "secs": 0.37,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4158,7 +4197,7 @@
         "nok": 0,
         "ok": 35,
         "plan": 35,
-        "secs": 1.04,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4180,7 +4219,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.43,
+        "secs": 0.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4192,7 +4231,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.69,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4202,7 +4241,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 1.15,
+        "secs": 0.9,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -4212,11 +4251,11 @@
       "cmp": "no_baseline",
       "path": "t/version/version.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-version-test-2-1798243260338834' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-version-test-2-1798296707718500' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 9,
-        "secs": 0.59,
+        "secs": 0.44,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4226,11 +4265,11 @@
       "cmp": "no_baseline",
       "path": "t/watch/cli.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-watch-cli-2-HPF9JWNH5I' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-watch-cli-2-HPFY3SLN7J' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 4,
         "plan": 6,
-        "secs": 6.73,
+        "secs": 4.93,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4240,11 +4279,11 @@
       "cmp": "no_baseline",
       "path": "t/watch/entry-points.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-watch-entry-t-2-1798243281951390' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-watch-entry-t-2-1798296723226278' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 12,
-        "secs": 0.73,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4254,11 +4293,11 @@
       "cmp": "no_baseline",
       "path": "t/watch/session-changes.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/behave-session-changes-t-2-HPF9K60Q32' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/behave-session-changes-t-2-HPFY3Z8N86' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 13,
-        "secs": 0.73,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4272,7 +4311,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 13,
-        "secs": 0.81,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4286,7 +4325,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 14,
-        "secs": 0.81,
+        "secs": 0.59,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4296,11 +4335,11 @@
       "cmp": "no_baseline",
       "path": "t/watch/ui-reader.rakutest",
       "raku": {
-        "first_failure": "Failed to open file /tmp/behave-watch-reader-t-2-HPF9KA45P3.txt: Read-only file system",
+        "first_failure": "Failed to open file /tmp/behave-watch-reader-t-2-HPFY428G30.txt: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 6,
-        "secs": 0.55,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4314,7 +4353,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 8,
-        "secs": 0.56,
+        "secs": 0.43,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4328,7 +4367,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 12,
-        "secs": 0.65,
+        "secs": 0.46,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -4412,10 +4451,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "792bd0da",
+    "mutsu_commit": "474ea72a",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -4426,13 +4465,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/B/DD/BDD_BEHAVE/993d4e8a5d54a3ee8ba689186a0fed4d6cdbff27.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 3600,
     "baseline_files": 156,
-    "mutsu_assertions": 3600,
-    "parity_files": 156,
-    "regressed_files": 0
+    "mutsu_assertions": 2761,
+    "parity_files": 117,
+    "regressed_files": 39
   },
   "version": "0.9.6"
 }

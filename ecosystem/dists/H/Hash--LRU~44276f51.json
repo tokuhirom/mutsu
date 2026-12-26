@@ -9,22 +9,23 @@
   "dist": "Hash::LRU",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 32,
+        "first_failure": "does key 'a' exist for %h{Any} is LRU",
+        "nok": 6,
+        "ok": 26,
         "plan": 32,
-        "secs": 0.37,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/01-basic.rakutest",
       "raku": {
         "nok": 0,
         "ok": 32,
         "plan": 32,
-        "secs": 0.9,
+        "secs": 0.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -36,7 +37,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 0.07,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -46,7 +47,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 0.95,
+        "secs": 0.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -58,10 +59,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "792bd0da",
+    "mutsu_commit": "474ea72a",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -72,13 +73,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/H/AS/HASH_LRU/aa2581c7a5c0b4465166ef108d9bbe3826b1ff62.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 70,
     "baseline_files": 2,
-    "mutsu_assertions": 70,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 64,
+    "parity_files": 1,
+    "regressed_files": 1
   },
   "version": "0.0.8"
 }
