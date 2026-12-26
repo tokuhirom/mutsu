@@ -93,6 +93,9 @@ impl Compiler {
         // An attribute's default calls the routines of the scopes around the
         // type through their bindings (`bind_attr_default_lexsubs` in the VM).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        chunk_compiler
+            .class_body_types
+            .clone_from(&self.class_body_types);
         chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         // ADR-0021 I2/I3: a bareword-keyed fat-arrow (or colonpair, same AST
         // shape) written directly as a declaration-time trait/role argument
@@ -211,6 +214,8 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
+        // What such a type is stored as depends on the type being composed: it
+        // is only known to be nearer than one of the scopes around.
         let result = self.within_body_types(body, None, f);
         self.declaring_scopes.pop();
         result
@@ -467,6 +472,9 @@ impl Compiler {
             is_lexical,
             decl_id,
             marks,
+            parents,
+            does_parents,
+            hidden_parents,
             ..
         } = stmt
         else {
@@ -568,6 +576,15 @@ impl Compiler {
         self.fatalize_calls = saved_fatalize_calls;
         self.type_body_constants = saved_constants;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
+        let outer_types = self.outer_types_named(
+            name.as_str(),
+            parents
+                .iter()
+                .chain(does_parents)
+                .chain(hidden_parents)
+                .map(String::as_str),
+            body,
+        );
         let plan_idx = self.code.add_class_decl_plan(
             stmt,
             name_expr.is_none() && self.decl_name_is_prequalified(),
@@ -583,6 +600,7 @@ impl Compiler {
         );
         if let Some(plan) = self.code.class_decl_plans.last_mut() {
             plan.in_nested_scope = self.decl_scope_depth > 0;
+            plan.outer_types = outer_types;
             plan.box_outer_slots(&attr_reads);
         }
         plan_idx
@@ -959,6 +977,18 @@ impl Compiler {
                     self.record_type_body_captures_uncompiled(params, param_defs, body);
                 }
                 continue;
+            }
+            if let Stmt::TokenDecl {
+                name, params, body, ..
+            }
+            | Stmt::RuleDecl {
+                name, params, body, ..
+            } = stmt
+                && !is_hoisted_shell
+                && let Some(captures) =
+                    Self::without_own_names(self.token_decl_regex_captures(body), *name, params)
+            {
+                self.note_token_reads(&captures);
             }
             let Stmt::MethodDecl {
                 name,
@@ -1357,7 +1387,8 @@ impl Compiler {
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();
-        self.code.add_role_decl_plan(
+        let outer_types = self.outer_types_named(name.as_str(), std::iter::empty(), body);
+        let plan_idx = self.code.add_role_decl_plan(
             stmt,
             self.decl_name_is_prequalified(),
             trait_args,
@@ -1368,7 +1399,11 @@ impl Compiler {
             method_outer_lexical_slots,
             deferred_body_ops,
             pass,
-        )
+        );
+        if let Some(plan) = self.code.role_decl_plans.last_mut() {
+            plan.outer_types = outer_types;
+        }
+        plan_idx
     }
 
     /// The names a statement chunk of the package body `body` resolves as

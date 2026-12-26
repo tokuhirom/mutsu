@@ -323,7 +323,7 @@ impl Ctx {
         } else if site.worries {
             self.worries.push(RedeclarationWorry {
                 symbol,
-                line,
+                line: self.line_of(Some(site.at)),
                 at: site.at,
             });
         }

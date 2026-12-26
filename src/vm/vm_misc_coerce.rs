@@ -621,6 +621,25 @@ impl Interpreter {
         }
     }
 
+    /// `value`, or what it FETCHes when it is a `Proxy`.
+    // Cost: O(1), plus the FETCH of a Proxy.
+    pub(super) fn fetch_operand_proxy(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if value.is_proxy_value() {
+            return loan_env!(self, auto_fetch_proxy(&value));
+        }
+        Ok(value)
+    }
+
+    /// The two operands on top of the stack (left, right), a `Proxy` among
+    /// them FETCHed and any other value left as it is.
+    // Cost: O(1), plus the FETCH of a Proxy.
+    pub(super) fn pop_fetched_operands(&mut self) -> Result<(Value, Value), RuntimeError> {
+        let right = self.stack.pop().unwrap_or(Value::NIL);
+        let left = self.stack.pop().unwrap_or(Value::NIL);
+        let left = self.fetch_operand_proxy(left)?;
+        Ok((left, self.fetch_operand_proxy(right)?))
+    }
+
     /// A Range endpoint that is a user subclass or role mixin of a
     /// Positional or Associative (`class A is Array`, `[1, 2] but R`) numifies
     /// to its element count, as the built-in containers do (`^$a`, `0..$a`).

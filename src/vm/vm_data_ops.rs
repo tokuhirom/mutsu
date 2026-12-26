@@ -862,13 +862,23 @@ impl Interpreter {
         (cell, true)
     }
 
-    pub(super) fn exec_make_capture_op(&mut self, code: &CompiledCode, n: u32, slips: u32) {
+    pub(super) fn exec_make_capture_op(
+        &mut self,
+        code: &CompiledCode,
+        n: u32,
+        slips: u32,
+        readonly: u32,
+    ) {
         let n = n as usize;
         let start = self.stack.len() - n;
         let raw: Vec<Value> = self.stack.drain(start..).collect();
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
         for (i, val) in raw.into_iter().enumerate() {
+            if let Some(cell) = super::vm_quanthash_weight_source::weight_cell_of_reference(&val) {
+                positional.push(cell);
+                continue;
+            }
             // A `WrapVarRef`-tagged scalar variable positional (`\($a)`): capture
             // the variable's *container* so `$c[0]` aliases `$a` and `$c[0]++`
             // writes through. Box the named local into a shared `ContainerRef`
@@ -935,6 +945,13 @@ impl Interpreter {
                             _ => positional.push(item.clone()),
                         }
                     }
+                }
+                _ if i < 32 && readonly & (1 << i) != 0 && !val.is_container_ref() => {
+                    let cell = crate::value::ContainerCell::new_readonly_binding(
+                        val,
+                        crate::ast::ReadonlyKind::Alias,
+                    );
+                    positional.push(Value::container_ref(crate::gc::Gc::new(cell)));
                 }
                 _ => positional.push(val),
             }

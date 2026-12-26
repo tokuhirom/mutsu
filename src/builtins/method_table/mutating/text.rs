@@ -242,6 +242,8 @@ fn substr_rw_row(
     let is_str = match place.value().descalarize().view() {
         ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_) | ValueView::Rat(..) => true,
         ValueView::Str(_) => true,
+        // A List a `$` holds is read as its text too.
+        ValueView::Array(..) => true,
         ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Str(_)),
         _ => false,
     };

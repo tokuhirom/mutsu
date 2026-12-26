@@ -333,8 +333,7 @@ impl Interpreter {
         is_min: bool,
         chained: bool,
     ) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let (left, right) = self.pop_fetched_operands()?;
         let result = match self.min_max_of_junction(is_min, &left, &right)? {
             Some(chosen) => chosen,
             None => self.min_max_values(is_min, chained, left, right)?,
@@ -425,6 +424,7 @@ impl Interpreter {
             return Ok(());
         }
         let right = self.stack.pop().unwrap();
+        let right = self.fetch_operand_proxy(right)?;
         let left = self.stack.pop().unwrap();
 
         // Fast path for xx-reeval thunks (compiler-generated repeat blocks)

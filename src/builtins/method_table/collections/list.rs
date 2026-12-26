@@ -398,6 +398,17 @@ pub(crate) fn head(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
     }
     let n = n as usize;
     match target.view() {
+        // Read as the Seq is, so it has the elements a later `push` added. A
+        // native array answers a native array instead.
+        ValueView::Array(_, kind)
+            if kind.is_real_array()
+                && !crate::builtins::method_table::native_array_result::is_native_array(target) =>
+        {
+            Some(Ok(Value::seq_list_gen(
+                crate::value::ListGen::window(target.clone().deitemize_element(), 0, Some(n)),
+                true,
+            )))
+        }
         ValueView::Array(items, kind) => {
             let count = n.min(items.len());
             let values = if kind.is_immutable_list() {

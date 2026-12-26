@@ -5088,6 +5088,7 @@ impl Compiler {
                     captures = Self::without_own_names(captures, *name, params);
                 }
                 if let Some(captures) = &captures {
+                    self.note_token_reads(captures);
                     self.note_regex_lexsubs(captures);
                 }
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);

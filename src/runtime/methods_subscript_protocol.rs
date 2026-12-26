@@ -86,6 +86,129 @@ impl crate::runtime::Interpreter {
         Some(removal_refused_failure(what, target))
     }
 
+    /// The element and store methods of `Any` that a call reached no row for:
+    /// `STORE`, `ASSIGN-KEY` and the element methods with several indices. A
+    /// value whose own type declares the method takes no such number of
+    /// arguments (`%h.ASSIGN-KEY(1)`), which is `X::Multi::NoMatch`. `None`
+    /// for another method and for an invocant that is no `Any`.
+    // Cost: O(m) to decline, m = classes in the invocant's MRO, for those
+    // methods only; else O(k) element reads, k = indices.
+    pub(crate) fn any_store_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(
+            method,
+            "STORE"
+                | "ASSIGN-POS"
+                | "ASSIGN-KEY"
+                | "DELETE-POS"
+                | "DELETE-KEY"
+                | "EXISTS-KEY"
+                | "AT-POS"
+                | "EXISTS-POS"
+        ) || !self
+            .classhow_mro_unhidden_names(target)
+            .iter()
+            .any(|class| class == "Any")
+        {
+            return None;
+        }
+        let positionals: Vec<&Value> = args
+            .iter()
+            .filter(|arg| !arg.is_string_pair_value())
+            .collect();
+        let no_candidate = || {
+            crate::runtime::methods_signature_errors::builtin_multi_arity_mismatch(
+                target, method, args,
+            )
+            .map(Err)
+        };
+        match method {
+            "STORE" => {
+                if let Some(refused) = no_candidate() {
+                    return Some(refused);
+                }
+                Some(Err(match target.view() {
+                    ValueView::Nil => RuntimeError::assignment_ro_nil(),
+                    ValueView::Package(name) => {
+                        RuntimeError::assignment_ro_type_object(name.as_str())
+                    }
+                    _ => {
+                        let gist = match self.call_method_with_values(
+                            target.clone(),
+                            "gist",
+                            Vec::new(),
+                        ) {
+                            Ok(gist) => gist.to_string_value(),
+                            Err(error) => return Some(Err(error)),
+                        };
+                        RuntimeError::assignment_ro_typename(&refused_class_name(target), &gist)
+                    }
+                }))
+            }
+            // The elements of a Range are in no container.
+            "ASSIGN-POS" if positionals.len() == 2 => target
+                .is_range()
+                .then(|| Err(RuntimeError::assignment_ro_value(target.clone()))),
+            // A value that is no list has the element 0 only.
+            "ASSIGN-POS" if positionals.len() > 2 => {
+                if !target.is_one_element_under_positional_subscript()
+                    || matches!(target.view(), ValueView::Package(_) | ValueView::Nil)
+                {
+                    return None;
+                }
+                let (_, indices) = positionals.split_last()?;
+                indices
+                    .iter()
+                    .map(|index| crate::runtime::to_int(index))
+                    .find(|index| *index != 0)
+                    .map(|index| {
+                        Err(RuntimeError::out_of_range("Index", Value::int(index), "0..0"))
+                    })
+            }
+            "ASSIGN-KEY" if positionals.len() == 2 => (!matches!(
+                target.view(),
+                ValueView::Package(_) | ValueView::Nil
+            ))
+            .then(|| {
+                Err(RuntimeError::new(format!(
+                    "Type {} does not support associative indexing.",
+                    refused_class_name(target)
+                )))
+            }),
+            "ASSIGN-KEY" => no_candidate(),
+            "DELETE-KEY" | "EXISTS-KEY" if positionals.len() != 1 => no_candidate(),
+            "AT-POS" | "EXISTS-POS" | "DELETE-POS" if positionals.len() > 1 => {
+                if matches!(target.view(), ValueView::Package(_) | ValueView::Nil) {
+                    return None;
+                }
+                let (first, rest) = positionals.split_first()?;
+                let step =
+                    match self.call_method_with_values(target.clone(), "AT-POS", vec![(*first).clone()])
+                    {
+                        Ok(step) => step,
+                        Err(error) => return Some(Err(error)),
+                    };
+                if crate::runtime::types::is_failure_value(&step) {
+                    if method != "AT-POS" {
+                        step.mark_failure_handled();
+                    }
+                    return Some(Ok(match method {
+                        "AT-POS" => step,
+                        "EXISTS-POS" => Value::FALSE,
+                        _ => removal_refused_failure("elements", &step),
+                    }));
+                }
+                let rest = rest.iter().map(|index| (*index).clone()).collect();
+                Some(self.call_method_with_values(step, method, rest))
+            }
+            _ => None,
+        }
+    }
+
     /// `Any`'s list methods on a built-in object that no row answers: they are
     /// `self.list.METHOD`, and the `list` of an object that is no list is the
     /// one item it is (`$*KERNEL.head`, `:($x).pairs`). `None` for any other
@@ -129,14 +252,23 @@ impl crate::runtime::Interpreter {
     }
 }
 
+/// The type a subscript refusal names `target` by: a `List` is named `List`,
+/// not `Array`, and a typed container with its parameter.
+// Cost: O(1) plus the length of the type's name.
+fn refused_class_name(target: &Value) -> String {
+    if let Some(name) = crate::runtime::utils::message_container_name(target) {
+        return name;
+    }
+    match target.view() {
+        ValueView::Array(..) => crate::value::type_name::value_type_name(target).to_string(),
+        _ => crate::value::types::what_type_name(target),
+    }
+}
+
 /// The `Failure` rakudo's `Any` answers for a removal from `target`.
 // Cost: O(1) plus the length of the type's name.
 pub(crate) fn removal_refused_failure(what: &str, target: &Value) -> Value {
-    // A `List` is named `List`, not `Array`.
-    let class = match target.view() {
-        ValueView::Array(..) => crate::value::type_name::value_type_name(target).to_string(),
-        _ => crate::value::types::what_type_name(target),
-    };
+    let class = refused_class_name(target);
     RuntimeError::adhoc_failure(&format!(
         "Can not remove {what} from a {}",
         crate::value::user_facing_type_name(&class)
