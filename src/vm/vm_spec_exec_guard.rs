@@ -53,7 +53,10 @@ impl Interpreter {
                     if self.method_binds_container_at(
                         &invocant,
                         name,
-                        usize::try_from(mark.positional).ok()?,
+                        usize::try_from(crate::runtime::rw_arg_container::accessor_positional(
+                            mark.positional,
+                        ))
+                        .ok()?,
                     ) {
                         return None;
                     }

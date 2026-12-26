@@ -17883,6 +17883,17 @@ pub const RWARG_NAMED: u32 = u32::MAX - 1;
 /// (`ParamDef::takes_element_containers`).
 pub const RWARG_SLICE: u32 = 1 << 30;
 
+/// Added to a signature index in the same way for an argument that is a call
+/// without arguments (`f($c.a)`): a `*@x` whose body may observe which
+/// elements came in a container takes the container of an `is rw` accessor
+/// too (#23158). A subscript (`f(@a[0])`) is always an element with a
+/// container and does not ask.
+pub const RWARG_ACCESSOR: u32 = 1 << 29;
+
+/// [`RWARG_POSITIONAL_UNKNOWN`] for the argument [`RWARG_ACCESSOR`] describes
+/// (`f(|@a, $c.a)`).
+pub const RWARG_ACCESSOR_UNKNOWN: u32 = u32::MAX - 2;
+
 /// The source descriptor of a named argument that holds no container: one the
 /// compiler judged so in a call with other named arguments, or a variable the
 /// call site found bound to a value. No variable name starts with it.

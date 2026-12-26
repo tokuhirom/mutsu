@@ -2683,6 +2683,14 @@ impl Compiler {
                             arg,
                             false,
                         );
+                        if Self::may_hand_out_container(arg) {
+                            self.mark_arg_as_rw_container_candidate(
+                                &callee_name,
+                                positional_indices[i]
+                                    .unwrap_or(crate::opcode::RWARG_POSITIONAL_UNKNOWN),
+                                arg,
+                            );
+                        }
                     }
                 }
                 if deferred_slips.is_empty() {
@@ -2923,7 +2931,11 @@ impl Compiler {
                             // synthetic helper's signature. The shape test is
                             // repeated here so the common argument pays no
                             // `Symbol::resolve` allocation.
-                            self.mark_arg_as_rw_container_candidate(&name.resolve(), i as u32, arg);
+                            self.mark_arg_as_rw_container_candidate(
+                                &name.resolve(),
+                                positional_indices[i].unwrap_or(i as u32),
+                                arg,
+                            );
                         }
                     }
                 }
