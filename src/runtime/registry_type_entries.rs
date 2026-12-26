@@ -466,6 +466,7 @@ impl Registry {
             // Keyed by the class's storage name; a fork reads the same shells.
             nested_shell_attr_traits: _,
             class_role_param_bindings,
+            composed_role_values,
             // A cache of `Gc` handles owned by the creating thread.
             mixin_what_cache: _,
             // Subs, tokens and their protos are package-scoped routines, not
@@ -631,6 +632,7 @@ impl Registry {
         copy(role_type_params, &mut dst.role_type_params, names);
         copy(role_body_blocks, &mut dst.role_body_blocks, names);
         copy(class_role_param_bindings, &mut dst.class_role_param_bindings, names);
+        copy(composed_role_values, &mut dst.composed_role_values, names);
 
         // Keys that embed a type name: `class:<type>:<role>` and
         // `<type>::&role:<role>`.

@@ -489,13 +489,27 @@ mod tests {
     /// false positive here would be read by an agent as fact and acted on.
     #[test]
     fn a_unit_that_imports_unseen_names_is_not_second_guessed() {
-        let diagnostics = check("use Test;\nnosuchsub();\n");
+        let diagnostics = check("use No::Such::Module;\nnosuchsub();\n");
         assert!(
             diagnostics
                 .iter()
                 .all(|d| d.code != Some("UndeclaredRoutine")),
             "{diagnostics:#?}"
         );
+    }
+
+    /// `Test` is mutsu's own, so its names are known and the rest is judged.
+    #[test]
+    fn a_unit_that_uses_test_is_judged() {
+        let undeclared = |source: &str| {
+            let found = check(source);
+            found
+                .iter()
+                .filter(|d| d.code == Some("UndeclaredRoutine"))
+                .count()
+        };
+        assert_eq!(undeclared("use Test;\nplan 1;\nis-deeply 1, 1;\n"), 0);
+        assert_eq!(undeclared("use Test;\nnosuchsub();\n"), 1);
     }
 
     /// Still true with the analysis running: `check` reads the interpreter's

@@ -17533,7 +17533,7 @@ impl CompiledCode {
         };
         debug_assert_eq!(name_chunk.is_some(), name_expr.is_some());
         let plan_traits = zip_decl_trait_args(custom_traits, trait_args);
-        let is_stub = is_stub_routine_body(body);
+        let is_stub = crate::ast::stub::is_stub_package_body(body);
         let trusts = body
             .iter()
             .filter_map(|s| match s {

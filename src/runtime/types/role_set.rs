@@ -16,7 +16,7 @@
 use super::*;
 use crate::runtime::class::{multi_constraints_distinguish, raku_method_def_signature};
 use crate::runtime::registration::{is_stub_routine_body, method_signatures_match};
-use std::collections::BTreeMap;
+use crate::runtime::declared_map::DeclaredMap;
 
 /// One role or value on the right of a single `but`/`does`.
 struct RoleSetMember {
@@ -150,12 +150,11 @@ impl Interpreter {
         set: &[RoleSetMember],
         class_name: &str,
     ) -> Result<(), RuntimeError> {
-        // Ordered by name, so which of several errors is reported does not
-        // depend on hashing.
-        let mut supplied: BTreeMap<&str, Vec<SuppliedMethod<'_>>> = BTreeMap::new();
+        // In the order of declaration, which is the order rakudo judges them in.
+        let mut supplied: DeclaredMap<Vec<SuppliedMethod<'_>>> = DeclaredMap::default();
         for (member, entry) in set.iter().enumerate() {
             if let Some(method) = &entry.value_method {
-                supplied.entry(method).or_default().push(SuppliedMethod {
+                supplied.or_default(method).push(SuppliedMethod {
                     member,
                     origin: &entry.base_role,
                     def: None,
@@ -178,7 +177,7 @@ impl Interpreter {
                     {
                         continue;
                     }
-                    supplied.entry(name).or_default().push(SuppliedMethod {
+                    supplied.or_default(name).push(SuppliedMethod {
                         member,
                         origin: def
                             .original_role
@@ -190,7 +189,7 @@ impl Interpreter {
                 }
             }
         }
-        for (method, candidates) in &supplied {
+        for (method, candidates) in supplied.iter() {
             let (stubs, concrete): (Vec<_>, Vec<_>) = candidates.iter().partition(|candidate| {
                 candidate
                     .def

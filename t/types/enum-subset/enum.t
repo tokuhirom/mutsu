@@ -60,7 +60,7 @@ is +roman::v, 5, "explicit value v => 5";
 is +roman::c, 100, "explicit value c => 100";
 
 # Auto-increment after explicit value
-enum mixed (a => 10, b, c);
+enum mixed (a => 10, 'b', 'c');
 is +mixed::a, 10, "explicit start at 10";
 is +mixed::b, 11, "auto-increment to 11";
 is +mixed::c, 12, "auto-increment to 12";
@@ -69,10 +69,12 @@ is +mixed::c, 12, "auto-increment to 12";
 is Day.enums.elems, 7, "Day.enums returns hash with 7 elements";
 
 # Parenthesized enum variants can use colonpair and quoted-string entries.
-enum day (:Sun(1), 'Mon', 'Tue', 'Wed');
-is day(day::Tue), day(3), "day(day::Tue) same as day(3)";
-my $today = "Today" but day(day::Tue);
-ok $today.day ~~ day, "day(day::Tue).day is a day";
-ok $today.day == day::Tue, "day(day::Tue) == day::Tue";
-lives-ok { day($today) }, "day(\$today) lives";
-ok $today.Tue, "day(day::Tue).Tue";
+{
+    my enum day (:Sun(1), 'Mon', 'Tue', 'Wed');
+    is day(day::Tue), day(3), "day(day::Tue) same as day(3)";
+    my $today = "Today" but day(day::Tue);
+    ok $today.day ~~ day, "day(day::Tue).day is a day";
+    ok $today.day == day::Tue, "day(day::Tue) == day::Tue";
+    lives-ok { day($today) }, "day(\$today) lives";
+    ok $today.Tue, "day(day::Tue).Tue";
+}
