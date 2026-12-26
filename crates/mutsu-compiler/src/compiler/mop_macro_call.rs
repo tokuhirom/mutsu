@@ -17,6 +17,12 @@ use super::*;
 /// The MOP macros with a call form.
 const MOP_MACRO_CALLS: &[&str] = &["WHAT", "HOW", "WHO", "WHICH", "WHERE", "DEFINITE", "REPR"];
 
+/// Whether a call of `name` is rewritten here.
+// Cost: O(1).
+pub(super) fn is_rewritten(name: &str) -> bool {
+    MOP_MACRO_CALLS.contains(&name) || matches!(name, "substr-rw" | "dd")
+}
+
 impl Compiler {
     /// Compile `name(args)` as `args[0].name` when it is a MOP macro's call
     /// form with one positional argument and nothing the program declares,
@@ -30,7 +36,7 @@ impl Compiler {
             return false;
         }
         let text = name.resolve();
-        if !MOP_MACRO_CALLS.contains(&text.as_str()) || self.mop_macro_name_taken(*name, &text) {
+        if !MOP_MACRO_CALLS.contains(&text.as_str()) || self.routine_name_taken(*name, &text) {
             return false;
         }
         self.compile_expr(&Expr::MethodCall {
@@ -51,7 +57,7 @@ impl Compiler {
         let Some((target @ Expr::Index { .. }, rest)) = args.split_first() else {
             return false;
         };
-        if *name != crate::sym!("substr-rw") || self.mop_macro_name_taken(*name, "substr-rw") {
+        if *name != crate::sym!("substr-rw") || self.routine_name_taken(*name, "substr-rw") {
             return false;
         }
         self.compile_expr(&Expr::MethodCall {
@@ -63,18 +69,5 @@ impl Compiler {
             sugar: false,
         });
         true
-    }
-
-    /// Whether a routine the program declares, a `&name` binding or an import
-    /// gives `name` (spelled `text`) a meaning of its own here.
-    // Cost: O(d), d = routines the enclosing scopes declare.
-    fn mop_macro_name_taken(&self, name: Symbol, text: &str) -> bool {
-        self.inherited_scope_routine_decls
-            .iter()
-            .chain(self.scope_routine_decls.iter())
-            .any(|&(_, decl)| decl == name)
-            || !matches!(self.amp_binding_state(text), AmpBinding::None)
-            || self.enclosing_local_names.contains(&format!("&{text}"))
-            || super::compile_inputs::is_imported_function(text)
     }
 }

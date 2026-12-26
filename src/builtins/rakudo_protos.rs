@@ -110,11 +110,24 @@ fn parameters(signature: &str) -> impl Iterator<Item = &str> {
 /// How many positionals the core routine `name` takes, by its `proto`.
 // Cost: as `proto_row`, plus O(s), s = length of the signature.
 pub(crate) fn proto_arity(name: &str) -> Option<ProtoArity> {
+    Some(row_arity(proto_row(name)?))
+}
+
+/// How many positionals a call of the core routine `name` can pass, whether it
+/// has a `proto` or is an `only` routine.
+// Cost: as `proto_arity`.
+pub(crate) fn routine_arity(name: &str) -> Option<ProtoArity> {
+    let row = signature_row(name)?;
+    Some(row_arity(row.strip_suffix(ONLY).unwrap_or(row)))
+}
+
+// Cost: O(s), s = length of the signature.
+fn row_arity(row: &str) -> ProtoArity {
     let mut arity = ProtoArity {
         required: 0,
         most: Some(0),
     };
-    for param in parameters(proto_row(name)?) {
+    for param in parameters(row) {
         if param.starts_with("*%") || param.contains(" :") {
             continue;
         }
@@ -127,7 +140,7 @@ pub(crate) fn proto_arity(name: &str) -> Option<ProtoArity> {
             arity.required += 1;
         }
     }
-    Some(arity)
+    arity
 }
 
 /// The signature of the core routine `name`'s `proto` as rakudo's compile

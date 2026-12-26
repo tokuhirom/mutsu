@@ -193,7 +193,6 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
                 Some(format!("Redeclaration of {} '{}'.", what, symbol))
             }
         }
-        "X::StubCode" => Some("Stub code executed".to_string()),
         // rakudo: `($.payload ~ " (use the MONKEY-SEE-NO-EVAL pragma ...).")
         // .naive-word-wrapper`; the payload names what was refused.
         "X::SecurityPolicy::Eval" => {
