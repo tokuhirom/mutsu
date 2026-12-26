@@ -1278,6 +1278,14 @@ impl Interpreter {
         {
             return result;
         }
+        // An `is native` routine this site already reached the same way
+        // (`vm_native_routine_site.rs`, #22471).
+        if !call_has_named
+            && !call_has_slip
+            && let Some(result) = self.try_native_routine_site(code, name_idx, arity)
+        {
+            return result;
+        }
         // A built-in routine this site already reached through the whole
         // ladder below (#18028).
         if !skip_name_caches
@@ -1535,7 +1543,9 @@ impl Interpreter {
                                 compiled_fns,
                                 def_pkg_sym,
                                 name_sym,
-                                &site.with_arg_sources(decoded_sources.map(std::sync::Arc::new)),
+                                &site.with_arg_sources(
+                                    decoded_sources.map(crate::opcode::ArgSourceNames::shared),
+                                ),
                             );
                             self.dispatch.set_pending_call_arg_sources(None);
                             self.dispatch.pop_samewith_context();
@@ -1803,7 +1813,11 @@ impl Interpreter {
         if let Some(sub_val) = self.wrapped_sub_for_call_mut(&name) {
             let mut args = args;
             self.box_rw_args_for_callable(code, &sub_val, &mut args, &arg_sources);
-            let result = self.vm_call_sub_value(sub_val, args)?;
+            let generation = self.types.registry_write_generation();
+            let result = self.vm_call_sub_value(sub_val.clone(), args)?;
+            if !call_has_named && !call_has_slip {
+                self.note_native_routine_site(code, name_idx, sub_val, generation);
+            }
             // Slice F (multi-frame coherence): a wrapper closure (`&f.wrap(-> {
             // $seen = True; callsame })`) mutates a captured caller lexical by name.
             // The closure dispatch recorded it precisely (`pending_*_writeback`);
@@ -2396,10 +2410,15 @@ impl Interpreter {
             let site = super::vm_closure_dispatch::TopicArgSite {
                 bare: call.bare_args,
                 bare_slurpy,
-                source: Self::topic_alias_source(&args, arg_sources.as_deref()),
-                value_decides: Self::topic_value_decides(&args, arg_sources.as_deref(), |name| {
-                    self.sigilless_denotes_scalar_container(code, name)
-                }),
+                source: Self::topic_alias_source(
+                    &args,
+                    arg_sources.as_deref().map(|sources| &**sources),
+                ),
+                value_decides: Self::topic_value_decides(
+                    &args,
+                    arg_sources.as_deref().map(|sources| &**sources),
+                    |name| self.sigilless_denotes_scalar_container(code, name),
+                ),
                 written_call: true,
             };
             self.dispatch
@@ -2572,8 +2591,8 @@ impl Interpreter {
         // Shared from here on: every arm below hands the names to the binder
         // (`set_pending_call_arg_sources_shared`), which used to copy the
         // vector and every name in it once per call.
-        let arg_sources: Option<std::sync::Arc<Vec<Option<String>>>> =
-            arg_sources.map(std::sync::Arc::new);
+        let arg_sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>> =
+            arg_sources.map(crate::opcode::ArgSourceNames::shared);
         if let Some(callable) = call_me_override {
             let result = self.try_compiled_method_or_interpret(callable, "CALL-ME", args);
             let result = result?;
@@ -2713,7 +2732,7 @@ impl Interpreter {
                     && !self.named_light_call_needs_binder(
                         cf,
                         &args,
-                        arg_sources.as_deref().map(Vec::as_slice),
+                        arg_sources.as_deref().map(|sources| sources.as_slice()),
                     )
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
                     && !self.routine_is_wrapped_mut(name)
@@ -3245,7 +3264,7 @@ impl Interpreter {
                     let result = self.call_lexical_callable_with_sources(
                         callable,
                         args,
-                        &arg_sources.as_deref().cloned(),
+                        &arg_sources.as_deref().map(|sources| (**sources).clone()),
                         Some(compiled_fns),
                     );
                     self.dispatch.set_pending_call_arg_sources(None);
@@ -3319,7 +3338,7 @@ impl Interpreter {
                     self.call_lexical_callable_with_sources(
                         callable,
                         args,
-                        &arg_sources.as_deref().cloned(),
+                        &arg_sources.as_deref().map(|sources| (**sources).clone()),
                         Some(compiled_fns),
                     )
                 } else if let Some(result) = self.try_native_io_function(name, &args) {
@@ -3367,7 +3386,8 @@ impl Interpreter {
                         code,
                         name,
                         args,
-                        arg_sources.map(std::sync::Arc::unwrap_or_clone),
+                        arg_sources
+                            .map(|sources| std::sync::Arc::unwrap_or_clone(sources).into_names()),
                         site,
                     )
                 }

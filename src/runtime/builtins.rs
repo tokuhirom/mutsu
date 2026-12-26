@@ -925,24 +925,17 @@ impl Interpreter {
                 Ok(crate::builtins::parse_base::parse_base(&s, radix))
             }
             // File I/O
-            "slurp" => self.builtin_slurp(&args),
-            "spurt" => self.builtin_spurt(&args),
-            "unlink" => self.builtin_unlink(&args),
-            "open" => self.builtin_open(&args),
-            "close" => self.builtin_close(&args),
-            "dir" => self.builtin_dir(&args),
-            "copy" => self.builtin_copy(&args),
-            "rename" | "move" => self.builtin_rename(name, &args),
-            "chmod" => self.builtin_chmod(&args),
-            "chown" => self.builtin_chown(&args),
-            "mkdir" => self.builtin_mkdir(&args),
-            "rmdir" => self.builtin_rmdir(&args),
+            "slurp" | "spurt" | "unlink" | "open" | "close" | "dir" | "copy" | "rename" | "move"
+            | "chmod" | "chown" | "mkdir" | "rmdir" | "link" | "symlink" => self
+                .try_native_io_function(name, &args)
+                .unwrap_or(Ok(Value::NIL)),
             "chdir" => self.builtin_chdir(&args),
-            "indir" => self.builtin_indir(&args),
+            "indir" => {
+                crate::runtime::io_env::refuse_empty_paths(name, &args)?;
+                self.builtin_indir(&args)
+            }
             "tmpdir" => self.builtin_tmpdir(&args),
             "homedir" => self.builtin_homedir(&args),
-            "link" => self.builtin_link(&args),
-            "symlink" => self.builtin_symlink(&args),
             // I/O functions
             "warn" => self.builtin_warn(&args),
             "print" | "say" | "put" | "note" => self.builtin_print(name, &args),

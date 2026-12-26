@@ -261,6 +261,12 @@ impl Interpreter {
                 return Ok(result);
             }
             let (l, r) = vm.defined_integer_operands("div", l, r)?;
+            // Text that is no number divides by a zero first.
+            if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&l)
+                && r.to_f64() != 0.0
+            {
+                return Ok(failure);
+            }
             Ok(crate::builtins::int_div(&l, &r))
         })?;
         self.stack.push(result);
@@ -287,6 +293,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_gcd_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<gcd>", Self::exec_gcd_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // ADR-0071, as for `div` above. `gcd` reduces both operands to `Int`,
@@ -302,6 +311,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_lcm_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<lcm>", Self::exec_lcm_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // ADR-0071, as for `gcd` above.
@@ -323,7 +335,10 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let result = self.min_max_values(is_min, chained, left, right)?;
+        let result = match self.min_max_of_junction(is_min, &left, &right)? {
+            Some(chosen) => chosen,
+            None => self.min_max_values(is_min, chained, left, right)?,
+        };
         self.stack.push(result);
         Ok(())
     }
@@ -332,6 +347,9 @@ impl Interpreter {
     // (ADR-0120); O(n * c), c = repeat count, only when it has to be built flat
     // (under `STRAND_MIN_BYTES`, or copies that compose -- see str_prim::repeat).
     pub(super) fn exec_string_repeat_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<x>", Self::exec_string_repeat_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
@@ -386,6 +404,14 @@ impl Interpreter {
     // element built eagerly, as Rakudo does for a finite count); above that or
     // for `xx *`, O(1) and a lazy stage building each repetition on pull.
     pub(super) fn exec_list_repeat_op(&mut self, fresh: bool) -> Result<(), RuntimeError> {
+        let threaded = if fresh {
+            self.thread_infix_right("infix:<xx>", |vm| vm.exec_list_repeat_op(true))?
+        } else {
+            self.thread_infix_right("infix:<xx>", |vm| vm.exec_list_repeat_op(false))?
+        };
+        if threaded {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
 

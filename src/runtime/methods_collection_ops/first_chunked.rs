@@ -23,6 +23,7 @@ impl Interpreter {
         // matcher that assigns its topic dies as on an immutable List (#19839).
         let source = crate::runtime::resolution_map_grep::FirstSource {
             bare_values: holds_bare_items(target),
+            one_value: crate::vm::vm_multidim_level_read::is_core_scalar(target.descalarize()),
             owner: crate::vm::vm_map_grep_pull::array_topic_owner(target),
         };
         // A matcher that assigns the array wholesale leaves the scan on the

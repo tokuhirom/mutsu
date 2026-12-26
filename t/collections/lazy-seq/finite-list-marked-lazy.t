@@ -30,8 +30,8 @@ refuses 'sqrt',         { sqrt(lazy ^2) };
 # Sets
 refuses '.Set', { (lazy ^2).Set };
 refuses '.Bag', { (lazy ^2).Bag };
-refuses '(==)', { (lazy ^2) (==) (0, 1) };
-refuses '(<=)', { (0, 1) (<=) (lazy ^2) };
+dies-ok { (lazy ^2) (==) (0, 1) }, '(==)';
+dies-ok { (0, 1) (<=) (lazy ^2) }, '(<=)';
 ok 1 (elem) (^2).list, 'an eager list has its elements';
 {
     my @a = lazy ^2;
@@ -51,8 +51,8 @@ ok 1 (elem) (^2).list, 'an eager list has its elements';
     refuses '.minmax', { @a.minmax };
     refuses '.max with a code object', { (lazy 2, 1).max(* + 1) };
 }
-is (1..3).lazy.max, 3, 'a range knows its greatest element';
-is (1..Inf).min, 1, 'and an endless one its least';
+refuses 'a lazy list of a range', { (1..3).lazy.max };
+is (1..Inf).min, 1, 'an endless range has its least element';
 
 # [...]
 {

@@ -109,6 +109,9 @@ impl Interpreter {
             return Some(Ok(Value::package(crate::sym!("IO::Path"))));
         }
         let s = target.to_string_value();
+        if s.is_empty() {
+            return Some(Err(crate::runtime::io_env::empty_path_error()));
+        }
         if s.contains('\0') {
             return Some(Err(crate::runtime::null_in_path()));
         }
@@ -187,7 +190,10 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let mut args = self.args_after_regex_wrappers(&target, &args)?.unwrap_or(args);
+        if let Some(done) = self.method_through_regex_wrappers(&target, "split", &args, 0) {
+            return done;
+        }
+        let mut args = args;
         if let Some(first) = args.first_mut() {
             *first = self.splitter_regexes(first);
         }
@@ -199,7 +205,7 @@ impl Interpreter {
     /// (`.split(&Named)`) and so a `Routine`, as its regex: alone or in a list
     /// of splitters, as `.subst` and `.match` take it.
     // Cost: O(s), s = splitters of a list.
-    fn splitter_regexes(&mut self, splitter: &Value) -> Value {
+    pub(super) fn splitter_regexes(&mut self, splitter: &Value) -> Value {
         match splitter.view() {
             // A list of splitters may hold regexes among its strings.
             ValueView::Array(items, _)
@@ -219,22 +225,5 @@ impl Interpreter {
             }
             _ => self.regex_routine_as_regex_value(splitter.clone()),
         }
-    }
-
-    /// [`Self::splitter_regexes`] for the first argument of the `split` sub,
-    /// after the wrappers of the regex.
-    // Cost: O(s), s = splitters of a list, plus the wrappers.
-    pub(super) fn splitter_argument(
-        &mut self,
-        target: &Value,
-        splitter: &Value,
-    ) -> Result<Value, RuntimeError> {
-        let args = [splitter.clone()];
-        let wrapped = self.args_after_regex_wrappers(target, &args)?;
-        let splitter = wrapped
-            .as_ref()
-            .and_then(|args| args.first())
-            .unwrap_or(splitter);
-        Ok(self.splitter_regexes(splitter))
     }
 }

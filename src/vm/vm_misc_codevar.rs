@@ -996,14 +996,17 @@ impl Interpreter {
     }
 
     /// The value about to be assigned to `$_`, on the stack top, goes into the
-    /// Scalar the topic holds: a `Seq` in it is one item, so a sink context
-    /// does not iterate the assignment's result and leaves the stored Seq
-    /// unread (`.=split('-')`, #23559). A topic that aliases a whole container
+    /// Scalar the topic holds: a `Seq` or a `List` in it is one item, so a sink
+    /// context does not iterate the assignment's result and leaves the stored
+    /// Seq unread (`.=split('-')`, #23559). A topic that aliases a whole container
     /// has no such Scalar.
     // Cost: O(1).
     fn itemize_topic_assign_value(&mut self) {
         if self.topic_state.topic_container_source.is_none()
-            && self.stack.last().is_some_and(Value::is_seq_value)
+            && self.stack.last().is_some_and(|value| {
+                value.is_seq_value()
+                    || matches!(value.view(), ValueView::Array(_, kind) if !kind.is_real_array())
+            })
             && let Some(top) = self.stack.pop()
         {
             self.stack.push(Self::itemize_value(top));

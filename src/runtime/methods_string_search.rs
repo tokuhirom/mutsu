@@ -17,8 +17,9 @@ impl Interpreter {
                 &target, "contains", args,
             ));
         }
-        let wrapped = self.args_after_regex_wrappers(&target, args)?;
-        let args = wrapped.as_deref().unwrap_or(args);
+        if let Some(done) = self.method_through_regex_wrappers(&target, "contains", args, 0) {
+            return done;
+        }
         let mut positional: Vec<Value> = Vec::new();
         let mut ignore_case = false;
         let mut ignore_mark = false;

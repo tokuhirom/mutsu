@@ -16,11 +16,11 @@ use super::regex_cursor::{CURSOR_NOT_STARTED, cursor_failure, make_cursor_value}
 const WRAPPED_VALUE: &str = "__mutsu_token_method_wrapper_value";
 
 /// The package and the name of a wrapped regex, and its wrappers by handle.
-type RegexWrapChain = (Symbol, String, Vec<(u64, Value)>);
+pub(super) type RegexWrapChain = (Symbol, String, Vec<(u64, Value)>);
 
 /// A regex that matches nowhere: what a matching method goes on with after a
 /// wrapper answered that nothing matched.
-const NEVER: &str = "<!>";
+pub(super) const NEVER: &str = "<!>";
 
 /// The `(package, name)` a wrap chain of the regex literal `value` is filed
 /// under. A literal has no name; its payload's address identifies it, and the
@@ -76,7 +76,7 @@ impl Interpreter {
     /// wrapped.
     // Cost: O(1) while no routine is wrapped; else one formatted key and one
     // registry probe.
-    fn regex_value_wrap_chain(&self, value: &Value) -> Option<RegexWrapChain> {
+    pub(super) fn regex_value_wrap_chain(&self, value: &Value) -> Option<RegexWrapChain> {
         if !self.types.has_any_wrap_chains() {
             return None;
         }
@@ -160,8 +160,9 @@ impl Interpreter {
     /// match is replaced by a regex that matches nowhere. Any other value is
     /// returned as it is.
     ///
-    /// The method then searches for itself, so a code block of the pattern
-    /// runs again for the match the wrappers already found.
+    /// The method (`.trans`) then searches for itself, so a code block of the
+    /// pattern runs again for the match the wrappers already found, as in
+    /// rakudo.
     // Cost: O(1) while no routine is wrapped; else `match_wrapped_regex`.
     pub(in crate::runtime) fn regex_operand_after_wrappers(
         &mut self,
@@ -176,34 +177,6 @@ impl Interpreter {
                 Value::regex(NEVER.to_string())
             }),
         }
-    }
-
-    /// The arguments of `.subst`, `.comb`, `.split` or `.contains` with a
-    /// wrapped regex matcher put through [`Self::regex_operand_after_wrappers`];
-    /// `None` when they stay as they are.
-    // Cost: O(1) while no routine is wrapped; else O(a + n), a = arguments,
-    // n = chars of the invocant, plus the wrappers' bodies.
-    pub(in crate::runtime) fn args_after_regex_wrappers(
-        &mut self,
-        target: &Value,
-        args: &[Value],
-    ) -> Result<Option<Vec<Value>>, RuntimeError> {
-        if !self.types.has_any_wrap_chains() {
-            return Ok(None);
-        }
-        let Some(at) = args
-            .iter()
-            .position(|arg| !matches!(arg.view(), ValueView::Pair(..)))
-        else {
-            return Ok(None);
-        };
-        if self.regex_value_wrap_chain(&args[at]).is_none() {
-            return Ok(None);
-        }
-        let mut args = args.to_vec();
-        args[at] =
-            self.regex_operand_after_wrappers(args[at].clone(), &target.to_string_value())?;
-        Ok(Some(args))
     }
 
     /// The wrapped regex a synthetic terminal stands for.

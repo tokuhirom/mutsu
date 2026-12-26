@@ -265,6 +265,18 @@ impl Interpreter {
         // One object per declaration, so `Array.^find_method('pick') ===
         // List.^find_method('pick')` and `.WHERE` agree.
         let method = self.make_native_method_object_ex(name, owner, false);
+        self.add_built_in_facts(&method, name, owner);
+        super::methods_classhow_private_methods::stable_method_object(
+            method,
+            &format!("native:{owner}"),
+            name,
+        )
+    }
+
+    /// What the table of built-in methods knows of `owner`'s `name`, written to
+    /// its method object.
+    // Cost: O(1) lookups; the first call per signature parses it.
+    fn add_built_in_facts(&self, method: &Value, name: &str, owner: &str) {
         if let ValueView::Instance { attributes, .. } = method.view() {
             let facts = super::builtin_method_sigs::method_facts(owner, name);
             if let Some(facts) = facts {
@@ -279,9 +291,21 @@ impl Interpreter {
             let only = facts.is_some_and(|facts| facts.only);
             attributes.insert(super::methods_code_render::BUILT_IN_METHOD, Value::truth(!only));
         }
+    }
+
+    /// The object of a method the enum `enum_name` has from the role
+    /// `Enumeration`. Composing the role gives each enum a copy of its own, so
+    /// a `.wrap` of one does not reach the other enums.
+    // Cost: O(1) registry and cache lookups.
+    pub(super) fn native_enum_method_object(&self, name: &str, enum_name: &str) -> Value {
+        let method = self.make_native_method_object_ex(name, "Enumeration", false);
+        if let ValueView::Instance { attributes, .. } = method.view() {
+            attributes.insert("__mutsu_lookup_class", Value::str(enum_name.to_string()));
+        }
+        self.add_built_in_facts(&method, name, "Enumeration");
         super::methods_classhow_private_methods::stable_method_object(
             method,
-            &format!("native:{owner}"),
+            &format!("native-enum:{enum_name}"),
             name,
         )
     }

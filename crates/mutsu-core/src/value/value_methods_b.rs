@@ -196,6 +196,7 @@ impl Value {
                 data.clear_native_storage();
                 *data.items_mut() = new_items;
                 data.initialized = new_initialized;
+                data.lazy_tail = data.tail_after_store(&src_items);
                 true
             }
             (ValueView::Hash(dst_arc), ValueView::Hash(src_map)) => {
@@ -238,6 +239,7 @@ impl Value {
                 let data = unsafe { crate::gc::gc_contents_mut(&dst_arc) };
                 data.clear_native_storage();
                 *data.items_mut() = new_items;
+                data.lazy_tail = data.tail_after_store(&src_items);
                 true
             }
             _ => false,

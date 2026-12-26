@@ -266,7 +266,6 @@ both	S11-modules/inline-import	import (module B { ... }) imports what the module
 both	S12-attributes/inside	an array or hash attribute that is not rw cannot be assigned whole through its accessor
 #23519	S12-attributes/more	a method made outside the class reaches no private attribute
 both	S12-attributes/more	an array or hash attribute that is not rw refuses an assignment and keeps its elements
-#23519	S12-class/inside	a rule of a grammar inside a package is called by its long name
 both	S12-class/inside	the type object of an anonymous class is written as ()
 both	S12-class/more	the error of an unknown class in a package says the whole name
 both	S12-class/one-engine	a class that is open can be augmented without a pragma

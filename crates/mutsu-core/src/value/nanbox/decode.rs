@@ -254,16 +254,14 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
         | Kind::ArrayShaped
         | Kind::ArrayLazy => {
             let data = unsafe { take_gc::<ArrayData>(bits) };
-            let kind = match kind {
+            let kind = data.held_kind(match kind {
                 Kind::ArrayList => ArrayKind::List,
                 Kind::ArrayArray => ArrayKind::Array,
                 Kind::ArrayItemList => ArrayKind::ItemList,
                 Kind::ArrayItemArray => ArrayKind::ItemArray,
                 Kind::ArrayShaped => ArrayKind::Shaped,
-                // An exhausted lazy tail leaves an eager `Array` (ADR-19760).
-                _ if data.lazy_tail_done() => ArrayKind::Array,
                 _ => ArrayKind::Lazy,
-            };
+            });
             ValueRepr::Array(data, kind)
         }
         Kind::VmArray => ValueRepr::VmArray(unsafe { take_gc::<ArrayData>(bits) }),

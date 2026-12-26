@@ -54,6 +54,40 @@ fn base_tier_dynamic_syms() -> &'static [Symbol] {
     SYMS.get_or_init(|| BASE_TIER_DYNAMICS.iter().map(|k| Symbol::intern(k)).collect())
 }
 
+/// The error for an empty string where a path is needed (`"".IO`).
+// Cost: O(1).
+pub(crate) fn empty_path_error() -> RuntimeError {
+    RuntimeError::new("Must specify a non-empty string as a path")
+}
+
+/// Refuse an empty string among the paths that the file function `name` takes.
+// Cost: O(a), a = arguments and the elements of a list of paths.
+pub(crate) fn refuse_empty_paths(name: &str, args: &[Value]) -> Result<(), RuntimeError> {
+    let (skipped, paths) = match name {
+        "slurp" | "spurt" | "open" | "dir" | "mkdir" | "indir" => (0, 1),
+        "copy" | "rename" | "move" | "link" | "symlink" => (0, 2),
+        "unlink" | "rmdir" => (0, usize::MAX),
+        "chmod" => (1, usize::MAX),
+        _ => return Ok(()),
+    };
+    let is_empty = |value: &Value| {
+        value.with_deref(|value| matches!(value.view(), ValueView::Str(s) if s.is_empty()))
+    };
+    let empty = args
+        .iter()
+        .filter(|arg| !arg.is_string_pair_value())
+        .skip(skipped)
+        .take(paths)
+        .any(|arg| match arg.as_list_items() {
+            Some(items) if paths == usize::MAX => items.iter().any(is_empty),
+            _ => is_empty(arg),
+        });
+    if empty {
+        return Err(empty_path_error());
+    }
+    Ok(())
+}
+
 impl Interpreter {
     /// Rebuild the per-interpreter IO/dynamic-var environment. Called from
     /// `Interpreter::new()`; every `spawn_clone` spawn uses the

@@ -180,10 +180,7 @@ impl Interpreter {
             if handler_locals[i] != seeded[i] {
                 if let Some(b) = live_base.or(own_base) {
                     *self.locals.absolute_slot_mut(b + i) = handler_locals[i].clone();
-                    self.control.inline_slot_write_gen += 1;
-                    self.control
-                        .inline_slot_writes
-                        .insert(b + i, self.control.inline_slot_write_gen);
+                    self.note_inline_slot_write(b + i);
                     if on_installing_env {
                         self.env_mut()
                             .insert(name.clone(), handler_locals[i].clone());

@@ -7,6 +7,45 @@ use crate::value::flat::{deitemize_flat_operand, flat_val, is_infinite_range};
 use crate::value::{RuntimeError, Value, ValueView};
 use unicode_normalization::UnicodeNormalization;
 
+/// The functions of `Cool` that compute with their argument's number.
+// Cost: O(1).
+fn is_cool_numeric_function(name: &str) -> bool {
+    matches!(
+        name,
+        "abs"
+            | "sign"
+            | "exp"
+            | "log"
+            | "log2"
+            | "log10"
+            | "sqrt"
+            | "ceiling"
+            | "floor"
+            | "truncate"
+            | "round"
+            | "conj"
+            | "cis"
+            | "sin"
+            | "cos"
+            | "tan"
+            | "asech"
+            | "acosech"
+            | "acotanh"
+            | "asin"
+            | "acos"
+            | "atan"
+            | "sinh"
+            | "cosh"
+            | "tanh"
+            | "re"
+            | "im"
+            | "sec"
+            | "cosec"
+            | "cotan"
+            | "narrow"
+    )
+}
+
 pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Value, RuntimeError>> {
     // Eager list operations (combinations/permutations/...) cannot run on a
     // lazy/infinite source: throw X::Cannot::Lazy instead of hanging while
@@ -51,6 +90,13 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     {
         return Some(res);
     }
+    // A number with a role (`floor(1.5 but R)`) computes with the number.
+    if let ValueView::Mixin(inner, mixins) = arg.view()
+        && crate::value::types::computes_with_inner(inner, mixins)
+        && is_cool_numeric_function(name)
+    {
+        return native_function_1arg(name, inner);
+    }
     // A numeric Str must coerce to its Numeric value before a Cool numeric
     // function runs, matching the method form (`f("x")` == `"x".f`). The numeric
     // arms below match scalar `ValueView` variants and fall to a `0`/`NaN`
@@ -61,40 +107,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     // function like `chars "6+8i"` stays a string length.
     if (matches!(arg.view(), ValueView::Str(_))
         || crate::builtins::methods_0arg::is_lazy_count_source(arg))
-        && matches!(
-            name,
-            "abs"
-                | "sign"
-                | "exp"
-                | "log"
-                | "log2"
-                | "log10"
-                | "sqrt"
-                | "ceiling"
-                | "floor"
-                | "truncate"
-                | "round"
-                | "conj"
-                | "cis"
-                | "sin"
-                | "cos"
-                | "tan"
-                | "asech"
-                | "acosech"
-                | "acotanh"
-                | "asin"
-                | "acos"
-                | "atan"
-                | "sinh"
-                | "cosh"
-                | "tanh"
-                | "re"
-                | "im"
-                | "sec"
-                | "cosec"
-                | "cotan"
-                | "narrow"
-        )
+        && is_cool_numeric_function(name)
     {
         // A list that `.is-lazy` has no `.elems` to be a number by.
         if let Some(failure) = crate::runtime::utils::lazy_operand_failure(arg) {

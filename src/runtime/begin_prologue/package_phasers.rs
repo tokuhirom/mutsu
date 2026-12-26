@@ -291,6 +291,22 @@ impl Mover<'_> {
     }
 
     fn role_body(&mut self, body: &mut Vec<Stmt>, locals: &HashSet<String>) {
+        // The role's own regexes go along with a phaser that reads one: outside
+        // the role nothing declares them.
+        let regexes: Vec<(String, Stmt)> = body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
+                    let copy = super::closed_scope_token(stmt)?;
+                    Some((name.resolve(), copy))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut kept = locals.clone();
+        for (name, _) in &regexes {
+            kept.remove(name);
+        }
         let mut i = 0;
         while i < body.len() {
             match &mut body[i] {
@@ -298,9 +314,18 @@ impl Mover<'_> {
                     kind: kind @ (PhaserKind::Init | PhaserKind::Check),
                     body: phaser_body,
                     ..
-                } if movable(phaser_body, locals, true) => {
+                } if movable(phaser_body, &kept, true) => {
                     let kind = kind.clone();
-                    let phaser_body = std::mem::take(phaser_body);
+                    let mut phaser_body = std::mem::take(phaser_body);
+                    let mut read = Names::default();
+                    for stmt in &phaser_body {
+                        read.visit_stmt(stmt);
+                    }
+                    let copies = regexes
+                        .iter()
+                        .filter(|(name, _)| read.names.iter().any(|n| bare(n) == name))
+                        .map(|(_, copy)| copy.clone());
+                    phaser_body.splice(0..0, copies.collect::<Vec<_>>());
                     self.push_phaser(kind, phaser_body, None);
                     body.remove(i);
                     continue;
@@ -515,6 +540,9 @@ struct Locals(HashSet<String>);
 
 impl<'ast> Visit<'ast> for Locals {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
+            self.0.insert(name.resolve());
+        }
         if !matches!(
             stmt,
             Stmt::Phaser {

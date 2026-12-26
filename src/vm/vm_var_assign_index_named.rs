@@ -2218,10 +2218,13 @@ impl Interpreter {
                             }
                         } else {
                             // Multidimensional indexing: @arr[0;0] = 'x'
+                            let v = if val.is_nil() {
+                                pad.clone()
+                            } else {
+                                val.clone()
+                            };
                             crate::vm::vm_var_multidim_helpers::assign_array_multidim(
-                                container,
-                                &keys,
-                                val.clone(),
+                                container, &keys, v,
                             )?;
                             initialized_marks.push(encoded_idx.clone());
                         }
@@ -4898,6 +4901,12 @@ impl Interpreter {
                             )
                     {
                         return done.map(|()| true);
+                    }
+                    if !outer_positional && arr[inner_i].is_immutable_map() {
+                        return Err(crate::runtime::refuse_map_assignment(
+                            arr[inner_i].descalarize(),
+                            &outer_idx,
+                        ));
                     }
                     // A slot that already holds a DEFINED non-container value
                     // is not autovivifiable: rakudo refuses the store instead
@@ -7615,7 +7624,7 @@ fn forget_quanthash_object_key(original_keys: &mut Option<ValueMap>, key: &str) 
 /// reads only the kind, and `gist_value` reads only the node -- so the
 /// message is byte-identical to the eager one, and is now built only on the
 /// branch that returns it.
-fn immutable_list_refusal(
+pub(crate) fn immutable_list_refusal(
     items: &crate::gc::Gc<crate::value::ArrayData>,
     kind: crate::value::ArrayKind,
     index: usize,
@@ -7987,6 +7996,10 @@ pub(crate) fn subscript_descent_refusal_at(
             }
             _ => subscript_descent_refusal_at(&held, outer_positional, next_key),
         };
+    }
+    // An itemized value (a `Range` stored as an element): the value decides.
+    if let ValueView::Scalar(held) = slot.view() {
+        return subscript_descent_refusal_at(held, outer_positional, next_key);
     }
     if let Some(err) =
         crate::runtime::Interpreter::pair_subscript_store_refusal(slot, outer_positional, next_key)

@@ -165,9 +165,15 @@ impl Interpreter {
                 {
                     return rendered;
                 }
+                if let Some(text) = interp.wrapped_element_gist(value) {
+                    return text.unwrap_or_else(|err| {
+                        died.get_or_insert(err);
+                        String::new()
+                    });
+                }
                 // Subtrees with no dispatch-needing element render via the pure,
                 // bracket-correct fast path.
-                if !collection_contains_instance(value) {
+                if !interp.gist_is_wrapped() && !collection_contains_instance(value) {
                     return crate::runtime::gist_value(value);
                 }
                 match value.view() {
@@ -254,6 +260,7 @@ impl Interpreter {
                     {
                         format!("({})", gist_capped(interp, items.iter(), " ", died))
                     }
+                    _ if !collection_contains_instance(value) => crate::runtime::gist_value(value),
                     _ => match interp.render_gist_value(value) {
                         Ok(v) => v,
                         // Only a value with no `gist` falls back in there: this
@@ -277,7 +284,7 @@ impl Interpreter {
                     | ValueView::Hash(..)
                     | ValueView::Pair(..)
                     | ValueView::ValuePair(..)
-            ) && collection_contains_instance(target)
+            ) && (self.gist_is_wrapped() || collection_contains_instance(target))
             {
                 // `gist_item` is a plain recursion: a circular container would
                 // run it until the process aborted on a stack overflow. Render

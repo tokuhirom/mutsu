@@ -28,11 +28,25 @@ enum Kind {
 pub(super) struct DeclaredType {
     kind: Kind,
     stub: bool,
+    /// A class without a parent and without a role.
+    plain: bool,
     /// The declaration's id: the walk can meet a copy of a declaration.
     site: u64,
 }
 
 impl DeclaredType {
+    /// Whether it is a class with no ancestor but `Any` and `Mu`.
+    // Cost: O(1).
+    pub(super) fn is_plain_class(&self) -> bool {
+        self.kind == Kind::Class && self.plain && !self.stub
+    }
+
+    /// Whether only its own values and those of its descendants fit it.
+    // Cost: O(1).
+    pub(super) fn is_nominal(&self) -> bool {
+        matches!(self.kind, Kind::Class | Kind::Role | Kind::Enum) && !self.stub
+    }
+
     /// Whether `now` may take the name `self` has.
     // Cost: O(1).
     fn allows(&self, now: &Self) -> bool {
@@ -72,7 +86,45 @@ fn is_stub(body: &[Stmt]) -> bool {
     })
 }
 
+/// Whether `stmt` is a class that names no parent, role or trait.
+// Cost: O(1).
+fn has_no_ancestor(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::ClassDecl { parents, hidden_parents, does_parents, custom_traits, .. }
+        if parents.is_empty()
+            && hidden_parents.is_empty()
+            && does_parents.is_empty()
+            && custom_traits.is_empty())
+}
+
 impl Ctx {
+    /// The type `name` that the unit declared ahead of this place, with its
+    /// full name.
+    // Cost: O(d + p * l), d = lexical scope depth, p = nesting of the package,
+    // l = length of the names.
+    pub(super) fn visible_type(&self, name: &str) -> Option<(DeclaredType, String)> {
+        let types = &self.package_types;
+        let lexical = self.scopes.iter().rev().find_map(|s| s.types.get(name));
+        if lexical.is_none() && !name.contains("::") {
+            return None;
+        }
+        let mut package = types.package.as_str();
+        let installed = loop {
+            let full = qualify(package, name);
+            if let Some(found) = types.installed.get(&full) {
+                break Some((*found, without_marks(&full)));
+            }
+            if package.is_empty() {
+                break None;
+            }
+            package = package.rsplit_once("::").map_or("", |(outer, _)| outer);
+        };
+        match (lexical, installed) {
+            (Some(own), Some((found, full))) if own.site == found.site => Some((*own, full)),
+            (Some(own), _) => Some((*own, name.to_string())),
+            (None, installed) => installed,
+        }
+    }
+
     /// Checks the type `stmt` declares against the types of its scope and its
     /// package, and records it.
     // Cost: O(l + b), l = length of the declared names, b = the body's
@@ -124,7 +176,12 @@ impl Ctx {
         }
         let written = name.as_str();
         if !written.is_empty() && !written.starts_with("__") {
-            let now = DeclaredType { kind, stub, site };
+            let now = DeclaredType {
+                kind,
+                stub,
+                plain: has_no_ancestor(stmt),
+                site,
+            };
             if self.type_name_taken(written, now, lexical) && self.found.is_none() {
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
                     written.to_string(),
@@ -136,6 +193,7 @@ impl Ctx {
             let now = DeclaredType {
                 kind: Kind::EnumValue,
                 stub: false,
+                plain: false,
                 site: 0,
             };
             for (value, _) in variants.iter().filter(|(v, _)| !v.starts_with("__")) {
@@ -266,4 +324,15 @@ fn qualify(package: &str, name: &str) -> String {
         None if package.is_empty() => name.to_string(),
         None => format!("{package}::{name}"),
     }
+}
+
+/// A qualified name without the marks that tell packages of one name apart.
+// Cost: O(l), l = length of the name.
+fn without_marks(name: &str) -> String {
+    let parts = name.split("::");
+    let plain = parts.map(|part| part.split_once('\u{0}').map_or(part, |(plain, _)| plain));
+    plain
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("::")
 }
