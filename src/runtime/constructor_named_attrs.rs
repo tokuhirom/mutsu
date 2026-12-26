@@ -102,7 +102,7 @@ impl Interpreter {
                         // declared type converts.
                         if super::attr_assignment_source::needs_attr_type(&val, sigil_of(key))
                             || type_constraints.get(key).is_some_and(|c| {
-                                super::attr_assignment_source::converts_contents(c, sigil_of(key))
+                                self.types.converts_contents(c, sigil_of(key))
                             })
                         {
                             return None;

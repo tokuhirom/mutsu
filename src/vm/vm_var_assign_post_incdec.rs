@@ -266,14 +266,16 @@ impl Interpreter {
     /// @x[0]++` must throw when the new value (11) falls outside the subset.
     /// Native arrays wrap instead of erroring, so skip them. Skip container-type
     /// constraints (e.g. `%h is SetHash`), where the constraint names the whole
-    /// container rather than its element/value type.
-    // Cost: O(t), t = cost of one type match against `constraint`.
-    fn check_incdec_element_type(
+    /// container rather than its element/value type. Answers the value to
+    /// store, which a coercion type converts (`my Str() %h; %h<c>++`).
+    // Cost: O(t), t = cost of one type match against `constraint`, plus the
+    // coercion.
+    fn checked_incdec_element(
         &mut self,
         name: &str,
         declared_constraint: Option<&str>,
-        new_val: &Value,
-    ) -> Result<(), RuntimeError> {
+        new_val: Value,
+    ) -> Result<Value, RuntimeError> {
         if (name.starts_with('@') || name.starts_with('%'))
             && let Some(constraint) = declared_constraint
             && !crate::runtime::native_types::is_native_array_element_type(constraint)
@@ -295,11 +297,13 @@ impl Interpreter {
             && !(constraint.contains('[') && is_quanthash_name(constraint))
             && !self.is_container_subclass(constraint)
             && !new_val.is_nil()
-            && !self.declared_type_accepts(constraint, new_val)?
         {
-            return Err(self.type_check_element_failure(name, constraint, new_val));
+            if !self.declared_type_accepts(constraint, &new_val)? {
+                return Err(self.type_check_element_failure(name, constraint, &new_val));
+            }
+            return self.coerced_element(constraint, new_val);
         }
-        Ok(())
+        Ok(new_val)
     }
 
     /// `slot` is the compile-time-resolved local slot of the *base container*
@@ -1022,7 +1026,8 @@ impl Interpreter {
             // The celled container is the variable's own, so its element
             // constraint holds here exactly as on the uncelled path below
             // (#9488: `my Y @x` captured by `throws-like { @x[0]++ }`).
-            self.check_incdec_element_type(&name, declared_constraint_incdec.as_deref(), &new_val)?;
+            let new_val =
+                self.checked_incdec_element(&name, declared_constraint_incdec.as_deref(), new_val)?;
             let mut updated = inner;
             let _write_guard =
                 crate::value::container_lock::ContainerStructGuard::acquire(root_cell_addr);
@@ -1207,7 +1212,8 @@ impl Interpreter {
         } else {
             new_val
         };
-        self.check_incdec_element_type(&name, declared_constraint_incdec.as_deref(), &new_val)?;
+        let new_val =
+            self.checked_incdec_element(&name, declared_constraint_incdec.as_deref(), new_val)?;
         // Modify the container in-place in the env to preserve Arc sharing
         // (e.g. when two variables reference the same array via Arc).
         // First try to modify via env_mut().get_mut() to avoid clone.

@@ -227,7 +227,7 @@ impl Interpreter {
                 if *sigil == '@' || *sigil == '%' {
                     // Skip container-level type check for @ and % attributes;
                     // element-level checking happens at assignment time.
-                } else if crate::runtime::types::is_coercion_constraint(&constraint)
+                } else if self.types.coercion_of(&constraint).is_some()
                     && crate::runtime::types::is_failure_value(value)
                 {
                     // A conversion that answered a Failure stored it.

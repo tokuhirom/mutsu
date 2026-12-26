@@ -528,7 +528,7 @@ impl Interpreter {
                 return Err(self.type_check_element_failure(target_name, &type_name, item));
             }
         }
-        if !type_name.ends_with(')') {
+        if self.types.coercion_of(&type_name).is_none() {
             return Ok(val);
         }
         match slip_items {

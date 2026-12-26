@@ -128,10 +128,10 @@ impl Interpreter {
         });
         let value = val.deref_container();
         for constraint in [held, declared].into_iter().flatten() {
-            let nominal = if crate::runtime::types::is_coercion_constraint(&constraint) {
-                constraint.split('(').next().unwrap_or(&constraint)
-            } else {
-                constraint.as_str()
+            let coercion = self.types.coercion_of(&constraint);
+            let nominal = match coercion.as_deref() {
+                Some(coercion) => coercion.split('(').next().unwrap_or(coercion),
+                None => constraint.as_str(),
             };
             if !self.declared_type_accepts(nominal, &value)? {
                 return Ok(false);

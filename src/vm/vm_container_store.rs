@@ -141,7 +141,10 @@ impl Interpreter {
         ty: &str,
         val: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some((target, _)) = crate::type_smiley::split_coercion(ty) else {
+        let Some(coercion) = self.types.coercion_of(ty) else {
+            return Ok(None);
+        };
+        let Some((target, _)) = crate::type_smiley::split_coercion(&coercion) else {
             return Ok(None);
         };
         let val = val.deref_container();
@@ -155,11 +158,17 @@ impl Interpreter {
     /// `ty` accepts: a coercion type (`Array[Int()]`) converts it.
     // Cost: O(1), plus the coercion.
     pub(crate) fn coerced_element(&mut self, ty: &str, val: Value) -> Result<Value, RuntimeError> {
-        if !ty.ends_with(')') || val.is_nil() {
+        if val.is_nil() {
             return Ok(val);
         }
+        let Some(coercion) = self.types.coercion_of(ty) else {
+            return Ok(val);
+        };
         // An element is stored itemized; the coercion is of the value itself.
-        self.try_coerce_value_for_constraint(ty, val.descalarize().clone().deitemize_element())
+        self.try_coerce_value_for_constraint(
+            &coercion,
+            val.descalarize().clone().deitemize_element(),
+        )
     }
 
     /// `container` with its elements converted by the coercion type `ty`; any
@@ -171,7 +180,7 @@ impl Interpreter {
         ty: &str,
         container: Value,
     ) -> Result<Value, RuntimeError> {
-        if !ty.ends_with(')') {
+        if self.types.coercion_of(ty).is_none() {
             return Ok(container);
         }
         Ok(match container.view() {
@@ -209,7 +218,7 @@ impl Interpreter {
                 .map(|value| Self::wrap_native_int_by_constraint(ty, value))
                 .collect();
         }
-        if !ty.ends_with(')') {
+        if self.types.coercion_of(ty).is_none() {
             return Ok(values);
         }
         values
@@ -304,10 +313,11 @@ impl Interpreter {
             }
             return Ok(val);
         };
-        let val = if c.ty.ends_with(')') && !val.is_nil() {
-            self.try_coerce_value_for_constraint(&c.ty, val)?
-        } else {
-            val
+        let val = match self.types.coercion_of(&c.ty) {
+            Some(coercion) if !val.is_nil() => {
+                self.try_coerce_value_for_constraint(&coercion, val)?
+            }
+            _ => val,
         };
         // Type-check before narrowing: a user `subset int8 of Int where ...`
         // shares its name with a native width, and wrapping first would turn

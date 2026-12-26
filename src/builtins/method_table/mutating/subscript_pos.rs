@@ -111,7 +111,7 @@ pub(super) fn assign_pos(
         && let Some(constraint) = items.value_type.as_deref()
     {
         match interp.declared_type_accepts(constraint, &value) {
-            Ok(true) if !constraint.ends_with(')') => {}
+            Ok(true) if interp.types.coercion_of(constraint).is_none() => {}
             Ok(true) => match interp.coerced_element(constraint, value.into_owned()) {
                 Ok(coerced) => value = std::borrow::Cow::Owned(coerced),
                 Err(e) => return Some(Err(e)),
