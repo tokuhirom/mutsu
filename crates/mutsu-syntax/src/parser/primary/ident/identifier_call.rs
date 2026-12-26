@@ -3340,7 +3340,9 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
     let named = r;
     let r = strip_null_decl_name_marker(r);
     // `sub :: is rw { }`: after the empty name a word can only be a trait.
-    if r.len() < named.len() && !r.starts_with(['{', '(']) {
+    // `sub ::x { }` declares `x`, which the declaration rules read.
+    let names_routine = crate::parser::stmt::sub::after_leading_name_colons(named) != named;
+    if r.len() < named.len() && !names_routine && !r.starts_with(['{', '(']) {
         return super::anon_sub::parse_null_named_sub(r).map(Some);
     }
     if r.starts_with('{') {

@@ -52,11 +52,7 @@ impl Interpreter {
         let pre_args = if has_type_expr_arg {
             None
         } else if let Some(chunks) = arg_chunks {
-            let mut values = Vec::with_capacity(chunks.len());
-            for chunk in chunks {
-                values.push(self.eval_decl_trait_arg(chunk)?);
-            }
-            Some(values)
+            Some(self.eval_role_argument_chunks(&role_name_str, chunks)?)
         } else {
             None
         };

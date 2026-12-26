@@ -1,6 +1,17 @@
 use super::*;
 use crate::parser::stmt::class::sym_adverb_inner;
 
+/// `input` behind the `::` a declared routine's name may start with: `sub ::x
+/// { }` declares `x`. A `::` in front of anything but a name stays, for it is
+/// a null name (`sub :: { }`) or an indirect one (`sub ::("x") { }`).
+// Cost: O(1).
+pub fn after_leading_name_colons(input: &str) -> &str {
+    input
+        .strip_prefix("::")
+        .filter(|name| name.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+        .unwrap_or(input)
+}
+
 /// Parse a sub name, which can be a regular identifier or an operator-style name
 /// like `infix:<+>`, `prefix:<->`, `postfix:<++>`, `circumfix:<[ ]>`.
 pub fn parse_sub_name(input: &str) -> PResult<'_, String> {
