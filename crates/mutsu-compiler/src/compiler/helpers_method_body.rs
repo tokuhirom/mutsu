@@ -578,6 +578,18 @@ impl Compiler {
                     }
                 }
             };
+            // A `my \v` or `my &v` is told from a bare word or a routine only by
+            // the chunk, which was compiled in its scope.
+            for sym in &chunk.code.free_var_syms {
+                let captured = sym.with_str(|name| {
+                    name.starts_with([crate::term_names::TERM_PREFIX, '&'])
+                        && !bound.iter().any(|b| b == name)
+                        && !code.locals.iter().any(|l| l == name)
+                });
+                if captured && !code.free_var_syms.contains(sym) {
+                    code.free_var_syms.push(*sym);
+                }
+            }
             fold(&chunk.code.free_var_writes, &mut code.free_var_writes);
             fold(
                 &chunk.code.free_var_container_writes,

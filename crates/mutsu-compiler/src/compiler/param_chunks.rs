@@ -97,8 +97,11 @@ impl Compiler {
         let (base, _) = crate::value::missing_param::strip_type_smiley(constraint);
         // A role body's types may be per composition, and a type capture
         // binds the spelling itself.
+        // `P::I` is a type a scope declares by that spelling (#24689).
+        let compound = base.contains("::");
         if self.in_role_body
-            || base.contains(['\u{0}', ':', '[', '(', '{', ' '])
+            || base.contains(['\u{0}', '[', '(', '{', ' '])
+            || base.replace("::", "").contains(':')
             || self.type_capture_locals.contains(base)
             || self.enclosing_type_captures.contains(base)
         {
@@ -114,7 +117,10 @@ impl Compiler {
             // The scopes around a declaration's own chunk (the default of an
             // attribute or a parameter).
             .chain(self.declaring_scopes.iter().rev())
-            .find_map(|frame| frame.type_in_scope(base))
+            .find_map(|frame| match compound {
+                true => frame.names_type(base).then(|| frame.declared_type(base)),
+                false => frame.type_in_scope(base),
+            })
             .flatten()
     }
 
@@ -145,6 +151,46 @@ impl Compiler {
         true
     }
 
+    /// The registered name of the qualified `name` (`P::I`) in code nested in
+    /// the unit, when its head is nothing a scope around it declares as a
+    /// lexical: the type the scope declares by that spelling, or the one of
+    /// that name in `GLOBAL`. The caller may have a `my package P` (#24689).
+    // Cost: O(s * |name|), s = scope frames.
+    fn written_qualified_type(&self, name: &str) -> Option<String> {
+        let (head, _) = name.split_once("::")?;
+        let nested = !self.enclosing_scopes.is_empty() || !self.declaring_scopes.is_empty();
+        // The `::` of `term:<Foo::Bar>` qualifies nothing.
+        let identifiers = name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ':' | '_' | '-' | '\''));
+        if !nested
+            || !identifiers
+            || head.is_empty()
+            || self.runtime_current_package() != "GLOBAL"
+            || self.in_unit_package
+            || self.names_sigilless_binding(head)
+            || self.class_body_types.contains_key(head)
+        {
+            return None;
+        }
+        let mut frames = self
+            .local_scopes
+            .iter()
+            .rev()
+            .chain(self.enclosing_scopes.iter().rev())
+            .chain(self.declaring_scopes.iter().rev());
+        if let Some(frame) = frames.clone().find(|frame| frame.names_type(name)) {
+            return frame.declared_type(name).map(str::to_string);
+        }
+        let term = crate::term_names::term_key(head);
+        let lexical = frames.any(|frame| {
+            frame.names_type(head)
+                || frame.lexical_package(head).is_some()
+                || frame.contains_key(&term)
+        });
+        (!lexical).then(|| name.to_string())
+    }
+
     /// Seed a recompile of `origin`'s body with the types its bare words, and
     /// those of the closures in it, name where they are written.
     // Cost: O(w), w = such words of `origin` and the closures in it.
@@ -169,8 +215,14 @@ impl Compiler {
             if base.contains('[') {
                 return None;
             }
-            let head = self.written_type_word(head)?;
-            return Some(format!("{head}::{member}{}", smiley.unwrap_or_default()));
+            let owner = match self.written_type_word(head) {
+                Some(owner) => format!("{owner}::{member}"),
+                None => self.written_qualified_type(base)?,
+            };
+            return Some(format!("{owner}{}", smiley.unwrap_or_default()));
+        }
+        if let Some(key) = self.written_enum_key(name) {
+            return Some(key);
         }
         if let Some(key) = self.written_enum_key(name) {
             return Some(key);

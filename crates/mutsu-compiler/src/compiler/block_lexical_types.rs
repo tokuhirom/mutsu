@@ -224,8 +224,20 @@ impl Compiler {
             return Some((spelled, None));
         }
         let in_global = self.runtime_current_package() == "GLOBAL" && !self.in_unit_package;
+        // A `class P::q` in a package is one of that package's; only that the
+        // scope declares the spelling is noted, for
+        // `Self::written_package_member`.
+        if !in_global && spelled.contains("::") {
+            return Some((spelled, None));
+        }
         let registered = match lexical_id {
             Some(None) if in_global => Some(spelled.clone()),
+            // A `my role P::R` is registered as it is spelled.
+            Some(Some(_))
+                if in_global && matches!(stmt, Stmt::RoleDecl { .. }) && spelled.contains("::") =>
+            {
+                Some(spelled.clone())
+            }
             Some(Some(id)) if in_global && id != 0 => Some(format!("{spelled}\u{0}{id}")),
             // A `my class` of a package or of a routine in it is stored under
             // the package's name. A type of a role body belongs to a
