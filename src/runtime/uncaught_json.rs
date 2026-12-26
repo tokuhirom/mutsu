@@ -32,12 +32,13 @@ impl Interpreter {
             return format!("{{\"X::AdHoc\":{{\"message\":{message}}}}}");
         };
         let compile_time = err.code().is_some() || self.type_matches_value("X::Comp", exception);
-        let declared = self.collect_class_attributes(class_name.as_str());
+        let declared = self.types.collect_class_attributes(class_name.as_str());
         let mut fields: Vec<(String, String)> = Vec::new();
         for (name, value) in attributes.as_map().iter() {
             let name = name.resolve();
             let shown = match declared.iter().find(|attr| attr.name == name) {
-                Some(attr) => attr.is_public,
+                // A built-in class has no private attribute here.
+                Some(attr) => attr.is_public || attr.declaring_package.is_none(),
                 None => {
                     !name.starts_with("__mutsu")
                         && !BOOKKEEPING.contains(&name.as_str())
@@ -49,8 +50,17 @@ impl Interpreter {
             }
         }
         fields.sort();
-        let message = self
-            .exception_message_text(exception)
+        // `Died with X` is what rakudo's `.gist` says for an exception that has
+        // no `method message`; there is no message then.
+        let has_none = format!("Died with {class_name}");
+        let mut message = self.exception_message_text(exception);
+        if message.is_none() {
+            message = self.exception_message_text(inner);
+        }
+        let message = message
+            .filter(|text| {
+                *text != has_none || self.has_user_method(class_name.as_str(), "message")
+            })
             .map_or_else(|| "null".to_string(), |text| json_string(&text));
         let mut document = format!(
             "{{{}:{{\"message\":{message}",

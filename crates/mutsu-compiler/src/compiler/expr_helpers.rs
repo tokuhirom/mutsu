@@ -1122,9 +1122,17 @@ impl Compiler {
     /// Load an `m/.../` literal's regex value as a smartmatch RHS: a plain
     /// constant, or a closure when it carries interpolating `"..."` atoms,
     /// whose compiled qq thunks must ride on the value (see
-    /// [`Compiler::compile_regex_qq_thunks`]).
+    /// [`Compiler::compile_regex_qq_thunks`]), or calls a `my regex` of a block
+    /// around it.
     pub(super) fn compile_match_regex_rhs_value(&mut self, v: &Value) {
-        if Self::regex_qq_thunk_bodies(v).is_empty() {
+        let calls_rule = match v.view() {
+            ValueView::Regex(pattern) => !self.regex_rule_captures(&pattern).is_empty(),
+            ValueView::RegexWithAdverbs(regex) => {
+                !self.regex_rule_captures(&regex.pattern).is_empty()
+            }
+            _ => false,
+        };
+        if !calls_rule && Self::regex_qq_thunk_bodies(v).is_empty() {
             let idx = self.code.add_constant(v.clone());
             self.code.emit(OpCode::LoadConst(idx));
         } else {
@@ -1171,8 +1179,7 @@ impl Compiler {
         v: &crate::ast::regex_lit::RegexLit,
         adverbs: DynamicMatchAdverbs<'_>,
     ) {
-        let idx = self.code.add_constant(v.to_value());
-        self.code.emit(OpCode::LoadConst(idx));
+        self.compile_match_regex_rhs_value(&v.to_value());
         for (expr, patch) in [
             (adverbs.pos, OpCode::PatchRegexAdverbPos),
             (adverbs.continue_, OpCode::PatchRegexAdverbContinue),

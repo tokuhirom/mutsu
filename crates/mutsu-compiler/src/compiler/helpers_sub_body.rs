@@ -330,6 +330,7 @@ impl Compiler {
         sub_compiler.enter_fatal_scope(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
+        self.inherit_lexical_rules(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
         Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         sub_compiler.narrow_rebound_scalars(body);

@@ -24,6 +24,7 @@ use super::regex_dynparams::SavedDynParams;
 use crate::opcode::CompiledCode;
 use crate::regex_syntax::rule_call_sites::{bind_rule_calls, calls_rule};
 use crate::symbol::Symbol;
+use crate::value::{HostValueExt, StmtConstantExt};
 use std::collections::HashMap;
 use std::sync::{LazyLock, RwLock};
 

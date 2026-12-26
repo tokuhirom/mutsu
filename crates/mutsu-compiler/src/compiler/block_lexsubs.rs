@@ -53,6 +53,11 @@ impl Compiler {
                 && !self.block_lexsub_decls.contains(&(level, name))
             {
                 self.block_lexsub_decls.push((level, name));
+                if matches!(stmt, Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. })
+                    && !self.lexical_rules.contains(&name)
+                {
+                    self.lexical_rules.push(name);
+                }
             }
         }
     }
@@ -199,6 +204,35 @@ impl Compiler {
     /// records, r = its active routine declarations.
     pub(super) fn inherit_block_lexsubs(&self, sub: &mut Compiler) {
         sub.enclosing_lexsubs = self.lexsubs_in_scope();
+        sub.lexical_rules.clone_from(&self.lexical_rules);
+    }
+
+    /// Hand a named sub's compiler the `my regex`es of the blocks around it.
+    /// It reaches their routines by name.
+    // Cost: O(1) without one, else as `lexsubs_in_scope`.
+    pub(super) fn inherit_lexical_rules(&self, sub: &mut Compiler) {
+        if self.lexical_rules.is_empty() {
+            return;
+        }
+        let mut names = self.lexsubs_in_scope();
+        names.retain(|name| self.lexical_rules.contains(name));
+        sub.enclosing_lexsubs = names;
+        sub.lexical_rules.clone_from(&self.lexical_rules);
+    }
+
+    /// Note the enclosing blocks' routines among the `captures` of a regex
+    /// literal compiled here ([`Self::note_lexsub_ref`]).
+    // Cost: O(c * r), c = the captures, r = as `reads_enclosing_lexsub`.
+    pub(super) fn note_regex_lexsubs(&mut self, captures: &[(Symbol, u32)]) {
+        for (amp, slot) in captures {
+            if *slot != crate::opcode::LEXSUB_BINDING {
+                continue;
+            }
+            let name = amp.with_str(|n| Symbol::intern(n.trim_start_matches('&')));
+            if self.reads_enclosing_lexsub(name) {
+                self.note_lexsub_ref(name);
+            }
+        }
     }
 
     /// The block-declared routines visible here, as
@@ -251,10 +285,11 @@ impl Compiler {
     /// captured too, which costs an entry and changes nothing. A `my regex` of
     /// those scopes is held as well when the pattern calls it (`<name>`), for
     /// the call to reach that very rule (`regex_held_rules`).
+    // `<&name>` calls one too.
     // Cost: O(1) for a pattern without a block, an interpolation or a rule
     // call, else O(n * p), n = the routines and code variables in scope, p = `pattern`.
     pub(super) fn regex_code_routine_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
-        let runs_code = pattern.contains(['{', '(']);
+        let runs_code = pattern.contains(['{', '(', '&']);
         if !runs_code && !pattern.contains('<') {
             return Vec::new();
         }
@@ -288,16 +323,44 @@ impl Compiler {
         captures
     }
 
-    /// The `captures` of the rule `name`'s declaration, minus its own binding.
-    // Cost: O(c), c = the captures.
-    pub(super) fn without_own_rule(
+    /// Those of [`Self::regex_code_routine_captures`] that are a `my regex`.
+    // Cost: O(1) outside the scope of one, else as
+    // `regex_code_routine_captures`.
+    pub(super) fn regex_rule_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
+        if self.lexical_rules.is_empty() {
+            return Vec::new();
+        }
+        let mut captures = self.regex_code_routine_captures(pattern);
+        captures.retain(|(amp, slot)| {
+            *slot == crate::opcode::LEXSUB_BINDING
+                && self
+                    .lexical_rules
+                    .iter()
+                    .any(|rule| crate::symbol::amp_sym(*rule) == *amp)
+        });
+        captures
+    }
+
+    /// The `captures` of the rule `name`'s declaration, minus its own binding
+    /// and its `params`.
+    // Cost: O(c * p), c = the captures, p = the parameters.
+    pub(super) fn without_own_names(
         captures: Option<std::sync::Arc<Vec<(Symbol, u32)>>>,
         name: Symbol,
+        params: &[String],
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
-        let own = crate::symbol::amp_sym(name);
+        let own_binding = crate::symbol::amp_sym(name);
+        let own = |held: Symbol| {
+            held == own_binding
+                || held.with_str(|held| {
+                    params
+                        .iter()
+                        .any(|param| held == param.trim_start_matches('$'))
+                })
+        };
         let mut captures = captures?;
-        if captures.iter().any(|(held, _)| *held == own) {
-            std::sync::Arc::make_mut(&mut captures).retain(|(held, _)| *held != own);
+        if captures.iter().any(|(held, _)| own(*held)) {
+            std::sync::Arc::make_mut(&mut captures).retain(|(held, _)| !own(*held));
         }
         (!captures.is_empty()).then_some(captures)
     }

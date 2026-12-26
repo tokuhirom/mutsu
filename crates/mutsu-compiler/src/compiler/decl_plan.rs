@@ -89,6 +89,7 @@ impl Compiler {
         // An attribute's default calls the routines of the scopes around the
         // type through their bindings (`bind_attr_default_lexsubs` in the VM).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         // ADR-0021 I2/I3: a bareword-keyed fat-arrow (or colonpair, same AST
         // shape) written directly as a declaration-time trait/role argument
         // (`is foo(:bar(1))`, `role B does A[:a(1)]`) mints the named

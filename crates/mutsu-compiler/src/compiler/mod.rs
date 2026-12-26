@@ -1415,6 +1415,9 @@ pub struct Compiler {
     /// The `my regex` / `token` / `rule` names of the active scopes with their
     /// scope level, which `MY::` lists as `&name`.
     scope_rule_decls: Vec<(usize, Symbol)>,
+    /// The names among the block-declared routines (`block_lexsub_decls`,
+    /// `enclosing_lexsubs`) that a `my regex` declares.
+    lexical_rules: Vec<Symbol>,
     /// Mainline blocks whose routines may be block-lexical frame lexicals,
     /// innermost last (ADR-20766, `block_lexical_routines.rs`).
     block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
@@ -2758,6 +2761,7 @@ impl Compiler {
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
             scope_rule_decls: Vec::new(),
+            lexical_rules: Vec::new(),
             block_lex_marks: Vec::new(),
             decl_transparent_levels: Vec::new(),
             unit_block_lexical_types: Default::default(),
