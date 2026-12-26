@@ -1,23 +1,33 @@
 //! Short paths for plain objects whose output is the same with or without
 //! them: the store of a plain `is rw` accessor (`vm_accessor_write_lane.rs`),
 //! which until 2026-12 a variable on the right side silently missed, and
-//! `Mu.clone` (`vm_clone_lane.rs`). Only the counters tell that they run.
+//! `Mu.clone` (`vm_clone_lane.rs`), and a whole-array attribute store in a
+//! compiled body (`vm_spec_exec_attr_array.rs`). Only the counters tell that
+//! they run.
 
 use std::process::Command;
 
-fn outcome(code: &str, counter: &str) -> u64 {
+fn stats(code: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_mutsu"))
         .args(["-e", code])
         .env("MUTSU_VM_STATS", "1")
         .output()
         .expect("failed to spawn mutsu");
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(output.status.success(), "program failed: {stderr}");
     stderr
+}
+
+fn count(stats: &str, counter: &str) -> u64 {
+    stats
         .split_whitespace()
         .find_map(|word| word.strip_prefix(counter)?.strip_prefix('='))
         .and_then(|value| value.parse().ok())
         .unwrap_or(0)
+}
+
+fn outcome(code: &str, counter: &str) -> u64 {
+    count(&stats(code), counter)
 }
 
 #[test]
@@ -42,4 +52,33 @@ for ^50 { $p.clone; f($p); $p.clone(:a(2)) }
 "#;
     let clones = outcome(code, "callmethod:clone-lane");
     assert!(clones >= 190, "only {clones} of 200 clones took the lane");
+}
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_that_assigns_an_array_attribute_runs_its_compiled_body() {
+    let code = r#"
+class V { has @.a; method set(@v) { @!a = @v; 1 } }
+my $v = V.new;
+$v.set([1, 2]) for ^2000;
+"#;
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let entries = count(tier.expect("the tier's counters"), "entries");
+    assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
+}
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_that_stores_an_array_copy_in_a_hash_runs_its_compiled_body() {
+    let code = r#"
+class H { has %!h; method keep($k, @x) { %!h{$k} = @x.clone; 1 } }
+my $h = H.new;
+my @x = 1, 2;
+$h.keep('a', @x) for ^2000;
+"#;
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let entries = count(tier.expect("the tier's counters"), "entries");
+    assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
 }

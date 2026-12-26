@@ -13,6 +13,7 @@ pub(crate) mod cmp_candidate_tie;
 pub(crate) mod compile_only;
 pub(crate) mod complex_real;
 mod core_routine_count;
+mod element_callback;
 pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;

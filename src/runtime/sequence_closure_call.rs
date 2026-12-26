@@ -59,10 +59,8 @@ impl Interpreter {
         Ok(matched.truthy())
     }
 
-    /// How a sequence generator is called, decided once per sequence: a named
-    /// routine (`&infix:<+>`, a user `sub`) takes its arity from every
-    /// registered candidate; any other closure takes its `.count`.
-    /// A routine without one, which is built in, answers its `.count` too.
+    /// How a sequence generator is called, decided once per sequence: an
+    /// operator (`&infix:<+>`) gets its operands, anything else its `.count`.
     // Cost: O(f + p), f = registered functions (one scan per sequence), p = the closure's parameters.
     pub(crate) fn sequence_generator_shape(&mut self, generator: &Value) -> SeqGeneratorShape {
         let (package, name) = match generator.view() {
@@ -74,18 +72,20 @@ impl Interpreter {
         if matches!(generator.view(), ValueView::Routine { .. })
             || self.types.sequence_has_registered_routine(&package, &name)
         {
-            match self.types.sequence_routine_shape(&package, &name) {
+            match self.types.sequence_operator_shape(&package, &name) {
                 Some(shape) => shape,
-                None => self.sequence_builtin_shape(generator),
+                None => self.sequence_routine_shape(generator),
             }
         } else {
             SeqGeneratorShape::Closure(self.sequence_closure_count(generator))
         }
     }
 
-    /// How a built-in routine is called as a generator, from its `.count`.
+    /// How a named routine is called as a generator, from its `.count`. A
+    /// `multi` without a written `proto` takes any number of arguments, so it
+    /// gets every element.
     // Cost: O(1).
-    fn sequence_builtin_shape(&mut self, generator: &Value) -> SeqGeneratorShape {
+    fn sequence_routine_shape(&mut self, generator: &Value) -> SeqGeneratorShape {
         let count = self.call_method_with_values(generator.clone(), "count", Vec::new());
         match count.ok().and_then(|n| n.as_int()) {
             Some(n) => SeqGeneratorShape::RoutineFixed(usize::try_from(n).unwrap_or(0)),
@@ -188,70 +188,16 @@ fn collect_sequence_args_slurpy(result: &[Value], min_arity: usize) -> Vec<Value
 }
 
 impl crate::runtime::type_state::TypeState {
-    /// The arity of a named-routine generator, from every registered candidate,
-    /// or `None` without one. The caller registered what was deferred under
-    /// the name.
-    fn sequence_routine_shape(&self, package: &str, name: &str) -> Option<SeqGeneratorShape> {
+    /// How many elements an operator takes as a generator: its
+    /// operands, whatever its `.count` is. `None` for any other routine.
+    // Cost: O(f), f = registered functions.
+    fn sequence_operator_shape(&self, package: &str, name: &str) -> Option<SeqGeneratorShape> {
         let name = name.strip_prefix('&').unwrap_or(name);
         if name.starts_with("prefix:<") || name.starts_with("postfix:<") {
             return Some(SeqGeneratorShape::RoutineFixed(1));
         }
-        if name.starts_with("infix:<") && self.sequence_has_registered_routine(package, name) {
-            return Some(SeqGeneratorShape::RoutineFixed(2));
-        }
-
-        let local_prefix = format!(
-            "{}/",
-            crate::qualified::qualified_text(package, name).as_str()
-        );
-        let global_prefix = format!("GLOBAL::{name}/");
-        let mut fixed_arity = 0usize;
-        let mut slurpy_min: Option<usize> = None;
-
-        for (key, def) in self.routines().functions.iter_materialized() {
-            let key_s = key.resolve();
-            let loose_match = key_s.contains(&format!("::{name}/"));
-            if !key_s.starts_with(&local_prefix)
-                && !key_s.starts_with(&global_prefix)
-                && !loose_match
-            {
-                continue;
-            }
-
-            let mut positional_non_slurpy = 0usize;
-            let mut has_slurpy = false;
-            if def.param_defs.is_empty() {
-                positional_non_slurpy = def.params.len();
-            } else {
-                for pd in def.param_defs.iter() {
-                    if pd.named {
-                        continue;
-                    }
-                    if pd.slurpy {
-                        has_slurpy = true;
-                    } else {
-                        positional_non_slurpy += 1;
-                    }
-                }
-            }
-
-            if has_slurpy {
-                slurpy_min = Some(match slurpy_min {
-                    Some(existing) => existing.max(positional_non_slurpy),
-                    None => positional_non_slurpy,
-                });
-            } else {
-                fixed_arity = fixed_arity.max(positional_non_slurpy);
-            }
-        }
-
-        if let Some(min) = slurpy_min {
-            Some(SeqGeneratorShape::RoutineSlurpy { min_arity: min })
-        } else if fixed_arity > 0 {
-            Some(SeqGeneratorShape::RoutineFixed(fixed_arity))
-        } else {
-            None
-        }
+        (name.starts_with("infix:<") && self.sequence_has_registered_routine(package, name))
+            .then_some(SeqGeneratorShape::RoutineFixed(2))
     }
 
     fn sequence_has_registered_routine(&self, package: &str, name: &str) -> bool {
