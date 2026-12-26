@@ -142,6 +142,13 @@ fn subst_mutate(
     args: &[Value],
     store_on_miss: bool,
 ) -> Result<Value, RuntimeError> {
+    if crate::runtime::methods_string_subst_overlap::wants_overlapping_matches(args) {
+        let (new_text, found) = interp.subst_overlapping(&target, args)?;
+        if store_on_miss || found.truthy() {
+            store_receiver(interp, place, Value::str(new_text))?;
+        }
+        return Ok(found);
+    }
     let new_str = crate::runtime::runtime_init::surface_regex_error(
         interp.dispatch_subst(target.clone(), args),
     )?;
@@ -189,19 +196,30 @@ fn subst_mutate(
         interp.dispatch_match_method(target, &match_args)?
     };
     if store_on_miss || ret.truthy() {
-        match place.receiver_cell() {
-            // An element or an `is rw` attribute reached as a location
-            // (`@a[0].subst-mutate`, `$o.s.subst-mutate`): a store that
-            // obeys the container's constraint like any assignment to it.
-            Some(cell) => {
-                if let Some(Err(err)) = interp.assign_lvalue_container(cell, new_str) {
-                    return Err(err);
-                }
-            }
-            None => place.assign(interp, new_str),
-        }
+        store_receiver(interp, place, new_str)?;
     }
     Ok(ret)
+}
+
+/// Store the string `new_str` where the invocant of `subst-mutate` is held.
+// Cost: O(1), plus the container's constraint check.
+fn store_receiver(
+    interp: &mut Interpreter,
+    place: &mut ReceiverPlace<'_>,
+    new_str: Value,
+) -> Result<(), RuntimeError> {
+    match place.receiver_cell() {
+        // An element or an `is rw` attribute reached as a location
+        // (`@a[0].subst-mutate`, `$o.s.subst-mutate`): a store that
+        // obeys the container's constraint like any assignment to it.
+        Some(cell) => {
+            if let Some(Err(err)) = interp.assign_lvalue_container(cell, new_str) {
+                return Err(err);
+            }
+        }
+        None => place.assign(interp, new_str),
+    }
+    Ok(())
 }
 
 pub(crate) use crate::compile_shared::writes_receiver_value;

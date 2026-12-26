@@ -207,8 +207,13 @@ impl Interpreter {
     pub(super) fn dispatch_classhow_method(
         &mut self,
         method: &str,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // A routine is asked with the roles mixed into it, whichever value of
+        // it is at hand.
+        if let Some(current) = args.first().and_then(|value| self.composed_routine_view(value)) {
+            args[0] = current;
+        }
         // `Metamodel::DefiniteHOW`'s own two metamethods (ADR-0069).
         if let Some(result) = self.dispatch_definitehow_method(method, &args) {
             return result;

@@ -222,14 +222,14 @@ impl Interpreter {
         if args.len() == 2 {
             match op {
                 "(elem)" | "∈" => {
-                    return self.eval_binary_with_junctions(
+                    return self.eval_counting_with_junctions(
                         args[0].clone(),
                         args[1].clone(),
                         Self::eval_set_elem_values,
                     );
                 }
                 "(cont)" | "∋" => {
-                    return self.eval_binary_with_junctions(
+                    return self.eval_counting_with_junctions(
                         args[0].clone(),
                         args[1].clone(),
                         Self::eval_set_cont_values,

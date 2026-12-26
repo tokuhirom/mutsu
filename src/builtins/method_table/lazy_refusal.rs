@@ -21,20 +21,57 @@ type Answer = Option<Result<Value, RuntimeError>>;
 /// enters through the interpreter or a routine enters through the sub form.
 struct RefusalRow {
     name: &'static str,
-    onto: Option<&'static str>,
+    /// How the message spells the action, and the type it reifies onto.
+    onto: Option<(&'static str, &'static str)>,
 }
 
 static REFUSALS: &[RefusalRow] = &[
     RefusalRow {
+        name: "Bag",
+        onto: None,
+    },
+    RefusalRow {
+        name: "BagHash",
+        onto: None,
+    },
+    RefusalRow {
+        name: "Mix",
+        onto: None,
+    },
+    RefusalRow {
+        name: "MixHash",
+        onto: None,
+    },
+    RefusalRow {
+        name: "Set",
+        onto: None,
+    },
+    RefusalRow {
+        name: "SetHash",
+        onto: None,
+    },
+    RefusalRow {
         name: "categorize",
-        onto: Some("Hash[Any,Mu]"),
+        onto: Some((".categorize", "Hash[Mu,Mu,Any]")),
     },
     RefusalRow {
         name: "classify",
-        onto: Some("Hash[Any,Mu]"),
+        onto: Some(("classify", "Hash[Mu,Mu,Any]")),
     },
     RefusalRow {
         name: "combinations",
+        onto: None,
+    },
+    RefusalRow {
+        name: "max",
+        onto: None,
+    },
+    RefusalRow {
+        name: "min",
+        onto: None,
+    },
+    RefusalRow {
+        name: "minmax",
         onto: None,
     },
     RefusalRow {
@@ -54,6 +91,10 @@ pub(crate) fn error(method: &str, target: &Value) -> Option<RuntimeError> {
     if !Interpreter::is_lazy_for_coerce(target) {
         return None;
     }
+    // A range knows its bounds without being read.
+    if matches!(method, "min" | "max" | "minmax") && target.is_range() {
+        return None;
+    }
     let method = Symbol::intern(method);
     let name_index = super::table::name_index(method)?;
     static ROW_IDS: OnceLock<Vec<u8>> = OnceLock::new();
@@ -68,7 +109,7 @@ pub(crate) fn error(method: &str, target: &Value) -> Option<RuntimeError> {
     });
     let row = REFUSALS.get(*row_ids.get(name_index)? as usize)?;
     Some(match row.onto {
-        Some(onto) => RuntimeError::cannot_lazy_with_action(row.name, onto),
+        Some((action, onto)) => RuntimeError::cannot_lazy_with_action(action, onto),
         None => for_method(row.name, target),
     })
 }
