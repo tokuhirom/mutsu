@@ -167,9 +167,6 @@ struct Unexplained {
     /// The unit's top-level `use`s the parse loaded: the interpreter that
     /// loaded them says what they import (`Interpreter::loaded_use_imports`).
     loaded_uses: Vec<scan::LoadedUse>,
-    /// The unexplained calls whose name the unit declares as a scalar with its
-    /// `$` (`our $f; say f`): the scope's entry `f` is that scalar's.
-    scalars: HashSet<String>,
 }
 
 impl Unexplained {
@@ -182,7 +179,6 @@ impl Unexplained {
             condition_slots: Vec::new(),
             body_scoped: HashSet::new(),
             loaded_uses: Vec::new(),
-            scalars: HashSet::new(),
         }
     }
 }
@@ -279,8 +275,6 @@ pub(crate) struct RecordedCalls {
     if_imports: Vec<String>,
     #[serde(default)]
     body_scoped: Vec<String>,
-    #[serde(default)]
-    scalars: Vec<String>,
 }
 
 /// Record the mainline check's AST half for `stmts`, or `None` when the unit
@@ -305,14 +299,10 @@ pub(crate) fn record_mainline_calls(stmts: &[Stmt]) -> Option<RecordedCalls> {
         .into_iter()
         .filter(|(name, _)| !known_from_the_unit_alone(name, &scan.declared, ScanMode::Mainline))
         .collect();
-    let mut body_scoped: Vec<String> = calls_named(&calls, &scan.body_routines)
+    let mut body_scoped: Vec<String> = body_scoped_calls(&calls, &scan.body_routines)
         .into_iter()
         .collect();
     body_scoped.sort();
-    let mut scalars: Vec<String> = calls_named(&calls, &scan.sigiled_vars)
-        .into_iter()
-        .collect();
-    scalars.sort();
     let mut declared_routines: Vec<String> = scan.declared_routines.into_iter().collect();
     declared_routines.sort();
     Some(RecordedCalls {
@@ -325,7 +315,6 @@ pub(crate) fn record_mainline_calls(stmts: &[Stmt]) -> Option<RecordedCalls> {
             .collect(),
         if_imports,
         body_scoped,
-        scalars,
     })
 }
 
@@ -346,17 +335,16 @@ impl RecordedCalls {
             condition_slots: self.condition_slots.clone(),
             body_scoped: self.body_scoped.iter().cloned().collect(),
             loaded_uses: Vec::new(),
-            scalars: self.scalars.iter().cloned().collect(),
         }
     }
 }
 
-/// The names of `calls` that are in `names`.
+/// The names of `calls` that the unit declares only in routine bodies.
 // Cost: O(c), c = calls.
-fn calls_named(calls: &[(String, i64)], names: &HashSet<String>) -> HashSet<String> {
+fn body_scoped_calls(calls: &[(String, i64)], body_routines: &HashSet<String>) -> HashSet<String> {
     calls
         .iter()
-        .filter(|(name, _)| names.contains(name))
+        .filter(|(name, _)| body_routines.contains(name))
         .map(|(name, _)| name.clone())
         .collect()
 }
@@ -377,7 +365,6 @@ fn scan_unit_ordered(stmts: &[Stmt], mode: ScanMode, term_order: bool) -> Scan<'
             }
         }
     }
-    scan.declare_flat_params();
     scan.resolve_body_scoped_calls();
     scan.adopt_code_vars();
     scan
@@ -402,12 +389,11 @@ fn unexplained_calls(stmts: &[Stmt], mode: ScanMode) -> Option<Unexplained> {
     // An `EVAL`'d snippet's caller may have a routine of the same name, which
     // only the registry knows about.
     let body_scoped = if mode == ScanMode::Mainline {
-        calls_named(&calls, &scan.body_routines)
+        body_scoped_calls(&calls, &scan.body_routines)
     } else {
         HashSet::new()
     };
     Some(Unexplained {
-        scalars: calls_named(&calls, &scan.sigiled_vars),
         body_scoped,
         calls,
         loaded_uses: scan.loaded_uses,
@@ -420,8 +406,8 @@ fn unexplained_calls(stmts: &[Stmt], mode: ScanMode) -> Option<Unexplained> {
     })
 }
 
-/// Every name the unit declares anywhere that a bare word can mean —
-/// routines, `&` variables and parameters, types, enum keys, terms — collected scope-blind,
+/// Every name the unit declares anywhere — routines, variables (without
+/// their sigil), parameters, types, enum keys, terms — collected scope-blind,
 /// the same set the undeclared-routine check suppresses with (plus the
 /// routines it scopes to their enclosing routine body). Reused by the
 /// `EVAL` undeclared-name check so the two agree on what "declared" means.
@@ -806,8 +792,8 @@ impl Interpreter {
             // (ADR-8751): an `EVAL` in that block calls it.
             || self.lexically_imported_routine(name)
             || self.env().contains_key(&format!("&{}", name))
-            || !found.scalars.contains(name)
-                && self.bare_entry_is_a_term(name)
+            || self.env().contains_key(name)
+            || self.has_our_var(name)
             // A sigilless constant in scope: an `EVAL` of a bare term
             // (`EVAL 'indiana-pi'` for a `--> indiana-pi` return value).
             || self.term_binding(name).is_some()
