@@ -1412,44 +1412,12 @@ pub(super) fn compound_assignment_with_left(
     op: &str,
     rhs: &Expr,
 ) -> Result<RakuAstNode, ParseFailure> {
-    let base_op = op.strip_suffix('=').unwrap_or(op);
-    let meta_assign = match base_op.strip_prefix('R') {
-        // `$x R-= $y` / `$x R= $y`: the reverse of the assignment infix.
-        Some(inner) if !inner.is_empty() => RakuAstNode {
-            origin: Default::default(),
-            class: RakuAstClass::MetaInfixReverse,
-            fields: vec![node_field(
-                None,
-                if inner == "=" {
-                    RakuAstNode {
-                        origin: Default::default(),
-                        class: RakuAstClass::Assignment,
-                        fields: vec![RakuAstField {
-                            name: None,
-                            value: RakuAstFieldValue::Adverb("item"),
-                        }],
-                    }
-                } else {
-                    RakuAstNode {
-                        origin: Default::default(),
-                        class: RakuAstClass::MetaInfixAssign,
-                        fields: vec![node_field(None, plain_infix(inner))],
-                    }
-                },
-            )],
-        },
-        _ => RakuAstNode {
-            origin: Default::default(),
-            class: RakuAstClass::MetaInfixAssign,
-            fields: vec![node_field(None, plain_infix(base_op))],
-        },
-    };
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ApplyInfix,
         fields: vec![
             node_field(Some("left"), left),
-            node_field(Some("infix"), meta_assign),
+            node_field(Some("infix"), super::assign_reduction::assignment_infix(op)),
             node_field(Some("right"), view_expr(names, rhs)?),
         ],
     })
@@ -2308,6 +2276,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             Spelling::CompositionWhatever(source) => {
                 super::composition_source::view_node(names, source, &spelled.expr)
             }
+            Spelling::AssignReduction(source) => view_expr(names, source),
             Spelling::DottyInfixCall => {
                 super::dotty_infix_view::continuation_call(names, &spelled.expr)
             }

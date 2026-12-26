@@ -86,7 +86,7 @@ impl Compiler {
         // body in a compiler-generated DoBlock inside the very AnonSubParams
         // that owns `^p`; dying here broke every subset/where written that way
         // (Cro::Core's `Cro::Port`). Pin: t/subset-where-placeholder-chain.t.
-        let Some(ph) = crate::ast::collect_unattached_placeholders(body)
+        let Some(ph) = crate::ast::collect_undeclared_placeholders(body)
             .into_iter()
             .find(|ph| {
                 if self.placeholder_is_outer_slurpy(ph) {
@@ -164,7 +164,7 @@ impl Compiler {
     /// statement, and return true (#23519).
     // Cost: that of `mainline_attr_twigil`.
     pub(super) fn emit_mainline_attribute_die(&mut self, stmts: &[Stmt]) -> bool {
-        let Some(variable) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
+        let Some((variable, _)) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
             return false;
         };
         let mut attrs = std::collections::HashMap::new();

@@ -3,6 +3,18 @@ use crate::value::LiteralValueExt;
 use crate::value::RegexLitValueExt;
 
 impl Compiler {
+    /// Compile the left side of `xx`, run in place. Raku makes a thunk of it,
+    /// which is a scope that `OUTER::` counts.
+    // Cost: O(n) beyond compiling `left`, n = its size.
+    fn compile_xx_operand(&mut self, left: &Expr) {
+        if !super::outer_ref::expr_names_outer_scope(left) {
+            return self.compile_expr(left);
+        }
+        self.push_local_scope();
+        self.compile_expr(left);
+        self.pop_local_scope();
+    }
+
     /// Emit the op a `key => value` builds its result with: `MakeNamedArg`
     /// for a bareword-keyed argument written directly in an argument list
     /// (or a colonpair, which parses to the same shape; ADR-0021 I2/I3),
@@ -255,7 +267,7 @@ impl Compiler {
                 && (0..=XX_UNROLL_MAX).contains(&n)
             {
                 for _ in 0..n {
-                    self.compile_expr(left);
+                    self.compile_xx_operand(left);
                     // Each repetition of a Seq is a List (Raku caches it).
                     self.code.emit(OpCode::SeqToList);
                 }
@@ -309,7 +321,7 @@ impl Compiler {
                 };
                 self.compile_expr(&thunk);
             } else {
-                self.compile_expr(left);
+                self.compile_xx_operand(left);
             }
             self.compile_expr(right);
             self.reread_late_written_left(left, right);
@@ -634,6 +646,12 @@ impl Compiler {
         // Whether the Pair's value is the container `right` names. Not when the
         // reader of the Pair copies the value (`copied_pairs`).
         let takes_container = matches!(op, TokenKind::FatArrow) && !self.copied_pairs;
+        // `key => ($x)` is `key => $x`.
+        let right = if takes_container {
+            Self::ungrouped_variable(right)
+        } else {
+            right
+        };
 
         // `key => $var`: capture the RHS scalar variable's container so the
         // Pair's value aliases `$var` (Raku write-through, S02:1704). Tag the
@@ -729,6 +747,7 @@ impl Compiler {
                 || matches!(right.peel_parens(), Expr::CompoundAssign { .. })
                 || Self::is_accessor_shaped_source(right.peel_parens())
                 || Self::assigns_to_element(right)
+                || Self::assigns_through_accessor(right)
                 || Self::is_block_argument(right.peel_parens()))
         {
             self.compile_expr(left);

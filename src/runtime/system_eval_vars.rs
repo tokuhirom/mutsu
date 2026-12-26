@@ -15,6 +15,16 @@ pub(super) fn no_self_error(variable: String) -> RuntimeError {
     RuntimeError::typed("X::Syntax::NoSelf", attrs)
 }
 
+/// [`no_self_error`] as the refusal of a unit that uses `variable` in the
+/// statement on `line`.
+// Cost: O(n), n = the length of `variable`.
+pub(super) fn no_self_error_at(variable: String, line: i64) -> RuntimeError {
+    let mut error = no_self_error(variable);
+    error.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+    error.set_line(usize::try_from(line).ok().filter(|&line| line > 0));
+    error
+}
+
 impl Interpreter {
     /// An attribute the snippet's mainline uses (`EVAL '$!p = 1'`) is
     /// `X::Syntax::NoSelf`, unless the `EVAL` runs where a `self` is in scope.
@@ -23,13 +33,13 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
     ) -> Result<(), RuntimeError> {
-        let Some(variable) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
+        let Some((variable, line)) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
             return Ok(());
         };
         if self.get_env_self().is_some() {
             return Ok(());
         }
-        Err(no_self_error(variable))
+        Err(no_self_error_at(variable, line))
     }
 
     /// Placeholder variables ($^x, @_, ...) used directly in the mainline are
@@ -69,7 +79,7 @@ impl Interpreter {
             err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
             return Err(err);
         }
-        if let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
+        if let Some(ph) = crate::ast::collect_undeclared_placeholders(stmts)
             .into_iter()
             .next()
         {

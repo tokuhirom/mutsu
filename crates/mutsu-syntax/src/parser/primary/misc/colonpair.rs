@@ -125,7 +125,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             Ok((r3, (param_defs, return_type))) => {
                 let (r3, _) = ws(r3)?;
                 if let Some(after) = r3.strip_prefix(')') {
-                    crate::parser::stmt::sub::validate_signature_params(&param_defs)?;
+                    crate::parser::stmt::sub::validate_signature_params(&param_defs, r2)?;
                     return Ok((after, signature_literal_expr(param_defs, return_type)));
                 }
                 // `:($x = 1 X 5)`
@@ -455,6 +455,10 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         } else {
             (after_sigil, "")
         };
+        // `$0` is a capture, not a variable that can name a pair (`:$0`).
+        if after_twigil.starts_with(|c: char| c.is_ascii_digit()) {
+            return Err(PError::expected("variable name"));
+        }
         let (mut rest, var_name) = parse_ident_with_hyphens(after_twigil)?;
         // Strip trailing ? or ! for adverb pair forms (:name? :name!)
         if twigil.is_empty() && (rest.starts_with('?') || rest.starts_with('!')) {

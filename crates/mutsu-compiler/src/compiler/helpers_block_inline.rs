@@ -338,6 +338,7 @@ impl Compiler {
                 return;
             }
             self.compile_expr(expr);
+            self.keep_returned_slice(expr);
         } else if let [stmt @ Stmt::Assign { .. }] = stmts {
             self.compile_last_stmt_as_value(stmt);
         } else if let [stmt] = stmts
@@ -345,6 +346,7 @@ impl Compiler {
         {
             self.compile_modifier_stmt_value(stmt);
         } else {
+            self.next_body_wraps_construct = true;
             self.compile_block_inline(stmts);
         }
     }
@@ -426,6 +428,7 @@ impl Compiler {
                     }
                     Stmt::Expr(expr) => {
                         self.with_stmt_root(|c| c.compile_expr(expr));
+                        self.keep_returned_slice(expr);
                         // Don't emit Pop — leave value on stack as block's return value
                         self.pop_dynamic_scope_lexical(saved);
                         return;

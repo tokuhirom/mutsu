@@ -112,6 +112,7 @@ pub fn dq_code_interp_atom(
                 code: code.into(),
                 list: false,
                 as_regex: false,
+                markless: false,
             },
             true,
         ));

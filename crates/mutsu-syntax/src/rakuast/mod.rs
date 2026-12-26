@@ -20,6 +20,7 @@ pub use model_methods::accessor_schema;
 pub use model_methods::constructor_method_names;
 mod anon_state;
 mod assign_lower;
+pub(crate) mod assign_reduction;
 mod assign_target;
 mod assign_writeback;
 mod atomic_op;

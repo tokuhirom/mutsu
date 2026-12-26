@@ -758,6 +758,14 @@ impl Interpreter {
                 }
                 return Some(result);
             }
+            // Where this composition keeps the body's lexicals, when not in the
+            // role's own package (`keep_mixin_body_lexicals`).
+            let home = mixins
+                .get(MetaNs::RoleBodyHome.str_key_for_str(role_name))
+                .and_then(|home| match home.view() {
+                    ValueView::Package(home) => Some(home),
+                    _ => None,
+                });
             if !light {
                 // Match ordinary signature binding: a callable parameter is
                 // installed under `&name`, while the bare `name` entry is absent
@@ -807,7 +815,11 @@ impl Interpreter {
                 // env instead, they sat above the method's frame root, where a
                 // closure's capture never reaches (#12882), and could clobber a
                 // caller closure's own capture (upstream NativeCall, #11203).
-                let mut static_packages = vec![def.lexical_package.resolve()];
+                let own_package = def.lexical_package.resolve();
+                let scope = home
+                    .filter(|_| own_package == *role_name)
+                    .and_then(|home| self.types.role_body_scope(home, Symbol::intern(role_name)));
+                let mut static_packages = vec![scope.map_or(own_package, |scope| scope.resolve())];
                 if let Some(ValueView::Array(type_args, _)) = mixins
                     .get(MetaNs::RoleTypeargs.str_key_for_str(role_name))
                     .map(Value::view)
@@ -994,9 +1006,13 @@ impl Interpreter {
                 })
                 .map(|pending| pending.cell.clone())
                 .unwrap_or_else(|| target.clone());
+            if home.is_some() && def.declaring_role().is_none() {
+                def.role_origin = Some(role_name.clone());
+            }
+            let owner = home.map_or(role_name.as_str(), |home| home.as_str());
             let method_result = self.run_resolved_method_compiled_or_treewalk(
                 role_name,
-                role_name,
+                owner,
                 lookup_name,
                 def,
                 method_attrs,

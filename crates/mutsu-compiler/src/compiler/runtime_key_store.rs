@@ -325,6 +325,11 @@ impl Compiler {
         operand: &Expr,
         wrap: impl Fn(Expr) -> Expr,
     ) -> bool {
+        // `($o.a = 3)++` steps the attribute it assigned to.
+        if let Some(attribute) = self.assigned_accessor_source(operand) {
+            self.compile_expr(&wrap(attribute));
+            return true;
+        }
         if let Expr::SymbolicDeref { sigil, expr } = operand {
             return self.compile_symbolic_name_store(sigil, expr, wrap);
         }

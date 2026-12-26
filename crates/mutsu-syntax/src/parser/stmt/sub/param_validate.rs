@@ -536,13 +536,22 @@ pub(in crate::parser) fn refuse_optional_rw(pd: &ParamDef) -> Result<(), PError>
 
 /// Refuses what no signature may hold (`-> $a?, $b`, `-> :$a, $b`,
 /// `-> $a, $a`) in the parameters of a pointy block, as for a routine.
-// Cost: O(p), p = parameters.
-pub fn validate_pointy_params(params: &[ParamDef]) -> Result<(), PError> {
-    super::check_duplicate_params(params)?;
-    validate_signature_params(params)
+/// `signature` is the source from the first parameter on.
+// Cost: O(p), p = parameters; for a refusal also O(s), s = the signature.
+pub fn validate_pointy_params(params: &[ParamDef], signature: &str) -> Result<(), PError> {
+    super::check_duplicate_params(params)
+        .map_err(|err| super::signature_place::place_repeated(err, signature))?;
+    validate_signature_params(params, signature)
 }
 
-pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
+/// Refuses what no signature may hold. `signature` is the source from the first
+/// parameter on, by which the error is placed; empty where it is not at hand.
+// Cost: O(p), p = parameters; for a refusal also O(s), s = the signature.
+pub fn validate_signature_params(params: &[ParamDef], signature: &str) -> Result<(), PError> {
+    let at_start = |err: PError| match signature {
+        "" => err,
+        signature => err.or_at(signature),
+    };
     // The `:` invocant marker may only appear after the *first* parameter
     // (`method m($self: ...)`). On any later parameter (`sub f($x, $y:)`,
     // `method m($x, $y:)`) Raku raises X::Syntax::Signature::InvocantMarker.
@@ -563,7 +572,7 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
         }
     }
     let mut order = ParamOrder::default();
-    for pd in params {
+    for (index, pd) in params.iter().enumerate() {
         // Reject $? twigil parameters (compile-time variables like $?VERSION, $?FILE)
         // but allow $! (error variable / attribute twigil) since $! is a valid param name
         if pd.name.starts_with('?') {
@@ -586,7 +595,7 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
         // A sub-signature (`+$x [$ is rw = False]`) is checked as a signature
         // of its own.
         if let Some(inner) = &pd.sub_signature {
-            validate_signature_params(inner)?;
+            validate_signature_params(inner, "")?;
         }
         // X::Parameter::TypedSlurpy: a slurpy *array* (`*@`, `**@`, `+@`) or
         // *hash* (`*%`, `+%`) parameter may not carry an explicit type
@@ -654,9 +663,17 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
             && let Some(default_type) = static_default_type(default_expr)
             && default_type_matches_constraint(constraint, &default_type) == Some(false)
         {
-            return Err(default_type_error(constraint, &default_type, default_expr));
+            let err = default_type_error(constraint, &default_type, default_expr);
+            return Err(
+                match super::signature_place::parameter_at(signature, index) {
+                    Some(at) => err.or_at(at),
+                    None => err,
+                },
+            );
         }
-        order.place(ParamKind::of(pd), || param_def_spelling(pd))?;
+        order
+            .place(ParamKind::of(pd), || param_def_spelling(pd))
+            .map_err(at_start)?;
     }
     Ok(())
 }
@@ -722,6 +739,7 @@ fn overriding_placeholder_error(
     };
     let declared: std::collections::HashSet<&str> =
         param_defs.iter().map(|p| p.name.as_str()).collect();
+    let undeclared = crate::ast::collect_undeclared_placeholders(body);
     let mut line: i64 = 0;
     for stmt in body {
         if let Stmt::SetLine(l, _) = stmt {
@@ -731,7 +749,10 @@ fn overriding_placeholder_error(
         if let Some(ph) = crate::ast::collect_unattached_placeholders(std::slice::from_ref(stmt))
             .into_iter()
             .find(|ph| {
-                !declared.contains(ph.as_str()) && !is_perl5_caret_special(ph) && !is_outer(ph)
+                !declared.contains(ph.as_str())
+                    && undeclared.contains(ph)
+                    && !is_perl5_caret_special(ph)
+                    && !is_outer(ph)
             })
         {
             let message = format!(

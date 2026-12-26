@@ -133,6 +133,15 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
                 in_double = true;
                 idx += 1;
             }
+            // `--> Int ()`: the parentheses of a coercion are tight.
+            b'(' if paren_depth + bracket_depth + brace_depth == 0
+                && rest[..idx].ends_with(char::is_whitespace)
+                && rest[..idx]
+                    .trim_end()
+                    .ends_with(|c: char| c.is_alphanumeric() || c == ']') =>
+            {
+                break;
+            }
             b'(' => {
                 paren_depth += 1;
                 idx += 1;
@@ -244,7 +253,8 @@ pub fn parse_param_list_with_return(input: &str) -> PResult<'_, (Vec<ParamDef>, 
         input,
         || super::param_list::in_signature_scope(|| parse_param_list_with_return_inner(input)),
     )?;
-    check_duplicate_params(&params)?;
+    check_duplicate_params(&params)
+        .map_err(|err| super::signature_place::place_repeated(err, input))?;
     // The body scope opened next binds these (ADR-18342 amendment 1).
     crate::parser::stmt::simple::begin_scope_vars::note_signature_params(params.iter());
     Ok((rest, (params, return_type)))

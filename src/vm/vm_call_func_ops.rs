@@ -663,9 +663,14 @@ impl Interpreter {
 
     /// Whether a call by `name_sym` must bypass the name-keyed light-call
     /// caches (see the comment at its use in `exec_call_func_op_inner`).
-    // Cost: O(1), up to three set probes.
+    // Cost: O(1), up to three set probes; a qualified name one more.
     #[inline]
     pub(super) fn name_caches_skipped(&self, name_sym: Symbol) -> bool {
+        // `V::f` names the module's own package in a module with a `my
+        // package V`, and the global `V` elsewhere.
+        if self.head_is_module_lexical(name_sym) {
+            return true;
+        }
         if self.lexicals.amp_param_shadowed_names.is_empty()
             && self.module.export_amp_override_names.is_empty()
         {
@@ -1591,7 +1596,8 @@ impl Interpreter {
                 0usize,
                 Vec::<&'static str>::new(),
             );
-            let use_cache = !self.has_multi_candidates_cached_sym(name_sym);
+            let use_cache = !self.has_multi_candidates_cached_sym(name_sym)
+                && !self.head_is_module_lexical(name_sym);
             if use_cache
                 && !self.routine_is_wrapped_mut(name_str)
                 && !loan_env!(self, routine_is_test_assertion_by_name(name_str, &[]))

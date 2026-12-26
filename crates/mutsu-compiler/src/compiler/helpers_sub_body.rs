@@ -1084,22 +1084,24 @@ impl Compiler {
             // What a non-rw routine hands back is decontainerized below.
             let decont = self.is_routine && !self.rw_tail;
             let value_only = self.note_value_only(decont.then_some(expr));
-            self.with_stmt_root(|c| c.compile_expr(expr));
+            if !self.compile_assigned_slice(expr) {
+                self.with_stmt_root(|c| c.compile_expr(expr));
+                self.keep_returned_slice(expr);
+            }
             self.value_only_expr = value_only;
             // A `.map` callback whose tail is a call (`{ { ...; $_ }($q) }`)
             // gets the callee's container back; the eager map would keep that
             // live cell for every element, where rakudo copies each value as it
             // is pulled. Only a subscript tail is kept as a container.
-            // A non-rw routine decontainerizes what it hands back, so a tail
-            // call to a container-returning Block (`sub apply(&op, $v) { op($v) }`)
-            // leaks no container to the caller either.
-            if (self.rw_tail_elems_only || (self.is_routine && !self.rw_tail))
+            if self.rw_tail_elems_only
                 && matches!(
                     expr,
                     Expr::Call { .. } | Expr::CallOn { .. } | Expr::MethodCall { .. }
                 )
             {
                 self.code.emit(OpCode::DerefContainer);
+            } else if decont {
+                self.return_value_of(expr);
             }
         }
     }
@@ -1398,6 +1400,7 @@ impl Compiler {
                 sub_compiler.code.emit(OpCode::Pop);
             }
         }
+        sub_compiler.finish_routine_value(body);
     }
 
     /// The outer-lexical capture harvest of a method body the
@@ -1808,6 +1811,7 @@ impl Compiler {
             sub_compiler.next_phaser_scope_is_routine =
                 is_routine && Self::has_block_enter_leave_phasers(body);
             sub_compiler.compile_implicit_try(body);
+            sub_compiler.finish_routine_value(body);
         } else if Self::has_block_enter_leave_phasers(body) {
             // Body has ENTER/LEAVE/KEEP/UNDO/PRE/POST — wrap in BlockScope
             let idx = sub_compiler.code.emit(OpCode::BlockScope {
@@ -2002,6 +2006,7 @@ impl Compiler {
                 // implicit return is Nil.
                 sub_compiler.emit_nil_value();
             }
+            sub_compiler.finish_routine_value(body);
             sub_compiler.code.patch_block_body_end(idx);
             sub_compiler.code.patch_block_keep_start(idx);
             sub_compiler.compile_exit_phasers(body, PhaserKind::Keep);
@@ -2121,6 +2126,7 @@ impl Compiler {
                     sub_compiler.code.emit(OpCode::Pop);
                 }
             }
+            sub_compiler.finish_routine_value(body);
         }
         if let Some(idx) = routine_scope_idx {
             sub_compiler.code.patch_routine_scope_end(idx);

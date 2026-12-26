@@ -408,6 +408,13 @@ pub(crate) fn builtin_type_object_refusal(type_name: &str, method: &str) -> Opti
     refusal(Kind::of_numeric_type(type_name)?, type_name, method, "")
 }
 
+/// Whether `type_name` is a built-in type that does `Real`.
+// Cost: O(|type_name|).
+pub(crate) fn is_real_type_name(type_name: &str) -> bool {
+    Kind::of_numeric_type(type_name)
+        .is_some_and(|kind| !matches!(kind, Kind::Complex | Kind::Numeric))
+}
+
 /// The refusal of `.Num` on the built-in numeric type object `type_name`, which
 /// a `Num(Real)` parameter coerces with. `None` for `Num` itself and a type
 /// that is no `Real`.

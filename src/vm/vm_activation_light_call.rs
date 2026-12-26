@@ -36,6 +36,8 @@ impl Interpreter {
             // The light frame puts a class body's statics over every name but
             // the parameters; the capture may bind a nearer one (#15986).
             || self.lexicals.class_has_package_lexicals(&cf.package)
+            // It runs in the composition scope its code object keeps.
+            || cf.code.declared_in_role
             || cf.has_rw_positional_param
             || cf.has_sigilless_positional_param
             || cf.param_defs.iter().any(|pd| pd.traits.iter().any(|t| t == "raw"))

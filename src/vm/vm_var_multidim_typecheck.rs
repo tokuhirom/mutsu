@@ -11,8 +11,7 @@ use super::*;
 
 impl Interpreter {
     /// Check what a store into the shaped array `root` assigns against the
-    /// element type the array declares. A native one converts its values as
-    /// it stores them.
+    /// element type the array declares.
     // Cost: O(n) type checks, n = assigned values.
     pub(super) fn shaped_store_type_check(
         &mut self,
@@ -28,8 +27,9 @@ impl Interpreter {
         let Some(ty) = array.value_type.clone() else {
             return Ok(());
         };
+        let native = crate::runtime::native_types::is_native_array_element_type(&ty);
         if matches!(ty.as_str(), "Any" | "Mu")
-            || crate::runtime::native_types::is_native_type_name(&ty)
+            || (!native && crate::runtime::native_types::is_native_type_name(&ty))
         {
             return Ok(());
         }
@@ -40,6 +40,9 @@ impl Interpreter {
         };
         for value in &values {
             if !value.is_nil() && !self.declared_type_accepts(&ty, value)? {
+                if let Some(refusal) = self.native_element_refusal(&ty, value, None) {
+                    return Err(refusal);
+                }
                 return Err(self.typecheck_assignment_failure(&ty, value, None));
             }
         }

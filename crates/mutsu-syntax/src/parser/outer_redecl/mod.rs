@@ -54,6 +54,7 @@ mod equivalent_multis;
 mod errors;
 mod heredoc;
 mod literal_type;
+mod native_default;
 mod placeholder;
 mod rebind;
 mod redeclared;
@@ -107,6 +108,8 @@ enum ScopeKind {
     Sub,
     /// The body of a method, which takes no placeholders.
     Method,
+    /// The body of a block with parameters, which takes no `@_` or `%_`.
+    Pointy,
     /// The header of a `loop`: its variables are the enclosing scope's.
     Header,
     /// No block of the source (`placeholder.rs`).
@@ -161,8 +164,9 @@ pub enum ScopeDiagnostic {
         routine: bool,
         line: i64,
     },
-    /// `X::Redeclaration` of the routine `(name, line)`.
-    RedeclaredRoutine(String, i64),
+    /// `X::Redeclaration` of the routine `(name, line, place)`, the place where
+    /// its name ends.
+    RedeclaredRoutine(String, i64, Option<u32>),
     /// `X::Declaration::Scope::Multi` on `line`: an `our multi` without a
     /// `proto`.
     OurMulti(i64),
@@ -172,6 +176,8 @@ pub enum ScopeDiagnostic {
     LiteralType(Box<literal_type::MistypedLiteral>),
     /// `X::TypeCheck::Attribute::Default`.
     AttributeDefault(Box<attribute_default::MistypedDefault>),
+    /// `X::Comp::Trait::NotOnNative` for `is default`.
+    NativeDefault(Box<native_default::NativeDefault>),
 }
 
 /// A declaration whose initializer is being walked.
@@ -469,6 +475,7 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     ctx.note_var_decl(stmt);
     ctx.check_redeclared_variable(stmt);
     ctx.check_declared_literal(stmt);
+    ctx.check_native_variable_default(stmt);
     ctx.note_multi_type_constant(stmt);
     let Stmt::VarDecl {
         anonymous: _,

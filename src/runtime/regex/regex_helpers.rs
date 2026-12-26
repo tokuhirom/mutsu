@@ -392,6 +392,26 @@ fn strip_marks_atom(atom: &RegexAtom, strip: &MarkStrip) -> RegexAtom {
         }
         // The value is read at match time: its literal compares bases too.
         RegexAtom::VarInterp(name) => RegexAtom::VarInterpMarkless(name.clone()),
+        RegexAtom::CodeInterp {
+            code,
+            list,
+            as_regex,
+            ..
+        } => RegexAtom::CodeInterp {
+            code: code.clone(),
+            list: *list,
+            as_regex: *as_regex,
+            markless: true,
+        },
+        RegexAtom::ClosureInterpolation { code, body, .. } => RegexAtom::ClosureInterpolation {
+            code: code.clone(),
+            body: body.clone(),
+            markless: true,
+        },
+        // `<name=$var>`: the value is read at match time, as for `VarInterp`.
+        RegexAtom::Named(name) if name.spec().alias_case.is_some() => {
+            RegexAtom::Named(crate::regex_named_lookup::markless_alias_text(name).into())
+        }
         RegexAtom::Named(name) => {
             // Named subrule / literal string match — strip marks from the name
             let stripped: String = name.nfd().filter(|c| !is_combining_mark(*c)).collect();
