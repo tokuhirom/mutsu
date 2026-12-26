@@ -196,6 +196,9 @@ pub struct LightDefParam {
     /// The sigil of a plain `@x` or `%x`, which binds the argument's own
     /// container ([`light_call_params`]).
     aggregate: Option<char>,
+    /// `$x is copy`: a variable of the call's own, which the body may store
+    /// into ([`light_call_params`]).
+    copy: bool,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -211,6 +214,18 @@ pub struct LightDefParam {
 /// here before this compiles.
 // Cost: O(p + t), p = parameter count, t = the parameters' total trait count.
 impl LightDefParam {
+    /// The nameless parameter `name` stands for, which nothing reads: its
+    /// parts are what the body names
+    /// ([`crate::param_parts_shape::light_parts_params`]).
+    // Cost: O(n), n = the name's length.
+    pub(crate) fn nameless(name: &str) -> Self {
+        LightDefParam {
+            bind: ScalarParamBind::Itemize,
+            aggregate: None,
+            ..aggregate_param(name, '@')
+        }
+    }
+
     pub fn sym(&self) -> Symbol {
         self.sym
     }
@@ -237,6 +252,10 @@ impl LightDefParam {
 
     pub fn aggregate(&self) -> Option<char> {
         self.aggregate
+    }
+
+    pub fn copy(&self) -> bool {
+        self.copy
     }
 }
 
@@ -361,11 +380,12 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
         nominal,
         implicit_any: !mu_typed && nominal.is_none() && !pd.block_param,
         aggregate: None,
+        copy: false,
     })
 }
 
-/// The parameters of a signature with plain `@x` or `%x` ones among those
-/// [`light_def_params`] takes, or `None` for any other signature. Only the
+/// The parameters of a signature with plain `@x`, `%x` or `$x is copy` ones
+/// among those [`light_def_params`] takes, or `None` for any other signature. Only the
 /// light closure *call* binds it, for arguments that are such containers.
 /// `names` is the signature of a closure that has no `ParamDef`s.
 // Cost: O(p + t), p = parameter count, t = the parameters' total trait count
@@ -390,14 +410,29 @@ pub fn light_call_params(
         .map(
             |pd| match crate::opcode::FastParamCheck::light_aggregate_sigil(pd) {
                 Some(sigil) => Some(aggregate_param(&pd.name, sigil)),
-                None => light_def_param(pd),
+                None => light_copy_param(pd).or_else(|| light_def_param(pd)),
             },
         )
         .collect::<Option<_>>()?;
     params
         .iter()
-        .any(|p| p.aggregate.is_some())
+        .any(|p| p.aggregate.is_some() || p.copy)
         .then_some(params)
+}
+
+/// An untyped `$x is copy`. A typed one checks every store into it, which the
+/// general binder arranges.
+// Cost: O(|pd|): the declaration is cloned without its trait.
+fn light_copy_param(pd: &ParamDef) -> Option<LightDefParam> {
+    if pd.type_constraint.is_some() || !matches!(pd.traits.as_slice(), [t] if t == "copy") {
+        return None;
+    }
+    let mut plain = pd.clone();
+    plain.traits.clear();
+    Some(LightDefParam {
+        copy: true,
+        ..light_def_param(&plain)?
+    })
 }
 
 // Cost: O(n), n = the name's length.
@@ -410,6 +445,7 @@ fn aggregate_param(name: &str, sigil: char) -> LightDefParam {
         nominal: None,
         implicit_any: false,
         aggregate: Some(sigil),
+        copy: false,
     }
 }
 
