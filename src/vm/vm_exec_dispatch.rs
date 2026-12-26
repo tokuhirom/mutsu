@@ -1864,7 +1864,7 @@ impl Interpreter {
                         && constraint != "Nil"
                         && self.var_default(&name).is_none()
                     {
-                        if !self.vardecl_context().get() && self.is_definite_constraint(&constraint)
+                        if !self.vardecl_context().get() && self.constraint_refuses_nil(&constraint)
                         {
                             let nominal = loan_env!(
                                 self,

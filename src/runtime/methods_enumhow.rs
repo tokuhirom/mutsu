@@ -148,7 +148,8 @@ impl Interpreter {
             return Err(enum_how_method_missing("enum_from_value", first));
         };
         let wanted = value.to_string_value();
-        for member in members {
+        // Of two equal values the later one answers.
+        for member in members.into_iter().rev() {
             let (_, member_value) = self.enum_member_key_value(&member)?;
             if member_value.eqv(value) || member_value.to_string_value() == wanted {
                 return Ok(member);

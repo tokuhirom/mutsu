@@ -1859,7 +1859,7 @@ impl Compiler {
             });
             return;
         }
-        // Rewrite undefine($var) -> $var = Any (assign type object to the variable)
+        // Rewrite undefine($var) -> $var = Nil
         if *name == crate::sym!("undefine") && args.len() == 1 {
             // `undefine` is deprecated from 6.d on: record the use (rakudo
             // reports it at exit, "Saw 1 occurrence of deprecated code").
@@ -1874,7 +1874,7 @@ impl Compiler {
             // as `Call("temp", [$var])` only because `temp` was not a term and
             // fell back to being read as a call, which #7954 changed. Both shapes
             // are matched so either parse lands on the same lowering.
-            // Emit: LetSave (temp), then $var = Any
+            // Emit: LetSave (temp), then $var = Nil
             let inner_var = match &args[0] {
                 Expr::DoStmt(stmt) => match stmt.as_ref() {
                     Stmt::Let {
@@ -1908,15 +1908,12 @@ impl Compiler {
                         nested_lvalue: false,
                     };
                     self.compile_stmt(&let_stmt);
-                    // Then undefine the variable (assign Any type object)
+                    // Then undefine the variable (assign Nil)
                     if vname.starts_with('@') || vname.starts_with('%') {
                         let name_idx = self.code.add_constant(Value::str(vname));
                         self.code.emit(OpCode::UndefineAggregate(name_idx));
                     } else {
-                        let any_idx = self
-                            .code
-                            .add_constant(Value::package(crate::symbol::wk::any()));
-                        self.code.emit(OpCode::LoadConst(any_idx));
+                        self.code.emit(OpCode::LoadNil);
                         self.emit_assign_local_or_name(&vname);
                     }
                     return;
@@ -1938,15 +1935,13 @@ impl Compiler {
                 });
             } else if let Some(vname) = var_name {
                 // For @/% variables, clear in-place so references see the change.
-                // For scalars, assign the type object Any (undefined but not Nil).
+                // A scalar is assigned `Nil`, which leaves its default: its type
+                // object, or the value of `is default`.
                 if vname.starts_with('@') || vname.starts_with('%') {
                     let name_idx = self.code.add_constant(Value::str(vname));
                     self.code.emit(OpCode::UndefineAggregate(name_idx));
                 } else {
-                    let any_idx = self
-                        .code
-                        .add_constant(Value::package(crate::symbol::wk::any()));
-                    self.code.emit(OpCode::LoadConst(any_idx));
+                    self.code.emit(OpCode::LoadNil);
                     self.emit_assign_local_or_name(&vname);
                 }
             } else if matches!(&args[0], Expr::Index { target, .. } if matches!(**target, Expr::HashVar(_) | Expr::ArrayVar(_) | Expr::Var(_)))

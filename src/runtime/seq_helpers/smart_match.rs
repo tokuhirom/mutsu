@@ -1861,6 +1861,19 @@ impl Interpreter {
                     _ => false,
                 }
             }
+            // Two members of one enum match when they are the same member.
+            (
+                ValueView::Enum {
+                    enum_type: left_type,
+                    index: left_index,
+                    ..
+                },
+                ValueView::Enum {
+                    enum_type: right_type,
+                    index: right_index,
+                    ..
+                },
+            ) if left_type == right_type => left_index == right_index,
             // An enum value matches as the value it stands for, also a topic of
             // another enum: `1 ~~ External` in a parameter's `where` and in
             // `.grep(External)`, as the `~~` operator has it.

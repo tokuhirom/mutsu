@@ -18,6 +18,9 @@ impl EnumValue {
                 ValueView::BigInt(n) => n.to_i64().unwrap_or(0),
                 ValueView::Num(f) => f as i64,
                 ValueView::Bool(b) => i64::from(b),
+                ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
+                    super::numeric_coerce::to_int(v)
+                }
                 _ => 0,
             },
         }
@@ -42,6 +45,9 @@ impl EnumValue {
                 ValueView::BigInt(n) => n.to_i64(),
                 ValueView::Num(f) => Some(f as i64),
                 ValueView::Bool(b) => Some(i64::from(b)),
+                ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
+                    Some(super::numeric_coerce::to_int(v))
+                }
                 _ => None,
             },
         }

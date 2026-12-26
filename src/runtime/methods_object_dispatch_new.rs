@@ -2605,6 +2605,17 @@ impl Interpreter {
                         // (`Sub`, `Block`, `Method`, `Regex`, ...), `Junction`
                         // and `Failure`: they have no useful empty instance.
                         if resolved == "UInt" || self.types.is_subset_type_name(&resolved) {
+                            // `Mu.new` is found first, and refuses a positional.
+                            let base = self.types.resolve_subset_base_type(&resolved);
+                            let default_new = matches!(base.as_str(), "Any" | "Mu")
+                                || (self.types.has_class(&base)
+                                    && !crate::core_type_names::contains(&base)
+                                    && !self.types.class_declares_user_new(&base));
+                            if default_new && args.iter().any(|arg| !arg.is_string_pair_value()) {
+                                return Err(constructor_positional_error(
+                                    &crate::value::user_facing_type_name(&resolved),
+                                ));
+                            }
                             return Err(RuntimeError::constrained_type_instantiation(
                                 &crate::value::user_facing_type_name(&resolved),
                             ));

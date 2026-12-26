@@ -2089,11 +2089,27 @@ impl Interpreter {
                     _ => None,
                 };
                 if let Some(base) = subset_base {
-                    return self.call_method_with_values(
-                        Value::package(Symbol::intern(&base)),
-                        method,
-                        args,
-                    );
+                    // A method neither has is missing on the subset.
+                    return self
+                        .call_method_with_values(
+                            Value::package(Symbol::intern(&base)),
+                            method,
+                            args,
+                        )
+                        .map_err(|err| {
+                            let of_base = err.is_method_not_found_for(method)
+                                && err.message.contains(&format!(
+                                    "for invocant of type '{}'",
+                                    crate::value::user_facing_type_name(&base)
+                                ));
+                            if of_base {
+                                super::methods_signature_errors::method_not_found_for_value(
+                                    method, &target,
+                                )
+                            } else {
+                                err
+                            }
+                        });
                 }
                 // A built-in method the receiver has, called with fewer
                 // positionals than any candidate takes (`5.base`).
