@@ -8,3 +8,6 @@ with the same variables and may switch again later.
 
 A loop that scans a string character by character takes 825 ns an iteration
 instead of 1,449 (rakudo: 429). `MUTSU_SPEC_TIER=off` turns it off.
+
+While the profiler is on, no specialized body runs: `--profile` counted only
+the first 200 calls of a hot routine.
