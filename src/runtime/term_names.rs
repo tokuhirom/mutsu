@@ -227,6 +227,17 @@ fn is_type_storage_key(name: &str) -> bool {
     !name.starts_with('\u{0}') && name.contains('\u{0}')
 }
 
+/// Whether `bound` is a type object, one with a role mixed in included
+/// (`constant gp = CArray[Str]`).
+// Cost: O(m), m = nested mixins.
+fn is_a_type(bound: &Value) -> bool {
+    match bound.view() {
+        crate::value::ValueView::Package(_) => true,
+        crate::value::ValueView::Mixin(inner, _) => is_a_type(inner),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_type_storage_key;
@@ -238,16 +249,5 @@ mod tests {
         assert!(!is_type_storage_key("NotFound"));
         assert!(!is_type_storage_key("\u{0}code-ran"));
         assert!(!is_type_storage_key(""));
-    }
-}
-
-/// Whether `bound` is a type object, one with a role mixed in included
-/// (`constant gp = CArray[Str]`).
-// Cost: O(m), m = nested mixins.
-fn is_a_type(bound: &Value) -> bool {
-    match bound.view() {
-        crate::value::ValueView::Package(_) => true,
-        crate::value::ValueView::Mixin(inner, _) => is_a_type(inner),
-        _ => false,
     }
 }
