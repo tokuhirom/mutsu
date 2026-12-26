@@ -239,8 +239,9 @@ impl Interpreter {
     }
 
     /// Whether local `slot` is a sigilless name (`-> \e`, `my \x`) bound to a
-    /// value: a name bound to a container holds its cell, and an itemized
-    /// aggregate stands for the `Scalar` around it (#24412).
+    /// value: a name bound to a container holds its cell, a name bound to a
+    /// missing element (`f(%h<k>)`) the entry a store will create, and an
+    /// itemized aggregate stands for the `Scalar` around it (#24412).
     // Cost: O(1).
     pub(super) fn term_slot_has_no_container(&self, code: &CompiledCode, slot: u32) -> bool {
         code.locals
@@ -250,6 +251,7 @@ impl Interpreter {
                 !v.is_container_ref()
                     && !v.is_proxy_value()
                     && !v.is_varref()
+                    && !v.is_hash_entry_ref_value()
                     && !v.hash_is_itemized()
                     && !matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
             })
