@@ -13,54 +13,253 @@ fn holds_str_keys(target: &Value) -> bool {
     matches!(probe.descalarize().view(), ValueView::Hash(arc) if arc.key_type.is_none() && !arc.has_typed_keys())
 }
 
+/// [`holds_str_keys`] for a container that is stored into: one that does not
+/// exist yet becomes a plain hash.
+// Cost: O(1).
+fn takes_str_keys(target: &Value) -> bool {
+    holds_str_keys(target)
+        || !crate::runtime::types::value_is_defined(&target.deref_container())
+        || matches!(target.view(), ValueView::HashEntryRef { .. })
+}
+
+/// [`Interpreter::key_runs_str`] for a key of a slice, which may be a list of
+/// words itself.
+// Cost: O(n), n = keys in `key`.
+fn element_runs_str(key: &Value) -> bool {
+    let key = key.deref_container();
+    match key.descalarize().view() {
+        ValueView::Array(keys, _) => keys.iter().any(element_runs_str),
+        _ => Interpreter::key_runs_str(&key),
+    }
+}
+
 impl Interpreter {
     /// `index` with a user object key replaced by its `.Str`, when `target` is
     /// a plain (not object) `Hash` and the key's class defines its own `Str`.
+    /// So are the keys of a slice (`%h{$obj, "a"}`), type objects included.
     // Cost: O(1) for a key that is no instance and has no role mixed in; for
-    // an instance one memoized `has_user_method` probe plus the user `Str` call.
+    // an instance one memoized `has_user_method` probe plus the user `Str`
+    // call. For a slice O(n), n = its keys.
     pub(crate) fn hash_key_through_user_str(
         &mut self,
         target: &Value,
         index: Value,
     ) -> Result<Value, RuntimeError> {
-        // `%h{*-1}`, `%h{&say}` and `%h{$block}` call no code: the key is the code object's `.Str`, its
-        // name (or an empty string) and a warning.
-        if Self::key_is_code(&index) && holds_str_keys(target) {
-            return Ok(Value::str(self.plain_hash_key(&index)?));
+        if !Self::index_runs_str(&index) || !holds_str_keys(target) {
+            return Ok(index);
         }
-        if let ValueView::Mixin(inner, _) = index.view() {
-            let word = if !holds_str_keys(target) {
-                None
-            } else if crate::vm::vm_comparison_order_ops::is_allomorph(&index) {
-                Some(index.to_string_value())
+        self.stored_key_or_slice(index)
+    }
+
+    /// Whether naming entries of a plain hash by `index`, one key or the list
+    /// of a slice, may run a key's `.Str` or warn. A single type object is left
+    /// to the subscript, which warns where it stringifies it.
+    // Cost: O(1), or O(n) for the n keys of a slice.
+    pub(crate) fn index_runs_str(index: &Value) -> bool {
+        match index.view() {
+            ValueView::Instance { .. } | ValueView::Mixin(..) => true,
+            ValueView::Array(keys, kind) => {
+                !kind.is_itemized() && keys.iter().any(element_runs_str)
+            }
+            ValueView::Slip(keys) => keys.iter().any(element_runs_str),
+            ValueView::Seq(keys) => keys.iter().any(element_runs_str),
+            _ => Self::key_is_code(index),
+        }
+    }
+
+    /// `index` as a plain hash stores it: each key of a slice, or the one key.
+    // Cost: O(n), n = keys, plus their `.Str` calls.
+    pub(crate) fn stored_key_or_slice(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let keys: Vec<Value> = match index.view() {
+            ValueView::Array(keys, _) => keys.iter().cloned().collect(),
+            ValueView::Slip(keys) => keys.iter().cloned().collect(),
+            ValueView::Seq(keys) => keys.iter().cloned().collect(),
+            // `%h{*-1}`, `%h{&say}` and `%h{$block}` call no code: the key is
+            // the code object's `.Str`, its name (or an empty string) and a
+            // warning.
+            _ => return Ok(self.coerced_hash_key(&index)?.map_or(index, Value::str)),
+        };
+        let mut words = Vec::with_capacity(keys.len());
+        for key in keys.iter() {
+            let key = key.deref_container();
+            words.push(if !element_runs_str(&key) {
+                key
+            } else if matches!(key.descalarize().view(), ValueView::Array(..)) {
+                // A list among the keys is one key: its words, joined.
+                let word = self.try_compiled_method_or_interpret(key, "Str", vec![])?;
+                Value::str(word.to_string_value())
             } else {
+                Value::str(self.plain_hash_key(&key)?)
+            });
+        }
+        Ok(Value::array(words))
+    }
+
+    /// [`Self::hash_key_through_user_str`] for a store: `target` may not exist
+    /// yet (`my $h; $h{$obj} = 1`).
+    // Cost: as `hash_key_through_user_str`.
+    pub(super) fn key_to_store(
+        &mut self,
+        target: &Value,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !Self::index_runs_str(&index) || !takes_str_keys(target) {
+            return Ok(index);
+        }
+        self.stored_key_or_slice(index)
+    }
+
+    /// Give the index on top of the stack, of the container below it, as the key
+    /// a plain hash stores. A container that does not exist yet becomes one.
+    // Cost: as `hash_key_through_user_str`.
+    pub(super) fn store_key_on_top(&mut self) -> Result<(), RuntimeError> {
+        let Some(at) = self.stack.len().checked_sub(2) else {
+            return Ok(());
+        };
+        if !Self::index_runs_str(&self.stack[at + 1]) || !takes_str_keys(&self.stack[at]) {
+            return Ok(());
+        }
+        let index = self.stack.pop().unwrap_or(Value::NIL);
+        let index = self.stored_key_or_slice(index)?;
+        self.stack.push(index);
+        Ok(())
+    }
+
+    /// The subscripts of `%h<a>{$b}<c> = 1`, in the order written, each as the
+    /// hash it is of stores it. `positional` says which are `[ ]`.
+    // Cost: O(d) for d subscripts, plus the `.Str` calls.
+    pub(super) fn chain_as_stored_keys(
+        &mut self,
+        root: &Value,
+        chain: &mut [Value],
+        positional: &[bool],
+    ) -> Result<(), RuntimeError> {
+        if !chain.iter().any(Self::index_runs_str) {
+            return Ok(());
+        }
+        let mut held = root.deref_container().into_descalarized();
+        for (index, positional) in chain.iter_mut().zip(positional) {
+            if !positional && Self::index_runs_str(index) && takes_str_keys(&held) {
+                *index = self.stored_key_or_slice(std::mem::replace(index, Value::NIL))?;
+            }
+            let next = match held.view() {
+                ValueView::Hash(map) => map
+                    .get(&if map.has_typed_keys() {
+                        crate::runtime::utils::value_which_key(index)
+                    } else {
+                        index.to_string_value()
+                    })
+                    .cloned(),
+                ValueView::Array(items, _) => index
+                    .to_string_value()
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|at| items.get(at).cloned()),
+                _ => None,
+            };
+            held = next.map_or(Value::NIL, |v| v.deref_container().into_descalarized());
+        }
+        Ok(())
+    }
+
+    /// The dimensions of `%h{$a; $b}` as a plain hash and the hashes in it store
+    /// them. An object hash, which `target` is then, keeps the keys.
+    // Cost: O(n), n = keys in `dims`, plus their `.Str` calls.
+    pub(super) fn dims_as_stored_keys(
+        &mut self,
+        target: &Value,
+        dims: Vec<Value>,
+        is_positional: bool,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if is_positional || !dims.iter().any(Self::index_runs_str) || !takes_str_keys(target) {
+            return Ok(dims);
+        }
+        dims.into_iter()
+            .map(|dim| {
+                if Self::key_is_code(&dim) || !Self::index_runs_str(&dim) {
+                    return Ok(dim);
+                }
+                self.stored_key_or_slice(dim)
+            })
+            .collect()
+    }
+
+    /// `value`, about to fill a plain hash, with the key of each Pair that is an
+    /// object, a type object or code given as its `.Str`. The other elements of
+    /// a list are keys and values in turn.
+    // Cost: O(e), e = elements of `value`, plus the `.Str` calls.
+    pub(crate) fn pairs_with_stored_keys(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        match value.view() {
+            ValueView::ValuePair(key, held) => {
+                if Self::key_runs_str(key)
+                    && let Some(word) = self.coerced_hash_key(key)?
+                {
+                    return Ok(Value::pair(word, held.clone()));
+                }
+                Ok(value)
+            }
+            ValueView::Array(..) | ValueView::Slip(_) => {
+                let Some(items) =
+                    crate::builtins::method_table::collections::any_list_hash::list_runs_str(
+                        &value,
+                    )
+                else {
+                    return Ok(value);
+                };
+                let mut stored = Vec::with_capacity(items.len());
+                let mut items = items.into_iter();
+                while let Some(item) = items.next() {
+                    if matches!(item.view(), ValueView::ValuePair(..)) {
+                        stored.push(self.pairs_with_stored_keys(item)?);
+                    } else if matches!(item.view(), ValueView::Pair(..) | ValueView::Hash(_)) {
+                        stored.push(item);
+                    } else {
+                        let word = match Self::key_runs_str(&item) {
+                            true => self.coerced_hash_key(&item)?,
+                            false => None,
+                        };
+                        stored.push(word.map_or(item, Value::str));
+                        stored.extend(items.next());
+                    }
+                }
+                Ok(Value::array(stored))
+            }
+            _ => Ok(value),
+        }
+    }
+
+    /// The `.Str` that names a plain hash's entry when `key` is an object whose
+    /// class defines one, or a value with a role mixed in. `None` for any other
+    /// key.
+    // Cost: O(1), one memoized probe, plus the user `Str` call.
+    pub(crate) fn object_key_str(&mut self, key: &Value) -> Result<Option<Value>, RuntimeError> {
+        match key.view() {
+            ValueView::Mixin(inner, _) => {
+                if crate::vm::vm_comparison_order_ops::is_allomorph(key) {
+                    return Ok(Some(Value::str(key.to_string_value())));
+                }
                 match inner.view() {
                     // A `Str` is the key as it is, whatever is mixed in.
-                    ValueView::Str(_) => Some(inner.to_string_value()),
+                    ValueView::Str(_) => return Ok(Some(Value::str(inner.to_string_value()))),
                     ValueView::Int(_)
                     | ValueView::BigInt(_)
                     | ValueView::Rat(..)
                     | ValueView::Num(_)
                     | ValueView::Bool(_)
                     | ValueView::Enum { .. }
-                    | ValueView::Mixin(..) => {
-                        let word =
-                            self.try_compiled_method_or_interpret(index.clone(), "Str", vec![])?;
-                        Some(word.to_string_value())
-                    }
-                    _ => None,
+                    | ValueView::Mixin(..) => {}
+                    _ => return Ok(None),
                 }
-            };
-            return Ok(word.map_or(index, Value::str));
+            }
+            ValueView::Instance { class_name, .. } => {
+                if !self.has_user_method(&class_name.resolve(), "Str") {
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(None),
         }
-        let ValueView::Instance { class_name, .. } = index.view() else {
-            return Ok(index);
-        };
-        let class = class_name.resolve();
-        if !holds_str_keys(target) || !self.has_user_method(&class, "Str") {
-            return Ok(index);
-        }
-        self.try_compiled_method_or_interpret(index, "Str", vec![])
+        self.try_compiled_method_or_interpret(key.clone(), "Str", vec![])
+            .map(Some)
     }
 
     /// The arguments of `method`, handed to `storage`, the hash behind an

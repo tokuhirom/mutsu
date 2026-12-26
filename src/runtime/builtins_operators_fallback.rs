@@ -966,6 +966,7 @@ impl crate::runtime::type_state::TypeState {
             None => (package, "&"),
         };
         let known = self.is_known_package(package);
+        let package = super::lexical_package_keys::written_package_name(package);
         let qualified = if package.is_empty() {
             "GLOBAL".to_string()
         } else if known {

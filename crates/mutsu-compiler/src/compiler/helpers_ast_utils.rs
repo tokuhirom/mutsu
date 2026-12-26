@@ -2,6 +2,26 @@ use super::*;
 use crate::ast::LvaluePeel;
 use crate::ast_visit::Visit;
 
+/// Whether `stmt` declares an ordinary `my regex` / `my token` / `my rule`,
+/// which ends with the scope it is written in, as a `sub` does.
+// Cost: O(1).
+pub(super) fn is_lexical_rule_decl(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::TokenDecl {
+            multi: false,
+            is_my: true,
+            is_export: false,
+            ..
+        } | Stmt::RuleDecl {
+            multi: false,
+            is_my: true,
+            is_export: false,
+            ..
+        }
+    )
+}
+
 #[derive(Default)]
 struct SigillessPredecls<'a> {
     names: Vec<&'a str>,
@@ -610,7 +630,7 @@ impl Compiler {
             matches!(
                 s,
                 Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. } | Stmt::Use { .. }
-            )
+            ) || is_lexical_rule_decl(s)
         })
     }
 
@@ -793,16 +813,27 @@ impl Compiler {
             if let Some(Stmt::Package {
                 name,
                 is_unit: false,
+                is_my,
+                decl_id,
                 ..
             }) = crate::ast::package_header::declaration(stmt)
                 && !crate::qualified::is_qualified(*name)
             {
+                // Inside another package the storage name has that one's too.
+                let storage = (*is_my
+                    && *decl_id != 0
+                    && self.runtime_current_package() == "GLOBAL"
+                    && !self.in_unit_package)
+                    .then(|| format!("{name}\u{0}{decl_id}"));
                 let frame = match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame,
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
                 };
                 if !frame.names_type(name.as_str()) {
                     frame.note_type_ahead(name.as_str(), None);
+                    if let Some(storage) = storage {
+                        frame.note_lexical_package(name.as_str(), storage);
+                    }
                 }
             }
             if let Stmt::EnumDecl { name, variants, .. } = stmt

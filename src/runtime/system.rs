@@ -153,6 +153,7 @@ impl Interpreter {
         }
         super::unresolved_packages::check_unresolved_packages(stmts)?;
         super::static_default_check::check_static_defaults(stmts)?;
+        super::role_our_scope_check::check_roles_declare_no_our(stmts)?;
         self.check_eval_undeclared_vars(stmts)?;
         self.check_eval_outer_binds(stmts)?;
         // Before the undeclared calls: `PDG.new; my class PDG { }` names a type
@@ -447,8 +448,10 @@ impl Interpreter {
         // `$*CU` while it compiles: it skips the retention.
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter(may_read_compunit);
         let outside_classes = src.contains('!') && !self.in_class_package();
+        let experimental = crate::runtime::experimental_pragma::traits_enabled(self.executing_source_file_sym());
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parse_dispatch::parse_retaining_unit_syntax(src, || {
+                crate::parser::set_eval_experimental(experimental);
                 if outside_classes {
                     crate::parser::set_eval_outside_classes();
                 }

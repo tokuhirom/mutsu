@@ -306,10 +306,8 @@ impl Interpreter {
         let (ty, key) = own
             .rsplit_once("::")
             .filter(|(ty, _)| ty.contains('\u{0}'))?;
-        let term = crate::runtime::term_names::term_key_sym(code.const_sym(name_idx));
-        if self.env().get_sym(term).is_some() {
-            return None;
-        }
+        // The compiler saw every nearer term of the spelling: one the env has
+        // is of a scope further out, or of the caller.
         self.types.enum_variant_value(ty, key)
     }
 

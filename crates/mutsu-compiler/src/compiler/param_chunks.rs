@@ -186,6 +186,33 @@ impl Compiler {
         Some(format!("{registered}{smiley}"))
     }
 
+    /// The member that the qualified `name` (`P::q`) means here, when `P` is a
+    /// `my package` of a scope around this frame: its name in the package's
+    /// own storage (`P\0<id>::q`). The caller of this code may declare another
+    /// `P`. `None` for any other name, and for a `P` of this frame, which the
+    /// env has when the name is read.
+    // Cost: O(s + |name|), s = scope frames.
+    pub(super) fn written_package_member(&self, name: &str) -> Option<String> {
+        let (head, member) = name.split_once("::")?;
+        if head.is_empty() || self.class_body_types.contains_key(head) {
+            return None;
+        }
+        if self
+            .local_scopes
+            .iter()
+            .any(|frame| frame.type_in_scope(head).is_some())
+        {
+            return None;
+        }
+        let frame = self
+            .enclosing_scopes
+            .iter()
+            .rev()
+            .chain(self.declaring_scopes.iter().rev())
+            .find(|frame| frame.type_in_scope(head).is_some())?;
+        Some(format!("{}::{member}", frame.lexical_package(head)?))
+    }
+
     /// [`Self::written_param_type`] for a routine's return type
     /// (`CompiledCode::return_written_type`). Ask the compiler of the scope
     /// that declares the routine.

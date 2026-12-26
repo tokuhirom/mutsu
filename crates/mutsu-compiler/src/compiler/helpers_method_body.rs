@@ -158,6 +158,7 @@ impl Compiler {
             self.sigilless_locals
                 .iter()
                 .chain(self.enclosing_sigilless.iter())
+                .filter(|name| !self.type_body_declares_term(name))
                 .cloned(),
         );
         // A `use`d constant among them names what it holds: `Pointer[uint8]` is

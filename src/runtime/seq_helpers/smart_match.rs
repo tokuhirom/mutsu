@@ -26,6 +26,9 @@ pub(crate) struct RegexClosureBinding {
     /// was current before the install, restored on uninstall. It is no env
     /// entry.
     restores_unit: Option<Option<Symbol>>,
+    /// The rules the regex closed over (`regex_scope_rules`): what they
+    /// replaced, put back on uninstall. They are no env entry.
+    restores_rules: Option<crate::runtime::regex::regex_scope_rules::ReplacedRules>,
 }
 
 impl Interpreter {
@@ -157,6 +160,7 @@ impl Interpreter {
                 pins_topic: true,
                 qq_result: false,
                 restores_unit: None,
+                restores_rules: None,
             });
             self.env.insert("_".to_string(), topic);
             self.topic_state.regex_topic_pinned += 1;
@@ -189,6 +193,7 @@ impl Interpreter {
                     pins_topic: false,
                     qq_result: false,
                     restores_unit: Some(crate::runtime::regex::regex_helpers::replace_defining_unit(Some(unit))),
+                    restores_rules: None,
                 });
                 continue;
             }
@@ -199,6 +204,7 @@ impl Interpreter {
                 pins_topic: false,
                 qq_result: false,
                 restores_unit: None,
+                restores_rules: None,
             });
             self.env.insert(k.clone(), v.clone());
         }
@@ -219,6 +225,7 @@ impl Interpreter {
                     pins_topic: false,
                     qq_result: false,
                     restores_unit: None,
+                    restores_rules: None,
                 });
                 self.env.insert(k.clone(), thunk.clone());
                 continue;
@@ -233,8 +240,20 @@ impl Interpreter {
                 pins_topic: false,
                 qq_result: true,
                 restores_unit: None,
+                restores_rules: None,
             });
             self.env.insert(k.clone(), result);
+        }
+        if let Some(replaced) = self.install_scope_rules(scope) {
+            saved.push(RegexClosureBinding {
+                name: String::new(),
+                shadowed: None,
+                installed: Value::NIL,
+                pins_topic: false,
+                qq_result: false,
+                restores_unit: None,
+                restores_rules: Some(replaced),
+            });
         }
         saved
     }
@@ -250,6 +269,10 @@ impl Interpreter {
     ) {
         let Some(saved) = saved else { return };
         for b in saved {
+            if let Some(replaced) = b.restores_rules {
+                self.restore_scope_rules(replaced);
+                continue;
+            }
             if let Some(previous) = b.restores_unit {
                 crate::runtime::regex::regex_helpers::replace_defining_unit(previous);
                 continue;

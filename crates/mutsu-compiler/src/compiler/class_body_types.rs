@@ -86,7 +86,7 @@ fn declared(stmt: &Stmt, package: Option<&str>) -> Option<(String, Option<String
 /// The entry of [`ClassBodyTypes`] for the enum key `key`, whose `registered`
 /// is the full name (`C::E\0<id>::a`): no type is spelled so.
 // Cost: O(|key|).
-fn enum_key_entry(key: &str) -> String {
+pub(super) fn enum_key_entry(key: &str) -> String {
     format!("\u{0}{key}")
 }
 
@@ -203,14 +203,18 @@ impl Compiler {
             } else {
                 &[]
             };
-            if around.len() + self.enclosing_scopes.len() < declared.frames_around {
-                return None;
-            }
+            // A method has none of the scopes around the type: all of its own
+            // are nearer than the body.
+            let outer = if around.len() + self.enclosing_scopes.len() < declared.frames_around {
+                0
+            } else {
+                declared.frames_around
+            };
             let nearer = around
                 .iter()
                 .chain(self.enclosing_scopes.iter())
                 .chain(self.local_scopes.iter())
-                .skip(declared.frames_around)
+                .skip(outer)
                 .any(|frame| frame.enum_key(name).is_some() || hides(frame));
             if !nearer {
                 return declared

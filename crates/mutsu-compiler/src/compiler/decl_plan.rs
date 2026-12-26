@@ -1007,10 +1007,10 @@ impl Compiler {
                 }
                 continue;
             }
-            if let Stmt::TokenDecl { body, .. } | Stmt::RuleDecl { body, .. } = stmt
+            if let Stmt::TokenDecl { name, body, .. } | Stmt::RuleDecl { name, body, .. } = stmt
                 && !is_hoisted_shell
             {
-                self.note_token_reads(body);
+                self.note_token_reads(body, Some(crate::symbol::amp_sym(*name)));
             }
             let Stmt::MethodDecl {
                 name,

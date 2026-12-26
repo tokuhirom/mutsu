@@ -58,11 +58,12 @@ pub(super) fn builtin_role_def() -> RoleDef {
     RoleDef {
         attributes: Vec::new(),
         attribute_built: HashMap::new(),
-        methods: HashMap::new(),
+        methods: Default::default(),
         is_stub_role: false,
         is_hidden: false,
         captured_env: None,
         wildcard_handles: Vec::new(),
+        ancestor_arguments: Vec::new(),
         role_id: 0,
         attribute_conflicts: Vec::new(),
         own_attribute_names: HashSet::new(),
@@ -117,7 +118,7 @@ impl ResolvedHandle {
 /// Apply resolved handles to methods map and wildcard handles.
 pub(super) fn apply_resolved_handles(
     handles: &[ResolvedHandle],
-    methods: &mut HashMap<String, Vec<MethodDef>>,
+    methods: &mut super::declared_map::DeclaredMap<Vec<MethodDef>>,
     wildcard_handles: &mut Vec<String>,
 ) {
     for handle in handles {
@@ -128,8 +129,7 @@ pub(super) fn apply_resolved_handles(
                 attr_var,
             } => {
                 methods
-                    .entry(exposed.clone())
-                    .or_default()
+                    .or_default(exposed)
                     .push(make_delegation_method(attr_var, target));
             }
             other => wildcard_handles.extend(other.wildcard_entry()),

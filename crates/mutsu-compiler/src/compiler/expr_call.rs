@@ -118,7 +118,8 @@ impl Compiler {
 
     /// The variable an expression-position `my $x = v` declares, when the
     /// declaration's value is that variable's Scalar container: a plain,
-    /// named, non-constant, non-native `$` scalar assigned (not bound) by `my`. A
+    /// named, non-constant, non-native `$` scalar assigned (not bound) by `my`,
+    /// or one of `state`, named or not. A
     /// statement list `(my $s = 0; $s = 5; 1)` holds `$s` itself, so the
     /// later write shows through the first element (#18230). `my $x += v` is
     /// that variable's container as well.
@@ -130,8 +131,8 @@ impl Compiler {
         match crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) {
             Stmt::VarDecl {
                 name,
-                anonymous: false,
-                is_state: false,
+                anonymous,
+                is_state,
                 is_our: false,
                 is_dynamic: false,
                 constant: None,
@@ -140,6 +141,8 @@ impl Compiler {
                 custom_traits,
                 ..
             } if custom_traits.is_empty()
+                // `state $` has a slot; `my $` is wrapped where it is declared.
+                && (!anonymous || *is_state)
                 // A native (`my int $x`) has no Scalar to hold.
                 && type_constraint
                     .as_deref()
@@ -487,6 +490,10 @@ impl Compiler {
         }
         if let Some(named) = self.named_sub_lvalue_with_target_var(name, args) {
             self.compile_expr_call_inner(name, &named, false);
+            return;
+        }
+        if let Some(member) = self.written_package_member(name.as_str()) {
+            self.compile_expr_call_inner(&Symbol::intern(&member), args, false);
             return;
         }
         self.compile_expr_call_inner(name, args, false);

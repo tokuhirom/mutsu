@@ -65,13 +65,11 @@ impl Interpreter {
                 Err(error) => return Err(error),
             }
         }
-        if known_type
-            && self
-                .types
-                .registry()
-                .enum_types
-                .contains_key(package.as_str())
-        {
+        let is_enum = (self.types.registry().enum_types).contains_key(package.as_str());
+        if is_enum && name == "rw" {
+            return Ok(());
+        }
+        if known_type && is_enum {
             return Err(RuntimeError::new(format!(
                 "Base type has already been set for {package}"
             )));
@@ -79,14 +77,37 @@ impl Interpreter {
         if name == "DEPRECATED" {
             return Ok(());
         }
+        // A subset or an enum comes on the stack; a package of its name may
+        // have been declared before.
+        let package_kind = package_idx.and_then(|_| {
+            self.types
+                .registry()
+                .package_kinds
+                .get(package.as_str())
+                .copied()
+        });
+        if name == "repr"
+            && let Some(kind) = package_kind
+        {
+            let kind = match kind {
+                crate::ast::PackageKind::Module => "module",
+                _ => "package",
+            };
+            return Err(RuntimeError::new(format!(
+                "'{kind}' does not support custom representations"
+            )));
+        }
         let method = match name {
             "rw" => Some("set_rw"),
             "hidden" => Some("set_hidden"),
+            "ctype" => Some("set_ctype"),
+            "nativesize" => Some("set_nativesize"),
+            "unsigned" => Some("set_unsigned"),
             _ if known_type => Some("add_parent"),
             _ => None,
         };
         if let Some(method) = method {
-            let how = match self.types.registry().package_kinds.get(package.as_str()) {
+            let how = match package_kind {
                 Some(crate::ast::PackageKind::Module) => "Metamodel::ModuleHOW",
                 _ if self
                     .types

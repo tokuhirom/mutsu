@@ -743,33 +743,6 @@ impl Interpreter {
             // first parameter. Reuse the callable's normal `.assuming`
             // implementation so a looked-up method can be curried before it
             // is called (`$type.^lookup('method').assuming($obj)(...)`).
-            // A per-attribute container descriptor produced by `Attribute.container`
-            // (tagged with `__mutsu_attr_container_owner`). `.VAR` returns the
-            // descriptor itself so a subsequent `does Role(...)` can be recorded
-            // against the owning attribute (see `exec_does_op`); every other method
-            // delegates to a plain empty container of the attribute's sigil so
-            // introspection (`.container.shape`, ...) keeps working.
-            if attributes
-                .as_map()
-                .contains_key(crate::sym!("__mutsu_attr_container_owner"))
-            {
-                if method == "VAR" {
-                    return Ok(target.clone());
-                }
-                let sigil = attributes
-                    .as_map()
-                    .get(crate::sym!("__mutsu_attr_container_sigil"))
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_else(|| "$".to_string());
-                let base = match sigil.as_str() {
-                    // An `@` attribute's container is an `Array`, as in Rakudo,
-                    // not a `List` (`.container.shape` is `Array`'s).
-                    "@" => Value::real_array(Vec::new()),
-                    "%" => Value::hash(ValueMap::default()),
-                    _ => Value::NIL,
-                };
-                return self.call_method_with_values(base, method, args);
-            }
             // `Duration` does `Real`: delegate numeric methods (e.g.
             // `(now - now).abs`) to its underlying numeric value. `.Str` / `.gist`
             // / `.raku` and other identity methods keep Duration's own behaviour.
