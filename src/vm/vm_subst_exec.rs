@@ -174,6 +174,11 @@ impl Interpreter {
 
         let target = crate::runtime::MatchTarget::new(&text);
         let all = self.subst_collect_matches(op, &target);
+        // A `:my` of the pattern belongs to the scope the substitution is
+        // written in, as one of a match does.
+        if let Some(spans) = all.last().and_then(|(_, _, caps)| caps.spans.as_ref()) {
+            self.persist_embedded_my_decls(spans, &std::collections::HashSet::new());
+        }
         let take_all = op.global && op.nth.is_none() && op.x.is_none();
         let (selected, caps, single_nth): (Vec<(usize, usize)>, Vec<SubstMatchCaps>, bool) =
             if take_all {

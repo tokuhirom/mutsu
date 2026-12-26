@@ -265,8 +265,46 @@ impl Interpreter {
         // Flatten args into a list of divisors, tracking if any source is infinite
         let mut divisors = Vec::new();
         let mut has_infinite = false;
+        // The divisors are a `+@mods`: a lone list gives its elements, and one
+        // among several, or an item, is the number of its elements.
+        let lone = matches!(args, [arg] if !crate::runtime::utils::value_is_itemized_container(arg));
         for arg in args {
+            let endless;
+            let arg = match crate::runtime::utils::infinite_range_to_staging_list(arg) {
+                Some(list) if lone => {
+                    endless = list;
+                    &endless
+                }
+                _ => arg,
+            };
+            if !lone && super::refused_argument::is_list(arg) {
+                // A lazy one has no length: an endless range counts as zero, and
+                // any other ends the decomposition there.
+                if crate::builtins::methods_0arg::is_value_lazy(arg) {
+                    if arg.is_range() {
+                        divisors.push(Value::int(0));
+                    }
+                    break;
+                }
+                divisors.push(self.call_reader(arg.descalarize(), "Numeric")?);
+                continue;
+            }
+            if super::refused_argument::has_no_text(arg) {
+                let reader = if matches!(target.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+                    "Real"
+                } else {
+                    "Numeric"
+                };
+                return Err(super::methods_signature_errors::builtin_method_no_match(
+                    arg,
+                    reader,
+                    &[],
+                ));
+            }
             match arg.view() {
+                _ if arg.is_range() => {
+                    divisors.extend(crate::runtime::utils::value_to_list(arg));
+                }
                 ValueView::LazyList(ll) => {
                     // A lazy divisor source (`gather {...}`, `.map`, `xx *`, a
                     // `...` sequence). A genuinely infinite one is pulled only as

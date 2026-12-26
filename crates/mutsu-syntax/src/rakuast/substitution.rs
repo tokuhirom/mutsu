@@ -493,7 +493,7 @@ pub(super) fn lower_substitution(
             _ => return Err(unsupported(node)),
         }
     }
-    let regex = RegexTree {
+    let mut regex = RegexTree {
         body: lower_regex_node(names, named_child(node, "pattern")?)?,
         match_immediately: false,
         adverbs: Vec::new(),
@@ -532,7 +532,9 @@ pub(super) fn lower_substitution(
             })),
         ),
     };
-    let tree = None;
+    // The checks of the unit read the pattern's declarations from it.
+    regex.adverbs = adverbs;
+    let tree = Some(Box::new(regex));
     let crate::parser::SubstFlags {
         samecase,
         sigspace,
