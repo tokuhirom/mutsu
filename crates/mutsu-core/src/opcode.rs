@@ -42,6 +42,7 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+pub use regex_code_writes::regex_code_scalar_names;
 pub mod spec_profile;
 mod state_slot_flags;
 mod stored_capture_tail;
@@ -8662,6 +8663,9 @@ pub struct CompiledCode {
     /// lane — where an unrelated same-named lexical resets it. Folding these
     /// names into `free_var_writes` / `self_mutated` is what earns the binding a
     /// cell. Pin: `t/atomic-scalar-follows-its-binding.t`.
+    ///
+    /// The variables that the code of an `s///` pattern may write are here for
+    /// the same reason: the pattern is a string constant to the op scan.
     pub atomic_target_syms: rustc_hash::FxHashSet<Symbol>,
     /// Every variable NAME that reaches an rw-arg-sink builtin (`cas` and
     /// siblings) as its target, at ANY nesting depth — a dedicated side

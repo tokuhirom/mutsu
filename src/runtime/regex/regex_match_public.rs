@@ -48,13 +48,19 @@ impl Interpreter {
             {
                 continue;
             }
-            self.env.insert(name.clone(), value.clone());
-            if let Some(set) = self.coherence.carrier_writes.as_mut() {
-                set.insert(name.clone());
-            }
-            self.coherence.pending_local_updates
-                .push((name.clone(), value.clone()));
+            self.persist_regex_variable(name, value.clone());
         }
+    }
+
+    /// Give the variable `name`, which a pattern declares, `value` in the scope
+    /// around the match.
+    // Cost: O(1) expected.
+    pub(crate) fn persist_regex_variable(&mut self, name: &str, value: Value) {
+        self.env.insert(name.to_string(), value.clone());
+        if let Some(set) = self.coherence.carrier_writes.as_mut() {
+            set.insert(name.to_string());
+        }
+        self.coherence.pending_local_updates.push((name.to_string(), value));
     }
 
     pub(in crate::runtime) fn regex_match_with_captures_core(

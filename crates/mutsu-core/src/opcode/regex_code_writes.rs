@@ -17,7 +17,7 @@ use crate::symbol::Symbol;
 /// The scalar names (stored sigil-less, as `locals` key them) that the code
 /// blocks of `tree` mention.
 // Cost: O(t), t = the size of the regex tree including its code blocks.
-pub(super) fn regex_code_scalar_names(tree: &RegexTree) -> Vec<Symbol> {
+pub fn regex_code_scalar_names(tree: &RegexTree) -> Vec<Symbol> {
     let mut scan = CodeNames::default();
     scan.visit_regex_node(&tree.body);
     scan.names

@@ -22,7 +22,36 @@ impl CarrierBody {
     }
 }
 
+/// The names `&x` that `body` assigns to.
+// Cost: O(n), n = size of `body`.
+fn assigned_code_names(body: &[Stmt]) -> Vec<String> {
+    use crate::ast_visit::{NameKind, Visit, walk_stmts};
+    #[derive(Default)]
+    struct Assigned(Vec<String>);
+    impl<'ast> Visit<'ast> for Assigned {
+        fn visit_name(&mut self, name: &str, kind: NameKind) {
+            if matches!(kind, NameKind::AssignTarget) && name.starts_with('&') {
+                self.0.push(name.to_string());
+            }
+        }
+    }
+    let mut assigned = Assigned::default();
+    walk_stmts(&mut assigned, body);
+    assigned.0
+}
+
 impl Interpreter {
+    /// Whether `&name` in the running scope is a variable. A routine is bound
+    /// under its own name.
+    // Cost: O(1) expected.
+    fn is_code_variable(&self, name: &str) -> bool {
+        self.env.get(name).is_some_and(|value| {
+            let value = value.deref_container();
+            !matches!(value.view(), ValueView::Sub(code)
+                if code.name.with_str(|own| Some(own) == name.strip_prefix('&'))
+                    && self.resolve_function(&name[1..]).is_some())
+        })
+    }
 
     /// ADR-0037 §2.3: `in_routine` for an EVAL unit's mainline. Prefers the
     /// classification `builtin_eval` derived from an explicit `context => `
@@ -281,6 +310,14 @@ impl Interpreter {
             crate::unit_source_file::UnitSourceFileGuard::enter(self.current_source_file_sym());
         let mut compiler = self.carrier_compiler(is_eval_unit);
         let mut eval_routine_names: Vec<crate::symbol::Symbol> = Vec::new();
+        if !is_eval_unit {
+            // `my &x` around a regex or a `where` clause is a container that
+            // its code may assign (#24508).
+            let names = assigned_code_names(body);
+            compiler.seed_eval_caller_code_vars(
+                names.iter().filter(|name| self.is_code_variable(name)).map(String::as_str),
+            );
+        }
         if is_eval_unit {
             compiler.mark_as_eval_unit();
             if let [scope] = self.eval_scope_names()
