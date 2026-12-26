@@ -7,6 +7,29 @@
 
 use super::*;
 
+/// `.subst("", $replacement, :g)` with no other adverb, which rakudo answers
+/// by splitting the text and joining it again: the replacement goes between
+/// two graphemes, not before the first or after the last. `None` for any other
+/// call.
+// Cost: O(n + r), n = bytes of the text, r = bytes of the result.
+fn between_graphemes(target: &Value, args: &[Value]) -> Option<Value> {
+    let [pattern, replacement, adverb] = args else {
+        return None;
+    };
+    let ValueView::Pair(name, on) = adverb.view() else {
+        return None;
+    };
+    let empty = pattern.deref_container().as_str().is_some_and(str::is_empty);
+    if !empty || !matches!(name.as_str(), "g" | "global") || !on.truthy() {
+        return None;
+    }
+    let text = replacement.deref_container();
+    let text = text.as_str()?;
+    Some(crate::builtins::grapheme_index::with_str(target, |s| {
+        Value::str(crate::builtins::string_pos::grapheme_units(s).join(text))
+    }))
+}
+
 impl Interpreter {
     /// `.subst($matcher, $replacement?, *%options)`. A string (non-regex)
     /// pattern leaves the caller's `$/` alone, as in Rakudo; `dispatch_subst`
@@ -30,6 +53,9 @@ impl Interpreter {
                     | Some(ValueView::Routine { .. })
             );
         let saved = keep_slash.then(|| self.env.get("/").cloned());
+        if keep_slash && let Some(joined) = between_graphemes(&target, &args) {
+            return Ok(joined);
+        }
         let result = self.with_regex_closure_scope(args.first().cloned(), |me| {
             crate::runtime::runtime_init::surface_regex_error(me.dispatch_subst(target, &args))
         });
@@ -195,10 +221,25 @@ impl Interpreter {
         }
         let mut args = args;
         if let Some(first) = args.first_mut() {
+            *first = self.splitter_elements(first)?;
             *first = self.splitter_regexes(first);
         }
         let splitter = args.first().cloned();
         self.with_regex_closure_scope(splitter, |me| me.handle_split_method(target, args))
+    }
+
+    /// The splitters of a range or a `Seq` as a list; any other splitter as it
+    /// is, and so is an endless one.
+    // Cost: O(e), e = elements.
+    pub(super) fn splitter_elements(&mut self, splitter: &Value) -> Result<Value, RuntimeError> {
+        let splitter = splitter.deref_container();
+        let listed = splitter.descalarize();
+        let lists = listed.is_range()
+            || matches!(listed.view(), ValueView::Seq(_) | ValueView::LazyList(_));
+        if !lists || crate::builtins::methods_0arg::is_lazy_count_source(listed) {
+            return Ok(splitter);
+        }
+        self.call_method_with_values(listed.clone(), "List", vec![])
     }
 
     /// The splitter `splitter` with a named regex, passed as a value

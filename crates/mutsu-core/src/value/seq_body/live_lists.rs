@@ -82,6 +82,7 @@ fn each_live_array(source: &mut SeqSource, f: &mut dyn FnMut(&mut Value)) {
             ListGen::Combinations { .. } | ListGen::Mappy { .. } | ListGen::Permutations { .. } => {
             }
         },
+        SeqSource::HyperMapGrep(stage) => f(&mut stage.source),
         _ => {}
     }
 }

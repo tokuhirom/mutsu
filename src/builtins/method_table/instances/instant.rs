@@ -433,12 +433,18 @@ fn instant_raku(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> 
 }
 
 /// `Duration.raku`: `Duration.new(<seconds>)`.
-// Cost: O(1).
+// Cost: O(d), d = digits of the seconds.
 fn duration_raku(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(Value::str(format!(
-        "Duration.new({})",
-        format_temporal_num(seconds(target).to_f64())
-    )))
+    let seconds = seconds(target);
+    let text = if matches!(
+        seconds.view(),
+        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..)
+    ) {
+        crate::value::raku_repr::raku_value(&seconds)
+    } else {
+        format_temporal_num(seconds.to_f64())
+    };
+    Ok(Value::str(format!("Duration.new({text})")))
 }
 
 /// A hand-built instance, for the tests: an `Instant` or `Duration` holding

@@ -190,6 +190,10 @@ impl Interpreter {
                 unwrapped = inner.as_ref().clone();
                 &unwrapped
             }
+            ValueView::Enum { value, .. } => {
+                unwrapped = value.to_value();
+                &unwrapped
+            }
             _ => target,
         };
         // Flatten args into a list of divisors, tracking if any source is infinite

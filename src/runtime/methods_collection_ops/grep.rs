@@ -18,10 +18,69 @@ fn binds_element_containers(callback: &Value) -> bool {
 }
 
 impl Interpreter {
+    /// `.grep`. With `:k`, `:kv` or `:p` the matcher runs over the whole list
+    /// when the answer is first read, as rakudo's does; not at the call.
+    // Cost: O(1) where the answer is deferred, else as `grep_now`.
+    pub(in crate::runtime) fn dispatch_grep(
+        &mut self,
+        target: Value,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        if args.len() > 1
+            && let Some(source) = Self::indexed_grep_source(&target, args)
+        {
+            return Ok(Value::seq_deferred(crate::value::SeqSource::HyperMapGrep(
+                Box::new(crate::value::HyperStage {
+                    source,
+                    is_map: false,
+                    args: args.to_vec(),
+                    fatal: self.module.fatal_mode,
+                }),
+            )));
+        }
+        self.grep_now(target, args)
+    }
+
+    /// What a `.grep` with `:k`, `:kv` or `:p` reads later: a list, a finite
+    /// range, or a `.map`/`.grep` nothing has read (which this call spends).
+    /// `None` for a call that runs, or fails, at once.
+    // Cost: O(a), a = arguments of the call.
+    fn indexed_grep_source(target: &Value, args: &[Value]) -> Option<Value> {
+        let read = crate::runtime::element_adverbs::read_element_args(
+            "grep",
+            crate::runtime::utils::value_type_name(target),
+            args,
+        );
+        if matches!(read.form, Ok(GrepAdverb::V) | Err(_)) {
+            return None;
+        }
+        let [matcher] = &read.positional[..] else {
+            return None;
+        };
+        if matcher.is_proxy_value()
+            || matches!(matcher.view(), ValueView::Bool(_))
+            || Self::is_lazy_pipe_source(target)
+        {
+            return None;
+        }
+        match target.view() {
+            ValueView::Array(..) => Some(target.clone()),
+            ValueView::Seq(body)
+                if body.has_map_grep_stream_source()
+                    && !body.is_hyper_stage()
+                    && !body.is_lazy() =>
+            {
+                Some(Value::seq_body(body.take_map_grep_as_seq()?))
+            }
+            _ if target.is_range() => Some(target.clone()),
+            _ => None,
+        }
+    }
+
     /// Cost: O(e) matcher calls, e = elements of the invocant, eager on a finite
     /// source (a later `.head` does not stop it); `:k`/`:kv`/`:p` only change the
     /// shape of each O(1) result entry.
-    pub(in crate::runtime) fn dispatch_grep(
+    pub(in crate::runtime) fn grep_now(
         &mut self,
         target: Value,
         args: &[Value],

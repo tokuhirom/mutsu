@@ -1312,6 +1312,8 @@ impl Interpreter {
         } else if crate::value::native_store_refuses(&val) && !bind_mode {
             let container = self
                 .place_get_sym(place, &var_name, var_sym)
+                // `my $v; $v[2] = Nil`: the store creates the container.
+                .filter(holds_a_container)
                 .unwrap_or_else(|| {
                     if is_positional {
                         Value::real_array(Vec::new())
@@ -2127,6 +2129,7 @@ impl Interpreter {
                 let vals = if !bind_mode && vals.iter().any(Value::is_nil) {
                     let container = self
                         .place_get_sym(place, &var_name, var_sym)
+                        .filter(holds_a_container)
                         .unwrap_or_else(|| {
                             if is_positional {
                                 Value::real_array(Vec::new())
@@ -8456,4 +8459,11 @@ impl crate::runtime::type_state::TypeState {
             .iter()
             .any(|parent| CONTAINER_BASES.contains(&parent.as_str()))
     }
+}
+
+/// Whether the variable's value `held` is a container already, which a store of
+/// an element into an undefined scalar has yet to create.
+// Cost: O(1).
+fn holds_a_container(held: &Value) -> bool {
+    held.with_deref(|held| !matches!(held.view(), ValueView::Nil | ValueView::Package(_)))
 }

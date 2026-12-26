@@ -109,7 +109,15 @@ impl StrIterSpec {
                 if self.pos > len {
                     return None;
                 }
-                match self.text[self.pos..].find(needle.as_str()) {
+                let found = self.text[self.pos..]
+                    .match_indices(needle.as_str())
+                    .map(|(off, _)| off)
+                    .find(|off| {
+                        let start = self.pos + off;
+                        ends_cluster(&self.text, start)
+                            && ends_cluster(&self.text, start + needle.len())
+                    });
+                match found {
                     Some(off) => {
                         let start = self.pos + off;
                         let end = start + needle.len();
@@ -225,6 +233,29 @@ pub fn str_iter_seq(target: &Value, mode: StrIterMode, limit: Option<usize>) -> 
 // Cost: O(n), n = bytes of the string.
 pub fn str_iter_count(target: &Value, mode: StrIterMode, limit: Option<usize>) -> usize {
     StrIterSpec::new(shared_text(target), mode, limit).count_only()
+}
+
+/// Whether a grapheme of `text` ends at the byte offset `at` (or one starts
+/// there): `"\n"` is not found inside a `"\r\n"`.
+// Cost: O(1) between two ASCII chars; otherwise O(g), g = bytes from the last
+// ASCII char or the start of the text before `at`.
+fn ends_cluster(text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    if at == 0 || at >= bytes.len() {
+        return true;
+    }
+    if bytes[at - 1].is_ascii() && bytes[at].is_ascii() {
+        return !(bytes[at - 1] == b'\r' && bytes[at] == b'\n');
+    }
+    // An ASCII char starts a cluster, unless it is the `\n` of a `\r\n`.
+    let mut from = text[..at]
+        .bytes()
+        .rposition(|b| b.is_ascii() && b != b'\n')
+        .unwrap_or(0);
+    while from < at {
+        from += crate::grapheme_break::next_cluster_len(&text[from..]).max(1);
+    }
+    from == at
 }
 
 /// Read the `$limit` argument of `lines` / `words` / `comb`: `Some(Some(n))`
