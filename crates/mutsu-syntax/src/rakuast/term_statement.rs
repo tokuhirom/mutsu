@@ -21,9 +21,9 @@ pub(super) fn view(names: &NameScope, stmt: &Stmt) -> Result<RakuAstNode, ParseF
     }
 }
 
-/// An internal lvalue call. Only `@a[] = 1` / `%h{} = 1`, the assignment to
-/// a zen slice the parser keeps as an assignment through the value, and
-/// `[$a, $b] = LIST`, one to a composed array, have a RakuAST shape; any other is a desugared construct.
+/// An internal lvalue call. An assignment through the value of an expression
+/// (`@a[] = 1`, `[$a, $b] = LIST`, `([,] @a) = 3, 4`) is the assignment to
+/// that expression; any other is a desugared construct with no RakuAST shape.
 // Cost: O(n), n = size of the arguments.
 pub(super) fn lvalue_call(
     names: &NameScope,
@@ -34,7 +34,7 @@ pub(super) fn lvalue_call(
         (
             LvalueCallForm::AssignCallable,
             [
-                target @ (Expr::ZenSlice(_) | Expr::BracketArray(..)),
+                target,
                 Expr::ArrayLiteral(call_args),
                 value,
             ],
