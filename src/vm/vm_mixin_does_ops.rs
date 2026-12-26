@@ -20,6 +20,7 @@ impl Interpreter {
         let right = self.types.normalize_role_type_object(&right);
         let right = self.enums_as_roles(right)?;
         let left = self.stack.pop().unwrap();
+        let left = self.fetch_operand_proxy(left)?;
         self.reify_hyper_stage(&left)?;
         // `$code but R` mixes into a closure clone of `$code`, as rakudo's
         // `.clone.^mixin` does: the result has its own `state` variables and

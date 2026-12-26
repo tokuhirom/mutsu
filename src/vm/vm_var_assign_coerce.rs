@@ -511,6 +511,7 @@ impl Interpreter {
                 Some(ValueView::Bag(_, _) | ValueView::Mix(_, _) | ValueView::Set(_, _))
             );
             if is_quanthash_container {
+                crate::runtime::quanthash_store::refuse_undefined_store(current.as_ref(), &value)?;
                 let coerced = self.try_compiled_method_or_interpret(value, trait_name, vec![])?;
                 return self.quanthash_store_preserving_identity(name, coerced, attr_site);
             }
@@ -560,6 +561,7 @@ impl Interpreter {
             Some(ValueView::Mix(_, true)) => Some("MixHash"),
             _ => None,
         } {
+            crate::runtime::quanthash_store::refuse_undefined_store(current.as_ref(), &value)?;
             let coerced = self.try_compiled_method_or_interpret(value, coercer, vec![])?;
             return self.quanthash_store_preserving_identity(name, coerced, attr_site);
         }
@@ -887,6 +889,8 @@ impl Interpreter {
         Ok(self.tag_container_metadata(hash, info))
     }
 
+    /// The weight a value assigned to a MixHash element stores: its `.Real`.
+    // Cost: O(1), or O(n) for a Str of n characters or a list of n items.
     pub(crate) fn mix_assignment_weight(
         value: &Value,
     ) -> Result<crate::value::MixWeight, RuntimeError> {
@@ -902,13 +906,17 @@ impl Interpreter {
             ValueView::Str(s) => {
                 Self::mix_assignment_weight(&crate::builtins::quanthash_coerce::str_weight(&s)?)
             }
-            _ => Ok(MixWeight::Int(i64::from(value.truthy()))),
+            // `Int.Real` is 0, with a warning, and so is `Nil.Real`.
+            ValueView::Nil | ValueView::Package(_) => Ok(MixWeight::Int(0)),
+            _ => match Self::assigned_number(value, "Real", crate::sym!("Real"))? {
+                Some(number) => Self::mix_assignment_weight(&number),
+                None => Ok(MixWeight::Int(i64::from(value.truthy()))),
+            },
         }
     }
 
-    /// Coerce a value assigned to a Bag/BagHash weight to an `i64` count, with
-    /// the same numeric validation as Mix: a non-numeric `Str` raises
-    /// X::Str::Numeric rather than being silently treated as truthy (1).
+    /// The count a value assigned to a BagHash element stores: its `.Int`.
+    // Cost: O(1), or O(n) for a Str of n characters or a list of n items.
     pub(crate) fn bag_assignment_count(value: &Value) -> Result<num_bigint::BigInt, RuntimeError> {
         use num_bigint::BigInt;
         match value.view() {
@@ -916,20 +924,71 @@ impl Interpreter {
             // Weights can exceed i64::MAX (e.g. `%h<k> = 10**19`), so a BigInt
             // weight is preserved verbatim rather than truncated to a native int.
             ValueView::BigInt(n) => Ok((**n).clone()),
-            ValueView::Num(n) => Ok(BigInt::from(n as i64)),
             ValueView::Rat(n, d) if d != 0 => Ok(BigInt::from(n / d)),
             ValueView::Bool(flag) => Ok(BigInt::from(i64::from(flag))),
             ValueView::Str(s) => {
                 Self::bag_assignment_count(&crate::builtins::quanthash_coerce::str_weight(&s)?)
             }
-            _ => {
-                if value.truthy() {
-                    Ok(BigInt::from(1))
-                } else {
-                    Ok(BigInt::from(0))
-                }
-            }
+            ValueView::Nil => Ok(BigInt::from(0)),
+            ValueView::Package(name) => Err(RuntimeError::numeric_uninitialized(name.as_str())),
+            _ => match Self::assigned_number(value, "Int", crate::sym!("Int"))? {
+                Some(number) => Self::bag_assignment_count(&number),
+                None => Ok(BigInt::from(i64::from(value.truthy()))),
+            },
         }
+    }
+
+    /// `value.Int` or `value.Real` (`method`) for a built-in value; `None` for
+    /// one whose class may answer it with a method of its own. A Pair or a
+    /// block has no such number.
+    // Cost: O(1), or O(n) for a list of n items.
+    fn assigned_number(
+        value: &Value,
+        method: &str,
+        method_sym: Symbol,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if matches!(
+            value.view(),
+            ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Sub(..)
+        ) {
+            return Err(
+                crate::runtime::methods_signature_errors::builtin_method_no_match(
+                    value,
+                    method,
+                    &[],
+                ),
+            );
+        }
+        let number = crate::builtins::native_method_0arg(value, method_sym).transpose()?;
+        Ok(number.filter(|number| {
+            matches!(
+                number.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Rat(..)
+                    | ValueView::FatRat(..)
+                    | ValueView::BigRat(..)
+            )
+        }))
+    }
+
+    /// What assigning `value` to an element of the QuantHash `container`
+    /// answers: the membership, the count or the weight that was stored.
+    /// `None` when `container` is no QuantHash.
+    // Cost: as `bag_assignment_count`.
+    pub(crate) fn quanthash_assignment_answer(
+        container: &Value,
+        value: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        Ok(match container.view() {
+            ValueView::Set(..) => Some(Value::truth(value.truthy())),
+            ValueView::Bag(..) => Some(Value::from_bigint(Self::bag_assignment_count(value)?)),
+            ValueView::Mix(..) => Some(crate::value::mix_weight_to_value(
+                Self::mix_assignment_weight(value)?,
+            )),
+            _ => None,
+        })
     }
 
     /// The value a SLICE-assignment slot gets when the RHS list runs out.

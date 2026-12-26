@@ -33,7 +33,7 @@ default-members = [".", "crates/mutsu-cli", "crates/mutsu-compiler", "crates/mut
 # One version for the library and the binaries: the release bump PR changes
 # only this line (the `cut-release` skill). `mutsu-lsp` keeps its own.
 [workspace.package]
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
 rust-version = "1.100.0"
 license = "Artistic-2.0"
@@ -124,9 +124,9 @@ jit = [
 # means justified under (a)-(c); REMOVE/TRIM link the tracking issue.
 [dependencies]
 # The parser (ADR-21905).
-mutsu-syntax = { path = "crates/mutsu-syntax", version = "=2.0.0" }
-mutsu-compiler = { path = "crates/mutsu-compiler", version = "=2.0.0" }
-mutsu-core = { path = "crates/mutsu-core", version = "=2.0.0" }
+mutsu-syntax = { path = "crates/mutsu-syntax", version = "=2.1.0" }
+mutsu-compiler = { path = "crates/mutsu-compiler", version = "=2.1.0" }
+mutsu-core = { path = "crates/mutsu-core", version = "=2.1.0" }
 # KEEP (a): Int/Rat/FatRat big-integer arithmetic.
 num-bigint = { version = "0.5", features = ["serde"] }
 # KEEP: the numeric traits num-bigint is built on. Already a transitive dep.

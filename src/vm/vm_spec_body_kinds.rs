@@ -38,6 +38,9 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::LocalGet(_)
         | SOp::LocalSet(_)
         | SOp::Decont
+        | SOp::SlipCallee(_)
+        | SOp::SlipArg
+        | SOp::Nop
         | SOp::Arith(_)
         | SOp::Divide(_)
         | SOp::NumCmp(_)
@@ -183,6 +186,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::WhileStart(_)
             | SOp::WhileTest(_)
             | SOp::CallAttrCode { .. }
+            | SOp::SlipCallee(_)
+            | SOp::SlipArg
             | SOp::Try(_)
             | SOp::Fatalize { .. }
             | SOp::New { .. }

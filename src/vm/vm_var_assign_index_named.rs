@@ -146,7 +146,7 @@ impl Interpreter {
         } else {
             RuntimeError::new(format!(
                 "Type {} does not support associative indexing.",
-                crate::runtime::utils::value_type_name(target)
+                crate::runtime::utils::got_type_name(target)
             ))
         })
     }
@@ -217,10 +217,10 @@ impl Interpreter {
             self.stack.splice(at..at, [returned, index]);
             return self.exec_index_assign_generic_op(code, is_positional);
         }
-        // A SetHash element assignment evaluates to the key's Bool existence, not
-        // the assigned value (`$sh<k> = 2` is `Bool::True`); set in the Set store
-        // arm and applied at the final result push.
-        let mut setty_bool_result: Option<Value> = None;
+        // An element assignment of a QuantHash evaluates to what it stored, not
+        // to the assigned value (`$sh<k> = 2` is `Bool::True`, `$bh<k> = "3"`
+        // is 3); set in the store arms and applied at the final result push.
+        let mut quanthash_answer: Option<Value> = None;
         // A hash slice assignment's rvalue is the list of values it actually
         // stored (the RHS zipped against the keys, so truncated AND padded), not
         // the raw RHS. Set by the hash-slice arm, which exits through the shared
@@ -3344,6 +3344,7 @@ impl Interpreter {
                             &idx,
                             &val,
                         )?;
+                        quanthash_answer = Self::quanthash_assignment_answer(container, &val)?;
                     } else if let Some(res) = {
                         let container_snapshot = container.clone();
                         container.with_set_mut(|set, is_mutable| {
@@ -3361,7 +3362,7 @@ impl Interpreter {
                                 s.remove(&key);
                                 forget_quanthash_object_key(&mut s.original_keys, &key);
                             }
-                            setty_bool_result = Some(Value::truth(present));
+                            quanthash_answer = Some(Value::truth(present));
                             Ok(())
                         })
                     } {
@@ -3376,6 +3377,7 @@ impl Interpreter {
                             }
                             let b = crate::value::gc_data_mut(bag);
                             let count = Self::bag_assignment_count(&val)?;
+                            quanthash_answer = Some(Value::from_bigint(count.clone()));
                             if !num_traits::Signed::is_positive(&count) {
                                 b.remove(&key);
                                 forget_quanthash_object_key(&mut b.original_keys, &key);
@@ -3397,6 +3399,8 @@ impl Interpreter {
                             }
                             let m = crate::value::gc_data_mut(mix);
                             let weight = Self::mix_assignment_weight(&val)?;
+                            quanthash_answer =
+                                Some(crate::value::mix_weight_to_value(weight.clone()));
                             if weight == 0.0 {
                                 m.remove(&key);
                                 forget_quanthash_object_key(&mut m.original_keys, &key);
@@ -3612,8 +3616,8 @@ impl Interpreter {
         // Positional array elements only: hash single-key / hash-slice assignment
         // exits through other push sites (not reached here), and this restriction
         // keeps a string-range hash subscript from being mis-itemized.
-        let result = if let Some(bool_result) = setty_bool_result {
-            bool_result
+        let result = if let Some(stored) = quanthash_answer {
+            stored
         } else if let Some(assigned) = slice_assigned_rvalue {
             assigned
         } else if idx_is_single_element && !var_name.starts_with('%') {
@@ -4837,6 +4841,8 @@ impl Interpreter {
             self.prepare_bound_cell_for_chained_store(&mut slot, outer_positional)?;
         }
         let mut nested_cell_addr: Option<usize> = None;
+        // What a QuantHash element stored, when it took the store.
+        let mut quanthash_answer: Option<Value> = None;
         if let Some(handled) = self
             .place_root_mut_tracked(place, &var_name, &mut nested_cell_addr)
             .as_deref_mut()
@@ -4898,7 +4904,8 @@ impl Interpreter {
                                 &val,
                             )
                     {
-                        return done.map(|()| true);
+                        quanthash_answer = Some(done?);
+                        return Ok(true);
                     }
                     if !outer_positional && arr[inner_i].is_immutable_map() {
                         return Err(crate::runtime::refuse_map_assignment(
@@ -5040,7 +5047,7 @@ impl Interpreter {
             if let Some(updated) = self.place_get_sym(place, &var_name, var_sym) {
                 self.update_local_if_exists(code, &var_name, &updated);
             }
-            self.stack.push(val);
+            self.stack.push(quanthash_answer.unwrap_or(val));
             return Ok(());
         }
 
@@ -5065,6 +5072,8 @@ impl Interpreter {
         }
         // Same ADR-0068 §4 step 3 exclusion as the array-outer arm above.
         let mut nested_cell_addr: Option<usize> = None;
+        // What a QuantHash element stored, when it took the store.
+        let mut quanthash_answer: Option<Value> = None;
         self.place_root_mut_tracked(place, &var_name, &mut nested_cell_addr)
             .as_deref_mut()
             .and_then(|container| {
@@ -5135,7 +5144,8 @@ impl Interpreter {
                                 inner_val, &outer_idx, &val,
                             )
                     {
-                        return done;
+                        quanthash_answer = Some(done?);
+                        return Ok(());
                     }
                     if let Some(err) =
                         subscript_descent_refusal_at(inner_val, outer_positional, Some(&outer_key))
@@ -5155,7 +5165,7 @@ impl Interpreter {
         if let Some(updated) = self.place_get_sym(place, &var_name, var_sym) {
             self.update_local_if_exists(code, &var_name, &updated);
         }
-        self.stack.push(val);
+        self.stack.push(quanthash_answer.unwrap_or(val));
         Ok(())
     }
 
@@ -6328,6 +6338,8 @@ impl Interpreter {
         let mut binding_creates_path = false;
 
         // Walk through indices[0..depth-1], autovivifying intermediate containers
+        // What a QuantHash at the last level stored, when it took the store.
+        let mut quanthash_answer: Option<Value> = None;
         for level in 0..depth {
             let key = &indices[level];
             let is_positional = positional_flags[level];
@@ -6807,7 +6819,7 @@ hash.insert(
                                     &val_unitemized,
                                 )
                         {
-                            done?;
+                            quanthash_answer = Some(done?);
                             continue;
                         }
                         // Autovivify at final level
@@ -6846,7 +6858,7 @@ hash.insert(
         // spine, so deep `:=` binds and writes stay coherent without a pull.
         self.place_sync_slot(place, code, None, &var_name);
 
-        self.stack.push(val);
+        self.stack.push(quanthash_answer.unwrap_or(val));
         Ok(())
     }
 
@@ -7570,17 +7582,12 @@ hash.insert(
                     ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
                     _ => idx.clone(),
                 };
-                self.try_compiled_method_or_interpret(
+                let stored = self.try_compiled_method_or_interpret(
                     target.clone(),
                     "ASSIGN-KEY",
-                    vec![key_value, val.clone()],
+                    vec![key_value, val],
                 )?;
-                let result = if idx_is_single_element {
-                    Self::itemize_value(val)
-                } else {
-                    val
-                };
-                self.stack.push(result);
+                self.stack.push(stored);
             }
             _ => {
                 // A `:=` bind of a positional/associative element requires a
@@ -8123,12 +8130,12 @@ pub(crate) fn subscript_descent_refusal_at(
     if descendable {
         return None;
     }
-    let type_name = crate::runtime::utils::value_type_name(slot);
+    let type_name = crate::runtime::utils::got_type_name(slot);
     Some(if outer_positional {
         // Rakudo renders the offending value with `.gist`, which is what
         // makes a `List` read `(1 2)` and a `Set` read `Set(1 2)` rather
         // than as their space-joined string coercion.
-        RuntimeError::assignment_ro_typename(type_name, &crate::runtime::utils::gist_value(slot))
+        RuntimeError::assignment_ro_typename(&type_name, &crate::runtime::utils::gist_value(slot))
     } else {
         // `X::AdHoc`, the class rakudo's `Any.AT-KEY` raises.
         RuntimeError::new(format!(

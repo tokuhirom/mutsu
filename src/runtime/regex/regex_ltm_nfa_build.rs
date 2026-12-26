@@ -469,7 +469,10 @@ impl<'a> NfaBuilder<'a> {
         // grammar by name: Rakudo's NFA puts a fate there (verified against
         // `raku`: `/ [ 'ab' | <&three> ] /` with `my regex three { 'abc' }`
         // matches "ab" of "abcd").
+        // A lexical rule under its qualified name (`<c=.G::&c>`,
+        // `lexical_tokens`, `regex_held_rules`) was written `<c>`.
         if crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex(&spec)
+            && !spec.lookup_name.contains("::&")
             && !spec.lookup_name.starts_with(super::regex_code_interp::LISTED_REGEX)
         {
             return self.fate();

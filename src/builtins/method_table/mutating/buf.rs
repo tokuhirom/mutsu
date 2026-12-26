@@ -216,10 +216,13 @@ fn run(
     if !matches!(target.view(), ValueView::Instance { .. }) {
         return None;
     }
+    if let Err(refused) = check_arguments(&target, op, args) {
+        return Some(Err(refused));
+    }
     let Some(name) = place.name().map(str::to_string) else {
-        return by_value(interp, &target, op, args);
+        return by_value(interp, &target, op, args).map(|done| fail_type_check(interp, op, done));
     };
-    Some(match op {
+    let done = match op {
         BufOp::Reallocate => interp.buf_reallocate(&name, target, args),
         BufOp::Pop | BufOp::Shift | BufOp::Splice => {
             interp.buf_pop_shift_splice(&name, target, op, args.to_vec())
@@ -227,7 +230,54 @@ fn run(
         BufOp::Push | BufOp::Append | BufOp::Unshift | BufOp::Prepend => {
             interp.buf_mutate_method(&name, target, op, args.to_vec())
         }
-    })
+    };
+    Some(fail_type_check(interp, op, done))
+}
+
+/// Refuse the arguments no candidate of `op` binds: `pop` and `shift` take
+/// none, `reallocate` one defined `Int`.
+// Cost: O(a), a = arguments.
+fn check_arguments(target: &Value, op: BufOp, args: &[Value]) -> Result<(), RuntimeError> {
+    use crate::runtime::methods_signature_errors::builtin_method_no_match;
+    match op {
+        BufOp::Pop | BufOp::Shift if !args.is_empty() => {
+            Err(builtin_method_no_match(target, op.name(), args))
+        }
+        BufOp::Reallocate => match args {
+            [size] => match size.view() {
+                ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => Ok(()),
+                ValueView::Package(name) if name == crate::sym!("Int") => {
+                    Err(RuntimeError::numeric_uninitialized("Int"))
+                }
+                _ if size.is_numeric() => Err(RuntimeError::new(format!(
+                    "Type check failed in binding to parameter '$elements'; expected Int but got {} ({})",
+                    crate::value::what_type_name(size),
+                    crate::runtime::utils::gist_value(size),
+                ))),
+                _ => Ok(()),
+            },
+            _ => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
+/// An element of the wrong type makes `push` and its kin answer a Failure,
+/// with nothing stored; every other error is thrown.
+// Cost: O(1).
+fn fail_type_check(
+    interp: &Interpreter,
+    op: BufOp,
+    done: Result<Value, RuntimeError>,
+) -> Result<Value, RuntimeError> {
+    match done {
+        Err(error)
+            if op.growing_end().is_some() && error.message.starts_with("Type check failed in ") =>
+        {
+            Ok(interp.fail_error_to_failure_value(&error))
+        }
+        done => done,
+    }
 }
 
 /// The mutation of a receiver with no binding: done on a copy, which is the

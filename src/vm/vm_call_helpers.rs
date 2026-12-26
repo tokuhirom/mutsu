@@ -120,6 +120,12 @@ impl Interpreter {
                 *arg = loan_env!(self, auto_fetch_proxy(&proxy))?;
                 continue;
             }
+            // `f($bag<a>)` of a `|c`: the Capture holds a container that
+            // writes the weight.
+            if let Some(cell) = super::vm_quanthash_weight_source::weight_cell_of_reference(arg) {
+                *arg = cell;
+                continue;
+            }
             *arg = loan_env!(self, auto_fetch_proxy(arg))?;
         }
         Ok(args)

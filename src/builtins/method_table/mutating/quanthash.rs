@@ -18,8 +18,7 @@
 //! too, and their rows throw `X::Immutable`, as Rakudo's do. `SetHash` has
 //! `set`/`unset` and no other QuantHash does. A row is slurpy from zero
 //! arguments: the count is optional (`$s.grab`, `$s.grab(2)`, `$s.grab(*)`,
-//! `$s.grab(* div 2)`), and a call with another shape is answered as it was
-//! before the rows (the extra argument is ignored). `set`/`unset` take exactly
+//! `$s.grab(* div 2)`), and a second one is refused. `set`/`unset` take exactly
 //! one positional, as Rakudo's do, and raise its arity error for any other count.
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, ReceiverPlace, RowFlags};
@@ -95,14 +94,14 @@ fn store_row(
         .and_then(|info| info.declared_type)
         .unwrap_or_default();
     let stored = match interp.typed_quanthash_store(&target, &items, &declared) {
-        Ok(stored) => stored,
+        Ok(Some(stored)) => stored,
+        // An immutable one: the refusal.
+        Ok(None) => {
+            return Some(crate::runtime::quanthash_store::quanthash_store(
+                &target, &items,
+            ));
+        }
         Err(error) => return Some(Err(error)),
-    };
-    let Some(stored) = stored else {
-        return Some(Err(RuntimeError::assignment_ro_typename(
-            crate::runtime::value_type_name(&target),
-            &crate::runtime::utils::gist_value(&target),
-        )));
     };
     place.assign(interp, stored.clone());
     Some(Ok(stored))
@@ -153,7 +152,7 @@ fn grabpairs_row(
 }
 
 /// `MixHash.grab`: Rakudo declares it and refuses it (a grabbed element of a
-/// weighted bag has no one-unit meaning), with an `X::AdHoc`.
+/// weighted bag has no one-unit meaning), with a Failure.
 // Cost: O(1).
 fn mixhash_grab_row(
     _interp: &mut Interpreter,
@@ -161,7 +160,7 @@ fn mixhash_grab_row(
     _args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    Some(Err(RuntimeError::new(
+    Some(Ok(RuntimeError::adhoc_failure(
         ".grab is not supported on a MixHash",
     )))
 }
@@ -210,6 +209,16 @@ fn run(
     args: &[Value],
 ) -> Result<Value, RuntimeError> {
     let receiver = place.value().descalarize().clone();
+    if matches!(method, "grab" | "grabpairs") && args.len() > 1 {
+        // `BagHash` has the `grab` of `Baggy` as well, whose slurpy candidate
+        // refuses every other call.
+        return Err(match receiver.view() {
+            ValueView::Bag(..) if method == "grab" => RuntimeError::immutable("BagHash", "grab"),
+            _ => crate::runtime::methods_signature_errors::builtin_method_no_match(
+                &receiver, method, args,
+            ),
+        });
+    }
     let args = resolve_callable_count(&receiver, method, args.to_vec(), |f, a| {
         interp.call_sub_value(f, a)
     })?;
@@ -272,7 +281,13 @@ fn resolve_callable_count(
         return Ok(vec![count]);
     }
     if args[0].as_sub().is_none() {
-        return Ok(args);
+        return match args[0].view() {
+            ValueView::Package(name) => Err(RuntimeError::numeric_uninitialized(name.as_str())),
+            ValueView::Str(text) => {
+                crate::builtins::quanthash_coerce::str_weight(&text).map(|count| vec![count])
+            }
+            _ => Ok(args),
+        };
     }
     let input = callable_count_input(receiver, method);
     let count = call(args.into_iter().next().expect("one argument"), vec![input])?;

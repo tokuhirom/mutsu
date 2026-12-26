@@ -69,6 +69,68 @@ pub fn check_range_precedence_worry(input: &str) -> Result<(), PError> {
     Ok(())
 }
 
+/// The worry of `LEFT ,= …` and `LEFT xx= …` on a scalar or an array: the
+/// result holds its own container. `input` starts at the left operand, a
+/// variable or its declaration (`my @a ,= 3`), whose sigil is `sigil`.
+/// It is a worry of the compilation, an error only under `use fatal`.
+// Cost: O(l), l = the length of the line.
+pub fn check_self_referential_assign(
+    input: &str,
+    sigil: Option<char>,
+    op: crate::parser::stmt::assign::CompoundAssignOp,
+) -> Result<(), PError> {
+    use crate::parser::stmt::assign::CompoundAssignOp;
+    let operator = match op {
+        CompoundAssignOp::Comma => ",",
+        CompoundAssignOp::ListRepeat => "xx",
+        _ => return Ok(()),
+    };
+    let container = match sigil {
+        Some('$') => "scalar",
+        Some('@') => "array",
+        _ => return Ok(()),
+    };
+    let message = format!(
+        "Using {operator} on a {container} is probably NOT what you want, as it will create\n\
+         a self-referential structure with little meaning"
+    );
+    if crate::parser::stmt::simple::fatal_pragma() {
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(message.clone()),
+        );
+        let exception = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Comp::AdHoc"),
+            attrs,
+        );
+        let mut error = PError::fatal_with_exception(message, Box::new(exception));
+        error.remaining_len = Some(input.trim_start().len());
+        return Err(error);
+    }
+    if crate::parser::stmt::simple::worries_suppressed() {
+        return Ok(());
+    }
+    let trimmed = input.trim_start();
+    let at = crate::parser::primary::source_span(trimmed, trimmed).from;
+    crate::parser::add_parse_worry(
+        message.replace('\n', "\n    "),
+        crate::parser::primary::current_line_number(trimmed),
+        crate::parser::primary::span_text::here_pointer(at),
+    );
+    Ok(())
+}
+
+/// The sigil of the variable `target` is, written at `input`; `None` for any
+/// other operand (an element, a parenthesized term, a sigilless name).
+// Cost: O(w), w = whitespace before the operand.
+pub fn operand_sigil(target: &Expr, input: &str) -> Option<char> {
+    match target {
+        Expr::Var(_) | Expr::ArrayVar(_) => input.trim_start().chars().next(),
+        _ => None,
+    }
+}
+
 /// `err` pointing at `input`, the start of the expression it is about, when it
 /// refuses a chain of operators that do not associate and has no position yet.
 // Cost: O(k), k = length of the class name.
