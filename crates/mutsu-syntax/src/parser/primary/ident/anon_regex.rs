@@ -239,7 +239,8 @@ mod tests {
                     after,
                     "",
                     crate::regex_tree::RegexDeclKind::Token,
-                    None
+                    None,
+                    false
                 )
                 .is_err()
             );

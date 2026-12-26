@@ -48,7 +48,7 @@ pub struct RegexTree {
     /// The name of that declaration as written, when its own name spells it
     /// differently (`x:sym«a»` for `x:sym<a>`).
     #[serde(default)]
-    pub name_written: Option<Box<str>>,
+    pub name_written: Option<crate::symbol::Symbol>,
 }
 
 #[derive(
