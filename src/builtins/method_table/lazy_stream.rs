@@ -78,8 +78,9 @@ fn streamed_owners(target: &Value) -> Option<&'static [&'static str]> {
     match target.view() {
         // A gather that has not run to its end may never end either
         // (`gather { take $_ for 1..* }`), though it does not report lazy:
-        // its stages stream too, as Rakudo's iterators do (#22017).
-        ValueView::LazyList(ll) => ((ll.is_genuinely_lazy() || ll.draws_on_open_gather())
+        // its stages stream too, as Rakudo's iterators do (#22017). So may a
+        // closure sequence that steps over its end (#24400).
+        ValueView::LazyList(ll) => ((ll.is_genuinely_lazy() || ll.draws_on_open_source())
             && (ll.lazy_pipe.is_some() || ll.needs_vm_lazy_dispatch()))
         .then(|| super::lazy_pull::owners_of(target)),
         // An untouched `IO::Handle.lines` / `.words` Seq: its stages pull the

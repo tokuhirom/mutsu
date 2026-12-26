@@ -39,7 +39,7 @@ impl Interpreter {
     /// a container holding an object goes through the same leaf dispatch `.raku`
     /// itself uses (`raku_element_repr`).
     // Cost: O(t) plus the cost of the dispatched `.raku` calls (and of running an
-    // unrun `.map`/`.grep` callback), t = length of the value's `.raku` text; the text kept is cut to a constant length by
+    // unrun `.map`/`.grep` callback or gather), t = length of the value's `.raku` text; the text kept is cut to a constant length by
     // `short_repr_of_raku`. Rakudo renders the whole `.raku` too.
     pub(crate) fn type_check_got_repr(&mut self, val: &Value) -> String {
         // A raw VM collection has no `.raku`: Rakudo shows its `BOOT*` type.
@@ -53,6 +53,7 @@ impl Interpreter {
         // pulled (ADR-0058); `.raku` reifies it, so the message does too. A
         // callback that dies leaves the seed, which is still a valid repr.
         let _ = self.reify_map_grep_seq(val);
+        let _ = self.reify_gather_seq(val);
         if let ValueView::LazyList(ll) = val.view()
             && Self::lazy_seq_raku_applies(&ll)
             && let Ok(text) = self.lazy_seq_raku(&ll)

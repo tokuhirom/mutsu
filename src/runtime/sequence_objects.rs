@@ -187,9 +187,7 @@ impl Interpreter {
             finished: false,
             native: Some(Box::new(seq_gen)),
         };
-        Ok(Some(Value::lazy_list(crate::gc::Gc::new(
-            LazyList::new_closure_sequence(items, state),
-        ))))
+        Ok(Some(super::sequence::ending_sequence_seq(items, state)))
     }
 
     /// The endless sequence `seeds ... *` of objects, or `None` when the last

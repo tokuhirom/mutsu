@@ -85,7 +85,10 @@ impl Interpreter {
     fn chain_segment_items(&mut self, segment: Value) -> Result<Vec<Value>, RuntimeError> {
         Ok(match segment.view() {
             ValueView::Array(items, ..) => items.iter().cloned().collect(),
-            ValueView::Seq(_) => crate::runtime::utils::value_to_list(&segment),
+            ValueView::Seq(_) => {
+                self.reify_gather_seq(&segment)?;
+                crate::runtime::utils::value_to_list(&segment)
+            }
             ValueView::LazyList(ll) => self.force_lazy_list_vm(&ll)?,
             _ => vec![segment],
         })
