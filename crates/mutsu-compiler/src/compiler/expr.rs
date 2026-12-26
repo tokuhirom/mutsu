@@ -347,7 +347,7 @@ impl Compiler {
                     {
                         return;
                     }
-                    self.emit_outers_var_access("@_".to_string());
+                    self.emit_enclosing_params_access("@_".to_string());
                     return;
                 }
                 let sigiled = format!("@{}", name);
@@ -372,7 +372,7 @@ impl Compiler {
             }
             Expr::HashVar(name) => {
                 if name == "_" && self.capture_enclosing_method_named_args {
-                    self.emit_outers_var_access("%_".to_string());
+                    self.emit_enclosing_params_access("%_".to_string());
                     return;
                 }
                 // `%.attr` is `self.attr` in *hash* context — call the accessor and
