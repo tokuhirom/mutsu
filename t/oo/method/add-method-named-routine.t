@@ -78,13 +78,12 @@ plan 16;
     is A7.m(), 7, 'the MOP example from Language/mop.rakudoc runs';
 }
 
-# A smaller, separate divergence measured alongside: the installed method keeps
-# the name it was ADDED under, where raku keeps the routine's own name.
+# The installed method keeps the routine's own name, not the one it was added
+# under.
 {
     class A9 { }
     A9.^add_method('m', my method m9() { 9 });
     A9.^compose;
-    todo 'mutsu reports the added name, raku the routine name';
     is A9.^lookup('m').name, 'm9', 'lookup reports the routine name';
 }
 

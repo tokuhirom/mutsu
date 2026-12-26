@@ -1209,6 +1209,8 @@ impl crate::runtime::type_state::TypeState {
                 }
             }
         }
+        // A metamethod (`method ^foo`) is the HOW's, not the type's.
+        names.retain(|name| !name.starts_with('^'));
         names
     }
 }

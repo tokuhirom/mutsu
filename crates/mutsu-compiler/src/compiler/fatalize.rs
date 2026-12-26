@@ -384,11 +384,12 @@ impl Compiler {
 
     /// Compile a `try` block's region: a block fatalizes its call results
     /// (rakudo's `set-fatalize-failures`); the statement form `try EXPR`
-    /// does not.
+    /// does not, and neither does a block with a `no fatal` of its own (#24636).
+    // Cost: O(s) over `compile`, s = the body's top-level statements.
     pub(super) fn with_try_fatalize(&mut self, body: &[Stmt], compile: impl FnOnce(&mut Self)) {
         let saved = self.fatalize_calls;
         if !super::require_stubs::is_prefix_try_body(body) {
-            self.fatalize_calls = true;
+            self.fatalize_calls |= Self::own_fatal_pragma(body) != Some(false);
         }
         compile(self);
         self.fatalize_calls = saved;

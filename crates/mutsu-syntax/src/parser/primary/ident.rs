@@ -1,6 +1,7 @@
 mod anon_regex;
 pub use anon_regex::fold_line_in_code_blocks;
 pub(in crate::parser) mod anon_sub;
+pub(in crate::parser) mod bare_core_routine;
 pub mod circumfix;
 mod identifier_call;
 mod listop;

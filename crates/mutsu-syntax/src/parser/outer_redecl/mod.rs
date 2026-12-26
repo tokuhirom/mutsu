@@ -60,7 +60,6 @@ mod placeholder;
 mod rebind;
 mod redeclared;
 mod redeclared_type;
-mod useless_method;
 mod visit;
 
 pub(in crate::parser) use equivalent_multis::EquivalentMulti;
@@ -69,7 +68,6 @@ pub use errors::{
     scope_diagnostic_error, term_rebind_error,
 };
 pub(in crate::parser) use redeclared::RedeclarationWorry;
-pub(in crate::parser) use useless_method::UselessMethod;
 
 use crate::ast::{ParamDef, SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
@@ -227,10 +225,6 @@ struct Ctx {
     equivalent_multis: Vec<EquivalentMulti>,
     /// The types declared in packages.
     package_types: redeclared_type::PackageTypes,
-    /// Where a method declared here goes.
-    method_home: useless_method::MethodHome,
-    /// The methods no class takes, in source order.
-    useless_methods: Vec<UselessMethod>,
 }
 
 impl Ctx {
@@ -359,7 +353,7 @@ fn normalized(sigil: char, base: &str) -> Option<String> {
 /// compiler resolves those reads to it.
 // Cost: O(n * d), n = size of the program's tree, d = lexical scope depth.
 pub fn find_scope_diagnostic(stmts: &mut [Stmt]) -> Option<ScopeDiagnostic> {
-    let mut scan = UnitScan::new(false);
+    let mut scan = UnitScan::new();
     for stmt in stmts.iter_mut() {
         scan.scan(stmt);
     }
@@ -372,9 +366,8 @@ pub fn find_scope_diagnostic(stmts: &mut [Stmt]) -> Option<ScopeDiagnostic> {
 pub(in crate::parser) struct UnitScan(Ctx);
 
 impl UnitScan {
-    /// `takes_no_methods`: the unit is not in the body of a class.
     // Cost: O(1).
-    pub(in crate::parser) fn new(takes_no_methods: bool) -> Self {
+    pub(in crate::parser) fn new() -> Self {
         let mut ctx = Ctx {
             scopes: vec![Scope::new(0)],
             line: 0,
@@ -391,11 +384,6 @@ impl UnitScan {
             worries: Vec::new(),
             equivalent_multis: Vec::new(),
             package_types: Default::default(),
-            method_home: match takes_no_methods {
-                true => useless_method::MethodHome::MAINLINE,
-                false => useless_method::MethodHome::Class,
-            },
-            useless_methods: Vec::new(),
         };
         ctx.imply_unit_names();
         UnitScan(ctx)
@@ -427,12 +415,6 @@ impl UnitScan {
         let mut worries = std::mem::take(&mut self.0.equivalent_multis);
         worries.sort_by_key(|worry| worry.at);
         worries
-    }
-
-    /// The methods no class takes, in source order.
-    // Cost: O(1).
-    pub(in crate::parser) fn take_useless_methods(&mut self) -> Vec<UselessMethod> {
-        std::mem::take(&mut self.0.useless_methods)
     }
 
     /// The first offense found so far.

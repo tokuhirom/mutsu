@@ -12,22 +12,14 @@ use crate::ast::parse_failure::{ParseFailure, RuntimeErrorCode};
 use crate::ast_visit::{Visit, walk_stmts};
 
 /// One worry of the unit, as it is reported.
+#[derive(Clone)]
 pub(super) struct Worry {
     pub message: String,
     pub line: i64,
     /// The unit offset it points at, `u32::MAX` when unknown.
     pub at: u32,
-    pub kind: WorryKind,
-}
-
-/// What a worry is, as far as its exception or its scope depends on it.
-pub(super) enum WorryKind {
-    /// Of the sink analysis or the dispatcher.
-    Other,
-    /// A symbol declared twice.
-    Redeclared(String),
-    /// A method no class takes, and where it is declared.
-    UselessMethod(String, &'static str),
+    /// The symbol declared twice, for a redeclaration worry.
+    pub redeclared: Option<String>,
 }
 
 /// A stretch of the unit where the pragma is switched on or off.
@@ -63,9 +55,9 @@ impl PragmaScopes {
     /// it has one.
     // Cost: O(p), p = uses of the pragma in the unit.
     pub(super) fn state(&self, worry: &Worry) -> Option<bool> {
-        let stretches = match worry.kind {
-            WorryKind::Redeclared(_) => &self.after,
-            _ => &self.scopes,
+        let stretches = match worry.redeclared {
+            Some(_) => &self.after,
+            None => &self.scopes,
         };
         stretches
             .iter()
@@ -146,17 +138,8 @@ pub(super) fn failure(errors: Vec<Worry>, worries: &[Worry]) -> Option<ParseFail
 fn exception_of(worry: &Worry) -> CompileError {
     let text = || ErrAttr::str(worry.message.clone());
     let line = ("line", ErrAttr::int(worry.line));
-    match &worry.kind {
-        WorryKind::UselessMethod(name, place) => CompileError::make_exception(
-            "X::Useless::Declaration",
-            &[
-                ("name", ErrAttr::str(name.clone())),
-                ("where", ErrAttr::str(place.to_string())),
-                ("message", text()),
-                line,
-            ],
-        ),
-        WorryKind::Redeclared(symbol) => CompileError::make_exception(
+    match &worry.redeclared {
+        Some(symbol) => CompileError::make_exception(
             "X::Redeclaration",
             &[
                 ("symbol", ErrAttr::str(symbol.clone())),
@@ -165,7 +148,7 @@ fn exception_of(worry: &Worry) -> CompileError {
                 line,
             ],
         ),
-        WorryKind::Other => CompileError::make_exception(
+        None => CompileError::make_exception(
             "X::Comp::AdHoc",
             &[("message", text()), ("payload", text()), line],
         ),

@@ -275,7 +275,9 @@ pub(crate) fn enhance_binding_error(
             || pd.is_bare_type_capture()
             || pd.captured_type_name().is_some()
     });
-    if signature_has_type_captures {
+    if signature_has_type_captures
+        || super::static_refute_check::left_to_the_binder(&err.message, param_defs, args)
+    {
         return err;
     }
     // A mismatch on a parameter that has a default (`Int $ = 5`, `Int = 5`) is

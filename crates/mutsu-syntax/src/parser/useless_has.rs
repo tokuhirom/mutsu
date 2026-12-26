@@ -1,0 +1,90 @@
+//! "Useless declaration of a has-scoped method in the mainline": rakudo's
+//! worry about a `method`, `token`, `regex` or `rule` that no class-like
+//! package is there to take (#24636).
+//!
+//! The declarator parsers note each such declaration with its place; the
+//! notes become worries when the unit has parsed (`unit_passes`), because an
+//! attempt of the parser that is read again notes the same place again.
+
+use std::cell::{Cell, RefCell};
+
+use super::fatal_worries::Worry;
+use super::stmt::simple::PackageBody;
+
+/// A declaration that no class takes.
+struct Useless {
+    file: Option<String>,
+    at: u32,
+    line: i64,
+    message: String,
+}
+
+thread_local! {
+    static NOTED: RefCell<Vec<Useless>> = const { RefCell::new(Vec::new()) };
+    static ANONYMOUS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Read an `anon` declaration, whose name declares nothing.
+// Cost: O(1) over `read`.
+pub(in crate::parser) fn unnoted<T>(read: impl FnOnce() -> T) -> T {
+    let outer = ANONYMOUS.with(|anonymous| anonymous.replace(true));
+    let result = read();
+    ANONYMOUS.with(|anonymous| anonymous.set(outer));
+    result
+}
+
+/// Note the has-scoped method or regex whose name `written` starts at `start`,
+/// unless the package around it is one that has methods.
+// Cost: O(n), n = length of the name, plus the line lookup, for a declaration
+// that no class takes; O(1) for any other.
+pub(in crate::parser) fn note(start: &str, written: &str) {
+    if ANONYMOUS.with(Cell::get) {
+        return;
+    }
+    let place = match super::stmt::simple::innermost_package_body() {
+        Some(PackageBody::Type) => return,
+        Some(PackageBody::Module) => "in a module. Did you mean\n",
+        Some(PackageBody::Package) => "in a package. Did you mean\n",
+        None => "in the mainline. Did you\nmean ",
+    };
+    let at = super::primary::source_span(start, start).from;
+    if at == u32::MAX {
+        return;
+    }
+    let useless = Useless {
+        file: super::stmt::simple::parser_source_file(),
+        at,
+        line: super::primary::current_line_number(start),
+        message: format!(
+            "Useless declaration of a has-scoped method {place}'my method {written}'?"
+        ),
+    };
+    NOTED.with(|noted| noted.borrow_mut().push(useless));
+}
+
+/// The worries of the unit that has just parsed, in source order. An `EVAL` in
+/// the body of a class (not `takes_no_methods`) has none: the class takes them.
+// Cost: O(n log n), n = declarations noted.
+pub(super) fn take(takes_no_methods: bool) -> Vec<Worry> {
+    let noted = NOTED.with(|noted| std::mem::take(&mut *noted.borrow_mut()));
+    if noted.is_empty() {
+        return Vec::new();
+    }
+    let file = super::stmt::simple::parser_source_file();
+    let (mut own, others): (Vec<_>, Vec<_>) = noted.into_iter().partition(|u| u.file == file);
+    // A unit parsed while another is under way leaves that one's notes alone.
+    NOTED.with(|noted| *noted.borrow_mut() = others);
+    if !takes_no_methods {
+        return Vec::new();
+    }
+    own.sort_by_key(|useless| useless.at);
+    own.dedup_by_key(|useless| useless.at);
+    own.into_iter()
+        .map(|useless| Worry {
+            message: useless.message,
+            line: useless.line,
+            at: useless.at,
+            redeclared: None,
+        })
+        .collect()
+}

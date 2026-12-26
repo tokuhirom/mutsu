@@ -515,19 +515,24 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        use super::vm_dispatch_helpers::range_beside;
         use crate::builtins::arith::{beside_operand, is_temporal_operand};
         let (left, right) = (left.into_deref(), right.into_deref());
         let (left, right) = match (is_temporal_operand(&left), is_temporal_operand(&right)) {
             (true, false) => {
+                // A `Date` moves by an Int only; a Range is no Int, though its
+                // count is one.
+                let count = range_beside(right.clone(), &left);
                 let left = beside_operand(left, &right);
-                match self.numify_beside_moment(op, right, &left)? {
+                match self.numify_beside_moment(op, count)? {
                     Ok(right) => (left, right),
                     Err(failure) => return Ok(failure),
                 }
             }
             (false, true) => {
+                let count = range_beside(left.clone(), &right);
                 let right = beside_operand(right, &left);
-                match self.numify_beside_moment(op, left, &right)? {
+                match self.numify_beside_moment(op, count)? {
                     Ok(left) => (left, right),
                     Err(failure) => return Ok(failure),
                 }
@@ -541,16 +546,14 @@ impl Interpreter {
         }
     }
 
-    /// The operand beside the temporal `moment` as a number, or the Failure the
+    /// The operand beside a temporal one as a number, or the Failure the
     /// operator answers.
     // Cost: as the operand's numification.
     fn numify_beside_moment(
         &mut self,
         op: &str,
         operand: Value,
-        moment: &Value,
     ) -> Result<Result<Value, Value>, RuntimeError> {
-        let operand = super::vm_dispatch_helpers::range_beside(operand, moment);
         // The bridge takes a pair: an Int is left alone in it.
         let pair = self.coerce_numeric_bridge_pair_strict(op, operand, Value::int(0))?;
         Ok(pair.map(|(operand, _)| operand))
