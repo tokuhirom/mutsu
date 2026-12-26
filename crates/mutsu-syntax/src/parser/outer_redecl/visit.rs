@@ -503,6 +503,14 @@ impl VisitMut for Ctx {
                         self.check_redeclared_group(group);
                         crate::ast_visit::walk_parsed_mut(self, node)
                     }
+                    // `my Int $x .= new`
+                    ParsedStmt::MethodAssignDecl(form) => {
+                        let expanded = crate::ast::method_assign_decl::expanded_declaration(form);
+                        if let Some(declaration) = expanded.first() {
+                            self.check_redeclared_variable(declaration);
+                        }
+                        crate::ast_visit::walk_parsed_mut(self, node)
+                    }
                     ParsedStmt::DeclTail { .. }
                     | ParsedStmt::DeclCompound { .. }
                     | ParsedStmt::SigillessDecl(_)
@@ -511,7 +519,6 @@ impl VisitMut for Ctx {
                     | ParsedStmt::CommaDecls(_)
                     | ParsedStmt::AttributeGroup { .. }
                     | ParsedStmt::AttributeColonArglist(_)
-                    | ParsedStmt::MethodAssignDecl(_)
                     | ParsedStmt::SignatureBind { .. }
                     | ParsedStmt::Temporize(_)
                     | ParsedStmt::DoneValue(_)
