@@ -3351,7 +3351,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::DerefContainer => {
+            OpCode::DerefResult if self.stack.last().is_some_and(Value::is_parameter_scalar) => {
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::DerefContainer | OpCode::DerefResult => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 // An element of a `Buf` (`.value++ for $buf.pairs`) is held by
                 // a reference in place of a cell.

@@ -58,6 +58,7 @@ impl Interpreter {
             | OpCode::DeitemizeForBind
             | OpCode::DeitemizeZen
             | OpCode::DerefContainer
+            | OpCode::DerefResult
             | OpCode::Div
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
