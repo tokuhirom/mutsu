@@ -4,7 +4,7 @@ use Test;
 # The block of .deepmap, .duckmap and .nodemap gets the containers of the
 # elements: it can write them, and what it builds can share them.
 
-plan 24;
+plan 25;
 
 { my @a = 1, 2; my @r = @a.deepmap({ ($_, 1) }); @r[0][0] = 9; is-deeply @a, [9, 2], 'deepmap: a list of $_ shares the element'; }
 { my @a = 1, 2; my @r = @a.duckmap({ ($_, 1) }); @r[0][0] = 9; is-deeply @a, [9, 2], 'duckmap'; }
@@ -31,4 +31,5 @@ plan 24;
 { my Int @a = 1, 2; @a.deepmap({ $_ = 7 }); is @a.join(","), '7,7', 'a value of the type is'; }
 
 dies-ok { (1, 2).nodemap({ $_++ }) }, 'the items of a List have no container';
+dies-ok { my $x = 5; $x.nodemap({ $_++ }) }, 'nor does a single value';
 { my @a = 1, 2; is-deeply @a.deepmap(* + 1), [2, 3], 'a block that only reads'; is-deeply @a, [1, 2], 'leaves the array'; }
