@@ -7278,7 +7278,7 @@ impl Compiler {
                         // qualified package up (`package Cro::HTTP::Router`,
                         // `package EXPORT::DEFAULT`).
                         Stmt::Package { name, .. } => {
-                            let qualified = self.qualify_package_name(&name.resolve());
+                            let qualified = self.qualify_package_name(name.as_str());
                             self.compile_stmt(stmt);
                             let idx = self.code.add_constant(Value::package(
                                 crate::symbol::Symbol::intern(&qualified),

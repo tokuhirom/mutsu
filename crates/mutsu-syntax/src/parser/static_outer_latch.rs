@@ -44,26 +44,28 @@ const STATIC_CHAIN_WORDS: [&str; 5] = ["OUTER", "UNIT", "LEXICAL", "SETTING", "(
 // Cost: O(n), n = bytes of `source`.
 pub fn mentions_static_outer_read(source: &str) -> bool {
     ["CALLER", "DYNAMIC"].iter().any(|word| {
-        source.match_indices(word).any(|(at, _)| {
-            let before = source[..at].bytes().next_back();
-            if matches!(before, Some(b'\'' | b'"' | b'<')) {
-                return true;
-            }
-            let mut rest = &source[at + word.len()..];
-            if *word == "CALLER" {
-                rest = rest.strip_prefix('S').unwrap_or(rest);
-            }
-            // `CALLER::CALLER::OUTER::x`: the chain continues past more
-            // dynamic hops.
-            while let Some(more) = rest
-                .strip_prefix("::CALLER")
-                .or_else(|| rest.strip_prefix("::DYNAMIC"))
-            {
-                rest = more.strip_prefix('S').unwrap_or(more);
-            }
-            rest.strip_prefix("::")
-                .is_some_and(|tail| STATIC_CHAIN_WORDS.iter().any(|w| tail.starts_with(w)))
-        })
+        // Setting up the search costs more than a look at a short source.
+        source.as_bytes().contains(&word.as_bytes()[0])
+            && source.match_indices(word).any(|(at, _)| {
+                let before = source[..at].bytes().next_back();
+                if matches!(before, Some(b'\'' | b'"' | b'<')) {
+                    return true;
+                }
+                let mut rest = &source[at + word.len()..];
+                if *word == "CALLER" {
+                    rest = rest.strip_prefix('S').unwrap_or(rest);
+                }
+                // `CALLER::CALLER::OUTER::x`: the chain continues past more
+                // dynamic hops.
+                while let Some(more) = rest
+                    .strip_prefix("::CALLER")
+                    .or_else(|| rest.strip_prefix("::DYNAMIC"))
+                {
+                    rest = more.strip_prefix('S').unwrap_or(more);
+                }
+                rest.strip_prefix("::")
+                    .is_some_and(|tail| STATIC_CHAIN_WORDS.iter().any(|w| tail.starts_with(w)))
+            })
     })
 }
 

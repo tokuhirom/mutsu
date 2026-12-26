@@ -1101,15 +1101,12 @@ impl Compiler {
             Expr::Call { name, args, .. }
                 if args.len() == 2 && matches!(name.as_str(), "infix:<=>" | "infix:<:=>") =>
             {
-                let lowered = Self::lower_infix_assign_call(
-                    &name.resolve(),
-                    args[0].clone(),
-                    args[1].clone(),
-                );
+                let lowered =
+                    Self::lower_infix_assign_call(name.as_str(), args[0].clone(), args[1].clone());
                 self.compile_expr(&lowered);
             }
             Expr::Call { name, args, .. }
-                if let Some(call) = self.assign_operator_call(&name.resolve(), args) =>
+                if let Some(call) = self.assign_operator_call(name.as_str(), args) =>
             {
                 self.compile_expr(&call);
             }
@@ -1386,7 +1383,7 @@ impl Compiler {
                 quoted: false,
                 ..
             } if args.is_empty()
-                && let Some(kind) = crate::opcode::MopMacroKind::of_method(&name.resolve()) =>
+                && let Some(kind) = crate::opcode::MopMacroKind::of_method(name.as_str()) =>
             {
                 self.compile_expr(target);
                 self.code.emit(OpCode::MopMacro(kind));

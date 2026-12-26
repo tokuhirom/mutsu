@@ -62,7 +62,7 @@ impl Compiler {
                 self.emit_bare_word(name_idx);
             }
             Stmt::Package { name, .. } => {
-                let installed = self.qualify_package_name(&name.resolve());
+                let installed = self.qualify_package_name(name.as_str());
                 self.compile_stmt(stmt);
                 let package = Value::package(Symbol::intern(&installed));
                 let idx = self.code.add_constant(package);
