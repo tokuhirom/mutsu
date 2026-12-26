@@ -397,8 +397,7 @@ impl Interpreter {
             if decl.multi {
                 cx.role_def
                     .methods
-                    .entry(resolved_method_name.clone())
-                    .or_default()
+                    .or_default(&resolved_method_name)
                     .push(def);
             } else {
                 // A public `method STORE` and a private `method !STORE`
@@ -410,8 +409,7 @@ impl Interpreter {
                 let entry = cx
                     .role_def
                     .methods
-                    .entry(resolved_method_name.clone())
-                    .or_default();
+                    .or_default(&resolved_method_name);
                 entry.retain(|d| d.is_private != def.is_private || d.is_multi);
                 entry.push(def);
             }

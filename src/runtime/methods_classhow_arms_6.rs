@@ -177,6 +177,9 @@ impl Interpreter {
                     names.push(name.to_string());
                 }
             }
+            if registry.has_composed_populate(&type_name) {
+                names.push("POPULATE".to_string());
+            }
             Ok(Value::array(names.into_iter().map(Value::str).collect()))
     }
 
@@ -264,6 +267,9 @@ impl Interpreter {
                 {
                     table.insert(name.clone(), Value::str(name));
                 }
+            }
+            if registry.has_composed_populate(&type_name) {
+                table.insert("POPULATE".to_string(), Value::str("POPULATE".to_string()));
             }
             Ok(Value::hash(table))
     }

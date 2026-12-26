@@ -18,7 +18,7 @@
 
 use super::frame_lexical_routines::{scan_chunk, visit_code};
 use super::*;
-use crate::opcode::{CompiledCode, InnerRoutineEscape};
+use crate::opcode::{CompiledCode, CompiledTokenDeclPlan, InnerRoutineEscape};
 use crate::value::ValueView;
 use std::collections::HashSet;
 
@@ -76,6 +76,7 @@ impl Compiler {
             .iter()
             .filter(|plan| plan.frame_lexical.is_none())
             .map(|plan| plan.name)
+            .chain(self.code.lexical_rule_names())
             .collect();
         if names.is_empty() && !declares_subset {
             self.code.inner_routine_escape = InnerRoutineEscape::Returned;
@@ -115,7 +116,10 @@ impl Compiler {
     /// a `&name` read binds the siblings the routine calls.
     // Cost: O(n * r), n = `names`, r = the routines noted.
     fn inner_routines_are_bound(&self, names: &HashSet<Symbol>) -> bool {
-        self.code.token_decl_plans.is_empty()
+        self.code
+            .token_decl_plans
+            .iter()
+            .all(CompiledTokenDeclPlan::is_lexical_binding)
             && names
                 .iter()
                 .all(|name| self.registered_lexsubs.contains(name))

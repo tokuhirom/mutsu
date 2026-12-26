@@ -132,6 +132,7 @@ impl Interpreter {
             let n = crate::value::next_instance_id() | MINTED_TYPE_ID_BIT;
             format!("{name}\u{0}{n}")
         };
+        self.types.registry_mut().minted_types.insert(name.clone());
         // The builtin metamodel class this call ultimately goes through: the
         // receiver itself when it is one, else the first one on its MRO.
         let native_how = if how_class.starts_with("Metamodel::") {

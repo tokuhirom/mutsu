@@ -5041,8 +5041,14 @@ impl Compiler {
                 if self.decl_scope_depth > 0 {
                     self.note_block_lexsubs(std::slice::from_ref(stmt));
                 }
-                self.note_token_reads(body);
-                let mut captures = self.token_decl_regex_captures(body);
+                let own = match stmt {
+                    Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
+                        Some(crate::symbol::amp_sym(*name))
+                    }
+                    _ => None,
+                };
+                self.note_token_reads(body, own);
+                let mut captures = self.token_decl_regex_captures(body, own);
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);
                 if !qq_thunks.is_empty() {
                     let mut all = captures.as_deref().cloned().unwrap_or_default();
@@ -5114,9 +5120,16 @@ impl Compiler {
                 self.code.emit(OpCode::SetPragma(name_idx));
             }
             // `use experimental :pack` lets this file call `pack` / `unpack`
-            // (#13346): recorded when the `use` runs, see `experimental_pragma`.
+            // (#13346), and the other two let the code it gives to `EVAL` use
+            // the trait: recorded when the `use` runs, see `experimental_pragma`.
             Stmt::Use { module, tags, .. }
-                if module == "experimental" && tags.iter().any(|t| t == "pack") =>
+                if module == "experimental"
+                    && tags.iter().any(|t| {
+                        matches!(
+                            t.as_str(),
+                            "pack" | "cached" | crate::ast::will_complain::TAG
+                        )
+                    }) =>
             {
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 let entries = tags.iter().cloned().map(Value::str).collect::<Vec<Value>>();
