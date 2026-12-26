@@ -274,6 +274,7 @@ impl<'u> Scan<'u> {
             Stmt::ClassDecl {
                 name,
                 is_lexical: true,
+                export_tags: None,
                 ..
             }
             | Stmt::RoleDecl {
@@ -293,9 +294,6 @@ impl<'u> Scan<'u> {
                 is_my: true,
                 is_export: false,
                 ..
-            }
-            | Stmt::Package {
-                name, is_my: true, ..
             } if self.term_order && !crate::qualified::is_qualified(*name) => Some(*name),
             _ => return,
         };
