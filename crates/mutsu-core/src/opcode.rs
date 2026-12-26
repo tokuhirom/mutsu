@@ -5964,11 +5964,10 @@ pub enum OpCode {
     /// a runtime op, so the compiler additionally emits one of these at the head
     /// of the unit for each nested `use` (see `Compiler::emit_begin_preloads`).
     /// It performs only the *load* half — the lexical import stays at the `use`'s
-    /// own run position, where Raku scopes it. A load failure is swallowed: the
-    /// in-position `UseModule` reports it if control ever reaches it, so a
-    /// never-run block referring to an absent module stays as non-fatal as it is
-    /// today.
-    PreloadModule(u32),
+    /// own run position, where Raku scopes it. A module that cannot be found is
+    /// an error when it is `required`; any other load failure is swallowed, as
+    /// the in-position `UseModule` reports it if control ever reaches it.
+    PreloadModule { name_idx: u32, required: bool },
     /// `use lib EXPR`. Stack: `[paths] → []`.
     ///
     /// Pops one path, or an Array/Seq/Slip of paths, and prepends each to the

@@ -488,6 +488,34 @@ pub(crate) fn tail(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
     }
 }
 
+/// `.reverse` of a range between two numbers: it steps down from the upper
+/// end, so `(1..4.5).reverse` is `4.5 3.5 2.5 1.5` and not its list turned
+/// round.
+// Cost: O(e), e = elements.
+fn fractional_range_reversed(
+    start: &Value,
+    end: &Value,
+    excl_start: bool,
+    excl_end: bool,
+) -> Value {
+    use crate::value::compare::compare_values;
+    let below = |value: Value| crate::builtins::arith::arith_sub(value, Value::int(1));
+    let mut current = if excl_end {
+        below(end.clone())
+    } else {
+        end.clone()
+    };
+    let lowest = i32::from(excl_start);
+    let mut items = Vec::new();
+    while compare_values(&current, start) >= lowest
+        && items.len() < crate::value::to_list::MAX_RANGE_EXPAND as usize
+    {
+        let next = below(current.clone());
+        items.push(std::mem::replace(&mut current, next));
+    }
+    Value::seq(items)
+}
+
 /// The one implementation used by the List row and the native cascade. The
 /// cascade still reaches it for receivers without a List or Array dispatch
 /// shape.
@@ -558,6 +586,11 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
             }
             if crate::builtins::methods_0arg::is_infinite_range(target) {
                 return Some(Err(RuntimeError::cannot_lazy("reverse")));
+            }
+            if start.is_numeric() && end.is_numeric() {
+                return Some(Ok(fractional_range_reversed(
+                    start, end, excl_start, excl_end,
+                )));
             }
             let mut items = crate::runtime::utils::value_to_list(target);
             if items.len() == 1

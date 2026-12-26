@@ -41,6 +41,10 @@ impl Interpreter {
         let mut filled = recorded.clone();
         for index in shape.upvalues.iter().filter(missing) {
             let sym = *cc.upvalue_syms.get(*index as usize)?;
+            if let Some(value) = self.package_body_capture(data, cc, shape, sym) {
+                *filled.get_mut(*index as usize)? = Some(value);
+                continue;
+            }
             let from_capture = sym.with_str(|name| {
                 name.starts_with(|c: char| c.is_alphabetic())
                     && !crate::qualified::is_qualified(sym)
@@ -58,5 +62,48 @@ impl Interpreter {
             *filled.get_mut(*index as usize)? = Some(value.clone());
         }
         Some(Cow::Owned(filled))
+    }
+
+    /// The variable `sym` of the package body the routine `data` is declared
+    /// in, which the by-name read of a routine asks first
+    /// (`package_body_routine_read`). That read asks it of the running frame;
+    /// here the closure's is not pushed yet, so the same questions go to the
+    /// closure's package and code. `None` also when one of them has no answer
+    /// before the call: a role's body, a unit made by `EVAL`, a `for`
+    /// parameter of the name around the call, a name the body writes.
+    // Cost: one `is_empty` test while no package body declares a variable;
+    // else O(l + f), l = names of the running `for` parameters, f = names the
+    // closure's code and capture list, plus the store's probe.
+    fn package_body_capture(
+        &self,
+        data: &crate::value::SubData,
+        cc: &CompiledCode,
+        shape: &LightClosureShape,
+        sym: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        if !cc.is_routine || self.lexicals.package_lexicals.read().is_empty() {
+            return None;
+        }
+        if crate::qualified::is_global_package(data.package)
+            || crate::qualified::is_routine_scoped_package(data.package)
+            || crate::qualified::is_qualified(sym)
+            || data.fixtures.as_ref().is_some_and(|f| f.role.is_some())
+            || !self.lexicals.mainline_lexical_subs.is_empty()
+            || shape.named_captures.contains(&sym)
+            || cc.is_routine_scoped_free(sym)
+            || cc.our_over_my.contains(&sym)
+            || data.authoritative_captures.contains(&sym)
+            || data.own_cell_captures.contains(&sym)
+            || cc.authoritative_free_vars.contains(&sym)
+        {
+            return None;
+        }
+        sym.with_str(|name| {
+            if self.topic_state.name_bound_by_loop_param(name) {
+                return None;
+            }
+            let table = self.lexicals.package_lexicals.read();
+            table.get(data.package.as_str())?.get(name).cloned()
+        })
     }
 }

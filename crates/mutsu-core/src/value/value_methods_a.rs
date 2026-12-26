@@ -593,6 +593,7 @@ impl Value {
         Value::from_repr(ValueRepr::GenericRange {
             start: Arc::new(start),
             end: Arc::new(end),
+            written: None,
             excl_start,
             excl_end,
         })
