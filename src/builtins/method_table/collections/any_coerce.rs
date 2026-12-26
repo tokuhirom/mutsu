@@ -98,6 +98,12 @@ fn array(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>>
     if let Some(list) = capture_positionals(target) {
         return listify(&list, true);
     }
+    if target.is_nil() {
+        // Storing `Nil` leaves the element's default.
+        return Some(Ok(Value::real_array(vec![Value::package(
+            crate::symbol::wk::any(),
+        )])));
+    }
     listify(target, true)
 }
 
