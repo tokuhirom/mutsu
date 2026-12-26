@@ -5410,8 +5410,16 @@ impl Compiler {
             .enumerate()
             .take(crate::opcode::LITERAL_MASK_SHIFT as usize)
         {
-            if self.is_declared_native_arg(arg) || self.is_native_arithmetic_arg(arg) {
-                mask |= 1 << i;
+            if let Some(native) = self.native_arg_type(arg) {
+                // No `int` parameter takes a `uint`, so the mask tells them
+                // apart. Arithmetic on a `uint` and `$u++` answer a boxed value.
+                if crate::native_types::native_family(native) != Some("uint") {
+                    mask |= 1 << i;
+                } else if self.is_declared_native_arg(arg)
+                    && !matches!(Self::peel_assign_parens(arg), Expr::PostfixOp { .. })
+                {
+                    mask |= crate::opcode::unsigned_native_bits(i);
+                }
             } else if self.is_native_literal_arg(arg) {
                 mask |= 1 << (i as u32 + crate::opcode::LITERAL_MASK_SHIFT);
             }
