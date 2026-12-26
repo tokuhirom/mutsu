@@ -145,7 +145,9 @@ pub fn nominal_type_skips_item_wrap(tc: &str) -> Option<bool> {
 
 // Cost: O(len(tc)) plus O(m) for a catalog type, m = its MRO length.
 fn nominal_type_skips_item_wrap_uncached(tc: &str) -> Option<bool> {
-    let base = nominal_base(tc);
+    // The parser pins a core type's name with `CORE::` where a `my` type of
+    // the program has it too.
+    let base = nominal_base(tc.strip_prefix("CORE::").unwrap_or(tc));
     // A sized buffer alias (`buf8`, `blob16`, ...) names its parameterized
     // type (`Buf[uint8]`), which is the catalog's key (#20199).
     // `utf8`/`utf16` are catalog rows of their own, so the catalog answers first.

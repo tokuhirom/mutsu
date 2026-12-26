@@ -3,7 +3,7 @@ use Test;
 # A `my subset` of a block that takes the name of a core type, or of a subset
 # around the block, means nothing to code written outside the block (#24157).
 
-plan 24;
+plan 28;
 
 my &closure = -> UInt:D $a { $a };
 sub takes(UInt $a) { $a }
@@ -64,3 +64,16 @@ is above(3), 'above 3', 'after the block';
 
 throws-like { takes(-1) }, X::TypeCheck::Binding, 'the message names the type as written',
     message => /'expected UInt but got Int'/;
+
+# A parameter of a core role binds its argument as it does without the block.
+{
+    my class Positional { has $.v }
+    my class Associative { }
+}
+sub count(Positional $w) { my $n = 0; $n++ for $w; $n }
+is count([1, 2, 3]), 3, 'a Positional parameter has no item container';
+is count((1, 2).Seq), 2, 'and takes a Seq';
+sub count-defined(Positional:D $w) { my $n = 0; $n++ for $w; $n }
+is count-defined([1, 2, 3]), 3, 'with a smiley';
+sub count-pairs(Associative $w) { my $n = 0; $n++ for $w; $n }
+is count-pairs({ a => 1, b => 2 }), 2, 'an Associative parameter has none either';
