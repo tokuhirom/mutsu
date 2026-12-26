@@ -6,3 +6,5 @@
 - A `uint` variable or element no longer ranks as an `int` argument of a `multi`,
   and an operation on an `int` beside `uint` and `int` candidates is not
   ambiguous (#23866).
+- The replacement of `s///` reads what code of the pattern assigned:
+  `s/ {$x = "z"} a /$x/` (#24508).
