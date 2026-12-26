@@ -869,8 +869,11 @@ impl Compiler {
                         // sinks each of its elements: an `nqp::while` there runs eagerly
                         // (Math::Combinatorics' `(my $j := $!k), nqp::while(...), ...`)
                         // instead of building a lazy Seq nobody pulls.
+                        // The line marker of `use Test` is no named argument of a
+                        // called block: it stays the plain Pair it was.
                         if named_arg_list
                             && matches!(elem, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
+                            && !(code_arg_list && Self::is_callsite_line_marker(elem))
                         {
                             c.mint_named_pair = true;
                         }

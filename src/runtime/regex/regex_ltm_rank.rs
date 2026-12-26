@@ -54,7 +54,11 @@ pub(super) fn ltm_atom_mode(atom: &RegexAtom) -> LtmAtomMode<'_> {
         // `<G::x>`): Rakudo's NFA looks the rule up by name as a method of the
         // cursor, finds none, and puts a fate there -- even when the package is
         // the grammar's own (verified against `raku`; issue #9053).
-        RegexAtom::Named(name) if crate::qualified::is_qualified(name.spec().lookup_sym) => {
+        RegexAtom::Named(name)
+            if crate::qualified::is_qualified(name.spec().lookup_sym)
+                // Written `<c>`: a lexical rule bound to its declaration.
+                && !name.spec().lookup_name.contains("::&") =>
+        {
             LtmAtomMode::Terminate
         }
         // Backreferences depend on a capture made so far in THIS match, not on

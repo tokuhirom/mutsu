@@ -707,14 +707,14 @@ impl RuntimeError {
         self.control == Some(Control::Done)
     }
 
-    /// Check if this error represents an X::CompUnit::UnsatisfiedDependency error.
+    /// Whether the exception is an `X::CompUnit::UnsatisfiedDependency`, with
+    /// or without the `X::Comp` a `use` mixes in.
+    // Cost: O(1).
     pub fn is_unsatisfied_dependency(&self) -> bool {
-        if let Some(ref ex) = self.exception
-            && let ValueView::Instance { class_name, .. } = ex.view()
-        {
-            return class_name.as_str() == "X::CompUnit::UnsatisfiedDependency";
-        }
-        false
+        self.exception.as_deref().is_some_and(|exception| {
+            matches!(without_mixin(exception).view(), ValueView::Instance { class_name, .. }
+                if class_name.as_str() == "X::CompUnit::UnsatisfiedDependency")
+        })
     }
 
     /// Whether this error says that `module` itself could not be found, as
@@ -722,16 +722,15 @@ impl RuntimeError {
     // Cost: O(n), n = length of the module name.
     pub fn is_missing_module(&self, module: &str) -> bool {
         self.is_unsatisfied_dependency()
-            && self
-                .exception
-                .as_ref()
-                .is_some_and(|exception| match exception.view() {
+            && self.exception.as_ref().is_some_and(|exception| {
+                match without_mixin(exception).view() {
                     ValueView::Instance { attributes, .. } => attributes
                         .as_map()
                         .get("specification")
                         .is_some_and(|spec| spec.to_string_value() == module),
                     _ => false,
-                })
+                }
+            })
     }
 
     /// Check if this error represents a method-not-found error.
@@ -1148,6 +1147,16 @@ impl RuntimeError {
             ..Self::new("")
         }
     }
+}
+
+/// `exception` without the roles mixed into it.
+// Cost: O(d), d = nested mixins.
+fn without_mixin(exception: &Value) -> &Value {
+    let mut inner = exception;
+    while let ValueView::Mixin(value, _) = inner.view() {
+        inner = value;
+    }
+    inner
 }
 
 #[cfg(test)]

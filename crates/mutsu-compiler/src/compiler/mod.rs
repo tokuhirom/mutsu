@@ -1214,6 +1214,7 @@ mod module_unit_sets;
 mod module_variable;
 mod native_args;
 mod native_str_coercion;
+mod native_views;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
 pub mod nqp_container_test;
@@ -1412,6 +1413,12 @@ pub struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// The `my regex` / `token` / `rule` names of the active scopes with their
+    /// scope level, which `MY::` lists as `&name`.
+    scope_rule_decls: Vec<(usize, Symbol)>,
+    /// The names among the block-declared routines (`block_lexsub_decls`,
+    /// `enclosing_lexsubs`) that a `my regex` declares.
+    lexical_rules: Vec<Symbol>,
     /// Mainline blocks whose routines may be block-lexical frame lexicals,
     /// innermost last (ADR-20766, `block_lexical_routines.rs`).
     block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
@@ -1700,6 +1707,13 @@ pub struct Compiler {
     /// The native type of each natively typed attribute of the type whose
     /// method is being compiled: `!x` for `$!x`, `@!x` (the element type).
     native_attributes: std::sync::Arc<HashMap<String, String>>,
+    /// The aliases of native variables and elements, with their type: `$m` and
+    /// `\m` of `:= $n`, the topic or raw parameter of a loop over
+    /// `my int @n` (see `native_views.rs`).
+    native_views: HashMap<String, String>,
+    /// The native type of the items the callback compiled next is called
+    /// with (`@n.map({ ... })`). Consumed by that callback.
+    pending_callback_native: Option<String>,
     /// While a class declaration's methods compile (`add_class_decl_plan`):
     /// the outer names they write, and those they rebind, which the class
     /// body's own declaration of the name gives a shared cell
@@ -2096,7 +2110,7 @@ pub struct Compiler {
     pending_rw_arg_list_callee: Option<String>,
     /// When true, the next `Expr::ArrayLiteral` compiled is the argument list
     /// of a parser-rewritten lvalue call (`$o.m($k, :d(0)) = v`,
-    /// `f($k, :d(0)) = v`): a fat-arrow / colonpair element is a NAMED
+    /// `f($k, :d(0)) = v`, `$code($k, :d(0)) = v`): a fat-arrow / colonpair element is a NAMED
     /// argument of the real callee, so it mints the named flavour (ADR-0021)
     /// as a call's own argument list would. Read and cleared at entry, like
     /// `pending_rw_arg_list_callee`.
@@ -2770,6 +2784,8 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            scope_rule_decls: Vec::new(),
+            lexical_rules: Vec::new(),
             block_lex_marks: Vec::new(),
             decl_transparent_levels: Vec::new(),
             unit_block_lexical_types: Default::default(),
@@ -2833,6 +2849,8 @@ impl Compiler {
             class_body_static_code_vars: HashSet::new(),
             class_body_our_code_vars: HashSet::new(),
             native_attributes: Default::default(),
+            native_views: HashMap::new(),
+            pending_callback_native: None,
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
@@ -4834,6 +4852,7 @@ impl Compiler {
         self.scope_routine_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexsub_decls.retain(|&(level, _)| level <= depth);
+        self.scope_rule_decls.retain(|&(level, _)| level <= depth);
         self.block_lexical_type_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexical_subset_decls
@@ -5500,6 +5519,7 @@ impl Compiler {
                     _ => None,
                 };
             }
+            Expr::BareWord(name) => return self.native_term_type(name),
             Expr::Var(name) | Expr::AssignExpr { name, .. } => name,
             Expr::CompoundAssign { target, .. }
             | Expr::PostfixOp {
@@ -5520,9 +5540,7 @@ impl Compiler {
             }
             _ => return None,
         };
-        self.local_types
-            .get(variable)
-            .or_else(|| self.native_attributes.get(variable))
+        self.declared_or_viewed_type(variable)
             .filter(|type_constraint| native(variable, type_constraint))
             .map(String::as_str)
     }
@@ -5691,10 +5709,10 @@ impl Compiler {
                 .is_some_and(|(_, outer)| outer.iter().any(|scope| scope.contains_key(name)))
     }
 
-    /// [`Self::add_arg_sources_constant`] for a method call, which also tells
+    /// [`Self::add_arg_sources_constant`] for a method or `&name` call, which also tells
     /// which arguments are native values (#23866).
     // Cost: O(n), n = AST nodes of the arguments.
-    fn add_method_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
+    fn add_typed_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         self.add_arg_sources(args, true)
     }
 

@@ -993,15 +993,15 @@ pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 /// (`raku-doc/doc/Language/control.rakudoc`), and Rakudo's answer there is an
 /// artifact of the *lowering* it chose for that particular matcher syntax, not
 /// of the comparison's runtime result — `(Any ~~ 2)` written as an ordinary
-/// expression is `Bool::False`, yet `given Any { when 2 {…} }` is `Int 0`.
-/// Measured against Rakudo v2026.06 (ADR-0052 §2.4):
+/// expression is `Bool::False`, yet `given 2 { when Str {…} }` is `Int 0`.
+/// Measured against Rakudo v2026.11 (ADR-0052 §2.4; v2026.06 also answered
+/// `0` for a literal constant against a type object):
 ///
 /// | matcher syntax | topic | Rakudo |
 /// |---|---|---|
 /// | literal type object (`when Str`, `when Nil`) | anything | `0` |
-/// | literal constant (`when 2`, `when "y"`) | type object | `0` |
-/// | literal constant | defined | `Bool::False` |
-/// | anything else (`when $m`, `when /x/`, `when 1..2`, `when {…}`, `when CONSTANT`) | anything | `Bool::False` |
+/// | a regex (`when /x/`, `when $regex`) | anything | `Nil` |
+/// | anything else (`when 2`, `when "y"`, `when $m`, `when 1..2`, `when {…}`, `when CONSTANT`) | anything | `Bool::False` |
 ///
 /// So the clause needs to know how its matcher was spelled; the runtime value
 /// alone cannot tell `when Str` from `when $mt` (both are the `Str` type
@@ -1009,15 +1009,15 @@ pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum WhenMatcherKind {
-    /// A literal token (`when 2`, `when "y"`, `when Nil`): `Int 0` when either
-    /// the matcher or the topic is a type object, `Bool::False` otherwise.
+    /// A literal token (`when 2`, `when "y"`, `when Nil`): `Int 0` when the
+    /// matcher is a type object, `Bool::False` otherwise.
     Literal,
     /// A bare name (`when Str`, `when Foo`, `when C2`): `Int 0` only when the
     /// name resolved to a type object. A named `constant` reaches here too and
     /// is `Bool::False`, which is why this is not merged with `Literal`.
     BareName,
     /// Anything the source had to evaluate (a variable, a call, a regex, a
-    /// range, a block): always `Bool::False`.
+    /// range, a block): `Nil` for a regex, else `Bool::False`.
     Computed,
 }
 
@@ -8934,6 +8934,12 @@ pub struct CompiledCode {
     /// verdict, and the runtime decides from the receiver's List-vs-Array
     /// identity instead (`MapGrepPlanSlot::immutable_source`).
     pub topic_site_decided: bool,
+    /// The names this block reads as native values, each with its type and
+    /// whether it was declared with it: the native variables around it, and
+    /// their aliases. The body of a
+    /// `.map`/`.grep`/`.first` callback is compiled again on its own, where no
+    /// declaration says so (#23866).
+    pub visible_natives: Vec<(Symbol, Symbol, bool)>,
     /// The declarator documentation (`#|`/`#=`) of the anonymous sub or
     /// block this chunk is the body of; `.WHY` on the closure reads it
     /// (ADR-0136).
@@ -11147,6 +11153,7 @@ impl CompiledCode {
             pointy_alias_param: false,
             immutable_topic: false,
             topic_site_decided: false,
+            visible_natives: Vec::new(),
             declarator_doc: None,
             writes_topic: false,
             declared_in_routine: false,
@@ -11738,6 +11745,12 @@ impl CompiledCode {
                 for name in &self.outer_ref_names {
                     set.insert(Symbol::intern(name));
                 }
+                // A `my regex` that a regex literal here calls.
+                set.extend(
+                    self.lexsub_refs
+                        .iter()
+                        .map(|name| crate::symbol::amp_sym(*name)),
+                );
                 Some(set)
             })
             .as_ref()

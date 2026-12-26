@@ -30,6 +30,25 @@ impl Interpreter {
         RuntimeError::assignment_ro_value(list).refusing(held)
     }
 
+    /// An element store answers its element, an item: a lazy list on top of
+    /// the stack is marked as one, so that a later sink leaves it alone.
+    // Cost: O(1).
+    fn itemize_stored_lazy_list(&mut self) {
+        let Some(top) = self.stack.last_mut() else {
+            return;
+        };
+        if !top.is_lazy_list_value() {
+            return;
+        }
+        let item = match top.view() {
+            ValueView::LazyList(list) if !list.is_itemized() => {
+                Value::lazy_list(crate::gc::Gc::new(list.with_itemized()))
+            }
+            _ => return,
+        };
+        *top = item;
+    }
+
     /// `result` of the element store at `ip`: a refused element is named when
     /// the store is a read-modify-write's (`@a[0] += 1`), and is the argument
     /// no candidate takes when it is a step's (`@a[0][1]++`).
@@ -42,6 +61,7 @@ impl Interpreter {
         result: Result<(), RuntimeError>,
     ) -> Result<(), RuntimeError> {
         let Err(mut err) = result else {
+            self.itemize_stored_lazy_list();
             return Ok(());
         };
         let Some(site) = code.compound_store_at(ip) else {

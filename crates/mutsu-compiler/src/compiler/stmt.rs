@@ -916,7 +916,20 @@ impl Compiler {
                 );
                 let saved_suppress = self.suppress_list_var_alias;
                 self.suppress_list_var_alias |= sunk_var_list;
-                self.with_stmt_root(|c| c.compile_condition_expr(expr));
+                // `regex { a };` is a routine: sunk, it matches nothing.
+                let tree = match expr {
+                    Expr::RegexLiteral { tree, .. } => Some(tree),
+                    Expr::Literal(lit) => lit.as_regex().and_then(|regex| regex.source_tree()),
+                    _ => None,
+                };
+                let declared = tree.is_some_and(|tree| tree.declaration_kind.is_some());
+                self.with_stmt_root(|c| {
+                    if declared {
+                        c.compile_expr(expr);
+                    } else {
+                        c.compile_condition_expr(expr);
+                    }
+                });
                 self.suppress_list_var_alias = saved_suppress;
                 self.sunk_list_assign_result = false;
                 // Rakudo 6.c never reported a sunk `start` whose exception nobody
@@ -936,9 +949,11 @@ impl Compiler {
                 // An element bind (`%h<k> := $seq;`) is never sunk either: its
                 // value is the bound value itself (#18260), and rakudo leaves
                 // a bound Seq unconsumed.
-                if Self::stmt_is_pointy_bind_call(expr) || Self::stmt_value_is_index_bind(expr) {
+                if Self::stmt_is_pointy_bind_call(expr) {
                     self.code.emit(OpCode::Pop);
-                } else if Self::stmt_value_is_assignment(expr) {
+                } else if Self::stmt_value_is_index_bind(expr)
+                    || Self::stmt_value_is_assignment(expr)
+                {
                     self.code.emit(OpCode::SinkPopAssign);
                 } else if let Expr::Call { name, .. } = expr {
                     // A routine call's value: whether its `sink` runs depends on
@@ -1592,6 +1607,10 @@ impl Compiler {
                     // (#21120). The block's exit restores the outer entry.
                     self.local_types.remove(name.as_str());
                 }
+                let is_alias = bind.is_some() || marks.bound || marks.sigilless_decl;
+                let term =
+                    marks.sigilless_decl || marks.term == crate::ast::var_marks::TermMark::Bound;
+                self.note_native_view(name, term, is_alias.then_some(expr));
                 if !name.starts_with(['@', '%', '&'])
                     && !marks.signature_element
                     && !*is_our
@@ -2515,6 +2534,9 @@ impl Compiler {
                 op: op @ (AssignOp::Assign | AssignOp::Bind),
                 target_is_sigilless,
             } if name != "*PID" => {
+                if matches!(op, AssignOp::Bind) {
+                    self.note_native_view(name, *target_is_sigilless, Some(expr));
+                }
                 // ADR-0061: inside a routine whose signature declares a `$self`
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
@@ -3854,11 +3876,13 @@ impl Compiler {
                         topic_slot,
                     })
                 };
+                let topic_native = self.native_item_type(topic);
                 let topic_scope = self.enter_topic_slot_scope(
                     topic_slot,
                     topic_readonly,
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
+                let outer_native = self.enter_native_topic(topic_native);
                 let block_local_idx = (!*is_statement_modifier
                     && Self::branch_declares_block_local(body))
                 .then(|| {
@@ -3968,6 +3992,7 @@ impl Compiler {
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
                 }
+                self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
                     self.code.emit(OpCode::GivenLeave);
@@ -5046,13 +5071,25 @@ impl Compiler {
                 if self.decl_scope_depth > 0 {
                     self.note_block_lexsubs(std::slice::from_ref(stmt));
                 }
-                let own = match stmt {
-                    Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
-                        Some(crate::symbol::amp_sym(*name))
-                    }
-                    _ => None,
-                };
-                let mut captures = self.token_decl_regex_captures(body, own);
+                if let Stmt::TokenDecl {
+                    name, is_my: true, ..
+                }
+                | Stmt::RuleDecl {
+                    name, is_my: true, ..
+                } = stmt
+                {
+                    self.note_scope_rule(*name);
+                }
+                let mut captures = self.token_decl_regex_captures(body);
+                // A recursive rule's `<name>` is the rule being declared, and a
+                // parameter is the rule's own: neither is a name of a scope
+                // around it.
+                if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
+                    captures = Self::without_own_names(captures, *name, params);
+                }
+                if let Some(captures) = &captures {
+                    self.note_regex_lexsubs(captures);
+                }
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);
                 if !qq_thunks.is_empty() {
                     let mut all = captures.as_deref().cloned().unwrap_or_default();

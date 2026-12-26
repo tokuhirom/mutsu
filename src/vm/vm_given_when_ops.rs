@@ -751,11 +751,7 @@ impl Interpreter {
             let v = if statement_modifier {
                 Value::slip(Vec::new())
             } else {
-                when_falsy_value(
-                    matcher_kind,
-                    &cond_val,
-                    self.env().get_sym(crate::symbol::wk::topic()),
-                )
+                when_falsy_value(matcher_kind, &cond_val)
             };
             self.stack.push(v);
         }
@@ -850,19 +846,18 @@ impl Interpreter {
 /// is an artifact of the lowering it picked for the matcher's *syntax*, not
 /// of the comparison's runtime result — see [`WhenMatcherKind`] for the
 /// measured table this reproduces.
-fn when_falsy_value(
-    matcher_kind: WhenMatcherKind,
-    matcher: &Value,
-    topic: Option<&Value>,
-) -> Value {
+// Cost: O(1).
+fn when_falsy_value(matcher_kind: WhenMatcherKind, matcher: &Value) -> Value {
     let is_type_object = |v: &Value| !crate::runtime::types::value_is_defined(v);
+    // A regex answers its failed match.
+    if Interpreter::is_regex_like_value(matcher) {
+        return Value::NIL;
+    }
     let zero = match matcher_kind {
         // `when Str` / `when Foo`: a type-object matcher lowers to an
         // `nqp::istype` test whose native-int 0 boxes as `Int`. A bare name
         // that resolved to a *value* (a named `constant`) does not.
-        WhenMatcherKind::BareName => is_type_object(matcher),
-        // `when 2`: the same boxing happens when the topic is undefined.
-        WhenMatcherKind::Literal => is_type_object(matcher) || topic.is_none_or(is_type_object),
+        WhenMatcherKind::BareName | WhenMatcherKind::Literal => is_type_object(matcher),
         WhenMatcherKind::Computed => false,
     };
     if zero { Value::int(0) } else { Value::FALSE }

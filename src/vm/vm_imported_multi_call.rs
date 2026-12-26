@@ -104,9 +104,15 @@ impl Interpreter {
             return Ok(Miss(None));
         }
         let args = self.stack.split_off(start);
-        let Some(arg_keys) =
-            self.multi_arg_type_keys_with_named_at(&args, &crate::runtime::CallSite::none())
-        else {
+        // A native argument picks another candidate than a boxed one.
+        let site = crate::runtime::CallSite {
+            literal_native_args: crate::vm::vm_call_helpers::native_args_mask(
+                code,
+                arg_sources_idx,
+            ),
+            ..crate::runtime::CallSite::none()
+        };
+        let Some(arg_keys) = self.multi_arg_type_keys_with_named_at(&args, &site) else {
             self.stack.extend(args);
             return Ok(Miss(None));
         };

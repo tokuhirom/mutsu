@@ -56,7 +56,10 @@ pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     }
     let block_start = rest;
     let (rest, mut body) = {
-        let _pkg = super::super::simple::push_package_path(&name);
+        let _pkg = super::super::simple::push_package_path(
+            &name,
+            super::super::simple::PackageBody::Package,
+        );
         package_body_block(rest)?
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, block_start, rest, &body);
