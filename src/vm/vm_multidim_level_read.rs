@@ -91,5 +91,5 @@ pub(crate) fn is_core_scalar(value: &Value) -> bool {
             | ValueView::Complex(..)
             | ValueView::Bool(_)
             | ValueView::Str(_)
-    )
+    ) || crate::value::types::is_plain_allomorph(value)
 }

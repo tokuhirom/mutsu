@@ -6906,6 +6906,9 @@ pub enum InnerRoutineEscape {
 pub struct EvalScope {
     /// The variables those scopes declare, sorted.
     pub names: Vec<String>,
+    /// The terms among [`Self::names`] that name a type there, sorted: an
+    /// imported role, a `constant` of a type (`Compiler::bareword_names_type`).
+    pub type_terms: Vec<String>,
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,
