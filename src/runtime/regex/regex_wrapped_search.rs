@@ -194,7 +194,7 @@ impl Interpreter {
     /// to, or a new code object of an anonymous one.
     // Cost: O(1), or as `regex_routine_as_regex_value` for a reference that
     // captured no value.
-    fn regex_below_wrappers(&self, routine: &Value) -> Value {
+    pub(in crate::runtime) fn regex_below_wrappers(&self, routine: &Value) -> Value {
         match routine.view() {
             ValueView::Routine {
                 captured_regex: Some(regex),

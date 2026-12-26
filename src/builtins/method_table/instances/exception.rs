@@ -384,6 +384,11 @@ fn compile_time_gist(target: &Value, message: &str) -> Option<String> {
         return None;
     }
     let file = set("filename").map(|f| f.to_string_value());
+    if class_of(target) == "X::Comp::Group"
+        && let Some(report) = group_gist(target, file.as_deref())
+    {
+        return Some(report);
+    }
     let mut out = match &file {
         Some(file) => format!("===SORRY!=== Error while compiling {file}\n"),
         None => "===SORRY!=== Error while compiling:\n".to_string(),
@@ -416,6 +421,39 @@ fn compile_time_gist(target: &Value, message: &str) -> Option<String> {
         for line in details.lines() {
             out.push_str(&format!("\n  {line}"));
         }
+    }
+    Some(out)
+}
+
+/// `X::Comp::Group.gist` of a group whose errors all have a position: a bare
+/// heading, then each error with its own. `file` is the unit of an error that
+/// names none.
+// Cost: O(e + m), e = errors in the group, m = chars of their messages and
+// excerpts.
+fn group_gist(target: &Value, file: Option<&str>) -> Option<String> {
+    let mut parts = crate::value::to_list::value_to_list(&attr(target, "sorrows")?);
+    parts.push(attr(target, "panic")?);
+    if attr(target, "worries")
+        .is_some_and(|worries| !crate::value::to_list::value_to_list(&worries).is_empty())
+    {
+        return None;
+    }
+    let mut out = "===SORRY!===".to_string();
+    for part in &parts {
+        let part = part.deref_container();
+        let part = match part.view() {
+            ValueView::Mixin(inner, _) => inner.as_ref().clone(),
+            _ => part.clone(),
+        };
+        let text = |name: &str| attr(&part, name).map(|v| v.deref_container().to_string_value());
+        out.push_str(&format!(
+            "\n{}\nat {}:{}\n------> {}<HERE>{}",
+            text("message")?,
+            text("filename").as_deref().or(file).unwrap_or_default(),
+            text("line")?,
+            text("pre")?,
+            text("post").unwrap_or_default()
+        ));
     }
     Some(out)
 }

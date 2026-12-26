@@ -426,13 +426,15 @@ impl crate::runtime::dispatch_state::DispatchState {
 
     /// The cell of a new clone of the routine whose cell is `cell`, made when
     /// its declaration runs again (a new entry of its scope): it starts from
-    /// `cell`'s composition and keeps only the wraps a `BEGIN` made.
-    // Cost: O(c), c = entries of the chain.
+    /// the composition its declaration gave it and keeps only the wraps a
+    /// `BEGIN` made.
+    // Cost: O(c + l), c = entries of the chain, l = composition layers.
     pub(crate) fn fresh_clone_cell(
         &self,
         cell: &crate::value::RoutineCell,
     ) -> crate::value::RoutineCell {
         let fresh = cell.forked();
+        fresh.restore_declared_composition();
         let wraps = self.wraps.read();
         fresh.edit_wrappers(|chain| chain.retain(|(h, _)| wraps.static_handles.contains(h)));
         fresh
