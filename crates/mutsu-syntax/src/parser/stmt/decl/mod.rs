@@ -136,7 +136,7 @@ pub fn typed_default_expr(type_name: &str) -> Expr {
 /// starts as. `None` for a `Mu` variable with an `is default(...)` among
 /// `traits`: the trait gives it its first value.
 // Cost: O(t), t = number of traits.
-pub(super) fn seed_type<'a>(
+pub fn seed_type<'a>(
     constraint: Option<&'a str>,
     traits: &[(String, Option<Expr>)],
 ) -> Option<&'a str> {
