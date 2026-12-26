@@ -1209,6 +1209,19 @@ impl Compiler {
                 self.compile_expr(&lowered);
             }
             Expr::Call { name, args, listop }
+                if *name == crate::sym!("map")
+                    && let [block, list] = args.as_slice()
+                    && super::list_item_cells::block_writes_items(block)
+                    && let Some(items) =
+                        self.core_list_cells(list, super::list_item_cells::chained_items) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args: vec![block.clone(), items],
+                    listop: *listop,
+                });
+            }
+            Expr::Call { name, args, listop }
                 if self.unit_writes.pair_values
                     && matches!(name.as_str(), "sort" | "reverse")
                     && let [list @ Expr::HashVar(_)] = args.as_slice()
@@ -1413,6 +1426,29 @@ impl Compiler {
                 && let Some(body) = protect_region::in_place_body(args) =>
             {
                 self.compile_protect_region(expr, target, &args[0], body);
+            }
+            // `@a.unique.map({ $_ = 9 })`: the block writes the items it is given.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar,
+            } if matches!(name.as_str(), "map" | "flatmap")
+                && let [block] = args.as_slice()
+                && super::list_item_cells::block_writes_items(block)
+                && let Some(items) =
+                    self.core_list_cells(target, super::list_item_cells::chained_items) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(items),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
             }
             // `.value++ for %h.sort`: the Pairs share the values' containers.
             Expr::MethodCall {
