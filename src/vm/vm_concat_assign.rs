@@ -54,7 +54,7 @@ impl Interpreter {
         seed: bool,
     ) -> Result<(), RuntimeError> {
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
-        if self.try_concat_assign_attr_in_place(code, slot as usize, &rhs)
+        if self.try_concat_assign_attr_in_place(code, slot as usize, &rhs, seed)
             || self.try_concat_assign_local_in_place(code, slot as usize, &rhs)?
         {
             self.publish_state_local(code, slot);
@@ -86,7 +86,9 @@ impl Interpreter {
     /// the attribute map's write lock, so the append owns the buffer.
     ///
     /// Taken only when the store the general path would run is the identity
-    /// for a `Str` result: both sides plain `Str`, no user `infix:<~>` /
+    /// for a `Str` result: a plain `Str` operand onto a plain `Str`, or onto
+    /// an attribute with no value yet where `~=` starts from `''` (`seed`; the
+    /// spelled-out `$!x = $x ~ ...` warns there instead), no user `infix:<~>` /
     /// `infix:<~=>`, no declared, attribute or `where` constraint on the
     /// attribute (a check that could fail must see the old value intact), and
     /// no env mirror of the slot (another holder of the string).
@@ -95,6 +97,7 @@ impl Interpreter {
         code: &CompiledCode,
         idx: usize,
         rhs: &Value,
+        seed: bool,
     ) -> bool {
         let Some((bare, is_private, sigil)) = code.local_attr_key(idx) else {
             return false;
@@ -103,10 +106,11 @@ impl Interpreter {
             return false;
         };
         if sigil != '$'
-            || !self
-                .locals
-                .get(idx)
-                .is_some_and(|v| matches!(v.view(), ValueView::Str(_)))
+            || !self.locals.get(idx).is_some_and(|v| match v.view() {
+                ValueView::Str(_) => true,
+                ValueView::Package(_) | ValueView::Nil => seed,
+                _ => false,
+            })
             || code.needs_env_sync.get(idx).copied().unwrap_or(true)
             || code.mirrors_all_params()
             || self.user_infix_override("infix:<~>")
