@@ -13,5 +13,3 @@ Also corrected:
   (`X::Attribute::Package` in a module or package).
 - `.get`, `.getc` and `.readchars` skip a UTF-8 byte order mark at the start of
   a file.
-- A window of `substr-rw` keeps the length it was asked for, and every store to
-  it starts from the original string.

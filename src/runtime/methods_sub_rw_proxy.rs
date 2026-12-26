@@ -4,16 +4,11 @@
 use super::*;
 use crate::ast::{AssignOp, Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
-use crate::token_kind::TokenKind;
 
-/// Name of the hidden lexical holding the window length.
+/// Name of the hidden lexical both Proxy closures share for the window length.
 const LEN_VAR: &str = "__mutsu_sub_rw_len";
 /// Name of the STORE closure's value parameter.
 const STORE_VALUE_VAR: &str = "__mutsu_sub_rw_store_value";
-/// Name of the hidden lexical holding the string `substr-rw` was called on.
-const WHOLE_VAR: &str = "__mutsu_sub_rw_whole";
-/// Name of the hidden lexical holding where the window ends in that string.
-const END_VAR: &str = "__mutsu_sub_rw_end";
 /// Names of the hidden lexicals holding the window start and the target value.
 const START_VAR: &str = "__mutsu_sub_rw_start";
 const TARGET_VAR: &str = "__mutsu_sub_rw_target";
@@ -56,10 +51,10 @@ fn plain_param(name: &str) -> ParamDef {
 impl Interpreter {
     /// Create a Proxy for `substr-rw` binding over the source variable's shared
     /// cell, which the VM hands over: FETCH returns the current window of the
-    /// cell's string; STORE puts the value in the place of the window of the
-    /// string `substr-rw` was called on. Like rakudo's, the window keeps its
-    /// length: after `$r = "ZZ"` a later `$r = "W"` replaces both chars
-    /// (#9216), and `$r` still reads as many chars as were asked for.
+    /// cell's string; STORE splices into it. Like rakudo's, the window's length
+    /// follows each STORE: after `$r = "ZZ"` the Proxy spans the two new chars,
+    /// so a later `$r = "W"` replaces both (#9216). The length lives in a
+    /// `ContainerRef` cell both closures capture.
     // Cost: O(n), n = chars of the variable's string (the window is resolved
     // against it once).
     pub(crate) fn make_substr_rw_proxy(
@@ -72,13 +67,7 @@ impl Interpreter {
         let args = args.iter().map(Value::deref_container).collect();
         let args = self.substr_rw_positions(&target, args)?;
         let (start, end) = self.resolve_substr_rw_range(&args, str_len)?;
-        // The window is as long as it was asked for, past the string's end too.
-        let asked = args.get(1).and_then(|want| match want.view() {
-            ValueView::Int(chars) => usize::try_from(chars).ok(),
-            _ => None,
-        });
-        let len = (end - start).max(asked.unwrap_or(0));
-        Ok(self.make_sub_rw_proxy("substr", "substr-rw", cell, start, len, Some((target, end))))
+        Ok(self.make_sub_rw_proxy("substr", "substr-rw", cell, start, end - start, true))
     }
 
 
@@ -115,18 +104,18 @@ impl Interpreter {
             buf,
             start,
             end - start,
-            None,
+            false,
         ))
     }
 
     /// The shared FETCH/STORE pair: FETCH is `TARGET.<read>(START, LEN)`,
     /// STORE is the `<rw>(TARGET, START, LEN) = v` lvalue assignment. With
-    /// `whole`, the string `substr-rw` was called on and the window's end in it, STORE instead puts the
-    /// value between what that string had before and after the window.
+    /// `track_len`, STORE also moves the window's length to the stored
+    /// value's `.chars`.
     ///
-    /// The bodies name the target, the window start and the length as
+    /// The bodies name the target, the window start and the length cell as
     /// captured lexicals, never as literals, so one body per `(read_method,
-    /// rw_routine)` serves every Proxy and is compiled once
+    /// rw_routine, track_len)` serves every Proxy and is compiled once
     /// (`synthesized_closure_code`): neither closure runs through the
     /// tree-walk carrier. The target is the source variable's shared cell (or
     /// the buffer itself), captured, so no closure names a variable of the
@@ -138,17 +127,12 @@ impl Interpreter {
         target: Value,
         start: usize,
         len: usize,
-        whole: Option<(Value, usize)>,
+        track_len: bool,
     ) -> Value {
         let mut env = crate::env::Env::new();
-        env.insert(LEN_VAR.to_string(), Value::int(len as i64));
+        env.insert(LEN_VAR.to_string(), Value::int(len as i64).into_container_ref());
         env.insert(START_VAR.to_string(), Value::int(start as i64));
         env.insert(TARGET_VAR.to_string(), target);
-        let keeps_whole = whole.is_some();
-        if let Some((whole, end)) = whole {
-            env.insert(WHOLE_VAR.to_string(), whole);
-            env.insert(END_VAR.to_string(), Value::int(end as i64));
-        }
         let target_expr = || Expr::Var(TARGET_VAR.to_string());
         let window = || {
             vec![
@@ -172,42 +156,27 @@ impl Interpreter {
             env.clone(),
         );
 
-        let store_body = if keeps_whole {
-            let part = |args: Vec<Expr>| Expr::MethodCall {
-                target: Box::new(Expr::Var(WHOLE_VAR.to_string())),
-                name: crate::sym!("substr"),
-                args,
-                modifier: None,
-                quoted: false, sugar: false,
-            };
-            let infix = |left: Expr, op: TokenKind, right: Expr| Expr::Binary {
-                left: Box::new(left),
-                op,
-                right: Box::new(right),
-                form: Default::default(),
-            };
-            let var = |name: &str| Expr::Var(name.to_string());
-            let before = part(vec![Expr::Literal(crate::ast::Literal::int(0)), var(START_VAR)]);
-            let after = part(vec![var(END_VAR)]);
-            vec![Stmt::Assign {
-                name: TARGET_VAR.to_string(),
-                expr: infix(
-                    infix(before, TokenKind::Tilde, var(STORE_VALUE_VAR)),
-                    TokenKind::Tilde,
-                    after,
-                ),
+        let mut store_body = vec![Stmt::Expr(crate::lvalue_call::assign_named_sub(
+            rw_routine.to_string(),
+            [vec![target_expr()], window()].concat(),
+            Expr::Var(STORE_VALUE_VAR.to_string()),
+        ))];
+        if track_len {
+            store_body.push(Stmt::Assign {
+                name: LEN_VAR.to_string(),
+                expr: Expr::MethodCall {
+                    target: Box::new(Expr::Var(STORE_VALUE_VAR.to_string())),
+                    name: crate::sym!("chars"),
+                    args: Vec::new(),
+                    modifier: None,
+                    quoted: false, sugar: false,
+                },
                 op: AssignOp::Assign,
                 target_is_sigilless: false,
-            }]
-        } else {
-            vec![Stmt::Expr(crate::lvalue_call::assign_named_sub(
-                rw_routine.to_string(),
-                [vec![target_expr()], window()].concat(),
-                Expr::Var(STORE_VALUE_VAR.to_string()),
-            ))]
-        };
+            });
+        }
         let storer = sub_rw_closure(
-            &format!("sub-rw:store:{rw_routine}"),
+            &format!("sub-rw:store:{rw_routine}:{track_len}"),
             "__sub_rw_store",
             (
                 vec!["$".to_string(), STORE_VALUE_VAR.to_string()],

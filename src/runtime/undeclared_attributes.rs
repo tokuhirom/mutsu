@@ -216,8 +216,9 @@ struct UndeclaredAttributes {
     enclosing: Option<Enclosing>,
     /// The full names of the packages the walk is in.
     packages: Vec<String>,
-    /// The kind of the innermost package that is no type.
-    package_kind: PackageKind,
+    /// The kind of the innermost package that is no type; `None` in the
+    /// mainline.
+    package_kind: Option<PackageKind>,
     /// The walk is in a method that stands in no type, where no attribute is.
     /// Without a method there is no `self`, which is another error.
     in_typeless_method: bool,
@@ -245,7 +246,15 @@ impl UndeclaredAttributes {
             return;
         };
         if self.judges_methods && self.enclosing.is_none() && self.in_typeless_method {
-            self.report(no_attributes_error(self.package_kind, format!("{sigil}!{bare}")));
+            let error = match self.package_kind {
+                Some(kind) => no_attributes_error(kind, format!("{sigil}!{bare}")),
+                // Rakudo trips over the mainline here and says so.
+                None => RuntimeError::new(
+                    "Cannot look up attributes in a RakuAST::Package type object. \
+                     Did you forget a '.new'?",
+                ),
+            };
+            self.report(error);
             return;
         }
         let Some(Enclosing {
@@ -341,13 +350,13 @@ impl<'ast> Visit<'ast> for UndeclaredAttributes {
             }
             Stmt::Package { name, is_unit: false, kind, .. } => {
                 self.packages.push(self.full_name(name, false));
-                let outer = std::mem::replace(&mut self.package_kind, *kind);
+                let outer = self.package_kind.replace(*kind);
                 walk_stmt(self, stmt);
                 self.package_kind = outer;
                 self.packages.pop();
                 return;
             }
-            Stmt::Package { kind, .. } => self.package_kind = *kind,
+            Stmt::Package { kind, .. } => self.package_kind = Some(*kind),
             Stmt::MethodDecl { .. } => {
                 let outer = std::mem::replace(&mut self.in_typeless_method, true);
                 walk_stmt(self, stmt);
@@ -399,7 +408,7 @@ impl UndeclaredAttributes {
 }
 
 /// The error for the attribute `name` used in a method of a `module` or a
-/// `package`, the mainline's included.
+/// `package`.
 // Cost: O(n), n = the length of `name`.
 fn no_attributes_error(kind: PackageKind, name: String) -> RuntimeError {
     let kind = kind.as_str();
@@ -429,7 +438,7 @@ pub(crate) fn check_undeclared_attributes(
         unit,
         enclosing: None,
         packages: Vec::new(),
-        package_kind: PackageKind::Package,
+        package_kind: None,
         in_typeless_method: false,
         judges_methods,
         line: 0,
