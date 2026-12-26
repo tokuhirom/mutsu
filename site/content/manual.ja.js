@@ -222,7 +222,7 @@ mutsu --dump-bytecode -e 'say 1 + 2'   # コンパイラが何を吐いたか</c
       title: 'どこまで互換なのか',
       body: `
         <p>mutsu は Raku 公式仕様テストスイート <a href="https://github.com/Raku/roast" rel="noopener">roast</a> のうち Rakudo が実行するファイル（<code>roast/spectest.data</code>）の <strong>{roastTotal} ファイル中 {roastPass} ファイル</strong>に通っています（{roastPct}%）。数え方はファイル単位で、<code>#?rakudo</code> の fudge を適用し、スキップしないすべての表明が通った場合だけ 1 と数えます。参照実装はあくまで Rakudo で、mutsu は毎日それに対して計測されています。</p>
-        <p>モジュールでも同じ比較をしています。各ディストリビューション自身のテストを両方の処理系で実行する方法です。2026-12-24 の時点で、Rakudo が通すテストファイルを mutsu がすべて通したディストリビューションは、zef では Rakudo でテストできる 1,369 件の全部、Raku Ecosystem Archive だけにあるものでは 570 件の全部でした。ディストリビューションごとの最新の結果は<a href="ecosystem.html">エコシステムのページ</a>にあります。</p>
+        <p>モジュールでも同じ比較をしています。各ディストリビューション自身のテストを両方の処理系で実行する方法です。2026-12-26 の時点で、Rakudo が通すテストファイルを mutsu がすべて通したディストリビューションは、zef では Rakudo でテストできる 1,371 件の全部、Raku Ecosystem Archive だけにあるものでは 570 件の全部でした。ディストリビューションごとの最新の結果は<a href="ecosystem.html">エコシステムのページ</a>にあります。</p>
         <p>NQP のグラマーや <code>MoarVM::</code> のモジュールなど、Rakudo の内部に依存するコードは対象外です。</p>
 
         <h3>「まだ無いだろう」と思われがちだが、ある機能</h3>

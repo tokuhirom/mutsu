@@ -158,11 +158,11 @@ Roast measures the language against its spec. The other question — *does the
 module I actually use work?* — is measured by running each distribution's own
 test suite under both rakudo and mutsu and comparing the two. rakudo is the
 denominator throughout: a test rakudo also fails is not counted against mutsu.
-As of 2026-12-24:
+As of 2026-12-26:
 
 | Index | Distributions | Graded against rakudo | Pass every test file rakudo passes |
 | --- | --- | --- | --- |
-| [zef ecosystem](https://raku.land/) | 1,727 | 1,369 | **1,369 (100%)** |
+| [zef ecosystem](https://raku.land/) | 1,736 | 1,371 | **1,371 (100%)** |
 | Raku Ecosystem Archive, distributions not in zef | 907 | 570 | **570 (100%)** |
 
 The rest have no rakudo baseline: rakudo itself fails or cannot load them on the
@@ -170,7 +170,7 @@ test machine, a dependency is missing, or they are out of scope. Two lists are
 kept out of the figures, each entry with its reason: distributions that depend on
 rakudo or MoarVM internals (for example the `MoarVM::` namespace; 17 in the zef
 index) in [`ecosystem/exclude.txt`](ecosystem/exclude.txt), and single test files
-(15 in the zef index) whose pass on rakudo rests on an implementation artefact or
+(13 in the zef index) whose pass on rakudo rests on an implementation artefact or
 a race, in [`ecosystem/accepted-divergences.toml`](ecosystem/accepted-divergences.toml).
 
 Look up a particular distribution on the [ecosystem
