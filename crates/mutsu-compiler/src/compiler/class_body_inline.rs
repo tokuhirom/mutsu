@@ -29,6 +29,15 @@ pub(super) struct InlineClassBody {
     pub(super) per_entry: Vec<Stmt>,
 }
 
+impl InlineClassBody {
+    /// The variables of the body that become slots of the routine.
+    // Cost: O(p), p = per-entry statements.
+    pub(super) fn lexicals(&self) -> Vec<Symbol> {
+        let names = self.per_entry.iter().filter_map(plain_scalar_decl);
+        names.map(Symbol::intern).collect()
+    }
+}
+
 /// Whether `stmt` is a declaration the class registration handles alone.
 fn is_declarative(stmt: &Stmt) -> bool {
     match stmt {

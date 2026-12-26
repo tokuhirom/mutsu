@@ -1981,6 +1981,8 @@ impl Compiler {
                 | "first"
                 | "deepmap"
                 | "duckmap"
+                | "reduce"
+                | "produce"
                 | "nodemap"
                 | "kv"
                 | "pairs"

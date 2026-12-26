@@ -551,7 +551,11 @@ impl Compiler {
             self.code.emit(OpCode::Pop);
             return Some(element);
         }
-        if !Self::reads_back(target, rhs) {
+        // `(a += 1)`, `\a` a sigilless variable: what it is bound to.
+        let sigilless = self
+            .sigilless_local_container_name(target.peel_parens())
+            .is_some();
+        if !sigilless && !Self::reads_back(target, rhs) {
             return self.run_compound_on_element(expr);
         }
         self.outside_container_position(|c| c.compile_expr(expr));

@@ -361,6 +361,7 @@ impl Interpreter {
             method_name_chunks,
             method_decls,
             method_outer_lexical_slots,
+            inline_lexicals,
             body_bind_source_slots,
             declared_static_names,
             body_names,
@@ -431,15 +432,15 @@ impl Interpreter {
                 // live (a block's `sub infix:«>»`, #20165).
                 let adopted =
                     self.adopt_unit_compiled_methods(&qualified_name, method_decls, compiled_fns);
-                if self.capture_declared_method_envs(
-                    code,
+                let around = self.slots_around_class_body(
                     &qualified_name,
                     method_outer_lexical_slots,
-                ) || adopted
-                {
+                    inline_lexicals,
+                );
+                if self.capture_declared_method_envs(code, &qualified_name, &around) || adopted {
                     self.types.registry_mut().bump_method_generation();
                 }
-                self.capture_declared_token_envs(code, &qualified_name, method_outer_lexical_slots);
+                self.capture_declared_token_envs(code, &qualified_name, &around);
                 self.types.last_registered_class_key = Some(qualified_name);
                 return Ok(());
             }

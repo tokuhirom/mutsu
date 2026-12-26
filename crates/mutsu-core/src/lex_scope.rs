@@ -79,6 +79,11 @@ pub struct ScopeFrame {
     /// belongs to the block inside it, and `OUTER::` does not count it
     /// (#23597). Compile-time only, like `scalar_types`.
     pub no_block: bool,
+    /// The class or role whose body this scope is, as `name#decl-id`. Every
+    /// body of a scope has the same place in the scope chain, and the
+    /// variables of one outlive it, so the keys `OUTER::` finds their cells by
+    /// name the body too. Compile-time only, like `scalar_types`.
+    pub type_body: Option<String>,
 }
 
 impl ScopeFrame {
@@ -262,6 +267,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             writable_scalars: std::collections::HashSet::new(),
             first_op: None,
             no_block: false,
+            type_body: None,
         }
     }
 }

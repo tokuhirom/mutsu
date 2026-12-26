@@ -426,6 +426,23 @@ impl Interpreter {
         Ok(Some(Value::mixin_parts(inner, mixins)))
     }
 
+    /// The error of `value[$i] := ...` or `value<k> := ...` for a value that
+    /// has no element slot to bind: a number or a string, a `Seq`, a `Range`.
+    // Cost: O(1).
+    pub(crate) fn element_bind_refusal(value: &Value, positional: bool) -> Option<RuntimeError> {
+        let value = value.descalarize();
+        let refused = value.holds_seq_body()
+            || value.is_range()
+            || crate::vm::vm_var_assign_index_named::is_bare_scalar(value);
+        refused.then(|| {
+            if positional {
+                RuntimeError::bind_lhs()
+            } else {
+                RuntimeError::bind(&crate::value::types::what_type_name(value))
+            }
+        })
+    }
+
     /// Whether `val` is the marker a `:=` to an index carries (see
     /// [`crate::vm::vm_var_assign_ops::bind_index_marker`]).
     // Cost: O(1).

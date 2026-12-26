@@ -1405,7 +1405,12 @@ impl RegexParser<'_> {
             }
             let mut alt_patterns = Vec::new();
             for alt in &top_alts {
-                let alt_src = alt.trim();
+                // Under `:s` the blank that ends a branch is significant.
+                let alt_src = if sigspace {
+                    alt.trim_start()
+                } else {
+                    alt.trim()
+                };
                 if regex_branch_is_blank(alt_src) {
                     continue;
                 }
@@ -1473,7 +1478,11 @@ impl RegexParser<'_> {
             }
             let mut conj_patterns = Vec::new();
             for part in &conj_parts {
-                let part_src = part.trim();
+                let part_src = if sigspace {
+                    part.trim_start()
+                } else {
+                    part.trim()
+                };
                 if regex_branch_is_blank(part_src) {
                     continue;
                 }
@@ -3284,12 +3293,14 @@ impl RegexParser<'_> {
                                         // The body is a nested nibbler: `:ratchet`
                                         // in force here holds inside it too, as in
                                         // rakudo (`rx:r/<?after ^^ \s*>/` does not
-                                        // backtrack into the `\s*`), and so does the
-                                        // `:i` for a value it interpolates.
+                                        // backtrack into the `\s*`), and so do `:s`
+                                        // (the blanks of the body count) and the `:i`
+                                        // for a value it interpolates.
                                         let body = with_adverbs(
                                             &inner,
                                             &[
                                                 (ratchet, ":ratchet "),
+                                                (sigspace, ":s "),
                                                 (ignore_case, ":i "),
                                                 (ignore_mark, ":m "),
                                             ],

@@ -208,6 +208,20 @@ impl Interpreter {
         Ok(Value::seq_element_containers(copies))
     }
 
+    /// `(by, list)`: `list`, which `.sort(by)` answered, for a loop that writes
+    /// its items: the items themselves when `by` compares two of them, copies
+    /// ([`Self::builtin_item_copies`]) when it maps one to its key.
+    // Cost: O(n), n = items.
+    pub(super) fn builtin_sorted_items(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let [by, list] = args else {
+            return Ok(Value::NIL);
+        };
+        if self.sort_callable_arity(Some(&by.deref_container()))? >= 2 {
+            return Ok(list.clone());
+        }
+        self.builtin_item_copies(std::slice::from_ref(list))
+    }
+
     pub(super) fn builtin_reverse_andthen(
         &mut self,
         args: &[Value],

@@ -159,7 +159,7 @@ pub fn lower_expression(node: Assign) -> Expr {
     while let Expr::Spelled(spelled) = target {
         target = spelled.expr;
     }
-    match super::assign_target::unwrap_grouped_lvalue(target) {
+    match listed_elements(super::assign_target::unwrap_grouped_lvalue(target)) {
         // `120 = 3`: an immutable literal, which dies once the source has run.
         Expr::Literal(value) => super::literal_assign_ro_expr(Expr::Literal(value), source),
         Expr::LiteralSrc(value, _) => super::literal_assign_ro_expr(Expr::Literal(value), source),
@@ -201,6 +201,47 @@ pub fn lower_expression(node: Assign) -> Expr {
         // lookup. An immutable one (`pi = 4`, a literal) dies with
         // `X::Assignment::RO` when the assignment runs.
         other => super::assign_target::assign_to_target_expr(other, source),
+    }
+}
+
+/// `|@a`, `slip(@a)`, `@a.Slip` and `[,] @a` as the list of the elements they answer,
+/// which `(|@a) = 1, 2` assigns to one by one as `(|@a, $x) = 1, 2` does. Any
+/// other target is answered as it is.
+// Cost: O(1).
+fn listed_elements(target: Expr) -> Expr {
+    match target {
+        Expr::Reduction { op, expr } if op == "," => match *expr {
+            Expr::ArrayLiteral(items) => Expr::ArrayLiteral(items),
+            list => Expr::ArrayLiteral(vec![Expr::Unary {
+                op: crate::token_kind::TokenKind::Pipe,
+                expr: Box::new(list),
+                word: false,
+            }]),
+        },
+        Expr::Unary {
+            op: crate::token_kind::TokenKind::Pipe,
+            ..
+        } => Expr::ArrayLiteral(vec![target]),
+        Expr::Call { name, ref args, .. } if name == crate::sym!("slip") && args.len() == 1 => {
+            Expr::ArrayLiteral(vec![target])
+        }
+        Expr::MethodCall {
+            target: list,
+            name,
+            args,
+            modifier: None,
+            ..
+        } if name == crate::sym!("Slip")
+            && args.is_empty()
+            && matches!(*list, Expr::ArrayVar(_)) =>
+        {
+            Expr::ArrayLiteral(vec![Expr::Unary {
+                op: crate::token_kind::TokenKind::Pipe,
+                expr: list,
+                word: false,
+            }])
+        }
+        target => target,
     }
 }
 

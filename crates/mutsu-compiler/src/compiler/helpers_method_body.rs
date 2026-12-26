@@ -241,10 +241,19 @@ impl Compiler {
         method_compiler.declaring_scopes = self.declaring_scopes.clone();
         Self::note_param_chunks_naming_lexicals(&mut method_compiler, &effective_param_defs);
         if let Some(frame) = &self.role_param_scope {
+            let mut frame = frame.clone();
+            frame.no_block = true;
             method_compiler
                 .enclosing_scopes
-                .push(std::rc::Rc::new(frame.clone()));
+                .push(std::rc::Rc::new(frame));
         }
+        method_compiler
+            .enclosing_scopes
+            .extend(self.type_body_scope.clone());
+        method_compiler.enclosing_unit_root = self.unit_root_index();
+        // The method's body is compiled one compiler further in.
+        method_compiler.mark_scope_no_block();
+        method_compiler.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         method_compiler.role_type_param_names = self.role_type_param_names.clone();
         let mut method_params: Vec<String> = vec![
             "self".to_string(),
@@ -264,6 +273,7 @@ impl Compiler {
             is_rw,
             return_type,
         );
+        self.absorb_outer_captures(&cc);
         cc.compute_may_capture_outer_vars();
         cc.compute_needs_env_sync();
         // Declaration metadata, the same channel `compile_sub_body` and the

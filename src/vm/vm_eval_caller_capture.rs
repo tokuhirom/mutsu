@@ -103,7 +103,7 @@ impl Interpreter {
     /// the scope of one composition.
     // Cost: O(|package| + c * (p + b)), c = the role's candidates, p = the
     // parameters of one, b = the statements of its body.
-    fn package_binds(&self, owner: Option<&str>, name: &str) -> bool {
+    pub(super) fn package_binds(&self, owner: Option<&str>, name: &str) -> bool {
         let scope = self.current_package_sym();
         let composition =
             crate::runtime::registration_role_composition_scope::composer_and_role(scope);

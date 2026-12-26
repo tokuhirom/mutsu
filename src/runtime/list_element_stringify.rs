@@ -205,7 +205,8 @@ impl crate::Interpreter {
                 // is empty; `Nil` warns too (#23062).
                 | ValueView::Package(_)
                 | ValueView::Nil
-        ) || Self::is_unrun_nested_seq(item)
+        ) || crate::runtime::builtin_method_wrap::str_is_wrapped()
+            || Self::is_unrun_nested_seq(item)
             || Self::list_needs_interpreter(item, above)
             // A `Pair`/`Hash` element holding a `Proxy` renders its FETCHed
             // value (#15772).
@@ -237,7 +238,15 @@ impl crate::Interpreter {
         if !Self::list_str_needs_interpreter(value) {
             return Ok(value.clone());
         }
-        self.resolve_list_stringifiers(value, &mut Ancestors::new())
+        // `callsame` of a `Str` wrapper renders the list itself; its elements
+        // answer to the wrapper again.
+        let bypass = self.dispatch.dispatcher_wrap_bypass.clone();
+        self.dispatch
+            .dispatcher_wrap_bypass
+            .take_if(|(method, ..)| method == "Str");
+        let resolved = self.resolve_list_stringifiers(value, &mut Ancestors::new());
+        self.dispatch.dispatcher_wrap_bypass = bypass;
+        resolved
     }
 
     /// [`Self::resolve_list_element_stringifiers`] below the aggregates
@@ -389,6 +398,8 @@ impl crate::Interpreter {
                 // A `Str` subclass element joins as its payload, past any
                 // `Str` it declares, as rakudo's native `Str` join does (#11026).
                 out.push(payload);
+            } else if let Some(text) = self.wrapped_rendering(inner, crate::sym!("Str")) {
+                out.push(Value::str(text?));
             } else if matches!(
                 inner.view(),
                 ValueView::Instance { .. } | ValueView::Mixin(..)

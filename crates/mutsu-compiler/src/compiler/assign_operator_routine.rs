@@ -12,7 +12,6 @@ use crate::rakuast::compound::expansion::{
     build_compound_assign_expr, build_custom_compound_assign_expr,
 };
 use crate::rakuast::compound::op::CompoundAssignOp;
-use crate::rakuast::compound::set::{build_set_compound_assign_expr, set_op_from_spelling};
 use crate::token_kind::TokenKind;
 
 const TARGET: &str = "__mutsu_assign_op_target";
@@ -29,6 +28,16 @@ fn assigned_operator(name: &str) -> Option<&str> {
             None => quoted.strip_prefix('«')?.strip_suffix('»'),
         })?;
     crate::rakuast::hyper_assign::assignment_metaop_base(op)
+}
+
+/// `base` without its reversing `R`s, and whether they swap the operands.
+// Cost: O(k), k = length of `base`.
+fn unreversed(base: &str) -> (&str, bool) {
+    let forward = base.trim_start_matches('R');
+    if forward.is_empty() {
+        return (base, false);
+    }
+    (forward, (base.len() - forward.len()) % 2 == 1)
 }
 
 /// Whether a declaration of `name` replaces a derived assignment operator, or
@@ -89,9 +98,9 @@ impl Compiler {
     // Cost: O(k), k = length of `name`, for any other name.
     pub(super) fn derived_assign_operator<'n>(&self, name: &'n str) -> Option<&'n str> {
         let base = self.ascii_operator(assigned_operator(name)?);
-        if CompoundAssignOp::from_op_name(base).is_none()
-            && set_op_from_spelling(base).is_none()
-            && !mutsu_syntax::core_infix_names::rakudo_declares_infix(base)
+        let forward = unreversed(base).0;
+        if CompoundAssignOp::from_op_name(forward).is_none()
+            && !mutsu_syntax::core_infix_names::rakudo_declares_infix(forward)
         {
             return None;
         }
@@ -111,12 +120,17 @@ impl Compiler {
             param.block_param = true;
             param
         };
-        let target = Expr::BareWord(TARGET.to_string());
-        let source = Expr::BareWord(SOURCE.to_string());
+        // `R+=` assigns to its second operand.
+        let (op, reversed) = unreversed(op);
+        let (written, read) = if reversed {
+            (SOURCE, TARGET)
+        } else {
+            (TARGET, SOURCE)
+        };
+        let target = Expr::BareWord(written.to_string());
+        let source = Expr::BareWord(read.to_string());
         let assignment = if let Some(op) = CompoundAssignOp::from_op_name(op) {
             build_compound_assign_expr(target, op, source).ok()?
-        } else if let Some(set_op) = set_op_from_spelling(op) {
-            build_set_compound_assign_expr(target, set_op, source)
         } else {
             build_custom_compound_assign_expr(target, op.to_string(), source).ok()?
         };

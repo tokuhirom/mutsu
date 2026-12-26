@@ -67,9 +67,6 @@ impl IsTraits {
                 self.core_marks
                     .extend(crate::ast::routine_trait::core_mark(name));
             }
-            // This parser-recognized annotation has no execution field. Its
-            // spelling remains in the routine source record.
-            ("readonly", None) if t.fields.len() == 1 => {}
             ("export", None) if t.fields.len() == 1 => {
                 if !self.export_tags.iter().any(|tag| tag == DEFAULT_TAG) {
                     self.export_tags.push(DEFAULT_TAG.to_string());

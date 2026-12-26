@@ -325,7 +325,14 @@ impl Interpreter {
             self.call_frames.len(),
             self.routine_stack_len(),
         ));
-        let result = self.call_method_with_values(invocant, method, args);
+        // The lists in a list answer to the wrapper of `gist` again.
+        let rendered = (method == "gist" && args.is_empty())
+            .then(|| self.collection_gist_with_dispatch(&invocant))
+            .flatten();
+        let result = match rendered {
+            Some(text) => text,
+            None => self.call_method_with_values(invocant, method, args),
+        };
         self.dispatch.dispatcher_wrap_bypass = saved;
         result
     }

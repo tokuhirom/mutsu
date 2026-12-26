@@ -368,11 +368,11 @@ impl Interpreter {
         judge_declarations: bool,
     ) -> Option<UndeclaredTypeUse> {
         let own = unit_declared_types(stmts);
-        let found = scan(
-            TypeArgs::new(self, declared, own, judge_declarations),
-            stmts,
-        );
-        found.found
+        let mut types = TypeArgs::new(self, declared, own, judge_declarations);
+        if judge_declarations {
+            types = types.judging_eval_parents(stmts);
+        }
+        scan(types, stmts).found
     }
 
     /// If `tc` is `Base[arg, ...]`, return the first inner argument that names an

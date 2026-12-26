@@ -8,6 +8,15 @@ use super::registration_class_body::{ClassBodyCx, ClassBodyLeavePhaser};
 use super::registration_class_validate::ClassRegSnapshot;
 use super::*;
 
+/// Whether `name` is the key an `OUTER::` access finds a variable's cell by
+/// (`OpCode::BoxOuterRef`).
+// Cost: O(1).
+fn is_outer_cell_key(name: &str) -> bool {
+    name.strip_prefix(['@', '%'])
+        .unwrap_or(name)
+        .starts_with(crate::meta_ns::MetaNs::Outer.prefix())
+}
+
 impl Interpreter {
     /// Fire class-body LEAVE phasers in LIFO order now that the body scope
     /// is being left. They run while the class package/env are still active
@@ -98,6 +107,14 @@ impl Interpreter {
             .iter()
             .filter_map(|(k, v)| {
                 let bare = k.resolve();
+                // The cell of a body variable that a method reaches past a
+                // variable of its own, through `OUTER::`. The scopes around
+                // the body left the cells of theirs.
+                if is_outer_cell_key(&bare) {
+                    let around = saved_env.get_sym(*k);
+                    return (!around.is_some_and(|cell| cell.same_binding(v)))
+                        .then(|| (bare, v.clone()));
+                }
                 if saved_env.contains_key_sym(*k) && !declared_statics.contains(bare.as_str()) {
                     return None;
                 }
@@ -174,7 +191,7 @@ impl Interpreter {
                 let store = table.entry(name.to_string()).or_default();
                 let mut static_names = Vec::with_capacity(body_lexicals.len());
                 for (bare, v) in body_lexicals {
-                    if declared_statics.contains(bare.as_str()) {
+                    if declared_statics.contains(bare.as_str()) || is_outer_cell_key(&bare) {
                         static_names.push(bare.clone());
                     }
                     let v = if declared_statics.contains(bare.as_str()) {
