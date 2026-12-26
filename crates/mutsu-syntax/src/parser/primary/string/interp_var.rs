@@ -217,9 +217,8 @@ pub fn try_interpolate_var<'a>(
             return Some(var_rest);
         }
         // `$(...)` is the item contextualizer it is outside a string.
-        if next == '('
-            && let Ok((after, expr)) = crate::parser::primary::var::scalar_var(rest)
-        {
+        let context = (next == '(').then(|| crate::parser::primary::var::scalar_var(rest));
+        if let Some(Ok((after, expr))) = context {
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
@@ -283,6 +282,12 @@ pub fn try_interpolate_var<'a>(
                     parts.push(expr);
                     return Some(remainder);
                 }
+            }
+            if let Some(Err(error)) = context
+                && error.is_fatal()
+            {
+                interp_error::refuse(error);
+                return None;
             }
         }
         // A RakuDoc variable (`"$=pod"`) and a slang's (`"$~MAIN"`): the

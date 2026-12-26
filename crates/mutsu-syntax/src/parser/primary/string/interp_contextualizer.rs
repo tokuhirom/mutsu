@@ -25,20 +25,27 @@ where
 {
     use crate::parser::primary::{container, var};
     let parsed = match rest.as_bytes() {
-        [b'@', b'(', ..] => container::list_context_paren_expr(rest).ok(),
+        [b'@', b'(', ..] => container::list_context_paren_expr(rest),
         [b'%', b'(', ..] => container::percent_hash_literal(rest)
-            .or_else(|_| container::hash_context_paren_expr(rest))
-            .ok(),
-        [b'&', b'(', ..] => var::code_var(rest).ok(),
+            .or_else(|_| container::hash_context_paren_expr(rest)),
+        [b'&', b'(', ..] => var::code_var(rest),
         [sigil, ..] if super::interp_item_context::starts_item_context(rest) => match sigil {
-            b'@' => var::array_var(rest).ok(),
-            b'%' => var::hash_var(rest).ok(),
-            b'&' => var::code_var(rest).ok(),
-            _ => None,
+            b'@' => var::array_var(rest),
+            b'%' => var::hash_var(rest),
+            b'&' => var::code_var(rest),
+            _ => return None,
         },
-        _ => None,
+        _ => return None,
     };
-    let (after_term, expr) = parsed?;
+    let (after_term, expr) = match parsed {
+        Ok(read) => read,
+        Err(error) => {
+            if error.is_fatal() {
+                super::interp_error::refuse(error);
+            }
+            return None;
+        }
+    };
     // A zen slice (`[]`, `.[]`, `{}`, `<>`) is the whole value, as after an
     // interpolated `@name` / `%name`.
     let zen = ["[]", ".[]", "{}", ".{}", "<>", ".<>"]

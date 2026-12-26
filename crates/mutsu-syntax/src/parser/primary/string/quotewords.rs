@@ -128,10 +128,12 @@ pub fn parse_quotewords_quoted_atom(input: &str) -> Result<Option<(&str, Expr)>,
     if let Some((rest, expr)) = parse_quotewords_unicode_quoted_atom(input) {
         return Ok(Some((rest, expr)));
     }
-    if let Ok((rest, expr)) = double_quoted_string(input) {
-        return Ok(Some((rest, expr)));
+    match double_quoted_string(input) {
+        Ok(read) => Ok(Some(read)),
+        // `«a "\d"»`: the string is one, with a mistake in it.
+        Err(error) if error.is_fatal() => Err(error),
+        Err(_) => Ok(None),
     }
-    Ok(None)
 }
 
 pub fn find_quotewords_atom_end(

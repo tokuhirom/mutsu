@@ -1676,31 +1676,59 @@ impl Parser {
         self.pos = body_start + length;
         let code: String = self.chars[body_start..self.pos].iter().collect();
         self.pos += 1; // '}'
-        let unit_offset = self.unit_base.map(|base| {
-            base + self.chars[..body_start]
-                .iter()
-                .map(|c| c.len_utf8())
-                .sum::<usize>()
-        });
+        let body = self.parse_code_at(body_start, &code);
+        if body.is_none() {
+            self.pos = start;
+        }
+        Some((code, body?))
+    }
+
+    /// The statements of `code`, the text at `start` of the regex. A failure
+    /// is noted in `code_error`.
+    // Cost: O(s + n), s = `start`, n = length of `code`.
+    fn parse_code_at(&mut self, start: usize, code: &str) -> Option<Vec<crate::ast::Stmt>> {
+        let before: usize = self.chars[..start].iter().map(|c| c.len_utf8()).sum();
         let parsed = if self.in_unit_parse {
-            crate::parser::parse_nested_block_fragment(&code, unit_offset)
+            let offset = self.unit_base.map(|base| base + before);
+            crate::parser::parse_nested_block_fragment(code, offset)
         } else {
-            crate::parser::parse_fragment(&code)
+            crate::parser::parse_fragment(code)
         };
         match parsed {
-            Ok((body, _)) => Some((code, body)),
+            Ok((body, _)) => Some(body),
             Err(failure) => {
                 let within: usize = code
                     .chars()
                     .take(failure.parse_pos().unwrap_or(0))
                     .map(char::len_utf8)
                     .sum();
-                let before: usize = self.chars[..body_start].iter().map(|c| c.len_utf8()).sum();
                 self.code_error.get_or_insert((before + within, failure));
-                self.pos = start;
                 None
             }
         }
+    }
+
+    /// [`parse_subrule_target`] of `target`, whose text ends at `end` of the
+    /// regex. What is wrong with its arguments is noted in `code_error`.
+    // Cost: O(s + n), s = `end`, n = length of `target`.
+    fn subrule_target(
+        &mut self,
+        target: &str,
+        end: usize,
+    ) -> Option<(String, Option<Box<SubruleArgs>>)> {
+        let read = parse_subrule_target(target);
+        if read.is_none()
+            && let Some(at) = target.find(['(', ':'])
+        {
+            let args = target[at + 1..].trim_end();
+            let args = match target[at..].starts_with('(') {
+                true => args.strip_suffix(')').unwrap_or(args),
+                false => args,
+            };
+            let start = end - target[at + 1..].chars().count();
+            self.parse_code_at(start, args);
+        }
+        read
     }
 
     fn parse_literal(&mut self) -> Option<RegexNode> {
@@ -1878,7 +1906,7 @@ impl Parser {
                 (true, target)
             };
             if is_simple_subrule_name(alias)
-                && let Some((name, args)) = parse_subrule_target(target)
+                && let Some((name, args)) = self.subrule_target(target, self.pos - 1)
                 && is_subrule_name(&name)
             {
                 return Some(RegexNode::SubruleAlias {
@@ -1981,7 +2009,7 @@ impl Parser {
                 }));
             }
         }
-        let (name, args) = parse_subrule_target(name)?;
+        let (name, args) = self.subrule_target(name, self.pos - 1)?;
         is_subrule_name(&name).then(|| RegexNode::Subrule {
             name,
             capturing,
@@ -2091,17 +2119,7 @@ impl Parser {
         let open = start + 1;
         let end = self.balanced_parens_end(open)?;
         let code: String = self.chars[open + 1..end].iter().collect();
-        let (body, _) = if self.in_unit_parse {
-            let offset = self.unit_base.map(|base| {
-                base + self.chars[..open + 1]
-                    .iter()
-                    .map(|c| c.len_utf8())
-                    .sum::<usize>()
-            });
-            crate::parser::parse_nested_block_fragment(&code, offset).ok()?
-        } else {
-            crate::parser::parse_fragment(&code).ok()?
-        };
+        let body = self.parse_code_at(open + 1, &code)?;
         let statements = body
             .iter()
             .filter(|stmt| !matches!(stmt, crate::ast::Stmt::SetLine(..)))
@@ -2142,18 +2160,7 @@ impl Parser {
             self.pos = close + 1;
         }
         let code: String = self.chars[start..self.pos].iter().collect();
-        let parsed = if self.in_unit_parse {
-            let offset = self.unit_base.map(|base| {
-                base + self.chars[..start]
-                    .iter()
-                    .map(|c| c.len_utf8())
-                    .sum::<usize>()
-            });
-            crate::parser::parse_nested_block_fragment(&code, offset)
-        } else {
-            crate::parser::parse_fragment(&code)
-        };
-        let Ok((body, _)) = parsed else {
+        let Some(body) = self.parse_code_at(start, &code) else {
             self.pos = start;
             return None;
         };
@@ -2255,17 +2262,7 @@ impl Parser {
         let block_end = self.chars[last] != ';';
         let end = if block_end { last + 1 } else { last };
         let code: String = self.chars[start + 1..end].iter().collect();
-        let (body, _) = if self.in_unit_parse {
-            let offset = self.unit_base.map(|base| {
-                base + self.chars[..start + 1]
-                    .iter()
-                    .map(|c| c.len_utf8())
-                    .sum::<usize>()
-            });
-            crate::parser::parse_nested_block_fragment(&code, offset).ok()?
-        } else {
-            crate::parser::parse_fragment(&code).ok()?
-        };
+        let body = self.parse_code_at(start + 1, &code)?;
         let statements = body
             .iter()
             .filter(|stmt| !matches!(stmt, crate::ast::Stmt::SetLine(..)))
