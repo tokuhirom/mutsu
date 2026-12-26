@@ -51,7 +51,12 @@ fn declared(stmt: &Stmt, package: Option<&str>) -> Option<(String, Option<String
             decl_id,
             ..
         } => (name, is_my.then_some(*decl_id)),
-        Stmt::EnumDecl { name, .. } => (name, None),
+        Stmt::EnumDecl {
+            name,
+            is_my,
+            decl_id,
+            ..
+        } => (name, is_my.then_some(*decl_id)),
         _ => return None,
     };
     let spelled = name.resolve();
@@ -67,8 +72,7 @@ fn declared(stmt: &Stmt, package: Option<&str>) -> Option<(String, Option<String
         Stmt::SubsetDecl { is_my: true, .. } => {
             package.map(|package| package.split('\u{0}').next().unwrap_or_default())
         }
-        // The run time chooses the key of an enum of a lexical class
-        // (`enum_storage_key`).
+        // An enum of a lexical class is reached through the class.
         Stmt::EnumDecl { .. } => package.filter(|package| !package.contains('\u{0}')),
         _ => package,
     };
@@ -77,6 +81,13 @@ fn declared(stmt: &Stmt, package: Option<&str>) -> Option<(String, Option<String
         id => format!("{package}::{spelled}\u{0}{id}"),
     });
     Some((spelled, registered, decl_id))
+}
+
+/// The entry of [`ClassBodyTypes`] for the enum key `key`, whose `registered`
+/// is the full name (`C::E\0<id>::a`): no type is spelled so.
+// Cost: O(|key|).
+fn enum_key_entry(key: &str) -> String {
+    format!("\u{0}{key}")
 }
 
 impl Compiler {
@@ -94,6 +105,19 @@ impl Compiler {
         let frames_around = self.enclosing_scopes.len() + self.local_scopes.len();
         for stmt in crate::ast::scope_members(body) {
             if let Some((spelled, registered, decl_id)) = declared(stmt, package) {
+                if let Stmt::EnumDecl { variants, .. } = stmt
+                    && let Some(registered) = &registered
+                {
+                    for (key, _) in variants {
+                        types
+                            .entry(enum_key_entry(key))
+                            .or_insert_with(|| ClassBodyType {
+                                registered: Some(format!("{registered}::{key}")),
+                                decl_id,
+                                frames_around,
+                            });
+                    }
+                }
                 // A stub and its completion share the stub's registration.
                 types.entry(spelled).or_insert_with(|| ClassBodyType {
                     registered,
@@ -156,5 +180,65 @@ impl Compiler {
             .skip(declared.frames_around)
             .any(|frame| frame.names_type(name) || frame.contains_key(&term));
         (!nearer).then_some(declared.registered.as_deref())
+    }
+
+    /// The full name (`E\0<id>::a`) of the key of a `my enum` of a scope around
+    /// this frame that the bare word `name` names here; `None` for any other
+    /// word, and where the enum's registered name is not known.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn written_enum_key(&self, name: &str) -> Option<String> {
+        if self.in_role_body || crate::qualified::is_qualified_str(name) {
+            return None;
+        }
+        let (term, routine) = (crate::term_names::term_key(name), format!("&{name}"));
+        let hides = |frame: &super::lex_scope::ScopeFrame| {
+            frame.names_type(name) || frame.contains_key(&term) || frame.contains_key(&routine)
+        };
+        if let Some(declared) = self.class_body_types.get(&enum_key_entry(name)) {
+            // The chunk of an attribute's or a parameter's default has the
+            // scopes around it apart.
+            let apart = self.enclosing_scopes.len() < declared.frames_around;
+            let around = if apart { self.declaring_scopes.as_slice() } else { &[] };
+            if around.len() + self.enclosing_scopes.len() < declared.frames_around {
+                return None;
+            }
+            let nearer = around
+                .iter()
+                .chain(self.enclosing_scopes.iter())
+                .chain(self.local_scopes.iter())
+                .skip(declared.frames_around)
+                .any(|frame| frame.enum_key(name).is_some() || hides(frame));
+            if !nearer {
+                return declared
+                    .registered
+                    .clone()
+                    .filter(|full| full.contains('\u{0}'));
+            }
+        }
+        // A key this frame declares is bound in it when the word is read.
+        if self
+            .local_scopes
+            .iter()
+            .any(|frame| frame.enum_key(name).is_some() || hides(frame))
+        {
+            return None;
+        }
+        for frame in self
+            .enclosing_scopes
+            .iter()
+            .rev()
+            .chain(self.declaring_scopes.iter().rev())
+        {
+            if let Some((ty, key)) = frame.enum_key(name).and_then(|full| full.rsplit_once("::")) {
+                let registered = frame.type_in_scope(ty).flatten()?;
+                return registered
+                    .contains('\u{0}')
+                    .then(|| format!("{registered}::{key}"));
+            }
+            if hides(frame) {
+                return None;
+            }
+        }
+        None
     }
 }

@@ -172,6 +172,9 @@ impl Compiler {
             let head = self.written_type_word(head)?;
             return Some(format!("{head}::{member}{}", smiley.unwrap_or_default()));
         }
+        if let Some(key) = self.written_enum_key(name) {
+            return Some(key);
+        }
         let registered = self.written_param_type(name).filter(|registered| {
             crate::qualified::is_qualified_str(registered)
                 || !self

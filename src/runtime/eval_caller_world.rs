@@ -83,6 +83,8 @@ impl Interpreter {
             .collect();
         let mut terms = rustc_hash::FxHashSet::default();
         for (owner, variants) in &self.types.registry().enum_types {
+            // As the source spells a `my enum` (`E\0<id>`).
+            let owner = owner.split_once('\u{0}').map_or(owner.as_str(), |(name, _)| name);
             for (variant, _) in variants {
                 terms.insert(variant.clone());
                 terms.insert(

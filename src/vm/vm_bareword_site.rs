@@ -78,6 +78,10 @@ impl Interpreter {
         let generation = self.types.registry_write_generation();
         let sites = code.constants.len();
         let idx = name_idx as usize;
+        if let Some(key) = self.enum_key_of_written_word(code, name_idx) {
+            self.stack.push(key);
+            return Ok(());
+        }
         if let Some(own) = self.type_of_written_word(code, name_idx)
             // A `my enum` key of the routine is nearer.
             && self
@@ -292,6 +296,21 @@ impl Interpreter {
             .then(|| Symbol::intern(own))
     }
 
+    /// The key of a `my enum` that the bare word of `name_idx` names where it is
+    /// written (`E\0<id>::a` in `CompiledCode::written_type_words`), as
+    /// [`Self::type_of_written_word`] for a type.
+    // Cost: O(w + v), w = such words of the chunk, v = the enum's keys, plus
+    // hashed probes.
+    fn enum_key_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+        let own = code.written_type_word(name_idx)?;
+        let (ty, key) = own.rsplit_once("::").filter(|(ty, _)| ty.contains('\u{0}'))?;
+        let term = crate::runtime::term_names::term_key_sym(code.const_sym(name_idx));
+        if self.env().get_sym(term).is_some() {
+            return None;
+        }
+        self.types.enum_variant_value(ty, key)
+    }
+
     /// For a type-smiley spelling (`Str:D`), whether `env` leaves its base
     /// name (`Str`) to name its own type: the chain substitutes a bound type
     /// parameter's smiley (`T:D`) from `env` under the base name, so such a
@@ -425,6 +444,10 @@ impl Interpreter {
         name_idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        if let Some(key) = self.enum_key_of_written_word(code, name_idx) {
+            self.stack.push(key);
+            return Ok(());
+        }
         // The binding under the name is the scalar's, or another scope's type.
         if let Some(own) = code.written_type_word(name_idx)
             && self.has_type_direct(crate::runtime::types::strip_type_smiley(own).0)
