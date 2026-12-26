@@ -1003,10 +1003,27 @@ impl Interpreter {
             capture_syms.retain(|sym| {
                 captured_type_aliases.contains(sym)
                     || captured_lexical_types.iter().any(|(ty, _)| ty == sym)
-                    || outer_lexical_slots.iter().any(|(outer, _)| outer == sym)
+                    || (outer_lexical_slots.iter().any(|(outer, _)| outer == sym)
+                        // The hoisted form of a type has no variables, so its
+                        // plan does not say that the body declares one.
+                        && !self.package_binds(Some(owner), sym.as_str()))
             });
             let lexsubs = self.bind_lexsub_upvalues(code, &method_code, &mut []);
-            if capture_syms.is_empty() && lexsubs.is_empty() && caller_vars.is_empty() {
+            // The cells of the variables it reaches past a variable of its own,
+            // through `OUTER::`.
+            let outer_cells: Vec<(Symbol, Value)> = method_code
+                .outer_captures
+                .iter()
+                .filter_map(|capture| {
+                    let key = Symbol::intern(&capture.key);
+                    Some((key, self.env().get_sym(key)?.clone()))
+                })
+                .collect();
+            if capture_syms.is_empty()
+                && lexsubs.is_empty()
+                && caller_vars.is_empty()
+                && outer_cells.is_empty()
+            {
                 continue;
             }
             // A class may be used before its declaring routine returns, so this
@@ -1090,7 +1107,7 @@ impl Interpreter {
             for (amp, routine) in lexsubs {
                 env.insert_sym(amp, routine);
             }
-            for (sym, value) in caller_vars {
+            for (sym, value) in caller_vars.into_iter().chain(outer_cells) {
                 env.insert_sym(sym, value);
             }
             if !env.is_empty() {

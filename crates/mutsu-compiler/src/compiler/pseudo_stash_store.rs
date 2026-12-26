@@ -330,10 +330,6 @@ impl Compiler {
     /// compilation knows it.
     // Cost: O(1).
     pub(super) fn unit_scope_depth(&self) -> Option<usize> {
-        // A method body is compiled without the scopes around it.
-        if self.lexically_in_method {
-            return None;
-        }
         let chain_len = self.enclosing_scopes.len() + self.local_scopes.len();
         chain_len.checked_sub(self.unit_root_index() + 1)
     }

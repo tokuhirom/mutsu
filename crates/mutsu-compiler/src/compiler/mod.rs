@@ -1489,6 +1489,13 @@ pub struct Compiler {
     /// resolve without them there; they only tell an `EVAL` in the chunk which
     /// names are declared ([`Self::note_eval_scope_names`]).
     declaring_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// The scope of the class body whose parts are being compiled: the
+    /// variables it declares. Each statement of the body and each method is a
+    /// chunk of its own, compiled with this scope around it.
+    type_body_scope: Option<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// Whether this chunk is a statement of a class body: what it declares
+    /// belongs to the body's scope, the innermost of `enclosing_scopes`.
+    runs_in_type_body: bool,
     /// The `&name` bindings a bare `name(...)` call reaches at the site that
     /// declares the routine owning a precompiled signature chunk
     /// ([`Compiler::compile_param_chunk`]). The chunk is compiled with no
@@ -2771,6 +2778,8 @@ impl Compiler {
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
             declaring_scopes: Vec::new(),
+            type_body_scope: None,
+            runs_in_type_body: false,
             param_chunk_visible_amps: std::collections::HashSet::new(),
             eval_caller_vars: Default::default(),
             outer_write_names: Default::default(),
@@ -4386,11 +4395,10 @@ impl Compiler {
             .local_scopes
             .last()
             .is_some_and(|f| f.contains_key(name));
-        if in_current_scope {
-            return *self
-                .local_map
-                .get(name)
-                .expect("current-scope declaration must be in local_map");
+        // A split package body's scope names variables that have no slot
+        // (`compile_package_runtime_body`).
+        if in_current_scope && let Some(&slot) = self.local_map.get(name) {
+            return slot;
         }
         let is_ancestor_shadow = {
             let n = self.local_scopes.len();

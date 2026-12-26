@@ -6880,6 +6880,8 @@ pub struct OutsideScope {
     pub names: Vec<(String, Option<u32>)>,
     /// See `ScopeFrame::no_block`.
     pub no_block: bool,
+    /// See `ScopeFrame::type_body`.
+    pub type_body: Option<String>,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
