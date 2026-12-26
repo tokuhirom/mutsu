@@ -1021,6 +1021,10 @@ fn atom_name_mult(
             } else {
                 NameMult::One
             };
+            // `<!>` never matches and names no rule.
+            if spec.lookup_name == "!" {
+                return out;
+            }
             // `<::(EXPR)>`'s lookup name is the `::` placeholder, not a rule
             // name (see `collect_named_captures_in_atom`): only its alias and a
             // name it spells out as a string literal are ever filed.

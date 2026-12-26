@@ -6814,8 +6814,11 @@ impl Compiler {
     /// `$=pod` is an `Array` bound to the collected document, so `for $=pod`
     /// iterates the `Pod::*` blocks rather than yielding the whole document
     /// once (`todo/tickets/dollar-equals-pod-item-not-iterable-block-object`).
+    /// `$0` is `$/[0]`, which is a list when its group is repeated:
+    /// `for $0` runs once per repeat.
     pub(super) fn scalar_var_is_item_container(&self, name: &str) -> bool {
         !name.starts_with('=')
+            && !name.bytes().all(|b| b.is_ascii_digit())
             && !self.constant_vars.contains(name)
             && !self.noncontainer_bound_vars.contains(name)
             && !self.decont_scalar_params.contains(name)
@@ -6826,7 +6829,9 @@ impl Compiler {
     /// the container-less bound scalars, so the bind inherits its item container.
     // Cost: O(1).
     pub(super) fn scalar_var_is_bound_item(&self, rhs: &str) -> bool {
-        !self.noncontainer_bound_vars.contains(rhs) && !self.captured_noncontainer_bound_var(rhs)
+        !rhs.bytes().all(|b| b.is_ascii_digit())
+            && !self.noncontainer_bound_vars.contains(rhs)
+            && !self.captured_noncontainer_bound_var(rhs)
     }
 
     /// Whether `name` is a free variable here that an enclosing scope `:=`-bound
