@@ -48,6 +48,7 @@ impl EndWalker<'_> {
 
     pub(super) fn stmts(&mut self, stmts: &[Stmt]) {
         let mark = self.lexicals.len();
+        let outer_path = self.package_path.len();
         self.depth += 1;
         for s in stmts {
             // Walk first, then record: a `my $x` is visible to what FOLLOWS it,
@@ -55,6 +56,7 @@ impl EndWalker<'_> {
             self.visit_stmt(s);
             self.declare(s);
         }
+        self.package_path.truncate(outer_path);
         self.depth -= 1;
         self.lexicals.truncate(mark);
     }
@@ -415,6 +417,14 @@ impl<'ast> Visit<'ast> for EndWalker<'_> {
             } if *decl_id != 0 && !crate::qualified::is_qualified(*name) => {
                 self.in_package(&format!("{}\u{0}{decl_id}", name.resolve()), body)
             }
+            // `unit module Foo;` holds what follows it in its statement list
+            // (`EndWalker::stmts` ends it): its packages' `our` symbols are
+            // `Foo::In::v`, not `In::v` (#24694).
+            Stmt::Package {
+                name,
+                is_unit: true,
+                ..
+            } => self.package_path.push(name.as_str().to_string()),
             Stmt::Package { name, body, .. }
             | Stmt::ClassDecl { name, body, .. }
             | Stmt::RoleDecl { name, body, .. }

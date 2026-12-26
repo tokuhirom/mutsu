@@ -34,17 +34,20 @@ pub(crate) fn written_package_name(name: &str) -> std::borrow::Cow<'_, str> {
 impl Interpreter {
     /// `key` (`tmp::Foo`, `$X::v`, `@X::a`) with its head replaced by the
     /// storage name of the lexical package the head is bound to here
-    /// (`tmp\0<id>::Foo`); `None` when the key is not qualified or its head is
-    /// not a lexical package in scope.
-    // Cost: O(s) amortized, s = segments of the key (memoized splits, one env
-    // probe for the head).
+    /// (`tmp\0<id>::Foo`), or by the full name of a package nested in the
+    /// running one (`$In::v` is `$Foo::In::v` in `module Foo`, #24694); `None`
+    /// when the key is not qualified or its head is no such package.
+    // Cost: O(s + d) amortized, s = segments of the key (memoized splits, one
+    // env probe for the head), d = depth of the running package.
     pub(crate) fn lexical_package_key(&self, key: &str) -> Option<Symbol> {
         let key_sym = Symbol::intern(key);
         let var = crate::qualified::split_qualified_var(key_sym)?;
         let qualifier = Symbol::intern(var.pkg);
         let segments = crate::qualified::segments(qualifier);
         let (&head, rest) = segments.split_first()?;
-        let storage = self.lexical_package_storage(head)?;
+        let storage = self
+            .lexical_package_storage(head)
+            .or_else(|| self.nested_package(head))?;
         let package = rest.iter().fold(storage, |pkg, &segment| {
             crate::qualified::qualified(pkg, segment)
         });
@@ -52,12 +55,46 @@ impl Interpreter {
         Some(crate::qualified::qualified_var(package, member))
     }
 
+    /// The full name of the variable a store to `name` means, when `name`
+    /// starts with a package nested in the running one and the store holds the
+    /// variable: `Foo::In::v` for `In::v` in `module Foo` (#24694). Stored as
+    /// spelled, it would stay behind for another unit's `In`.
+    // Cost: O(1) for an unqualified name, in `GLOBAL`, and for a name the store
+    // holds as spelled; else as `lexical_package_key`.
+    pub(crate) fn nested_package_var_key(&self, name: Symbol) -> Option<Symbol> {
+        if !crate::qualified::is_qualified(name)
+            || crate::qualified::is_global_package(self.current_package_sym())
+            || self.lexicals.our_table().contains_key(name.as_str())
+        {
+            return None;
+        }
+        self.lexical_package_key(name.as_str())
+            .filter(|key| *key != name && self.lexicals.our_table().contains_key(key.as_str()))
+    }
+
     /// The storage name (`tmp\0<id>`) of the lexical package `head` is bound
     /// to in the running scope, in the block of the running package or one
     /// around it, or at the top level of the running module, when it is one.
     // Cost: O(1) expected, one env probe; without a binding O(d), d = depth of
-    // the running package.
+    // the running package; with one O(w), w = packages the chunk records.
     pub(crate) fn lexical_package_storage(&self, head: Symbol) -> Option<Symbol> {
+        let found = self.visible_lexical_package(head)?;
+        // What the env shows may be the package of the scope that calls the
+        // running code; the code knows the one it means (#24689).
+        match self.running_code().and_then(|code| {
+            code.written_packages
+                .iter()
+                .find(|(written, _)| *written == head)
+        }) {
+            Some((_, full)) => (*full != head).then_some(*full),
+            None => Some(found),
+        }
+    }
+
+    /// The storage name of the lexical package the env, the running package or
+    /// the running module binds `head` to.
+    // Cost: as `lexical_package_storage`.
+    fn visible_lexical_package(&self, head: Symbol) -> Option<Symbol> {
         self.bound_lexical_package(head)
             .or_else(|| self.resolve_package_block_type(head.as_str()))
             // A module's routine called from another unit: the module's own.
@@ -120,7 +157,34 @@ impl Interpreter {
         {
             return Some(Symbol::intern(&nested));
         }
+        self.nested_package(head)
+    }
+
+    /// The package `head` that the running package, or one around it, declares
+    /// inside itself: `Foo::In` for `In` in `module Foo { module In { } }`.
+    /// `module Foo::User { }` is not inside `Foo`: `Log` in it is not
+    /// `Foo::Log`.
+    // Cost: O(d), d = depth of the running package (three probes for each).
+    fn nested_package(&self, head: Symbol) -> Option<Symbol> {
+        // The package that the last one of the walk is declared in, when its
+        // name says another.
+        let mut declared_in: Option<Symbol> = None;
         crate::qualified::package_ancestors(self.current_package_sym())
+            .filter(|pkg| {
+                if declared_in.is_some_and(|outer| {
+                    !crate::qualified::package_ancestors(outer).any(|p| p == *pkg)
+                }) {
+                    return false;
+                }
+                declared_in = self
+                    .types
+                    .registry()
+                    .class_decl_packages
+                    .get(pkg.as_str())
+                    .copied()
+                    .or(declared_in);
+                true
+            })
             .filter(|pkg| !crate::qualified::is_global_package(*pkg))
             .map(|pkg| crate::qualified::qualified(pkg, head))
             .find(|candidate| {
@@ -285,5 +349,32 @@ impl crate::runtime::type_state::TypeState {
             return;
         }
         crate::runtime::cow_table_mut(&mut self.package_block_types).insert(qualified, storage);
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Record the package `declared_in` whose block declares `qualified`, a
+    /// class or package stored as `storage`, when its compound name puts it
+    /// under another one.
+    // Cost: O(|storage|) for such a name; else one map probe.
+    pub(crate) fn note_declaring_package(
+        &mut self,
+        storage: &str,
+        qualified: Symbol,
+        declared_in: Symbol,
+    ) {
+        // A `unit module` is entered before it is registered.
+        let declared_in = if declared_in == qualified {
+            crate::symbol::wk::global_package()
+        } else {
+            declared_in
+        };
+        if crate::qualified::package_parent(qualified).is_some_and(|parent| parent != declared_in) {
+            self.registry_mut()
+                .class_decl_packages
+                .insert(storage.to_string(), declared_in);
+        } else if self.registry().class_decl_packages.contains_key(storage) {
+            self.registry_mut().class_decl_packages.remove(storage);
+        }
     }
 }
