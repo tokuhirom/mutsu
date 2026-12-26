@@ -44,6 +44,8 @@ impl Compiler {
     }
 
     // Cost: as `hoist_late_operand`.
+    // ast-walkers: allow -- it rewrites the operand's own spine (`.item` over a
+    // call or a subscript); what stands beside the spine is not its concern.
     fn hoisted_below_call(&self, operand: &Expr, later: &[&Expr]) -> Option<HoistedOperand> {
         let plain = |setup: Vec<Stmt>, element: Expr| HoistedOperand {
             at: std::ptr::null(),
