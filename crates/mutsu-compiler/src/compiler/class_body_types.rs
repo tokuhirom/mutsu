@@ -109,8 +109,10 @@ impl Compiler {
                     && let Some(registered) = &registered
                 {
                     for (key, _) in variants {
+                        // A key of two enums of the body is neither's.
                         types
                             .entry(enum_key_entry(key))
+                            .and_modify(|shared| shared.registered = None)
                             .or_insert_with(|| ClassBodyType {
                                 registered: Some(format!("{registered}::{key}")),
                                 decl_id,
@@ -237,7 +239,9 @@ impl Compiler {
             .rev()
             .chain(self.declaring_scopes.iter().rev())
         {
-            if let Some((ty, key)) = frame.enum_key(name).and_then(|full| full.rsplit_once("::")) {
+            if let Some(full) = frame.enum_key(name) {
+                // No enum's for a key that two enums of the scope share.
+                let (ty, key) = full.rsplit_once("::")?;
                 let registered = frame.type_in_scope(ty).flatten()?;
                 return registered
                     .contains('\u{0}')
