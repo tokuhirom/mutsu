@@ -275,6 +275,11 @@ impl Interpreter {
         let mut eval_routine_names: Vec<crate::symbol::Symbol> = Vec::new();
         if is_eval_unit {
             compiler.mark_as_eval_unit();
+            if let [scope] = self.eval_scope_names()
+                && crate::compiler::Compiler::names_outer_scope(body)
+            {
+                compiler.seed_outside_scopes(&scope.scopes, true);
+            }
             // A closure's lexical outer may live in a parent env tier. The
             // EVAL compiler needs its term namespace there too when recording
             // argument sources for `is rw` calls (#19755).
@@ -826,6 +831,7 @@ impl Interpreter {
         // captures becomes a shared cell here (ADR-0055 slice 2).
         if is_eval_unit {
             self.box_escaping_eval_captures(&code);
+            self.publish_eval_outer_captures(&code);
         }
         self.block_scope_depth += 1;
         // A carrier block publishes its value through the topic (the compiler
