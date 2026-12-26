@@ -49,15 +49,15 @@ const KEPT_SLICE: &str = "__mutsu_kept_slice";
 const HELD_ARRAY_LIST: &str = "__mutsu_held_array_cell_list";
 const HELD_PAIRS: &str = "__mutsu_held_pairs";
 
-/// The hyper method a subscript operator `op` becomes when its results are
-/// written: `@a»[0]»++` steps the elements the subscripts name.
-// Cost: O(1).
-fn subscript_cells(op: &str) -> Option<&'static str> {
-    match op {
-        "postcircumfix:<[ ]>" => Some("__mutsu_cells:postcircumfix:<[ ]>"),
-        "postcircumfix:<{ }>" => Some("__mutsu_cells:postcircumfix:<{ }>"),
-        _ => None,
-    }
+/// The hyper method the subscript operator or argumentless method `op` becomes
+/// when its results are written: `@a»[0]»++` steps the elements the subscripts
+/// name, `$_ = 4 for @objects.reverse».size` writes the attributes.
+// Cost: O(k), k = length of `op`.
+fn hyper_cells(op: &str, args: &[Expr]) -> Option<String> {
+    let subscript = matches!(op, "postcircumfix:<[ ]>" | "postcircumfix:<{ }>");
+    let accessor =
+        args.is_empty() && op.starts_with(|c: char| c.is_alphabetic()) && !op.contains(':');
+    (subscript || accessor).then(|| format!("__mutsu_cells:{op}"))
 }
 
 /// Whether `expr` is `X[*]`.
@@ -225,7 +225,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             quoted: false,
         } => Some(Expr::HyperMethodCall {
             target: target.clone(),
-            name: Symbol::intern(subscript_cells(name.as_str())?),
+            name: Symbol::intern(&hyper_cells(name.as_str(), args)?),
             args: args.clone(),
             modifier: None,
             quoted: false,
@@ -464,13 +464,50 @@ pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
             | "categorize"
     );
     let list = list.peel_parens();
+    // `(|%h).map`, `(|%h, |%j).map`: the hashes slipped into a list.
+    if hands_out_items && let Some(pairs) = slipped_pairs(list) {
+        return Some(pairs);
+    }
+    if hands_out_items
+        && let Expr::ArrayLiteral(items) = list
+        && items.iter().any(|item| slipped_pairs(item).is_some())
+    {
+        let items = items
+            .iter()
+            .map(|item| match slipped_pairs(item) {
+                Some(pairs) => Expr::Unary {
+                    op: TokenKind::Pipe,
+                    expr: Box::new(pairs),
+                    word: false,
+                },
+                None => item.clone(),
+            })
+            .collect();
+        return Some(Expr::ArrayLiteral(items));
+    }
     // What `containers_source` made of `$h`, which leaves a Hash as it is.
     let held = match held_cells_call(list) {
         Some((held, HeldCells::Seq | HeldCells::ArraySeq | HeldCells::Buf)) => held.peel_parens(),
         _ => list,
     };
-    (hands_out_items && matches!(held, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. }))
-        .then(|| cells_of(list, HeldCells::Pairs))
+    let is_variable =
+        |expr: &Expr| matches!(expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. });
+    // `%$g` and `%($g)`.
+    let names_hash = match held {
+        Expr::MethodCall {
+            target,
+            name,
+            args,
+            sugar: true,
+            ..
+        } => name.as_str() == "hash" && args.is_empty() && is_variable(target.peel_parens()),
+        Expr::Contextualizer {
+            kind: ContextKind::Hash,
+            inner,
+        } => is_variable(inner.peel_parens()),
+        _ => is_variable(held),
+    };
+    (hands_out_items && names_hash).then(|| cells_of(list, HeldCells::Pairs))
 }
 
 /// The loop source `|%h` as the Pairs that share the values' containers:
@@ -1231,6 +1268,41 @@ fn container_block_of(target: &Expr, block: &Expr) -> Option<Expr> {
     } else {
         either_block(block, containers)
     })
+}
+
+/// Whether the block `block` of a `.map` can write the item it is given: it
+/// stores into its topic, or has a parameter that binds the container.
+// Cost: O(n), n = AST nodes of the block.
+pub(super) fn block_writes_items(block: &Expr) -> bool {
+    match block {
+        Expr::AnonSub {
+            body,
+            is_block: true,
+            ..
+        } => super::body_scans::writes_topic(body),
+        Expr::AnonSubParams {
+            param_defs, is_rw, ..
+        } if denotes_block(block) => {
+            *is_rw
+                || param_defs
+                    .iter()
+                    .any(|def| def.sigilless || def.traits.iter().any(|t| t == "rw" || t == "raw"))
+        }
+        _ => false,
+    }
+}
+
+/// The invocant `list` of a `.map` whose block writes its items, reading the
+/// containers of what a method call handed it. `None` for a variable, whose
+/// containers `.map` reads itself.
+// Cost: O(n), n = AST nodes of `list`.
+pub(super) fn chained_items(list: &Expr) -> Option<Expr> {
+    matches!(
+        list.peel_parens(),
+        Expr::MethodCall { .. } | Expr::Call { .. } | Expr::HyperMethodCall { .. }
+    )
+    .then(|| containers_source(list))
+    .flatten()
 }
 
 /// Whether the chain `expr` starts at an array, a hash or a list literal, so no

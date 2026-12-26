@@ -105,7 +105,11 @@ impl Interpreter {
             Some(name_idx) => !self.variable_has_no_container(code, name_idx, slot),
             None => holds_an_item(item),
         };
-        if is_item {
+        // A user's `infix:<X>` or `infix:<Z>` takes the operand itself.
+        if is_item
+            && !self.user_infix_override("infix:<X>")
+            && !self.user_infix_override("infix:<Z>")
+        {
             list.clone()
         } else {
             item.deref_container()

@@ -2047,6 +2047,9 @@ impl Interpreter {
                         // `+a` binding a lone Seq: keep it a Seq (same body —
                         // preserves reification/consumption identity).
                         Value::seq_body(seq_body.clone())
+                    } else if pd.traits.iter().any(|t| t == "copy") {
+                        // `+@a is copy` owns an Array whatever it was given.
+                        Value::array(items).into_param_copy('@')
                     } else {
                         // `+@a` binding a lone Seq: a re-iterable List.
                         Value::array(items)

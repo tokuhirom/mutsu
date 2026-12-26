@@ -197,6 +197,8 @@ pub(crate) fn check_rw_loop_param(
     let bare = item.is_readonly_cell();
     if (!bare && (!refuse_plain || item.is_container_ref()))
         || item.is_proxy_value()
+        // An element that does not exist yet: the write creates it.
+        || item.is_hash_entry_ref_value()
         || pd.name.starts_with(['@', '%', '&'])
         || !pd.traits.iter().any(|t| t == "rw")
     {
