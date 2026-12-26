@@ -1225,7 +1225,13 @@ impl Compiler {
     /// stack, that may have a method `name` of its own: `block` for that one,
     /// `containers` for the built-in one.
     // Cost: O(n), n = AST nodes of the two blocks.
-    fn compile_own_map_block(&mut self, name: &str, block: &Expr, containers: &Expr, escaping: bool) {
+    fn compile_own_map_block(
+        &mut self,
+        name: &str,
+        block: &Expr,
+        containers: &Expr,
+        escaping: bool,
+    ) {
         let pending = (
             self.pending_immutable_topic_block,
             self.pending_topic_site_block,
