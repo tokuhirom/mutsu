@@ -190,9 +190,17 @@ impl Interpreter {
         let Some(elem) = elem else {
             return Some(Err(RuntimeError::assignment_ro_value(Value::NIL)));
         };
-        // Proxies have their own store machinery downstream.
-        if elem.is_varref() || elem.is_proxy_value() {
+        if elem.is_varref() {
             return None;
+        }
+        // Held directly, or by the variable `$p` of `\\($p)`.
+        if let Some(proxy) = super::vm_proxy_slice_store::storing_proxy(&elem) {
+            self.stack.pop();
+            let val = self.stack.pop().unwrap_or(Value::NIL).into_deref();
+            return Some(
+                loan_env!(self, store_proxy_lvalue(&proxy, val.clone()))
+                    .map(|_| self.stack.push(val)),
+            );
         }
         // `\(@a[5])` of a missing element: the store creates it.
         let missing = matches!(elem.view(), ValueView::HashEntryRef { .. });
