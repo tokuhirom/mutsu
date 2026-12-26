@@ -65,7 +65,7 @@ role Second {
     has $!x = 10;
     method second() { $!x = $!x + 1; $!x }
 }
-my $same-named = 0 but First but Second;
+my $same-named = (0 but First) but Second;
 is $same-named.first, 2, 'first role has an owner-qualified attribute cell';
 is $same-named.second, 11, 'second role has an owner-qualified attribute cell';
 is $same-named.first, 3, 'first same-named role state persists';

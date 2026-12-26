@@ -93,13 +93,16 @@ pub fn at_comma_list(mut err: PError, input: &str, element: &str) -> PError {
     err
 }
 
+// Cost: O(k), k = length of the operators.
 pub fn non_list_associative_error(lhs: &str, rhs: &str) -> PError {
-    syntax_exception(
+    operator_pair_error(
         "X::Syntax::NonListAssociative",
         format!(
             "Only identical operators may be list associative; since '{}' and '{}' differ, they are non-associative and you need to clarify with parentheses",
             lhs, rhs
         ),
+        lhs,
+        rhs,
     )
 }
 
@@ -112,28 +115,24 @@ pub fn non_associative_error(op_name: &str) -> PError {
 
 /// Non-associative chain of two named operators (e.g. `1 <=> 2 <=> 3`).
 /// Carries `.left` / `.right` like rakudo's `X::Syntax::NonAssociative`.
+// Cost: O(k), k = length of the operators.
 pub fn non_associative_pair_error(left: &str, right: &str) -> PError {
     let message = format!(
         "Operators '{}' and '{}' are non-associative and require parentheses",
         left, right
     );
-    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-    attrs.insert(
-        "message",
-        crate::ast::compile_error::ErrAttr::str(message.clone()),
-    );
-    attrs.insert(
-        "left",
-        crate::ast::compile_error::ErrAttr::str(left.to_string()),
-    );
-    attrs.insert(
-        "right",
-        crate::ast::compile_error::ErrAttr::str(right.to_string()),
-    );
-    let exception = crate::ast::compile_error::CompileError::make_instance(
-        Symbol::intern("X::Syntax::NonAssociative"),
-        attrs,
-    );
+    operator_pair_error("X::Syntax::NonAssociative", message, left, right)
+}
+
+/// The refusal `class` of a chain of the operators `left` and `right`.
+// Cost: O(k), k = length of the message.
+fn operator_pair_error(class: &str, message: String, left: &str, right: &str) -> PError {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("message", ErrAttr::str(message.clone()));
+    attrs.insert("left", ErrAttr::str(left.to_string()));
+    attrs.insert("right", ErrAttr::str(right.to_string()));
+    let exception = CompileError::make_instance(Symbol::intern(class), attrs);
     PError::fatal_with_exception(message, Box::new(exception))
 }
 

@@ -54,6 +54,7 @@ pub(crate) fn typecheck_binding_parameter_with_hint(
     repr: &str,
     hint: Option<&str>,
 ) -> RuntimeError {
+    let value = &value.hash_entry_read();
     let got_type = crate::runtime::utils::got_type_name(value);
     // A `CORE::`-pinned type (the parser's spelling for a name that a later
     // `my` type takes over) reads as the type's own name, as in rakudo.

@@ -132,6 +132,22 @@ impl Interpreter {
             .map(|(source_path, json_str)| (source_path, Some(json_str)))
     }
 
+    /// The metadata `json_str` describes. The modules of one dist load one
+    /// after another, each handing in the same text, so the last one parsed is
+    /// kept.
+    // Cost: O(n), n = bytes of `json_str` (one comparison when it is the last
+    // one parsed).
+    fn installed_dist_meta(&mut self, json_str: String) -> Option<Value> {
+        if let Some((text, meta)) = &self.module.last_dist_meta
+            && *text == json_str
+        {
+            return Some(meta.clone());
+        }
+        let meta = self.parse_json_to_value(&json_str).ok()?;
+        self.module.last_dist_meta = Some((json_str, meta.clone()));
+        Some(meta)
+    }
+
     /// Pick one installed dist among several that provide the requested module:
     /// filter by the `use` statement's dist selectors (`:auth` = exact match,
     /// `:ver`/`:api` = Version smartmatch, so `0.0.14+` means at-least), then
@@ -141,6 +157,11 @@ impl Interpreter {
         candidates: Vec<(std::path::PathBuf, String)>,
         selectors: &[(String, String)],
     ) -> Option<(std::path::PathBuf, String)> {
+        // A lone candidate that no selector can refuse wins whatever its
+        // metadata says, so that is not parsed.
+        if selectors.is_empty() && candidates.len() == 1 {
+            return candidates.into_iter().next();
+        }
         let mut best: Option<(std::path::PathBuf, String, Vec<crate::value::VersionPart>)> = None;
         for (path, json_str) in candidates {
             let meta: serde_json::Value = serde_json::from_str(&json_str).unwrap_or_default();
@@ -779,7 +800,7 @@ impl Interpreter {
         let inst_dist = inst_dist_json
             .and_then(|json_str| {
                 let prefix = source_path.parent()?.parent()?;
-                let meta_val = self.parse_json_to_value(&json_str).ok()?;
+                let meta_val = self.installed_dist_meta(json_str)?;
                 Some(build_inst_distribution(
                     &prefix.to_string_lossy(),
                     &meta_val,

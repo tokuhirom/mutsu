@@ -1,5 +1,14 @@
 use crate::token_kind::TokenKind;
 
+/// `name` cut at its first `:<`: the category and what follows of a name such
+/// as `postfix:<!>`. A plain byte loop, as the names are short and most callers
+/// ask about one per operator call.
+// Cost: O(n), n = length of `name`.
+pub fn split_category(name: &str) -> Option<(&str, &str)> {
+    let at = name.as_bytes().windows(2).position(|pair| pair == b":<")?;
+    Some((&name[..at], &name[at + 2..]))
+}
+
 /// Convert a `TokenKind` to its operator name string for runtime dispatch.
 pub fn token_kind_to_op_name(op: &TokenKind) -> String {
     match op {

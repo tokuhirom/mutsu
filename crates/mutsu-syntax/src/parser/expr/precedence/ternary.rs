@@ -1,5 +1,4 @@
 use super::*;
-use crate::parser::expr::precedence_meta_ops::{ReverseLevel, Shifted, reversed_infix};
 use crate::parser::primary::misc::colonpair_expr;
 
 thread_local! {
@@ -241,58 +240,6 @@ pub(in crate::parser::expr) fn reject_diffy_assign_meta(
         dba,
         r.len(),
     ))
-}
-
-pub fn structural_comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (rest, mut left) = junctive_expr_mode(input, mode)?;
-    let (r, _) = ws(rest)?;
-    if let Some(rest) = reversed_infix(
-        r,
-        &mut left,
-        false,
-        &mut Shifted::default(),
-        ReverseLevel::Structural,
-        &|s| junctive_expr_mode(s, mode),
-    )? {
-        return Ok((rest, left));
-    }
-    let Some((op, len)) = parse_comparison_op(r) else {
-        return Ok((rest, left));
-    };
-    if !is_structural_comparison_op(op) {
-        return Ok((rest, left));
-    }
-    reject_diffy_assign_meta(op, r, len)?;
-    let r = &r[len..];
-    let (r, _) = ws(r)?;
-    let (r, right) = if mode == ExprMode::Full {
-        junctive_expr_mode(r, mode).map_err(|err| PError {
-            messages: merge_expected_messages(
-                "expected expression after comparison operator",
-                &err.messages,
-            ),
-            remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: err.exception,
-        })?
-    } else {
-        junctive_expr_mode(r, mode)?
-    };
-    let expr = Expr::Binary {
-        left: Box::new(left),
-        op: op.token_kind(),
-        right: Box::new(right),
-        form: Default::default(),
-    };
-    let (r2, _) = ws(r)?;
-    if let Some((next_op, _)) = parse_comparison_op(r2)
-        && is_structural_comparison_op(next_op)
-    {
-        return Err(non_associative_pair_error(
-            comparison_nonassoc_key(&op.token_kind()).unwrap_or("<=>"),
-            comparison_nonassoc_key(&next_op.token_kind()).unwrap_or("<=>"),
-        ));
-    }
-    Ok((r, expr))
 }
 
 /// Ternary: expr ?? expr !! expr

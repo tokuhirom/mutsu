@@ -1116,6 +1116,15 @@ impl Interpreter {
             {
                 return None;
             }
+            // `is TYPE` makes the container, which a native type cannot.
+            if trait_name == "array" {
+                return Some(RuntimeError::new("array *must* be parameterized"));
+            }
+            if crate::runtime::native_types::is_native_int_type(trait_name)
+                || matches!(trait_name, "num" | "num32" | "num64" | "str")
+            {
+                return Some(RuntimeError::new("Cannot instantiate a native type"));
+            }
             Some(RuntimeError::from_compile_error(
                 crate::ast::compile_error::CompileError::unknown_variable_trait(trait_name),
             ))

@@ -1034,7 +1034,9 @@ pub(in crate::parser) use regex::{
 // Cost: O(1) when the parse keeps no origins, O(n) otherwise, n = size of
 // `expr`.
 pub(in crate::parser) fn note_origin(input: &str, rest: &str, expr: &Expr) {
-    if crate::parser::term_origins::is_new(input, rest, expr) {
+    if crate::parser::term_origins::noting()
+        && crate::parser::term_origins::is_new(input, rest, expr)
+    {
         // An object hash (`:{ 1 => 2 }`, `:{}.elems`) starts at its `{` in
         // Rakudo: the `:` is not part of the term's range.
         let start = match input.strip_prefix(':') {
