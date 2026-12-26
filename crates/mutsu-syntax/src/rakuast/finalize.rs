@@ -109,7 +109,7 @@ impl<'s> UnitFinalizer<'s> {
             later_terms: vec![setting_terms_declared_in(unit)],
             seen_terms: vec![std::collections::HashSet::new()],
             declared_types: std::collections::HashSet::new(),
-            qualify: crate::parser::UnitQualify::new(unit),
+            qualify: crate::parser::UnitQualify::new(unit, &names.unit().core_named),
         };
         UnitFinalizer {
             finalize,

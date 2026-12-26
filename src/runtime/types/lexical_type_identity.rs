@@ -70,7 +70,7 @@ impl Interpreter {
             let (base, _) = strip_type_smiley(name);
             (crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
                 && self.types.registry().has_lexical_type_key_for(base)
-                && crate::builtin_types::catalog::builtin_type_info(base).is_some())
+                && crate::ast::core_named_type::is_core_type_name(base))
             .then(|| format!("CORE::{name}"))
         })
     }

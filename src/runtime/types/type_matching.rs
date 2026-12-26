@@ -2964,10 +2964,14 @@ impl Interpreter {
         let name = constraint.strip_suffix(":D").unwrap_or(constraint);
         // A block's `my subset` is bound to its storage name where it is in
         // scope (#24157).
-        let bound = self.env.get(name).and_then(|value| match value.view() {
-            ValueView::Package(storage) if storage.as_str() != name => Some(storage),
-            _ => None,
-        });
+        // `CORE::UInt` is what the scope outside those declarations sees.
+        let bound = (self.types.core_pin_depth == 0)
+            .then(|| self.env.get(name))
+            .flatten()
+            .and_then(|value| match value.view() {
+                ValueView::Package(storage) if storage.as_str() != name => Some(storage),
+                _ => None,
+            });
         self.types.registry()
             .subsets
             .get(bound.map_or(name, |storage| storage.as_str()))
