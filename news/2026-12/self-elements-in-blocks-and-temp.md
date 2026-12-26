@@ -13,3 +13,5 @@
 - The body of a parametric role composed through another role (`role R does
   P[5]`) sees its argument: `role P[$x] { my $n = $x; ... }` left `$n`
   undefined.
+- `&g.package` of a `sub` declared in a method answers the class or role the
+  method was written in. It was `GLOBAL`.
