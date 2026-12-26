@@ -4,7 +4,7 @@ use Test;
 # A role body's routines run in the scope of the composition whose code calls
 # them, also when the role is declared in a block (#24437).
 
-plan 16;
+plan 22;
 
 {
     my role O {
@@ -104,4 +104,28 @@ plan 16;
     is C.t, 1, 'a sub typed by it takes a mixed-in instance';
     is C.u, 2, 'so does a variable';
     dies-ok { C.no }, 'and another type is refused';
+}
+
+# A sub nested in a role's method reaches the role body of its own composition.
+{
+    my role R {
+        my $v = 1;
+        sub g { $v++ }
+        method plain { my sub h { g() }; h() }
+        method named { my sub h(:$x) { g() }; h(:x) }
+        method slurpy { my sub h(*%x) { g() }; h(:x) }
+        method frame { my sub h { my $frame = callframe; g() }; h() }
+        method deep { my sub h { my sub i { g() }; i() }; h() }
+        method mapped { (^2).map({ my sub h { g() }; h() }).join }
+    }
+    for <plain named slurpy frame deep> -> $name {
+        my class A does R { }
+        my class B does R { }
+        my $before = A."$name"();
+        B."$name"() for ^3;
+        is A."$name"(), $before + 1, "a sub nested in a role's method: $name";
+    }
+    my class A does R { }
+    my class B does R { }
+    is (A.mapped, B.mapped, A.mapped).join(' '), '12 12 34', '... and in a block of it';
 }
