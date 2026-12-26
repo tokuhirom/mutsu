@@ -236,6 +236,23 @@ impl RoutineStack {
         None
     }
 
+    /// Whether the running routine owns a fixture record, which is then the
+    /// innermost one. An inlined bare block (`method m { { self<k> = 1 } }`)
+    /// or `try` body has a frame but no record, and runs in the routine
+    /// around it.
+    // Cost: O(b), b = the inlined block frames on top.
+    #[inline]
+    pub(crate) fn running_routine_has_record(&self) -> bool {
+        self.frames
+            .iter()
+            .rev()
+            .find(|f| {
+                let inlined = f.is_block && (f.is_inlined_block || f.def_file.is_none());
+                f.fixtures != 0 || !inlined
+            })
+            .is_some_and(|f| f.fixtures != 0)
+    }
+
     /// The stack index of the running routine when it is a unit-scoped plain
     /// sub (see [`RoutineFrame::unit_scoped`]), looking through the inlined block
     /// `try` bodies and inlined bare blocks it runs (a called closure ends the search). A routine-local `my sub` registered while the stack was

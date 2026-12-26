@@ -560,30 +560,6 @@ fn normalize_push_unshift_arg(arg: Value) -> Value {
     arg.into_deref().itemize_for_element_store()
 }
 
-pub(crate) fn normalize_incdec_source_for_mut(value: Value) -> Value {
-    match value.view() {
-        ValueView::Nil => Value::int(0),
-        ValueView::Package(name) => match name.as_str() {
-            "Num" | "num" => Value::num(0.0),
-            "Rat" => crate::value::make_rat(0, 1),
-            "Complex" => Value::complex(0.0, 0.0),
-            _ => Value::int(0),
-        },
-        _ => value,
-    }
-}
-
-/// `.=succ`'s new value -- the same routine as `.succ` and `++`
-/// (`builtins::value_succ`, ADR-0118).
-pub(crate) fn increment_mut_target_value(value: &Value) -> Value {
-    crate::builtins::value_succ(value).unwrap_or_else(|| Value::int(1))
-}
-
-/// `.=pred`'s new value -- the same routine as `.pred` and `--`.
-pub(crate) fn decrement_mut_target_value(value: &Value) -> Value {
-    crate::builtins::value_pred(value).unwrap_or_else(|| Value::int(-1))
-}
-
 fn update_mixin_in_sub(
     old_mixins: &crate::gc::Gc<crate::value::MixinOverrides>,
     new_mixin: &Value,

@@ -91,6 +91,7 @@ impl Interpreter {
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
             || self.types.pending_proxy_subclass_attr.is_some()
+            || self.types.has_any_wrap_chains()
         {
             return None;
         }
