@@ -161,6 +161,13 @@ fn compare_range(a: &Value, b: &Value) -> Option<i32> {
     }
     let ends = |v: &Value| match extract_range_parts(v) {
         None if v.is_numeric() => Some((v.clone(), v.clone(), false, false)),
+        None => match v.view() {
+            ValueView::Enum { value, .. } => {
+                let number = value.to_value();
+                Some((number.clone(), number, false, false))
+            }
+            _ => None,
+        },
         ends => ends,
     };
     let (a_min, a_max, a_after, a_before) = ends(a)?;
@@ -170,6 +177,73 @@ fn compare_range(a: &Value, b: &Value) -> Option<i32> {
         .or_else(|| order(a_after.cmp(&b_after) as i32))
         .or_else(|| order(compare_values(&a_max, &b_max)))
         .or(Some(b_before.cmp(&a_before) as i32))
+}
+
+/// The order of two values that `cmp` has no candidate of their types for, so
+/// that rakudo compares their strings: a `Bool` or an enum value beside what is
+/// no number (`True cmp "12"`), a list beside what is none (`5 cmp (3, 1)`), and
+/// an `IO::Path`. `None` for every other pair, an infinity and an undefined
+/// value included.
+// Cost: O(1) to decline; else O(n), n = chars of the two strings.
+pub fn compare_as_text(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
+    let plain = |v: &Value| v.as_int().is_some() || v.as_num().is_some() || v.is_str_value();
+    if plain(a) && plain(b) {
+        return None;
+    }
+    fn is_number(v: &Value) -> bool {
+        match v.view() {
+            ValueView::Bool(_) | ValueView::Complex(..) => true,
+            ValueView::Enum { value, .. } => value.to_value().is_numeric(),
+            ValueView::Mixin(inner, _) => is_number(inner),
+            _ => v.is_numeric(),
+        }
+    }
+    fn is_named_number(v: &Value) -> bool {
+        match v.view() {
+            ValueView::Bool(_) | ValueView::Enum { .. } => true,
+            ValueView::Mixin(inner, _) => is_named_number(inner),
+            _ => false,
+        }
+    }
+    let path = |v: &Value| match v.view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if class_name == crate::sym!("IO::Path") => attributes.as_map().get("path").cloned(),
+        _ => None,
+    };
+    // What the caller orders by other means, or with an object's own methods.
+    let undecided = |v: &Value| {
+        v.is_package_value()
+            || v.is_nil()
+            || v.is_range()
+            || matches!(
+                v.view(),
+                ValueView::LazyList(_) | ValueView::ContainerRef(_)
+            )
+            || matches!(v.view(), ValueView::Num(n) if n.is_infinite())
+    };
+    // A Set, Bag or Mix is the list of its pairs beside a list.
+    let as_pairs = |v: &Value, other: &Value| v.is_quanthash() && other.as_list_items().is_some();
+    if undecided(a) || undecided(b) || as_pairs(a, b) || as_pairs(b, a) {
+        return None;
+    }
+    let (a_path, b_path) = (path(a), path(b));
+    let is_object = |v: &Value, path: &Option<Value>| v.as_instance().is_some() && path.is_none();
+    if is_object(a, &a_path) || is_object(b, &b_path) {
+        return None;
+    }
+    let by_name = |v: &Value, other: &Value| is_named_number(v) && !is_number(other);
+    let as_text = a_path.is_some()
+        || b_path.is_some()
+        || by_name(a, b)
+        || by_name(b, a)
+        || a.as_list_items().is_some() != b.as_list_items().is_some();
+    as_text.then(|| {
+        let (a, b) = (a_path.as_ref().unwrap_or(a), b_path.as_ref().unwrap_or(b));
+        a.string_value_cow().cmp(&b.string_value_cow())
+    })
 }
 
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
@@ -194,6 +268,9 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     // Moments and durations are ordered by their seconds, not by their text.
     if let Some(order) = compare_temporal(a, b) {
         return order;
+    }
+    if let Some(order) = compare_as_text(a, b) {
+        return order as i32;
     }
     // A Bool numifies (False → 0, True → 1) when compared against a number or
     // another Bool, so `0 cmp False` / `0 <=> False` is Same, matching Rakudo.
@@ -221,6 +298,18 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     }
     if let Some(number) = enum_number(b, a) {
         return compare_values(a, &number);
+    }
+    // A Hash is on the finite side of an infinity.
+    let hash_beside_infinity = |hash: &Value, other: &Value| match (hash.view(), other.view()) {
+        (ValueView::Hash(_), ValueView::Num(n)) if n.is_infinite() => {
+            Some(if n.is_sign_positive() { -1 } else { 1 })
+        }
+        _ => None,
+    };
+    if let Some(order) =
+        hash_beside_infinity(a, b).or_else(|| hash_beside_infinity(b, a).map(|order| -order))
+    {
+        return order;
     }
     // List-like values (Array/Seq/Slip/List) compare element-wise, like Raku's
     // `cmp`/`<=>` on lists: the first differing element decides, and if one list

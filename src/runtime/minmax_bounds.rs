@@ -106,7 +106,10 @@ fn widen(
     let range = match range_bounds(value) {
         Some(range) => Some(range),
         None => {
-            let storage = value.list_subclass_storage();
+            let numbers = crate::builtins::map_hash_coerce::number_string_items(value);
+            let storage = numbers
+                .map(Value::array)
+                .or_else(|| value.list_subclass_storage());
             match storage.as_ref().unwrap_or(value).as_list_items() {
                 // A `Seq` is no `Positional`: it is one value, and no endpoint.
                 Some(_) if crate::runtime::value_type_name(value) == "Seq" => None,

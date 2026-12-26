@@ -62,18 +62,9 @@ impl Interpreter {
             "but" => self.exec_but_mixin_op(code, false),
             "unicmp" => self.exec_unicmp_op(),
             "coll" => self.exec_coll_op(),
-            "?|" => {
-                self.exec_bool_bit_or_op();
-                Ok(())
-            }
-            "?&" => {
-                self.exec_bool_bit_and_op();
-                Ok(())
-            }
-            "?^" => {
-                self.exec_bool_bit_xor_op();
-                Ok(())
-            }
+            "?|" => self.exec_bool_bitop(crate::builtins::BitOp::Or),
+            "?&" => self.exec_bool_bitop(crate::builtins::BitOp::And),
+            "?^" => self.exec_bool_bitop(crate::builtins::BitOp::Xor),
             _ => unreachable!("the direct operators returned above"),
         };
         let value = result.map(|()| self.stack.pop().expect("an infix body returns one value"));

@@ -104,11 +104,11 @@ impl Interpreter {
         // `%%` asks for `.Real`, which an enum answers through `self.new`.
         let method = if op == "%%" { "Real" } else { "Numeric" };
         if matches!(op, "+" | "-" | "*" | "/" | "%" | "**") {
-            for operand in [&left, &right] {
-                if operand.is_package_value() {
-                    crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(operand)?;
-                }
-            }
+            crate::vm::vm_comparison_ops::check_numeric_operand_pair(
+                &left,
+                &right,
+                crate::runtime::infix_operand_coercion(op),
+            )?;
         }
         Ok((
             self.numify_undefined_operand(left, method, left_name)?,
@@ -155,6 +155,8 @@ impl Interpreter {
             ));
         }
         let names = self.numeric_operand_var_names();
+        let left = self.integer_operand_of_object(op, left)?;
+        let right = self.integer_operand_of_object(op, right)?;
         self.numify_undefined_operands(op, left, right, names)
     }
 
@@ -199,6 +201,16 @@ impl Interpreter {
             crate::runtime::require_infix_candidate(operand, op)?;
             if coercion != "Numeric" {
                 self.require_instance_number(operand, coercion)?;
+            }
+            // The left operand fails first: `"abc" % Buf.new(1)` is about the
+            // string.
+            let fails = if op == "%" {
+                fails_as_number(operand)
+            } else {
+                crate::runtime::utils::str_numeric_operand_failure(operand).is_some()
+            };
+            if fails && !matches!(op, "div" | "mod") {
+                break;
             }
         }
         Ok(())
@@ -527,4 +539,12 @@ pub(crate) fn refuse_lazy_operand(value: &Value) -> Result<(), RuntimeError> {
         Some(failure) => crate::vm::vm_var_ops::throw_if_failure(&failure),
         None => Ok(()),
     }
+}
+
+/// Whether `operand` is text that is no number, or a `Complex` that is no real
+/// number: an operator reports that before it looks at the operand after it.
+// Cost: O(n), n = length of a Str operand; O(1) otherwise.
+pub(super) fn fails_as_number(operand: &Value) -> bool {
+    matches!(operand.view(), ValueView::Complex(_, im) if im != 0.0)
+        || crate::runtime::utils::str_numeric_operand_failure(operand).is_some()
 }
