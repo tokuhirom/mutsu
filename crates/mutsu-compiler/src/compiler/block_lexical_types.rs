@@ -218,12 +218,13 @@ impl Compiler {
         if spelled.is_empty() || spelled.starts_with("__") {
             return None;
         }
-        // Only that the scope has a `my class P::q` of its own is noted, for
+        let in_global = self.runtime_current_package() == "GLOBAL" && !self.in_unit_package;
+        // A `class P::q` in a package is one of that package's; only that the
+        // scope declares the spelling is noted, for
         // `Self::written_package_member`.
-        if spelled.contains("::") {
+        if !in_global && spelled.contains("::") {
             return Some((spelled, None));
         }
-        let in_global = self.runtime_current_package() == "GLOBAL" && !self.in_unit_package;
         let registered = match lexical_id {
             Some(None) if in_global => Some(spelled.clone()),
             Some(Some(id)) if in_global && id != 0 => Some(format!("{spelled}\u{0}{id}")),

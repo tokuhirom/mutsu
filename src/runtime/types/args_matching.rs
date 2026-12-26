@@ -1722,11 +1722,19 @@ impl Interpreter {
         let (base, smiley) = strip_type_smiley(constraint);
         // A `my` type of a package is indexed under its qualified name.
         let of_package = registered.contains('\u{0}') && crate::qualified::is_qualified_str(registered);
-        if (!of_package
-            && (!crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
-                // Asked of the registry too, whose generation the callers that
-                // cache this answer key it by.
-                || !self.types.registry().has_lexical_type_key_for(base)))
+        // `P::I` of a caller is another type when it has a lexical `P` (#24689).
+        let hideable = match crate::qualified::split_first(crate::qualified::known_symbol(base)) {
+            Some((head, _)) => {
+                crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(head))
+            }
+            // Asked of the registry too, whose generation the callers that
+            // cache this answer key it by.
+            None => {
+                crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
+                    && self.types.registry().has_lexical_type_key_for(base)
+            }
+        };
+        if (!of_package && !hideable)
             || !self.has_type_direct(registered)
             || (crate::runtime::types::any_type_capture_seen()
                 && self.has_type_capture_binding(base))
