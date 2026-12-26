@@ -2362,7 +2362,11 @@ pub enum OpCode {
     /// name). Emitted for a typed anonymous scalar `my T $` used as a value, so
     /// the constraint travels with the value (e.g. into a `Pair` value) and
     /// `.value = ...` can raise X::TypeCheck::Assignment.
-    WrapTypedContainer(u32),
+    WrapTypedContainer {
+        type_idx: u32,
+        /// The variable whose `is default` the container takes.
+        default_of: Option<u32>,
+    },
     /// Recursively flatten a list value into a real Array (like *@ slurpy).
     /// Used to populate @_ in bare if blocks.
     FlattenSlurpy,

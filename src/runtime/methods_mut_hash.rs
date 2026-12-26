@@ -2,19 +2,6 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    /// The pairs `Hash.push`/`append`'s `args` name, by string key; `trailing`
-    /// is set when a key is left without a value ([`Self::hash_push_collect_pairs_kv`]).
-    // Cost: O(n), n = the elements the arguments list.
-    pub(crate) fn hash_push_collect_pairs(
-        args: Vec<Value>,
-        trailing: &mut bool,
-    ) -> Vec<(String, Value)> {
-        Self::hash_push_collect_pairs_kv(args, trailing)
-            .into_iter()
-            .map(|(key, value)| (key.to_string_value(), value))
-            .collect()
-    }
-
     /// The `(key, value)` pairs `Hash.push`/`append`'s `args` name, each key as
     /// the value it is, so an object hash can check it and store it under its
     /// `.WHICH`.

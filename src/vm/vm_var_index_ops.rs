@@ -463,7 +463,7 @@ impl Interpreter {
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
         let index = if is_positional {
             self.itemized_as_single_subscript(index, true)?
-        } else if matches!(index.view(), ValueView::Instance { .. }) || Self::key_is_code(&index) {
+        } else if Self::index_runs_str(&index) {
             // An object is the key its `.Str` names, as on the plain read.
             self.hash_key_through_user_str(&target, index)?
         } else {
@@ -1734,6 +1734,12 @@ impl Interpreter {
             )
         } else {
             index
+        };
+        // The keys a lazy or deferred list yielded just now.
+        let index = if is_positional || !matches!(index.view(), ValueView::Array(..)) {
+            index
+        } else {
+            self.hash_key_through_user_str(&target, index)?
         };
         // Itemized arrays ($[...]) used as indices should be numified (for
         // positional access) or stringified (for associative access) rather

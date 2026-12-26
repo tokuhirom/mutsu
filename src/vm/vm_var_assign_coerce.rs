@@ -583,6 +583,11 @@ impl Interpreter {
                     let key_obj = h.typed_key(k);
                     let str_key = if by_which {
                         runtime::utils::value_which_key(&key_obj)
+                    } else if Self::key_runs_str(&key_obj)
+                        && let Some(word) = self.coerced_hash_key(&key_obj)?
+                    {
+                        map.insert(word, v.clone());
+                        continue;
                     } else {
                         Value::hash_key_encode(&key_obj)
                     };
@@ -705,6 +710,11 @@ impl Interpreter {
             }
             // A `Nil` in the one Pair is what the target makes of it.
             ValueView::Pair(..) | ValueView::ValuePair(..) if nil_value.is_some() => {
+                build_items(self, vec![value], nil_value)?
+            }
+            ValueView::ValuePair(key, _)
+                if Self::key_runs_str(key) && self.is_str_keyed_hash_var(decl, name) =>
+            {
                 build_items(self, vec![value], nil_value)?
             }
             _ => self.coerce_object_to_hash(value),

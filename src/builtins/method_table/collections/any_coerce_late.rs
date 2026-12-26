@@ -231,6 +231,12 @@ fn map(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
             Some(t),
         )));
     }
+    if let Some(items) = super::any_list_hash::list_runs_str(t) {
+        return Some(
+            i.build_hash_from_items_warning(items)
+                .and_then(crate::builtins::map_hash_coerce::to_map),
+        );
+    }
     Some(crate::builtins::map_hash_coerce::to_map(t.clone()))
 }
 
@@ -251,7 +257,7 @@ fn hash_coerce(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Ans
             Value::hash(ValueMap::default())
         }));
     }
-    if let Some(items) = super::any_list_hash::list_type_object_keyed(t) {
+    if let Some(items) = super::any_list_hash::list_runs_str(t) {
         return Some(i.build_hash_from_items_warning(items));
     }
     Some(crate::builtins::map_hash_coerce::to_hash(t.clone(), true))
@@ -264,7 +270,7 @@ fn hash(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     if matches!(t.view(), ValueView::Instance { .. }) {
         return None;
     }
-    if let Some(items) = super::any_list_hash::list_type_object_keyed(t) {
+    if let Some(items) = super::any_list_hash::list_runs_str(t) {
         return Some(i.build_hash_from_items_warning(items));
     }
     Some(i.dispatch_to_hash(t.clone()))
