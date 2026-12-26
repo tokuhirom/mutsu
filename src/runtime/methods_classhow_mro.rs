@@ -87,6 +87,12 @@ impl Interpreter {
             && self.types.mixin_class_of_type_object(invocant).as_deref() != Some(class_name.as_str())
         {
             mro.insert(0, class_name.clone());
+            let base = mro.iter().position(|name| name == "Any").unwrap_or(mro.len());
+            for class in self.classes_from_mixed_in_roles(invocant).iter().rev() {
+                if !mro.iter().any(|name| name == class.as_str()) {
+                    mro.insert(base, class.resolve());
+                }
+            }
         }
         // A grammar's MRO threads through Grammar -> Match -> Capture -> Cool.
         // Trigger this whenever the type is (or inherits from) Grammar. A

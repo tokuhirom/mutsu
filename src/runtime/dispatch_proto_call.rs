@@ -46,6 +46,14 @@ impl Interpreter {
         // `proto_redispatch_boundary` field. No re-entry is left to guard
         // against, so the former one-shot `proto_method_skip` flag is gone too.
         if let Some(ctx) = method_ctx {
+            if let Some(result) = self.run_behind_mixin_role_proto(
+                &ctx.invocant,
+                ctx.receiver_class,
+                &proto_name,
+                &args,
+            ) {
+                return result;
+            }
             // ADR-0019 E9c-2 fix: Junction auto-threading. The pre-E9c-2
             // by-name re-entry into `call_method_with_values` incidentally
             // provided this — that function's own top-of-body Junction check
@@ -134,21 +142,7 @@ impl Interpreter {
             // `proto_rw_redispatch_args` reads slot-first. Gate OFF keeps `None`
             // (env mirrors the slot, byte-identical).
             //
-            // `invocant_class` covers both an `Instance` (the ordinary
-            // `proto method` case, always reached via `try_proto_method_body`'s
-            // Instance-only gate) and a `Package` type object (the `.new`
-            // constructor-proto case, `dispatch_new` -> `run_proto_method`) so
-            // the governing owner can be re-derived for either shape.
-            let invocant_class = match ctx.invocant.view() {
-                ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
-                ValueView::Package(name) => Some(name.resolve()),
-                // A mixed-in type object (`Class.^mixin(R)`) dispatches in its class.
-                ValueView::Mixin(inner, _) => match inner.view() {
-                    ValueView::Package(name) => Some(name.resolve()),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let receiver_class_name = ctx.receiver_class.as_str();
             let proto_body_code: Option<&CompiledCode> = if self.current_code != 0 && !bodyless {
                 // SAFETY: `self.current_code` is the CompiledCode of the compiled
                 // proto-method body synchronously executing this `{*}` dispatch.
@@ -161,9 +155,7 @@ impl Interpreter {
             // (`lookup_proto_method`'s MRO walk stops at the nearest EXPLICIT
             // proto, whether that is the receiver's own class or an
             // ancestor's). It doubles as the candidate-set boundary below.
-            let owner_and_proto = invocant_class
-                .as_deref()
-                .and_then(|cn| self.lookup_proto_method(cn, &proto_name));
+            let owner_and_proto = self.lookup_proto_method(receiver_class_name, &proto_name);
             let (args, rw_sources) = match owner_and_proto.as_ref().and_then(|(_, proto)| {
                 self.proto_rw_redispatch_args(&proto.param_defs, &args, proto_body_code)
             }) {
@@ -193,13 +185,12 @@ impl Interpreter {
                 self.dispatch.set_pending_call_arg_sources(ctx.call_arg_sources.clone());
             }
             let boundary_owner = Some(Symbol::intern(&owner));
-            let receiver_class_name = invocant_class.expect("owner_and_proto implies Some");
             let attributes = match ctx.invocant.view() {
                 ValueView::Instance { attributes, .. } => attributes.as_map().clone(),
                 _ => crate::value::AttrMap::new(),
             };
             let resolved = match self.resolve_proto_redispatch_cached(
-                &receiver_class_name,
+                receiver_class_name,
                 &proto_name,
                 &args,
                 &ctx.invocant,
@@ -232,7 +223,7 @@ impl Interpreter {
             let outcome = match resolved {
                 Some((resolved_owner, method_def)) => self
                     .run_resolved_instance_method(
-                        &receiver_class_name,
+                        receiver_class_name,
                         &attributes,
                         &proto_name,
                         args,
@@ -244,7 +235,7 @@ impl Interpreter {
                     .map(|(v, _)| v),
                 None => self
                     .instance_method_not_found(
-                        &receiver_class_name,
+                        receiver_class_name,
                         &proto_name,
                         args,
                         ctx.invocant,
