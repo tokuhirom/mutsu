@@ -12,8 +12,9 @@ impl Hasher for Recorder {
         self.0.extend_from_slice(bytes);
     }
 
+    /// Required by the trait; `same_structure` compares the bytes themselves.
     fn finish(&self) -> u64 {
-        unreachable!("a Recorder is compared, never digested")
+        self.0.len() as u64
     }
 }
 
