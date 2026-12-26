@@ -328,6 +328,25 @@ pub(crate) fn declared_names_for_owner(owner: &str) -> Vec<&'static str> {
     }
 }
 
+/// The names `::(owner).^methods(:local)` lists for a class of the snapshot
+/// that mutsu's catalog does not model: the declared ones a row reaches, and
+/// `POPULATE`, which composing gives every class. Empty for any other owner.
+// Cost: as [`declared_names_for_owner`].
+pub(crate) fn own_names_for_owner(owner: &str) -> Vec<&'static str> {
+    if owner.starts_with("CX::") && facts().get(owner).is_none() {
+        // The control exceptions declare their message and nothing else.
+        return vec!["message", "POPULATE"];
+    }
+    if facts().get(owner).is_none() {
+        return Vec::new();
+    }
+    let mut names = declared_names_for_owner(owner);
+    if !names.contains(&"POPULATE") {
+        names.push("POPULATE");
+    }
+    names
+}
+
 /// The `.^methods` names of a built-in `owner` (already run through
 /// `canonical_builtin_owner`): the names Rakudo's `.^methods` lists that a row
 /// of the owner or of a class in its MRO answers, in snapshot order; for an

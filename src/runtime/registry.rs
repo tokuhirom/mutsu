@@ -631,11 +631,18 @@ pub(crate) struct Registry {
     /// separately from `mro`: the C3 order is available while registration is
     /// still in progress, before Rakudo's compose protocol has completed.
     pub(crate) composed_classes: CowTable<std::collections::HashSet<String>>,
+    /// How many methods a class had when it was composed. The accessors and
+    /// `POPULATE` that composing adds come after those, and before the methods
+    /// an `augment` or `^add_method` adds later.
+    pub(crate) methods_at_compose: CowTable<HashMap<String, usize>>,
     /// Bare names a `Metamodel::*HOW.new_type` already minted a type under. A
     /// later `new_type` with the same `:name` is a different type (rakudo), so
     /// it gets its own storage key (`Name\0nt<n>`, the lexical-site-key form of
     /// ADR-0047) while keeping the name for display.
     pub(crate) minted_type_names: CowTable<std::collections::HashSet<String>>,
+    /// The storage keys of those types. Composing one adds no `POPULATE`: the
+    /// compiler gives it to a declared class.
+    pub(crate) minted_types: CowTable<std::collections::HashSet<String>>,
     /// `(class, method)` pairs a `^add_multi_method` added to a class that is not
     /// composed yet. Rakudo keeps those candidates in `multi_methods_to_incorporate`
     /// until `compose`, so `^can` does not see them before then.
@@ -645,6 +652,10 @@ pub(crate) struct Registry {
     /// `multi_methods_to_incorporate` until the next `compose`, so dispatch
     /// does not see them before then; `mop_compose` installs them.
     pub(crate) deferred_multi_methods: CowTable<Vec<(String, String, MethodDef)>>,
+    /// Roles a `^add_role` gave a class that was already composed, as
+    /// `(class, role)`. The class does them from its next `^compose` on;
+    /// `mop_compose` applies them.
+    pub(crate) deferred_roles: CowTable<Vec<(String, Value)>>,
     /// Classes whose HOW `compose` hook already ran through an attribute
     /// trait's deferred compose (`run_pending_attr_composes`); consumed by
     /// `queue_trait_how_compose` so the hook is not queued a second time.

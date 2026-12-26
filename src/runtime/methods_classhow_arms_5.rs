@@ -81,6 +81,7 @@ impl Interpreter {
             if !self.types.registry().pending_role_specialize.is_empty() {
                 self.drive_role_how_specialize(&class_name)?;
             }
+            self.compose_deferred_roles(&class_name)?;
             // A `Metamodel::GrammarHOW.new_type` type given no parent
             // composes as a `Grammar` (rakudo's GrammarHOW default parent
             // type), so `.parse` and `~~ Grammar` work on it.
@@ -100,9 +101,12 @@ impl Interpreter {
             if let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name) {
                 class_def.mro = mro;
             }
-            self.types.registry_mut()
-                .composed_classes
-                .insert(class_name.clone());
+            if !self.types.registry().composed_classes.contains(&class_name) {
+                let mut registry = self.types.registry_mut();
+                let methods = registry.owner_method_names(&class_name).len();
+                registry.methods_at_compose.insert(class_name.clone(), methods);
+                registry.composed_classes.insert(class_name.clone());
+            }
             self.types.registry_mut()
                 .pending_multi_methods
                 .retain(|(class, _)| class != &class_name);
@@ -170,6 +174,12 @@ impl Interpreter {
                 ValueView::Instance { class_name, .. } => class_name.resolve(),
                 _ => return Ok(Value::NIL),
             };
+            if self.types.registry().composed_classes.contains(&class_name) {
+                return Err(RuntimeError::new(format!(
+                    "Parents cannot be added to class '{}'after it has been composed",
+                    crate::value::user_facing_type_name(&class_name)
+                )));
+            }
             let mut changed = false;
             if let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name)
                 && !class_def.parents.contains(&parent_name)
@@ -275,7 +285,10 @@ impl Interpreter {
                     });
                 let attribute = ClassAttributeDef {
                     name: bare_name.clone(),
-                    is_public: has_accessor,
+                    // Composing a class gives its attributes their accessors;
+                    // one added later gets none.
+                    is_public: has_accessor
+                        && !self.types.registry().composed_classes.contains(&class_name),
                     default_is_seed: seed.is_some(),
                     default: seed,
                     captured_env: None,
@@ -486,6 +499,16 @@ impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_roles(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
         self.dispatch_classhow_roles(&args)
+    }
+
+    /// `.^role_typecheck_list`: the roles a value of the type does, as a List.
+    // Cost: that of `^roles`.
+    pub(crate) fn mop_role_typecheck_list(
+        &mut self,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let roles = self.dispatch_classhow_roles(&args[..1])?;
+        Ok(Value::array(crate::runtime::value_to_list(&roles)))
     }
 
 

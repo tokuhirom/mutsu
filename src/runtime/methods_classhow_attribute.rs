@@ -35,6 +35,9 @@ impl Interpreter {
                     .collect();
             }
         }
+        if local_only && class_name == "Exception" {
+            return exception_attribute_objects();
+        }
         if local_only {
             if let Some(class_def) = self.types.registry().classes.get(class_name) {
                 class_def
@@ -58,6 +61,9 @@ impl Interpreter {
             for cn in mro.iter().map(|s| s.as_str()) {
                 if cn == "Any" || cn == "Mu" {
                     continue;
+                }
+                if cn == "Exception" {
+                    result.extend(exception_attribute_objects());
                 }
                 if let Some(cd) = self.types.registry().classes.get(cn) {
                     for attr in &cd.attributes {
@@ -965,4 +971,17 @@ pub(crate) fn is_how_mixin_instance(value: &Value) -> bool {
 // Cost: O(len of the class name).
 pub(crate) fn is_how_with_role_mixed_in(value: &Value) -> bool {
     matches!(value.view(), ValueView::Mixin(..)) || is_how_mixin_instance(value)
+}
+
+/// The private attributes of `Exception`, which every exception class
+/// inherits: the VM's exception and the backtrace. mutsu keeps both on the
+/// raised error itself, so no instance has a slot for them.
+// Cost: O(1).
+fn exception_attribute_objects() -> Vec<Value> {
+    ["ex", "bt"]
+        .iter()
+        .map(|name| {
+            crate::runtime::attribute_identity::make_builtin_attribute_object(name, "Mu", "Exception")
+        })
+        .collect()
 }
