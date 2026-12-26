@@ -208,3 +208,57 @@ impl crate::runtime::type_state::TypeState {
         }
     }
 }
+
+/// Append the arguments a flattened role argument (`R[|(1, 2)]`, `R[|%h]`)
+/// stands for: the items of its `Slip`, a pair among them as a named one.
+// Cost: O(k), k = the items of `value`.
+pub(super) fn push_flattened(values: &mut Vec<Value>, value: Value) {
+    let ValueView::Slip(items) = value.view() else {
+        values.push(value);
+        return;
+    };
+    values.extend(items.iter().map(|item| match item.view() {
+        ValueView::ValuePair(key, val) => match key.view() {
+            ValueView::Str(name) => Value::pair(name.to_string(), val.clone()),
+            _ => item.clone(),
+        },
+        _ => item.clone(),
+    }));
+}
+
+impl Interpreter {
+    /// The values of the compiled bracket arguments `chunks` of `role`
+    /// (`R[1, |@rest]`), a flattened one spread.
+    // Cost: O(a) plus the arguments' own evaluation, a = the arguments; one
+    // scan of `role` for each `Slip` among them.
+    pub(super) fn eval_role_argument_chunks(
+        &mut self,
+        role: &str,
+        chunks: &[crate::opcode::DeclTraitArg],
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let mut values = Vec::with_capacity(chunks.len());
+        for (k, chunk) in chunks.iter().enumerate() {
+            let value = self.eval_decl_trait_arg(chunk)?;
+            // An argument that merely is a `Slip` stays one.
+            if matches!(value.view(), ValueView::Slip(_)) && is_flattened_argument(role, k) {
+                push_flattened(&mut values, value);
+            } else {
+                values.push(value);
+            }
+        }
+        Ok(values)
+    }
+}
+
+/// Whether the `k`th bracket argument of the role spelling `role` is written
+/// with a `|`.
+// Cost: O(|role|).
+fn is_flattened_argument(role: &str, k: usize) -> bool {
+    role.split_once('[')
+        .and_then(|(_, args)| args.strip_suffix(']'))
+        .is_some_and(|args| {
+            super::registration_class::parse_role_type_args(args)
+                .get(k)
+                .is_some_and(|arg| arg.trim_start().starts_with('|'))
+        })
+}

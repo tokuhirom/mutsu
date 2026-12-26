@@ -364,11 +364,7 @@ impl Interpreter {
         } else {
             match &op.args {
                 Some(chunks) => {
-                    let mut values = Vec::with_capacity(chunks.len());
-                    for chunk in chunks {
-                        values.push(self.eval_decl_trait_arg(chunk)?);
-                    }
-                    Some(values)
+                    Some(self.eval_role_argument_chunks(&role_name_str, chunks)?)
                 }
                 None => None,
             }

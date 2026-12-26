@@ -400,7 +400,7 @@ impl Compiler {
         let (pre_stmts, loop_body, post_stmts) =
             self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
         for s in &pre_stmts {
-            self.compile_stmt(s);
+            self.compile_stmt_sunk(s);
         }
 
         // A sigilless loop parameter is a term, stored under its term key
@@ -1484,7 +1484,7 @@ impl Compiler {
             self.pop_local_scope();
         }
         for s in &post_stmts {
-            self.compile_stmt(s);
+            self.compile_stmt_sunk(s);
         }
         for name in &fresh_param_names {
             if let Some(slot) = self.local_map.remove(name) {

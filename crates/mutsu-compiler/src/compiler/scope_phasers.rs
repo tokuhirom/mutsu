@@ -42,7 +42,7 @@ impl Compiler {
                 return;
             }
             for stmt in body {
-                c.compile_stmt(stmt);
+                c.compile_stmt_sunk(stmt);
                 // A statement `given` nets a stack value; a phaser body is
                 // sunk (#15613).
                 if Compiler::stmt_nets_a_stack_value(stmt) {
@@ -65,7 +65,7 @@ impl Compiler {
                 return c.compile_implicit_try(body);
             }
             for stmt in rest {
-                c.compile_stmt(stmt);
+                c.compile_stmt_sunk(stmt);
                 if Compiler::stmt_nets_a_stack_value(stmt) {
                     c.code.emit(OpCode::Pop);
                 }

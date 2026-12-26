@@ -54,7 +54,8 @@ pub use colonpair_value::{
 };
 pub use op_name::parse_bracket_op_name;
 pub(super) use sub_name::{
-    null_operator_group_error, parse_method_sub_name, parse_sub_name, parse_sub_name_inner,
+    after_leading_name_colons, null_operator_group_error, parse_method_sub_name, parse_sub_name,
+    parse_sub_name_inner,
 };
 pub use sub_name::{refuse_special_form, validate_categorical_parts};
 
