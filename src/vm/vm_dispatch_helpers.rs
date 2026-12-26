@@ -599,6 +599,8 @@ impl Interpreter {
         // numifies to its zero (#9359).
         let left = self.warn_uninitialized_numeric_operand(left, 0)?;
         let right = self.warn_uninitialized_numeric_operand(right, 1)?;
+        let left = crate::builtins::arith::datetime_as_num(left);
+        let right = crate::builtins::arith::datetime_as_num(right);
         let (left, right) = self.coerce_numeric_bridge_pair(left, right)?;
         Ok(
             match crate::vm::vm_comparison_ops::failure_operand(&left, &right) {

@@ -119,6 +119,26 @@ impl Interpreter {
 }
 
 impl MethodDispatchFrame {
+    /// Replaces each [`DeferralEntry::Proto`] by the candidates behind it.
+    // Cost: O(1) without such an entry in the chain's c entries beyond a scan
+    // of them, O(c).
+    pub(super) fn take_candidates_from_protos(&mut self) {
+        if !self
+            .remaining
+            .iter()
+            .any(|entry| matches!(entry, DeferralEntry::Proto { .. }))
+        {
+            return;
+        }
+        self.remaining = std::mem::take(&mut self.remaining)
+            .into_iter()
+            .flat_map(|entry| match entry {
+                DeferralEntry::Proto { candidates, .. } => candidates,
+                entry => vec![entry],
+            })
+            .collect();
+    }
+
     /// The unmatched candidates the chain meets next.
     // Cost: O(c), c = those candidates.
     fn unmatched_front(&self) -> RankedCandidates {

@@ -162,6 +162,9 @@ impl Interpreter {
     ) -> Result<(usize, usize), RuntimeError> {
         // Check if first arg is a Range
         if let Some(first_arg) = method_args.first()
+            && !method_args
+                .get(1)
+                .is_some_and(super::methods_string_substr::is_length)
             && let Some((range_start, range_end)) = self.substr_extract_range(first_arg, str_len)?
         {
             let rs: usize = range_start.min(str_len);

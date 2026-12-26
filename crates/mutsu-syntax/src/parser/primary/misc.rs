@@ -25,7 +25,7 @@ pub use anon_decl::{
     prepend_does_header,
 };
 pub(super) use lambda::capture_literal;
-pub(in crate::parser) use lambda::{arrow_lambda, refuse_after_parameter};
+pub(in crate::parser) use lambda::{arrow_lambda, arrow_without_block};
 pub(super) use reduction::reduction_op;
 
 pub(in crate::parser) use anon_decl::{anon_role_expr, anon_role_expr_scoped};

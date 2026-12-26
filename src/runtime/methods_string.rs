@@ -332,7 +332,7 @@ impl Interpreter {
                     None => self.regex_match_with_captures(&pat, &text),
                 } {
                     // Set $/ to the match object
-                    let match_obj = Value::make_match_object_full(
+                    let match_obj = Value::make_match_object_full_visible(
                         captures.from as i64,
                         captures.to as i64,
                         &captures.positional,
@@ -499,7 +499,7 @@ pub(super) fn subst_match_var(
                 .get_or_init(|| crate::runtime::MatchTarget::new(text))
                 .clone()
         });
-        Value::make_match_object_full(
+        Value::make_match_object_full_visible(
             c.from as i64,
             c.to as i64,
             &c.positional,

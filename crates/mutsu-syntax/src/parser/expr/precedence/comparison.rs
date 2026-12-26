@@ -240,9 +240,13 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             return Err(PError::obsolete_at(
                 "!~ to do negated pattern matching",
                 "!~~",
-                after,
+                after.strip_prefix([' ', '\t']).unwrap_or(after),
             ));
         }
+    }
+    // `1 <> 2`, Basic's "not equal".
+    if let Some(after) = r.strip_prefix("<>") {
+        return Err(PError::fatal_infix_in_term_position(">", after));
     }
     refuse_c_operator(r)?;
     refuse_meta_of_fixed_infix(r)?;

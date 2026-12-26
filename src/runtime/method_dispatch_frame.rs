@@ -224,10 +224,12 @@ impl Interpreter {
         // Identify the chosen candidate and skip exactly that one
         let mut remaining: Vec<(Symbol, std::sync::Arc<super::MethodDef>)> = Vec::new();
         let mut skipped_chosen = false;
+        let mut chosen = None;
         for (owner, def) in all_candidates {
             let fp = self.caches.method_def_fingerprint(&def);
             if !skipped_chosen && Some(fp) == chosen_fp {
                 skipped_chosen = true;
+                chosen = Some((owner, def));
                 continue;
             }
             if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
@@ -267,6 +269,7 @@ impl Interpreter {
                     wraps_spliced: false,
                 })
                 .collect();
+            remaining = self.put_candidates_behind_protos(chosen.as_ref(), method_name, remaining);
             // The shadowed ancestor accessor (if any) is the terminal
             // candidate, exactly like `push_wrapped_accessor_dispatch_frame`'s
             // trailing entry — read directly by `dispatch_next_candidate`'s

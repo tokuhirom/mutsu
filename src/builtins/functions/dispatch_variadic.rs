@@ -111,7 +111,8 @@ pub(crate) fn native_function_variadic(
             // zip takes a single list-of-lists argument; each sub-list is a
             // "column" and zip transposes them into rows.
             let raw_inputs = if args.len() == 1 {
-                runtime::value_to_list(&args[0])
+                crate::runtime::Interpreter::columns_of_one_array(&args[0])
+                    .unwrap_or_else(|| runtime::value_to_list(&args[0]))
             } else {
                 args.to_vec()
             };
@@ -122,6 +123,8 @@ pub(crate) fn native_function_variadic(
                 .map(|c| match c.view() {
                     // A Set in a `$` variable (`Interpreter::plain_call_args`).
                     ValueView::Scalar(inner) if inner.is_quanthash() => vec![inner.clone()],
+                    // An element of the one Array given: `zip(@a)`.
+                    _ if crate::vm::holds_an_item(c) => vec![c.clone()],
                     _ => crate::runtime::Interpreter::zip_column_element_cells(c)
                         .unwrap_or_else(|| runtime::value_to_list(c)),
                 })

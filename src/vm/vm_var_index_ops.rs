@@ -402,6 +402,9 @@ impl Interpreter {
         is_positional: bool,
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
+        if terminal && is_positional && self.take_array_element_cell() {
+            return Ok(());
+        }
         self.seq_subscript_on_top()?;
         if !is_positional {
             self.aggregate_key_on_top();
