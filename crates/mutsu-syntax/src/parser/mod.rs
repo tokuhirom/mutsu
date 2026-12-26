@@ -14,8 +14,8 @@ pub use type_qualify::{UnitQualify, qualify_program as qualify_type_names};
 pub use expr::lower_composition;
 pub use expr::precedence_meta_ops::infix_spelling_to_token;
 pub use expr::{
-    contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever, is_whatever,
-    operator_call_operands, should_wrap_whatevercode,
+    compound_source_primes, contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever,
+    is_whatever, operator_call_operands, should_wrap_whatevercode,
 };
 pub use stmt::assign::normalize_comma_list_items;
 pub use stmt::simple::{
@@ -199,6 +199,7 @@ mod unclosed;
 mod unit_passes;
 pub mod unit_revisions;
 pub mod unit_state;
+mod useless_has;
 mod whenever_scope;
 use std::sync::OnceLock;
 
@@ -850,7 +851,7 @@ pub fn parse_nested_block_fragment(
 /// starts from.
 struct InheritedScopes {
     scopes: Vec<stmt::simple::LexicalScope>,
-    package_path: Vec<String>,
+    package_path: Vec<stmt::simple::PackageLevel>,
     language_version: String,
 }
 

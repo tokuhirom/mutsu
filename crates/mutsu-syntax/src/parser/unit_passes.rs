@@ -122,14 +122,17 @@ impl UnitPasses {
     pub(super) fn publish_warnings(mut self, stmts: &[Stmt]) -> Option<ParseFailure> {
         let mut redeclared = self.redecl.take_worries();
         let mut tied = self.redecl.take_equivalent_multis();
+        let is_eval = self.sink.as_ref().is_some_and(|sink| sink.is_eval);
+        let mut useless = super::useless_has::take(is_eval);
         let mut sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
-        if !(redeclared.is_empty() && tied.is_empty() && sunk.is_empty()) {
+        if !(redeclared.is_empty() && tied.is_empty() && sunk.is_empty() && useless.is_empty()) {
             let fatal = PragmaScopes::of("fatal", stmts);
             let all = sunk
                 .iter()
                 .map(sunk_worry)
                 .chain(redeclared.iter().map(redeclaration))
-                .chain(tied.iter().map(equivalent_multi));
+                .chain(tied.iter().map(equivalent_multi))
+                .chain(useless.iter().cloned());
             let (errors, worries): (Vec<_>, Vec<_>) =
                 all.partition(|worry| fatal.state(worry) == Some(true));
             if !errors.is_empty() {
@@ -137,12 +140,20 @@ impl UnitPasses {
             }
             let worries = PragmaScopes::of("worries", stmts);
             sunk.retain(|warning| worries.state(&sunk_worry(warning)) != Some(false));
+            useless.retain(|worry| worries.state(worry) != Some(false));
             tied.retain(|worry| worries.state(&equivalent_multi(worry)) != Some(false));
             redeclared.retain(|worry| worries.state(&redeclaration(worry)) != Some(false));
         }
         for worry in redeclared {
             super::add_parse_worry(
                 format!("Redeclaration of symbol '{}'.", worry.symbol),
+                worry.line,
+                super::primary::span_text::here_pointer(worry.at),
+            );
+        }
+        for worry in useless {
+            super::add_parse_worry(
+                worry.message.replace('\n', "\n    "),
                 worry.line,
                 super::primary::span_text::here_pointer(worry.at),
             );
@@ -204,6 +215,7 @@ fn sunk_worry(((line, at), (_, text)): &Placed) -> Worry {
 /// held until the unit is settled, then published in source order together
 /// with those of the bodies nested in it (`sink_bodies`).
 struct UnitSink {
+    is_eval: bool,
     /// An `EVAL` unit: its last real statement is its value, not sunk.
     value_tail: bool,
     /// The value statement was named when it was committed, so what is
@@ -226,6 +238,7 @@ impl UnitSink {
     // Cost: O(1).
     fn new(value_tail: bool) -> Self {
         UnitSink {
+            is_eval: value_tail,
             value_tail,
             value_known: false,
             line: Cell::new(1),

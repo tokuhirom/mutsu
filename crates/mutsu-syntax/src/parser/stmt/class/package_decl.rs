@@ -186,7 +186,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
         // fully-qualified name in a `when` matcher.
         super::super::simple::register_user_type(&name);
         // The rest of the unit is this class's: its `use`s import into it.
-        super::super::simple::note_unit_package(&name, false);
+        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Type);
         return Ok((
             r,
             with_header(
@@ -365,6 +365,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             break;
         }
         let r = super::package_syntax::end_of_unit_header(r, input)?;
+        super::super::simple::note_unit_role();
         // `stmt_list` parses the rest of a `unit role` as this declaration's
         // body, so make the declaration visible before that parsing starts.
         super::super::simple::register_user_type(&name);
@@ -497,7 +498,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
         // A `unit grammar` also captures the remainder of the compilation unit
         // as its body; register its name before that body is parsed.
         super::super::simple::register_user_type(&name);
-        super::super::simple::note_unit_package(&name, false);
+        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Type);
         let mut body: Vec<Stmt> = Vec::new();
         crate::ast::routine_trait::attach(&mut body, written);
         return Ok((
@@ -555,7 +556,13 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, traits) = parse_package_is_traits(rest)?;
     let rest = super::package_syntax::end_of_unit_header(rest, input)?;
     // The rest of the unit is this package's: its `use`s import into it.
-    super::super::simple::note_unit_package(&name, true);
+    super::super::simple::note_unit_package(
+        &name,
+        match kind {
+            crate::ast::PackageKind::Package => super::super::simple::PackageBody::Package,
+            _ => super::super::simple::PackageBody::Module,
+        },
+    );
     let mut body = Vec::new();
     crate::ast::routine_trait::attach(&mut body, traits.source);
     let package = Stmt::Package {

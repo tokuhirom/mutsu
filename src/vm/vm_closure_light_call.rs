@@ -933,6 +933,12 @@ impl Interpreter {
         } else if uses_capture_env {
             self.lexicals
                 .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
+            // A method that writes its invocant (`$p.push(1)` on an undefined
+            // `$p`) finds the parameter by name and must see that it is
+            // read-only.
+            if admitted.needs_names {
+                self.mark_light_params_readonly(data, cc, shape);
+            }
         }
         if shape.written_params != 0 {
             for slot in (0..params).filter(|i| shape.written_params & (1u64 << i) != 0) {

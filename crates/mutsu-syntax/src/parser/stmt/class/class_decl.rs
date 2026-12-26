@@ -1008,7 +1008,8 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     // instead of a bareword call that gobbles the block.
     super::super::simple::register_user_type(&name);
     let (rest, mut body) = {
-        let _pkg = super::super::simple::push_package_path(&name);
+        let _pkg =
+            super::super::simple::push_package_path(&name, super::super::simple::PackageBody::Type);
         package_body_block(r)?
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);

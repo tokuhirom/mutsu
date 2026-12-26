@@ -380,6 +380,7 @@ impl SpecBody {
                     width = w;
                     s
                 }
+                _ if let Some(s) = super::vm_spec_slip_call::slip_call_op(body, i) => s,
                 _ if let Some((s, w)) = super::vm_spec_body_hash::hash_op(
                     body,
                     i,
@@ -421,6 +422,13 @@ impl SpecBody {
                     },
                 ) =>
                 {
+                    if matches!(s, SOp::MatchNums { .. }) {
+                        for (chain, name) in super::vm_spec_body_typed::match_nums_imports(body, i)
+                        {
+                            ops.push(SOp::NoOpImport { chain, name });
+                            src_ip.push(at);
+                        }
+                    }
                     width = w;
                     s
                 }

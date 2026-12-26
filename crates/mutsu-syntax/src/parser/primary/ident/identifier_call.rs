@@ -12,6 +12,7 @@ use crate::parser::primary::current_line_number;
 use crate::parser::primary::ident::anon_sub::{
     make_anon_method, parse_anon_method_with_params, parse_anon_sub_with_params,
 };
+use crate::parser::primary::ident::bare_core_routine::{bare_routine_error, names_core_routine};
 use crate::parser::primary::ident::listop::{
     callsite_line_arg, export_term_or_call, make_call_expr, make_call_expr_from_listop_args,
     make_listop_expr, operator_term_call, parse_expr_listop_args, parse_listop_arg,
@@ -1336,7 +1337,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 .iter()
                 .any(|kw| keyword(kw, r_ws).is_some())
             {
-                return identifier_or_call(r_ws);
+                return crate::parser::useless_has::unnoted(|| identifier_or_call(r_ws));
             }
             // `anon subset NAME of T where ...`: the subset's type object,
             // named but installed nowhere.
@@ -1633,6 +1634,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 _ => crate::regex_tree::RegexDeclKind::Token,
             };
             let (r, _) = ws(rest)?;
+            let name_start = r;
             // `token :: { a }` / `token enum { a }` (from `anon token a { }`):
             // a name before the body names no installed routine (#22962).
             // TODO: keep the name on the Regex value (`.name`).
@@ -1645,7 +1647,13 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 })
                 .map(ws)
             {
-                Some(Ok((after, _))) if after.starts_with('{') => after,
+                Some(Ok((after, _))) if after.starts_with('{') => {
+                    let written = name_start[..name_start.len() - after.len()].trim_end();
+                    if written != "::" {
+                        crate::parser::useless_has::note(name_start, written);
+                    }
+                    after
+                }
                 _ => r,
             };
             if r.starts_with('{') {
@@ -3103,6 +3111,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // means a method call on the result, so treat it as a terminator too.
     let is_terminator_or_dot = is_terminator || rest_trimmed.starts_with('.');
 
+    let bare_core_routine =
+        (is_terminator || rest.starts_with(['.', ','])) && names_core_routine(&name);
+    if bare_core_routine && let Some(error) = bare_routine_error(&name, rest) {
+        return Err(error);
+    }
+
     // User-declared and imported subs can be called with no args as bare words
     // in statement position (e.g., `make-temp-dir;`). A declared enum value of
     // the same name is a term, and a bare identifier names the term before it
@@ -3149,23 +3163,6 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Ok((rest, make_listop_expr(name, input, vec![])));
     }
 
-    // set/bag/mix without arguments or parens is a parse error in Raku
-    if matches!(name.as_str(), "set" | "bag" | "mix") && is_terminator {
-        let msg = format!(
-            "Function \"{}\" may not be called without arguments \
-             (please use () or whitespace to denote arguments, \
-             or &{} to refer to the function as a noun, \
-             or use .{} if you meant to call it as a method on $_)",
-            name, name, name
-        );
-        return Err(PError::fatal(msg));
-    }
-
-    // set/bag/mix followed by '.' is a zero-arg call (method chain on result)
-    if matches!(name.as_str(), "set" | "bag" | "mix") && rest_trimmed.starts_with('.') {
-        return Ok((rest, make_listop_expr(name, input, vec![])));
-    }
-
     // The same rescue, but UNGATED: these four must compile to a zero-arg call
     // even when what follows is not a statement terminator.
     //
@@ -3183,16 +3180,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Ok((rest, make_listop_expr(name, input, vec![])));
     }
 
-    // Perl 5 unary functions used bare (no argument). `ord`/`chr`/`lc`/`uc`/`abs`
-    // defaulted to `$_` in Perl 5 but require an explicit argument/invocant in
-    // Raku, so a bare use — end of statement or immediately a `.method` (i.e. no
-    // argument follows) — is X::Obsolete, matching Rakudo's "Unsupported use of
-    // bare ..." (e.g. `ord.Cool`). A real call (`ord $x` / `ord('A')`) parses as
-    // a listop/call before reaching this fallback, so it is unaffected.
-    let is_perl5_unary = matches!(name.as_str(), "ord" | "chr" | "lc" | "uc" | "abs");
-    // …but `lc .contains('x')` (whitespace, then a topic method call) is a real
-    // call: the `.method` term is the argument, i.e. `lc($_.contains('x'))`.
-    if is_perl5_unary
+    // `lc .contains('x')` (whitespace, then a topic method call) is a call with
+    // an argument: the `.method` term, i.e. `lc($_.contains('x'))`.
+    if matches!(name.as_str(), "ord" | "chr" | "lc" | "uc" | "abs")
         && rest.starts_with(char::is_whitespace)
         && rest_trimmed.starts_with('.')
         && rest_trimmed[1..].starts_with(crate::parser::helpers::is_raku_identifier_start)
@@ -3200,15 +3190,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((r2, make_listop_expr(name, input, vec![arg])));
     }
-    if is_terminator_or_dot && is_perl5_unary {
-        return Err(PError::obsolete(
-            &format!("bare \"{name}\""),
-            &format!(
-                ".{name} if you meant to call it as a method on $_, or use an \
-                 explicit invocant or argument, or use &{name} to refer to the \
-                 function as a noun"
-            ),
-        ));
+    if bare_core_routine {
+        return Ok((rest, make_listop_expr(name, input, vec![])));
     }
 
     // Method-like: .new, .elems etc. is handled at expression level

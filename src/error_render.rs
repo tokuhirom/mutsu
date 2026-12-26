@@ -210,8 +210,8 @@ fn push_positioned(out: &mut String, err: &RuntimeError, source: &str, program_n
                 col.saturating_sub(1),
             );
             out.push_str(&format!("------> {pre}<HERE>{post}"));
-        } else if echo_line == source_lines.len() + 1 {
-            // The end of the source, after its last newline.
+        } else if echo_line == source_lines.len() + 1 && source.ends_with('\n') {
+            // The end of a file that ends its last line.
             out.push_str("------> <BOL><HERE><EOL>");
         }
     }

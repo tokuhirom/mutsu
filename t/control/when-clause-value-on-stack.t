@@ -29,18 +29,18 @@ is-deeply (given 3 { when 2 { "two" } }), False,
 # literal matcher lowers to the Int 0 form.
 {
     sub h { when 99 { "y" }; when 1 { "m" } }
-    is-deeply h(), 0, 'routine tail when-chain, nothing matches';
+    is-deeply h(), False, 'routine tail when-chain, nothing matches';
 }
 
 # -- The falsy value is Rakudo's lowering artifact, not the smartmatch result
 #
 # `(Any ~~ 2)` written as an expression is Bool::False, yet
-# `given Any { when 2 {...} }` is Int 0 -- so the value is selected by how the
+# `given 2 { when Str {...} }` is Int 0 -- so the value is selected by how the
 # matcher was *written*, which is why the clause carries a compile-time
 # matcher kind rather than asking the runtime comparison.
 
-is-deeply (Any,).map({ when 2 { "x" } }).List, (0,),
-    'map: literal matcher against a type-object topic is Int 0';
+is-deeply (Any,).map({ when 2 { "x" } }).List, (False,),
+    'map: literal matcher against a type-object topic is Bool::False';
 is-deeply (3,).map({ when Str { "x" } }).List, (0,),
     'map: type-object matcher is Int 0 whatever the topic';
 is-deeply (3,).map({ when 2 { "x" } }).List, (False,),
@@ -48,11 +48,11 @@ is-deeply (3,).map({ when 2 { "x" } }).List, (False,),
 
 is-deeply (given 3 { when Str { "m" } }), 0, 'type-object matcher: Int 0';
 is-deeply (given 3 { when Nil { "m" } }), 0, 'Nil matcher is a type object too';
-is-deeply (given Any { when "y" { "m" } }), 0, 'Str literal, undefined topic';
+is-deeply (given Any { when "y" { "m" } }), False, 'Str literal, undefined topic';
 is-deeply (given Int { when Str { "m" } }), 0, 'both undefined';
 is-deeply (given "x" { when "y" { "m" } }), False, 'Str literal, defined topic';
 is-deeply (given 3 { when 1..2 { "m" } }), False, 'a Range matcher is computed';
-is-deeply (given Any { when /x/ { "m" } }), False, 'a regex matcher is computed';
+is-deeply (given "a" { when /x/ { "m" } }), Nil, 'a regex matcher answers its failed match';
 is-deeply (given 3 { when { $_ > 9 } { "m" } }), False, 'a block matcher is computed';
 
 {

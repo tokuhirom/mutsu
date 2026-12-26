@@ -98,6 +98,9 @@ fn proto_decl_named(
         parse_sub_name(rest)?
     };
     let name_span = crate::parser::primary::source_span(name_start, rest);
+    if (is_regex_proto || is_method) && !is_my && !is_our {
+        crate::parser::useless_has::note(name_start, &name);
+    }
     if !is_regex_proto && !is_method {
         // A lone `proto sub infix:<op>` (no `multi` candidates in this
         // file) still declares the operator for the rest of the scope.

@@ -292,6 +292,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             crate::ast::parsed::CompoundMeta::Plain,
             rhs,
         ) {
+            check_self_referential_assign(input, operand_sigil(&expr, input), op)?;
             return Ok((r, compound));
         }
     }

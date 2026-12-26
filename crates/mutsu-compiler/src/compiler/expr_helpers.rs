@@ -323,7 +323,10 @@ impl Compiler {
             TokenKind::Ident(name) if name == "but" => Some(OpCode::ButMixin { tuple: false }),
             TokenKind::Ident(name) if name == "isa" => Some(OpCode::Isa),
             TokenKind::Ident(name) if name == "does" => Some(OpCode::Does { tuple: false }),
-            TokenKind::Ident(name) if name == "xx" => Some(OpCode::ListRepeat { fresh: false }),
+            TokenKind::Ident(name) if name == "xx" => Some(OpCode::ListRepeat {
+                fresh: false,
+                thunk: false,
+            }),
             TokenKind::Ident(name) if name == "o" => Some(OpCode::FunctionCompose),
             // Pair
             TokenKind::FatArrow => Some(OpCode::MakePair),
@@ -625,6 +628,33 @@ impl Compiler {
         let mut scan = PureValueScan { pure: true };
         crate::ast_visit::Visit::visit_expr(&mut scan, expr);
         scan.pure
+    }
+
+    /// Whether the left side of an endless `xx *` reads a named scalar, whose
+    /// value each repetition reads when it is pulled. The topic and placeholders
+    /// belong to the block around the `xx`, which a thunk would hide.
+    // Cost: O(n), n = size of `expr`'s subtree.
+    pub(super) fn xx_lhs_reads_scalar(expr: &Expr) -> bool {
+        #[derive(Default)]
+        struct ScalarScan {
+            reads: bool,
+            block_bound: bool,
+        }
+        impl<'ast> crate::ast_visit::Visit<'ast> for ScalarScan {
+            fn visit_expr(&mut self, expr: &'ast Expr) {
+                if let Expr::Var(name) | Expr::ArrayVar(name) | Expr::HashVar(name) = expr {
+                    if name == "_" || name.starts_with(['^', ':']) {
+                        self.block_bound = true;
+                    } else if matches!(expr, Expr::Var(_)) {
+                        self.reads = true;
+                    }
+                }
+                crate::ast_visit::walk_expr(self, expr);
+            }
+        }
+        let mut scan = ScalarScan::default();
+        crate::ast_visit::Visit::visit_expr(&mut scan, expr);
+        scan.reads && !scan.block_bound
     }
 
     /// `a (-) b (-) c` and `a (^) b (^) c`: one call of the operator with all
@@ -1082,21 +1112,15 @@ impl Compiler {
     /// name interpolated by `<{$x}>`/`<$x>` is silently dropped once the
     /// token/rule value outlives the frame that declared it (issue #8662).
     /// Scans every statement in `body` (skipping `SetLine` markers) for the
-    /// declaration's own embedded regex literal. `own` is the declaration's
-    /// `&name`: a rule that calls itself is not bound yet when it is made.
+    /// declaration's own embedded regex literal.
     pub(super) fn token_decl_regex_captures(
         &self,
         body: &[Stmt],
-        own: Option<Symbol>,
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
         for stmt in body {
             if let Some(v) = stmt.expr_constant()
-                && let Some(mut captures) = self.regex_literal_closure_captures(&(v))
+                && let Some(captures) = self.regex_literal_closure_captures(&(v))
             {
-                captures.retain(|(name, _)| Some(*name) != own);
-                if captures.is_empty() {
-                    return None;
-                }
                 return Some(std::sync::Arc::new(captures));
             }
         }
@@ -1156,9 +1180,17 @@ impl Compiler {
     /// Load an `m/.../` literal's regex value as a smartmatch RHS: a plain
     /// constant, or a closure when it carries interpolating `"..."` atoms,
     /// whose compiled qq thunks must ride on the value (see
-    /// [`Compiler::compile_regex_qq_thunks`]).
+    /// [`Compiler::compile_regex_qq_thunks`]), or calls a `my regex` of a block
+    /// around it.
     pub(super) fn compile_match_regex_rhs_value(&mut self, v: &Value) {
-        if Self::regex_qq_thunk_bodies(v).is_empty() {
+        let calls_rule = match v.view() {
+            ValueView::Regex(pattern) => !self.regex_rule_captures(&pattern).is_empty(),
+            ValueView::RegexWithAdverbs(regex) => {
+                !self.regex_rule_captures(&regex.pattern).is_empty()
+            }
+            _ => false,
+        };
+        if !calls_rule && Self::regex_qq_thunk_bodies(v).is_empty() {
             let idx = self.code.add_constant(v.clone());
             self.code.emit(OpCode::LoadConst(idx));
         } else {
@@ -1205,8 +1237,7 @@ impl Compiler {
         v: &crate::ast::regex_lit::RegexLit,
         adverbs: DynamicMatchAdverbs<'_>,
     ) {
-        let idx = self.code.add_constant(v.to_value());
-        self.code.emit(OpCode::LoadConst(idx));
+        self.compile_match_regex_rhs_value(&v.to_value());
         for (expr, patch) in [
             (adverbs.pos, OpCode::PatchRegexAdverbPos),
             (adverbs.continue_, OpCode::PatchRegexAdverbContinue),

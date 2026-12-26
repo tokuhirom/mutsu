@@ -91,6 +91,7 @@ pub fn package_body_block_with_captures<'a>(
 ) -> PResult<'a, Vec<Stmt>> {
     let (input, _) =
         parse_char(input, '{').map_err(|_| PError::expected_at(MISSING_BLOCK, input))?;
+    let _unnamed = simple::enter_unnamed_package_body();
     simple::push_scope();
     simple::clear_current_scope_self_available();
     for term in terms {

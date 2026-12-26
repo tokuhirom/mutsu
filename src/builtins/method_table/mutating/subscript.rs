@@ -189,7 +189,7 @@ fn hash_delete_key(
 }
 
 /// `SetHash.ASSIGN-KEY($key, $value)`: a true value adds the element, a false
-/// one removes it. Answers `$value`.
+/// one removes it. Answers whether the element is now in the set.
 // Cost: O(1) expected.
 fn sethash_assign_key(
     interp: &mut Interpreter,
@@ -199,10 +199,10 @@ fn sethash_assign_key(
 ) -> Option<Result<Value, RuntimeError>> {
     let mut set = container(place);
     let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
-    let value = args[1].clone();
+    let present = args[1].truthy();
     set.with_set_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
-        if value.truthy() {
+        if present {
             crate::runtime::utils::record_quanthash_original(
                 data.original_keys.get_or_insert_with(Default::default),
                 &key,
@@ -217,7 +217,7 @@ fn sethash_assign_key(
         }
     })?;
     place.reseat(interp);
-    Some(Ok(value))
+    Some(Ok(Value::truth(present)))
 }
 
 /// `SetHash.DELETE-KEY($key)`: remove the element and answer whether it was in.
@@ -243,7 +243,7 @@ fn sethash_delete_key(
 }
 
 /// `BagHash.ASSIGN-KEY($key, $count)`: a positive count stores, anything else
-/// removes the key. Answers `$count`.
+/// removes the key. Answers the count, as an `Int`.
 // Cost: O(1) expected.
 fn baghash_assign_key(
     interp: &mut Interpreter,
@@ -253,11 +253,11 @@ fn baghash_assign_key(
 ) -> Option<Result<Value, RuntimeError>> {
     let mut bag = container(place);
     let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
-    let value = args[1].clone();
-    let count = match Interpreter::bag_assignment_count(&value) {
+    let count = match Interpreter::bag_assignment_count(&args[1]) {
         Ok(count) => count,
         Err(error) => return Some(Err(error)),
     };
+    let answer = Value::from_bigint(count.clone());
     bag.with_bag_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
         if num_traits::Signed::is_positive(&count) {
@@ -275,7 +275,7 @@ fn baghash_assign_key(
         }
     })?;
     place.reseat(interp);
-    Some(Ok(value))
+    Some(Ok(answer))
 }
 
 /// `BagHash.DELETE-KEY($key)`: remove the key and answer the count it had.
@@ -301,7 +301,7 @@ fn baghash_delete_key(
 }
 
 /// `MixHash.ASSIGN-KEY($key, $weight)`: a non-zero weight stores, zero removes
-/// the key. Answers `$weight`.
+/// the key. Answers the weight as stored.
 // Cost: O(1) expected.
 fn mixhash_assign_key(
     interp: &mut Interpreter,
@@ -311,11 +311,11 @@ fn mixhash_assign_key(
 ) -> Option<Result<Value, RuntimeError>> {
     let mut mix = container(place);
     let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
-    let value = args[1].clone();
-    let weight = match Interpreter::mix_assignment_weight(&value) {
+    let weight = match Interpreter::mix_assignment_weight(&args[1]) {
         Ok(weight) => weight,
         Err(error) => return Some(Err(error)),
     };
+    let answer = crate::value::mix_weight_to_value(weight.clone());
     mix.with_mix_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
         if weight == 0.0 {
@@ -333,7 +333,7 @@ fn mixhash_assign_key(
         }
     })?;
     place.reseat(interp);
-    Some(Ok(value))
+    Some(Ok(answer))
 }
 
 /// `MixHash.DELETE-KEY($key)`: remove the key and answer the weight it had.

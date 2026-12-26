@@ -63,7 +63,7 @@ fn endless_range_in_reach(index: &Value, len: usize) -> Option<std::ops::Range<i
 
 /// Whether a subscript of `index` may select several elements.
 // Cost: O(1).
-fn selects_a_slice(index: &Value) -> bool {
+pub(super) fn selects_a_slice(index: &Value) -> bool {
     matches!(
         index.view(),
         ValueView::Array(..)

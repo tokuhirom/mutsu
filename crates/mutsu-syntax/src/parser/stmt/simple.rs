@@ -158,17 +158,18 @@ pub use module_exports::{register_loaded_unit_facts, register_module_exports_wit
 pub(in crate::parser) use pragma_preseed::{
     cached_type_names, current_attributes_pragma, current_variables_pragma, fatal_pragma,
     imported_type_constant_names, imported_value_term_names, is_routine_type_capture,
-    is_user_declared_enum_type, note_import_export_hook, nqp_pragma, push_package_path,
+    is_user_declared_enum_type, note_import_export_hook, nqp_pragma, perl5_isms, push_package_path,
     register_imported_enum_type, register_imported_enum_value, register_imported_type,
     register_imported_type_constant, register_imported_value_term, register_type_capture,
     register_user_enum_type, register_user_enum_value, register_user_type, reset_package_path,
     set_attributes_pragma, set_eval_operator_assoc_preseed, set_eval_operator_preseed,
     set_eval_user_sub_preseed, set_eval_user_type_preseed, set_eval_user_value_term_preseed,
-    set_fatal_pragma, set_nqp_pragma, set_variables_pragma,
+    set_fatal_pragma, set_nqp_pragma, set_perl5_isms, set_variables_pragma,
 };
 pub(in crate::parser) use pragma_preseed::{
-    in_package_body, in_unit_module_body, note_anonymous_package, note_package_declared,
-    note_unit_package, package_declared, statement_package, take_package_body_next,
+    enter_unnamed_package_body, in_package_body, in_unit_module_body, in_unnamed_package_body,
+    note_anonymous_package, note_package_declared, note_unit_package, note_unit_role,
+    package_declared, statement_package, take_package_body_next,
 };
 pub use pragma_preseed::{
     is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
@@ -368,6 +369,8 @@ pub(in crate::parser) struct LexicalScope {
     variables_pragma: String,
     /// `use nqp` is in effect.
     nqp_pragma: bool,
+    /// `use isms` (or `use isms <Perl5>`) is in effect: `say;` and `lc;` are calls.
+    perl5_isms: bool,
     /// The type captures (`::T`) of the routine this scope is the body of.
     /// Not inherited.
     type_captures: Vec<String>,
@@ -433,14 +436,15 @@ thread_local! {
     /// the body, so the nested `class` can also register its composed name
     /// `X::Foo::Missing` as a known type. Raku installs nested declarations under
     /// the composed name, so the parser must recognise that spelling too.
-    static PACKAGE_PATH: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static PACKAGE_PATH: RefCell<Vec<PackageLevel>> = const { RefCell::new(Vec::new()) };
     /// The package the unit's `unit module` / `unit class` declaration names
     /// (`pragma_preseed::note_unit_package`).
     static UNIT_PACKAGE: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// Whether that declaration is a `unit module` / `unit package`, whose
-    /// body is the unit's own top level, rather than a `unit class` / `role`
-    /// / `grammar`, whose body runs as the type's body (#21466).
-    static UNIT_PACKAGE_IS_MODULE: RefCell<bool> = const { RefCell::new(false) };
+    /// What that declaration, or a `unit role`, makes of the rest of the
+    /// unit: the body of a `unit module` / `unit package` is the unit's own
+    /// top level, the body of a `unit class` / `role` / `grammar` runs as the
+    /// type's body (#21466).
+    static UNIT_PACKAGE_BODY: RefCell<Option<PackageBody>> = const { RefCell::new(None) };
     /// Whether the unit being parsed has declared a package-like type (a
     /// `class`/`role`/`grammar`/`module`/`package` block) yet; a `unit`
     /// declarator after one is too late (`pragma_preseed::note_package_declared`).
@@ -613,7 +617,45 @@ pub(in crate::parser) fn restore_scopes(scopes: Vec<LexicalScope>) {
     SCOPES.with(|current| *current.borrow_mut() = scopes);
 }
 
-pub(in crate::parser) fn snapshot_package_path() -> Vec<String> {
+/// What kind of package a body belongs to, as far as its methods go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PackageBody {
+    /// A class, role or grammar: it takes the methods declared in it.
+    Type,
+    Module,
+    Package,
+}
+
+/// A package-like declarator whose body is being parsed.
+#[derive(Clone)]
+pub struct PackageLevel {
+    name: String,
+    body: PackageBody,
+}
+
+// Cost: O(d), d = enclosing package depth.
+fn level_names(path: &[PackageLevel]) -> Vec<String> {
+    path.iter().map(|level| level.name.clone()).collect()
+}
+
+/// The kind of the innermost package around the parse position; `None` in the
+/// mainline.
+// Cost: O(1), plus the length of the innermost role's name.
+pub(in crate::parser) fn innermost_package_body() -> Option<PackageBody> {
+    if in_unnamed_package_body() {
+        return Some(PackageBody::Type);
+    }
+    PACKAGE_PATH.with(|path| {
+        let path = path.borrow();
+        match (innermost_role_body(), path.last()) {
+            (Some((_, depth)), _) if depth >= path.len() => Some(PackageBody::Type),
+            (_, Some(level)) => Some(level.body),
+            (_, None) => UNIT_PACKAGE_BODY.with(|body| *body.borrow()),
+        }
+    })
+}
+
+pub(in crate::parser) fn snapshot_package_path() -> Vec<PackageLevel> {
     PACKAGE_PATH.with(|path| path.borrow().clone())
 }
 
@@ -624,7 +666,7 @@ pub(in crate::parser) fn snapshot_package_path() -> Vec<String> {
 // Cost: O(d²), d = enclosing package depth.
 pub(in crate::parser) fn parsing_packages() -> Vec<(String, String)> {
     PACKAGE_PATH.with(|path| {
-        let path = path.borrow();
+        let path = level_names(&path.borrow());
         let mut names = Vec::with_capacity(path.len() * 2);
         for depth in (0..path.len()).rev() {
             let full = path[..=depth].join("::");
@@ -643,7 +685,7 @@ pub(in crate::parser) fn parsing_packages() -> Vec<(String, String)> {
 // Cost: O(d), d = enclosing package depth.
 pub(in crate::parser) fn parsing_package_scope() -> Option<String> {
     PACKAGE_PATH.with(|path| {
-        let path = path.borrow();
+        let path = level_names(&path.borrow());
         match innermost_role_body() {
             Some((role, depth)) if depth >= path.len() => Some(role),
             Some((role, depth)) => Some(format!("{role}::{}", path[depth..].join("::"))),
@@ -665,7 +707,7 @@ pub(in crate::parser) fn role_full_name(name: &str) -> (String, usize) {
     (full, depth)
 }
 
-pub(in crate::parser) fn restore_package_path(path: Vec<String>) {
+pub(in crate::parser) fn restore_package_path(path: Vec<PackageLevel>) {
     PACKAGE_PATH.with(|current| *current.borrow_mut() = path);
 }
 
@@ -749,6 +791,7 @@ impl LexicalScope {
             attributes_pragma: parent.attributes_pragma.clone(),
             variables_pragma: parent.variables_pragma.clone(),
             nqp_pragma: parent.nqp_pragma,
+            perl5_isms: parent.perl5_isms,
             quoted_newline: parent.quoted_newline,
             self_available: parent.self_available,
             ..Self::default()
@@ -815,7 +858,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&SCOPES, vec![LexicalScope::default()]);
     unit.take(&PACKAGE_PATH, Vec::new());
     unit.take(&UNIT_PACKAGE, None);
-    unit.take(&UNIT_PACKAGE_IS_MODULE, false);
+    unit.take(&UNIT_PACKAGE_BODY, None);
     unit.take(&PACKAGE_DECLARED, false);
     unit.take(&LIB_PATHS, lib_paths::ParserLibPaths::new());
     unit.take(&PRELOAD_MODULES, Vec::new());
