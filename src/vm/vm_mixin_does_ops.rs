@@ -365,6 +365,10 @@ impl Interpreter {
         // every alias of the container (the attribute slot, a `:=`-bound var)
         // observes the mixin. The expression yields the container itself, so a
         // chained `.name` read/write keeps the container identity.
+        let left = self
+            .types
+            .attribute_container_descriptor(&left)
+            .unwrap_or(left);
         let left = match left.view() {
             ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) => {
                 match self.trait_variable_reflection(&left)? {
@@ -599,8 +603,9 @@ fn mixin_not_composable_error(target: &Value, rolish: &Value) -> RuntimeError {
 
 /// Interpreter-native `does` check. Inlines the pure `does_check` path and
 /// only falls back to the interpreter for actual role composition.
-/// If `value` is a per-attribute container descriptor produced by
-/// `Attribute.container` (tagged with `__mutsu_attr_container_owner`), return
+/// If `value` is the descriptor of an attribute's container
+/// (`attribute_container_descriptor`, tagged with
+/// `__mutsu_attr_container_owner`), return
 /// its `(owner, attr_name)` so a `does` applied to it can be recorded.
 fn attr_container_target(value: &Value) -> Option<(String, String)> {
     let ValueView::Instance { attributes, .. } = value.view() else {

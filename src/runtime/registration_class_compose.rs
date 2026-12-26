@@ -697,7 +697,7 @@ impl Interpreter {
         // the class's parents but not the role's own methods (#11628). The
         // rows are collected here and pushed after the body has run.
         let mut pending_method_pushes: Vec<(Symbol, Vec<MethodDef>)> = Vec::new();
-        for (mname, overloads) in &role.methods {
+        for (mname, overloads) in role.methods.iter() {
             // Skip methods declared with `my` scope -- they are role-private
             // and should not be composed into consuming classes.
             //
