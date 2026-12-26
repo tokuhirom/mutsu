@@ -302,8 +302,10 @@ impl Interpreter {
 
         let max_splits = limit.map(|l| if l > 0 { l - 1 } else { 0 });
         let mut splits_done = 0;
+        // Where the current piece starts, and where the next separator is
+        // looked for: past an empty one, so that it is not found again.
         let mut pos = 0;
-        let mut byte_pos = 0;
+        let mut search = SplitCursor { char_pos: 0, byte_pos: 0 };
         // Per splitter: `None` = not searched yet, `Some(None)` = no match at
         // or after the last search start (so none ever again), `Some(Some(m))`
         // = its first match at or after an earlier cursor, still valid while
@@ -326,21 +328,24 @@ impl Interpreter {
 
             for (idx, splitter) in splitters.iter().enumerate() {
                 let stale = match &next[idx] {
-                    Some(Some(m)) => m.from < pos,
+                    Some(Some(m)) => m.from < search.char_pos,
                     Some(None) => false,
                     None => true,
                 };
-                if stale {
+                if stale && search.char_pos <= chars.len() {
                     next[idx] = Some(self.split_list_find(
                         splitter,
                         &target,
                         text,
                         &grapheme_index,
                         &chars,
-                        SplitCursor { char_pos: pos, byte_pos },
+                        search,
                     ));
                 }
                 let Some(Some(m)) = &next[idx] else { continue };
+                if m.from < search.char_pos {
+                    continue;
+                }
                 let is_better = match best {
                     None => true,
                     // A regex splitter wins a tie on length; a string splitter
@@ -389,13 +394,15 @@ impl Interpreter {
                         }),
                     ));
                     pos = to;
-                    byte_pos = byte_to;
-                    if pos == from {
-                        // Zero-width match: advance by one codepoint.
-                        pos += 1;
-                        if let Some(ch) = chars.get(from) {
-                            byte_pos += ch.len_utf8();
-                        }
+                    search = SplitCursor { char_pos: to, byte_pos: byte_to };
+                    if to == from {
+                        let here = grapheme_index.grapheme_at(text, byte_to);
+                        let after = grapheme_index.byte_at(text, here + 1);
+                        search = SplitCursor {
+                            // Past the end when nothing follows.
+                            char_pos: to + text[byte_to..after].chars().count().max(1),
+                            byte_pos: after,
+                        };
                     }
                     splits_done += 1;
                 }
@@ -422,6 +429,7 @@ struct CachedSplitMatch {
 }
 
 /// Character and byte offsets at the same split cursor.
+#[derive(Clone, Copy)]
 struct SplitCursor {
     char_pos: usize,
     byte_pos: usize,

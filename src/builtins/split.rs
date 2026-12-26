@@ -210,26 +210,19 @@ pub(crate) fn split_by_string(
     }
 
     if sep.is_empty() {
-        // Only the empty separator walks codepoints; a non-empty one searches
-        // the UTF-8 directly, so it must not pay for a char vector (#19201).
-        let chars: Vec<char> = text.chars().collect();
-        let max_splits = limit.map(|l| if l > 0 { l - 1 } else { 0 });
+        let max_splits = limit.map(|l| l.saturating_sub(1));
+        let starts = crate::builtins::grapheme_index::Units::from(text, 0).map(|(at, _)| at);
         let mut seg_start = 0;
-
-        for (splits_done, match_pos) in (0..=chars.len()).enumerate() {
-            if let Some(max) = max_splits
-                && splits_done >= max
-            {
-                let remaining = Piece::Owned(chars[seg_start..].iter().collect());
-                result.push((remaining, None));
+        for (splits_done, cut) in starts.chain([text.len()]).enumerate() {
+            if max_splits.is_some_and(|max| splits_done >= max) {
+                result.push((Piece::Range(seg_start, text.len()), None));
                 return result;
             }
-            let segment = Piece::Owned(chars[seg_start..match_pos].iter().collect());
             result.push((
-                segment,
+                Piece::Range(seg_start, cut),
                 Some(SplitMatch {
-                    from: match_pos,
-                    to: match_pos,
+                    from: cut,
+                    to: cut,
                     // A non-regex zero-width match reports no separator.
                     matched: Value::NIL,
                     splitter_index: 0,
@@ -237,7 +230,7 @@ pub(crate) fn split_by_string(
                     match_obj: None,
                 }),
             ));
-            seg_start = match_pos;
+            seg_start = cut;
         }
         result.push((Piece::Range(0, 0), None));
         return result;

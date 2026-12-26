@@ -3,7 +3,7 @@ use Test;
 # Arguments of string methods: positions in graphemes, limits that are code,
 # lists of splitters, a name passed twice, a regex where none is taken.
 
-plan 45;
+plan 69;
 
 my $crlf = "a\r\nbab";
 
@@ -69,3 +69,37 @@ throws-like { 'abc'.ends-with(/c/) }, X::Multi::NoMatch, '.ends-with takes no re
 throws-like { 'abc'.indices(/a/) }, X::Multi::NoMatch, '.indices takes no regex';
 throws-like { 'abc'.match(/a/, 9) }, X::Multi::NoMatch, '.match takes one positional';
 ok (quietly 'abc'.substr-eq(/b/)), 'a regex is the empty string to .substr-eq';
+
+# An empty match stands between characters, never inside one.
+is-deeply "\r\nx".split(''), ('', "\r\n", 'x', '').Seq, 'a split by the empty string keeps a line break whole';
+is-deeply "\r\nx".split('', 2), ('', "\r\nx").Seq, 'with a limit';
+is-deeply "\r\nx".split(/<?>/), ('', "\r\n", 'x', '').Seq, 'a split by an empty match';
+is "e\x[301]\x[302]x".split('').elems, 4, 'a letter with two marks is kept whole';
+is-deeply "\r\nx".match(/<?>/, :g).map(*.from).List, (0, 1, 2), 'empty matches with :g';
+is-deeply "\r\nx".match(/a*/, :ov).map(*.from).List, (0, 1, 2), 'empty matches with :ov';
+is "\r\nx".comb(/<?>/).elems, 3, 'empty matches of .comb';
+is "\r\nx".subst(/<?>/, '-', :g), "-\r\n-x-", 'empty matches of .subst';
+{
+    my $s = "\r\nx";
+    $s ~~ s:g/<?>/-/;
+    is $s, "-\r\n-x-", 'empty matches of s:g///';
+}
+
+# .trans with a regex among the keys
+is 'a-b_c'.trans([/a/, /b/] => ['1', { $_ x 2 }]), '1-bb_c', 'two regexes, a string and code';
+is 'a-bb'.trans(['a', /b+/] => [{ "<$_>" }, '2']), '<a>-2', 'a string and a regex, code and a string';
+is 'abcd'.trans([/a/, 'bc'] => ['1', { "[$_]" }]), '1[bc]d', 'code for a longer string';
+is 'abcd'.trans([/a/, /b/, /d/] => ['1', '2']), '12c2', 'the last replacement serves the rest';
+is 'abcd'.trans([/a/, 'b', 'd'] => [{ 1 }, '2']), '12c2', 'the same with code in the list';
+is 'abcd'.trans([/a/, 'b', 'd'] => ['1', '2'], :delete), '12c', 'with :delete the rest goes away';
+is 'abcd'.trans([/a/, 'b', 'd'] => ['1', { 2 }], :delete), '12c', 'the same with code in the list';
+is 'abcd'.trans([/a/, 'b'] => 'xy'), 'xyxycd', 'one string replaces every key';
+is 'abcd'.trans([/a/, /b/, /d/] => 'xy', :delete), 'xyc', 'with :delete it is paired off by character';
+is 'abcd'.trans([/a/, 'b'] => ['1', 'xy']), '1xycd', 'a one-character key takes a longer replacement';
+is 'abcd'.trans([/a/, /d/] => { "[$_]" }), '[a]bc[d]', 'code alone serves every regex';
+is 'abcd'.trans(['a', 'b'] => { "[$_]" }), '[a][b]cd', 'and every string';
+is 'abcd'.trans([/a/, /b/] => []), 'cd', 'an empty list removes them';
+
+# A mixed list of splitters goes on past an empty match.
+is-deeply 'abc'.split((/x*/, 'b'), 2), ('', 'abc').Seq, 'an empty match in a list, with a limit';
+is-deeply "\r\nab".split(('', 'b')), ("\r\na", '').Seq, 'an empty string in a list does not split';
