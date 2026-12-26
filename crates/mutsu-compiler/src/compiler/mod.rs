@@ -2398,9 +2398,9 @@ pub struct Compiler {
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
     /// written out: taken by `compile_closure_body_of_kind`.
     next_body_is_pointy: bool,
-    /// The next closure body is a lowering's wrap of a loop used as a term,
-    /// whose scope is no block of the source: taken as `next_body_is_pointy`
-    /// is.
+    /// The scope of the next body is no block of the source: a lowering's wrap
+    /// of a loop used as a term, or the statement of a modifier (`return $x if
+    /// COND`). Taken by the body's compilation, as `next_body_is_pointy` is.
     next_body_wraps_construct: bool,
     /// Whether the body compiled next is that of a method whose signature does
     /// not write the `*%_` it has.

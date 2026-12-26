@@ -345,6 +345,7 @@ impl Compiler {
         {
             self.compile_modifier_stmt_value(stmt);
         } else {
+            self.next_body_wraps_construct = true;
             self.compile_block_inline(stmts);
         }
     }

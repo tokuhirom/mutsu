@@ -1360,6 +1360,7 @@ impl Compiler {
                             || Self::is_simple_modifier_stmt(stmt))
                 }));
         if !simple {
+            self.next_body_wraps_construct = true;
             self.compile_body_with_implicit_try(stmts);
             return;
         }
