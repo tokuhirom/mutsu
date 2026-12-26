@@ -52,11 +52,17 @@ impl Interpreter {
             let smiley = &constraint[base.len()..];
             return Some(format!("{generic}[{}]{smiley}", args.join(",")));
         }
-        // A qualified name is looked up from its package, and has no pin.
-        (!crate::qualified::is_qualified_str(base)
-            && self.type_spelling_is_ambiguous(base)
-            && self.has_type_direct(base))
-        .then(|| format!("CORE::{constraint}"))
+        // `P::I` names another type where a `my package P` is in scope; a
+        // registered name (`P\0<id>::I`) says which one it is.
+        let ambiguous = match crate::qualified::split_first(crate::qualified::known_symbol(base)) {
+            Some((head, _)) => {
+                !base.contains('\u{0}')
+                    && !base.starts_with("CORE::")
+                    && crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(head))
+            }
+            None => self.type_spelling_is_ambiguous(base),
+        };
+        (ambiguous && self.has_type_direct(base)).then(|| format!("CORE::{constraint}"))
     }
 
     /// [`Self::package_type_spelling`] for the name of a type object, or a type

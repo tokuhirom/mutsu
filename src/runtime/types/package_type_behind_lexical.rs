@@ -85,10 +85,17 @@ impl Interpreter {
         if !crate::symbol::may_bind_foreign(head) {
             return None;
         }
-        // A captured binding is held in a cell.
-        let bound = self.env.get(head.as_str())?.deref_container();
-        let ValueView::Package(owner) = bound.view() else {
-            return None;
+        // The env may show the `A` of the scope that called the running code.
+        let owner = match self.written_package(head) {
+            Some(written) => written,
+            None => {
+                // A captured binding is held in a cell.
+                let ValueView::Package(bound) = self.env.get(head.as_str())?.deref_container().view()
+                else {
+                    return None;
+                };
+                bound
+            }
         };
         if !owner.as_str().contains('\u{0}') {
             return None;

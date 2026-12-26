@@ -241,8 +241,8 @@ impl Interpreter {
     /// `try_resolved_type_capture_name_known` answers `None` for without
     /// asking: such a name is no alias (package aliases and module constants
     /// are short names) and no parameterization, so only a bound `::T`
-    /// capture named by the whole name or by its first segment could rename
-    /// it. A class's methods check against their own qualified role names on
+    /// capture named by the whole name or by its first segment, or a lexical
+    /// package of that segment's name, could rename it. A class's methods check against their own qualified role names on
     /// every call; the full resolution scanned the name three times for it.
     // Cost: O(1) for the symbol's flag, plus O(n) in the name's length for
     // the capture filter once any capture was bound.
@@ -256,6 +256,11 @@ impl Interpreter {
             return false;
         }
         if base.contains(['[', '(']) {
+            return false;
+        }
+        // A `my package ML` in scope takes the name over (#24689).
+        if crate::qualified::outermost_package(base_sym).is_some_and(crate::symbol::may_bind_foreign)
+        {
             return false;
         }
         if !crate::runtime::types::any_type_capture_seen() {
