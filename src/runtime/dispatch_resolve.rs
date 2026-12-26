@@ -515,7 +515,7 @@ impl Interpreter {
             && let Some((pkg, short)) =
                 crate::qualified::split_qualified(crate::qualified::known_symbol(name))
             && let Some(storage) = self
-                .lexical_package_storage(pkg)
+                .own_package_binding(pkg)
                 .map(|storage| storage.as_str().to_string())
                 .or_else(|| self.resolve_lexical_type_key(pkg.as_str()))
             && storage != pkg.as_str()

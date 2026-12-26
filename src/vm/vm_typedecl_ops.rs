@@ -1315,6 +1315,12 @@ impl Interpreter {
                     .register_package_block_type(qualified_sym, Symbol::intern(&storage_name));
             }
             if qualified_name != resolved_name && !resolved_is_qualified && parent_is_class {
+                // Its methods name the type's own routines (`In::f()`) through
+                // the class they run for.
+                if qualified_name != storage_name {
+                    self.types
+                        .register_package_block_type(qualified_sym, Symbol::intern(&storage_name));
+                }
                 self.types.suppress_name(&resolved_name);
                 // ... and remember the short name permanently, so a later
                 // same-named type in an unrelated module (which clears the
