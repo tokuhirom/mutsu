@@ -103,7 +103,8 @@ impl Interpreter {
         }
         if let ValueView::Instance { class_name, .. } = left.view()
             && (self.has_user_method(class_name.as_str(), "Str")
-                || Self::is_systemic_class(class_name.as_str()))
+                || Self::is_systemic_class(class_name.as_str())
+                || self.types.value_is_exception_instance(left))
             && let Ok(v) = self.call_method_with_values(left.clone(), "Str", vec![])
         {
             return v.to_string_value();
@@ -2079,7 +2080,8 @@ impl Interpreter {
             // stringification, which is their name. The documented idiom for
             // picking a platform.
             (ValueView::Instance { class_name: cn, .. }, ValueView::Str(s))
-                if Self::is_systemic_class(cn.as_str()) =>
+                if Self::is_systemic_class(cn.as_str())
+                    || self.types.value_is_exception_instance(left) =>
             {
                 let s = s.clone();
                 self.call_method_with_values(left.clone(), "Str", vec![])

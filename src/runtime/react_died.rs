@@ -26,7 +26,7 @@ impl Interpreter {
         // payload itself; rakudo dies with it as an `X::AdHoc`.
         let ex = match inner.exception.as_deref() {
             Some(ex) if crate::runtime::promise_errors::is_exception_object(ex) => ex.clone(),
-            Some(payload) => Self::as_exception_value(payload.clone()),
+            Some(payload) => self.as_exception_value(payload.clone()),
             None => inner.exception_value(),
         };
         let ex = with_error_backtrace(ex, &inner);
