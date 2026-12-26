@@ -132,6 +132,7 @@ OVERRIDES: dict[str, str] = {
     # Type-matching against a core type name that a lexical shadows: the
     # question is which type the matcher resolves, not the shadowing itself.
     "core-type-not-shadowed-in-typematch": "types",
+    "core-type-ahead-of-own-class": "types",
     # The `for`-loop implicit topic's `ReadonlyKind::ImmutableDeep` mark and
     # its restoration across a nested loop (ADR-0097 slice 4). What this file
     # would catch breaking is the readonly-set restore mechanism forgetting
