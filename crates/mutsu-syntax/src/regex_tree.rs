@@ -46,9 +46,16 @@ pub struct RegexTree {
     #[serde(default)]
     pub declaration_kind: Option<RegexDeclKind>,
     /// The name of that declaration as written, when its own name spells it
-    /// differently (`x:sym«a»` for `x:sym<a>`).
-    #[serde(default)]
-    pub name_written: Option<crate::symbol::Symbol>,
+    /// differently (`x:sym«a»` for `x:sym<a>`); else empty. No `Option`:
+    /// `Expr` holds this struct inline and must not grow for it.
+    #[serde(default = "no_written_name")]
+    pub name_written: crate::symbol::Symbol,
+}
+
+/// What [`RegexTree::name_written`] holds when the name is written as it is.
+// Cost: O(1).
+pub fn no_written_name() -> crate::symbol::Symbol {
+    crate::symbol::Symbol::intern("")
 }
 
 #[derive(
@@ -1059,7 +1066,7 @@ impl Parser {
             match_immediately: false,
             adverbs: Vec::new(),
             declaration_kind: None,
-            name_written: None,
+            name_written: no_written_name(),
         })
     }
 

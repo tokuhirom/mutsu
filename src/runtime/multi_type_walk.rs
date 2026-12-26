@@ -16,13 +16,33 @@ use crate::value::{LiteralValueExt, ValueView};
 
 /// The candidate-side context of one ranking walk.
 #[derive(Clone, Copy)]
-pub(crate) struct WalkOwner {
+pub(crate) struct WalkOwner<'a> {
     /// The package a bare user type name in the signature is resolved from:
     /// the package that declared the candidate.
     pub(crate) package: Symbol,
     /// The class a method candidate belongs to, whose role type parameters
     /// (`method m(T $x)` in `role R[::T]`) the signature may name.
     pub(crate) class: Option<Symbol>,
+    /// The scope the candidate's code captured, when it was handed to the
+    /// class (`^add_multi_method`): its signature may name a type parameter of
+    /// the role that made it (#24802).
+    pub(crate) captured: Option<&'a crate::env::Env>,
+}
+
+impl WalkOwner<'_> {
+    /// Whether `name` is no type's own name but one that the scope the
+    /// candidate's code captured binds to a type: a role's type parameter.
+    // Cost: O(1) for a core type or without such a scope; else one env probe.
+    fn captures_type_parameter(&self, name: &str) -> bool {
+        let Some(env) = self.captured else {
+            return false;
+        };
+        !crate::runtime::utils::is_known_type_constraint(name)
+            && env.get(name).is_some_and(|bound| {
+                matches!(bound.deref_container().view(),
+                    ValueView::Package(ty) if ty.with_str(|ty| ty != name))
+            })
+    }
 }
 
 impl Interpreter {
@@ -162,7 +182,7 @@ impl Interpreter {
         &self,
         args: &[Value],
         params: &[&ParamDef],
-        owner: WalkOwner,
+        owner: WalkOwner<'_>,
     ) -> (usize, RankProfile) {
         let mut total = 0usize;
         let mut profile = RankProfile::EMPTY;
@@ -306,7 +326,13 @@ impl Interpreter {
                 let effective = self.effective_dispatch_constraint(constraint, Some(&arg));
                 let nominal =
                     self.dispatch_nominal_base(crate::runtime::dispatch::constraint_base_name(effective), Some(&arg));
-                let base = match self.role_type_parameter(nominal.as_ref(), owner.class) {
+                // Rakudo ranks such a method while the parameter is still
+                // generic: below `Any`, and wider than every other type.
+                let generic = owner.captures_type_parameter(nominal.as_ref());
+                let base = match generic
+                    .then(|| "Any".to_string())
+                    .or_else(|| self.role_type_parameter(nominal.as_ref(), owner.class))
+                {
                     Some(bound) => bound,
                     None => self.resolve_signature_type_name(nominal.as_ref(), owner.package),
                 };
@@ -314,6 +340,7 @@ impl Interpreter {
                     slot_nominal = Some(Symbol::intern(&base));
                     let (declared, value_refined) = self.declared_type_of(&base);
                     slot_declared = Some(declared);
+                    slot_refined |= generic;
                     if value_refined {
                         slot_nominal = slot_declared;
                         slot_refined = true;
