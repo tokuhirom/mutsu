@@ -32,7 +32,12 @@ pub(in crate::parser) fn here_pointer(at: u32) -> Option<String> {
     Some(format!("{prefix}<HERE>{rest}"))
 }
 
-/// The text of the line unit offset `at` is on, before and after it.
+/// Rakudo shows at most this many characters on each side of the place an
+/// error or worry points at.
+const CONTEXT_CHARS: usize = 40;
+
+/// The text of the line unit offset `at` is on, before and after it, cut to
+/// [`CONTEXT_CHARS`] on each side.
 // Cost: O(l), l = the length of the line.
 pub(in crate::parser) fn around(at: u32) -> Option<(String, String)> {
     if at == u32::MAX {
@@ -47,7 +52,12 @@ pub(in crate::parser) fn around(at: u32) -> Option<(String, String)> {
         let line_start = before.rfind('\n').map_or(0, |i| i + 1);
         let prefix = &before[line_start..];
         let rest = after.split('\n').next().unwrap_or("");
-        Some((prefix.to_string(), rest.to_string()))
+        let cut = prefix.char_indices().rev().nth(CONTEXT_CHARS - 1);
+        let prefix = &prefix[cut.map_or(0, |(i, _)| i)..];
+        Some((
+            prefix.to_string(),
+            rest.chars().take(CONTEXT_CHARS).collect(),
+        ))
     })
 }
 
