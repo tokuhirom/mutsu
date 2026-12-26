@@ -9,6 +9,7 @@ use crate::symbol::Symbol;
 use super::{block_inner, ident, keyword, parse_raku_ident, routine_block};
 
 mod also_traits;
+mod bodiless;
 mod colonpair_value;
 mod export_trait;
 mod immediate_call;
@@ -29,6 +30,7 @@ mod traits;
 
 // --- Re-exports preserving each function's original visibility. ---
 
+pub(in crate::parser) use bodiless::{is_declarator_of, require_routine_block, unit_scoped_sub};
 pub use install_order::{is_operator_routine_name, note_proto_installed};
 
 // Signature/parameter validation (param_validate.rs).

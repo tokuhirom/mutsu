@@ -115,6 +115,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
     let mut is_export = false;
     let mut export_tags: Vec<String> = Vec::new();
     while let Some(after_is) = keyword("is", rest) {
+        crate::parser::stmt::decl::malformed_declarator::require_trait_name(after_is)?;
         let (r2, _) = ws1(after_is)?;
         let (r2, trait_name) = ident(r2)?;
         if trait_name != "export" {
@@ -453,6 +454,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
         }
         if let Some(r) = keyword("is", rest) {
             let is_start = rest;
+            crate::parser::stmt::decl::malformed_declarator::require_trait_name(r)?;
             let (r, _) = ws1(r)?;
             let name_start = r;
             let (r, trait_name) = ident(r)?;
