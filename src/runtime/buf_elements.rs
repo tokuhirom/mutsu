@@ -125,6 +125,25 @@ pub(crate) fn is_int(v: &Value) -> bool {
     }
 }
 
+/// The elements of a `Buf`, `Blob` or `CArray`, held in a Scalar or not, as an
+/// Array; `None` for any other value.
+// Cost: O(1) for another value; else O(e), e = elements.
+pub(crate) fn native_elements_array(value: &Value) -> Option<Value> {
+    value.with_deref(|held| match held.descalarize().view() {
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if crate::runtime::utils::is_native_elems_class(class_name.as_str()) => {
+            crate::value::value_buf::buf_elems_as_array(
+                &attributes.as_map(),
+                crate::value::ArrayKind::Array,
+            )
+        }
+        _ => None,
+    })
+}
+
 /// The elements of `v` when it is a buffer.
 // Cost: O(e), e = elements.
 fn buffer_elements(v: &Value) -> Option<Vec<Value>> {

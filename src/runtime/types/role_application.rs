@@ -296,13 +296,22 @@ impl Interpreter {
 
     /// [`Self::does_parameterized_role`] for the arguments spelled between the
     /// constraint's brackets.
-    // Cost: as `does_parameterized_role`, plus O(n), n = bytes of the spelling.
+    // Cost: as `does_parameterized_role`, plus O(n), n = bytes of the spelling;
+    // one type check for a buffer.
     pub(in crate::runtime) fn does_spelled_role(
         &mut self,
         base: &str,
         inner: &str,
         value: &Value,
     ) -> Option<bool> {
+        // A `Buf[T]`, `Blob[T]` or `CArray[T]` does `Positional[T]`.
+        if base == "Positional"
+            && let ValueView::Instance { class_name, .. } = value.view()
+            && crate::runtime::utils::is_native_elems_class(class_name.as_str())
+        {
+            let element = crate::value::value_buf::buf_elem_type_name(class_name.as_str());
+            return Some(self.type_matches_value(inner, &Value::package(Symbol::intern(&element))));
+        }
         let expected: Vec<Value> = type_argument_spellings(inner)
             .into_iter()
             .map(|arg| self.type_arg_value_from_name(arg))

@@ -604,6 +604,7 @@ impl VisitMut for Hoist {
     /// A statement list with a scope of its own: what a phaser in one of its
     /// statements declares is declared around that statement.
     fn visit_stmts_mut(&mut self, stmts: &mut Vec<Stmt>) {
+        super::stub_completion::share_identity(stmts);
         let reachable = self.unreachable.len();
         let is_scope = !self.no_scope;
         self.visit_scope(stmts);
