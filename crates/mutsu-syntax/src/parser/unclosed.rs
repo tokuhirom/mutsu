@@ -174,7 +174,12 @@ impl Unclosed {
             WORD_SUBSCRIPT => 0,
             _ => 1,
         };
-        (self.stop, self.opener.at, rank)
+        // All behind the bracket of a quote is its text: `q[a[b`.
+        let innermost = match self.what {
+            QUOTED => usize::MAX,
+            _ => self.opener.at,
+        };
+        (self.stop, innermost, rank)
     }
 
     // Cost: O(m), m = length of the message.
@@ -206,6 +211,7 @@ impl Unclosed {
             ),
             what => {
                 let goal = match closer {
+                    '>' if what == SHELL_WORDS => "'>>'".to_string(),
                     '\'' => "\"'\"".to_string(),
                     _ => format!("'{closer}'"),
                 };
@@ -226,6 +232,7 @@ pub(super) fn word_subscript(bracket: char, closer: char, line: i64) -> String {
 
 pub(super) const ARGUMENT_LIST: &str = "argument list";
 pub(super) const SUBSCRIPT: &str = "subscript";
+pub(super) const SHELL_WORDS: &str = "shell-quote words";
 pub(super) const CONTEXTUALIZER: &str = "contextualizer";
 pub(super) const MALFORMED_PARAMETER: &str = "parameter";
 const TWO_TERMS: &str = "two terms";

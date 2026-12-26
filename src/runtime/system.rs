@@ -510,8 +510,13 @@ impl Interpreter {
                 ) {
                     Ok(lowered) => lowered,
                     Err(refusal) => {
-                        self.validate_eval_source(&stmts)?;
-                        return Err(refusal.into());
+                        self.validate_eval_source(&stmts).map_err(|err| {
+                            super::type_name_place::place_type_name(err, Some(src))
+                        })?;
+                        return Err(super::type_name_place::place_type_name(
+                            refusal.into(),
+                            Some(src),
+                        ));
                     }
                 };
                 self.declare_unit_data(src, &mut stmts);
@@ -524,7 +529,7 @@ impl Interpreter {
                 let (partial_stmts, _) =
                     crate::parser::parse_program_partial_with_operators(src, op_names, op_assoc);
                 self.execute_begin_phasers(&partial_stmts, already_run_begins);
-                Err(parse_err)
+                Err(super::type_name_place::place_type_name(parse_err, Some(src)))
             }
         }
     }

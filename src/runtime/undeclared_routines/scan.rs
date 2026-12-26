@@ -358,7 +358,9 @@ impl<'u> Scan<'u> {
         // are compiler-synthesized.
         // A phaser's name in call form (`BEGIN(1)`, `INIT(2)`) is a call of a
         // routine of that name, which the program has to declare (#20213).
+        // `_a` is a routine too; `_` alone is refused when it runs.
         if !(first.is_ascii_lowercase()
+            || first == '_' && name.len() > 1
             || !first.is_ascii() && first.is_alphabetic() && !first.is_uppercase()
             || (self.eval || self.term_order) && first.is_ascii_uppercase()
             || crate::ast::PhaserKind::is_phaser_keyword(name))

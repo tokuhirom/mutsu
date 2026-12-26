@@ -542,7 +542,7 @@ pub(super) fn refuse_dotty_infix(input: &str) -> Result<(), super::parse_result:
         return Ok(());
     }
     Err(super::parse_result::PError::infix_in_term_position(
-        ".=", input,
+        ".=", after,
     ))
 }
 

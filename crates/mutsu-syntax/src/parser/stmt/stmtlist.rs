@@ -347,6 +347,40 @@ pub fn stmt_list_with_mode(
     stmt_list_inner(input, allow_mainline_capture, emit_setline, suppressed)
 }
 
+/// Refuses a second `CATCH` or `CONTROL` among the statements of one block,
+/// where the block's statements start.
+// Cost: O(s + w), s = statements, w = white space at `input`.
+fn refuse_second_handler(input: &str, stmts: &[Stmt]) -> Result<(), PError> {
+    let (mut catches, mut controls) = (0, 0);
+    for stmt in stmts {
+        match stmt {
+            Stmt::Catch(_) => catches += 1,
+            Stmt::Control(_) => controls += 1,
+            _ => {}
+        }
+    }
+    let block = match (catches, controls) {
+        (2.., _) => "CATCH",
+        (_, 2..) => "CONTROL",
+        _ => return Ok(()),
+    };
+    use crate::ast::compile_error::{CompileError, ErrAttr};
+    let message = format!("Only one {block} block is allowed");
+    let exception = CompileError::make_exception(
+        "X::Phaser::Multiple",
+        &[
+            ("block", ErrAttr::str_from(block)),
+            ("message", ErrAttr::str(message.clone())),
+        ],
+    );
+    let (start, _) = ws_bol(input)?;
+    Err(PError::fatal_with_exception_at(
+        message,
+        Box::new(exception),
+        start,
+    ))
+}
+
 /// The error of a statement list that meets a closing bracket it did not open:
 /// at the unit's top level nothing did, and a block ends without its `}`.
 // Cost: O(1).
@@ -426,6 +460,7 @@ fn stmt_list_inner(
             if !stmts.is_empty() {
                 trace::end_of_list(r);
             }
+            refuse_second_handler(input, &stmts)?;
             return Ok((r, with_merged(merged_lexicals, stmts)));
         }
         // No statement starts with another bracket's closer.
@@ -446,14 +481,9 @@ fn stmt_list_inner(
             && let Ok((after_decl, mut main_sub)) = sub::top_level_main_semicolon_decl(r)
         {
             if saw_compunit_declarator {
-                return Err(PError::raw_with_what(
-                    "X::UnitScope::TooLate: A unit-scoped sub declaration is too late in the compilation unit"
-                        .to_string(),
-                    Some(r.len()),
-                    "X::UnitScope::TooLate",
-                    "sub",
-                ));
+                return Err(class::unit_sub_too_late(r, after_decl));
             }
+            super::simple::note_unit_declared();
             let (tail_rest, tail_stmts) =
                 stmt_list_inner(after_decl, false, emit_setline, suppressed)?;
             if let Stmt::SubDecl { body, .. } = &mut main_sub {
@@ -477,7 +507,10 @@ fn stmt_list_inner(
         // `unit class Foo;` is seen as outside any package and rejected with
         // X::Attribute::NoPackage. (`unit module`/`unit package` are excluded:
         // the compiler keeps their package context for the rest of the scope.)
-        if allow_mainline_capture && starts_unit_class_role_grammar(r) {
+        if allow_mainline_capture
+            && starts_unit_class_role_grammar(r)
+            && !class::unit_takes_block(r)
+        {
             let (after_decl, decl0) = class::unit_module_stmt(r)?;
             // `unit class Foo:ver(...)` comes back with the typed header node
             // around the declaration; it is put back around the finished one.

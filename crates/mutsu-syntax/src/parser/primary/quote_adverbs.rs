@@ -225,6 +225,7 @@ pub(super) fn parse_colon_adverbs<'a>(
     mut input: &'a str,
     flags: &mut QuoteFlags,
 ) -> Result<&'a str, PError> {
+    let adverbs = input;
     loop {
         // Allow whitespace before each colon (e.g. "q :heredoc :c \"EOF\"").
         // Only commit the trim when a `:` adverb actually follows — otherwise
@@ -253,9 +254,9 @@ pub(super) fn parse_colon_adverbs<'a>(
         let after = &r[end..];
         // A negated adverb reads as a colonpair, which has no room for a value.
         if negated && after.starts_with(['<', '[']) {
-            return Err(crate::parser::primary::misc::negated_pair_value(
-                adverb_name,
-            ));
+            return Err(
+                crate::parser::primary::misc::negated_pair_value(adverb_name).or_at(&after[1..]),
+            );
         }
         // `(` right after an adverb is the value of a colonpair, which no
         // adverb of a quote takes (`q:w (1 2)` is a delimiter).
@@ -268,7 +269,9 @@ pub(super) fn parse_colon_adverbs<'a>(
             )));
         }
         if !negated {
-            flags.check_adverb(adverb_name)?;
+            flags
+                .check_adverb(adverb_name)
+                .map_err(|error| error.or_at(adverbs))?;
         }
         if negated {
             // When negating in qq mode, expand qq_mode into individual flags first
@@ -400,7 +403,7 @@ pub(in crate::parser) fn process_content_with_flags(
                 }
                 let (c, after_escape) = escaped_char(rest).unwrap();
                 if c.is_alphanumeric() || c == '_' {
-                    return Err(unrecognized_backslash_perror(c));
+                    return Err(unrecognized_backslash_perror(c).or_at(&rest[1..]));
                 }
                 // Unknown non-word escape in :b mode stays literal.
                 current.push('\\');
@@ -631,7 +634,8 @@ fn parse_inline_quote<'a>(
         let Ok((rest, content)) = super::string::read_bracketed(input, first, close, true) else {
             return Ok(None);
         };
-        let expr = process_content_with_flags(content, &flags)?;
+        let expr = process_content_with_flags(content, &flags)
+            .map_err(|error| error.within(input, content))?;
         return Ok(Some((rest, expr)));
     }
 
@@ -642,7 +646,8 @@ fn parse_inline_quote<'a>(
     };
     let content = &body[..end];
     let rest = &body[end + first.len_utf8()..];
-    let expr = process_content_with_flags(content, &flags)?;
+    let expr = process_content_with_flags(content, &flags)
+        .map_err(|error| error.within(input, content))?;
     Ok(Some((rest, expr)))
 }
 
