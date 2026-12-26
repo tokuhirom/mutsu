@@ -371,7 +371,13 @@ impl Interpreter {
         let mut message = String::new();
         for arg in args {
             message.push_str(&match arg.view() {
-                ValueView::Package(_) => self.type_object_text(arg),
+                ValueView::Package(class) if self.has_user_method(class.as_str(), "Str") => {
+                    self.type_object_text(arg)
+                }
+                // Making the text of a type object warns by itself.
+                ValueView::Package(class) => self
+                    .warn_type_object_string_context(class.as_str(), false)?
+                    .to_string_value(),
                 _ => arg.to_string_value().to_string(),
             });
         }
@@ -533,9 +539,13 @@ impl Interpreter {
         // `vm_run_loop.rs`), which `warn_signal` never carries — harmless for
         // a bare stub statement (`SinkPop` tolerates an empty stack) but a
         // hard VM panic (`Dup` on an empty stack) once combined with `or`.
-        // `Value::NIL` matches raku: `??? $x or say "c"` warns then runs the
-        // `or`'s right side, so the stub's own value must be falsy.
-        self.raise_resumable_warning(&message, Value::NIL)
+        // Its value is the 0 of a resumed `warn`: `??? $x or say "c"` warns and
+        // then runs the `or`'s right side.
+        let text = match message.view() {
+            ValueView::Package(_) | ValueView::Nil => "Something went wrong in (StubCode)".into(),
+            _ => message.to_string_value(),
+        };
+        self.raise_resumable_warning(&text, Value::int(0))
     }
 
     pub(super) fn builtin_incdec_nomatch(&self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -782,23 +792,23 @@ fn is_exit_hook_callable(v: &Value) -> bool {
     )
 }
 
-pub(super) fn make_stub_exception(message: String) -> Value {
+pub(super) fn make_stub_exception(message: Value) -> Value {
     let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(message));
+    attrs.insert("message".to_string(), message);
     Value::make_instance(crate::sym!("X::StubCode"), attrs)
 }
 
 /// The message of a stub operator: its arguments joined, or
 /// `ast::stub::DEFAULT_MESSAGE` when the source wrote none.
-fn stub_message(args: &[Value]) -> String {
-    if args.is_empty() {
-        return crate::ast::stub::DEFAULT_MESSAGE.to_string();
+/// What `... MESSAGE` was given: `X::StubCode.message` answers it as it is, so
+/// an undefined one leaves the exception without a text.
+// Cost: O(m), m = length of the message.
+fn stub_message(args: &[Value]) -> Value {
+    match args {
+        [] => Value::str_from(crate::ast::stub::DEFAULT_MESSAGE),
+        [message] => message.deref_container(),
+        _ => Value::str(args.iter().map(Value::to_string_value).collect()),
     }
-    let mut message = String::new();
-    for arg in args {
-        message.push_str(&arg.to_string_value());
-    }
-    message
 }
 
 impl crate::runtime::io_state::IoState {
