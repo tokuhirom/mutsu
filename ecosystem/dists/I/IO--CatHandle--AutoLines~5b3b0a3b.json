@@ -29,7 +29,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.1,
+        "secs": 0.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -39,7 +39,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.62,
+        "secs": 0.84,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -49,11 +49,11 @@
       "cmp": "no_baseline",
       "path": "t/01-CatHandle.t",
       "raku": {
-        "first_failure": "Failed to open file /tmp/6FE7D163DE256760144D0D1BF0A21BB22B068122868F6ACEA2EE325A6C6695B8: Read-only file system",
+        "first_failure": "Failed to open file /tmp/F28A49B6C36F9B7F2E9FE5E670EA075E274AF9FF2B7C73D49468F9797B95807B: Read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": 10,
-        "secs": 8.97,
+        "secs": 13.54,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -65,7 +65,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 3.12,
+        "secs": 4.12,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -75,7 +75,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 22.82,
+        "secs": 31.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -87,11 +87,11 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "792bd0da",
-    "mutsu_version": "2.0.0",
+    "mutsu_commit": "ff23158c",
+    "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"

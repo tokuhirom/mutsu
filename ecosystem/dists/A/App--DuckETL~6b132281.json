@@ -1,29 +1,265 @@
 {
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Alien::Libduckdb",
+      "Concurrent::Stack",
+      "DB",
+      "DB::DuckDB",
+      "JSON::Class",
+      "JSON::Fast",
+      "JSON::Marshal",
+      "JSON::Name",
+      "JSON::OptIn",
+      "JSON::Unmarshal",
+      "License::SPDX",
+      "Log::Async",
+      "META6",
+      "OO::Monitors",
+      "Terminal::ANSI",
+      "Terminal::ANSIParser",
+      "Terminal::UI",
+      "Test::META",
+      "Test::When",
+      "URI",
+      "Unicode::UTF8-Parser"
+    ],
+    "unresolved": []
+  },
   "dist": "App::DuckETL",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 1.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-load.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 2,
+        "plan": 2,
+        "secs": 2.53,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-sql.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.85,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/02-pipeline.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/ducketl-pipe-2-51375' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.99,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03-planner.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/ducketl-plan-2-83822' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.28,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/04-executor.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/ducketl-exec-2-35287' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.0,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05-cli.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/ducketl-cli-2-87231' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 44,
+        "plan": 44,
+        "secs": 0.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/06-render.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 44,
+        "plan": 44,
+        "secs": 1.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-run.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/ducketl-run-2-85407' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-draft.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/ducketl-draft-2-65106' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 44,
+        "plan": null,
+        "secs": 1.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-m3.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/ducketl-m3-2-91076' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 2.34,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/10-chart.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 19,
+        "plan": 19,
+        "secs": 0.84,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "App::DuckETL": "ok",
+    "App::DuckETL::CLI": "ok",
+    "App::DuckETL::Config": "ok",
+    "App::DuckETL::Duck": "ok",
+    "App::DuckETL::Executor": "ok",
+    "App::DuckETL::IsolatedRun": "ok",
+    "App::DuckETL::Pipeline": "ok",
+    "App::DuckETL::Planner": "ok",
+    "App::DuckETL::Repo": "ok",
+    "App::DuckETL::Run": "ok",
+    "App::DuckETL::SQL": "ok",
+    "App::DuckETL::Store": "ok",
+    "App::DuckETL::TUI": "ok",
+    "App::DuckETL::TUI::Chart": "ok",
+    "App::DuckETL::TUI::Draft": "ok",
+    "App::DuckETL::TUI::Region": "ok",
+    "App::DuckETL::TUI::Render": "ok",
+    "App::DuckETL::TUI::Theme": "ok",
+    "App::DuckETL::X::Pipeline": "ok"
+  },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "792bd0da",
-    "mutsu_version": "2.0.0",
+    "mutsu_commit": "ff23158c",
+    "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
   },
-  "note": "harness error: HTTPError: HTTP Error 503: Backend.max_conn reached",
   "schema": 1,
   "source": {
     "index": "fez",
     "url": "https://360.zef.pm/A/PP/APP_DUCKETL/65debf79e1bad5c0b68f1ad12d9b0ac48d01acdc.tar.gz"
   },
-  "status": "skipped",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 83,
+    "baseline_files": 4,
+    "mutsu_assertions": 83,
+    "parity_files": 4,
     "regressed_files": 0
   },
   "version": "0.6.0"
