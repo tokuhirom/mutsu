@@ -493,6 +493,7 @@ fn my_decl_hoisting<'a>(
     // more, even when it is spelled like an anonymous binding's placeholder.
     let anonymous = declaration_name_input.len() - rest.len() == 1;
     let declared_at = declared_site(declaration_name_input, rest);
+    let name_end = rest;
     let written_colonpairs = crate::parser::written_name_colonpairs(
         &declaration_name_input[..declaration_name_input.len() - rest.len()],
     );
@@ -550,6 +551,11 @@ fn my_decl_hoisting<'a>(
     )?;
     state.anonymous = anonymous;
     state.marks.declared_at = declared_at;
+    // Rakudo places a worry about the declaration behind its shape and traits.
+    let suffix = name_end[..name_end.len() - rest.len()].trim_end();
+    if !suffix.trim_start().is_empty() && !suffix.trim_start().starts_with('#') {
+        state.marks.declared_at = declared_site(declaration_name_input, &name_end[suffix.len()..]);
+    }
     if let Some(written) = written_colonpairs {
         state.marks.name_colonpairs = Some(written.into());
     }
@@ -583,7 +589,15 @@ fn my_decl_hoisting<'a>(
     }
 
     // Delegate to assignment/binding handler
-    my_decl_assign_or_default(rest, declaration_name_input, state)
+    let sigil = state.name.chars().next();
+    let assign_op = crate::parser::stmt::assign::parse_compound_assign_op(rest).map(|(_, op)| op);
+    let declared = my_decl_assign_or_default(rest, declaration_name_input, state)?;
+    if let Some(op) = assign_op {
+        // The name carries its sigil unless it is a scalar's.
+        let sigil = sigil.filter(|c| matches!(c, '@' | '%' | '&')).or(Some('$'));
+        crate::parser::expr::precedence::check_self_referential_assign(input, sigil, op)?;
+    }
+    Ok(declared)
 }
 
 /// The element type and the key type that `is array[int]` on an `@` variable or

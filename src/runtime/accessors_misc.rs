@@ -194,7 +194,11 @@ impl Interpreter {
                 if token_defs.contains_key(key) {
                     continue;
                 }
-                if is_eval || token_owned_by_package(defs) {
+                // A block's `my regex` stays for the regexes that hold it.
+                if is_eval
+                    || token_owned_by_package(defs)
+                    || crate::runtime::regex::regex_held_rules::is_held_rule_key(key.as_str())
+                {
                     new_tokens.push((*key, defs.clone()));
                 }
             }

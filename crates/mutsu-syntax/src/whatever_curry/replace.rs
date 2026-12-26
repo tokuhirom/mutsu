@@ -107,14 +107,16 @@ impl VisitMut for Replacer<'_> {
                     other => other,
                 };
                 let target_primes = if is_whatever(core) {
-                    crate::parser::contains_whatever(rhs)
+                    crate::parser::compound_source_primes(op, rhs)
                 } else {
                     crate::parser::contains_whatever(core)
                 };
                 if target_primes {
                     self.visit_expr_mut(target);
                 }
-                self.visit_expr_mut(rhs);
+                if crate::parser::compound_source_primes(op, rhs) {
+                    self.visit_expr_mut(rhs);
+                }
                 let expanded = op.strip_suffix('=').and_then(|op| {
                     expand_compound_assign_expr((**target).clone(), op, (**rhs).clone()).ok()
                 });

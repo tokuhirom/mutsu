@@ -63,8 +63,8 @@ pub(crate) fn param_display_name(pd: &crate::ast::ParamDef) -> String {
 /// Rakudo's message for a required named parameter the call did not pass.
 ///
 /// Rakudo has two binders and they word it differently. A signature with a
-/// parameter answering three or more names (`:a(:b(:$x))`) binds on the
-/// slow path, which reports the bound variable: "Required named argument
+/// parameter answering three or more names (`:a(:b(:$x))`), or a coercion to
+/// a type it captures (`::T $a, T() $b`), binds on the slow path, which reports the bound variable: "Required named argument
 /// 'x' not passed". Every other signature reports the parameter's first
 /// name: "Required named parameter 'degree' not passed" for
 /// `:degree(:$d)!` (#22952).
@@ -75,7 +75,8 @@ pub(crate) fn missing_required_named_message(
 ) -> String {
     let slow_binder = param_defs
         .iter()
-        .any(|p| p.named && p.named_external_keys().len() >= 3);
+        .any(|p| p.named && p.named_external_keys().len() >= 3)
+        || super::signature::coerces_to_own_capture(param_defs);
     if slow_binder {
         // `:d($)` has no variable to name; the slow binder names the key.
         let leaf = pd.alias_leaf();
@@ -1760,10 +1761,11 @@ impl Interpreter {
         // type check, coercion or `where` clause runs for a call whose count
         // cannot fit (#23833).
         if let Some(err) = surplus_positional_error(param_defs, &plain_args, bind_self_lexical) {
-            return Err(err);
+            return Err(self.name_generic_routine(param_defs, err));
         }
         if lacks_required_positional(param_defs, args) {
-            return Err(missing_positional_error(param_defs, args, bind_self_lexical));
+            let err = missing_positional_error(param_defs, args, bind_self_lexical);
+            return Err(self.name_generic_routine(param_defs, err));
         }
         let mut positional_idx = 0usize;
         for (param_idx, pd) in param_defs.iter().enumerate() {

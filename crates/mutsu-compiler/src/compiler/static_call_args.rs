@@ -358,7 +358,7 @@ impl Compiler {
     }
 
     /// The parser's synthetic `__mutsu_test_callsite_line => N` argument.
-    fn is_callsite_line_marker(arg: &Expr) -> bool {
+    pub(super) fn is_callsite_line_marker(arg: &Expr) -> bool {
         Self::callsite_line_marker_const(arg).is_some()
     }
 

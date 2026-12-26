@@ -189,7 +189,9 @@ fn contains_hyperwhatever(expr: &Expr) -> bool {
         e if crate::parser::is_frozen_whatever(e) => false,
         Expr::Grouped(inner) => contains_hyperwhatever(inner),
         Expr::AssignExpr { expr, .. } => contains_hyperwhatever(expr),
-        Expr::CompoundAssign { rhs, .. } => contains_hyperwhatever(rhs),
+        Expr::CompoundAssign { op, rhs, .. } => {
+            crate::parser::compound_source_primes(op, rhs) && contains_hyperwhatever(rhs)
+        }
         Expr::HyperWhatever => true,
         Expr::WhateverCurry(inner, ..) => contains_hyperwhatever(inner),
         e if super::plant::is_thunk_barrier(e) => false,
@@ -245,8 +247,14 @@ pub fn count_whatever(expr: &Expr) -> usize {
         // A bare `*` target joins the RHS's priming scope only when the RHS
         // primes too: `* += *` is arity 2. `* += 1` alone keeps its own
         // one-parameter expansion (`build_compound_assign_expr`).
-        Expr::CompoundAssign { target, rhs, .. } => {
-            let n = count_whatever(rhs);
+        Expr::CompoundAssign {
+            target, op, rhs, ..
+        } => {
+            let n = if crate::parser::compound_source_primes(op, rhs) {
+                count_whatever(rhs)
+            } else {
+                0
+            };
             if is_whatever(target) {
                 n + usize::from(n > 0)
             } else {

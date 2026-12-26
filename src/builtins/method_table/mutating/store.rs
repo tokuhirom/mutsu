@@ -80,6 +80,21 @@ fn positional_store(
             &crate::runtime::gist_value(&first),
         )));
     }
+    // A shaped array keeps its shape, as in `@a = ...`.
+    if kind == crate::value::ArrayKind::Shaped {
+        match interp.refill_shaped_array(&target, &args[0].deref_container()) {
+            Ok(None) => {}
+            Ok(Some(filled)) => {
+                let ValueView::Array(filled, _) = filled.view() else {
+                    return None;
+                };
+                Interpreter::array_inplace_reassign_inheriting_meta(&items, &filled, kind);
+                place.reseat(interp);
+                return Some(Ok(target.deitemize_for_sigil_bind()));
+            }
+            Err(error) => return Some(Err(error)),
+        }
+    }
     let values = crate::runtime::utils::value_to_list(&args[0]);
     let mut values = match super::array::checked_elements(interp, place.name(), &target, values) {
         Ok(values) => values,

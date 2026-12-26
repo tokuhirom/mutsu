@@ -171,6 +171,22 @@ impl Interpreter {
         // the `call_method_with_values` guard's `reify_or_consume_seq_target`
         // already claimed that and would have thrown `X::Seq::Consumed` if
         // it was already spent).
+        // `@a.skip(n)` reads `@a` as the Seq is read, so it has the elements a
+        // later `push` added.
+        if args.len() <= 1
+            && matches!(target.view(), ValueView::Array(_, kind) if kind.is_real_array())
+            && let Some(from) = match args.first().map(Value::view) {
+                None => Some(1),
+                Some(ValueView::Int(n)) => Some(n.max(0) as usize),
+                _ => None,
+            }
+            && !crate::value::shaped_array::shaped_array_has_rows(&target)
+        {
+            return Ok(Value::seq_list_gen(
+                crate::value::ListGen::window(target.deitemize_element(), from, None),
+                true,
+            ));
+        }
         // The skip/produce specs are resolved against the length alone and
         // turned into index spans; only the produced items are cloned out of
         // the borrowed invocant at the end.

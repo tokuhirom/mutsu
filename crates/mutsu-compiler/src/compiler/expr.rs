@@ -869,8 +869,11 @@ impl Compiler {
                         // sinks each of its elements: an `nqp::while` there runs eagerly
                         // (Math::Combinatorics' `(my $j := $!k), nqp::while(...), ...`)
                         // instead of building a lazy Seq nobody pulls.
+                        // The line marker of `use Test` is no named argument of a
+                        // called block: it stays the plain Pair it was.
                         if named_arg_list
                             && matches!(elem, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
+                            && !(code_arg_list && Self::is_callsite_line_marker(elem))
                         {
                             c.mint_named_pair = true;
                         }
@@ -1032,6 +1035,10 @@ impl Compiler {
                         // `$c[0]++` writes through. Tag it with its source name via
                         // WrapVarRef; MakeCapture boxes the named local into a shared
                         // cell. Non-variable items capture by value.
+                        // A readonly parameter is a value: nothing writes it.
+                        if c.is_readonly_param_operand(item) {
+                            continue;
+                        }
                         if let Expr::Var(name) = item
                             && !name.contains("::")
                         {
@@ -1051,9 +1058,18 @@ impl Compiler {
                     .enumerate()
                     .filter(|(_, item)| super::deferred_slip::slip_operand(item).is_some())
                     .fold(0, |mask, (i, _)| mask | (1 << i));
+                let readonly = items
+                    .iter()
+                    .take(32)
+                    .enumerate()
+                    .filter(|(_, item)| {
+                        matches!(item, Expr::Var(_)) && self.is_readonly_param_operand(item)
+                    })
+                    .fold(0, |mask, (i, _)| mask | (1 << i));
                 self.code.emit(OpCode::MakeCapture {
                     count: items.len() as u32,
                     slips,
+                    readonly,
                 });
             }
             // `$_ .= meth` / `.=meth`: compile the method result, then

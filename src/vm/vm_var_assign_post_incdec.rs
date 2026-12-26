@@ -306,6 +306,28 @@ impl Interpreter {
         Ok(new_val)
     }
 
+    /// `@a[0] := Proxy.new(...); @a[0]++`: the element is the Proxy itself,
+    /// which the step FETCHes and STOREs. Leaves the old value on the stack,
+    /// or the new one under `return_new`.
+    // Cost: O(1) plus the user's FETCH and STORE.
+    fn step_proxy_element(
+        &mut self,
+        proxy: &Value,
+        increment: bool,
+        return_new: bool,
+    ) -> Result<(), RuntimeError> {
+        let held = loan_env!(self, auto_fetch_proxy(proxy))?;
+        let old = Self::normalize_incdec_source(held);
+        let new = if increment {
+            self.increment_value_smart(&old)?
+        } else {
+            self.decrement_value_smart(&old)?
+        };
+        loan_env!(self, store_proxy_lvalue(proxy, new.clone()))?;
+        self.stack.push(if return_new { new } else { old });
+        Ok(())
+    }
+
     /// `slot` is the compile-time-resolved local slot of the *base container*
     /// (§1.5). It disambiguates a name that occupies several `code.locals`
     /// entries — a bare block shares its enclosing frame's locals, so an inner
@@ -543,6 +565,9 @@ impl Interpreter {
             .as_ref()
             .and_then(|c| self.immutable_container_element(c, &idx_val, is_positional))
         {
+            if held.is_proxy_value() {
+                return self.step_proxy_element(&held, increment, return_new);
+            }
             let op = CompoundStore::step(!return_new, increment).step_routine();
             return Err(
                 crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
@@ -564,6 +589,9 @@ impl Interpreter {
                 .and_then(|c| Self::existing_element_container(c, &idx_val, is_positional))
                 .unwrap_or(Value::NIL)
                 .deref_container();
+            if current.is_proxy_value() {
+                return self.step_proxy_element(&current, increment, return_new);
+            }
             let op = CompoundStore::step(!return_new, increment).step_routine();
             return Err(
                 crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
@@ -954,6 +982,7 @@ impl Interpreter {
                     } else {
                         wrap_element_result(new_val)
                     };
+                let new_val = self.coerce_container_cell_store(&arc, new_val)?;
                 arc.lock().unwrap().clone_from(&new_val);
                 self.stack
                     .push(if return_new { new_val } else { effective });
@@ -1017,6 +1046,9 @@ impl Interpreter {
                 _ => Value::NIL,
             };
             drop(read_guard);
+            if current.is_proxy_value() {
+                return self.step_proxy_element(&current, increment, return_new);
+            }
             let effective = Self::normalize_incdec_source(if current.is_nil() {
                 Self::value_carried_default(&inner)
                     .or_else(|| self.var_default(&name).cloned())
@@ -1150,6 +1182,9 @@ impl Interpreter {
             Value::NIL
         };
         drop(read_struct_guard);
+        if current.is_proxy_value() {
+            return self.step_proxy_element(&current, increment, return_new);
+        }
         // A SetHash element is Bool-valued: `$sh<k>++` sets the key present and
         // `$sh<k>--` removes it, and the op evaluates to a Bool (the OLD value for
         // postfix, the NEW value for prefix) — not the numeric 0/1 the generic

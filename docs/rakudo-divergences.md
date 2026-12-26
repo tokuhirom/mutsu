@@ -412,7 +412,6 @@ role Weird { method w { 1 } }; enum Flags does Weird (A => 1, B => 2); say Flags
 | A `gather` that reads an element it has not taken yet | hangs | reports the cycle | news/2026-10/gather-self-reference-iterator.md |
 | `when` on a non-match (e.g. `$_ = Any; when 2`) | `0`, an artefact of one smartmatch lowering | a real `Bool`; the `0` is kept only for the two shapes roast and `t/` pin | [ADR-0052](adr/0052-a-when-clause-produces-its-value-on-the-stack.md) |
 | Regex LTM: literal length inside a quantified subrule; `:m` literals | rakudo NFA quirks | the literal-length chain ends at a quantifier; `:m` literals rank like `:i` ones | [ADR-0022](adr/0022-regex-alternation-ltm-ranking.md) |
-| `(* + 1 xor * + 2).WHAT` | `Nil` with a "Useless use" warning | `(WhateverCode)` | [ADR-0033](adr/0033-whatever-priming-leaf-and-derived-scope.md) |
 | RakuAST of a parenthesised `repeat … until` condition | a `.not` that double-negates, so rakudo skips the loop | no `.not` | news/2026-10/rakuast-bare-loop-term.md |
 | `sprintf("%s", $obj)` | calls the user `.Str` twice | calls it once | [docs/treewalk-method-removal-plan.md](treewalk-method-removal-plan.md), `t/routines/dispatch/sprintf-user-str-dispatch.t` |
 | An exported nested routine's static frame | a write shows up in the next activation (MoarVM artefact) | every activation starts fresh | [ADR-0132](adr/0132-nested-routine-exports-install-at-enclosing-routine-registration.md), [#10114](https://github.com/tokuhirom/mutsu/issues/10114) |

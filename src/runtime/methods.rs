@@ -237,8 +237,8 @@ pub(crate) fn multidim_delete_pos(
 ) -> Result<Value, RuntimeError> {
     assert!(!indices.is_empty());
     let ValueView::Array(items, kind) = target.view() else {
-        return Err(RuntimeError::new(
-            "Cannot use multi-dimensional DELETE-POS on non-Array",
+        return Ok(super::methods_subscript_protocol::removal_refused_failure(
+            "elements", target,
         ));
     };
     let Some(i) = pos_index(&indices[0]) else {
