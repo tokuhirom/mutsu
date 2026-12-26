@@ -343,13 +343,15 @@ impl Compiler {
     }
 
     /// The values of the constants code nested here can see. A sigilless
-    /// variable of this frame hides the constant of its name.
+    /// variable of this frame hides the constant of its name, and so does a
+    /// term of the type body that is being compiled.
     // Cost: O(n), n = the constants with a known value.
     pub(super) fn visible_constant_values(&self) -> crate::value::ValueMap {
         self.outer_constant_values
             .iter()
             .chain(self.constant_values.iter())
             .filter(|(name, _)| !self.sigilless_locals.contains(name.as_str()))
+            .filter(|(name, _)| !self.type_body_declares_term(name))
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect()
     }

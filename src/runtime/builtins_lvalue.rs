@@ -712,8 +712,7 @@ impl Interpreter {
         }
 
         // substr-rw as a function: substr-rw($str, from, len) = $value
-        // Cost: O(n + r) for `assign_substr_rw` when the call site names the
-        // variable; O(V + n + r) otherwise, V = env entries scanned for it.
+        // Cost: as `assign_substr_rw`.
         if name == "substr-rw" && !call_args.is_empty() {
             let target = call_args[0].clone();
             let method_args = call_args[1..].to_vec();
@@ -723,16 +722,7 @@ impl Interpreter {
             if target.is_container_ref() {
                 return self.assign_substr_rw(target_var_hint.as_deref(), target, method_args, value);
             }
-            let target_var = target_var_hint.clone().or_else(|| {
-                let mut found = None;
-                for (k, v) in self.env.iter() {
-                    if crate::runtime::values_identical(v, &target) && !k.starts_with("__") {
-                        found = Some(k.resolve());
-                        break;
-                    }
-                }
-                found
-            });
+            let target_var = target_var_hint.clone();
             // Single-store coherence: `assign_method_lvalue_with_values` writes
             // the mutated string back into `env[target_var]` but not the caller's
             // local slot. The default build's blanket reconcile carried this;

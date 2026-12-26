@@ -131,6 +131,13 @@ impl Ctx {
     }
 
     // Cost: O(1).
+    fn in_sub(&self) -> bool {
+        self.scopes
+            .last()
+            .is_some_and(|scope| scope.kind == super::ScopeKind::Sub)
+    }
+
+    // Cost: O(1).
     fn in_method(&self) -> bool {
         self.scopes
             .last()
@@ -291,7 +298,11 @@ impl Ctx {
             && self.found.is_none()
             && self.has_enum_value(term)
         {
-            self.found = Some(ScopeDiagnostic::RedeclaredSymbol(term.to_string(), line));
+            self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
+                term.to_string(),
+                line,
+                None,
+            ));
         }
         if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
             self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
@@ -307,6 +318,10 @@ impl Ctx {
         if !written || same_declaration || generated || free {
             return;
         }
+        // `sub f { my ($a, $/) }` is a worry, which the group has reported.
+        if marks.signature_element && self.has_unwritten(&symbol, earlier) && self.in_sub() {
+            return;
+        }
         let family = matches!(earlier, Declared::Routine { kind, .. } if kind.is_family());
         if fatal || family {
             if self.found.is_none() {
@@ -317,16 +332,35 @@ impl Ctx {
                     _ => ScopeDiagnostic::RedeclaredSymbol(
                         symbol.trim_start_matches('\\').to_string(),
                         line,
+                        None,
                     ),
                 });
             }
         } else if site.worries {
+            // Rakudo points before a name the scope has without a declaration.
+            let at = match self.has_unwritten(&symbol, earlier) {
+                true => site.at - symbol.len() as u32,
+                false => site.at,
+            };
             self.worries.push(RedeclarationWorry {
                 symbol,
-                line: self.line_of(Some(site.at)),
-                at: site.at,
+                line: self.line_of(Some(at)),
+                at,
             });
         }
+    }
+
+    /// Whether `symbol`, which its scope had as `earlier`, is the `$_`, `$/` or
+    /// `$!` a sub or a block has of its own.
+    // Cost: O(1).
+    fn has_unwritten(&self, symbol: &str, earlier: Declared) -> bool {
+        earlier == Declared::Implied
+            && ROUTINE_NAMES.contains(&symbol)
+            && self.scopes.len() > 1
+            && self
+                .scopes
+                .last()
+                .is_some_and(|scope| scope.kind != super::ScopeKind::Method)
     }
 
     /// Checks the variables of a group (`my ($x, $y)`), and records them.
@@ -351,8 +385,26 @@ impl Ctx {
             // A method has a `%_` of its own.
             let taken = earlier.is_some() || (symbol == "%_" && self.in_method());
             if taken && !free && !repeated && self.found.is_none() {
+                let unwritten = earlier.is_some_and(|earlier| self.has_unwritten(&symbol, earlier));
                 let symbol = symbol.trim_start_matches('\\').to_string();
-                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, self.line));
+                let place = group
+                    .declared_at
+                    .is_some()
+                    .then(|| self.place_in_group(&symbol, group.declared_at.at))
+                    .flatten();
+                let at = match unwritten {
+                    true => place,
+                    false => place.map(|at| at + symbol.len() as u32),
+                };
+                let line = self.line_of(at);
+                // `sub f { my ($a, $/) }` is only a worry.
+                if unwritten && self.in_sub() {
+                    if let Some(at) = at {
+                        self.worries.push(RedeclarationWorry { symbol, line, at });
+                    }
+                    continue;
+                }
+                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, line, at));
             }
         }
     }

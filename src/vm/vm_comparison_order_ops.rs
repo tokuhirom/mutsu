@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 /// The key and the value of a `Pair`.
 // Cost: O(k), k = length of a string key.
-fn pair_parts(value: &Value) -> Option<(Value, Value)> {
+pub(super) fn pair_parts(value: &Value) -> Option<(Value, Value)> {
     match value.view() {
         ValueView::Pair(key, value) => Some((Value::str(key.to_string()), value.clone())),
         ValueView::ValuePair(key, value) => Some((key.clone(), value.clone())),
@@ -397,11 +397,9 @@ impl Interpreter {
         if let Some(ord) = self.instance_range_cmp(&left, &right)? {
             return Ok(runtime::make_order(ord));
         }
-        // Two Pairs compare their keys, then their values, with `cmp`: the same
-        // holds for an undefined value.
+        // Two Pairs compare their keys, then their values, with `cmp`.
         if let (Some((a_key, a_value)), Some((b_key, b_value))) =
             (pair_parts(&left), pair_parts(&right))
-            && (holds_undefined(&a_value) || holds_undefined(&b_value))
         {
             let by_key = self.cmp_value(a_key, b_key)?;
             if runtime::methods_collection_ops::sort::sort_result_to_ordering(&by_key)
@@ -410,6 +408,9 @@ impl Interpreter {
                 return Ok(by_key);
             }
             return self.cmp_value(a_value.deref_container(), b_value.deref_container());
+        }
+        if let Some((left, right)) = crate::value::compare::as_pair_lists(&left, &right) {
+            return self.cmp_value(left, right);
         }
         // An object of a list class is compared as the list it holds.
         let left = left.list_subclass_storage().unwrap_or(left);
