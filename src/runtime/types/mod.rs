@@ -49,6 +49,7 @@ pub(in crate::runtime) use role_set::{
 mod roles;
 mod role_application;
 mod role_initial_value;
+pub(crate) use role_initial_value::mixed_in_constraint;
 pub(crate) mod running_package;
 mod signature;
 pub(crate) mod slurpy_lazy;
@@ -394,7 +395,7 @@ impl Interpreter {
     /// resolved to a value from here.
     pub(crate) fn immutable_value_error(&self, name: &str) -> RuntimeError {
         match self.env().get(name) {
-            Some(value) => RuntimeError::assignment_ro_value(value.clone()),
+            Some(value) => RuntimeError::assignment_to_bound_value(value.clone()),
             None => RuntimeError::assignment_ro(Some(name)),
         }
     }

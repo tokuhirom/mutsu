@@ -4243,6 +4243,8 @@ pub enum OpCode {
     /// element token or an itemized value is ONE item, a slice or a bare list
     /// stays the list it is. The operand is the constant holding the source's
     /// name for an "uninitialized value" warning, read by the compiler only.
+    /// A `WrapVarRef`-tagged operand is a sigilless `x` (`for x { }`), which is
+    /// one item when it is bound to a Scalar.
     /// Stack: `[v] → [list]`
     ForElementSource(Option<u32>),
     /// The list a writing loop over `$b.list` / `@$b` / `$b[]` iterates when
