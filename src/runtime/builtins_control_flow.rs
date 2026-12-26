@@ -656,7 +656,10 @@ impl Interpreter {
                     }
                     Ok(Value::slip_arc(std::sync::Arc::new(mapped)))
                 }
-                _ => interp.call_function(routine, vec![value.clone()]),
+                _ => match interp.wrapped_builtin_operator(routine) {
+                    Some(wrapped) => interp.call_sub_value(wrapped, vec![value.clone()]),
+                    None => interp.call_function(routine, vec![value.clone()]),
+                },
             }
         }
         /// [`apply_hyper_prefix`] for `item`, the element at `at` of `source`,

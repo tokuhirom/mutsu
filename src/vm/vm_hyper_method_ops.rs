@@ -702,7 +702,7 @@ impl Interpreter {
                 Some("?") => {
                     let val = if !skip_native {
                         if let Some(native_result) =
-                            self.try_native_method(item, method_sym, &item_args)
+                            self.try_wrapped_or_native_method(item, method_sym, &item_args)
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "hypermethodcall",
@@ -762,7 +762,7 @@ impl Interpreter {
                 Some("+") => {
                     let vals = if !skip_native {
                         if let Some(native_result) =
-                            self.try_native_method(item, method_sym, &item_args)
+                            self.try_wrapped_or_native_method(item, method_sym, &item_args)
                         {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "hypermethodcall",
@@ -799,7 +799,7 @@ impl Interpreter {
                 Some("*") => {
                     if !skip_native
                         && let Some(native_result) =
-                            self.try_native_method(item, method_sym, &item_args)
+                            self.try_wrapped_or_native_method(item, method_sym, &item_args)
                     {
                         crate::vm::vm_stats::record_dispatch_entry_outcome(
                             "hypermethodcall",
@@ -968,7 +968,7 @@ impl Interpreter {
                     } else {
                         let val = if !skip_native {
                             if let Some(native_result) =
-                                self.try_native_method(item, method_sym, &item_args)
+                                self.try_wrapped_or_native_method(item, method_sym, &item_args)
                             {
                                 crate::vm::vm_stats::record_dispatch_entry_outcome(
                                     "hypermethodcall",
@@ -1378,7 +1378,8 @@ impl Interpreter {
                     return Ok((answer?, item.clone()));
                 }
                 if !skip_native
-                    && let Some(native_result) = self.try_native_method(item, method_sym, args)
+                    && let Some(native_result) =
+                        self.try_wrapped_or_native_method(item, method_sym, args)
                 {
                     let v = native_result?;
                     // Native methods do not mutate the receiver: the mutated

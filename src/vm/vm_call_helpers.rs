@@ -351,7 +351,7 @@ impl Interpreter {
         if !skip_native
             && !matches!(target.view(), ValueView::Mixin(..))
             && let Some(native_result) =
-                self.try_native_method(target, Symbol::intern(method), args)
+                self.try_wrapped_or_native_method(target, Symbol::intern(method), args)
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodallfallback", "native");
             let result = native_result?;
