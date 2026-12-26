@@ -298,10 +298,11 @@ impl Interpreter {
         // A user object key of a `Str`-keyed hash is deleted under its `.Str`
         // (#13293).
         if let Some(last) = self.stack.last()
-            && matches!(
-                last.view(),
-                ValueView::Instance { .. } | ValueView::Mixin(..)
-            )
+            && (Self::key_is_code(last)
+                || matches!(
+                    last.view(),
+                    ValueView::Instance { .. } | ValueView::Mixin(..)
+                ))
             && let Some(hash) = slot
                 .and_then(|s| self.locals.get(s as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())

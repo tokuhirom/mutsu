@@ -4443,6 +4443,9 @@ impl Interpreter {
         .then(|| inner_idx.clone());
         let inner_key = match &inner_object_key {
             Some(obj) => crate::runtime::utils::value_which_key(obj),
+            None if !inner_positional && Self::key_is_code(&inner_idx) => {
+                self.plain_hash_key(&inner_idx)?
+            }
             None => inner_idx.to_string_value(),
         };
         // A WhateverCode array index (`%h<k>[*-0] = v` / `@a[0][*-1] = v`) must be
@@ -4473,7 +4476,11 @@ impl Interpreter {
         } else {
             outer_idx
         };
-        let outer_key = outer_idx.to_string_value();
+        let outer_key = if !outer_positional && Self::key_is_code(&outer_idx) {
+            self.plain_hash_key(&outer_idx)?
+        } else {
+            outer_idx.to_string_value()
+        };
 
         // ADR-0040 §9, seen from the DESTINATION side -- the chained twin of
         // the single-subscript probe in `vm_var_assign_element.rs`. An element

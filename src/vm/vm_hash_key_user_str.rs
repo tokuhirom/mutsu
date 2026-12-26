@@ -160,10 +160,11 @@ impl Interpreter {
             _ => return Ok(()),
         };
         if args.len() == key_args
-            && matches!(
-                args[0].view(),
-                ValueView::Instance { .. } | ValueView::Mixin(..)
-            )
+            && (Self::key_is_code(&args[0])
+                || matches!(
+                    args[0].view(),
+                    ValueView::Instance { .. } | ValueView::Mixin(..)
+                ))
         {
             let key = std::mem::replace(&mut args[0], Value::NIL);
             args[0] = self.hash_key_through_user_str(target, key)?;

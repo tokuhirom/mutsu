@@ -1232,7 +1232,8 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
                 walk_stmt(v, stmt)
             },
         );
-        if entered.is_some() {
+        // What follows a `unit` package is its body.
+        if entered.is_some() && package {
             self.enclosing.pop();
         }
         if package {

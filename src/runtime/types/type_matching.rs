@@ -2788,8 +2788,7 @@ impl Interpreter {
         // resort, for the same reason as above -- a real type name never
         // reaches here with a match still possible.
         if !crate::runtime::utils::is_known_type_constraint(constraint)
-            && let Some(bound) = self.type_name_binding(constraint)
-            && !matches!(bound.view(), ValueView::Package(_))
+            && let Some(bound) = self.constraint_value(constraint)
         {
             if matches!(bound.view(), ValueView::Instance { .. }) {
                 return self.value_constraint_accepts(&bound, value);
