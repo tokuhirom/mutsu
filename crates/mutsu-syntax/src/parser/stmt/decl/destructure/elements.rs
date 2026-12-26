@@ -18,7 +18,7 @@ pub(super) type ElementTraits = (
 
 /// Parse the `is rw` / `is raw` / `is copy` / `is readonly` traits a
 /// declarator-list element may carry (`my ($a is rw, $b) := ...`). An unknown
-/// trait is a compile-time error, as in a parameter declaration; `is rw` on an
+/// trait is a compile-time error, as in a variable declaration; `is rw` on an
 /// `@`/`%` element is refused like rakudo does. Returns the input past the
 /// traits (and trailing whitespace) plus the last trait seen and the
 /// `is default(EXPR)` value and the `will complain` block.
@@ -66,9 +66,9 @@ pub(super) fn parse_element_traits<'a>(
             "copy" => ParamTrait::Copy,
             "readonly" => ParamTrait::Readonly,
             other => {
-                return Err(PError::fatal(format!(
-                    "Can't use unknown trait 'is' -> '{other}' in a parameter declaration."
-                )));
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::unknown_variable_trait(other),
+                ));
             }
         };
         if t == ParamTrait::Rw && name.starts_with(['@', '%']) {

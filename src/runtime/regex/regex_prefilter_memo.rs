@@ -65,10 +65,17 @@ pub(super) fn pattern_prefilter_in_pkg(
 ) -> Arc<Prefilter> {
     let generation =
         crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
+    // A `.wrap` or an `.unwrap` of a rule is a write to the registry that does
+    // not move the generation; a program that wraps nothing has none.
+    let wraps = if interp.types.has_any_wrap_chains() {
+        interp.types.registry_write_generation()
+    } else {
+        0
+    };
     if let Ok(slots) = pattern.engine().prefilter_in_pkg.lock()
         && let Some(hit) = slots
             .iter()
-            .find(|e| e.pkg == pkg && e.token_defs_gen == generation)
+            .find(|e| e.pkg == pkg && e.token_defs_gen == generation && e.wraps == wraps)
     {
         return Arc::clone(&hit.prefilter);
     }
@@ -79,7 +86,7 @@ pub(super) fn pattern_prefilter_in_pkg(
     if let Ok(mut slots) = pattern.engine().prefilter_in_pkg.lock() {
         // A generation bump invalidates every entry at once, so the stale ones
         // are dropped rather than searched past forever.
-        slots.retain(|e| e.token_defs_gen == generation);
+        slots.retain(|e| e.token_defs_gen == generation && e.wraps == wraps);
         // Bounded, because the vector is searched linearly on every scan and a
         // pattern used from more packages than this is not the shape the memo
         // exists for.
@@ -90,6 +97,7 @@ pub(super) fn pattern_prefilter_in_pkg(
         slots.push(super::regex_engine_caches::PkgPrefilter {
             pkg,
             token_defs_gen: generation,
+            wraps,
             prefilter: Arc::clone(&built),
         });
     }

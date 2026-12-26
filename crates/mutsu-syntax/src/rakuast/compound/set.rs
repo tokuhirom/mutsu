@@ -42,6 +42,8 @@ pub fn build_set_compound_assign_expr(expr: Expr, set_tok: TokenKind, rhs: Expr)
         spelling,
     } = &expr
     {
+        let mut target = target.clone();
+        let mut body = hoist_inner_subscripts(&mut target, index);
         let tmp_idx = format!(
             "__mutsu_idx_{}",
             TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -59,32 +61,15 @@ pub fn build_set_compound_assign_expr(expr: Expr, set_tok: TokenKind, rhs: Expr)
             right: Box::new(rhs),
             form: Default::default(),
         };
-        return Expr::desugar_block(vec![
-            Stmt::VarDecl {
-                marks: Default::default(),
-                anonymous: false,
-                name: tmp_idx,
-                expr: (*index.clone()),
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                is_export: false,
-                export_tags: Vec::new(),
-                custom_traits: Vec::new(),
-                has_initializer: false,
-                constant: None,
-                bind: None,
-                where_constraint: None,
-            },
-            Stmt::Expr(Expr::IndexAssign {
-                target: target.clone(),
-                index: Box::new(tmp_idx_expr),
-                value: Box::new(assigned_value),
-                is_positional: *is_positional,
-                spelling: *spelling,
-            }),
-        ]);
+        body.push(subscript_declaration(tmp_idx, (**index).clone()));
+        body.push(Stmt::Expr(Expr::IndexAssign {
+            target: target.clone(),
+            index: Box::new(tmp_idx_expr),
+            value: Box::new(assigned_value),
+            is_positional: *is_positional,
+            spelling: *spelling,
+        }));
+        return Expr::desugar_block(body);
     }
     if let Expr::MethodCall {
         ref target,
