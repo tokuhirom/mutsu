@@ -407,6 +407,9 @@ impl Compiler {
     // Cost: O(n), n = size of `operand` (it is copied).
     fn hold_operand(&mut self, operand: &Expr) -> Option<Expr> {
         let operand = operand.peel_parens();
+        if self.sigilless_local_container_name(operand).is_some() {
+            return Some(operand.clone());
+        }
         if Self::choice_reads_twice(operand) {
             // A conditional is compiled twice, so one of conditionals is not,
             // or the code would double with each level.
@@ -1205,6 +1208,10 @@ impl Compiler {
                     }
                     None => {}
                 }
+            }
+            sigilless if let Some(alias) = self.sigilless_local_container_name(sigilless) => {
+                self.compile_expr(arm);
+                self.emit_wrap_var_ref(&alias);
             }
             _ => {
                 self.compile_expr(arm);

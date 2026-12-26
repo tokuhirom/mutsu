@@ -327,7 +327,10 @@ pub(crate) fn has_late_write(operands: &[&Expr]) -> bool {
     };
     (0..last_writer).any(|i| {
         let mut operand = operands[i].peel_parens();
-        while let Expr::Index { target, .. } | Expr::IndexAssign { target, .. } = operand {
+        while let Expr::Index { target, .. }
+        | Expr::IndexAssign { target, .. }
+        | Expr::CompoundAssign { target, .. } = operand
+        {
             operand = target.peel_parens();
         }
         operand_key(operand)
@@ -627,10 +630,28 @@ impl Compiler {
             Expr::AssignExpr { name, .. } if !name.starts_with(['@', '%', '&', '\\']) => self
                 .can_write(name, later)
                 .then(|| Cow::Owned(Expr::Var(name.clone()))),
+            // `(a = 5)` and `(a += 1)` answer what `\\a` was bound to.
+            Expr::AssignExpr { name, .. } if name.starts_with('\\') => self
+                .late_read(&Expr::BareWord(name[1..].to_string()), later)
+                .map(|read| Cow::Owned(read.into_owned())),
             Expr::CompoundAssign { target, .. } => {
                 let target = target.peel_parens();
-                (matches!(target, Expr::Var(_)) && self.is_late_written(target, later))
-                    .then_some(Cow::Borrowed(target))
+                match target {
+                    Expr::BareWord(_) => self.late_read(target, later),
+                    // `(my int $x) += 1` answers the number, not a container.
+                    Expr::Var(name)
+                        if self
+                            .local_types
+                            .get(name)
+                            .is_some_and(|ty| self.is_native_type_constraint(ty)) =>
+                    {
+                        None
+                    }
+                    Expr::Var(_) | Expr::Index { .. } => self
+                        .is_late_written(target, later)
+                        .then_some(Cow::Borrowed(target)),
+                    _ => None,
+                }
             }
             // `(@a[0] = 3)` answers the element.
             Expr::IndexAssign {
