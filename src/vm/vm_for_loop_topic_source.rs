@@ -81,7 +81,14 @@ impl Interpreter {
         }) {
             // A capture boxes the binding of `my \x = @a` too: that cell is no
             // Scalar of the program, and its aggregate is not itemized.
-            if !is_aggregate(&cell.deref_container()) || is_item(&value) {
+            // So is that of an object which takes a store itself (`class A is
+            // Array`), which nothing decided to be a container.
+            let held = cell.deref_container();
+            let bare = is_aggregate(&held)
+                || matches!(held.view(), ValueView::Instance { .. })
+                    && super::vm_check_read_only_binding::binding_chain_decision(cell.clone())
+                        .is_none();
+            if !bare || is_item(&value) {
                 return Value::array(vec![cell]);
             }
         }

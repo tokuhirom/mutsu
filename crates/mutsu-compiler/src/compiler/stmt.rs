@@ -1406,6 +1406,9 @@ impl Compiler {
                     && !is_constant_decl
                     && !bind_vardecl
                     && where_constraint.is_none();
+                if bind_vardecl && !*is_state && !*is_our {
+                    self.bound_vars_current_scope.insert(name.clone());
+                }
                 if is_plain_my {
                     let has_init = *has_initializer;
                     // Only the default-init form (a bare `my $f;` / `my Int $f;` /
@@ -4886,7 +4889,7 @@ impl Compiler {
                     );
                     self.code
                         .set_sub_decl_free_var_decl_slots(hoisted_idx, free_var_decl_slots.clone());
-                    let seeds = self.own_scope_decl_slots(&free_var_decl_slots);
+                    let seeds = self.own_scope_decl_slots(&free_var_decl_slots, false);
                     self.code.set_sub_decl_hoist_seed_slots(hoisted_idx, seeds);
                     self.code
                         .set_sub_decl_lexsub_free_aliases(hoisted_idx, lexsub_free_aliases.clone());
@@ -4900,7 +4903,7 @@ impl Compiler {
                 }
                 self.code
                     .set_sub_decl_compiled_routine_keys(idx, compiled_routine_keys);
-                let own_scope_slots = self.own_scope_decl_slots(&free_var_decl_slots);
+                let own_scope_slots = self.own_scope_decl_slots(&free_var_decl_slots, true);
                 self.code
                     .set_sub_decl_own_scope_decl_slots(idx, own_scope_slots);
                 self.code

@@ -1332,6 +1332,7 @@ impl Interpreter {
                         continue;
                     } else {
                         let boxed = cur.into_container_ref();
+                        let boxed = self.cell_of_captured_local(Some(code), slot_idx, &name, boxed);
                         self.locals[slot_idx] = boxed.clone();
                         self.env_mut().insert(name.clone(), boxed.clone());
                         crate::vm::vm_stats::record_mainline_lexical_box();

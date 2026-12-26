@@ -35,17 +35,177 @@ impl Interpreter {
         name: &str,
         sym: crate::symbol::Symbol,
     ) -> Option<FreeVarBinding> {
+        let binding = self.free_scalar_binding(name, sym)?;
+        if crate::runtime::term_names::term_spelling(name).is_some() {
+            return Some(term_binding_decision(binding));
+        }
+        binding_chain_decision(binding)
+    }
+
+    /// What the scalar or sigilless term `name`, no local of the running
+    /// chunk, is bound to there.
+    // Cost: O(d), d = env tiers walked to resolve the name.
+    pub(super) fn free_scalar_binding(
+        &self,
+        name: &str,
+        sym: crate::symbol::Symbol,
+    ) -> Option<Value> {
         // The order a by-name read resolves a scalar in (a unit lexical the
         // running routine captured, then the env chain), but on the raw
         // binding: the read itself derefs the unit lexical's cell.
-        let binding = match self.unit_lexical_slot(name, Some(sym)) {
-            Some(v) => v.clone(),
+        match self.unit_lexical_slot(name, Some(sym)) {
+            Some(v) => Some(v),
             None => match self.our_package_scalar_cell(name) {
-                Some((_, cell)) => Value::container_ref(cell),
-                None => self.env().get_sym(sym)?.clone(),
+                Some((_, cell)) => Some(Value::container_ref(cell)),
+                None => name
+                    .starts_with('\\')
+                    .then(|| self.package_scope_lexical_in(self.running_code()?, name))
+                    .flatten()
+                    .or_else(|| self.env().get_sym(sym).cloned()),
             },
+        }
+    }
+
+    /// The cell the local `name` in `slot` shares with the routines that
+    /// capture it, `boxed` being a fresh one around its plain value. For a
+    /// variable that is `boxed`. A sigilless term is what it was bound to: the
+    /// container of the frame's variable it names (`my \s = $z`), which then
+    /// moves into the cell, or a value, for which the cell says that it is no
+    /// container of the program.
+    // Cost: O(1) for a variable; O(p), p = bound pairs of the frame, for a term.
+    pub(super) fn cell_of_captured_local(
+        &mut self,
+        code: Option<&CompiledCode>,
+        slot: usize,
+        name: &str,
+        boxed: Value,
+    ) -> Value {
+        if !name.starts_with('\\') || !boxed.is_container_ref() {
+            return boxed;
+        }
+        let source = self
+            .local_bind_pairs
+            .iter()
+            .find(|&&(_, target)| target == slot)
+            .map(|&(source, _)| source);
+        let (Some(code), Some(source)) = (code, source) else {
+            // A Proxy stores what it is assigned.
+            if let ValueView::ContainerRef(cell) = boxed.view()
+                && !self.term_awaits_its_value(name, &cell.load())
+            {
+                mark_term_value_cell(&cell);
+            }
+            return boxed;
         };
-        binding_chain_decision(binding)
+        if self.locals[source].is_container_ref() {
+            return self.locals[source].clone();
+        }
+        let source_name = &code.locals[source];
+        self.register_held_slot_cell_constraint(code, source, &boxed, source_name);
+        self.mark_fresh_held_slot_cell_declared_untyped(code, source, &boxed, source_name);
+        crate::value::name_container_cell(&boxed, source_name);
+        if let ValueView::ContainerRef(cell) = boxed.view() {
+            cell.set_binding_decision(self.lexicals.readonly_kind(source_name));
+        }
+        self.locals[source] = boxed.clone();
+        self.env_mut().insert(source_name.clone(), boxed.clone());
+        boxed
+    }
+
+    /// Whether the term `name`, which holds `value`, is captured by its own
+    /// initializer (`my \s = gather { take s }`): the declaration's store,
+    /// still to come, decides the cell (`settle_self_captured_term`).
+    // Cost: O(1), one env probe while the slot holds what the reset left.
+    fn term_awaits_its_value(&self, name: &str, value: &Value) -> bool {
+        matches!(value.view(), ValueView::Package(p) if p == crate::symbol::wk::any())
+            && !self
+                .env()
+                .get_sym(crate::runtime::sigilless_readonly_key(name))
+                .is_some_and(Value::truthy)
+    }
+
+    /// The cell the initializer of the term in `slot` captured, when its
+    /// declaration is about to store there.
+    // Cost: O(1).
+    pub(super) fn self_captured_term_cell(
+        &self,
+        code: &CompiledCode,
+        slot: usize,
+    ) -> Option<Value> {
+        self.locals
+            .get(slot)
+            .filter(|held| {
+                held.is_container_ref()
+                    && self.vardecl_context().get()
+                    && code.locals[slot].starts_with('\\')
+            })
+            .cloned()
+    }
+
+    /// After that store: the cell holds the term's value now.
+    // Cost: O(1).
+    pub(super) fn settle_self_captured_term(&self, slot: usize, captured: &Value) {
+        if let ValueView::ContainerRef(cell) = captured.view()
+            && let ValueView::ContainerRef(held) = self.locals[slot].view()
+            && crate::gc::Gc::ptr_eq(&cell, &held)
+        {
+            mark_term_value_cell(&cell);
+        }
+    }
+
+    /// After the declaration of the sigilless term in `slot` found that it names a
+    /// container: the declaration's store may have boxed the term for its
+    /// captures before it knew.
+    // Cost: O(1) while the term is in no cell; else as
+    // `cell_of_captured_local`.
+    pub(super) fn settle_term_cell(&mut self, code: &CompiledCode, slot: usize) {
+        let Some(held) = self.locals.get(slot).filter(|v| v.is_container_ref()) else {
+            return;
+        };
+        let held = held.clone();
+        if !self
+            .local_bind_pairs
+            .iter()
+            .any(|&(_, target)| target == slot)
+        {
+            return;
+        }
+        let name = &code.locals[slot];
+        let shared = self.cell_of_captured_local(Some(code), slot, name, held);
+        self.locals[slot] = shared.clone();
+        self.env_mut().insert(name.clone(), shared);
+    }
+
+    /// Whether the sigilless term `name` of an enclosing scope is bound to a
+    /// value, which refuses a store, rather than to a container. `None` when
+    /// `name` is no term, or one the running code declares itself: that one's
+    /// marker answers.
+    // Cost: O(1) for a variable; else as `free_scalar_binding`.
+    pub(crate) fn free_term_is_value(&self, name: &str) -> Option<bool> {
+        if !name.starts_with('\\') {
+            return None;
+        }
+        let code = self.running_code()?;
+        let decision =
+            self.free_var_binding_decision(code, name, crate::symbol::Symbol::intern(name))?;
+        Some(matches!(decision, FreeVarBinding::Readonly(..)))
+    }
+
+    /// Whether the decision of the free variable `name` has to be looked up:
+    /// always for a sigilless term, which is what it is bound to; for a
+    /// variable once any cell carries a decision.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn free_binding_may_decide(name: &str) -> bool {
+        crate::value::readonly_binding_cells_possible() || name.starts_with('\\')
+    }
+
+    /// Whether an assignment to a sigilless name bound to `bound` stores into
+    /// that value: a mutable Array or Hash, or an object with its own `STORE`.
+    // Cost: O(1), plus a method lookup for an object.
+    pub(super) fn sigilless_store_goes_into_bound(&mut self, bound: &Value) -> bool {
+        let value = bound.deref_container();
+        Self::sigilless_store_goes_into(&value) || self.instance_is_tied(&value)
     }
 
     /// Whether the read-only mark the registry holds for `name` is that of a
@@ -210,6 +370,18 @@ pub(super) fn binding_chain_decision(binding: Value) -> Option<FreeVarBinding> {
     writable.then_some(FreeVarBinding::Writable)
 }
 
+/// What the binding of a sigilless term says about a store to it. A term is
+/// what it was bound to: a container takes the store, a value refuses it. A
+/// value that a cell carries to the routines that capture the term is marked
+/// on that cell ([`Interpreter::cell_of_captured_local`]).
+// Cost: as `binding_chain_decision`.
+fn term_binding_decision(binding: Value) -> FreeVarBinding {
+    if !binding.is_container_ref() && !binding.is_proxy_value() && !binding.is_varref() {
+        return FreeVarBinding::Readonly(crate::ast::ReadonlyKind::ImmutableValue, binding);
+    }
+    binding_chain_decision(binding).unwrap_or(FreeVarBinding::Writable)
+}
+
 /// See [`Interpreter::free_var_binding_decision`].
 pub(super) enum FreeVarBinding {
     /// Refused for this reason; the value is what the binding holds, for the
@@ -217,4 +389,15 @@ pub(super) enum FreeVarBinding {
     Readonly(crate::ast::ReadonlyKind, Value),
     /// Its declaring frame decided it is writable.
     Writable,
+}
+
+/// Say on `cell`, which holds what a sigilless term is bound to, that it is no
+/// container of the program, unless it holds one. A Proxy stores what it is
+/// assigned.
+// Cost: O(1).
+pub(super) fn mark_term_value_cell(cell: &crate::value::ContainerCell) {
+    let held = cell.load();
+    if !held.is_proxy_value() && !held.is_container_ref() {
+        cell.set_binding_decision(Some(crate::ast::ReadonlyKind::ImmutableValue));
+    }
 }

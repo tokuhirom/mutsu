@@ -123,7 +123,7 @@ impl Interpreter {
         // A binding its declaring frame decided is writable answers too: the
         // registry is then not asked at all (#11165).
         let mut binding_decided_writable = false;
-        if crate::value::readonly_binding_cells_possible() {
+        if Self::free_binding_may_decide(crate::vm::vm_value_helpers::const_str(code, name_idx)) {
             // One probe of the chunk's slot index settles both questions: a name
             // that owns a slot is never a free variable, and a name that does
             // not has no slot to hold a rebound cell.
@@ -154,12 +154,21 @@ impl Interpreter {
                     // A sigilless name bound to a mutable Array/Hash assigns
                     // into it (see `vm_sigilless_aggregate_store`).
                     if kind == crate::ast::ReadonlyKind::ImmutableValue
-                        && Self::sigilless_store_goes_into(&bound.deref_container())
+                        && self.sigilless_store_goes_into_bound(&bound)
                     {
                         self.sigilless_store_context().set(true);
                         return Ok(());
                     }
                     return Err(readonly_binding_error(kind, &bound));
+                }
+                // The marks below are those of whichever same-named term the
+                // calling frame binds.
+                Some(FreeVarBinding::Writable)
+                    if code.local_slots_of(code.const_sym(name_idx)).is_empty()
+                        && crate::vm::vm_value_helpers::const_str(code, name_idx)
+                            .starts_with('\\') =>
+                {
+                    return Ok(());
                 }
                 Some(FreeVarBinding::Writable) => binding_decided_writable = true,
                 None => {}
@@ -522,7 +531,7 @@ impl Interpreter {
             Some(false) => return Ok(()),
             None => {}
         }
-        let decision = if crate::value::readonly_binding_cells_possible() {
+        let decision = if Self::free_binding_may_decide(name) {
             self.free_var_binding_decision(code, name, name_sym)
                 .or_else(|| self.own_slot_rebind_decision(code, name_sym))
         } else {
@@ -530,10 +539,11 @@ impl Interpreter {
         };
         match decision {
             Some(FreeVarBinding::Readonly(..)) => Err(self.incdec_readonly_error(code, op, name)),
-            // Still ask the sigilless marker: it is a separate mechanism the
-            // decision does not cover.
+            // The marker of the frame's own term: a free one is decided by
+            // what it is bound to.
             Some(FreeVarBinding::Writable) => {
-                if crate::env::sigilless_readonly_key_possible_for(name_sym)
+                if !code.local_slots_of(name_sym).is_empty()
+                    && crate::env::sigilless_readonly_key_possible_for(name_sym)
                     && matches!(
                         self.env()
                             .get_sym(crate::runtime::utils::sigilless_readonly_key(name))
@@ -570,6 +580,14 @@ impl Interpreter {
             Some(true) => return Err(self.readonly_term_error(code, name_sym, name)),
             Some(false) => return Ok(()),
             None => {}
+        }
+        if name.starts_with('\\')
+            && let Some(decision) = self.free_var_binding_decision(code, name, name_sym)
+        {
+            return match decision {
+                FreeVarBinding::Readonly(kind, bound) => Err(readonly_binding_error(kind, &bound)),
+                FreeVarBinding::Writable => Ok(()),
+            };
         }
         if self
             .check_named_incdec_readonly(code, name, name_sym, "postfix:<++>")

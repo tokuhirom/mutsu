@@ -4853,7 +4853,14 @@ pub enum OpCode {
     /// silently succeeded. The bind source cannot be confused that way; the
     /// slot inspection survives only as the fallback for a `MarkSigillessBind`
     /// whose declaration emitted no source op (`from_stack: false`).
-    MarkSigillessBind { name_idx: u32, from_stack: bool },
+    ///
+    /// `slot` is the declaration's (`u32::MAX` when it has none): a nested
+    /// block can declare a term of the same name in another slot.
+    MarkSigillessBind {
+        name_idx: u32,
+        from_stack: bool,
+        slot: u32,
+    },
     /// Write the `__mutsu_sigilless_readonly::<name>` marker of a readonly
     /// sigilless term declaration (`my \x = EXPR` in a loop or routine body):
     /// `true` after the store, `false` before it to clear a previous

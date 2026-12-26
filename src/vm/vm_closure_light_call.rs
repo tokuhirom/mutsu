@@ -1180,6 +1180,7 @@ impl Interpreter {
             return false;
         }
         let cell = self.stack.pop().unwrap_or(Value::NIL).into_container_ref();
+        let cell = self.cell_of_captured_local(Some(code), slot, &code.locals[slot], cell);
         if let ValueView::ContainerRef(cell) = cell.view() {
             // The shape admits untyped declarations only, but a parameter that
             // is a typed copy has its record in the frame's env tier

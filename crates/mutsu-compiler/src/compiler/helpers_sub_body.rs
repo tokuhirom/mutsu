@@ -975,7 +975,7 @@ impl Compiler {
             // lexical's bare name starts with an ASCII letter.
             esc.retain(|sym| {
                 sym.with_str(|s| {
-                    s.trim_start_matches(['$', '@', '%', '&'])
+                    s.trim_start_matches(['$', '@', '%', '&', '\\'])
                         .chars()
                         .next()
                         .is_some_and(|c| c.is_ascii_alphabetic())

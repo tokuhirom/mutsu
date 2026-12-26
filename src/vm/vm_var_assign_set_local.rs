@@ -762,6 +762,11 @@ impl Interpreter {
             self.follow_mainline_redeclaration(code, idx as usize, captured);
             return Ok(());
         }
+        if let Some(captured) = self.self_captured_term_cell(code, idx as usize) {
+            self.exec_set_local_op_hoisted(code, idx)?;
+            self.settle_self_captured_term(idx as usize, &captured);
+            return Ok(());
+        }
         self.exec_set_local_op_hoisted(code, idx)
     }
 
