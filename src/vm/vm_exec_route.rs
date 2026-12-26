@@ -106,6 +106,7 @@ impl Interpreter {
             | OpCode::ContainerEqNamed { .. }
             | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
+            | OpCode::ListOfVariable { .. }
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkArrayShareSource(..)
             | OpCode::MarkBindContext

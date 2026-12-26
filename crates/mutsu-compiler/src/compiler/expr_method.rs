@@ -286,6 +286,17 @@ impl Compiler {
             }
         }
         self.compile_expr(target);
+        // `$x.list` of a value that is no list holds `$x` itself.
+        if *name == crate::sym!("list")
+            && args.is_empty()
+            && modifier.is_none()
+            && !quoted
+            && matches!(target, Expr::Var(_))
+            && Self::is_plain_lexical_name(&target_name)
+            && !self.is_readonly_param_operand(target)
+        {
+            self.emit_list_of_variable(&target_name);
+        }
         let arity = args.len() as u32;
         let arg_sources_idx = self.add_arg_sources_constant(args);
         let mname = name.resolve();

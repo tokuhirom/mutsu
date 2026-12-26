@@ -1060,6 +1060,12 @@ impl Compiler {
             Expr::Call { .. } if super::list_item_cells::held_cells_call(expr).is_some() => {
                 if let Some((held, cells)) = super::list_item_cells::held_cells_call(expr) {
                     self.compile_expr(held);
+                    if let Expr::Var(name) = held.peel_parens()
+                        && Self::is_plain_lexical_name(name)
+                        && !self.is_readonly_param_operand(held)
+                    {
+                        self.emit_list_of_variable(name);
+                    }
                     // A slice is the `List` of the elements' own cells.
                     self.mark_trailing_index_as_invocant_ref(held, false, true, false);
                     self.code.emit(OpCode::HeldCells(cells));

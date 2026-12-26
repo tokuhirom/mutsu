@@ -162,6 +162,7 @@ impl OpCode {
             | OpCode::IndirectSymbolBind(..) => FrameOpClass::NameWrite,
             OpCode::LoadRegexClosure { .. }
             | OpCode::CaptureVarCell
+            | OpCode::ListOfVariable { .. }
             | OpCode::MakeGather(..)
             | OpCode::MakeAnonSub(..)
             | OpCode::MakeAnonSubParams(..)

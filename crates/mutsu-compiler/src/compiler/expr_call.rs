@@ -325,6 +325,18 @@ impl Compiler {
         self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
     }
 
+    /// Emit [`OpCode::ListOfVariable`] for the variable `name`, whose value is
+    /// on the stack.
+    // Cost: O(1).
+    pub(super) fn emit_list_of_variable(&mut self, name: &str) {
+        let name_idx = self
+            .code
+            .add_constant(Value::str(self.slot_spelling(name).into_owned()));
+        let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
+        self.register_container_ref_capture_if_free(name);
+        self.code.emit(OpCode::ListOfVariable { name_idx, slot });
+    }
+
     /// ADR-0032 D1's container-capture-edge registration, factored out of
     /// [`Self::emit_wrap_var_ref`] so a consumer that reads its target through
     /// a *different* op (not `WrapVarRef`) can still opt into the same
