@@ -25,15 +25,18 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
         validate_for_params(&general.1, input)?;
         return Ok(general);
     }
-    // `for 1 -> $x 5 { }`; a `;` is a missing block, which the caller reports.
-    if let Ok((r, _)) = &written
-        && r.len() < input.len()
-        && let (at, _) = ws(r)?
-        && !at.starts_with(';')
-    {
-        crate::parser::primary::misc::refuse_after_parameter(at)?;
+    // `for 1 -> $x 5 { }`, `for 1 -> $x`: no block follows. A reader that has
+    // no parameters stops at the block.
+    match written {
+        Ok((r, _)) if r.len() == input.len() => written,
+        Ok((r, _)) => Err(crate::parser::primary::misc::arrow_without_block(
+            input,
+            PError::expected_at(MISSING_BLOCK, r),
+        )),
+        Err(err) => Err(crate::parser::primary::misc::arrow_without_block(
+            input, err,
+        )),
     }
-    written
 }
 
 /// [`crate::parser::stmt::sub::validate_pointy_params`] for what [`parse_for_params`] read.

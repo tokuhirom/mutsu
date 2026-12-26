@@ -550,6 +550,20 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
     Ok((rest, make_call_expr("require".to_string(), input, args)))
 }
 
+/// What follows the condition or list `input` of a statement modifier, or
+/// `input` when it holds none. The end of the source belongs to what is before.
+// Cost: O(n), n = length of the list.
+fn after_modifier_list(input: &str) -> &str {
+    let list = ws(input).and_then(|(r, _)| crate::parser::stmt::assign::parse_comma_or_expr(r));
+    let Ok((rest, _)) = list else {
+        return input;
+    };
+    match ws(rest) {
+        Ok(("", ())) => &rest[rest.len()..],
+        _ => rest,
+    }
+}
+
 pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `parse_raku_ident` deliberately diagnoses a trailing `::` without an
     // identifier.  Recognize the one legal parenthesized continuation first:
@@ -1033,11 +1047,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // takes `my $x = do { 1 } for 1` as the modifier (#22962).
                 if !skipped.contains('\n') && opens {
                     for kw in &["while", "until", "for", "given"] {
-                        if keyword(kw, r_ws).is_some() {
+                        if let Some(list) = keyword(kw, r_ws) {
                             return Err(PError::obsolete_at(
                                 &format!("do...{kw}"),
                                 "repeat...while or repeat...until",
-                                r_ws,
+                                after_modifier_list(list),
                             ));
                         }
                     }

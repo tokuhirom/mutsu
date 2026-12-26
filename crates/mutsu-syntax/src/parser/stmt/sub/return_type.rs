@@ -275,7 +275,7 @@ pub fn parse_routine_params(input: &str) -> PResult<'_, (Vec<ParamDef>, Option<S
     let no_block =
         |at| PError::fatal_at(crate::parser::parse_result::MISSING_BLOCK.to_string(), at);
     let (start, _) = ws(input)?;
-    if start.starts_with('{') {
+    if start.starts_with('{') || crate::parser::primary::at_end_of_source(start) {
         return Err(no_block(start));
     }
     let (rest, signature) = parse_param_list_with_return(input)?;
@@ -286,10 +286,7 @@ pub fn parse_routine_params(input: &str) -> PResult<'_, (Vec<ParamDef>, Option<S
     if at.is_empty() || at.starts_with(')') {
         return Ok((rest, signature));
     }
-    Err(PError::fatal_at(
-        "X::Syntax::Malformed: Malformed parameter".to_string(),
-        at,
-    ))
+    Err(PError::malformed("parameter", at))
 }
 
 pub fn parse_param_list_with_return_inner(
