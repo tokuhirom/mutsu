@@ -1,7 +1,7 @@
 pub(crate) mod attribute_core_traits;
 pub(crate) mod attribute_handles_trait;
 mod attribute_identity;
-mod builtin_method_wrap;
+pub(crate) mod builtin_method_wrap;
 pub(crate) mod method_wrap_reach;
 mod class_methods_loader;
 mod container_store;

@@ -398,6 +398,11 @@ impl Interpreter {
             // it as is (its payload), not through its own `.Str` (#11026).
             if let Some(payload) = crate::runtime::str_subclass_payload(&v) {
                 resolved.push(payload);
+            } else if let Some(text) = self.wrapped_rendering(&v, crate::sym!("Str")) {
+                match text {
+                    Ok(text) => resolved.push(Value::str(text)),
+                    Err(error) => return Some(Err(error)),
+                }
             } else if matches!(v.view(), ValueView::Instance { .. } | ValueView::Mixin(..))
                 // A deferred inner `.map` Seq (an outer map's block returned
                 // `(3,4).map({...})`) has not run its callback yet; its `.Str`

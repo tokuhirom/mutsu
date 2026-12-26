@@ -34,6 +34,7 @@ pub(crate) use mutsu_syntax::predicate_shape;
 pub(crate) use mutsu_syntax::qualified;
 pub(crate) use mutsu_syntax::raku_text;
 use mutsu_syntax::rakuast;
+pub(crate) use mutsu_syntax::regex_atom_extent;
 pub(crate) use mutsu_syntax::regex_code_nested;
 pub(crate) use mutsu_syntax::regex_named_lookup;
 pub(crate) use mutsu_syntax::regex_qq_atoms;
