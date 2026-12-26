@@ -747,6 +747,16 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 self.note_outer_bind(name, false);
                 walk_expr(self, expr);
             }
+            // The replacement sees what the pattern declares.
+            Expr::Subst {
+                tree: Some(tree), ..
+            }
+            | Expr::NonDestructiveSubst {
+                tree: Some(tree), ..
+            } => {
+                crate::ast_visit::walk_regex_tree(self, tree);
+                walk_expr(self, expr);
+            }
             // `require M <$x>` declares the variables its import list names.
             Expr::Call { name, args, .. } if *name == crate::sym!("require") => {
                 for var in require_imported_vars(args) {

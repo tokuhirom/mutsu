@@ -36,6 +36,10 @@ pub fn regex_literal_source(expr: &Expr) -> Option<String> {
     }
 }
 
+/// Characters after a `:` that show whether a declarator follows: the longest
+/// one (`constant`) and what ends it.
+const DECLARATOR_WINDOW: usize = 10;
+
 /// Scan a regex source for placeholder variables. Backslash escapes,
 /// single-quoted literals, character classes (`<[...]>`) and `#` comments
 /// are skipped; braces open a code block (nesting counted).
@@ -53,6 +57,9 @@ pub fn regex_source_placeholders(src: &str) -> RegexPlaceholders {
     let mut braces: Vec<bool> = Vec::new();
     let mut depth = 0usize;
     let mut block_depth = 0usize;
+    // In a `:my ...;` clause: the code there is the enclosing block's, so every
+    // `{ ... }` of it is a block of its own (`:my sub f { $^n };`).
+    let mut in_clause = false;
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
@@ -82,6 +89,15 @@ pub fn regex_source_placeholders(src: &str) -> RegexPlaceholders {
                 // may take placeholders of its own (`<word(:x{ $^c eq 1 })>`).
                 // Neither interpolated nor a code block: skip it.
                 i = skip_subrule_args(&chars, subrule_arg_list_start(&chars, i).unwrap_or(i));
+            }
+            ':' if depth == 0 && !in_clause => {
+                let word: String = chars[i + 1..].iter().take(DECLARATOR_WINDOW).collect();
+                in_clause = crate::regex_source_scan::regex_declarator(&word).is_some();
+                i += 1;
+            }
+            ';' if depth == 0 => {
+                in_clause = false;
+                i += 1;
             }
             '{' => {
                 let is_block = depth == 0
@@ -125,7 +141,7 @@ pub fn regex_source_placeholders(src: &str) -> RegexPlaceholders {
                 };
                 let list = match block_depth {
                     0 => Some(&mut out.interpolated),
-                    1 => Some(&mut out.in_code_block),
+                    1 if !in_clause => Some(&mut out.in_code_block),
                     // A block nested in the code block takes it itself.
                     _ => None,
                 };
