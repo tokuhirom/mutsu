@@ -242,10 +242,8 @@ impl Interpreter {
                         signal.set_fail_target_callable_id(return_target);
                     }
                     signal.set_raised_by_catch(Some(token));
-                    if signal.is_return() {
-                        if !same_routine && signal.catch_return_depth().is_none() {
-                            signal.set_catch_return_depth(Some(routine_depth));
-                        }
+                    if signal.is_return() && !same_routine && signal.catch_return_depth().is_none() {
+                        signal.set_catch_return_depth(Some(routine_depth));
                     }
                     return Err(signal);
                 }

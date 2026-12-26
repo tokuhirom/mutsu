@@ -336,7 +336,7 @@ const ONLY_ON_CLASS_LIKE_HOWS: &[&str] = &[
 // Cost: O(1).
 fn how_class_name(how: &Value) -> String {
     match how.view() {
-        ValueView::Mixin(inner, _) => how_class_name(&inner),
+        ValueView::Mixin(inner, _) => how_class_name(inner),
         _ => crate::runtime::utils::got_type_name(how).to_string(),
     }
 }

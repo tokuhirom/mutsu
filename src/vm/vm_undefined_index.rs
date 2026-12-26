@@ -219,7 +219,7 @@ impl Interpreter {
             type_name.as_str(),
             "Str" | "Num" | "Rat" | "FatRat" | "Complex"
         ) {
-            return self.call_method_with_values(index, "Int", Vec::new());
+            return self.try_compiled_method_or_interpret(index, "Int", Vec::new());
         }
         self.warn_named_uninitialized_numeric(&type_name, name, Value::int(0))
     }
