@@ -5437,6 +5437,7 @@ impl Compiler {
                 if *is_my && !name.as_str().is_empty() {
                     self.code.my_declared_sym.insert(*name);
                     self.code.my_declared_enum_sym.insert(*name);
+                    self.record_scope_type_decl(stmt);
                     // A unit-level routine called from the block keeps
                     // resolving the spelling to the unit's type (#23541).
                     // A closure reads the block's type (#17711).

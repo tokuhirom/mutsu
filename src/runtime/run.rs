@@ -728,6 +728,11 @@ impl Interpreter {
         let unknown_traits = self.check_mainline_unknown_traits(&stmts);
         crate::runtime::begin_prologue::lift_package_var_traits(&mut stmts);
         crate::runtime::begin_prologue::lift_unit_var_traits(&mut stmts);
+        // A call rakudo's optimizer refutes ("Calling f(Str) will never
+        // work ...") is a CHECK-time error too (#18874), judged on the
+        // statements as written, whose spans index `input`, and
+        // before a package body's run-time part leaves the scope of its subs.
+        let static_refuted = self.static_refutations(&stmts, input);
         crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
         // A type used before the statement that declares it: judged on the
         // statements in source order, before the phasers move (a CHECK block
@@ -739,10 +744,6 @@ impl Interpreter {
         // A term used before its declaration, judged in source order for the
         // same reason (ADR-15760 Amendment 1, 1b).
         let premature_term = crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts);
-        // A call rakudo's optimizer refutes ("Calling f(Str) will never
-        // work ...") is a CHECK-time error too (#18874), judged on the
-        // statements as written, whose spans index `input`.
-        let static_refuted = self.static_refutations(&stmts, input);
         // So are the packages it leaves undefined.
         let unresolved_packages =
             crate::runtime::unresolved_packages::check_unresolved_packages(&stmts);

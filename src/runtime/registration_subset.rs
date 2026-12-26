@@ -233,7 +233,17 @@ impl Interpreter {
                 .entry(short.to_string())
                 .or_insert_with(|| canonical.clone());
         }
-        if is_my && self.enclosing_routine_exists() {
+        // Under a core type's name, only the storage name and the scope's
+        // binding hold a `my subset`, as for a `my class`: the bare key is
+        // what code outside the scope means by the core type (#24373).
+        // So it is with the name of a class or role of the program.
+        let hides_outer_type = is_my && decl_id != 0 && {
+            let registry = self.types.registry();
+            crate::ast::core_named_type::is_core_type_name(name)
+                || registry.classes.contains_key(name)
+                || registry.roles.contains_key(name)
+        };
+        if is_my && !hides_outer_type && self.enclosing_routine_exists() {
             let depth = self.routine_stack.len();
             self.types.routines_mut()
                 .routine_local_subsets
@@ -265,7 +275,7 @@ impl Interpreter {
             // subset` of the name is replaced, so the key is this
             // declaration's, as the routine-local record below expects
             // (`hide_dynamic_callers_local_subs`, #16099).
-            if !shadows_package_subset {
+            if !shadows_package_subset && !hides_outer_type {
                 self.types.registry_mut().subsets.insert(name.to_string(), def);
             }
         } else if !names_outer_type {

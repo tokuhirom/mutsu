@@ -446,6 +446,7 @@ impl Compiler {
                 plan.frame_lexical_value = scan.values.contains(plan.name.as_str());
             }
         }
+        self.drop_unused_routine_hoists(body, &names);
         let wants = |c: &CompiledCode| !scan_chunk(c, &names).0.is_empty();
         let mut equip = |c: &mut CompiledCode| {
             for sym in scan_chunk(c, &names).0 {

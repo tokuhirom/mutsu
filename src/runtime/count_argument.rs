@@ -218,6 +218,7 @@ pub(crate) fn call_must_read(method: Symbol, args: &[Value]) -> bool {
             || args
                 .iter()
                 .any(|arg| is_failure(arg) || is_object(arg) && reads_objects(method)))
+        || super::refused_argument::may_refuse(method, args)
 }
 
 /// Whether an argument is a named one.
@@ -283,7 +284,7 @@ fn method_limit(method: Symbol) -> Option<usize> {
 /// [`Interpreter::method_counts`] reads or refuses.
 // Cost: O(1).
 pub(crate) fn reads_counts(method: Symbol) -> bool {
-    reads_values(method) || reads_objects(method)
+    reads_values(method) || reads_objects(method) || super::refused_argument::judges(method)
 }
 
 impl Interpreter {
@@ -362,7 +363,30 @@ impl Interpreter {
         method: Symbol,
         args: &[Value],
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
-        if args.is_empty() || !may_need_reading(args) {
+        if args.is_empty() {
+            return Ok(None);
+        }
+        if super::refused_argument::may_refuse(method, args)
+            && !args.iter().any(is_failure)
+        {
+            if let Some(refusal) = self.argument_refusal(target, method, args) {
+                return Err(refusal);
+            }
+            // A class of the program coerces its own arguments.
+            let receiver = target.deref_container();
+            let takes_cool = !matches!(receiver.view(), ValueView::Package(_))
+                // Only `Int.base` has a candidate for a `Cool`.
+                && (method != crate::sym!("base") || matches!(receiver.view(), ValueView::Int(_) | ValueView::BigInt(_)))
+                && super::methods_signature_errors::builtin_type_declares(
+                    &receiver,
+                    method.as_str(),
+                );
+            if takes_cool && let Some(read) = self.list_argument(method, args)?
+            {
+                return Ok(Some(read));
+            }
+        }
+        if !may_need_reading(args) {
             return Ok(None);
         }
         if args.iter().any(is_failure)
@@ -439,7 +463,7 @@ impl Interpreter {
         method: Symbol,
         args: Vec<Value>,
     ) -> Result<Vec<Value>, RuntimeError> {
-        if !args.iter().any(is_object)
+        if !(args.iter().any(is_object) || super::refused_argument::may_refuse(method, &args))
             || !call_must_read(method, &args)
             || self.native_lever_a_user_override_sym(target, method)
         {

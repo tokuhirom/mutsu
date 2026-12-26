@@ -21,9 +21,10 @@ use super::*;
 use crate::opcode::spec_profile::Crossed;
 
 /// Whether the specializing tier may run: the JIT is on (the tier emits
-/// Cranelift code through its engine) and `MUTSU_SPEC_TIER` is not
-/// `off`/`0`. Resolved once per process.
-// Cost: O(1) (one `OnceLock` read after the first call).
+/// Cranelift code through its engine), `MUTSU_SPEC_TIER` is not `off`/`0`,
+/// and the profiler is not armed (a compiled body reports no lines, so its
+/// runs would be missing from the hit counts).
+// Cost: O(1) (one `OnceLock` read and one relaxed load).
 #[inline]
 pub(crate) fn spec_tier_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -32,6 +33,7 @@ pub(crate) fn spec_tier_enabled() -> bool {
             !crate::opcode::frame_needs::full_frames()
                 && spec_tier_from_env(std::env::var("MUTSU_SPEC_TIER").ok())
         })
+        && !crate::vm::vm_poll::profiler_armed()
 }
 
 /// `MUTSU_SPEC_TIER=why`: the tier is on and reports each body it declines

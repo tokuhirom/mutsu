@@ -33,6 +33,8 @@ mod fixed_container_locals;
 pub mod kernel_slot;
 pub mod leaf_closure;
 mod lexsub_free_slots;
+#[cfg(feature = "jit")]
+pub mod loop_body_slot;
 #[cfg(test)]
 #[path = "opcode/nested_decl_names_tests.rs"]
 mod nested_decl_names_tests;
@@ -10304,6 +10306,8 @@ pub struct JitCodeState {
     pub kernel: kernel_slot::KernelSlot,
     /// The chunk's loop kernels, per loop op (ADR-19288 D5).
     pub loop_kernels: kernel_slot::LoopKernelTable,
+    /// The specialized bodies of the chunk's running loops, per loop op.
+    pub loop_bodies: loop_body_slot::LoopBodyTable,
     /// The chunk's type feedback for the specializing tier (ADR-22739 D2).
     pub spec: spec_profile::SpecProfile,
     /// The chunk's frameless form when it is a small pure closure
@@ -14600,7 +14604,8 @@ impl CompiledCode {
             // enclosing scope's `&`-locals up to and including its own
             // parameters (declared before the body starts compiling), so
             // man-or-boy.t's captured `&x1` parameter is still recognized here.
-            if let Some(idx) = Self::op_code_var_read_const_idx(op)
+            if !self.outer_code_var_names.is_empty()
+                && let Some(idx) = Self::op_code_var_read_const_idx(op)
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(idx as usize).map(Value::view)
                 // An operator-named lexical (`&infix:<cmp>`, a parameter or a

@@ -113,7 +113,7 @@ fn scalar_decl_type(body: &CompiledCode, sc: &TypedScope<'_>, slot: u32) -> Opti
 
 /// The type constant the declaration of local `slot` checks its value with.
 // Cost: O(n), n = body ops.
-fn decl_type_constant(body: &CompiledCode, slot: u32) -> Option<u32> {
+pub(super) fn decl_type_constant(body: &CompiledCode, slot: u32) -> Option<u32> {
     body.ops.windows(2).find_map(|w| match w {
         [
             OpCode::TypeCheck(tc, Some(_), true, false),

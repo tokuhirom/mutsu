@@ -11,7 +11,7 @@ use JSON::Fast;
 # numbers are a function of how fast this machine ran, so a test that asserted
 # one would be a flaky test by construction.
 
-plan 32;
+plan 35;
 
 my $dir = $*TMPDIR.child("mutsu-profiler-{$*PID}");
 $dir.mkdir;
@@ -105,6 +105,31 @@ is @callers[0]<calls>, 1, '... exactly once';
 # invariant -- a sampled line is always a counted line, never the reverse.
 my $fabricated = @files[0]<lines>.grep({ .<self_us>:exists and not .<hits>:exists }).elems;
 is $fabricated, 0, 'no line carries sampled time without having been counted';
+
+# --- a routine called often is counted on every call -------------------------
+#
+# A hot routine or loop gets a specialized body, which reports no lines, so
+# the tier stands aside while the profiler is armed.
+my $hot = $dir.child('hot.raku');
+$hot.spurt: q:to/RAKU/;
+    sub f($x) {
+        my $y = $x + 1;
+        $y * 2
+    }
+    my $s = 0;
+    for ^1000 { $s += f($_) }
+    say $s;
+    RAKU
+my $hotjson = $dir.child('hot.json');
+($status, $out, $err) = mutsu("--profile=$hotjson", '--profile-report=json', $hot.absolute);
+is $out, "1001000\n", 'a script with a hot routine prints what it printed';
+my %hot = from-json($hotjson.slurp)<files>[0]<lines>.map({ .<line> => .<hits> });
+is %hot{2}, 1000, '... and a line of the routine is counted on every call';
+is %hot{3}, 1000, '... as is its last line';
+LEAVE {
+    try $hot.unlink;
+    try $hotjson.unlink;
+}
 
 # --- a call made inside a module belongs to the module ----------------------
 #

@@ -111,7 +111,16 @@ impl Interpreter {
             && let ValueView::Package(sym) = bound.view()
         {
             let storage = sym.resolve();
-            if storage != name && storage.split('\u{0}').next() == Some(name.as_str()) {
+            // A `my subset Int` of a class body is stored under the class's
+            // name (`C::Int`), which the check of the core name never asks for.
+            let spelled = storage.split('\u{0}').next().unwrap_or_default();
+            if storage != name
+                && (spelled == name
+                    || (storage.contains('\u{0}')
+                        && crate::ast::core_named_type::is_core_type_name(&name)
+                        && crate::qualified::unqualified_part(Symbol::intern(spelled)).as_str()
+                            == name))
+            {
                 return storage.to_string();
             }
         }

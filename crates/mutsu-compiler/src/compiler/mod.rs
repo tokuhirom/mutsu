@@ -1152,6 +1152,7 @@ mod for_multi_slot;
 pub mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
+mod frame_lexical_hoist;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
 mod gather_body;
@@ -1723,6 +1724,10 @@ pub struct Compiler {
     /// Native storage and arithmetic need the target (`int64`), while runtime
     /// diagnostics retain the source alias (`time`).
     pub type_aliases: HashMap<String, String>,
+    /// While a scope's routines are hoisted: the types the scope declares
+    /// ahead of the routine at hand, spelled and registered
+    /// ([`Compiler::hoist_subs_in_order`]).
+    hoist_types_seen: Vec<(String, Option<String>)>,
     /// Type aliases visible from an enclosing compiler (routine/closure body).
     pub outer_type_aliases: HashMap<String, String>,
     /// When `Some`, every `my`/`state` variable declaration compiled while the
@@ -2804,6 +2809,7 @@ impl Compiler {
             static_class: None,
             static_class_hidden: false,
             type_aliases: HashMap::new(),
+            hoist_types_seen: Vec::new(),
             outer_type_aliases: HashMap::new(),
             block_decl_tracker: Vec::new(),
             decl_scope_depth: 0,
@@ -3709,22 +3715,22 @@ impl Compiler {
         if name.contains("::") {
             return AmpBinding::None;
         }
-        let key = format!("&{name}");
+        let sym = Symbol::intern(name);
+        let key = crate::symbol::amp_sym(sym).as_str();
         // The innermost local scope frame binding `&name` (its depth, frame
         // index + 1); an enclosing compiler's frame is below every local one.
         let local_level = self
             .local_scopes
             .iter()
-            .rposition(|frame| frame.contains_key(&key))
+            .rposition(|frame| frame.contains_key(key))
             .map(|i| i + 1);
         let bound = local_level.is_some()
             || self
                 .enclosing_scopes
                 .iter()
-                .any(|frame| frame.contains_key(&key));
-        let sym = Symbol::intern(name);
+                .any(|frame| frame.contains_key(key));
         if !bound {
-            if self.param_chunk_visible_amps.contains(&key) {
+            if self.param_chunk_visible_amps.contains(key) {
                 return AmpBinding::Visible;
             }
             if let Some(state) = self.eval_caller_binding(sym) {
@@ -3734,11 +3740,11 @@ impl Compiler {
             // not a scope frame here, but the unit's own `sub name` shadows it
             // all the same (#13855).
             let declared_here = || self.scope_routine_decls.iter().any(|&(_, d)| d == sym);
-            if self.enclosing_local_names.contains(&key) && declared_here() {
+            if self.enclosing_local_names.contains(key) && declared_here() {
                 return AmpBinding::ShadowedByRoutine;
             }
             // A `my &name` another statement of the class body declares.
-            if self.class_body_static_code_vars.contains(&key) && !declared_here() {
+            if self.class_body_static_code_vars.contains(key) && !declared_here() {
                 return AmpBinding::Visible;
             }
             return AmpBinding::None;
