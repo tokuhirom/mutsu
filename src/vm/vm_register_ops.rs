@@ -369,165 +369,140 @@ impl Interpreter {
     pub(super) fn exec_make_gather_op(
         &mut self,
         code: &CompiledCode,
-        idx: u32,
-        cc_idx: Option<u32>,
+        body: u32,
         mode: crate::opcode::GatherMode,
     ) -> Result<(), RuntimeError> {
-        let stmt = &code.stmt_pool[idx as usize];
-        if let Stmt::Block(body) = stmt {
-            // Box captured-and-mutated lexicals the gather body reads into shared
-            // ContainerRef cells BEFORE snapshotting the env: the body pulls
-            // lazily after this frame moves on, so a by-value copy would miss
-            // later writes (`my $x = 1; my $s = gather { take $x }; $x = 2` must
-            // take 2). The analysis closure (compiled from the same body by
-            // surface_stashed_body_free_vars) names the free vars; the boxing
-            // rules are exactly the closure-capture ones.
-            let analysis_cc = resolve_closure_code(code, cc_idx);
-            self.box_captured_lexicals(code, &analysis_cc);
-            // The body sees exactly what a closure literal in its place would:
-            // its free variables plus the system names, filtered out of the
-            // env tiers (`capture_closure_env`). Cloning the whole env instead
-            // copied the creating scope's overlay on the first insert below,
-            // O(every name in scope) per `gather` evaluation (#9170).
-            let mut env = match &analysis_cc {
-                Some(_) => self.capture_closure_env(code, &analysis_cc),
-                None => self.env().clone(),
-            };
-            if let Some(cc) = &analysis_cc
-                && !cc.lexsub_refs.is_empty()
-            {
-                let mut upvalues = self.capture_upvalues(code, &analysis_cc);
-                for (sym, val) in self.bind_lexsub_upvalues(code, cc, &mut upvalues) {
-                    env.insert_sym(sym, val);
-                }
+        // Box captured-and-mutated lexicals the gather body reads into shared
+        // ContainerRef cells BEFORE snapshotting the env: the body pulls
+        // lazily after this frame moves on, so a by-value copy would miss
+        // later writes (`my $x = 1; my $s = gather { take $x }; $x = 2` must
+        // take 2). The boxing rules are exactly the closure-capture ones.
+        let body_code = resolve_closure_code(code, Some(body));
+        self.box_captured_lexicals(code, &body_code);
+        // The body sees exactly what a closure literal in its place would:
+        // its free variables plus the system names, filtered out of the
+        // env tiers (`capture_closure_env`). Cloning the whole env instead
+        // copied the creating scope's overlay on the first insert below,
+        // O(every name in scope) per `gather` evaluation (#9170).
+        let mut env = self.capture_closure_env(code, &body_code);
+        if let Some(cc) = &body_code
+            && !cc.lexsub_refs.is_empty()
+        {
+            let mut upvalues = self.capture_upvalues(code, &body_code);
+            for (sym, val) in self.bind_lexsub_upvalues(code, cc, &mut upvalues) {
+                env.insert_sym(sym, val);
             }
-            // A file-scope `our` variable is reachable by its bare name only
-            // through the env that declared it, and the capture above keeps
-            // just the body's own free variables: a routine the body calls
-            // (`sub f { $a }`, `our $a` at file scope) would read `Any`. Hand
-            // the shared containers over, unless the capture already holds
-            // that name (a nearer lexical of the same spelling).
-            // Constants (`\C`) are not handed over: a routine reads a term
-            // through the constant tables.
-            // Cost: O(g), g = file-scope `our` variables declared so far, not
-            // counting constants.
-            let our_vars = self.lexicals.our_vars.snapshot();
-            for sym in our_vars.gather_handover_names().iter() {
-                if env.contains_key_sym(*sym) {
-                    continue;
-                }
-                if let Some(v) = self.get_our_var(sym.as_str()) {
-                    env.insert_sym(*sym, v);
-                }
-            }
-            env.insert("__mutsu_lazylist_from_gather".to_string(), Value::TRUE);
-            // A `samewith` in the body redispatches the routine the gather was
-            // WRITTEN in, but the body runs after that routine has returned and
-            // its dynamic dispatch frame has been popped. Capture the context
-            // with the env snapshot so it survives (Digest::SHA3's `Keccak`
-            // ends in `gather for samewith $inputBytes, ...`).
-            self.dispatch.capture_samewith_context_into(&mut env);
-            // A forward aggregate free var with no baked parent slot is the
-            // self-reference in a binding initializer (`my @a := gather {
-            // ... @a ... }`). Tag it before the LazyList is built; GetArrayVar
-            // then exposes the live take collector while this gather is being
-            // forced, instead of reading the pre-declaration Any snapshot.
-            if let Some(analysis) = &analysis_cc {
-                for (i, sym) in analysis.free_var_syms.iter().enumerate() {
-                    let has_baked_slot = analysis
-                        .free_var_parent_slots
-                        .get(i)
-                        .copied()
-                        .flatten()
-                        .is_some();
-                    let is_forward_aggregate = !has_baked_slot
-                        && sym.with_str(|name| name.starts_with('@') || name.starts_with('%'))
-                        && !code.local_slots_of(*sym).is_empty();
-                    if is_forward_aggregate {
-                        sym.with_str(|name| {
-                            env.insert(MetaNs::GatherSelfRef.owned_key_for_str(name), Value::TRUE);
-                        });
-                    }
-                }
-            }
-            // Compile the gather body to bytecode for Interpreter-native forcing.
-            // A `sub` declared in the body is lexical to it, so compile through a
-            // `Stmt::Block` (whose `BlockScope` restores the routine registry) when there
-            // is one. Without it two sibling `gather { sub foo {...} }` blocks collided
-            // with X::Redeclaration, and the first block's `foo` stayed callable outside.
-            //
-            // Cached on the body's analysis chunk (`gather_compile_cache`): the
-            // compile is a pure function of the body, but this runs every time
-            // the `gather` EXPRESSION is evaluated, so a `gather` in a loop used
-            // to re-run the whole compiler per iteration -- ~1.75us per body
-            // statement per creation, and 3 constant-pool additions each. A
-            // gather whose body has no analysis chunk (an `EVAL`-built one)
-            // compiles fresh, exactly as the map/grep sibling does.
-            let (compiled_code, compiled_fns, shared_body) =
-                self.caches.compile_gather_body_cached(&analysis_cc, body);
-            // Record the compunit the `gather` is written in: pulled later by a
-            // caller of another unit, its body must still see what this one imports.
-            let list = LazyList {
-                fixtures: self.capture_fixtures(),
-                // Where the body was written; every pull restores it
-                // (`enter_gather_scope`, `enter_gather_defining_unit`).
-                origin: Some(crate::value::GatherOrigin {
-                    unit: self.current_unit,
-                    defining_unit: self.executing_unit_sym(),
-                    package: self.current_package_sym(),
-                    loop_values: mode != crate::opcode::GatherMode::Seq,
-                }),
-                body: shared_body,
-                env,
-                cache: std::sync::Mutex::new(None),
-                generation_state: std::sync::Mutex::new(None),
-                compiled_code: Some(compiled_code),
-                compiled_fns: Some(compiled_fns),
-                elems_count: None,
-                scan_spec: None,
-                sequence_spec: None,
-                coroutine: Some(std::sync::Mutex::new(crate::value::GatherCoroutineState {
-                    ip: 0,
-                    locals: Vec::new(),
-                    stack: Vec::new(),
-                    inline_given_scopes: Vec::new(),
-                    env: crate::env::Env::new(),
-                    finished: false,
-                    started: false,
-                    for_loop_resume: None,
-                    state_scope_id: crate::value::next_instance_id(),
-                    running_collector: None,
-                    parked_calls: Vec::new(),
-                    registries: Vec::new(),
-                    loop_scopes: Vec::new(),
-                    own_dynamics: Vec::new(),
-                })),
-                lazy_pipe: None,
-                closure_seq: None,
-                walk_pending: None,
-                cat_pull: None,
-                list_context: false,
-                hyper_kind: Default::default(),
-                hyper_config: None,
-                cached_no_sink: false,
-                generator_origin: None,
-                exhausted: Default::default(),
-                itemized: false,
-            };
-            let list = Value::lazy_list(crate::gc::Gc::new(list));
-            let val = match mode {
-                // A plain gather is a `Seq` whose body pulls from the
-                // coroutine list (ADR-11678 §2.1); the list stays private to it.
-                crate::opcode::GatherMode::Seq | crate::opcode::GatherMode::Loop => {
-                    Value::seq_deferred(crate::value::SeqSource::Gather(list))
-                }
-                crate::opcode::GatherMode::LazyLoop => list,
-            };
-            self.stack.push(val);
-            Ok(())
-        } else {
-            Err(RuntimeError::new("MakeGather expects Block"))
         }
+        // A file-scope `our` variable is reachable by its bare name only
+        // through the env that declared it, and the capture above keeps
+        // just the body's own free variables: a routine the body calls
+        // (`sub f { $a }`, `our $a` at file scope) would read `Any`. Hand
+        // the shared containers over, unless the capture already holds
+        // that name (a nearer lexical of the same spelling).
+        // Constants (`\C`) are not handed over: a routine reads a term
+        // through the constant tables.
+        // Cost: O(g), g = file-scope `our` variables declared so far, not
+        // counting constants.
+        let our_vars = self.lexicals.our_vars.snapshot();
+        for sym in our_vars.gather_handover_names().iter() {
+            if env.contains_key_sym(*sym) {
+                continue;
+            }
+            if let Some(v) = self.get_our_var(sym.as_str()) {
+                env.insert_sym(*sym, v);
+            }
+        }
+        env.insert("__mutsu_lazylist_from_gather".to_string(), Value::TRUE);
+        // A `samewith` in the body redispatches the routine the gather was
+        // WRITTEN in, but the body runs after that routine has returned and
+        // its dynamic dispatch frame has been popped. Capture the context
+        // with the env snapshot so it survives (Digest::SHA3's `Keccak`
+        // ends in `gather for samewith $inputBytes, ...`).
+        self.dispatch.capture_samewith_context_into(&mut env);
+        // A forward aggregate free var with no baked parent slot is the
+        // self-reference in a binding initializer (`my @a := gather {
+        // ... @a ... }`). Tag it before the LazyList is built; GetArrayVar
+        // then exposes the live take collector while this gather is being
+        // forced, instead of reading the pre-declaration Any snapshot.
+        if let Some(analysis) = &body_code {
+            for (i, sym) in analysis.free_var_syms.iter().enumerate() {
+                let has_baked_slot = analysis
+                    .free_var_parent_slots
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .is_some();
+                let is_forward_aggregate = !has_baked_slot
+                    && sym.with_str(|name| name.starts_with('@') || name.starts_with('%'))
+                    && !code.local_slots_of(*sym).is_empty();
+                if is_forward_aggregate {
+                    sym.with_str(|name| {
+                        env.insert(MetaNs::GatherSelfRef.owned_key_for_str(name), Value::TRUE);
+                    });
+                }
+            }
+        }
+        // Record the compunit the `gather` is written in: pulled later by a
+        // caller of another unit, its body must still see what this one imports.
+        let list = LazyList {
+            fixtures: self.capture_fixtures(),
+            // Where the body was written; every pull restores it
+            // (`enter_gather_scope`, `enter_gather_defining_unit`).
+            origin: Some(crate::value::GatherOrigin {
+                unit: self.current_unit,
+                defining_unit: self.executing_unit_sym(),
+                package: self.current_package_sym(),
+                loop_values: mode != crate::opcode::GatherMode::Seq,
+            }),
+            env,
+            cache: std::sync::Mutex::new(None),
+            generation_state: std::sync::Mutex::new(None),
+            compiled_fns: body_code
+                .as_ref()
+                .map(|cc| cc.compiled_fns.clone().unwrap_or_default()),
+            compiled_code: body_code,
+            elems_count: None,
+            scan_spec: None,
+            sequence_spec: None,
+            coroutine: Some(std::sync::Mutex::new(crate::value::GatherCoroutineState {
+                ip: 0,
+                locals: Vec::new(),
+                stack: Vec::new(),
+                inline_given_scopes: Vec::new(),
+                env: crate::env::Env::new(),
+                finished: false,
+                started: false,
+                for_loop_resume: None,
+                state_scope_id: crate::value::next_instance_id(),
+                running_collector: None,
+                parked_calls: Vec::new(),
+                registries: Vec::new(),
+                loop_scopes: Vec::new(),
+                own_dynamics: Vec::new(),
+            })),
+            lazy_pipe: None,
+            closure_seq: None,
+            walk_pending: None,
+            cat_pull: None,
+            list_context: false,
+            hyper_kind: Default::default(),
+            hyper_config: None,
+            cached_no_sink: false,
+            generator_origin: None,
+            exhausted: Default::default(),
+            itemized: false,
+        };
+        let list = Value::lazy_list(crate::gc::Gc::new(list));
+        let val = match mode {
+            // A plain gather is a `Seq` whose body pulls from the
+            // coroutine list (ADR-11678 §2.1); the list stays private to it.
+            crate::opcode::GatherMode::Seq | crate::opcode::GatherMode::Loop => {
+                Value::seq_deferred(crate::value::SeqSource::Gather(list))
+            }
+            crate::opcode::GatherMode::LazyLoop => list,
+        };
+        self.stack.push(val);
+        Ok(())
     }
 
     /// Resolve the creating frame's local slot for a captured free var / upvalue

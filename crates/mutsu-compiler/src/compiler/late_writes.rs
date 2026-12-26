@@ -667,6 +667,23 @@ impl Compiler {
         }
     }
 
+    /// Whether evaluating the subscript `index` after `value` instead of before
+    /// it gives the same key and runs no code.
+    // Cost: O(k * n), k = nodes of `index`, n = size of `value`.
+    pub(super) fn subscript_keeps(&self, index: &Expr, value: &Expr) -> bool {
+        let mut pending = vec![index];
+        while let Some(part) = pending.pop() {
+            match part.peel_parens() {
+                Expr::ArrayLiteral(parts) => pending.extend(parts),
+                Expr::Binary { left, right, .. } => pending.extend([&**left, &**right]),
+                Expr::Whatever => {}
+                part if self.subscript_stays(part, &[value]) => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+
     /// Whether evaluating `later` can write the variable `key`.
     // Cost: O(n), n = size of `later`.
     fn can_write(&self, key: &str, later: &[&Expr]) -> bool {

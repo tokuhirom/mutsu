@@ -1154,6 +1154,7 @@ mod for_topic_mirror;
 mod frame_lexical_ast_scan;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
+mod gather_body;
 mod given_topic_slot;
 mod given_when_ladder;
 mod helpers;
@@ -1181,6 +1182,7 @@ mod scope_phasers;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
+mod store_order;
 mod str_eq_local_const;
 mod type_beside_scalar;
 mod with_defined;
@@ -1224,6 +1226,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outside_scopes;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
@@ -1247,6 +1250,7 @@ pub use method_sub_forms::is_method_sub_form_mark;
 pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
+mod own_list_routines;
 mod param_chunks;
 mod readonly_scalar_binds;
 mod rebound_scalars;
@@ -1426,6 +1430,10 @@ pub struct Compiler {
     /// The routines the type body whose methods are being compiled declares
     /// (`body_routine_names`).
     type_body_routine_names: Vec<Symbol>,
+    /// The routines the scopes around this method body or declaration chunk
+    /// declare (`own_list_routines.rs`). They only tell what a name means:
+    /// calls reach them by name or through `enclosing_lexsubs`.
+    outer_routine_names: Vec<Symbol>,
     /// The lexical types (`my class`/`my role`) each active block scope of
     /// this compilation declares, as `(local_scopes depth, name)`; see
     /// `block_lexical_types.rs` (#17711).
@@ -2375,6 +2383,10 @@ pub struct Compiler {
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
     /// written out: taken by `compile_closure_body_of_kind`.
     next_body_is_pointy: bool,
+    /// The next closure body is a lowering's wrap of a loop used as a term,
+    /// whose scope is no block of the source: taken as `next_body_is_pointy`
+    /// is.
+    next_body_wraps_construct: bool,
     /// Whether the body compiled next is that of a method whose signature does
     /// not write the `*%_` it has.
     next_body_has_method_hash: bool,
@@ -2729,6 +2741,7 @@ impl Compiler {
             enclosing_lexsubs: Vec::new(),
             registered_lexsubs: Vec::new(),
             type_body_routine_names: Vec::new(),
+            outer_routine_names: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
             enclosing_lexical_types: Vec::new(),
@@ -2917,6 +2930,7 @@ impl Compiler {
             given_binds_args: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
+            next_body_wraps_construct: false,
             next_body_has_method_hash: false,
             enclosing_args_past_routine: false,
             outer_named_args: false,
@@ -3568,6 +3582,7 @@ impl Compiler {
         compiled.enclosing_import_chain = self.lexical_import_chain.iter().rev().copied().collect();
         compiled.enclosing_import_regions =
             self.import_region_chain.iter().rev().copied().collect();
+        compiled.own_rewritten_routines = self.own_rewritten_routines();
         if !self.lexical_import_chain.is_empty() {
             compiled.enclosing_routine_decls = self
                 .inherited_scope_routine_decls
@@ -4130,6 +4145,7 @@ impl Compiler {
             .chain(self.scope_routine_decls.iter())
             .copied()
             .collect();
+        sub.outer_routine_names = self.outer_routine_names.clone();
         sub.lexical_type_shadows
             .extend(self.lexical_type_shadows.iter().cloned());
         sub.use_declared_names
@@ -4479,7 +4495,9 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return;
         }
-        if self.try_emit_outer_capture_read(&bare, depth) || self.emit_later_decl_read(&bare, depth)
+        if self.try_emit_visible_outer_read(&bare, depth)
+            || self.try_emit_outer_capture_read(&bare, depth)
+            || self.emit_later_decl_read(&bare, depth)
         {
             return;
         }

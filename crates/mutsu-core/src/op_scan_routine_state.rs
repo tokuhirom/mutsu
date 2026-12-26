@@ -125,6 +125,7 @@ impl CompiledCode {
                 | OpCode::Not
                 | OpCode::Dup
                 | OpCode::ReplaceBelow(_)
+                | OpCode::ReverseTop(_)
                 | OpCode::Pop
                 | OpCode::JumpIfFalse(_)
                 | OpCode::JumpIfTrue(_)

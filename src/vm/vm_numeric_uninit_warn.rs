@@ -24,6 +24,18 @@ impl Interpreter {
         )
     }
 
+    /// Make the line of the numeric op being executed the current one: the op
+    /// itself does not, and a warning names it.
+    // Cost: O(log n), n = line entries of the chunk.
+    fn sync_numeric_op_line(&mut self) {
+        let (site_code, ip) = self.numeric_op_site;
+        if site_code != 0 && site_code == self.current_code {
+            // SAFETY: as in `numeric_operand_var_name`.
+            let code = unsafe { &*(site_code as *const CompiledCode) };
+            self.sync_source_line(code, ip);
+        }
+    }
+
     /// Warn about an undefined operand of a numeric infix op and resume with
     /// its numeric zero, as rakudo's generic `Any`-candidate coercion does. A
     /// defined operand, `Mu` (no numeric coercion at all), a concrete numeric
@@ -39,11 +51,13 @@ impl Interpreter {
         side: usize,
     ) -> Result<Value, RuntimeError> {
         if value.is_nil() {
+            self.sync_numeric_op_line();
             return self.raise_resumable_warning("Use of Nil in numeric context", Value::int(0));
         }
         if !value.is_package_value() {
             return Ok(value);
         }
+        self.sync_numeric_op_line();
         let var = self.numeric_operand_var_name(side);
         self.warn_uninitialized_numeric(value, var)
     }

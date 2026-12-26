@@ -194,6 +194,8 @@ fn expand_dot_assign(
             ..
         } => {
             use std::sync::atomic::Ordering;
+            let mut idx_target = idx_target.clone();
+            let mut body = super::compound::hoist_inner_subscripts(&mut idx_target, index);
             let tmp_idx = format!(
                 "__mutsu_idx_{}",
                 super::compound::TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -206,32 +208,18 @@ fn expand_dot_assign(
                 spelling: Default::default(),
             };
             let assigned_value = method_call_fn(lhs_expr);
-            Expr::desugar_block(vec![
-                Stmt::VarDecl {
-                    marks: Default::default(),
-                    anonymous: false,
-                    name: tmp_idx,
-                    expr: *index.clone(),
-                    type_constraint: None,
-                    is_state: false,
-                    is_our: false,
-                    is_dynamic: false,
-                    is_export: false,
-                    export_tags: Vec::new(),
-                    custom_traits: Vec::new(),
-                    has_initializer: false,
-                    constant: None,
-                    bind: None,
-                    where_constraint: None,
-                },
-                Stmt::Expr(Expr::IndexAssign {
-                    target: idx_target.clone(),
-                    index: Box::new(tmp_idx_expr),
-                    value: Box::new(assigned_value),
-                    is_positional: *is_positional,
-                    spelling: *spelling,
-                }),
-            ])
+            body.push(super::compound::subscript_declaration(
+                tmp_idx,
+                (**index).clone(),
+            ));
+            body.push(Stmt::Expr(Expr::IndexAssign {
+                target: idx_target.clone(),
+                index: Box::new(tmp_idx_expr),
+                value: Box::new(assigned_value),
+                is_positional: *is_positional,
+                spelling: *spelling,
+            }));
+            Expr::desugar_block(body)
         }
         // `@a[0;1] .= m`, the same for a multi-dimensional subscript.
         Expr::MultiDimIndex {

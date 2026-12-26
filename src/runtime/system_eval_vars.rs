@@ -131,11 +131,15 @@ impl Interpreter {
     /// Reject a `:=` whose target is a lexical of the scope around the
     /// `EVAL` (`my $x; EVAL q[$x := 5]`), as rakudo does while compiling the
     /// `EVAL`: `X::Bind`, "Cannot use bind operator with this left-hand side".
+    /// A constant or a `\t` of that scope is a term: `X::Bind::Rebind`.
     /// A bind to a variable the snippet declares itself is untouched.
     // Cost: see `eval_var_scan::first_outer_bind`.
     pub(crate) fn check_eval_outer_binds(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
-        if super::eval_var_scan::first_outer_bind(self, stmts).is_none() {
+        let Some(target) = super::eval_var_scan::first_outer_bind(self, stmts) else {
             return Ok(());
+        };
+        if let Some(term) = target.strip_prefix('\\') {
+            return Err(crate::parser::term_rebind_error(term).into());
         }
         let message = "Cannot use bind operator with this left-hand side";
         let mut attrs = ValueMap::default();
