@@ -4,7 +4,7 @@ use Test;
 # The `my regex` of a routine or block is seen by the regexes written in it,
 # not by those of a routine that is called from it.
 
-plan 16;
+plan 21;
 
 sub unseen { "a" ~~ /<g>/ }
 sub calls-unseen { my regex g { a }; unseen() }
@@ -66,3 +66,14 @@ sub reads-outer { ~("ab" ~~ /<outer>/) }
     is &outer.raku, 'regex outer { a }', '... and its own &outer';
 }
 is ~("ab" ~~ /<outer>/), "b", 'the outer rule after the block';
+
+# Every way of calling a rule reaches the block's own.
+{
+    my token x { b }
+    is ~("ab" ~~ /<::x>/), "b", '<::x>';
+    my $match = "ab" ~~ /<y=x>/;
+    is ~$match<y>, "b", '<y=x> captures as y';
+    is ~$match<x>, "b", '... and as x';
+    is ~("ab" ~~ /a @( /<x>/ )/), "ab", 'a regex in @( )';
+    is ~("ab" ~~ /a $( /<x>/ )/), "ab", 'a regex in $( )';
+}
