@@ -618,9 +618,10 @@ pub fn statement_sequence(input: &str) -> PResult<'_, StatementSequence> {
             && crate::parser::stmt::next_line_opens_with_plain_term(r)
             && matches!(stmts.last(), Some(Stmt::Expr(_)))
         {
-            return Err(PError::fatal(
+            return Err(PError::fatal_at(
                 "X::Syntax::Confused: Two terms in a row across lines (missing semicolon or comma?)"
                     .to_string(),
+                r,
             ));
         }
         open = !consumed.ends_with(';');

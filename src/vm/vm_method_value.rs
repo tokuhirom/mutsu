@@ -165,7 +165,7 @@ impl Interpreter {
                 let has_trait_mod = *has_trait_mod
                     .get_or_insert_with(|| self.has_trait_mod_handler("trait_mod:<is>"));
                 if !has_trait_mod {
-                    if trait_name == "test-assertion" {
+                    if !crate::runtime::unknown_traits::is_user_routine_trait(trait_name) {
                         continue;
                     }
                     if self
@@ -213,7 +213,7 @@ impl Interpreter {
                         }
                     }
                     Err(e) if Self::is_trait_mod_no_candidate(&e) => {
-                        if trait_name != "test-assertion"
+                        if crate::runtime::unknown_traits::is_user_routine_trait(trait_name)
                             && self
                                 .env()
                                 .get("__mutsu_in_eval")

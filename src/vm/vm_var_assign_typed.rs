@@ -298,6 +298,11 @@ impl Interpreter {
                 }
                 _ => (map, saved_original_keys),
             };
+            // A subset of a coercion type takes the source value and stores the
+            // converted one.
+            let subset_converts = value_constraint
+                .as_deref()
+                .is_some_and(|c| !c.ends_with(')') && self.types.coercion_of(c).is_some());
             let mut coerced_map = crate::value::user_key_map::with_capacity(map.len());
             // For an object hash (`my Int %h{Int}`) whose key type is not the
             // default `Str`, record the reconstructed typed key alongside the
@@ -366,7 +371,11 @@ impl Interpreter {
                         if !self.declared_type_accepts(&target_type, &coerced)? {
                             return Err(self.type_check_element_failure(var_name, constraint, val));
                         }
-                        coerced
+                        if subset_converts {
+                            self.coerced_element(constraint, coerced)?
+                        } else {
+                            coerced
+                        }
                     }
                 } else {
                     val.clone()
@@ -475,6 +484,10 @@ impl Interpreter {
     ) -> Result<Vec<Value>, RuntimeError> {
         let native_constraint =
             crate::runtime::native_types::is_native_array_element_type(constraint);
+        // A subset of a coercion type takes the source value and stores the
+        // converted one.
+        let subset_converts =
+            !constraint.ends_with(')') && self.types.coercion_of(constraint).is_some();
         let mut coerced_items = Vec::with_capacity(items.len());
         for (idx, item) in items.iter().enumerate() {
             // A lazy/infinite Range (e.g. `-Inf..0e0`, `0e0..Inf`) cannot initialize
@@ -605,7 +618,11 @@ impl Interpreter {
             }
             // Wrap/check native integer overflow for native typed arrays
             let coerced = Self::wrap_native_int_by_constraint(&target_type, coerced)?;
-            coerced_items.push(coerced);
+            coerced_items.push(if subset_converts {
+                self.coerced_element(constraint, coerced)?
+            } else {
+                coerced
+            });
         }
         Ok(coerced_items)
     }
@@ -961,17 +978,10 @@ impl Interpreter {
         if let ValueView::Scalar(inner) = val.view() {
             return self.increment_value_smart(inner);
         }
-        if matches!(
-            val.view(),
-            ValueView::Array(..)
-                | ValueView::Hash(_)
-                | ValueView::Pair(..)
-                | ValueView::ValuePair(..)
-        ) {
-            return Err(crate::runtime::did_you_mean::method_not_found(
-                "succ",
-                &crate::value::what_type_name(val),
-            ));
+        if let Some(number) = crate::vm::vm_value_helpers::mixed_in_number(val)
+            && let Some(stepped) = crate::vm::vm_value_helpers::increment_value(&number)
+        {
+            return Ok(stepped);
         }
         // Route user-defined `.succ` through the Interpreter's unified compiled-first
         // dispatch (same entry point `.Str` interpolation already uses) instead
@@ -984,8 +994,10 @@ impl Interpreter {
         // An `Int` subclass takes `Int`'s own `postfix:<++>` candidate, as in
         // Rakudo: its payload steps, and a user `.succ` on the subclass is not
         // consulted (`builtins::native_base`).
-        if let Some(payload) = crate::builtins::native_base::numeric_subclass_payload(val) {
-            return Ok(crate::vm::vm_value_helpers::increment_value(&payload));
+        if let Some(payload) = crate::builtins::native_base::numeric_subclass_payload(val)
+            && let Some(stepped) = crate::vm::vm_value_helpers::increment_value(&payload)
+        {
+            return Ok(stepped);
         }
         if matches!(val.view(), ValueView::Instance { .. })
             || self.mixin_inner_instance_has_user_method(val, "succ")
@@ -993,7 +1005,11 @@ impl Interpreter {
         {
             return self.try_compiled_method_or_interpret(val.clone(), "succ", Vec::new());
         }
-        Ok(crate::vm::vm_value_helpers::increment_value(val))
+        if let Some(stepped) = crate::vm::vm_value_helpers::increment_value(val) {
+            return Ok(stepped);
+        }
+        // The enum's own `.succ`, or that there is none.
+        self.try_compiled_method_or_interpret(val.clone(), "succ", Vec::new())
     }
 
     /// Enforce a scalar variable's declared type/subset constraint on the result
@@ -1113,6 +1129,9 @@ impl Interpreter {
         } else {
             crate::vm::vm_value_helpers::decrement_value(&old)
         };
+        let Some(new_val) = new_val else {
+            return Ok(false);
+        };
         let new_val = match cell_constraint.as_ref().or(env_constraint.as_ref()) {
             Some(constraint) => {
                 crate::vm::vm_value_helpers::wrap_native_int_arithmetic_for_constraint(
@@ -1148,25 +1167,20 @@ impl Interpreter {
         if let ValueView::Scalar(inner) = val.view() {
             return self.decrement_value_smart(inner);
         }
-        if matches!(
-            val.view(),
-            ValueView::Array(..)
-                | ValueView::Hash(_)
-                | ValueView::Pair(..)
-                | ValueView::ValuePair(..)
-        ) {
-            return Err(crate::runtime::did_you_mean::method_not_found(
-                "pred",
-                &crate::value::what_type_name(val),
-            ));
+        if let Some(number) = crate::vm::vm_value_helpers::mixed_in_number(val)
+            && let Some(stepped) = crate::vm::vm_value_helpers::decrement_value(&number)
+        {
+            return Ok(stepped);
         }
         // Route user-defined `.pred` through the Interpreter's unified compiled-first
         // dispatch; missing methods and body exceptions both propagate.
         // An `Int` subclass takes `Int`'s own `postfix:<-->` candidate, as in
         // Rakudo: its payload steps, and a user `.pred` on the subclass is not
         // consulted (`builtins::native_base`).
-        if let Some(payload) = crate::builtins::native_base::numeric_subclass_payload(val) {
-            return Ok(crate::vm::vm_value_helpers::decrement_value(&payload));
+        if let Some(payload) = crate::builtins::native_base::numeric_subclass_payload(val)
+            && let Some(stepped) = crate::vm::vm_value_helpers::decrement_value(&payload)
+        {
+            return Ok(stepped);
         }
         if matches!(val.view(), ValueView::Instance { .. })
             || self.mixin_inner_instance_has_user_method(val, "pred")
@@ -1174,7 +1188,11 @@ impl Interpreter {
         {
             return self.try_compiled_method_or_interpret(val.clone(), "pred", Vec::new());
         }
-        Ok(crate::vm::vm_value_helpers::decrement_value(val))
+        if let Some(stepped) = crate::vm::vm_value_helpers::decrement_value(val) {
+            return Ok(stepped);
+        }
+        // The enum's own `.pred`, or that there is none.
+        self.try_compiled_method_or_interpret(val.clone(), "pred", Vec::new())
     }
 
     /// Propagate a scalar write along the `__mutsu_sigilless_alias::` chain from

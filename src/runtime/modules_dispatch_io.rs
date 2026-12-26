@@ -48,6 +48,7 @@ mod eval_package_exports;
 mod eval_routine_magicals;
 mod eval_type_scans;
 mod eval_var_scan;
+mod role_our_scope_check;
 mod static_default_check;
 mod undeclared_attributes;
 mod undeclared_labels;

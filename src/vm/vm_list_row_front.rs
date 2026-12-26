@@ -141,7 +141,7 @@ impl Interpreter {
         Some(Self::hllize_value(value))
     }
 
-    /// `@!attr.clone` or `EXPR.clone` on a plain list, for the specializing
+    /// `@!attr.clone`, `@x.clone` or `EXPR.clone` on a plain list, for the specializing
     /// tier: the `clone` row's copy, which touches nothing but itself.
     // Cost: O(e), e = elements of the list.
     pub(super) fn spec_list_clone(
@@ -193,8 +193,13 @@ impl Interpreter {
                 arg_sources_idx: None,
                 named_spec_idx: None,
                 ..
-            } if crate::vm::vm_value_helpers::const_str(code, target_name_idx)
-                .starts_with("@!") =>
+            } if {
+                let target = crate::vm::vm_value_helpers::const_str(code, target_name_idx);
+                // `clone` leaves its receiver alone, so a variable's call
+                // (`@x.clone`) has nothing to write back either.
+                target.starts_with("@!")
+                    || target.starts_with('@') && code.const_sym(name_idx) == crate::sym!("clone")
+            } =>
             {
                 name_idx
             }

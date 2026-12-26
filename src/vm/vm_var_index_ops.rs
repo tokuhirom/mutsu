@@ -362,7 +362,8 @@ impl Interpreter {
                     // `X::NoSuchSymbol` Failure (6.e), which the plain read
                     // answers.
                     ValueView::Hash(h) => h.declared_type.as_deref() != Some("PseudoStash"),
-                    ValueView::Array(..) => true,
+                    // A Capture holds the containers of the arguments.
+                    ValueView::Array(..) | ValueView::Capture { .. } => true,
                     ValueView::Instance { class_name, .. } => class_name == crate::sym!("Stash"),
                     _ => false,
                 }
@@ -404,6 +405,8 @@ impl Interpreter {
         self.seq_subscript_on_top()?;
         if !is_positional {
             self.aggregate_key_on_top();
+            self.failure_key_on_top()?;
+            self.hash_key_on_top_through_str()?;
         } else {
             self.array_position_on_top()?;
         }
@@ -437,6 +440,13 @@ impl Interpreter {
             self.stack.truncate(n - 2);
             self.stack.push(elem);
             return Ok(());
+        }
+        if is_positional
+            && let [.., target, index] = self.stack.as_slice()
+            && matches!(index.view(), ValueView::Sub(_))
+        {
+            let target = target.clone();
+            self.place_whatever_capture_index(&target);
         }
         if terminal
             && let [.., target, index] = self.stack.as_slice()
@@ -971,8 +981,12 @@ impl Interpreter {
         if i < 0 || target.is_lazy_match_value() {
             return None;
         }
-        let ValueView::Array(items, kind) = target.view() else {
-            return None;
+        let (items, kind) = match target.view() {
+            ValueView::Array(items, kind) => (items, kind),
+            ValueView::Capture { positional, .. } => {
+                return crate::vm::vm_index_capture::plain_capture_element(positional, i);
+            }
+            _ => return None,
         };
         // Another thread's `push`/`shift` can be restructuring the node; read
         // under its stripe (ADR-0068, #13016). One relaxed load until a second
@@ -1273,15 +1287,12 @@ impl Interpreter {
         {
             return Err(RuntimeError::cannot_lazy("elems"));
         }
-        // `$parts[*]` lists the three part pairs, although `.elems` is 1.
         if is_positional
             && matches!(index.view(), ValueView::Whatever)
-            && matches!(target.view(), ValueView::Instance { class_name, .. }
-                if class_name == crate::sym!("IO::Path::Parts"))
-            && let Some(pairs) =
-                crate::builtins::method_table::io_concurrency::io_path_parts::all_pairs(&target)
+            && matches!(target.view(), ValueView::Instance { .. })
+            && let Some(elements) = self.iterated_whatever_slice(&target)?
         {
-            self.stack.push(Value::array(pairs));
+            self.stack.push(elements);
             return Ok(());
         }
         // `Pkg::{*}` / `$stash{*}`: a stash is a Map of its symbols, so the

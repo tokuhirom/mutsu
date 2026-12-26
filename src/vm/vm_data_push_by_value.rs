@@ -20,6 +20,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if !matches!(target.view(), ValueView::Array(..))
             || self.native_lever_a_user_override_sym(target, crate::sym!("push"))
+            || self.types.wrap_chains_may_reach(target)
         {
             return None;
         }

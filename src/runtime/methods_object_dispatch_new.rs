@@ -2407,11 +2407,11 @@ impl Interpreter {
                     // is a plain predicate check, like an uppercase class
                     // element.
                     if !crate::runtime::methods_object::is_simple_native_ctor_constraint(&elem_type)
-                        && !crate::runtime::attr_assignment_source::converts_contents(
+                        && !self.types.converts_contents(
                             &elem_type, sigil,
                         )
                         && !self.types.constraint_is_user_subset(&elem_type)
-                        && !crate::runtime::types::is_coercion_constraint(&elem_type)
+                        && self.types.coercion_of(&elem_type).is_none()
                         && !(sigil == '@'
                             && crate::runtime::native_types::is_native_array_element_type(
                                 &elem_type,

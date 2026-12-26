@@ -337,8 +337,8 @@ fn gist_item_node(v: &Value) -> String {
         // A Match nested in a list/seq gist renders as its full
         // `Match.gist` (corner-quoted text + sub-captures), not the
         // bare matched string.
-        ValueView::Instance { attributes, .. } if v.is_match_instance() => {
-            crate::runtime::utils::match_gist(&(attributes).as_map(), 0)
+        ValueView::Instance { .. } if v.is_match_instance() => {
+            crate::runtime::utils::match_gist(v, 0)
         }
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
             // A Set/Bag/Mix nested in a list/array gist keeps its

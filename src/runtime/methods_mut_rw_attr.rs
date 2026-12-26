@@ -81,7 +81,7 @@ impl Interpreter {
         // Failure a conversion answers is stored as it is, as a variable of the
         // type holds it.
         let coerces =
-            attr_sigil == '$' && crate::runtime::types::is_coercion_constraint(&type_constraint);
+            attr_sigil == '$' && self.types.coercion_of(&type_constraint).is_some();
         if coerces && crate::runtime::types::is_failure_value(&value) {
             return Ok(value);
         }
