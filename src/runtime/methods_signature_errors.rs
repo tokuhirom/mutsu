@@ -223,7 +223,7 @@ pub(crate) fn argument_types<'a>(args: impl IntoIterator<Item = &'a Value>) -> S
             | crate::value::ValueView::Mixin(..) => {
                 crate::value::types::what_type_name(v)
             }
-            _ => crate::runtime::utils::value_type_name(v).to_string(),
+            _ => crate::runtime::utils::got_type_name(v),
         };
         format!("{name}{smiley}")
     }
@@ -392,6 +392,17 @@ pub(super) fn declared_class_name(name: &str) -> &str {
     name.split('\u{0}').next().unwrap_or(name)
 }
 
+/// The name the tables of built-in methods list the type `name` under: a
+/// container with an element type has its base type's methods.
+// Cost: O(n), n = chars of the name.
+fn catalog_type_name(name: &str) -> &str {
+    match name.split_once('[') {
+        Some(("array", _)) => "Array",
+        Some((base, _)) if crate::compile_shared::is_builtin_type(base) => base,
+        _ => name,
+    }
+}
+
 /// The type a built-in method call's invocant reports in a NoMatch message
 /// and looks its candidates up under: `what_type_name`, except that a list
 /// value names `List`/`Seq` as `.^name` does rather than `Array`.
@@ -467,7 +478,8 @@ pub(crate) fn make_builtin_method_no_match_error(
     );
     make_multi_no_match_error_detailed(
         method_name,
-        &builtin_receiver_type_name(target),
+        &crate::runtime::utils::message_container_name(target)
+            .unwrap_or_else(|| builtin_receiver_type_name(target)),
         concrete,
         profile,
         &[],
@@ -484,16 +496,14 @@ pub(crate) fn make_multi_no_match_error_detailed(
     // A built-in method has no user-visible candidates to list: rakudo's own
     // come from the generated table.
     let from_table: Vec<String>;
+    let catalog_name = catalog_type_name(declared_class_name(invocant_type));
     let candidate_sigs = if candidate_sigs.is_empty()
-        && let Some(sigs) = super::builtin_method_sigs::candidate_signatures(
-            declared_class_name(invocant_type),
-            method_name,
-        ) {
+        && let Some(sigs) = super::builtin_method_sigs::candidate_signatures(catalog_name, method_name) {
         from_table = sigs.iter().map(|s| (*s).to_string()).collect();
         &from_table[..]
     } else if candidate_sigs.is_empty() {
         from_table = crate::builtins::rakudo_candidates::core_method_candidates(
-            declared_class_name(invocant_type),
+            catalog_name,
             method_name,
         )
         .iter()

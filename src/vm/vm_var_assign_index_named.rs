@@ -146,7 +146,7 @@ impl Interpreter {
         } else {
             RuntimeError::new(format!(
                 "Type {} does not support associative indexing.",
-                crate::runtime::utils::value_type_name(target)
+                crate::runtime::utils::got_type_name(target)
             ))
         })
     }
@@ -8131,12 +8131,12 @@ pub(crate) fn subscript_descent_refusal_at(
     if descendable {
         return None;
     }
-    let type_name = crate::runtime::utils::value_type_name(slot);
+    let type_name = crate::runtime::utils::got_type_name(slot);
     Some(if outer_positional {
         // Rakudo renders the offending value with `.gist`, which is what
         // makes a `List` read `(1 2)` and a `Set` read `Set(1 2)` rather
         // than as their space-joined string coercion.
-        RuntimeError::assignment_ro_typename(type_name, &crate::runtime::utils::gist_value(slot))
+        RuntimeError::assignment_ro_typename(&type_name, &crate::runtime::utils::gist_value(slot))
     } else {
         // `X::AdHoc`, the class rakudo's `Any.AT-KEY` raises.
         RuntimeError::new(format!(

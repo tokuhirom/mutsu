@@ -26,7 +26,9 @@
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, ReceiverPlace, RowFlags};
 use crate::runtime::Interpreter;
-use crate::runtime::methods_signature_errors::{make_no_candidates_error, make_x_immutable_error};
+use crate::runtime::methods_signature_errors::{
+    builtin_method_no_match, make_no_candidates_error, make_x_immutable_error,
+};
 use crate::runtime::utils::{is_shaped_array, make_empty_array_failure_what};
 use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
 
@@ -190,9 +192,8 @@ fn apply(
 }
 
 /// `@a.grab` / `@a.grab($n)` / `@a.grab(*)`: remove random elements and return
-/// them (a bare element for no argument, a `Seq` otherwise). Only a plain `@`
-/// array grabs here, and `None` declines an argument shape the generic path
-/// should report (a Callable count).
+/// them (a bare element for no argument, a `Seq` otherwise). A negative count
+/// grabs every element, as rakudo's does.
 // Cost: O(n * k), n = elements, k = grabbed (one in-place `splice` each).
 fn grab_row(
     interp: &mut Interpreter,
@@ -200,10 +201,15 @@ fn grab_row(
     args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    place.name().filter(|name| name.starts_with('@'))?;
-    let ValueView::Array(items, ArrayKind::Array) = place.value().view() else {
+    let ValueView::Array(items, kind) = place.value().descalarize().view() else {
         return None;
     };
+    if !kind.is_real_array() {
+        return None;
+    }
+    if args.len() > 1 {
+        return Some(Err(builtin_method_no_match(place.value(), "grab", args)));
+    }
     // A `Callable` count is called with the element count (§9.165).
     let counted = match args.first() {
         Some(arg) if arg.as_sub().is_some() => {
@@ -223,13 +229,20 @@ fn grab_row(
     let want = match args.first().map(Value::view) {
         None => None,
         Some(ValueView::Whatever) => Some(pool.len()),
-        Some(ValueView::Int(i)) => Some(i.max(0) as usize),
+        Some(ValueView::Int(i)) => Some(usize::try_from(i).unwrap_or(pool.len())),
         Some(ValueView::Num(f)) if f.is_infinite() && f > 0.0 => Some(pool.len()),
+        Some(ValueView::Num(f)) if !f.is_nan() => {
+            Some(if f <= -1.0 { pool.len() } else { f as usize })
+        }
+        Some(ValueView::Rat(n, d)) if d != 0 => {
+            Some(usize::try_from(n / d).unwrap_or(pool.len()))
+        }
+        Some(ValueView::Nil) => Some(0),
+        Some(ValueView::Package(name)) => {
+            return Some(Err(RuntimeError::numeric_uninitialized(name.as_str())));
+        }
         _ => return None,
     };
-    if args.len() > 1 {
-        return None;
-    }
     let take = want.unwrap_or(1).min(pool.len());
     let mut picked = Vec::with_capacity(take);
     for _ in 0..take {
