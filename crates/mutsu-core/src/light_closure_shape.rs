@@ -81,6 +81,9 @@ pub struct LightClosureShape {
     /// (`CompiledCode::derive_topic_param_code`), which the closure's
     /// signature does not name.
     pub topic_param: bool,
+    /// The slot of the first parameter: 0, or that of a topic held in a slot,
+    /// which comes after the body's own.
+    pub first_param: u32,
     /// The body calls a routine by name. The name is resolved, and an
     /// argument's container found, through the frame's env, so the light call
     /// gives the body an env tier that reads the closure's capture ahead of
@@ -164,6 +167,14 @@ impl LightClosureShape {
     #[inline]
     pub fn declares(&self, cc: &CompiledCode) -> bool {
         self.params as usize != cc.locals.len()
+    }
+
+    /// Which argument the slot `slot` holds, `None` for one of the body's own.
+    // Cost: O(1).
+    #[inline]
+    pub fn arg_of_slot(&self, slot: u32) -> Option<usize> {
+        let arg = slot.checked_sub(self.first_param)?;
+        (arg < self.params).then_some(arg as usize)
     }
 
     /// Whether the body resolves names in the closure's capture, for which the
@@ -754,7 +765,9 @@ impl LightClosureShape {
         }
         // The parameters are the leading slots, and a declared slot is read
         // only after its declaration.
-        let params = if declared == 0 {
+        let params = if topic_param {
+            1
+        } else if declared == 0 {
             cc.locals.len() as u32
         } else {
             declared.trailing_zeros()
@@ -790,6 +803,11 @@ impl LightClosureShape {
             topic_read_after_method: topic_param && topic_read_after_method(cc),
             params,
             topic_param,
+            first_param: if topic_param {
+                cc.locals.len() as u32 - 1
+            } else {
+                0
+            },
             named_calls,
             sourced_captures: sourced_captures.into_boxed_slice(),
             named_captures: named_captures.into_boxed_slice(),
