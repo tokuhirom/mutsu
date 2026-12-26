@@ -55,6 +55,15 @@ pub enum OpPrecedence {
     Other,
 }
 
+/// Whether a user's infix symbol of `ulen` bytes at the start of `r` is taken
+/// before the built-in one of `builtin_len` bytes there (0: none): a longer
+/// one is, and so is one that adds candidates to `?|`, `?^` or `?&`, whose
+/// built-in form asks no user candidate.
+// Cost: O(1).
+fn user_symbol_wins(r: &str, ulen: usize, builtin_len: usize) -> bool {
+    builtin_len > 0 && (ulen > builtin_len || ulen == builtin_len && r.starts_with('?'))
+}
+
 pub fn classify_base_op(op: &str) -> OpPrecedence {
     // Strip all meta prefixes to find the base operator
     let mut s = op;
@@ -161,7 +170,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             // matches here (`builtin_len == 0`, e.g. a word operator `rr`), leave
             // it to the normal custom-infix machinery, which honors the operator's
             // associativity/precedence traits.
-            if builtin_len > 0 && ulen > builtin_len && is_additive_level {
+            if user_symbol_wins(r, ulen, builtin_len) && is_additive_level {
                 let r2 = &r[ulen..];
                 let (r2, _) = ws(r2)?;
                 let (r2, right) = multiplicative_expr(r2).map_err(|err| {
@@ -180,7 +189,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             // (`is equiv(&[~])`): the built-in prefix of it must not be taken
             // here either, or `1 +++ 2` reads as `1 + (++2)`. Stop this layer
             // and let the operator's own level take the whole token.
-            if builtin_len > 0 && ulen > builtin_len {
+            if user_symbol_wins(r, ulen, builtin_len) {
                 break;
             }
         }
@@ -383,7 +392,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                     Some(level) => level == crate::parser::stmt::simple::PREC_MULTIPLICATIVE,
                     None => true, // trait-less infix defaults to additive precedence, but see below
                 };
-            if builtin_len > 0 && ulen > builtin_len && is_multiplicative_level {
+            if user_symbol_wins(r, ulen, builtin_len) && is_multiplicative_level {
                 let r2 = &r[ulen..];
                 let (r2, _) = ws(r2)?;
                 let (r2, right) = multiplicative_operand(r2).map_err(|err| {
@@ -402,7 +411,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
             // (`is equiv(&[~])`): the built-in prefix of it must not be taken
             // here either, or `1 +++ 2` reads as `1 + (++2)`. Stop this layer
             // and let the operator's own level take the whole token.
-            if builtin_len > 0 && ulen > builtin_len {
+            if user_symbol_wins(r, ulen, builtin_len) {
                 break;
             }
         }
