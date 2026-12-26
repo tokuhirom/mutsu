@@ -91,6 +91,35 @@ impl Interpreter {
     }
 
 
+    /// The missing element the calling frame's `source` is bound to
+    /// (`my $v := %h<x>`), when its slot `slot` holds the deferred token and
+    /// `arg` is what the token reads as: a method argument carries the value
+    /// only, and an `is rw` parameter binds the element (#24468).
+    // Cost: O(1), plus the token's walk to its element.
+    pub(crate) fn caller_slot_token(&self, source: &str, slot: u32, arg: &Value) -> Option<Value> {
+        let frame = self.call_frames.last()?;
+        if frame.caller_code == 0 || slot == u32::MAX {
+            return None;
+        }
+        // SAFETY: `caller_code` is the address of the `CompiledCode` the
+        // caller was running when it pushed this frame; that caller is
+        // suspended until the frame pops, so its code is alive while the
+        // frame is on `call_frames` (as in `caller_slot_cell`).
+        let caller = unsafe { &*(frame.caller_code as *const crate::opcode::CompiledCode) };
+        let slot = slot as usize;
+        if caller.locals.get(slot).map(String::as_str) != Some(source) {
+            return None;
+        }
+        let base = frame.saved_locals_base.as_ref()?.base();
+        if self.locals.base().checked_sub(base)? != caller.locals.len() {
+            return None;
+        }
+        let token = self.locals.all_slots().get(base + slot)?;
+        (token.hash_entry_ref_denotes_container()
+            && token.hash_entry_read().same_binding(arg.unwrap_varref()))
+        .then(|| token.clone())
+    }
+
     /// Whether [`Self::caller_slot_promote`] will bind `arg`'s source slot.
     // Cost: O(1).
     pub(crate) fn caller_slot_promotable(&self, source: &str, slot: u32, arg: &Value) -> bool {

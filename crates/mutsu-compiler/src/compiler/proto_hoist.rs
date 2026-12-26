@@ -29,7 +29,7 @@ impl Compiler {
         else {
             return;
         };
-        self.note_operator_decl(&name.resolve());
+        self.note_operator_decl(name.as_str());
         // ADR-19656: a `proto` makes the name a dispatcher, not one
         // body a forward call could link to.
         self.trir_forward_declare(*name, None);
@@ -44,7 +44,7 @@ impl Compiler {
         // `exec_register_proto_sub_op` skips it like every other `__`
         // trait.
         let body_local =
-            self.in_lexical_scope && !self.lexical_dup_routines.contains(&name.resolve());
+            self.in_lexical_scope && !self.lexical_dup_routines.contains(name.as_str());
         let arguments = self.compile_proto_trait_args(custom_traits, trait_args);
         let pass = crate::ast::DeclPass {
             lexical_hoist: body_local,
@@ -62,7 +62,7 @@ impl Compiler {
             || (significant.len() == 1 && matches!(significant[0], Stmt::Expr(Expr::Whatever)));
         if !*is_method && !trivial {
             let compiled_routine_key = self.compile_sub_body(
-                &name.resolve(),
+                name.as_str(),
                 params,
                 param_defs,
                 return_type.as_ref(),
@@ -77,7 +77,7 @@ impl Compiler {
             self.code
                 .set_proto_decl_compiled_routine_key(idx, compiled_routine_key);
         } else if !*is_method {
-            self.note_proto_signature_captures(&name.resolve(), param_defs);
+            self.note_proto_signature_captures(name.as_str(), param_defs);
         }
         self.code.emit(OpCode::RegisterDecl(idx));
     }

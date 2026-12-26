@@ -28,9 +28,10 @@ pub(super) struct ClassBodyType {
 pub(super) type ClassBodyTypes = HashMap<String, ClassBodyType>;
 
 /// The spelling of the type `stmt` declares, the name it is registered under
-/// in a class or role stored as `package`, and the id in that name (0: none).
+/// in a class or role stored as `package`, where that is known here, and the
+/// id in that name (0: none).
 // Cost: O(n), n = length of the names.
-fn declared(stmt: &Stmt, package: &str) -> Option<(String, String, u64)> {
+fn declared(stmt: &Stmt, package: Option<&str>) -> Option<(String, Option<String>, u64)> {
     let (name, lexical_id) = match stmt {
         Stmt::ClassDecl {
             name,
@@ -61,10 +62,20 @@ fn declared(stmt: &Stmt, package: &str) -> Option<(String, String, u64)> {
         return None;
     }
     let decl_id = lexical_id.unwrap_or_default();
-    let registered = match decl_id {
+    let package = match stmt {
+        // A `my subset` is stored under the source name of its owner.
+        Stmt::SubsetDecl { is_my: true, .. } => {
+            package.map(|package| package.split('\u{0}').next().unwrap_or_default())
+        }
+        // The run time chooses the key of an enum of a lexical class
+        // (`enum_storage_key`).
+        Stmt::EnumDecl { .. } => package.filter(|package| !package.contains('\u{0}')),
+        _ => package,
+    };
+    let registered = package.map(|package| match decl_id {
         0 => format!("{package}::{spelled}"),
         id => format!("{package}::{spelled}\u{0}{id}"),
-    };
+    });
     Some((spelled, registered, decl_id))
 }
 
@@ -82,12 +93,10 @@ impl Compiler {
         let mut types = ClassBodyTypes::new();
         let frames_around = self.enclosing_scopes.len() + self.local_scopes.len();
         for stmt in crate::ast::scope_members(body) {
-            if let Some((spelled, registered, decl_id)) =
-                declared(stmt, package.unwrap_or_default())
-            {
+            if let Some((spelled, registered, decl_id)) = declared(stmt, package) {
                 // A stub and its completion share the stub's registration.
                 types.entry(spelled).or_insert_with(|| ClassBodyType {
-                    registered: package.map(|_| registered),
+                    registered,
                     decl_id,
                     frames_around,
                 });

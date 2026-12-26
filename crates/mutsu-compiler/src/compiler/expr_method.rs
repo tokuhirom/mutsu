@@ -494,7 +494,7 @@ impl Compiler {
                 self.code
                     .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries))
             });
-            self.note_coercion_receiver(Some(&name.resolve()), args, target);
+            self.note_coercion_receiver(Some(name.as_str()), args, target);
             self.code.emit(OpCode::CallMethodMut {
                 name_idx,
                 arity,
@@ -1198,7 +1198,7 @@ impl Compiler {
         let name_idx = self.add_method_name_constant(name, args);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
-        self.note_coercion_receiver(Some(&name.resolve()), args, target);
+        self.note_coercion_receiver(Some(name.as_str()), args, target);
         self.code.emit(OpCode::CallMethod {
             name_idx,
             arity,

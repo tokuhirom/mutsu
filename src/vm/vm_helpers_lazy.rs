@@ -1376,6 +1376,11 @@ impl Interpreter {
         // an iterator whose methods have side effects can tell (#17628).
         let pull_one = crate::builtins::method_table::seq_pulls_one(method);
         if crate::builtins::method_table::seq_consumes(method) {
+            // A temporary (`(...).flat.Array`) is held here alone, by `target`
+            // and `body`: it is its own consumed copy.
+            if body.is_sole_unread(2) {
+                return Ok(target);
+            }
             let (items, outcome) = if pull_one {
                 body.take(|source, out| {
                     out.reads_values = !target.is_unread_list();

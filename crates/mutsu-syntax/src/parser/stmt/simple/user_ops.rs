@@ -43,6 +43,9 @@ fn starts_sigil_variable(input: &str, op: &str) -> bool {
 /// Returns `(full_name, consumed_len)` when input begins with an in-scope
 /// `prefix:<...>` operator symbol.
 pub fn match_user_declared_prefix_op(input: &str) -> Option<(String, usize)> {
+    if !crate::parser::expr::USER_PREFIX_STARTS.may_start(input) {
+        return None;
+    }
     // Phase 1 (scope table borrowed): collect the operators the input starts
     // with. The sigil-variable probe of phase 2 is a real parse, which mints
     // and records anonymous state names in this same table, so it must run
@@ -111,6 +114,9 @@ pub fn match_user_declared_prefix_op(input: &str) -> Option<(String, usize)> {
 /// Returns `(full_name, consumed_len)` when input begins with an in-scope
 /// `postfix:<...>` operator symbol.
 pub fn match_user_declared_postfix_op(input: &str) -> Option<(String, usize)> {
+    if !crate::parser::expr::USER_POSTFIX_STARTS.may_start(input) {
+        return None;
+    }
     SCOPES.with(|s| {
         let scopes = s.borrow();
         fn op_of(name: &str) -> Option<&str> {
@@ -216,6 +222,9 @@ pub fn is_user_defined_infix(symbol: &str) -> bool {
 /// `infix:<...>` operator symbol. This handles both non-alphabetic symbols
 /// (e.g. `©`, `×`) and mixed symbols containing non-word characters (e.g. `_<_`).
 pub fn match_user_declared_infix_symbol_op(input: &str) -> Option<(String, usize)> {
+    if !crate::parser::expr::USER_INFIX_STARTS.may_start(input) {
+        return None;
+    }
     SCOPES.with(|s| {
         let scopes = s.borrow();
         let mut best: Option<(String, usize)> = None;
@@ -679,6 +688,9 @@ pub fn match_user_declared_circumfix_op(input: &str) -> Option<(String, usize, S
 /// Returns `(full_name, open_len, close_delim)` when input begins with an in-scope
 /// `postcircumfix:<open close>` operator's opening delimiter.
 pub fn match_user_declared_postcircumfix_op(input: &str) -> Option<(String, usize, String)> {
+    if !crate::parser::expr::USER_POSTFIX_STARTS.may_start(input) {
+        return None;
+    }
     SCOPES.with(|s| {
         let scopes = s.borrow();
         let mut best: Option<(String, usize, String)> = None;
