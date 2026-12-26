@@ -7,8 +7,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **98.2%** (1338/1363) |
-| file parity | 98.9% (5303/5362) |
+| **dist parity** (published headline) | **98.2%** (1339/1364) |
+| file parity | 98.9% (5305/5364) |
 | assertion parity | 99.7% |
 | accepted divergences (out of the KPI, ADR-0130) | 11 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
@@ -17,11 +17,11 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 |---|---|
 | `blocked_dep` | 3 |
 | `blocked_load` | 1 |
-| `green` | 1338 |
-| `no_baseline` | 332 |
+| `green` | 1339 |
+| `no_baseline` | 333 |
 | `partial` | 19 |
 | `red` | 6 |
-| `skipped` | 17 |
+| `skipped` | 15 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
 ## Regressed since the previous ledger
@@ -33,17 +33,7 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-- `Audio::Hydrogen` 0.0.7: green → partial (1 file lost parity: `t/030-song.t`)
-- `Audio::Icecast` 0.0.6: green → partial (2 files lost parity: `t/020-stats-basic.t`, `t/030-listeners-basic.t`)
-- `Grammar::PrettyErrors` 0.0.7: green → partial (2 files lost parity: `t/02-no-ws.rakutest`, `t/04-context.rakutest`)
-- `Jupyter::Chatbook` 0.3.9: green → partial (1 file lost parity: `t/05-autocomplete.rakutest`)
-- `Jupyter::Kernel` 1.0.5: green → partial (1 file lost parity: `t/05-autocomplete.rakutest`)
-- `LibTmux` 0.0.2-alpha.1: green → blocked_load
-- `Monitor::Monit` 0.0.6: green → partial (1 file lost parity: `t/030-status.t`)
-- `PDF` 0.6.17: green → partial (4 files lost parity: `t/cos-tie-entry.t`, `t/cos-tie-index.t`, `t/cos-type-xref.t`, …)
-- `ParaSeq` 0.2.7: green → partial (1 file lost parity: `t/01-basic.rakutest`)
-- `Webraku` 0.0.2: green → partial (2 files lost parity: `t/01-html.t`, `t/06-threads.t`)
-- `XML::Class` 0.0.11: green → partial (3 files lost parity: `t/060-simple-content.t`, `t/065-country.t`, `t/110-custom.t`)
+_None._
 
 ## Distributions
 
@@ -71,7 +61,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Adverb::Eject` | 0.0.5 | green | 1/1 |
 | `AI::FANN` | 0.2.0 | no_baseline | — |
 | `AI::Gator` | 0.0.14 | green | 2/2 |
-| `Air` | 0.1.32 | skipped | — |
+| `Air` | 0.1.32 | green | 2/2 |
 | `Air-Plugin-RakuDoc` | 0.2.1 | skipped | — |
 | `Air::Examples` | 0.0.26 | green | 1/1 |
 | `Air::Play` | 0.0.12 | green | 1/1 |
@@ -126,7 +116,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `App::InstallerMaker::WiX` | 0.4 | green | 1/1 |
 | `App::IRC::Log` | 0.0.54 | no_baseline | — |
 | `App::JSONDiff` | 0.0.3 | green | 1/1 |
-| `App::Lorea` | 0.2.6 | skipped | — |
+| `App::Lorea` | 0.2.6 | no_baseline | — |
 | `App::Mi6` | 3.0.9 | green | 1/1 |
 | `App::MoarVM::Debug` | 0.4 | green | 1/1 |
 | `App::MoarVM::HeapAnalyzer::Model` | 0.2 | blocked_load | — |
