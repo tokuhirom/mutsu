@@ -489,6 +489,15 @@ pub(crate) fn make_multi_no_match_error_detailed(
         ) {
         from_table = sigs.iter().map(|s| (*s).to_string()).collect();
         &from_table[..]
+    } else if candidate_sigs.is_empty() {
+        from_table = crate::builtins::rakudo_candidates::core_method_candidates(
+            declared_class_name(invocant_type),
+            method_name,
+        )
+        .iter()
+        .map(|candidate| candidate.signature.trim_start_matches(':').to_string())
+        .collect();
+        &from_table[..]
     } else {
         candidate_sigs
     };
