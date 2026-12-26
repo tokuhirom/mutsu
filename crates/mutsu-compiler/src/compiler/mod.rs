@@ -6485,6 +6485,10 @@ impl Compiler {
         match iterable {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => iterable.container_var_key(),
             Expr::ArrayLiteral(items) if items.len() == 1 => items[0].container_var_key(),
+            // `for ($s)` is `for $s`.
+            Expr::Grouped(inner) if matches!(inner.as_ref(), Expr::Var(_)) => {
+                inner.container_var_key()
+            }
             // The items of `@a.pairs.reverse` are pairs, not elements of `@a`:
             // written back, they replaced the elements.
             Expr::MethodCall { target, .. }

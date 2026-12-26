@@ -90,6 +90,7 @@ Can only use 'is rw' on a scalar ('$' sigil) parameter, not '{name}'"
 pub(super) fn collect_nested_group_vars<'a>(
     input: &'a str,
     vars: &mut Vec<DestructureVar>,
+    scope: &str,
     depth: usize,
 ) -> Result<(&'a str, SignatureGroup), PError> {
     if depth > 128 {
@@ -106,7 +107,7 @@ pub(super) fn collect_nested_group_vars<'a>(
             break;
         }
         if r.starts_with('(') {
-            let (rest, group) = collect_nested_group_vars(r, vars, depth + 1)?;
+            let (rest, group) = collect_nested_group_vars(r, vars, scope, depth + 1)?;
             members.push(group);
             r = rest;
         } else if let Some(after_backslash) = sigilless_or_type_capture(r) {
@@ -137,6 +138,7 @@ pub(super) fn collect_nested_group_vars<'a>(
                     b'&' => "&",
                     _ => "",
                 };
+                super::refuse_listed_twigil(r, scope)?;
                 let (r2, n) = crate::parser::stmt::lexical_var_name(r)?;
                 // `$b ($c, $d)` destructures the value of `$b` as well.
                 if ws(r2)?.0.starts_with('(') {

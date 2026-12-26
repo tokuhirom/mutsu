@@ -38,7 +38,9 @@ pub fn package_decl_my(input: &str) -> PResult<'_, Stmt> {
 }
 
 pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
-    let rest = keyword("package", input).ok_or_else(|| PError::expected("package declaration"))?;
+    let header =
+        keyword("package", input).ok_or_else(|| PError::expected("package declaration"))?;
+    let rest = header;
     let (rest, (name, name_span, is_anon)) = super::package_syntax::package_name_or_anon(
         rest,
         crate::anon_names::next_anon_package_name,
@@ -46,6 +48,7 @@ pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     let (rest, adverbs) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
     let (rest, mut traits) = super::package_traits::parse_package_is_traits(rest)?;
+    super::package_syntax::require_definition(header, rest, "package")?;
     super::package_syntax::require_block(rest, "package")?;
     // The body, too, can name the package (`package Q { say (Q, 1) }`).
     if !is_anon {
