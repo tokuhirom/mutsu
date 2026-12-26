@@ -12,6 +12,7 @@
 //! and the regex's installed closure scope.
 
 use super::super::*;
+use super::regex_alias_var_call::InterpCallCase;
 pub(in crate::runtime) use crate::regex_syntax::code_interp::code_interp_close;
 
 
@@ -35,7 +36,19 @@ pub(super) fn scoped_interpolation(
 
 /// The start of the name a regex of an interpolated list is called by
 /// (`Interpreter::regexes_by_reference`).
-pub(super) const LISTED_REGEX: &str = "__mutsu_listed_regex_";
+pub(super) use crate::regex_named_lookup::LISTED_REGEX;
+
+/// `text`, the source of a value that is no regex, under the `:i` / `:m` in
+/// force around its interpolation. A `Regex` value keeps its own adverbs.
+// Cost: O(n), n = the length of the text.
+pub(super) fn under_case(text: String, case: InterpCallCase) -> String {
+    match (case.ignore_case, case.ignore_mark) {
+        (false, false) => text,
+        (true, false) => format!("[:i {text}]"),
+        (false, true) => format!("[:m {text}]"),
+        (true, true) => format!("[:i :m {text}]"),
+    }
+}
 
 impl Interpreter {
     /// The env a regex code interpolation (`<{ code }>`, `$( code )`,
@@ -81,7 +94,7 @@ impl Interpreter {
     /// The regex source a [`RegexAtom::CodeInterp`] atom matches as at this
     /// point of the match: `code` run on this interpreter, its result as an
     /// escaped literal (`list: false`) or as an alternation over its elements
-    /// (`list: true`), prefixed with `:i` under `ignore_case`. `None` when the
+    /// (`list: true`), under the `case` of the atom ([`under_case`]). `None` when the
     /// code throws; the error is parked in `PENDING_REGEX_ERROR` for the match
     /// entry point to re-raise. A `Regex` result comes with the scope it closed
     /// over, which its pattern is matched in ([`scoped_interpolation`]).
@@ -95,7 +108,7 @@ impl Interpreter {
         as_regex: bool,
         caps: &RegexCaptures,
         chars: &[char],
-        ignore_case: bool,
+        case: InterpCallCase,
     ) -> Option<InterpolatedSource> {
         let target: String = chars.iter().collect();
         let env = self.regex_code_interp_env(code, caps, &target);
@@ -117,7 +130,7 @@ impl Interpreter {
                 return None;
             }
         };
-        let mut pattern = String::from(if ignore_case { ":i " } else { "" });
+        let mut pattern = String::new();
         // A named regex is the regex it stands for (`$(&g)`).
         let value = if list {
             value
@@ -126,19 +139,19 @@ impl Interpreter {
         };
         let mut scope = None;
         if list {
-            let (alternation, regexes) = self.listed_interpolation_source(value, as_regex)?;
+            let (alternation, regexes) = self.listed_interpolation_source(value, as_regex, case)?;
             pattern.push_str(&alternation);
             scope = regexes;
         } else if let ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) = value.view() {
             // A `Regex` value is matched as a pattern, as `<$re>` does.
-            pattern.push_str(&regex_alternation_sources(&value, as_regex)[0]);
+            pattern.push_str(&regex_alternation_sources(&value, as_regex, case)[0]);
             scope = value.regex_closure_scope();
         } else if as_regex {
             let text = value.to_string_value();
             if !self.admits_regex_source(&text) {
                 return None;
             }
-            pattern.push_str(&text);
+            pattern.push_str(&under_case(text, case));
         } else {
             // An empty string matches the empty string (`/x $("")/` is `x`),
             // not a null pattern: spell it as the empty quoted literal.
@@ -146,7 +159,10 @@ impl Interpreter {
             if text.is_empty() {
                 pattern.push_str("''");
             } else {
-                pattern.push_str(&crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&text));
+                pattern.push_str(&under_case(
+                    crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&text),
+                    case,
+                ));
             }
         }
         Some((pattern, scope))
@@ -160,6 +176,7 @@ impl Interpreter {
         &mut self,
         value: Value,
         as_regex: bool,
+        case: InterpCallCase,
     ) -> Option<InterpolatedSource> {
         // `.list` of a not-yet-run `.map`/`.grep` is a List that reifies
         // as it is read (#21063): read it whole before walking it.
@@ -169,28 +186,25 @@ impl Interpreter {
             self.park_regex_code_error(e);
             return None;
         }
-        let (value, scope) = match self.regexes_by_reference(&value) {
-            Some((named, regexes)) => (named, Some(regexes)),
-            None => (value, None),
-        };
+        let (value, scope) = self.regexes_by_reference(&value);
         if as_regex && !self.admits_regex_sources(&value) {
             return None;
         }
-        let alts = regex_alternation_sources(&value, as_regex);
+        let alts = regex_alternation_sources(&value, as_regex, case);
         let mut pattern = String::new();
         crate::runtime::regex_parser::RegexParser::push_regex_interpolated_alternation(&mut pattern, &alts);
         Some((pattern, scope))
     }
 
-    /// The list `value` with each regex in it whose source does not stand for
-    /// it (a named regex, a wrapped one, one that closed over a scope) replaced
-    /// by the assertion `<.&name>`, and the scope that holds them under those
-    /// names. `None` when it holds none.
+    /// The elements of the list `value`, with each regex among them whose
+    /// source does not stand for it (a named regex, a wrapped one, one that
+    /// closed over a scope) replaced by the assertion `<.&name>`, and the scope
+    /// that holds them under those names, if there are any.
     // Cost: O(k), k = the elements.
     pub(super) fn regexes_by_reference(
         &self,
         value: &Value,
-    ) -> Option<(Value, std::sync::Arc<crate::value::ValueMap>)> {
+    ) -> (Value, Option<std::sync::Arc<crate::value::ValueMap>>) {
         let mut regexes = crate::value::ValueMap::default();
         // One regex is a list of itself.
         let one = [value.clone()];
@@ -200,12 +214,9 @@ impl Interpreter {
             .iter()
             .enumerate()
             .map(|(at, item)| {
-                let regex = item
-                    .clone()
-                    .into_deref()
-                    .into_descalarized()
-                    .without_regex_roles();
-                let regex = &regex;
+                // `($r, 6)` holds the variable's container.
+                let item = item.clone().into_deref().into_descalarized();
+                let regex = &item.clone().without_regex_roles();
                 let by_reference = match regex.view() {
                     ValueView::Routine { is_regex: true, .. } => true,
                     ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
@@ -214,7 +225,7 @@ impl Interpreter {
                     _ => false,
                 };
                 if !by_reference {
-                    return item.clone();
+                    return item;
                 }
                 let name = format!("&{LISTED_REGEX}{at}");
                 let reference = Value::regex(format!("<.{name}>"));
@@ -222,7 +233,8 @@ impl Interpreter {
                 reference
             })
             .collect();
-        (!regexes.is_empty()).then(|| (Value::array(items), std::sync::Arc::new(regexes)))
+        let scope = (!regexes.is_empty()).then(|| std::sync::Arc::new(regexes));
+        (Value::array(items), scope)
     }
 
 
@@ -242,9 +254,9 @@ impl Interpreter {
         as_regex: bool,
         chars: &[char],
         current_caps: &RegexCaptures,
-        context: (bool, Option<Symbol>),
+        context: (InterpCallCase, Option<Symbol>),
     ) -> Option<std::sync::Arc<RegexPattern>> {
-        let (ignore_case, rule_pkg) = context;
+        let (case, rule_pkg) = context;
         self.with_regex_rule_package_context(rule_pkg, |interp| {
             let (source, scope) = interp.regex_code_interp_pattern(
                 code,
@@ -252,7 +264,7 @@ impl Interpreter {
                 as_regex,
                 current_caps,
                 chars,
-                ignore_case,
+                case,
             )?;
             Some(scoped_interpolation(interp.parse_regex(&source)?, scope))
         })
@@ -297,7 +309,7 @@ impl Interpreter {
         pos: usize,
         current_caps: &RegexCaptures,
         pkg: Symbol,
-        ignore_case: bool,
+        case: InterpCallCase,
     ) -> Vec<(usize, RegexCaptures)> {
         let Some((source, scope)) = self.with_rule_self(code, chars, pos, pkg, |interp| {
             interp.regex_code_interp_pattern(
@@ -306,7 +318,7 @@ impl Interpreter {
                 as_regex,
                 current_caps,
                 chars,
-                ignore_case,
+                case,
             )
         }) else {
             return Vec::new();
@@ -324,15 +336,24 @@ impl Interpreter {
 /// literal (or, under `as_regex`, as its own text, which the assertion
 /// forms `<@x>` / `<$x>` parse as regex source). A non-list value is a
 /// one-element list. A source of a list is a group, so that a `||` or an
-/// adverb in it stays its own.
+/// adverb in it stays its own. `case` holds for what is no regex.
 ///
 /// Cost: O(k + r), k = the elements, r = their rendered length.
-pub(in crate::runtime) fn regex_alternation_sources(value: &Value, as_regex: bool) -> Vec<String> {
+pub(in crate::runtime) fn regex_alternation_sources(
+    value: &Value,
+    as_regex: bool,
+    case: InterpCallCase,
+) -> Vec<String> {
     let render = |elt: &Value| match elt.view() {
         ValueView::Regex(pat) => pat.to_string(),
         ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
-        _ if as_regex => elt.to_string_value(),
-        _ => crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&elt.to_string_value()),
+        _ if as_regex => under_case(elt.to_string_value(), case),
+        _ => under_case(
+            crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(
+                &elt.to_string_value(),
+            ),
+            case,
+        ),
     };
     let listed = |elt: &Value| match elt.view() {
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => render(elt),
