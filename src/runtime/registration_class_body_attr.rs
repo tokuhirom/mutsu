@@ -91,7 +91,7 @@ impl Interpreter {
             // A seeded default (the type object an attribute with no
             // initializer starts as) is not written, so not checked here.
             decl.default.as_ref().filter(|_| {
-                !decl.default_is_seed && !(decl.sigil == '$' && (decl.is_my || decl.is_our))
+                decl.where_constraint.is_none() && !decl.default_is_seed && !(decl.sigil == '$' && (decl.is_my || decl.is_our))
             }),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
@@ -198,13 +198,21 @@ impl Interpreter {
         if !is_type_object && !crate::runtime::types::value_is_defined(val) {
             return Ok(());
         }
+        // `= False`, `= pi` and `= 3i` are terms and an expression to rakudo,
+        // whose values are checked when the instance is built.
+        if !from_default_trait
+            && (matches!(val.view(), ValueView::Bool(_) | ValueView::Complex(..))
+                || val.as_num().is_some_and(is_named_constant))
+        {
+            return Ok(());
+        }
         let Some(base) = type_constraint.map(str::to_string) else {
             return Ok(());
         };
-        // A user `subset` is a refinement checked when the instance is built
+        // A `subset` (`UInt` is one) is a refinement checked when the instance is built
         // (its `where` may even depend on the run-time environment, e.g.
         // `subset DevicePath of Str where { .IO ~~ :e }`), never at declaration.
-        if self.types.constraint_is_user_subset(&base) {
+        if base == "UInt" || self.types.constraint_is_user_subset(&base) {
             return Ok(());
         }
         let smiley = type_smiley.unwrap_or("_");
@@ -441,7 +449,7 @@ impl Interpreter {
             // initializer starts as) is not written, so not checked here. The
             // container of a `my $.x` checks what it is assigned.
             decl.default.as_ref().filter(|_| {
-                !decl.default_is_seed && !(decl.sigil == '$' && (decl.is_my || decl.is_our))
+                decl.where_constraint.is_none() && !decl.default_is_seed && !(decl.sigil == '$' && (decl.is_my || decl.is_our))
             }),
             decl.type_constraint.as_deref(),
             decl.type_smiley.as_deref(),
@@ -810,4 +818,12 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether `n` is the value of a numeric term (`pi`, `e`, `tau`, `Inf`,
+/// `NaN`), which the parser folds to its number.
+// Cost: O(1).
+fn is_named_constant(n: f64) -> bool {
+    use std::f64::consts::{E, PI, TAU};
+    !n.is_finite() || [E, PI, TAU].contains(&n)
 }

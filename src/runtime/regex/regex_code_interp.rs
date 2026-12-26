@@ -130,6 +130,13 @@ impl Interpreter {
                 self.park_regex_code_error(e);
                 return None;
             }
+            let value = match self.regexes_by_reference(&value) {
+                Some((named, regexes)) => {
+                    scope = Some(regexes);
+                    named
+                }
+                None => value,
+            };
             let alts = regex_alternation_sources(&value, as_regex);
             crate::runtime::regex_parser::RegexParser::push_regex_interpolated_alternation(&mut pattern, &alts);
         } else if let ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) = value.view() {
@@ -149,6 +156,42 @@ impl Interpreter {
             }
         }
         Some((pattern, scope))
+    }
+
+    /// The list `value` with each regex in it whose source does not stand for
+    /// it (a named regex, a wrapped one, one that closed over a scope) replaced
+    /// by the assertion `<.&name>`, and the scope that holds them under those
+    /// names. `None` when it holds none.
+    // Cost: O(k), k = the elements.
+    fn regexes_by_reference(
+        &self,
+        value: &Value,
+    ) -> Option<(Value, std::sync::Arc<crate::value::ValueMap>)> {
+        let mut regexes = crate::value::ValueMap::default();
+        let items: Vec<Value> = value
+            .as_list_items()?
+            .iter()
+            .enumerate()
+            .map(|(at, item)| {
+                let regex = item.clone().into_deref().into_descalarized();
+                let regex = &regex;
+                let by_reference = match regex.view() {
+                    ValueView::Routine { is_regex: true, .. } => true,
+                    ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
+                        regex.regex_closure_scope().is_some() || self.regex_value_is_wrapped(regex)
+                    }
+                    _ => false,
+                };
+                if !by_reference {
+                    return item.clone();
+                }
+                let name = format!("&__mutsu_listed_regex_{at}");
+                let reference = Value::regex(format!("<.{name}>"));
+                regexes.insert(name, regex.clone());
+                reference
+            })
+            .collect();
+        (!regexes.is_empty()).then(|| (Value::array(items), std::sync::Arc::new(regexes)))
     }
 
 
