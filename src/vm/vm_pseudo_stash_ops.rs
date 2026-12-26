@@ -418,6 +418,17 @@ impl Interpreter {
         }
     }
 
+    /// `::<Int>:exists`, `::<Int>:kv`: see [`OpCode::CompletePseudoStash`].
+    // Cost: as `complete_lexical_stash`.
+    pub(super) fn exec_complete_pseudo_stash_op(&mut self, code: &CompiledCode, name_idx: u32) {
+        let Some(key) = self.stack.pop() else {
+            return;
+        };
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        self.complete_lexical_stash(name, &key);
+        self.stack.push(key);
+    }
+
     /// Adds to the stash on top of the stack, that of `::` or `LEXICAL::`,
     /// the names `key` asks for that the running frame's pad does not list: a
     /// package of the enclosing scopes (`::<M>` inside a routine), and what
@@ -448,7 +459,8 @@ impl Interpreter {
         };
         let missing: Vec<(String, Value)> = names
             .into_iter()
-            .filter(|asked| !asked.is_empty() && !pad.contains_key(asked))
+            .filter(|asked| !asked.is_empty() && !asked.contains("::"))
+            .filter(|asked| !pad.contains_key(asked))
             .filter_map(|asked| {
                 let is_type = !asked.starts_with(['$', '@', '%', '&']);
                 let value = if is_type && self.types.is_known_package(&asked) {

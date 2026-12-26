@@ -37,6 +37,7 @@ impl Interpreter {
             | OpCode::GetOurVar(..)
             | OpCode::GetPseudoStash(..)
             | OpCode::GetPseudoStashKeyed(..)
+            | OpCode::CompletePseudoStash(..)
             | OpCode::GetShadowableTerm { .. }
             | OpCode::GetTypeCapture(..)
             | OpCode::PushLastRegisteredClass
