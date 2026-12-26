@@ -60,6 +60,12 @@ pub fn parse_sub_traits_pub(input: &str) -> PResult<'_, sub::SubTraits> {
     sub::parse_sub_traits(input)
 }
 
+/// A `token`, `rule` or `regex` declaration, as a term.
+// Cost: O(n), n = its length.
+pub fn token_decl_pub(input: &str) -> PResult<'_, Stmt> {
+    class::token_decl(input)
+}
+
 pub fn parse_sub_name_pub(input: &str) -> PResult<'_, String> {
     sub::parse_sub_name(input)
 }

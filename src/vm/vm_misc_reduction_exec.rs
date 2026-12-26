@@ -475,7 +475,7 @@ impl Interpreter {
                 } else if is_set_op && callable.is_none() {
                     self.set_reduction_one_arg(base_op, list[0].clone())?
                 } else if base_op == "minmax" && callable.is_none() {
-                    crate::runtime::minmax_bounds::minmax_of(std::iter::once(&list[0]))?
+                    self.minmax_of(std::iter::once(&list[0]))?
                 } else {
                     list[0].clone()
                 };
@@ -561,9 +561,7 @@ impl Interpreter {
                             } else if base_op == "minmax" {
                                 // [minmax](x) = x..x for scalars,
                                 // or min(x)..max(x) for array/list x.
-                                acc = crate::runtime::minmax_bounds::minmax_of(std::iter::once(
-                                    &acc,
-                                ))?;
+                                acc = self.minmax_of(std::iter::once(&acc))?;
                             }
                         }
                         out.push(acc.clone());
@@ -655,6 +653,17 @@ impl Interpreter {
         if is_set_op {
             for item in &mut list {
                 *item = item.deref_container();
+            }
+            // The operator is list-associative: a candidate of the program for
+            // more than two operands takes them all at once (#24729).
+            if list.len() > 2
+                && callable.is_none()
+                && let Some(v) =
+                    self.try_user_list_infix(&format!("infix:<{base_op}>"), list.clone())?
+            {
+                let result = if negate { Value::truth(!v.truthy()) } else { v };
+                self.stack.push(result);
+                return Ok(());
             }
             if list.len() > 1 && callable.is_none() {
                 // The first step of a `(+)` may take two lists as they are.
@@ -765,9 +774,7 @@ impl Interpreter {
                         "max" if is_undefined_operand(&list[0]) => {
                             Some(Value::num(f64::NEG_INFINITY))
                         }
-                        "minmax" => Some(crate::runtime::minmax_bounds::minmax_of(
-                            std::iter::once(&list[0]),
-                        )?),
+                        "minmax" => Some(self.minmax_of(std::iter::once(&list[0]))?),
                         "%%" => Some(Value::TRUE),
                         "+|" | "+&" | "+^" | "&&" | "||" | "//" | "and" | "or" => {
                             Some(Self::itemize_value(list[0].clone()))

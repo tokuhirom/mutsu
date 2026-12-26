@@ -367,11 +367,6 @@ impl crate::runtime::type_state::TypeState {
         };
         let class_name = class_name.resolve();
         let map = attributes.as_map();
-        if class_name == "Regex" {
-            let owner = map.get("__mutsu_lookup_class")?.to_string_value();
-            let name = map.get("__mutsu_lookup_method")?.to_string_value();
-            return self.regex_declaration_cell(&owner, &name);
-        }
         if !matches!(class_name.as_str(), "Method" | "Submethod") {
             return None;
         }

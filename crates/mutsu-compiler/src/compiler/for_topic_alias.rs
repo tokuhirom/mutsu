@@ -46,6 +46,7 @@ pub fn topic_alias_unobservable(body: &[Stmt]) -> bool {
         named_args: Vec::new(),
         tail: std::ptr::null(),
         list_items: false,
+        state_decls: false,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -92,6 +93,7 @@ fn methods_unobservable(body: &[Stmt], list_items: bool) -> bool {
         named_args: Vec::new(),
         tail: std::ptr::null(),
         list_items,
+        state_decls: true,
     };
     let mut calls = Calls(false);
     for stmt in body {
@@ -141,6 +143,7 @@ pub fn copied_pair_topic_unobservable(body: &[Stmt]) -> bool {
         named_args: Vec::new(),
         tail: pair,
         list_items: false,
+        state_decls: false,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -180,6 +183,7 @@ pub fn element_tail_topic_unobservable(body: &[Stmt]) -> bool {
         named_args: Vec::new(),
         tail: value,
         list_items: false,
+        state_decls: false,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -234,6 +238,7 @@ pub fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
         named_args: Vec::new(),
         tail: std::ptr::null(),
         list_items: false,
+        state_decls: false,
     };
     let mut writes = ParamWrites {
         param,
@@ -366,6 +371,9 @@ struct AliasScan<'p> {
     tail: *const Expr,
     /// Whether a list literal may hold the topic ([`topic_lists_unobservable`]).
     list_items: bool,
+    /// Whether a plain `state $x`, `state @x` or `state %x` is admitted. Only for
+    /// a body that is called, on a frame that loads what the variable kept.
+    state_decls: bool,
 }
 
 /// A method or routine name a call on the loop's parameter, or with it in
@@ -517,7 +525,7 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
             } => true,
             Stmt::VarDecl {
                 name,
-                is_state: false,
+                is_state,
                 is_our: false,
                 is_dynamic: false,
                 is_export: false,
@@ -528,7 +536,14 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
                 bind: None,
                 marks,
                 ..
-            } => is_plain_scalar(name) && custom_traits.is_empty() && marks.is_plain(),
+            } => {
+                let plain = if *is_state {
+                    self.state_decls && is_plain_scalar(name.trim_start_matches(['@', '%']))
+                } else {
+                    is_plain_scalar(name)
+                };
+                plain && custom_traits.is_empty() && marks.is_plain()
+            }
             _ => false,
         };
         if allowed {

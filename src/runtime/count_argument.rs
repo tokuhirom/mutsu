@@ -243,7 +243,7 @@ pub(crate) fn call_must_read(method: Symbol, args: &[Value]) -> bool {
             || method_limit(method).is_some() && args.iter().any(is_list)
             || args
                 .iter()
-                .any(|arg| is_failure(arg) || is_object(arg) && reads_objects(method)))
+                .any(|arg| is_failure(arg) || super::object_argument::is_read(method, arg)))
         || super::refused_argument::may_refuse(method, args)
 }
 
@@ -391,6 +391,11 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
         if args.is_empty() {
+            return Ok(None);
+        }
+        // An object with a role mixed in runs its class's own method
+        // (`$type.^join(...)` after `$type.HOW does role { ... }`).
+        if self.mixin_inner_instance_has_user_method(target, method.as_str()) {
             return Ok(None);
         }
         if super::refused_argument::may_refuse(method, args)

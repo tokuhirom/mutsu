@@ -1011,7 +1011,8 @@ impl Interpreter {
             }
             val = self.numify_undefined_operand(val, "Numeric", None)?;
         }
-        if let ValueView::Complex(re, im) = val.view()
+        let parsed = super::vm_undefined_operands::imaginary_text(&val);
+        if let ValueView::Complex(re, im) = parsed.as_ref().unwrap_or(&val).view()
             && im != 0.0
         {
             return Err(crate::builtins::methods_0arg::complex_not_real_error(

@@ -1,7 +1,7 @@
 //! A `Method` object invokes exactly its own candidate (#10344).
 //!
 //! A native or attribute-accessor Method object
-//! (`make_native_method_object_ex_loc`, and the `.^lookup`/`.^find_method`/
+//! (`make_native_method_object_loc`, and the `.^lookup`/`.^find_method`/
 //! `.^can`/`.^methods` accessor objects) carries a `Routine { package, name }`
 //! callable rather than a compiled `Sub`. Resolving that callable by *name*
 //! on the invocant is a virtual dispatch: an override in the invocant's class

@@ -122,6 +122,11 @@ impl Compiler {
         Self::scanned_block_imported_var_bindings(module, tags)
             .iter()
             .map(|(key, source, hook, _)| format!("{key}={source}{}", if *hook { "!" } else { "" }))
+            .chain(
+                crate::parser::scanned_hook_native_named_types(module)
+                    .iter()
+                    .flat_map(|types| types.iter().cloned()),
+            )
             .collect::<Vec<_>>()
             .join(",")
     }
@@ -174,6 +179,30 @@ impl Compiler {
             }
         }
         bindings
+    }
+
+    /// The native types' names (`int8`) the `use` of `module` with `tags`
+    /// binds to types of the module's own: a declaration of the scope means
+    /// the imported type by the name, not the native one (#24726).
+    // Cost: O(v), v = the module's exported variables and types.
+    pub(super) fn imported_native_type_names(module: &str, tags: &[String]) -> Vec<String> {
+        let names: Vec<String> = Self::scanned_block_imported_var_bindings(module, tags)
+            .into_iter()
+            .map(|(key, ..)| match crate::term_names::term_spelling(&key) {
+                Some(spelled) => spelled.to_string(),
+                None => key,
+            })
+            .chain(
+                crate::parser::scanned_hook_native_named_types(module)
+                    .iter()
+                    .flat_map(|types| types.iter().cloned()),
+            )
+            .filter(|name| crate::native_types::is_core_native_type_name(name))
+            .collect();
+        if !names.is_empty() {
+            super::compile_inputs::note_block_imported_vars(module, tags);
+        }
+        names
     }
 
     /// `my <name> := <sigil><package>::<name>` for the exported variable

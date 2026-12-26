@@ -44,7 +44,7 @@ pub(super) use param_validate::{
 };
 pub use param_validate::{validate_pointy_params, validate_signature_params};
 pub use routine_spans::{
-    mark_only, note_written_name, note_written_spans, package_spans, routine_spans,
+    mark_only, name_as_written, note_written_name, note_written_spans, package_spans, routine_spans,
 };
 pub use sub_name::unescape_operator_symbol;
 
@@ -53,6 +53,7 @@ pub use colonpair_value::{
     DEFERRED_NAME_MARK, declared_paren_name, parse_colonpair_paren_value, resolve_deferred_name,
 };
 pub use op_name::parse_bracket_op_name;
+pub(in crate::parser) use sub_name::after_leading_name_colons;
 pub(super) use sub_name::{
     null_operator_group_error, parse_method_sub_name, parse_sub_name, parse_sub_name_inner,
 };

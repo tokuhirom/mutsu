@@ -125,6 +125,9 @@ pub(crate) struct DispatchState {
     /// specific (an ambiguous dispatch). Consumed by the caller to raise an
     /// `X::Multi::Ambiguous` error instead of silently picking one.
     pub(crate) dispatch_ambiguous: bool,
+    /// The tied candidates of the resolution that last set
+    /// `dispatch_ambiguous`, each with its owner, for the error's listing.
+    pub(crate) ambiguous_candidates: Vec<(Symbol, MethodDef)>,
     /// Armed while a multi method's `where` plan records a new path
     /// (`where_plan_cache`): the `where` checks the resolution runs, and the
     /// outcomes the replay already decided.

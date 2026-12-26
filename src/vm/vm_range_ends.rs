@@ -126,6 +126,7 @@ impl Interpreter {
         }
         let is_real = left.is_numeric()
             || left.as_mixed_in_number().is_some()
+            || crate::value::numeric_payload::numeric_subclass_payload(&left).is_some()
             || matches!(
                 left.view(),
                 ValueView::Bool(_) | ValueView::Enum { .. } | ValueView::Mixin(..)
