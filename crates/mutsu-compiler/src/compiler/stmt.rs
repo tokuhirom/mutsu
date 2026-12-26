@@ -4417,16 +4417,7 @@ impl Compiler {
                     let outer_split = std::mem::take(&mut self.package_body_split);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
-                    // A body `CATCH`/`CONTROL` handles the body's own
-                    // exceptions, as a block's does (#22352).
-                    if has_handler {
-                        self.compile_implicit_try_sunk(body);
-                        self.code.emit(OpCode::Pop);
-                    } else {
-                        for s in body {
-                            self.compile_stmt_discarding_value(s);
-                        }
-                    }
+                    self.compile_package_body_stmts(body, has_handler);
                     self.fatalize_calls = saved_fatalize_calls;
                     self.fatal_pragma_cancelled = saved_fatal_cancelled;
                     self.package_body_level = outer_level;

@@ -605,6 +605,17 @@ impl Interpreter {
         {
             return None;
         }
+        let read = {
+            let storage = attributes
+                .as_map()
+                .get(InstanceBacking::Hash.attr_sym())
+                .cloned()?;
+            match self.storage_key_args(&storage, method_name, args) {
+                Ok(read) => read,
+                Err(err) => return Some(Err(err)),
+            }
+        };
+        let args = &*read;
         // The keyed mutators (`ASSIGN-KEY`, `DELETE-KEY`, `push`, `append`) are
         // `Hash` rows reached with the backing storage as a detached place; they
         // write the storage's shared node in place (ADR-11276 §9.37).

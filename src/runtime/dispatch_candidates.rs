@@ -248,6 +248,7 @@ impl Interpreter {
         if self.types.has_class(sub.as_str())
             && self.types.class_mro(sub.as_str()).iter().any(|parent| {
                 crate::builtin_types::ancestry::builtin_type_is_a(parent.as_str(), sup.as_str())
+                    || self.composes_role_with_arguments(parent.as_str(), sup.as_str())
             })
         {
             return true;
@@ -271,6 +272,21 @@ impl Interpreter {
         sup.with_str(|sup| {
             self.type_hierarchy_distance(sup, &Value::package(sub)) < UNRELATED_DISTANCE
         })
+    }
+
+    /// Whether the class `name` itself composes the role `role` with arguments:
+    /// `class D does Blob[uint8]` is a `Blob`.
+    // Cost: O(r), r = the roles the class composes.
+    fn composes_role_with_arguments(&self, name: &str, role: &str) -> bool {
+        self.types
+            .registry()
+            .class_composed_roles
+            .get(name)
+            .is_some_and(|roles| {
+                roles
+                    .iter()
+                    .any(|composed| composed.split_once('[').is_some_and(|(base, _)| base == role))
+            })
     }
 
     /// [`prune_to_maximal`] over the candidates of one sub dispatch that
