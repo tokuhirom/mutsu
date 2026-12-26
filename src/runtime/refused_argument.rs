@@ -464,8 +464,21 @@ impl Interpreter {
             && has_no_int(method, count)
         {
             // Nothing to turn, to skip or to take, so the count is not read.
-            let unread = crate::sym_in!(method, "rotate" | "skip" | "tail")
-                && target.as_list_items().is_some_and(|items| items.is_empty());
+            let empty = target
+                .as_list_items()
+                .is_some_and(|items| items.is_empty());
+            let unread = if crate::sym_in!(method, "pick" | "roll") {
+                // `-Inf` is no positive count, which a Set asks first.
+                !count.is_nan()
+                    && (empty
+                        || matches!(target.view(), ValueView::Set(..))
+                        || method == crate::sym!("pick")
+                            && matches!(target.view(), ValueView::Mix(..))
+                        || method == crate::sym!("roll")
+                            && matches!(target.view(), ValueView::Hash(_)))
+            } else {
+                empty && crate::sym_in!(method, "rotate" | "skip" | "tail")
+            };
             return (!unread).then(|| RuntimeError::cannot_convert_number(count, "Int"));
         }
         let no_candidate = || builtin_method_no_match(target, method.as_str(), args);

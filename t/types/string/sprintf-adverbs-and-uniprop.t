@@ -1,7 +1,7 @@
 use Test;
 
 # Named arguments, sprintf flags and Unicode properties, as Rakudo answers them.
-plan 11;
+plan 13;
 
 sub message(&code) {
     my $result = try code();
@@ -125,3 +125,7 @@ subtest 'uniprop' => {
 
 is-deeply ("\x[E33]a".raku, "\x[EB3]".raku), ("\"\x[E33]a\"", "\"\x[EB3]\""),
     'the vowels AM stand alone in .raku';
+
+is-deeply (set(1, 2).pick(-Inf).elems, set().roll(-Inf).elems, ().pick(-Inf).elems), (0, 0, 0),
+    'a Set and an empty list take -Inf as no count';
+throws-like { (1, 2).pick(-Inf) }, X::Numeric::CannotConvert, 'a list does not';
