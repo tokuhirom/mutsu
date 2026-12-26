@@ -76,4 +76,54 @@ impl Interpreter {
             }
         }
     }
+
+    /// Mark the scalar parameters read-only in the call's readonly scope, as
+    /// the full call's binder does: a closure the body makes records which of
+    /// the variables it writes are read-only where it is made. The body's own
+    /// writes need no mark, since a body that stores into a parameter has it
+    /// in `written_params`.
+    ///
+    /// The slots are matched by name: the parts of a destructuring parameter
+    /// have slots of their own.
+    // Cost: O(p * d), p = parameter slots, d = parameters and parts declared.
+    pub(super) fn mark_light_params_readonly(
+        &mut self,
+        data: &crate::value::SubData,
+        code: &CompiledCode,
+        shape: &LightClosureShape,
+    ) {
+        // A topic held in a slot is the argument's variable, not a new one.
+        if shape.topic_param {
+            return;
+        }
+        for slot in 0..shape.params as usize {
+            let Some(sym) = code.local_sym(slot) else {
+                continue;
+            };
+            // An `@`/`%`/`&` container answers for itself.
+            if sym.with_str(|name| name.starts_with(['@', '%', '&'])) {
+                continue;
+            }
+            let declared = data
+                .param_defs
+                .iter()
+                .flat_map(|pd| {
+                    std::iter::once(pd).chain(pd.sub_signature.as_deref().unwrap_or_default())
+                })
+                .find(|pd| sym.with_str(|name| name == pd.name));
+            let kind = match declared {
+                // `is copy` and `is rw` are writable, and a sigilless name
+                // is bound to what it was given.
+                Some(pd) if pd.has_traits() || pd.sigilless => continue,
+                Some(pd) => {
+                    let mode = crate::vm::vm_scalar_param_bind::scalar_param_bind(pd);
+                    crate::vm::vm_scalar_param_bind::readonly_kind_for_bind(
+                        self.resolve_param_bind(mode, pd),
+                    )
+                }
+                None => crate::ast::ReadonlyKind::Alias,
+            };
+            self.lexicals.mark_readonly_sym_with(sym, kind);
+        }
+    }
 }

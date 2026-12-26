@@ -1890,6 +1890,14 @@ impl Interpreter {
             if let Some(val) = self.our_pseudo_var_read(name).filter(|v| !v.is_nil()) {
                 return Some(val);
             }
+            // `$GLOBAL::x` is no lexical `$x`, which the bare env key may hold.
+            if name
+                .trim_start_matches(['$', '@', '%'])
+                .starts_with("GLOBAL::")
+                && let Some(val) = self.get_our_var(&bare)
+            {
+                return Some(val);
+            }
             if let Some(val) = self.env().get(&bare) {
                 return Some(val.clone());
             }
@@ -2122,6 +2130,23 @@ impl Interpreter {
         if !fresh_binding {
             self.publish_process_dynamic_write(name, &value);
         }
+        // `$OUR::x = v` assigns the current package's `$x`, declared with `our`
+        // or not (#24462): through the cell of a declared one, which its
+        // lexical alias (and a sub that captured the alias) reads (#17508).
+        if !fresh_binding
+            && !value.is_container_ref()
+            && let Some(key) = self.our_pseudo_var_key(name)
+        {
+            match self.get_our_var(&key).as_ref().map(Value::view) {
+                Some(ValueView::ContainerRef(cell)) => {
+                    crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                        &key, &cell, &value,
+                    );
+                }
+                _ => self.set_our_var(key, value),
+            }
+            return;
+        }
         // Write through an existing ContainerRef in env, mirroring the generic
         // check in the `SetGlobal` opcode handler (`vm_exec_dispatch.rs`) —
         // this helper is ALSO reached by non-opcode-dispatch writers (an
@@ -2197,22 +2222,6 @@ impl Interpreter {
             && self.env().contains_key_sym(qualified)
         {
             self.env_mut().insert(qualified.resolve(), value);
-            return;
-        }
-        // `$OUR::x = v` assigns the current package's `our $x`: store through
-        // its shared cell, which its lexical alias (and a sub that captured the
-        // alias) reads, instead of replacing the bare env entry with a plain
-        // value (#17508).
-        if !fresh_binding
-            && !value.is_container_ref()
-            && let Some(key) = self.our_pseudo_var_key(name)
-            && let Some(ValueView::ContainerRef(cell)) =
-                self.get_our_var(&key).as_ref().map(Value::view)
-        {
-            let cell = cell.clone();
-            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
-                &key, &cell, &value,
-            );
             return;
         }
         // Write through GLOBAL::, OUR::, MY:: pseudo-package qualifiers to the

@@ -3,6 +3,7 @@
 //! bytecode alone.
 
 use crate::ast::RoutineDeclarator;
+use crate::compiled_operator::MetaKind;
 use crate::light_closure_loops::slot_only_loop_variable;
 use crate::light_closure_methods::{
     LightMethodSite, captured_aggregate, captured_arg_sources, frame_free_builtin,
@@ -594,10 +595,13 @@ impl LightClosureShape {
                 {
                     reads_self = true;
                 }
-                // The element-container argument's gate asks the callee's
-                // signature: of a code value on the stack, or of a
-                // frame-lexical routine's definition.
-                OpCode::IndexArgRef(mark) => match &mark.mark.callee {
+                // The gates of an element-container argument, of the elements
+                // `f(|$a)` slips and of an argument that is a method call ask
+                // the callee's signature: of a code value on the stack, or of
+                // a frame-lexical routine's definition.
+                OpCode::IndexArgRef(_)
+                | OpCode::SlipArgCells(_)
+                | OpCode::MarkRwArgRefContextCallee(_) => match gated_callee(op)? {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
                     // The call that follows resolves the same name.
@@ -619,29 +623,19 @@ impl LightClosureShape {
                     }
                     _ => return None,
                 },
-                // `f(|$a)`: the same question, for the elements it slips.
-                OpCode::SlipArgCells(slip) => match &slip.mark.callee {
-                    RwArgCallee::Code => {}
-                    RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
-                    // The call that follows resolves the same name.
-                    RwArgCallee::Named { name_idx }
-                        if cc.const_sym(*name_idx).with_str(plain_routine_name) =>
-                    {
-                        named_calls = true;
-                    }
-                    // The invocant is on the stack.
-                    RwArgCallee::Method { .. } => {}
-                    // The binding of the `CallOnCodeVar` that follows.
-                    RwArgCallee::CodeVar {
-                        upvalue: Some(index),
-                        name_idx,
-                        ..
-                    } => {
-                        upvalues.push(*index);
-                        code_var_upvalues.push((*index, *name_idx));
-                    }
-                    _ => return None,
-                },
+                // Asks the method call right after it for a container, which
+                // takes the request whatever it answers.
+                OpCode::MarkAccessorRefContext
+                    if matches!(
+                        cc.ops.get(ip + 1),
+                        Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. })
+                    ) => {}
+                // `@a Z @b` and `@a X @b` over values on the stack. A user's
+                // `infix:<Z>` runs on its own capture, as one of `+` does.
+                OpCode::MetaOp {
+                    meta: MetaKind::Zip | MetaKind::Cross,
+                    op: joined,
+                } if joined.with_str(joins_values) => needs_names = true,
                 OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. } => {
                     match light_method_site(cc, ip, topic_param)? {
                         LightMethodSite::Param { slot } if !slot_in(declared, slot) => {
@@ -886,6 +880,25 @@ impl LightClosureShape {
                 | OpCode::DeitemizeZen
         )
     }
+}
+
+/// The callee whose signature the argument gate `op` asks.
+// Cost: O(1).
+fn gated_callee(op: &OpCode) -> Option<&RwArgCallee> {
+    match op {
+        OpCode::IndexArgRef(index) => Some(&index.mark.callee),
+        OpCode::SlipArgCells(slip) => Some(&slip.mark.callee),
+        OpCode::MarkRwArgRefContextCallee(mark) => Some(&mark.callee),
+        _ => None,
+    }
+}
+
+/// Whether `Z` or `X` with the operator `op` joins the elements it pairs
+/// without a name lookup: the bare `Z`, and the operators
+/// [`LightClosureShape::op_is_pure`] admits as ops of their own.
+// Cost: O(1), a short name compare.
+fn joins_values(op: &str) -> bool {
+    matches!(op, "" | "," | "=>" | "~" | "+" | "-" | "*" | "/")
 }
 
 /// The storage name of an ordinary `$` variable: no sigil, twigil, package or

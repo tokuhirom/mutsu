@@ -13,13 +13,13 @@
 //! two such calls in a row.
 //!
 //! It declines (leaving the stack untouched) when anything could make the full
-//! path answer differently: a modifier, a quoted or spread call, an accessor
-//! request, a user `^find_method`, any wrapped method, a user override of the
-//! row, a row a user declaration skips, or a receiver that is not a plain
-//! `Seq` (an instance of a subclass is an `Instance`, a lazy list a
-//! `LazyList`). After consumption the row always runs on the consumed value; a
-//! row that declines hands that value to the full path, which would have
-//! consumed the `Seq` to the same value first.
+//! path answer differently: a modifier, a quoted or spread call, a user
+//! `^find_method`, any wrapped method, a user override of the row, a row a
+//! user declaration skips, or a receiver that is not a plain `Seq` (an
+//! instance of a subclass is an `Instance`, a lazy list a `LazyList`). After
+//! consumption the row always runs on the consumed value; a row that declines
+//! hands that value to the full path, which would have consumed the `Seq` to
+//! the same value first.
 
 use super::*;
 
@@ -63,8 +63,7 @@ impl Interpreter {
         name: super::vm_call_method_ops::MethodName<'_>,
         named: Option<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
-        if self.accessor_ref().get()
-            || self.types.registry().method_sym_ever_wrapped(name.sym)
+        if self.types.registry().method_sym_ever_wrapped(name.sym)
             || self.types.pending_proxy_subclass_attr.is_some()
         {
             return None;
@@ -94,6 +93,10 @@ impl Interpreter {
         self.stack.truncate(receiver_at);
         self.dispatch.call_arg_source_slots.clear();
         self.dispatch.set_pending_call_arg_sources(None);
+        // The full path takes an accessor-ref request (`$seq.Array.push(...)`
+        // asks its receiver for a container) before it runs anything. A `Seq`
+        // has no container to give.
+        let want_ref = self.accessor_ref().take();
         let consumed = match self.consume_seq_for_call(target, name.raw, &mut [], false) {
             Ok(consumed) => consumed,
             Err(e) => return Some(Err(e)),
@@ -116,6 +119,7 @@ impl Interpreter {
             None => {
                 // The full path runs on the consumed value, as it would have
                 // after its own consumption step.
+                self.accessor_ref().set(want_ref);
                 self.stack.push(consumed);
                 self.stack.extend(named);
                 None

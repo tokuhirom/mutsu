@@ -341,6 +341,7 @@ impl Interpreter {
             // A per-call anonymous state reads from the state store, never from
             // the stale env copy -- see `anon_state_key`.
             .per_call_anon_state_read(name, Value::int(0))
+            .or_else(|| self.our_pseudo_var_read(name).filter(|held| !held.is_nil()))
             .or_else(|| self.escaping_our_write_cell(code, name))
             .or(shadowing_val)
             .or_else(|| self.package_scope_lexical_in(code, name))

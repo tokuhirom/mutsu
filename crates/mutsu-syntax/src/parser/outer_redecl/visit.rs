@@ -28,6 +28,7 @@ impl Ctx {
         }
         f(self);
         self.close_scope(id);
+        self.settle_multis();
         self.scopes.pop();
     }
 
@@ -135,6 +136,10 @@ impl VisitMut for Ctx {
                 self.statement = *span;
             }
             Stmt::VarDecl { .. } => walk_var_decl(stmt, true, self),
+            Stmt::Use { module, .. } | Stmt::Need { module, .. } | Stmt::Import { module, .. } => {
+                self.note_import(module);
+                walk_stmt_mut(self, stmt);
+            }
             // Writes read the binding they write to: `temp $y`, `$y = ...`.
             Stmt::Assign {
                 name,
@@ -206,8 +211,24 @@ impl VisitMut for Ctx {
                         ..
                     }
                 );
+                if family
+                    && written.is_some()
+                    && matches!(
+                        stmt,
+                        Stmt::SubDecl {
+                            scope: SubScope::Our,
+                            ..
+                        }
+                    )
+                {
+                    self.check_our_multi(&name);
+                }
                 if !exempt {
                     self.check_redeclared_routine(&name, family, site);
+                    match family {
+                        true => self.note_multi(stmt),
+                        false => self.note_family_head(&name, false),
+                    }
                 }
                 self.scoped(seeds, |c| {
                     c.imply_routine_names();
@@ -224,6 +245,7 @@ impl VisitMut for Ctx {
                 let name = name.resolve();
                 self.note_routine(&name);
                 self.check_redeclared_routine(&name, true, None);
+                self.note_family_head(&name, true);
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(seeds, |c| {
@@ -322,6 +344,7 @@ impl VisitMut for Ctx {
                 ..
             } => {
                 self.note_type(&name.resolve());
+                self.note_multi_type(&name.resolve(), true);
                 let rebinds = param_rebinds(type_param_defs.iter());
                 self.check_redeclared_type(stmt);
                 self.in_package(stmt, |c, stmt| {
@@ -333,6 +356,7 @@ impl VisitMut for Ctx {
             }
             Stmt::ClassDecl { name, .. } | Stmt::Package { name, .. } => {
                 self.note_type(&name.resolve());
+                self.note_multi_type(&name.resolve(), true);
                 self.check_redeclared_type(stmt);
                 self.in_package(stmt, |c, stmt| c.topic_scoped(|c| walk_stmt_mut(c, stmt)));
             }
@@ -388,11 +412,13 @@ impl VisitMut for Ctx {
             | Stmt::React { .. } => self.topic_scoped(|c| walk_stmt_mut(c, stmt)),
             Stmt::SubsetDecl { name, .. } => {
                 self.note_type(&name.resolve());
+                self.note_multi_type(&name.resolve(), false);
                 self.check_redeclared_type(stmt);
                 walk_stmt_mut(self, stmt);
             }
             Stmt::EnumDecl { name, variants, .. } => {
                 self.note_type(&name.resolve());
+                self.note_multi_type(&name.resolve(), true);
                 for (key, _) in variants.iter() {
                     self.note_rebind(key, true, Rebind::Term);
                 }
