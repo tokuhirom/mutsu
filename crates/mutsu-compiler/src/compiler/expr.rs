@@ -495,6 +495,9 @@ impl Compiler {
                 {
                     return;
                 }
+                if self.emit_outer_bareword(name) {
+                    return;
+                }
                 // `OUTER::OUTER::Inner` names the type that scope declares,
                 // whatever a nearer scope's same-named type shadows (#18213).
                 if let Some((bare, depth)) = Self::outer_qualified_bareword(name)
@@ -772,8 +775,8 @@ impl Compiler {
                 self.compile_expr_unary(op, expr);
             }
             // The prefix form numifies its bound (a Seq counts its items),
-            // which the infix form refuses. Keep the direct range opcode for
-            // literal endpoints that already have their range representation.
+            // which the infix form refuses. Keep the direct range opcode for a
+            // literal number, which is its own bound.
             Expr::Binary {
                 right,
                 op: crate::token_kind::TokenKind::DotDotCaret,
@@ -781,7 +784,7 @@ impl Compiler {
                 ..
             } if !matches!(
                 right.as_ref(),
-                Expr::Literal(value) if !matches!(value.view(), crate::ast::LitView::Str(_))
+                Expr::Literal(value) if value.as_int().is_some()
             ) =>
             {
                 self.compile_expr(right);
@@ -1060,6 +1063,12 @@ impl Compiler {
             Expr::Call { .. } if super::list_item_cells::held_cells_call(expr).is_some() => {
                 if let Some((held, cells)) = super::list_item_cells::held_cells_call(expr) {
                     self.compile_expr(held);
+                    if let Some(name) = super::list_item_cells::held_variable_list(expr)
+                        && Self::is_plain_lexical_name(name)
+                        && !self.is_readonly_param_operand(held)
+                    {
+                        self.emit_list_of_variable(name);
+                    }
                     // A slice is the `List` of the elements' own cells.
                     self.mark_trailing_index_as_invocant_ref(held, false, true, false);
                     self.code.emit(OpCode::HeldCells(cells));
@@ -1447,14 +1456,20 @@ impl Compiler {
                 quoted: false,
                 sugar: false,
             } if args.is_empty() && *name == crate::sym!("list") => {
-                self.compile_expr(&Expr::MethodCall {
-                    target: target.clone(),
-                    name: *name,
-                    args: Vec::new(),
-                    modifier: None,
-                    quoted: false,
-                    sugar: true,
-                });
+                if matches!(target.as_ref(), Expr::Var(_))
+                    && !self.is_readonly_loop_param_var(target)
+                {
+                    self.compile_expr_method_on_var(target, name, args, &None, false, true);
+                } else {
+                    self.compile_expr(&Expr::MethodCall {
+                        target: target.clone(),
+                        name: *name,
+                        args: Vec::new(),
+                        modifier: None,
+                        quoted: false,
+                        sugar: true,
+                    });
+                }
                 self.insert_accessor_ref_marker(OpCode::ConsumeReifiedSeq);
             }
             // `.defined` on the topic or on a `with`'s once-evaluated temp
@@ -1652,7 +1667,7 @@ impl Compiler {
                 || Self::assigned_scalar_name(target).is_some()
                 || Self::is_any_type_literal(target) =>
             {
-                self.compile_expr_method_on_var(target, name, args, modifier, *quoted);
+                self.compile_expr_method_on_var(target, name, args, modifier, *quoted, false);
             }
             // Method call on indexed target with mutating method -- needs writeback.
             Expr::MethodCall {

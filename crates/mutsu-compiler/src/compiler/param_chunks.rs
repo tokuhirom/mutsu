@@ -14,6 +14,9 @@ use crate::param_code::ParamCode;
 struct ParamChunkScope {
     package: String,
     scope: String,
+    /// The names the whole signature binds: the scope `OUTER::` names from one
+    /// of its expressions.
+    bound: Vec<String>,
 }
 
 impl Compiler {
@@ -51,9 +54,12 @@ impl Compiler {
                 .clone()
                 .unwrap_or_else(|| self.current_package.clone())
         });
+        let mut bound = Vec::new();
+        Self::collect_signature_bound_names(param_defs, &mut bound);
         let scope = ParamChunkScope {
             scope: format!("{package}::&{routine}"),
             package,
+            bound,
         };
         let mut sigilless = Vec::new();
         Self::collect_signature_sigilless(param_defs, &mut sigilless);
@@ -165,7 +171,10 @@ impl Compiler {
         pd: &'p crate::ast::ParamDef,
     ) -> Option<&'p crate::param_code::ParamChunks> {
         if !pd.code.has_chunks() {
+            let mut bound = Vec::new();
+            Self::collect_signature_bound_names(std::slice::from_ref(pd), &mut bound);
             let scope = ParamChunkScope {
+                bound,
                 package: self
                     .enclosing_package
                     .clone()
@@ -344,6 +353,9 @@ impl Compiler {
         // A `where &ok` reads the enclosing `&ok` as a free variable, which
         // the owning closure then captures (`force_param_chunk_captures`).
         self.inherit_outer_code_var_names(&mut chunk_compiler);
+        if super::outer_ref::names_outer_scope(body) {
+            self.seed_param_chunk_scopes(&mut chunk_compiler, &package.bound);
+        }
         // A bare `h()` reaches a `my &h` visible at the declaration exactly as
         // it would in the routine's body: as the `&h(...)` call (#22041).
         chunk_compiler.param_chunk_visible_amps = self.visible_amp_call_targets();
@@ -373,6 +385,18 @@ impl Compiler {
             fns: std::sync::Arc::new(fns),
             reads_attributes: true,
         }
+    }
+
+    /// Put `chunk`, the compiler of a signature expression, in the scopes it is
+    /// written in: the one of the parameters, `bound`, and those around `self`.
+    // Cost: O(s + b), s = scopes around the declaration, b = `bound`.
+    fn seed_param_chunk_scopes(&self, chunk: &mut Compiler, bound: &[String]) {
+        chunk.enclosing_scopes = self.full_scope_chain();
+        let signature: super::lex_scope::ScopeFrame =
+            bound.iter().map(|name| (name.clone(), None)).collect();
+        chunk.enclosing_scopes.push(std::rc::Rc::new(signature));
+        chunk.enclosing_unit_root = self.unit_root_index();
+        chunk.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
     }
 
     /// The `&name` bindings a bare `name(...)` call written here reaches
@@ -430,6 +454,9 @@ impl Compiler {
         Self::collect_signature_bound_names(param_defs, &mut bound);
         let mut reads: Vec<(Symbol, bool)> = Vec::new();
         Self::collect_param_chunk_reads(param_defs, &mut reads);
+        Self::visit_param_chunks(param_defs, &mut |chunk| {
+            child.absorb_outer_captures(&chunk.code);
+        });
         for (sym, writes) in reads {
             let skip = sym.with_str(|name| name == "_" || bound.iter().any(|b| b == name));
             if !skip {

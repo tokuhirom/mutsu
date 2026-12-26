@@ -707,6 +707,7 @@ impl Compiler {
                 }
             } else {
                 c.rw_tail_branch = rw_branch;
+                c.next_body_wraps_construct = is_statement_modifier;
                 c.compile_stmts_value(then_branch);
             }
         });
@@ -1336,6 +1337,10 @@ impl Compiler {
                 | Stmt::Put(_)
                 | Stmt::Print(_)
                 | Stmt::Note(_)
+                | Stmt::Return(_)
+                | Stmt::Die(_)
+                | Stmt::Fail(_)
+                | Stmt::Take(..)
                 | Stmt::Block(_)
         )
     }
@@ -1363,6 +1368,7 @@ impl Compiler {
                             || Self::is_simple_modifier_stmt(stmt))
                 }));
         if !simple {
+            self.next_body_wraps_construct = true;
             self.compile_body_with_implicit_try(stmts);
             return;
         }

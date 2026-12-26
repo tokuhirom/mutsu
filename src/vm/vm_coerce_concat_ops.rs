@@ -101,7 +101,14 @@ impl Interpreter {
         let at = self.stack.len() - 1 - depth;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
         let keeps_keys = matches!(operand.view(), ValueView::Hash(map) if map.has_typed_keys());
-        if operand.is_any_pair_value() {
+        if let ValueView::Junction { kind, values } = operand.view() {
+            // `|(1|2)` is the Junction of two Slips.
+            let slips = values
+                .iter()
+                .map(|v| Value::slip(vec![v.clone()]))
+                .collect();
+            self.stack[at] = Value::junction(kind, slips);
+        } else if operand.is_any_pair_value() {
             self.stack[at] = Value::slip(vec![Self::containerize_pair_item(operand)]);
         } else if keeps_keys {
             let operand =

@@ -132,6 +132,15 @@ impl Interpreter {
             let key = self.pair_key_fetching_proxy(left.clone())?;
             return Ok(Value::value_pair(key, right.clone()));
         }
+        // `cmp` warns about undefined operands and asks objects for their
+        // strings, which the static table cannot.
+        if normalized_op == "cmp" {
+            if let Some(value) = self.try_user_infix("infix:<cmp>", left, right)? {
+                return Ok(value);
+            }
+            let operand = |v: &Value| v.unwrap_varref().deref_container().deitemize_element();
+            return self.cmp_value(operand(left), operand(right));
+        }
         // Range operators are legal metaop bases (`(1,2) Z.. (5,6)`,
         // `(1,2) X..^ (5,6)`) but are not reductions — they build a Range
         // value rather than fold two operands, so they cannot live in the
@@ -212,11 +221,17 @@ impl Interpreter {
                 right.clone(),
                 names.map_or([None, None], |names| *names),
             )?;
+            if let Some(failure) = crate::runtime::utils::operand_pair_failure(&l, &r) {
+                return Ok(failure);
+            }
             let (l, r) = self.coerce_numeric_bridge_pair(l, r)?;
             return Interpreter::apply_reduction_op(normalized_op, &l, &r);
         }
+        let is_arithmetic = matches!(normalized_op, "+" | "-" | "*" | "/" | "%" | "**");
+        let needs_check =
+            |v: &Value| value_needs_numeric_bridge(v) || is_arithmetic && may_have_no_number(v);
         if Interpreter::reduction_op_is_numeric(normalized_op)
-            && (value_needs_numeric_bridge(left) || value_needs_numeric_bridge(right))
+            && (needs_check(left) || needs_check(right))
         {
             let infix_name = format!("infix:<{}>", normalized_op);
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
@@ -228,6 +243,16 @@ impl Interpreter {
                     || crate::builtins::arith::is_temporal_operand(right))
             {
                 return self.temporal_add_sub(normalized_op, left.clone(), right.clone());
+            }
+            if is_arithmetic {
+                return match self.coerce_numeric_bridge_pair_strict(
+                    normalized_op,
+                    left.clone(),
+                    right.clone(),
+                )? {
+                    Ok((l, r)) => Interpreter::apply_reduction_op(normalized_op, &l, &r),
+                    Err(failure) => Ok(failure),
+                };
             }
             if let Some(failure) = crate::runtime::utils::operand_pair_failure(left, right) {
                 return Ok(failure);
@@ -549,11 +574,14 @@ impl Interpreter {
         // (pre-#9791, out of this ticket's scope) type-mismatch-is-unequal
         // fallback rather than erroring on the still-uninvoked WhateverCode.
         self.require_infix_operands(op, &left, &right)?;
-        crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&left)?;
-        crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&right)?;
+        crate::vm::vm_comparison_ops::check_numeric_operand_pair(&left, &right, "Numeric")?;
         if let Some(failure) = crate::runtime::utils::operand_pair_failure(&left, &right) {
             return Ok(Err(failure));
         }
+        // Only a `Real` moves the ends of a Range: beside anything else it is
+        // its count (`(1..4) + (1, 2, 3)` is 7).
+        let left = range_beside(left, &right);
+        let right = range_beside(right, &left);
         // Any other type object (`Any`, `Str`, `Complex`, ...) warns and
         // numifies to its zero (#9359).
         let left = self.warn_uninitialized_numeric_operand(left, 0)?;
@@ -975,6 +1003,8 @@ impl Interpreter {
     ) -> bool {
         cf.code.links_frame_to_unit()
             && !cf.code.declared_in_block
+                // It runs in the composition scope its code object keeps.
+                && !cf.code.declared_in_role
                 && !crate::vm::vm_call_state_seed::depends_on_clone(&cf.code)
                 // The body resolves nothing through the env (#18083): no free
                 // variable and no lexical sub. A routine declared in a block
@@ -1663,6 +1693,22 @@ pub(super) fn value_needs_numeric_bridge(value: &Value) -> bool {
     )
 }
 
+/// Whether `value` is of a kind that arithmetic refuses: no list, text or
+/// number, and no object with a coercion method of its own.
+// Cost: O(1).
+fn may_have_no_number(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Version { .. }
+            | ValueView::Regex(_)
+            | ValueView::RegexWithAdverbs { .. }
+            | ValueView::Sub(_)
+            | ValueView::Routine { .. }
+    )
+}
+
 /// The string-context counterpart: an object whose class may define a user
 /// `Stringy`/`Str`. `coerce_stringy_operand` hands every other shape back
 /// untouched, so there is nothing to gain by routing them through it.
@@ -1686,4 +1732,25 @@ fn bridge_builtin_numeric(value: Value) -> Value {
         | ValueView::Bool(_) => Value::num(value.to_f64()),
         _ => value,
     }
+}
+
+/// The numeric operand `value` beside `other`: a Range is its count when
+/// `other` is neither a number nor text that is one.
+// Cost: O(1).
+pub(super) fn range_beside(value: Value, other: &Value) -> Value {
+    let is_moment = crate::builtins::arith::is_temporal_operand(other);
+    let is_number = crate::vm::vm_comparison_ops::is_number(other)
+        // A `Date` and a `DateTime` are no `Real`s.
+        && (!is_moment
+            || crate::builtins::arith::is_duration(other)
+            || crate::builtins::arith::instance_instant_value(other).is_some());
+    let numifies_later = !is_moment
+        && matches!(
+            other.descalarize().view(),
+            ValueView::Str(_) | ValueView::Instance { .. }
+        );
+    if !value.descalarize().is_range() || is_number || numifies_later {
+        return value;
+    }
+    crate::runtime::coerce_to_numeric(value)
 }
