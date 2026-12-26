@@ -120,6 +120,20 @@ impl Interpreter {
         .insert(name, unit);
     }
 
+    /// Whether `name` is qualified and some module declares its first package
+    /// lexically (`my package V`): what it means depends on the unit then.
+    // Cost: O(1) expected.
+    pub(crate) fn head_is_module_lexical(&self, name: Symbol) -> bool {
+        if !crate::qualified::is_qualified(name) {
+            return false;
+        }
+        let units = self.module.world.module_visibility.read();
+        !units.lexical_package_units.is_empty()
+            && units
+                .lexical_package_units
+                .contains_key(&crate::qualified::segments(name)[0])
+    }
+
     /// Whether the running code belongs to `unit` (or to an `EVAL` of it),
     /// by the same two anchors `module_merged_in_anchor_units` reads.
     // Cost: O(d), d = EVAL nesting of the anchor units (at most 64), twice.
