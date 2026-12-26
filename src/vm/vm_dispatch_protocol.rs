@@ -230,7 +230,7 @@ impl Interpreter {
         {
             let owner = self.dispatch_owner_name(target).to_string();
             if !self.has_user_method(&owner, "map") {
-                Self::validate_map_callable(args.first(), target)?;
+                self.validate_map_callable(args, target)?;
             }
         }
         if let Some(result) = self.maybe_autothread_method_args(target, method, args)? {

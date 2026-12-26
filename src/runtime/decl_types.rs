@@ -451,6 +451,12 @@ impl MultiRemaining {
             .filter(move |(_, c)| Some(c.body_fingerprint()) != skip_fp)
     }
 
+    /// Every candidate of the family, those the chain has passed included.
+    // Cost: O(1).
+    pub(crate) fn family(&self) -> &[Arc<FunctionDef>] {
+        &self.all
+    }
+
     /// Whether the candidate at absolute index `idx` stands before the one the
     /// call selected, so that the call has already refused it.
     // Cost: O(c), c = candidates from `idx` on.

@@ -15,7 +15,11 @@ impl Interpreter {
         // `.Str` formats through it). This used to fall back to an EMPTY format
         // for anything that was not already a `Str`, silently producing "".
         let fmt = match args.first() {
-            None => String::new(),
+            None => {
+                return Err(RuntimeError::new(
+                    super::types::arity_message::too_few_positionals(1, None, 0),
+                ));
+            }
             Some(v) => match v.view() {
                 ValueView::Str(s) => s.to_string(),
                 // A bare type object keeps the existing "" (rakudo rejects it

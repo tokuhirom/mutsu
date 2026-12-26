@@ -54,7 +54,7 @@ pub(super) struct ShownFrames {
 
 /// The word a backtrace puts before the name of a routine's frame.
 // Cost: O(1).
-fn routine_kind(frame: &RoutineFrame) -> &'static str {
+pub(super) fn routine_kind(frame: &RoutineFrame) -> &'static str {
     match frame.display {
         FrameDisplay::Method => "method",
         FrameDisplay::Submethod => "submethod",

@@ -1275,7 +1275,8 @@ impl Interpreter {
         // A name pinned to the outer scope is the registered type, whatever
         // the running scope binds the spelling to (#23111).
         if let Some(own) = base.strip_prefix("CORE::")
-            && self.has_type_direct(own)
+            && (self.has_type_direct(own)
+                || crate::builtin_types::catalog::builtin_type_info(own).is_some())
         {
             return own.to_string();
         }

@@ -281,14 +281,11 @@ fn take_named(
     match whole.view() {
         // Two parts of different names, so these are both of them.
         ValueView::Pair(key, value) if parts.len() == 2 => {
-            for part in parts {
-                let at = part.slot?;
-                match part.key.as_deref()? {
-                    "key" => put_part(params, at, &Value::str(key.clone()), slots)?,
-                    "value" => put_part(params, at, &value.deref_container(), slots)?,
-                    _ => return None,
-                }
-            }
+            take_pair(params, parts, &Value::str(key.clone()), value, slots)?;
+        }
+        // An element a loop hands over as a positional.
+        ValueView::ValuePair(key, value) if parts.len() == 2 => {
+            take_pair(params, parts, key, value, slots)?;
         }
         ValueView::Hash(map) if map.map.len() == parts.len() => {
             for part in parts {
@@ -297,6 +294,26 @@ fn take_named(
             }
         }
         _ => return None,
+    }
+    Some(())
+}
+
+/// The key and the value of a Pair, for the two parts of [`take_named`].
+// Cost: O(1).
+fn take_pair(
+    params: &crate::param_parts_shape::LightPartsParams,
+    parts: &[crate::param_parts_shape::LightPart],
+    key: &Value,
+    value: &Value,
+    slots: &mut [Value],
+) -> Option<()> {
+    for part in parts {
+        let at = part.slot?;
+        match part.key.as_deref()? {
+            "key" => put_part(params, at, key, slots)?,
+            "value" => put_part(params, at, &value.deref_container(), slots)?,
+            _ => return None,
+        }
     }
     Some(())
 }

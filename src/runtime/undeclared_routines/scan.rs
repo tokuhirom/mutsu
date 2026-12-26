@@ -30,7 +30,7 @@ use crate::ast_visit::{
     NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_regex_tree,
     walk_stmt, walk_stmts,
 };
-use crate::regex_tree::RegexNode;
+use crate::regex_tree::{RegexExtension, RegexNode};
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
 
@@ -688,6 +688,12 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         // `<&name>` calls the routine `name` as `&name` does.
         if let RegexNode::Callable { name, .. } = node {
             self.record_code_var(name);
+        }
+        // `:my sub f`, `:my \y` declare for the rest of the pattern and for the
+        // scope the regex is written in: the statement opens none of its own.
+        if let RegexNode::Extension(RegexExtension::Statement(code)) = node {
+            walk_stmts(self, &code.body);
+            return;
         }
         walk_regex_node(self, node);
     }

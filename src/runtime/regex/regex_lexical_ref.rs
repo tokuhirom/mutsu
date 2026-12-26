@@ -156,7 +156,9 @@ impl Interpreter {
                 captured_regex: Some(regex),
                 ..
             } => Some((**regex).clone()),
-            ValueView::Str(s) => Some(Value::regex(s.to_string())),
+            ValueView::Str(s) => self
+                .admits_regex_source(&s)
+                .then(|| Value::regex(s.to_string())),
             // `<x=@(@w)>` / `<x={ @w }>`: an array is an alternation of its
             // elements, each a pattern; an empty one never matches.
             ValueView::Array(..) => {
@@ -166,6 +168,9 @@ impl Interpreter {
                     Some((list, scope)) => (list, Some(scope)),
                     None => (value.clone(), None),
                 };
+                if !self.admits_regex_sources(&list) {
+                    return None;
+                }
                 let pattern = alternation_pattern(
                     list.as_list_items().unwrap_or_default().iter().map(|elt| match elt.view() {
                         ValueView::Regex(pat) => pat.to_string(),
@@ -199,8 +204,21 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> Option<std::sync::Arc<super::regex_token_candidates::TokenCandidates>> {
-        let value = self.resolve_lexical_regex(spec, pkg)?;
-        let pattern = self.instantiate_regex_value_with_args(&value, arg_values);
+        let value = self.resolve_lexical_regex(spec, pkg);
+        // `<x=$s>`: the string in `$s` is regex source.
+        let refused = value.is_some()
+            && spec.interp_call.is_none()
+            && spec.lookup_name.strip_prefix('$').is_some_and(|name| {
+                self.env.get(name).is_some_and(|held| {
+                    let held = held.clone().into_deref();
+                    matches!(held.view(), ValueView::Str(_))
+                        && !self.admits_regex_source(&held.to_string_value())
+                })
+            });
+        let pattern = match value {
+            Some(value) if !refused => self.instantiate_regex_value_with_args(&value, arg_values),
+            _ => None,
+        };
         if pattern.is_none()
             && super::super::regex_parse::PENDING_REGEX_ERROR.with(|error| error.borrow().is_some())
         {
