@@ -270,7 +270,7 @@ impl Interpreter {
                         return Some(match self.types.registry_mut().pop_method_wrap(own.as_ref(), &cls, &meth, idx) {
                             Some(_) => Ok(Value::TRUE),
                             None => Err(super::methods_sub::routine_unwrap_error(
-                                "Cannot unwrap routine: not wrapped",
+                                "Cannot unwrap routine: invalid wrap handle",
                             )),
                         });
                     }

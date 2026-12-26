@@ -550,6 +550,9 @@ impl super::Interpreter {
         if sigs.is_empty() {
             return self.proto_without_candidates(target, class_name, method_name, args);
         }
+        if let Some(error) = self.valued_method_no_match(target, method_name, args, &sigs) {
+            return error;
+        }
         make_multi_no_match_error_detailed(method_name, class_name, concrete, &profile, &sigs)
     }
 

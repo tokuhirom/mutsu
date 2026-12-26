@@ -787,9 +787,15 @@ impl Interpreter {
                 .find(|k| !plan.takes_named(k))
                 .map(str::to_string);
             if let Some(key) = unknown {
-                bind_err = Some(RuntimeError::new(format!(
-                    "Unexpected named argument '{key}' passed"
-                )));
+                let err = RuntimeError::new(format!("Unexpected named argument '{key}' passed"));
+                bind_err = Some(self.enhance_binding_error_at_site(
+                    err,
+                    site,
+                    cf.package_sym(),
+                    func_name,
+                    &cf.param_defs,
+                    args,
+                ));
             }
         }
         if let Some(e) = bind_err {

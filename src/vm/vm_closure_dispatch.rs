@@ -832,14 +832,15 @@ impl Interpreter {
                     if suppress_bind_enhance {
                         return Err(self.binder_error_in_closure(e, data, cc));
                     }
-                    return Err(self.enhance_binding_error_at_site(
+                    let e = self.enhance_binding_error_at_site(
                         e,
                         &crate::runtime::call_site::CallSite::none(),
                         data.package,
                         data.name.as_str(),
                         &data.param_defs,
                         &args,
-                    ));
+                    );
+                    return Err(self.binder_error_in_closure(e, data, cc));
                 }
             }
         };
