@@ -130,8 +130,9 @@ fn method_not_found_error_inner(
     // Display the user-facing type name (`<anon|N>` for anonymous
     // class/grammar/role); registry lookups below keep the raw name.
     let display_type = crate::value::user_facing_type_name(type_name);
-    // Rakudo suggests nothing for a type with roles mixed in.
-    let suggest = !private && !type_name.contains("+{");
+    // Rakudo suggests nothing for a type with roles mixed in, nor for a
+    // parameterised one (`Array[Str]`).
+    let suggest = !private && !type_name.contains("+{") && !type_name.contains('[');
     let msg = if let Some(extra) = extra.filter(|_| suggest) {
         super::did_you_mean::method_not_found_message_with(
             method_name,

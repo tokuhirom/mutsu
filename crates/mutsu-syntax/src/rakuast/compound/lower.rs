@@ -99,7 +99,9 @@ pub fn lower_compound_statement_with(
     if matches!(node.meta, CompoundMeta::Plain | CompoundMeta::Bracketed(_))
         && crate::parser::compound_source_primes(&node.op, &node.source)
     {
-        return Ok(Stmt::Expr(curried(lower_compound_expression_with(node, is_term)?)));
+        return Ok(Stmt::Expr(curried(lower_compound_expression_with(
+            node, is_term,
+        )?)));
     }
     if matches!(node.meta, CompoundMeta::Dotty | CompoundMeta::TopicDotty) {
         return Ok(lower_dotty_statement(node, is_term));

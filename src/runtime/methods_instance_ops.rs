@@ -2075,6 +2075,9 @@ impl Interpreter {
                         name.resolve()
                     )));
                 }
+                if let Some(answer) = self.any_store_method(&target, method, &args) {
+                    return answer;
+                }
                 // A built-in method the receiver has, called with more
                 // positionals than any candidate takes, fails to bind, with
                 // the error rakudo's proto/candidates raise for it.

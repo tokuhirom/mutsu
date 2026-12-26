@@ -234,16 +234,23 @@ fn grab_row(
         Some(ValueView::Num(f)) if !f.is_nan() => {
             Some(if f <= -1.0 { pool.len() } else { f as usize })
         }
-        Some(ValueView::Rat(n, d)) if d != 0 => {
-            Some(usize::try_from(n / d).unwrap_or(pool.len()))
+        Some(ValueView::Rat(n, d)) if d != 0 => Some(usize::try_from(n / d).unwrap_or(pool.len())),
+        Some(ValueView::Num(f)) => {
+            return Some(Err(RuntimeError::cannot_convert_number(f, "Int")));
         }
         Some(ValueView::Nil) => Some(0),
+        Some(ValueView::Slip(items)) if items.is_empty() => Some(0),
         Some(ValueView::Package(name)) => {
             return Some(Err(RuntimeError::numeric_uninitialized(name.as_str())));
         }
         _ => return None,
     };
     let take = want.unwrap_or(1).min(pool.len());
+    if take > 0 && crate::runtime::utils::shaped_array_shape(place.value()).is_some() {
+        return Some(Err(RuntimeError::new(
+            "Cannot splice a fixed dimension array",
+        )));
+    }
     let mut picked = Vec::with_capacity(take);
     for _ in 0..take {
         let j = (crate::builtins::rng::builtin_rand() * pool.len() as f64) as usize % pool.len();

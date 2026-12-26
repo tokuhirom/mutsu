@@ -635,8 +635,8 @@ impl Interpreter {
                 ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
                 _ => index.clone(),
             };
-            self.call_method_with_values(current.clone(), "ASSIGN-KEY", vec![key, value.clone()])?;
-            return Ok(value);
+            // The assignment's value is the weight as the container keeps it.
+            return self.call_method_with_values(current.clone(), "ASSIGN-KEY", vec![key, value]);
         }
 
         // Save Arc pointers before modifying (for shared container propagation)

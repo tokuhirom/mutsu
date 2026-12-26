@@ -268,8 +268,7 @@ pub fn contains_whatever(expr: &Expr) -> bool {
             // A bare `*` target keeps its own one-parameter expansion
             // (`build_compound_assign_expr`); only a compound one (`*.name`,
             // `*[0]`) primes the expression.
-            (!is_whatever(target) && contains_whatever(target))
-                || compound_source_primes(op, rhs)
+            (!is_whatever(target) && contains_whatever(target)) || compound_source_primes(op, rhs)
         }
         e if is_whatever(e) || matches!(e, Expr::HyperWhatever) => true,
         // Thunk barriers (`&&`, `||`, `//`, `and`, `or`, `andthen`, `orelse`,

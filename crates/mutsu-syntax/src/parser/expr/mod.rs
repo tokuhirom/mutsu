@@ -65,8 +65,7 @@ use precedence::ternary;
 use whatever::fat_arrow_curries;
 pub use whatever::{
     compound_source_primes, contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever,
-    is_whatever,
-    is_whatever_operand, operator_call_operands, prime_before_non_currying,
+    is_whatever, is_whatever_operand, operator_call_operands, prime_before_non_currying,
     should_wrap_whatevercode,
 };
 
