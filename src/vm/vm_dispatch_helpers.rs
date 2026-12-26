@@ -580,8 +580,17 @@ impl Interpreter {
         }
         // Only a `Real` moves the ends of a Range: beside anything else it is
         // its count (`(1..4) + (1, 2, 3)` is 7).
-        let left = range_beside(left, &right);
-        let right = range_beside(right, &left);
+        // Two Ranges are two counts (`(1..3) + (1..2)` is 5).
+        let (left, right) = if left.descalarize().is_range() && right.descalarize().is_range() {
+            (
+                crate::runtime::coerce_to_numeric(left),
+                crate::runtime::coerce_to_numeric(right),
+            )
+        } else {
+            let left = range_beside(left, &right);
+            let right = range_beside(right, &left);
+            (left, right)
+        };
         // Any other type object (`Any`, `Str`, `Complex`, ...) warns and
         // numifies to its zero (#9359).
         let left = self.warn_uninitialized_numeric_operand(left, 0)?;

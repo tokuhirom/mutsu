@@ -283,7 +283,13 @@ impl Interpreter {
             return err;
         };
         let plain_name = utils::got_type_name(&got);
-        let Some((expected, tail)) = explain.split_once(&format!(" but got {plain_name}")) else {
+        // A message built without the interpreter names a container by its
+        // class alone (`Hash`, not `Hash[Int]`).
+        let class_name = crate::runtime::value_type_name(&got);
+        let Some((expected, tail)) = [plain_name.as_str(), class_name]
+            .iter()
+            .find_map(|name| explain.split_once(&format!(" but got {name}")))
+        else {
             return err;
         };
         // A parameter's failure carries its hint, and is wrapped, already.
