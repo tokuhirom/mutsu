@@ -75,6 +75,10 @@ impl Compiler {
             if let Some(constraint) = &pd.type_constraint {
                 if let Some(registered) = self.written_param_type(constraint) {
                     pd.code.set_written_type(registered);
+                } else if let Some(qualified) = self.written_qualified_type(
+                    crate::value::missing_param::strip_type_smiley(constraint).0,
+                ) {
+                    pd.code.set_written_type(&qualified);
                 } else if constraint.contains('[')
                     && let Some(written) = self.written_type_text(constraint, true)
                 {
@@ -153,8 +157,8 @@ impl Compiler {
 
     /// The registered name of the qualified `name` (`P::I`) in code nested in
     /// the unit, when its head is nothing a scope around it declares as a
-    /// lexical: the type the scope declares by that spelling, or the one of
-    /// that name in `GLOBAL`. The caller may have a `my package P` (#24689).
+    /// lexical: the type the scope declares by that spelling, the one of the
+    /// plain package `P` it declares, or the one of that name in `GLOBAL`. The caller may have a `my package P` (#24689).
     // Cost: O(s * |name|), s = scope frames.
     fn written_qualified_type(&self, name: &str) -> Option<String> {
         let (head, _) = name.split_once("::")?;
@@ -183,12 +187,21 @@ impl Compiler {
             return frame.declared_type(name).map(str::to_string);
         }
         let term = crate::term_names::term_key(head);
-        let lexical = frames.any(|frame| {
+        let declares_head = |frame: &&std::rc::Rc<super::lex_scope::ScopeFrame>| {
             frame.names_type(head)
                 || frame.lexical_package(head).is_some()
                 || frame.contains_key(&term)
-        });
-        (!lexical).then(|| name.to_string())
+        };
+        match frames.find(declares_head) {
+            // A plain `package P` has its types under its full name.
+            Some(frame) if frame.lexical_package(head).is_none() => Some(format!(
+                "{}{}",
+                frame.package_named(head)?,
+                &name[head.len()..]
+            )),
+            Some(_) => None,
+            None => Some(name.to_string()),
+        }
     }
 
     /// Seed a recompile of `origin`'s body with the types its bare words, and
@@ -220,9 +233,6 @@ impl Compiler {
                 None => self.written_qualified_type(base)?,
             };
             return Some(format!("{owner}{}", smiley.unwrap_or_default()));
-        }
-        if let Some(key) = self.written_enum_key(name) {
-            return Some(key);
         }
         if let Some(key) = self.written_enum_key(name) {
             return Some(key);
@@ -696,7 +706,7 @@ impl Compiler {
 }
 
 /// Record in `frame` each type a bare word of `code`, or of a closure in it,
-/// names, and in `over_terms` those spelled like a variable or a constant
+/// names, each package its qualified names start with, and in `over_terms` those spelled like a variable or a constant
 /// around it.
 // Cost: O(w + o), w = such words, o = ops of the code.
 fn note_written_types(
@@ -719,6 +729,10 @@ fn note_written_types(
                 over_terms.insert(word.to_string());
             }
         }
+    }
+    for (head, full) in &code.written_packages {
+        frame.note_type_ahead(head.as_str(), None);
+        frame.note_open_package(head.as_str(), full.as_str().to_string());
     }
     for closure in &code.closure_compiled_codes {
         note_written_types(closure, frame, over_terms);
