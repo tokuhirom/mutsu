@@ -9,7 +9,7 @@ use crate::value::{Value, ValueView};
 /// The declared name of the container `v` holds, the aliased (inner)
 /// container winning over a `:=` binding cell that wraps it.
 // Cost: O(d), d = depth of nested binding cells.
-fn declared_name(v: &Value) -> Option<Symbol> {
+pub(crate) fn declared_name(v: &Value) -> Option<Symbol> {
     match v.view() {
         ValueView::ContainerRef(cell) => {
             let inner = cell.load();

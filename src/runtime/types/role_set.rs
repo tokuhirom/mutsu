@@ -66,6 +66,8 @@ impl Interpreter {
             crate::value::types::what_type_name(target),
             suffixes.join(",")
         );
+        self.types
+            .class_parents_of_role_set(set.iter().map(|member| member.base_role.as_str()))?;
         self.check_role_set_methods(target, &set, &class_name)?;
         self.check_role_set_attributes(&set)
     }

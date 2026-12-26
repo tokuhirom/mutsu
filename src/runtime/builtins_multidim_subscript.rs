@@ -1010,6 +1010,11 @@ impl Interpreter {
                 // the subscript value must be encoded the same way to find the
                 // entry; the *displayed* key is the original typed subscript.
                 let is_object_hash = map.key_type.is_some();
+                let key_name = if is_multi {
+                    None
+                } else {
+                    self.subscript_key_variable()
+                };
                 let mut deleted = rustc_hash::FxHashSet::default();
                 for idx in &indices {
                     let word = if is_object_hash {
@@ -1019,10 +1024,15 @@ impl Interpreter {
                     };
                     // A type object is the key "", with a warning for each
                     // lookup: one that finds an entry reads it again.
-                    let word = if !is_object_hash && Self::key_runs_str(&word) {
-                        let text = self.plain_hash_key(&word)?;
-                        if map.contains_key(&text) {
-                            self.plain_hash_key(&word)?;
+                    let word = if !is_object_hash && Self::key_runs_str(&word.deref_container()) {
+                        // `:!k` answers the keys as written and looks nothing up.
+                        let text = if kind == "k" && keep_missing && !delete_after {
+                            String::new()
+                        } else {
+                            self.plain_hash_key_of(&word, key_name.as_deref())?
+                        };
+                        if kind != "k" && map.contains_key(&text) {
+                            self.plain_hash_key_of(&word, key_name.as_deref())?;
                         }
                         Value::str(text)
                     } else {
@@ -1281,6 +1291,20 @@ pub(super) fn builtin_subscript_adverb_error(args: &[Value]) -> Result<Value, Ru
     Ok(crate::runtime::native_io::fs_errors::open_error_failure(
         RuntimeError::x_adverb(&what, &source, &nogo, &unexpected),
     ))
+}
+
+impl Interpreter {
+    /// The variable the key of the running subscript adverb was read from, as
+    /// a warning about the key names it (`$k` in `%h{$k}:p`).
+    // Cost: as `named_operand_container`.
+    fn subscript_key_variable(&self) -> Option<String> {
+        let sources = self.dispatch.call_arg_sources.as_ref()?;
+        let name = sources.get(1)?.as_deref()?;
+        if name.starts_with(['$', '@', '%', '&']) {
+            return None;
+        }
+        self.named_operand_container(Symbol::intern(&format!("${name}")))
+    }
 }
 
 /// The captures a subscript adverb on the Match `target` reads: its

@@ -38,6 +38,11 @@ impl Interpreter {
                 && let Some(role) =
                     crate::value::types::mixin_roles_applied_last_first(mixins, &class_name)
                         .into_iter()
+                        .chain(
+                            super::methods_mixin_dispatch::mixin_roles_newest_first(mixins)
+                                .iter()
+                                .flat_map(|role| self.types.role_ancestor_names(role)),
+                        )
                         .find(|role| base_role_name(role) == base_role_name(&role_name))
             {
                 return Ok(self.role_concretization(&format!("{class_name}+{{{role}}}"), &role));

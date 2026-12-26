@@ -558,7 +558,8 @@ impl Interpreter {
     /// matching signature — whether that override arrived via flattening or was
     /// written directly in the class body. Compare by signature, not identity,
     /// so a role candidate with a genuinely different (narrower) signature
-    /// keeps participating normally.
+    /// keeps participating normally. The role's method may itself come from a
+    /// role it does (`class C does R2`, `role R2 does R0`).
     ///
     /// This must NOT apply to a role used as a punned parent (`class Foo is
     /// R1`, `t/callsame-punned-role-and-hyper-infix-sub.t`): raku's own
@@ -582,17 +583,14 @@ impl Interpreter {
         };
         let class_owned: Vec<MethodDef> = matches
             .iter()
-            .filter(|(owner, def)| {
-                def.role_origin.is_none() && !owner_is_unpunned_role(owner.as_str())
-            })
+            .filter(|(owner, _)| !owner_is_unpunned_role(owner.as_str()))
             .map(|(_, def)| def.clone())
             .collect();
         let doomed: Vec<Symbol> = matches
             .iter()
             .filter(|(owner, def)| {
                 flattened.contains(owner.as_str())
-                    || (def.role_origin.is_none()
-                        && owner_is_unpunned_role(owner.as_str())
+                    || (owner_is_unpunned_role(owner.as_str())
                         && class_owned
                             .iter()
                             .any(|cm| crate::runtime::registration::method_signatures_match(def, cm)))
