@@ -262,15 +262,20 @@ impl Interpreter {
         base: &str,
         val: &Value,
     ) -> Result<(), RuntimeError> {
-        if crate::native_types::native_family_name(base) == "str" {
-            return Ok(());
-        }
+        // Of an unsigned type, too, this one says "integer".
+        let what = match crate::native_types::native_family_name(base) {
+            "str" => return Ok(()),
+            "num" => "number",
+            _ => "integer",
+        };
         if matches!(val.view(), ValueView::Package(_)) || self.type_matches_value(base, val) {
             return Ok(());
         }
         Err(RuntimeError::typed_msg(
             "X::Comp::AdHoc",
-            crate::runtime::nqp_ops_coerce::cannot_unbox_to(base, val).message.clone(),
+            crate::runtime::nqp_ops_coerce::cannot_unbox(what, val)
+                .message
+                .clone(),
         ))
     }
 
