@@ -1906,33 +1906,9 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        // Parameterized QuantHash key coercion (`Set[Int()]`, `SetHash[Date()]`,
-        // ...): a coercion key type coerces the subscript key with `.Int`/`.Date`/
-        // ... before lookup, throwing the coercion's own exception
-        // (`X::Str::Numeric`, `X::Temporal::InvalidFormat`) for a key that cannot
-        // coerce. A slice (`Array`) or `*` subscript is left to the arms below.
-        let quant_key_coerce_type: Option<String> =
-            if matches!(
-                target.descalarize().view(),
-                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
-            ) && !matches!(index.view(), ValueView::Array(..) | ValueView::Whatever)
-            {
-                self.types
-                    .container_type_metadata(&target)
-                    .and_then(|info| info.key_type)
-                    .and_then(|kt| {
-                        crate::runtime::types::parse_coercion_type(&kt).map(|(t, _)| t.to_string())
-                    })
-            } else {
-                None
-            };
-        let mut index = if let Some(target_type) = quant_key_coerce_type {
-            let coerced =
-                self.try_compiled_method_or_interpret(index.clone(), &target_type, vec![])?;
-            Self::sink_failure_to_error(coerced)?
-        } else {
-            index
-        };
+        // The key of a parameterized QuantHash (`Set[Int]`, `SetHash[Date()]`) is
+        // checked or coerced before the lookup.
+        let mut index = self.quanthash_subscript(&target, index)?;
         // A user-defined `method ^parameterize` on the type's metaclass owns
         // `Type[...]`: Rakudo's `type_object[args]` is exactly a call to the
         // HOW's `parameterize`, and declaring one is the documented way to make

@@ -2984,40 +2984,10 @@ impl Interpreter {
                             ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
                         )
                     });
-                // The subscript key is checked against the element (keyof) type.
-                // For Set/Bag that equals `value_type`; for Mix the keyof lives in
-                // `key_type` (while `value_type` is the weight type, Real).
-                let elem_type = set_val_clone.as_ref().and_then(|sv| {
-                    self.types.container_type_metadata(sv).and_then(|info| {
-                        // The parameter of the declared type says it whatever
-                        // else the declaration recorded (`my %s is SetHash[Int]`).
-                        let (_, element) = info.declared_type.as_deref()?.split_once('[')?;
-                        Some(element.strip_suffix(']').unwrap_or(element).to_string())
-                            .filter(|t| !t.is_empty() && t != "Any" && t != "Mu")
-                    })
-                });
-                if let Some(elem_type) = elem_type
-                    && !self.type_matches_value(&elem_type, &idx)
-                {
-                    let got_type = crate::value::what_type_name(&idx);
-                    let got_repr = idx.to_string_value();
-                    let msg = format!(
-                        "Type check failed in binding; expected {} but got {} (\"{}\")",
-                        elem_type, got_type, got_repr,
-                    );
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert("message".to_string(), Value::str(msg.clone()));
-                    attrs.insert("operation".to_string(), Value::str_from("binding"));
-                    attrs.insert("got".to_string(), idx.clone());
-                    attrs.insert(
-                        "expected".to_string(),
-                        Value::package(crate::symbol::Symbol::intern(&elem_type)),
-                    );
-                    let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
-                    let mut err = RuntimeError::new(msg);
-                    err.exception = Some(Box::new(ex));
-                    return Err(err);
-                }
+                let idx = match &set_val_clone {
+                    Some(quanthash) => self.quanthash_subscript(quanthash, idx)?,
+                    None => idx,
+                };
                 // When the container is an Instance of a Hash subclass (e.g.
                 // `class MyHash is Hash {}`), convert it to a plain Hash
                 // before element assignment so hash operations work correctly.
