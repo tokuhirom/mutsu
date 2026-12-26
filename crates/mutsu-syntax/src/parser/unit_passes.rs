@@ -114,20 +114,22 @@ impl UnitPasses {
     }
 
     /// Publish the warnings of a unit whose parse succeeded: the variables
-    /// declared twice, then the sink warnings.
+    /// declared twice, the `multi` candidates that tie, then the sink warnings.
     /// Under `use fatal` they are the unit's compile error instead, which is
     /// returned. `no worries` drops those of its scope.
     // Cost: O(w·l), w = warnings found, l = length of the line each is on; with
     // a warning also O(n), n = size of the unit.
     pub(super) fn publish_warnings(mut self, stmts: &[Stmt]) -> Option<ParseFailure> {
         let mut redeclared = self.redecl.take_worries();
+        let mut tied = self.redecl.take_equivalent_multis();
         let mut sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
-        if !(redeclared.is_empty() && sunk.is_empty()) {
+        if !(redeclared.is_empty() && tied.is_empty() && sunk.is_empty()) {
             let fatal = PragmaScopes::of("fatal", stmts);
             let all = sunk
                 .iter()
                 .map(sunk_worry)
-                .chain(redeclared.iter().map(redeclaration));
+                .chain(redeclared.iter().map(redeclaration))
+                .chain(tied.iter().map(equivalent_multi));
             let (errors, worries): (Vec<_>, Vec<_>) =
                 all.partition(|worry| fatal.state(worry) == Some(true));
             if !errors.is_empty() {
@@ -135,11 +137,22 @@ impl UnitPasses {
             }
             let worries = PragmaScopes::of("worries", stmts);
             sunk.retain(|warning| worries.state(&sunk_worry(warning)) != Some(false));
+            tied.retain(|worry| worries.state(&equivalent_multi(worry)) != Some(false));
             redeclared.retain(|worry| worries.state(&redeclaration(worry)) != Some(false));
         }
         for worry in redeclared {
             super::add_parse_worry(
                 format!("Redeclaration of symbol '{}'.", worry.symbol),
+                worry.line,
+                super::primary::span_text::here_pointer(worry.at),
+            );
+        }
+        for worry in tied {
+            super::add_parse_worry(
+                worry
+                    .message
+                    .replace('\n', "\n    ")
+                    .replace("    \t", "\t    "),
                 worry.line,
                 super::primary::span_text::here_pointer(worry.at),
             );
@@ -158,6 +171,17 @@ fn redeclaration(worry: &super::outer_redecl::RedeclarationWorry) -> Worry {
         line: worry.line,
         at: worry.at,
         redeclared: Some(worry.symbol.clone()),
+    }
+}
+
+/// Two `multi sub` candidates that tie as the worry they are.
+// Cost: O(m), m = the message's length.
+fn equivalent_multi(worry: &super::outer_redecl::EquivalentMulti) -> Worry {
+    Worry {
+        message: worry.message.clone(),
+        line: worry.line,
+        at: worry.at,
+        redeclared: None,
     }
 }
 

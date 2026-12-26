@@ -263,13 +263,20 @@ impl Interpreter {
     }
 
 
-    /// Validate the callback shared by both `.map` dispatch routes.
-    // Cost: O(1).
+    /// Validate the positional arguments of `.map`, its one callback, shared
+    /// by all its dispatch routes.
+    // Cost: O(a), a = arguments; for an error the length of their `.raku`.
     pub(crate) fn validate_map_callable(
-        func: Option<&Value>,
+        &mut self,
+        args: &[Value],
         target: &Value,
     ) -> Result<(), RuntimeError> {
-        if let Some(func) = func {
+        let mut positional = args.iter().filter(|arg| !arg.is_string_pair_value());
+        let func = positional.next();
+        let more = positional.next().is_some();
+        if let Some(func) = func
+            && !more
+        {
         // Look through a role-mixed callable (`&foo but R1`) the same way
         // `call_sub_value` does when actually invoking it.
         let unwrapped = Self::unwrap_callable_mixin(func.clone());
@@ -287,11 +294,14 @@ impl Interpreter {
         }
         // Rendered only for the error: `raku_value` of a valid callback is
         // a full `.raku` of a closure, built and dropped on every `.map`.
-        let using = func.map_or_else(|| "''".to_string(), |func| {
-            format!("'{}'", crate::value::raku_repr::raku_value(func))
-        });
+        let using: Vec<String> = args
+            .iter()
+            .filter(|arg| !arg.is_string_pair_value())
+            .map(|arg| self.raku_element_repr(arg))
+            .collect::<Result<_, _>>()?;
+        let using = format!("'{}'", using.join(", "));
         // A hash is most often a block that reads as a hash composer.
-        let hash = func.is_some_and(|func| matches!(func.view(), ValueView::Hash(_)));
+        let hash = !more && func.is_some_and(|func| matches!(func.view(), ValueView::Hash(_)));
         let using = if hash { "a Hash".to_string() } else { using };
         let suggestion = if hash {
             "Did you mean to add a stub ({ ... }) or did you mean to .classify?"
@@ -349,7 +359,7 @@ impl Interpreter {
         let args = self.loop_callback(args);
         let target = mixin_iteration_target(target);
         let target = self.settle_regex_comb_seq(target)?;
-        Self::validate_map_callable(args.first(), &target)?;
+        self.validate_map_callable(&args, &target)?;
         // A not-yet-run `.map`/`.grep` receiver: chain onto its source so the
         // two callbacks interleave per element (#11176). A map run inside a
         // gather body stays eager (see below), so it takes the receiver whole.

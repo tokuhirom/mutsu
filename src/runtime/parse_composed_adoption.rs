@@ -215,16 +215,17 @@ impl Interpreter {
             // The candidate the composed declaration registered with this
             // signature (a `multi` has several), in the same namespace: a
             // private `!m` and a public `m` share the name.
-            let signature = format!("{:?}", function.param_defs);
+            let signature = unpinned_signature(&function.param_defs);
             let Some((index, def)) = defs.iter_mut().enumerate().find(|(index, def)| {
                 def.role_origin.is_none()
                     && def.is_private == *is_private
                     && !taken.contains(&(*name, *index))
-                    && signature == format!("{:?}", def.param_defs)
+                    && signature == unpinned_signature(&def.param_defs)
             }) else {
                 continue;
             };
             taken.push((*name, index));
+            adopt_pinned_types(&mut def.param_defs, &function.param_defs);
             def.compiled_code = Some(std::sync::Arc::clone(&function.code));
             def.compiled_fns = function.compiled_fns.clone();
             def.captured_readonly = Some(readonly.clone());
@@ -261,16 +262,17 @@ impl crate::runtime::type_state::TypeState {
                 let Some(defs) = role_def.methods.get_mut(name) else {
                     continue;
                 };
-                let signature = format!("{:?}", function.param_defs);
+                let signature = unpinned_signature(&function.param_defs);
                 let Some((index, def)) = defs.iter_mut().enumerate().find(|(index, def)| {
                     def.role_origin.is_none()
                         && def.is_private == *is_private
                         && !taken.contains(&(name, *index))
-                        && signature == format!("{:?}", def.param_defs)
+                        && signature == unpinned_signature(&def.param_defs)
                 }) else {
                     continue;
                 };
                 taken.push((name, index));
+                adopt_pinned_types(&mut def.param_defs, &function.param_defs);
                 def.compiled_code = Some(std::sync::Arc::clone(&function.code));
                 def.compiled_fns = function.compiled_fns.clone();
                 installed = true;
@@ -303,5 +305,30 @@ impl crate::runtime::type_state::TypeState {
             }
         }
         installed
+    }
+}
+
+/// The signature `params`, without the `CORE::` the parser puts before a core
+/// type's name that a later `my` type takes over: the parse composed the
+/// package before it saw that declaration.
+// Cost: O(n), n = size of the signature.
+fn unpinned_signature(params: &[crate::ast::ParamDef]) -> String {
+    format!("{params:?}").replace("CORE::", "")
+}
+
+/// Give the composed `params` the types of the unit's own signature `written`,
+/// which `unpinned_signature` found equal, when it pins one (#24407).
+// Cost: O(p), p = parameters; a clone of the signature when it pins a type.
+fn adopt_pinned_types(
+    params: &mut std::sync::Arc<Vec<crate::ast::ParamDef>>,
+    written: &[crate::ast::ParamDef],
+) {
+    let pins = |pd: &crate::ast::ParamDef| {
+        pd.type_constraint
+            .as_deref()
+            .is_some_and(|ty| ty.contains("CORE::"))
+    };
+    if written.iter().any(pins) && !params.iter().any(pins) {
+        *params = std::sync::Arc::new(written.to_vec());
     }
 }

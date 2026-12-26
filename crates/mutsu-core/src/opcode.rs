@@ -16184,7 +16184,9 @@ impl CompiledCode {
             self.has_once = true;
         }
         if !self.uses_samewith
-            && let OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } = &op
+            && let OpCode::CallFunc { name_idx, .. }
+            | OpCode::CallFuncNamed { name_idx, .. }
+            | OpCode::GetBareWord(name_idx, _) = &op
             && let Some(v) = self.constants.get(*name_idx as usize)
             && let ValueView::Str(s) = v.view()
             && s.as_str() == "samewith"

@@ -554,7 +554,16 @@ fn collect_declared_names(
 /// `done` completes the current supply; the redispatch routines have their
 /// special meaning in a method body. In RakuAST all render as
 /// `Call::Name::WithoutParentheses`.
-const CORE_BARE_CALLS: &[&str] = &["callsame", "nextsame", "lastcall", "nextcallee", "done"];
+const CORE_BARE_CALLS: &[&str] = &[
+    "callsame",
+    "callwith",
+    "nextsame",
+    "nextwith",
+    "samewith",
+    "lastcall",
+    "nextcallee",
+    "done",
+];
 
 /// The RakuAST node a bareword renders as, or `None` when nothing resolves the
 /// name (the conversion boundary).
