@@ -277,7 +277,9 @@ impl Interpreter {
             return false;
         }
         if matches!(shape, spelling_shape::CORE | spelling_shape::CORE_SMILEY) {
-            return true;
+            return !self
+                .types
+                .core_type_name_is_imported(strip_type_smiley(constraint).0);
         }
         if crate::symbol::may_have_lexical_storage(spelling) {
             return false;
@@ -506,6 +508,7 @@ impl Interpreter {
                 // instructions each, to answer `None`.
                 if crate::runtime::utils::is_known_type_constraint(base)
                     && crate::builtin_types::catalog::builtin_type_info(base).is_some()
+                    && !self.types.core_type_name_is_imported(base)
                 {
                     return None;
                 }

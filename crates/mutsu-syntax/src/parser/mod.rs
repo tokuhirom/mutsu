@@ -62,7 +62,7 @@ pub use stmt::simple::superseded_declarator;
 pub use stmt::simple::{
     CanonicalScans, ExportedVar, TEST_EXPORTS, canonical_export_scans, exports_unlisted_vars,
     scanned_exported_types, scanned_exported_vars, scanned_exported_vars_complete,
-    scanned_hook_reexport_type_keys, scanned_hook_type_keys,
+    scanned_hook_native_named_types, scanned_hook_reexport_type_keys, scanned_hook_type_keys,
 };
 pub use stmt::sub::placeholder_signature_exception;
 pub use stmt::sub::{DEFERRED_NAME_MARK, resolve_deferred_name};

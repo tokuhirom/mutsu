@@ -1462,7 +1462,9 @@ impl Interpreter {
                 // in-place pass keeps (it re-registers the class and composes it
                 // again), so a HOW accumulating state in `compose` would see the
                 // class composed twice (#15022).
-                if declare_how_has_compose && !is_hoisted_shell {
+                // A stub (`model Child { ... }`) only announces the name: rakudo
+                // composes the type once, at its definition (#24730).
+                if declare_how_has_compose && !is_hoisted_shell && !*is_stub {
                     self.types
                         .registry_mut()
                         .pending_class_compose

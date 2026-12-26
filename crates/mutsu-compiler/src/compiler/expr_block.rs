@@ -1017,6 +1017,23 @@ impl Compiler {
                             },
                         });
                     }
+                    // Tag the container's element-type metadata so `.of` survives
+                    // (and the missing-element default is the element type) when a
+                    // typed array/hash is declared in EXPRESSION position
+                    // (`my $x = (my Str @c)`, `gen my Int %i`, `$(my Int %)`). The
+                    // statement-position VarDecl emits the same `SetVarType`; without
+                    // it the expr path left `@c.of`/`%i.of` = Mu and a missing typed-
+                    // hash key returned `Any` instead of the value-type default.
+                    // Boxed element types only: native `int`/`num`/`str` change the
+                    // storage and would panic in the auto-vivify here.
+                    // Before the other traits: a role one mixes in owns the container
+                    // from then on, as after a declaration statement.
+                    if let Some(post_tc) = self.expr_decl_settable_constraint(name, type_constraint)
+                    {
+                        let tc_idx = self.code.add_constant(Value::str(post_tc));
+                        let tc_idx = self.written_type_constant(tc_idx);
+                        self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
+                    }
                     // Every OTHER named trait, for the same reason: a CONTAINER
                     // trait (`is SetHash`, `is BagHash`, `is Buf`, a custom
                     // container class) replaces the declared container, so a
@@ -1046,21 +1063,6 @@ impl Compiler {
                             raw_init,
                             scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
                         });
-                    }
-                    // Tag the container's element-type metadata so `.of` survives
-                    // (and the missing-element default is the element type) when a
-                    // typed array/hash is declared in EXPRESSION position
-                    // (`my $x = (my Str @c)`, `gen my Int %i`, `$(my Int %)`). The
-                    // statement-position VarDecl emits the same `SetVarType`; without
-                    // it the expr path left `@c.of`/`%i.of` = Mu and a missing typed-
-                    // hash key returned `Any` instead of the value-type default.
-                    // Boxed element types only: native `int`/`num`/`str` change the
-                    // storage and would panic in the auto-vivify here.
-                    if let Some(post_tc) = self.expr_decl_settable_constraint(name, type_constraint)
-                    {
-                        let tc_idx = self.code.add_constant(Value::str(post_tc));
-                        let tc_idx = self.written_type_constant(tc_idx);
-                        self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
                     }
                     // Read back the coerced value (SetGlobal coerces list->hash for %)
                     let name_idx2 = self.code.add_constant(Value::str(name.clone()));

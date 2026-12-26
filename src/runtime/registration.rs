@@ -651,6 +651,11 @@ impl Interpreter {
                 .world.module_visibility.read()
                 .module_routine_providers
                 .is_empty();
+        // A package-less module's own `my sub uc` left the registry when the
+        // module was loaded; it still hides the builtin inside its unit.
+        if self.unit_private_routine(name).is_some() {
+            return true;
+        }
         self.bare_name_packages_syms().iter().any(|pkg| {
             self.types.routines().has_declared_function(pkg.as_str(), name)
                 && (!gate || {

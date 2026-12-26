@@ -7651,6 +7651,22 @@ pub(crate) fn object_hash_key_value(idx: &Value) -> Value {
     once.deref_container().deitemize_element()
 }
 
+/// Record `key` as the key object of the entry the object hash `hash` files
+/// under `which`, for a store that writes the entry itself in place.
+// Cost: O(n) expected, n = length of `which`.
+pub(crate) fn note_object_key(
+    hash: &crate::gc::Gc<crate::value::HashData>,
+    which: &str,
+    key: &Value,
+) {
+    // SAFETY: aliased in-place mutation of a shared hash, so that every holder
+    // sees the entry; no borrow of its map is live here.
+    let data = unsafe { crate::value::gc_contents_mut(hash) };
+    data.original_keys
+        .get_or_insert_with(ValueMap::default)
+        .insert(which.to_string(), object_hash_key_value(key));
+}
+
 /// Drop an original-object key when its QuantHash element is removed.
 fn forget_quanthash_object_key(original_keys: &mut Option<ValueMap>, key: &str) {
     if let Some(ok) = original_keys.as_mut() {

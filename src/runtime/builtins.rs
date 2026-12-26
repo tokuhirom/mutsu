@@ -1038,6 +1038,14 @@ impl Interpreter {
             "await" => self.builtin_await(&args),
             "full-barrier" => Ok(Value::NIL),
             "atomic-fetch" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
+            "__mutsu_trait_mod_does_apply"
+            | "__mutsu_attribute_set_default"
+            | "__mutsu_routine_export"
+            | "__mutsu_routine_set_returns"
+            | "__mutsu_comp_lang"
+            | "__mutsu_compiler_eval" => self
+                .try_prelude_primitive(name, &args)
+                .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown function: {name}")))),
             // The FETCH/STORE of a native positional reference (#11209).
             // Cost: O(1) amortized (one element decoded or encoded).
             "__mutsu_native_posref_fetch" | "__mutsu_native_posref_store" => self

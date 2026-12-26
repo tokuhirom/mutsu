@@ -288,11 +288,17 @@ impl Interpreter {
             // a plain store into an entry that was bound that way is refused.
             if let ValueView::ContainerRef(cell) = val.view() {
                 if cell.is_readonly() {
+                    if object_hash {
+                        crate::vm::vm_var_assign_index_named::note_object_key(&hash, &key, idx);
+                    }
                     inner.hash_assign_at(&key, val.clone());
                     return Ok(Some(target.clone()));
                 }
             } else {
                 Self::check_assign_key_writable(&hash, &key)?;
+            }
+            if object_hash {
+                crate::vm::vm_var_assign_index_named::note_object_key(&hash, &key, idx);
             }
             inner.hash_assign_at(&key, Self::itemize_value(val.clone()));
             return Ok(Some(target.clone()));

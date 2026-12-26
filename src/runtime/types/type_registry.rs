@@ -603,7 +603,7 @@ impl Interpreter {
     /// entry there under its bare name, so probing it would make this answer
     /// `false` for every core name and the guard would never fire.
     pub(crate) fn unshadowed_builtin_type_name(&self, name: &str) -> bool {
-        if !Self::is_builtin_type(name) {
+        if !Self::is_builtin_type(name) || self.types.core_type_name_is_imported(name) {
             return false;
         }
         let reg = self.types.registry();

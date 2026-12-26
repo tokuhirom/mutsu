@@ -656,6 +656,17 @@ impl Interpreter {
             for item in &mut list {
                 *item = item.deref_container();
             }
+            // The operator is list-associative: a candidate of the program for
+            // more than two operands takes them all at once (#24729).
+            if list.len() > 2
+                && callable.is_none()
+                && let Some(v) =
+                    self.try_user_list_infix(&format!("infix:<{base_op}>"), list.clone())?
+            {
+                let result = if negate { Value::truth(!v.truthy()) } else { v };
+                self.stack.push(result);
+                return Ok(());
+            }
             if list.len() > 1 && callable.is_none() {
                 // The first step of a `(+)` may take two lists as they are.
                 let whole = crate::runtime::SetOp::from_op(base_op).is_some_and(|op| {

@@ -296,6 +296,11 @@ impl Interpreter {
         if !Self::has_builtin_seq_read(&args) {
             return Ok(args);
         }
+        // `@a[0].m(...)` can bring the element's container: its value decides
+        // whose method runs. A user method reads its arguments itself, and a
+        // read here would run code between the call and its binding, which
+        // loses the containers of the `is rw` arguments.
+        let target = &target.deref_container();
         let builtin = match target.view() {
             ValueView::Instance { .. } | ValueView::Mixin(..) => false,
             ValueView::Package(name) => !self.has_user_method_including_role(name.as_str(), method),
