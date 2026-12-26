@@ -146,6 +146,34 @@ impl Interpreter {
         result
     }
 
+    /// `$x[i]` answered by the `AT-POS` of a role mixed into `$x`. The subscript
+    /// has read the variable's value, so a method with a raw invocant is given a
+    /// container of its own around that value: `method AT-POS(\SELF: $i) {
+    /// SELF.substr-rw($i, 1) }` needs one even to be read.
+    // Cost: the dispatch of the method, plus the oracle resolve of
+    // `method_binds_raw_invocant` when some `AT-POS` has a raw invocant.
+    pub(super) fn read_role_at_pos(
+        &mut self,
+        target: Value,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        let method = crate::sym!("AT-POS");
+        let args = vec![index];
+        let armed = crate::runtime::raw_invocant::raw_invocant_method_possible_for(method)
+            && self.method_binds_raw_invocant(&target, "AT-POS", &args);
+        if armed {
+            self.dispatch.raw_invocant_arrival = Some(Box::new(PendingRawInvocant {
+                method: "AT-POS".to_string(),
+                cell: target.clone().into_container_ref(),
+                raw_parameter: true,
+                implicit_self: false,
+            }));
+        }
+        let result = self.try_compiled_method_or_interpret(target, "AT-POS", args);
+        self.dispatch.disarm_raw_invocant_arrival(armed);
+        result
+    }
+
     /// Arm the channel for the Method object a user `^find_method` answered
     /// for `$name.method(...)` (`find_method_intercept`), when one of its
     /// candidates binds the invocant raw. Returns whether anything was armed.

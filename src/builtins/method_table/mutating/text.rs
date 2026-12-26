@@ -228,7 +228,7 @@ pub(crate) use crate::compile_shared::writes_receiver_value;
 /// `Proxy` the sub form `substr-rw($s, ...)` returns, so a bound
 /// `my $r := $s.substr-rw(1, 1); $r = "Y"` splices into `$s` (#9200). The
 /// string is held by a plain (not package-qualified) variable, an element or an
-/// `is rw` attribute; one that no container holds is refused.
+/// `is rw` attribute; one that no container holds answers a Failure.
 // Cost: O(n), n = chars of the receiver (the Proxy's range is resolved against
 // it once).
 fn substr_rw_row(
@@ -237,27 +237,14 @@ fn substr_rw_row(
     args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    // A `Str` or a `but`-mixed one (`"abc" but R`, whose roles may add an
-    // `AT-POS` that calls `SELF.substr-rw`). A number is read as its text.
-    let is_str = match place.value().descalarize().view() {
-        ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_) | ValueView::Rat(..) => true,
-        ValueView::Str(_) => true,
-        ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Str(_)),
-        _ => false,
-    };
-    if !is_str {
-        return None;
-    }
     if let Some(cell) = place.receiver_cell() {
         // An element or an `is rw` attribute: the Proxy aliases its cell.
-        if cell.is_container_ref() {
-            return Some(interp.make_substr_rw_proxy(cell.clone(), args));
-        }
-        return None;
+        return Some(interp.make_substr_rw_proxy(cell.clone(), args));
     }
     let Some(name) = place.name().map(str::to_string) else {
         // A literal, or what a routine returned: nothing to write into.
-        return Some(Err(RuntimeError::requires_writeable_container("substr-rw")));
+        let value = place.value().descalarize().clone();
+        return Some(interp.make_substr_rw_proxy(value, args));
     };
     if crate::qualified::is_qualified(Symbol::intern(&name)) {
         return None;
@@ -266,14 +253,7 @@ fn substr_rw_row(
     // shared compiled bodies and none names the variable (#14572). A call that
     // did not come through the VM has no chunk to box the variable in.
     let code = place.code()?;
-    if name.starts_with(['@', '%', '&']) {
-        return None;
-    }
-    let mut cell =
-        interp.capture_rw_arg_cell(code, &name, place.value().descalarize().clone(), None);
-    if !cell.is_container_ref() {
-        // Not a local of this frame: a captured outer scalar.
-        cell = interp.capture_outer_scalar_cell(&name)?;
-    }
+    let value = place.value().descalarize().clone();
+    let cell = interp.substr_rw_variable_cell(code, &name, value);
     Some(interp.make_substr_rw_proxy(cell, args))
 }

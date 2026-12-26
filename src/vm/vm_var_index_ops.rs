@@ -3414,11 +3414,7 @@ impl Interpreter {
             {
                 let default = self.typed_container_default(&target);
                 let result = self
-                    .try_compiled_method_or_interpret(
-                        target.clone(),
-                        "AT-POS",
-                        vec![index.clone()],
-                    )?
+                    .read_role_at_pos(target.clone(), index.clone())?
                     .deref_container();
                 if result.is_nil() { default } else { result }
             }

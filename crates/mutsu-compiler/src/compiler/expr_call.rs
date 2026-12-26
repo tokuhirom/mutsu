@@ -1525,6 +1525,30 @@ impl Compiler {
         } else if let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() >= 4
+            && matches!(call.invocant, Expr::Index { .. })
+            && matches!(call.method, Expr::Literal(method) if method.as_str() == Some("substr-rw"))
+        {
+            // `@a[0].substr-rw(1, 1) = "X"` writes through the element's own
+            // container, and dies where the element has none (a `List`'s).
+            self.compile_expr(call.invocant);
+            self.mark_trailing_index_as_invocant_ref(call.invocant, false, false, true);
+            self.compile_expr(call.method);
+            self.compile_expr(call.method_args);
+            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, *name, args, call.value);
+            self.compile_expr(call.value);
+            let name_idx = self.code.add_constant(Value::str(name.resolve()));
+            self.code.emit(OpCode::CallFunc {
+                name_idx,
+                arity: 4,
+                arg_sources_idx: None,
+                literal_native_args: 0,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
+            });
+            self.mark_assigned_call_site(*name, args);
+            return;
+        } else if let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() >= 4
             && let Expr::Index {
                 target: index_target,
                 index: index_key,
