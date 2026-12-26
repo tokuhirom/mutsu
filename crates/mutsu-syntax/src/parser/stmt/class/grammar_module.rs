@@ -76,6 +76,8 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     let rest = crate::parser::stmt::sub::after_leading_name_colons(rest);
     let name_start = rest;
     let (rest, name) = parse_token_like_name(rest)?;
+    let written = &name_start[..name_start.len() - rest.len()];
+    let name_written = crate::parser::stmt::sub::name_as_written(&name, written);
     let (rest, _) = ws(rest)?;
 
     // Optional params
@@ -117,9 +119,7 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     }
     let source_pattern = normalize_token_pattern(&pattern);
     reject_attribute_in_regex_decl(&source_pattern)?;
-    let has_sym = [":sym<", ":sym«", ":<"]
-        .iter()
-        .any(|sym| name.contains(sym));
+    let has_sym = names_sym(&name);
     crate::parse_hooks::validate_regex_declaration(&source_pattern, has_sym).map_err(|error| {
         let word = match (is_rule, is_regex) {
             (true, _) => "rule",
@@ -148,6 +148,10 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     )?
     .map(|mut tree| {
         tree.declaration_kind = Some(regex_kind);
+        tree.name_written = name_written.as_deref().map_or_else(
+            crate::regex_tree::no_written_name,
+            crate::symbol::Symbol::intern,
+        );
         tree
     });
     pattern = source_pattern;

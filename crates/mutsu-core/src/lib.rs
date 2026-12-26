@@ -156,6 +156,7 @@ pub mod rakudo_data;
 #[doc(hidden)]
 pub mod regex_diagnostics;
 #[doc(hidden)]
+pub mod regex_sym;
 pub mod regex_syntax;
 #[doc(hidden)]
 pub mod routine_frame;

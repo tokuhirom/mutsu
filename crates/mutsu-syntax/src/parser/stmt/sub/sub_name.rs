@@ -1,5 +1,5 @@
 use super::*;
-use crate::parser::stmt::class::sym_adverb_inner;
+use crate::parser::stmt::class::{quoted_sym_adverb, sym_adverb_inner};
 
 /// `input` behind the `::` a declared routine's name may start with: `sub ::x
 /// { }` declares `x`. A `::` in front of anything but a name stays, for it is
@@ -117,7 +117,7 @@ fn consume_method_category_suffix<'a>(base: &str, rest: &'a str) -> Option<(&'a 
         let end_with_delimiter = end + '\u{bb}'.len_utf8();
         return Some((
             &after_open[end_with_delimiter..],
-            format!("{base}:\u{ab}{}\u{bb}", suffix.trim()),
+            format!("{base}:{}", quoted_sym_adverb(suffix)),
         ));
     }
     None
@@ -387,12 +387,9 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
                     // <<...>> delimiter (ASCII double-angle quotes)
                     let after_open = &r2[2..];
                     if let Some(end) = after_open.find(">>") {
-                        // Store as «...» internally for consistency
                         name.push(':');
                         name.push_str(part);
-                        name.push('\u{ab}');
-                        name.push_str(sym_adverb_inner(&after_open[..end]));
-                        name.push('\u{bb}');
+                        name.push_str(&quoted_sym_adverb(&after_open[..end]));
                         r2 = &after_open[end + 2..];
                         rest = r2;
                         continue;
@@ -413,9 +410,7 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
                     if let Some(end) = after_open.find('\u{bb}') {
                         name.push(':');
                         name.push_str(part);
-                        name.push('\u{ab}');
-                        name.push_str(sym_adverb_inner(&after_open[..end]));
-                        name.push('\u{bb}');
+                        name.push_str(&quoted_sym_adverb(&after_open[..end]));
                         r2 = &after_open[end + '\u{bb}'.len_utf8()..];
                         rest = r2;
                         continue;
@@ -432,9 +427,7 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
                     // parenthesis is the caller's.
                     name.push(':');
                     name.push_str(part);
-                    name.push('<');
-                    name.push_str(&text);
-                    name.push('>');
+                    name.push_str(&quoted_sym_adverb(&text));
                     rest = r3;
                     continue;
                 } else if (!base_is_operator_category || decl) && !r2.starts_with(['(', '[']) {

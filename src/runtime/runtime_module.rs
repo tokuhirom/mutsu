@@ -148,6 +148,7 @@ impl Interpreter {
     // Cost: O(d), d = env chain depth, plus a copy-on-write of the shared tiers above the layer.
     pub(crate) fn import_env_insert(&mut self, key: &str, value: Value) {
         let sym = Symbol::intern(key);
+        self.note_imported_core_type_name(key, &value);
         self.note_import_env_key(sym);
         if let Some(id) = self.importing_layer()
             && self.env.insert_import_sym(id, sym, value.clone())

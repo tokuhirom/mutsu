@@ -2646,7 +2646,7 @@ impl Interpreter {
         source_line: Option<i64>,
         qq_thunk_chunks: &[(Symbol, crate::opcode::CompiledDeclExpr)],
     ) -> Result<(), RuntimeError> {
-        let (name, params, param_defs, body, multi, is_my, traits) = match stmt {
+        let (name, params, param_defs, body, multi, lexical, traits) = match stmt {
             Stmt::TokenDecl {
                 name,
                 params,
@@ -2654,6 +2654,7 @@ impl Interpreter {
                 body,
                 multi,
                 is_my,
+                is_our,
                 custom_traits,
                 ..
             }
@@ -2664,14 +2665,19 @@ impl Interpreter {
                 body,
                 multi,
                 is_my,
+                is_our,
                 custom_traits,
                 ..
-            } => (name, params, param_defs, body, *multi, *is_my, custom_traits),
+            } => {
+                let lexical = *is_my || *is_our;
+                (name, params, param_defs, body, *multi, lexical, custom_traits)
+            }
             _ => unreachable!("register_token_decl_from_stmt expects TokenDecl/RuleDecl"),
         };
         let captured_body = self.token_body_with_qq_thunks(body, qq_thunk_chunks)?;
-        // A role body's `my token` is the body's lexical, not a method.
-        let register = if is_my {
+        // A role body's `my token` is the body's lexical, not a method, and
+        // so is its `our token`.
+        let register = if lexical {
             Self::register_lexical_token_decl
         } else {
             Self::register_token_decl
@@ -2687,7 +2693,6 @@ impl Interpreter {
         )?;
         self.apply_regex_is_traits(super::regex_traits::TraitedRegex {
             name: name.as_str(),
-            param_defs,
             body,
             source_line,
             traits,

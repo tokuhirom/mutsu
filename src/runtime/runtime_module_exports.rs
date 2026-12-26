@@ -1187,6 +1187,12 @@ impl Interpreter {
                 self.note_block_bound_import(&name);
                 self.note_block_import_tag(module, &name, tags);
                 self.alias_exported_enum_type(module, &name);
+                let spelling = crate::runtime::term_names::term_spelling(&name).unwrap_or(&name);
+                if crate::builtin_types::catalog::builtin_type_info(spelling).is_some()
+                    && let Some(value) = self.imported_var_value(module, &name, tags)
+                {
+                    self.note_imported_core_type_name(spelling, &value);
+                }
                 continue;
             }
             let target = name.clone();

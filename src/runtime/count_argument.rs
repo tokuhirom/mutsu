@@ -393,6 +393,11 @@ impl Interpreter {
         if args.is_empty() {
             return Ok(None);
         }
+        // An object with a role mixed in runs its class's own method
+        // (`$type.^join(...)` after `$type.HOW does role { ... }`).
+        if self.mixin_inner_instance_has_user_method(target, method.as_str()) {
+            return Ok(None);
+        }
         if super::refused_argument::may_refuse(method, args)
             && !args.iter().any(is_failure)
         {

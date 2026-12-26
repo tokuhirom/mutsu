@@ -16,7 +16,7 @@ impl Interpreter {
     /// Whether the running code is in a class, a role or a grammar, or in a
     /// package inside one: a private call there may be to a method of it.
     // Cost: O(d), d = nesting depth of the package.
-    pub(super) fn in_class_package(&self) -> bool {
+    pub(crate) fn in_class_package(&self) -> bool {
         if self.frame_invocant().is_some() {
             return true;
         }

@@ -1,5 +1,15 @@
 use super::*;
 
+/// The regex a `token`/`rule`/`regex` declaration with the body `body`
+/// declares.
+// Cost: O(1).
+fn declared_regex(body: &[Stmt]) -> Option<&crate::ast::regex_lit::RegexLit> {
+    match body {
+        [Stmt::Expr(Expr::Literal(literal))] => literal.as_regex(),
+        _ => None,
+    }
+}
+
 impl Compiler {
     /// The type a variable declared with a `::NAME` type (`tc`) gets.
     ///
@@ -1017,6 +1027,23 @@ impl Compiler {
                             },
                         });
                     }
+                    // Tag the container's element-type metadata so `.of` survives
+                    // (and the missing-element default is the element type) when a
+                    // typed array/hash is declared in EXPRESSION position
+                    // (`my $x = (my Str @c)`, `gen my Int %i`, `$(my Int %)`). The
+                    // statement-position VarDecl emits the same `SetVarType`; without
+                    // it the expr path left `@c.of`/`%i.of` = Mu and a missing typed-
+                    // hash key returned `Any` instead of the value-type default.
+                    // Boxed element types only: native `int`/`num`/`str` change the
+                    // storage and would panic in the auto-vivify here.
+                    // Before the other traits: a role one mixes in owns the container
+                    // from then on, as after a declaration statement.
+                    if let Some(post_tc) = self.expr_decl_settable_constraint(name, type_constraint)
+                    {
+                        let tc_idx = self.code.add_constant(Value::str(post_tc));
+                        let tc_idx = self.written_type_constant(tc_idx);
+                        self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
+                    }
                     // Every OTHER named trait, for the same reason: a CONTAINER
                     // trait (`is SetHash`, `is BagHash`, `is Buf`, a custom
                     // container class) replaces the declared container, so a
@@ -1046,21 +1073,6 @@ impl Compiler {
                             raw_init,
                             scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
                         });
-                    }
-                    // Tag the container's element-type metadata so `.of` survives
-                    // (and the missing-element default is the element type) when a
-                    // typed array/hash is declared in EXPRESSION position
-                    // (`my $x = (my Str @c)`, `gen my Int %i`, `$(my Int %)`). The
-                    // statement-position VarDecl emits the same `SetVarType`; without
-                    // it the expr path left `@c.of`/`%i.of` = Mu and a missing typed-
-                    // hash key returned `Any` instead of the value-type default.
-                    // Boxed element types only: native `int`/`num`/`str` change the
-                    // storage and would panic in the auto-vivify here.
-                    if let Some(post_tc) = self.expr_decl_settable_constraint(name, type_constraint)
-                    {
-                        let tc_idx = self.code.add_constant(Value::str(post_tc));
-                        let tc_idx = self.written_type_constant(tc_idx);
-                        self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
                     }
                     // Read back the coerced value (SetGlobal coerces list->hash for %)
                     let name_idx2 = self.code.add_constant(Value::str(name.clone()));
@@ -1871,8 +1883,32 @@ impl Compiler {
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.code.emit(OpCode::GetCodeVar(name_idx));
             }
-            // `my $r = my token a { a }`: the declaration evaluates to the
-            // Regex it declares, read back through its `&a` (#22962).
+            // `my $r = token a { a }` and `my $r = my token a { a }`: a class
+            // takes the method `a`, a block the lexical `&a`, and the value is
+            // a regex of its own that is not `=== &a` (#24688, #24695).
+            Stmt::TokenDecl {
+                name,
+                body,
+                param_defs,
+                custom_traits,
+                ..
+            }
+            | Stmt::RuleDecl {
+                name,
+                body,
+                param_defs,
+                custom_traits,
+                ..
+            } if custom_traits.is_empty() && declared_regex(body).is_some() => {
+                self.compile_stmt(stmt);
+                if let Some(regex) = declared_regex(body) {
+                    let regex = regex.clone().with_name(*name);
+                    let regex = regex.with_params(param_defs);
+                    self.compile_expr(&Expr::Literal(crate::ast::Literal::regex_lit(regex)));
+                }
+            }
+            // `my $r = my token a is t { a }`, a proto: the Regex that was
+            // declared, with its traits, read back through its `&a` (#22962).
             Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. }
                 if !name.resolve().is_empty() =>
             {
