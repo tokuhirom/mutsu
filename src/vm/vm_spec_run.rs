@@ -390,6 +390,7 @@ impl Interpreter {
             .as_deref()
             .and_then(|t| t.split(':').next())?;
         if !(kind_fixes_type_check(kind) || aggregate_kind_fixes_return(kind, root))
+            || super::vm_spec_body_typed::value_decides_type(root)
             || self.types.registry().subsets.contains_key(root)
         {
             return None;

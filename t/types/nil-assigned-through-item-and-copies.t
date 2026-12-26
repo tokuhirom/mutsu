@@ -1,0 +1,80 @@
+use v6;
+use Test;
+
+# `Nil` assigned to a Scalar leaves its default, also when it comes through
+# `$( )`, `item`, a parameter or an `is copy` parameter (#24389).
+
+sub g { Nil }
+
+plan 70;
+
+is ({ my $x = $(Nil); $x })().raku, q｢Any｣, q｢my $x = $(Nil); $x｣;
+is ({ my $x = item(Nil); $x })().raku, q｢Any｣, q｢my $x = item(Nil); $x｣;
+is ({ my $x = Nil.item; $x })().raku, q｢Any｣, q｢my $x = Nil.item; $x｣;
+is ({ my @a = $(Nil),; @a })().raku, q｢[Any]｣, q｢my @a = $(Nil),; @a｣;
+is ({ my @a; @a[0] = $(Nil); @a })().raku, q｢[Any]｣, q｢my @a; @a[0] = $(Nil); @a｣;
+is ({ my %h; %h<a> = $(Nil); %h })().raku, q｢{:a(Any)}｣, q｢my %h; %h<a> = $(Nil); %h｣;
+is ({ my $x is default(7) = 3; $x = $(Nil); $x })().raku, q｢Any｣, q｢my $x is default(7) = 3; $x = $(Nil); $x｣;
+is ({ my @a = 1, $(Nil), 2; @a })().raku, q｢[1, Any, 2]｣, q｢my @a = 1, $(Nil), 2; @a｣;
+is ({ my $n = Nil; my $x = $n; $x })().raku, q｢Any｣, q｢my $n = Nil; my $x = $n; $x｣;
+is ({ sub f($v) { my $x = $v; $x }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { my $x = $v; $x }; f(Nil)｣;
+is ({ sub f($v) { $v }; f($(Nil)) })().raku, q｢Any｣, q｢sub f($v) { $v }; f($(Nil))｣;
+is ({ [$(Nil), 1] })().raku, q｢[Any, 1]｣, q｢[$(Nil), 1]｣;
+is ({ ($(Nil), 1) })().raku, q｢(Any, 1)｣, q｢($(Nil), 1)｣;
+is ({ my @a = [$(Nil)]; @a })().raku, q｢[Any]｣, q｢my @a = [$(Nil)]; @a｣;
+is ({ my ($a, $b) = $(Nil), 2; ($a, $b) })().raku, q｢(Any, 2)｣, q｢my ($a, $b) = $(Nil), 2; ($a, $b)｣;
+is ({ my @a = Nil.item xx 2; @a })().raku, q｢[Any, Any]｣, q｢my @a = Nil.item xx 2; @a｣;
+is ({ my @a = (Nil,).map(*.item); @a })().raku, q｢[Any]｣, q｢my @a = (Nil,).map(*.item); @a｣;
+is ({ my @a; @a.push($(Nil)); @a })().raku, q｢[Any]｣, q｢my @a; @a.push($(Nil)); @a｣;
+is ({ my $x = $(Nil).item; $x })().raku, q｢Any｣, q｢my $x = $(Nil).item; $x｣;
+is ({ $(Nil) === Nil })().raku, q｢Bool::False｣, q｢$(Nil) === Nil｣;
+is ({ $(Nil) eqv Nil })().raku, q｢Bool::False｣, q｢$(Nil) eqv Nil｣;
+is ({ my $x = ($(Nil)); $x })().raku, q｢Any｣, q｢my $x = ($(Nil)); $x｣;
+is ({ my $x = (Nil).item.item; $x })().raku, q｢Any｣, q｢my $x = (Nil).item.item; $x｣;
+is ({ my $x = do { $(Nil) }; $x })().raku, q｢Any｣, q｢my $x = do { $(Nil) }; $x｣;
+is ({ sub f { $(Nil) }; my $x = f(); $x })().raku, q｢Any｣, q｢sub f { $(Nil) }; my $x = f(); $x｣;
+is ({ sub f { return $(Nil) }; my $x = f(); $x })().raku, q｢Any｣, q｢sub f { return $(Nil) }; my $x = f(); $x｣;
+is ({ my $x = $( () ); $x })().raku, q｢$( )｣, q｢my $x = $( () ); $x｣;
+is ({ my $x = $(Failure.new); $x.^name })().raku, q｢"Failure"｣, q｢my $x = $(Failure.new); $x.^name｣;
+is ({ my %h = a => $(Nil); %h })().raku, q｢{:a(Any)}｣, q｢my %h = a => $(Nil); %h｣;
+is ({ my $x = 3; $x = item(Nil) // 4; $x })().raku, q｢4｣, q｢my $x = 3; $x = item(Nil) // 4; $x｣;
+is ({ Nil.item })().raku, q｢Any｣, q｢Nil.item｣;
+is ({ my $x = g(); $x })().raku, q｢Any｣, q｢my $x = g(); $x｣;
+is ({ sub f($v) { my $x = $v; $x }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { my $x = $v; $x }; f(Nil)｣;
+is ({ sub f($v) { my $x; $x = $v; $x }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { my $x; $x = $v; $x }; f(Nil)｣;
+is ({ sub f($v) { my $x = 3; $x = $v; $x }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { my $x = 3; $x = $v; $x }; f(Nil)｣;
+is ({ my $n := Nil; my $x = $n; $x })().raku, q｢Any｣, q｢my $n := Nil; my $x = $n; $x｣;
+is ({ sub f($v) { my @a = $v; @a }; f(Nil) })().raku, q｢[Any]｣, q｢sub f($v) { my @a = $v; @a }; f(Nil)｣;
+is ({ sub f($v) { my @a; @a[0] = $v; @a }; f(Nil) })().raku, q｢[Any]｣, q｢sub f($v) { my @a; @a[0] = $v; @a }; f(Nil)｣;
+is ({ sub f($v) { my %h; %h<a> = $v; %h }; f(Nil) })().raku, q｢{:a(Any)}｣, q｢sub f($v) { my %h; %h<a> = $v; %h }; f(Nil)｣;
+is ({ sub f($v) { my $x = $v // 4; $x }; f(Nil) })().raku, q｢4｣, q｢sub f($v) { my $x = $v // 4; $x }; f(Nil)｣;
+is ({ sub f(\v) { my $x = v; $x }; f(Nil) })().raku, q｢Any｣, q｢sub f(\v) { my $x = v; $x }; f(Nil)｣;
+is ({ sub f($v) { state $x = $v; $x }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { state $x = $v; $x }; f(Nil)｣;
+is ({ sub f($v) { our $x = $v; $x }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { our $x = $v; $x }; f(Nil)｣;
+is ({ sub f($v) { my $x is default(6) = $v; $x }; f(Nil) })().raku, q｢6｣, q｢sub f($v) { my $x is default(6) = $v; $x }; f(Nil)｣;
+is ({ sub f($v) { my Int $x = $v; $x }; f(Nil) })().raku, q｢Int｣, q｢sub f($v) { my Int $x = $v; $x }; f(Nil)｣;
+is ({ my $x = 4; for Nil, 2 -> $v { $x = $v }; $x })().raku, q｢2｣, q｢my $x = 4; for Nil, 2 -> $v { $x = $v }; $x｣;
+is ({ my @r; for Nil, 2 -> $v { my $x = $v; @r.push: $x }; @r })().raku, q｢[Any, 2]｣, q｢my @r; for Nil, 2 -> $v { my $x = $v; @r.push: $x }; @r｣;
+is ({ my @r; for (Nil, 2) { my $x = $_; @r.push: $x }; @r })().raku, q｢[Any, 2]｣, q｢my @r; for (Nil, 2) { my $x = $_; @r.push: $x }; @r｣;
+is ({ given Nil { my $x = $_; $x } })().raku, q｢Any｣, q｢given Nil { my $x = $_; $x }｣;
+is ({ (Nil, 2).map({ my $x = $_; $x }).List })().raku, q｢(Any, 2)｣, q｢(Nil, 2).map({ my $x = $_; $x }).List｣;
+is ({ (Nil, 2).map(-> $v { my $x = $v; $x }).List })().raku, q｢(Any, 2)｣, q｢(Nil, 2).map(-> $v { my $x = $v; $x }).List｣;
+is ({ sub f($v) { my ($x, $y) = $v, 2; $x }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { my ($x, $y) = $v, 2; $x }; f(Nil)｣;
+is ({ sub f($v is copy) { $v }; f(Nil) })().raku, q｢Any｣, q｢sub f($v is copy) { $v }; f(Nil)｣;
+is ({ sub f(:$v) { my $x = $v; $x }; f(v => Nil) })().raku, q｢Any｣, q｢sub f(:$v) { my $x = $v; $x }; f(v => Nil)｣;
+is ({ my $x = Nil.list.item; $x })().raku, q｢$(Nil,)｣, q｢my $x = Nil.list.item; $x｣;
+is ({ $(Nil).item.raku })().raku, q｢"Any"｣, q｢$(Nil).item.raku｣;
+is ({ item(g()) })().raku, q｢Any｣, q｢item(g())｣;
+is ({ sub f($v) { (my $x = $v) }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { (my $x = $v) }; f(Nil)｣;
+is ({ my $x = (Nil).self; $x })().raku, q｢Any｣, q｢my $x = (Nil).self; $x｣;
+is ({ my $l = (Nil, 1); my $x = $l[0]; $x })().raku, q｢Any｣, q｢my $l = (Nil, 1); my $x = $l[0]; $x｣;
+is ({ sub f($v) { $ = $v }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { $ = $v }; f(Nil)｣;
+is ({ sub f($v) { [$v] }; f(Nil) })().raku, q｢[Any]｣, q｢sub f($v) { [$v] }; f(Nil)｣;
+is ({ sub f($v) { [$v, 1] }; f(Nil) })().raku, q｢[Any, 1]｣, q｢sub f($v) { [$v, 1] }; f(Nil)｣;
+is ({ sub f($v) { ($v, 1) }; f(Nil) })().raku, q｢(Nil, 1)｣, q｢sub f($v) { ($v, 1) }; f(Nil)｣;
+is ({ sub f($v) { {a => $v} }; f(Nil) })().raku, q｢{:a(Any)}｣, q｢sub f($v) { {a => $v} }; f(Nil)｣;
+is ({ sub f($v) { my $x = $v; my $y = $x; $y }; f(Nil) })().raku, q｢Any｣, q｢sub f($v) { my $x = $v; my $y = $x; $y }; f(Nil)｣;
+is ({ sub f($v) { my @a = 1; @a.push($v); @a }; f(Nil) })().raku, q｢[1, Any]｣, q｢sub f($v) { my @a = 1; @a.push($v); @a }; f(Nil)｣;
+is (do for (Nil, 1) -> $v is copy { $v.raku }).join(" "), "Mu 1", "a copied loop parameter";
+is (do for (Nil, 1) -> $v is copy, $w is copy { "$v.raku() $w.raku()" }).join(" "), "Mu 1", "two copied loop parameters";
+is (do for (Nil, 1) -> $v { $v.raku }).join(" "), "Nil 1", "a plain loop parameter keeps Nil";
