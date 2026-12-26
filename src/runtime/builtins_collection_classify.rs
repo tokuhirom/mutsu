@@ -592,6 +592,10 @@ impl Interpreter {
         arg: Value,
         bare: bool,
     ) -> Result<Value, RuntimeError> {
+        if let Some(result) = self.try_native_call_closure_light(&func, std::slice::from_ref(&arg))
+        {
+            return result;
+        }
         let saved_topic = self.env.get("_").cloned();
         let saved_dollar_topic = self.env.get("$_").cloned();
         self.env.insert("_".to_string(), arg.clone());

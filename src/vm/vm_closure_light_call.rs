@@ -124,10 +124,17 @@ fn link_closure_capture(
     }
 }
 
+/// Whether `arg` is a Pair handed over as a positional, which a `$` parameter
+/// binds as it is.
+// Cost: O(1).
+fn is_positional_pair(arg: &Value) -> bool {
+    !arg.is_varref() && matches!(arg.view(), ValueView::ValuePair(..))
+}
+
 /// `data` and its body, when the light call can run that body for the
 /// arguments `args` as they lie on the stack.
 // Cost: O(1) after the body's first call.
-fn light_closure_of(
+pub(super) fn light_closure_of(
     data: &crate::gc::Gc<crate::value::SubData>,
     args: &[Value],
 ) -> Option<(
@@ -253,7 +260,7 @@ impl Interpreter {
     /// Call the closure `data` with `stack[start..]`, leaving the stack at
     /// `keep` values.
     // Cost: as `try_value_call_closure_light`.
-    fn call_closure_light_at(
+    pub(super) fn call_closure_light_at(
         &mut self,
         code: &CompiledCode,
         data: crate::gc::Gc<crate::value::SubData>,
@@ -624,7 +631,9 @@ impl Interpreter {
                             light_def_arg_is_plain_value(a)
                                 && !super::vm_call_light::light_arg_any_needs_lookup(a)
                         } else {
-                            light_def_arg_is_plain_value(a) || light_def_arg_is_object(a)
+                            light_def_arg_is_plain_value(a)
+                                || light_def_arg_is_object(a)
+                                || is_positional_pair(a)
                         }
                 }) && !(sources_any
                     && params.iter().any(|p| {
@@ -635,20 +644,19 @@ impl Interpreter {
             // a plain `$` parameter does above (a block's `Mu` parameter, so
             // a Junction binds whole and declines here only as a non-plain
             // value).
-            LightBind::Placeholders => args.iter().all(light_def_arg_is_plain_value),
+            LightBind::Placeholders => args
+                .iter()
+                .all(|a| light_def_arg_is_plain_value(a) || is_positional_pair(a)),
             // `closure_light_bind`'s. A Junction binds whole there as well.
-            LightBind::Legacy => !args.iter().any(|a| {
-                matches!(
-                    a.unwrap_varref().view(),
-                    ValueView::Pair(..) | ValueView::ValuePair(..)
-                )
-            }),
+            LightBind::Legacy => !args
+                .iter()
+                .any(|a| matches!(a.unwrap_varref().view(), ValueView::Pair(..))),
             // A WhateverCode's `_` is `Any`-typed: the full entry autothreads
             // a Junction over the call, which the light call does not do.
             LightBind::Topic => !args.iter().any(|a| {
                 matches!(
                     a.unwrap_varref().view(),
-                    ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Junction { .. }
+                    ValueView::Pair(..) | ValueView::Junction { .. }
                 )
             }),
         };
