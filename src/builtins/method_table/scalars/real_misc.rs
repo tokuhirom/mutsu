@@ -10,7 +10,7 @@
 //! `msb` take a defined invocant, and every `chr` candidate does: a type
 //! object is refused (`RowFlags::DEFINITE`, `RowFlags::DEFINITE_MULTI`).
 
-use super::numify::numify;
+use super::numify::{numify, thrown};
 use super::{Handler, MethodRow, RowFlags};
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -149,7 +149,7 @@ pub(super) static INT_NATIVE_INT_ROWS: &[MethodRow] = native_int_rows!("Int");
 fn is_prime(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     match numify(target) {
         Ok(number) => crate::builtins::methods_0arg::coercion::value_is_prime(&number),
-        Err(failure) => Ok(failure),
+        Err(failure) => Err(thrown(failure)),
     }
 }
 
@@ -164,7 +164,7 @@ fn conj_real(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
 fn conj(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
     match numify(target) {
         Ok(number) => super::complex::conj(&number, args),
-        Err(failure) => Ok(failure),
+        Err(failure) => Err(thrown(failure)),
     }
 }
 
@@ -354,7 +354,7 @@ pub(crate) fn msb(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError
 fn chr(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let number = match numify(target) {
         Ok(number) => number,
-        Err(failure) => return Ok(failure),
+        Err(failure) => return Err(thrown(failure)),
     };
     real_operand(&number, "Int")?;
     let out_of_bounds = |display: String, hex: String| {
@@ -499,7 +499,7 @@ fn real_operand(number: &Value, wanted: &str) -> Result<(), RuntimeError> {
 pub(crate) fn rand(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let number = match numify(target) {
         Ok(number) => number,
-        Err(failure) => return Ok(failure),
+        Err(failure) => return Err(thrown(failure)),
     };
     real_operand(&number, "Num")?;
     let max = number.to_f64();

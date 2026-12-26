@@ -97,9 +97,9 @@ pub(crate) fn pair_key_value(val: &Value) -> Option<(Value, Value)> {
 }
 
 /// How one item of a `List.fmt` meets the format, as Rakudo does: a Pair item
-/// under a format of other than one directive is `Pair.fmt` (key and value, the
+/// under any format but one with a single bare `%s` is `Pair.fmt` (key and value, the
 /// typed `X::Str::Sprintf::Directives::Count` on a mismatch); every other item,
-/// and a Pair under a one-directive format, is one `sprintf` argument and a
+/// and a Pair under a bare `%s`, is one `sprintf` argument and a
 /// count other than one raises a plain `X::AdHoc` with the count message.
 /// Returns the key and value to format when the item is split.
 // Cost: O(f), f = chars of the format.
@@ -108,9 +108,9 @@ pub(crate) fn list_item_pair_split(
     item: &Value,
 ) -> Result<Option<(Value, Value)>, RuntimeError> {
     if let Some(kv) = pair_key_value(item)
-        && runtime::sprintf_directive_count(fmt) != 1
+        && (runtime::sprintf_directive_count(fmt) != 1 || !single_directive_is_bare_str(fmt))
     {
-        runtime::sprintf::validate_sprintf_directives(fmt, 2)?;
+        runtime::sprintf::validate_sprintf_call(fmt, &[kv.0.clone(), kv.1.clone()])?;
         return Ok(Some(kv));
     }
     validate_one_fmt_argument(fmt, item)?;
@@ -138,7 +138,7 @@ pub(crate) fn validate_one_fmt_argument(fmt: &str, value: &Value) -> Result<(), 
             e
         }
     })?;
-    if value.is_str_value() {
+    if value.is_str_value() || fmt.contains(['c', 'u']) {
         runtime::sprintf::validate_sprintf_arg_types(fmt, std::slice::from_ref(value))
             .map_err(bare_directive)?;
     }
@@ -275,8 +275,9 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
                     "\n",
                 );
             }
-            if !entries.is_empty()
-                && let Err(e) = runtime::sprintf::validate_sprintf_directives(&fmt, 2)
+            if let Some((k, v)) = entries.first()
+                && let Err(e) =
+                    runtime::sprintf::validate_sprintf_call(&fmt, &[k.clone(), v.clone()])
             {
                 return Some(Err(e));
             }
@@ -298,7 +299,7 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
             if has_directives && (fmt_value_needs_coercion(&k) || fmt_value_needs_coercion(&v)) {
                 return None;
             }
-            if let Err(e) = runtime::sprintf::validate_sprintf_directives(&fmt, 2)
+            if let Err(e) = runtime::sprintf::validate_sprintf_call(&fmt, &[k.clone(), v.clone()])
                 .and_then(|()| validate_pair_fmt_arguments(&fmt, &k, &v))
             {
                 return Some(Err(e));
@@ -357,6 +358,9 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
             }
             Some(Ok(Value::str(runtime::format_sprintf(&fmt, Some(target)))))
         }
+        _ if pair_key_value(target).is_some() => Some(Err(
+            runtime::methods_signature_errors::builtin_method_no_match(target, "fmt", args),
+        )),
         // A separator on a scalar: `fmt` takes at most one argument there.
         _ => Some(Err(RuntimeError::new(
             "Too many positionals passed; expected 1 or 2 arguments but got 3",
