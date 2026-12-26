@@ -21,23 +21,25 @@ pub(in crate::parser) fn span_text(span: SrcSpan) -> Option<String> {
     })
 }
 
+/// Rakudo shows at most this many characters on each side of the place a
+/// worry points at.
+const CONTEXT_CHARS: usize = 40;
+
 /// Rakudo's worry pointer for a construct starting at unit offset `at`: the
 /// line it is on, with `<HERE>` at the construct (`<BOL>` when nothing
 /// precedes it on the line, `<EOL>` when nothing follows).
 // Cost: O(l), l = the length of the line.
 pub(in crate::parser) fn here_pointer(at: u32) -> Option<String> {
     let (prefix, rest) = around(at)?;
-    let prefix = if prefix.is_empty() { "<BOL>" } else { &prefix };
+    let cut = prefix.char_indices().rev().nth(CONTEXT_CHARS - 1);
+    let prefix = &prefix[cut.map_or(0, |(i, _)| i)..];
+    let rest: String = rest.chars().take(CONTEXT_CHARS).collect();
+    let prefix = if prefix.is_empty() { "<BOL>" } else { prefix };
     let rest = if rest.is_empty() { "<EOL>" } else { &rest };
     Some(format!("{prefix}<HERE>{rest}"))
 }
 
-/// Rakudo shows at most this many characters on each side of the place an
-/// error or worry points at.
-const CONTEXT_CHARS: usize = 40;
-
-/// The text of the line unit offset `at` is on, before and after it, cut to
-/// [`CONTEXT_CHARS`] on each side.
+/// The text of the line unit offset `at` is on, before and after it.
 // Cost: O(l), l = the length of the line.
 pub(in crate::parser) fn around(at: u32) -> Option<(String, String)> {
     if at == u32::MAX {
@@ -52,12 +54,7 @@ pub(in crate::parser) fn around(at: u32) -> Option<(String, String)> {
         let line_start = before.rfind('\n').map_or(0, |i| i + 1);
         let prefix = &before[line_start..];
         let rest = after.split('\n').next().unwrap_or("");
-        let cut = prefix.char_indices().rev().nth(CONTEXT_CHARS - 1);
-        let prefix = &prefix[cut.map_or(0, |(i, _)| i)..];
-        Some((
-            prefix.to_string(),
-            rest.chars().take(CONTEXT_CHARS).collect(),
-        ))
+        Some((prefix.to_string(), rest.to_string()))
     })
 }
 

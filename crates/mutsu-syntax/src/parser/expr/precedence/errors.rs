@@ -104,8 +104,9 @@ pub fn check_self_referential_assign(
             Symbol::intern("X::Comp::AdHoc"),
             attrs,
         );
-        let error = PError::fatal_with_exception(message, Box::new(exception));
-        return Err(at_expression(error, input.trim_start()));
+        let mut error = PError::fatal_with_exception(message, Box::new(exception));
+        error.remaining_len = Some(input.trim_start().len());
+        return Err(error);
     }
     if crate::parser::stmt::simple::worries_suppressed() {
         return Ok(());
