@@ -15,6 +15,7 @@ use crate::token_kind::TokenKind;
 /// `body` with its value sunk, or `None` when it is as it should be: it ends in
 /// a statement whose value has nothing to sink.
 // Cost: O(n), n = size of `body` when it changes, else its clauses.
+// ast-walkers: allow -- a rewrite of the statements that answer the block's value
 pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
     let clauses: Vec<Option<Stmt>> = body.iter().map(sunk_clause).collect();
     let sinks_tail = last_value_stmt(body, TailSkip::Markers).is_some_and(value_may_sink);
@@ -50,6 +51,7 @@ fn sunk_given(stmt: &Stmt) -> Option<Stmt> {
 /// A `when`/`default` of a block whose value is dropped, wherever it stands: it
 /// ends that block with its own value.
 // Cost: as `sunk_body`.
+// ast-walkers: allow -- a rewrite of the statements that answer the block's value
 fn sunk_clause(stmt: &Stmt) -> Option<Stmt> {
     match stmt {
         Stmt::When { body, .. } | Stmt::Default(body) => {
