@@ -8,7 +8,9 @@
 //! package it runs in.
 
 use crate::ast::{Expr, Literal, PackageKind, Stmt};
-use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt, walk_stmt_mut};
+use crate::ast_visit::{
+    Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt, walk_stmt_mut, walk_stmts,
+};
 use crate::symbol::Symbol;
 
 /// The name of the variable in the AST (`$?MODULE`, `::?MODULE`).
@@ -214,13 +216,17 @@ fn is_compiler_variable(sigil: char, name: &str) -> bool {
 /// Finds the first variable with a `?` twigil that the language does not have,
 /// and the first `$?MODULE`, `$?CLASS` or `$?ROLE` that no declaration around
 /// it gives a value.
-#[derive(Default)]
-struct ScopeVariables {
+struct ScopeVariables<'a> {
     around: Around,
     found: Option<String>,
+    /// Whether a `use` in scope may bring in any variable: its module computes
+    /// its exports (`sub EXPORT { Map.new: '$?NAME' => 1 }`).
+    imports_unknown: bool,
+    /// Whether the code around the unit has the variable (`?NAME`, `@?NAME`).
+    is_outer: &'a dyn Fn(&str) -> bool,
 }
 
-impl ScopeVariables {
+impl ScopeVariables<'_> {
     /// Record the variable `name` of `sigil` unless it has a value here.
     // Cost: O(n), n = length of the name.
     fn judge(&mut self, sigil: char, name: &str) {
@@ -234,6 +240,11 @@ impl ScopeVariables {
                     || !name.starts_with('?')
                     || name.contains("::")
                     || is_compiler_variable(sigil, name)
+                    || self.imports_unknown
+                    || match sigil {
+                        '$' => (self.is_outer)(name),
+                        _ => (self.is_outer)(&format!("{sigil}{name}")),
+                    }
             }
         };
         if !has_value {
@@ -251,7 +262,14 @@ impl ScopeVariables {
     }
 }
 
-impl<'ast> Visit<'ast> for ScopeVariables {
+impl<'ast> Visit<'ast> for ScopeVariables<'_> {
+    /// What a `use` brings in ends with the statements it stands in.
+    fn visit_stmts(&mut self, body: &'ast [Stmt]) {
+        let outer = self.imports_unknown;
+        walk_stmts(self, body);
+        self.imports_unknown = outer;
+    }
+
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if self.found.is_some() {
             return;
@@ -274,6 +292,10 @@ impl<'ast> Visit<'ast> for ScopeVariables {
             Stmt::AugmentClass { .. } => around.class = true,
             // Package bodies the prologue rewrote: their variables are set.
             Stmt::PackageRuntimeBody { .. } => around = Around::everything(),
+            // rakudo declares no `is export` variable with this twigil.
+            Stmt::Use { module, .. } | Stmt::Import { module, .. } => {
+                self.imports_unknown |= crate::parser::exports_unlisted_vars(module);
+            }
             // The scalar is stored without its sigil.
             Stmt::Assign { name, .. } => self.judge_target(name),
             _ => {}
@@ -308,8 +330,13 @@ impl<'ast> Visit<'ast> for ScopeVariables {
 /// where it is written: a name the language does not know, and, unless the unit
 /// runs `inside_package`, a `$?MODULE`, `$?CLASS` or `$?ROLE` with no module,
 /// class or role around it.
-// Cost: O(n), n = size of the unit's AST.
-pub fn undeclared_scope_variable(stmts: &[Stmt], inside_package: bool) -> Option<String> {
+/// `is_outer` says which other names the code around the unit has.
+// Cost: O(n) and a question for each `?` name, n = size of the unit's AST.
+pub fn undeclared_scope_variable(
+    stmts: &[Stmt],
+    inside_package: bool,
+    is_outer: &dyn Fn(&str) -> bool,
+) -> Option<String> {
     let around = if inside_package {
         Around::everything()
     } else {
@@ -318,6 +345,8 @@ pub fn undeclared_scope_variable(stmts: &[Stmt], inside_package: bool) -> Option
     let mut scan = ScopeVariables {
         around,
         found: None,
+        imports_unknown: false,
+        is_outer,
     };
     for stmt in stmts {
         scan.visit_stmt(stmt);

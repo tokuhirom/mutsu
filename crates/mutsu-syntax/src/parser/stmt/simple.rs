@@ -144,7 +144,7 @@ pub use module_exports::exported_types::{
     scanned_exported_types, scanned_hook_reexport_type_keys, scanned_hook_type_keys,
 };
 pub use module_exports::exported_vars::{
-    ExportedVar, scanned_exported_vars, scanned_exported_vars_complete,
+    ExportedVar, exports_unlisted_vars, scanned_exported_vars, scanned_exported_vars_complete,
 };
 pub use module_exports::module_declared_types;
 pub use module_exports::{CanonicalScans, TEST_EXPORTS, canonical_export_scans};

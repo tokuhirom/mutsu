@@ -851,7 +851,8 @@ impl Interpreter {
         // reorder below moves BEGIN-time declarations (a `sub`, a `class`)
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
-        let forward_vars = Self::check_scope_variables(&body_main, false)
+        let forward_vars = self
+            .check_scope_variables(&body_main, false)
             .and_then(|()| self.check_routine_forward_vars(&body_main))
             .map_err(|err| {
                 super::system_eval_vars::place_undeclared_variable(err, Some(&preprocessed))
