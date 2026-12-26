@@ -161,26 +161,24 @@ impl Interpreter {
                         } else {
                             src.buf[i..(i + arity).min(src.buf.len())].to_vec()
                         };
-                        self.env.remove_sym(topic_key);
                         // A block with its own parameters binds the element to
-                        // them, never to `$_`, so no topic write-back is read
-                        // from it: run its compiled body as any closure call
-                        // does instead of the carrier, which re-evaluates the
-                        // body from its AST under a rebuilt env per element.
+                        // them, never to `$_`, so nothing is read back from it.
+                        // Any other block's `$_` is the element's container.
+                        let callable = Value::sub_value(data.clone());
                         let v = if keeps_outer_topic {
-                            let callable = Value::sub_value(data.clone());
                             let v = self.vm_call_on_value(callable.clone(), chunk, None)?;
                             super::callback_containers::kept_result(&callable, v)
+                        } else if arity == 1 {
+                            let (v, written) =
+                                self.call_block_on_element(callable, src.buf[i].clone());
+                            if let Some(written) = written {
+                                src.buf[i] = written;
+                                wrote_back.set(true);
+                            }
+                            v?
                         } else {
-                            self.call_sub_value(Value::sub_value(data.clone()), chunk)?
+                            self.call_sub_value(callable, chunk)?
                         };
-                        if arity == 1
-                            && !keeps_outer_topic
-                            && let Some(mutated) = self.env.get_sym(topic_key).cloned()
-                        {
-                            src.buf[i] = mutated;
-                            wrote_back.set(true);
-                        }
                         v
                     }) })();
                     // `next`/`last` in a signature-bearing block (`-> (:$key, :$value)

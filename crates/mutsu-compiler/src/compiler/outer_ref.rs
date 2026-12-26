@@ -215,6 +215,13 @@ pub(super) fn names_outer_scope(stmts: &[Stmt]) -> bool {
 }
 
 impl Compiler {
+    /// Whether `body` names a scope around it (`OUTER::` and the like).
+    // Cost: O(1) in a unit that does so nowhere, else O(n), n = size of the
+    // tree.
+    pub(super) fn unit_names_outer_scope(&self, body: &[Stmt]) -> bool {
+        !self.outer_write_names.is_empty() && names_outer_scope(body)
+    }
+
     /// Record the names `stmts` write through `OUTER::` (see
     /// [`Compiler::outer_write_names`]).
     // Cost: O(n), n = size of the tree.

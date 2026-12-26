@@ -9732,6 +9732,11 @@ pub struct CompiledCode {
     /// builds (`build_closure`), because `&?ROUTINE` is a lexical: a block that
     /// runs after its routine returned (a lazy `map`) still means THAT routine.
     pub reads_routine_magical: bool,
+    /// True if this closure body, or a closure nested in it, names a scope
+    /// around it (`$OUTER::x`, `UNIT::`, `CALLER::`). The answer depends on
+    /// where the body was compiled, so a loop must not run it recompiled apart
+    /// from its scopes.
+    pub names_outer_scope: bool,
     /// True if this code is the body of a `supply { … }` block — the lambda
     /// `Supply.on-demand` is handed, recognised by its generated emitter
     /// parameter (`__mutsu_supply_emitter_N`, see `rakuast::supply_lower`).
@@ -11010,6 +11015,7 @@ impl CompiledCode {
             uses_dispatcher: false,
             may_observe_named_slurpy: false,
             reads_routine_magical: false,
+            names_outer_scope: false,
             source_line: None,
             is_pointy_block: false,
             is_whatever_code: false,

@@ -2240,6 +2240,7 @@ impl Compiler {
         // parameter's argument from the cache.
         sub_compiler.code.param_types_capture_free =
             sub_compiler.param_types_capture_free(param_defs);
+        sub_compiler.code.names_outer_scope = self.unit_names_outer_scope(body);
         sub_compiler.code
     }
 }

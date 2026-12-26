@@ -75,7 +75,7 @@ pub(crate) fn sub_declares_named_routines(data: &SubData) -> bool {
 }
 
 /// Whether the block's own bytecode reads `&?BLOCK`, or it (or a closure nested
-/// in it) reads `&?ROUTINE`. The batched inline loops run the body without the
+/// in it) reads `&?ROUTINE` or names a scope around it (`$OUTER::x`). The batched inline loops run the body without the
 /// call machinery that installs the `&?BLOCK` self-reference and the frame
 /// `&?ROUTINE` is answered from, so such a block must take the full
 /// per-element call path.
@@ -85,6 +85,8 @@ pub(crate) fn sub_reads_block_var(data: &SubData) -> bool {
         return false;
     };
     cc.reads_routine_magical
+        // Its scopes are the ones it was compiled in.
+        || cc.names_outer_scope
         // The routine `samewith` means is pushed by the call as well.
         || cc.uses_samewith
         || cc.ops.iter().any(|op| {
