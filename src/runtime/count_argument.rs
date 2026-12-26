@@ -214,6 +214,7 @@ pub(crate) fn may_need_reading(args: &[Value]) -> bool {
 pub(crate) fn call_must_read(method: Symbol, args: &[Value]) -> bool {
     may_need_reading(args)
         && (method_reads(method).is_some()
+            || method_limit(method).is_some() && args.iter().any(is_list)
             || args
                 .iter()
                 .any(|arg| is_failure(arg) || is_object(arg) && reads_objects(method)))
@@ -265,6 +266,19 @@ fn method_reads(method: Symbol) -> Option<Reads> {
     }
 }
 
+/// Which positional argument of the built-in method `method` says how many
+/// parts of a text to give. Only a list is read there.
+// Cost: O(1).
+fn method_limit(method: Symbol) -> Option<usize> {
+    if crate::sym_in!(method, "words" | "lines") {
+        Some(0)
+    } else if crate::sym_in!(method, "comb" | "split") {
+        Some(1)
+    } else {
+        None
+    }
+}
+
 /// Whether the built-in method `method` has arguments that
 /// [`Interpreter::method_counts`] reads or refuses.
 // Cost: O(1).
@@ -295,7 +309,7 @@ impl Interpreter {
         if list.is_quanthash() && refuses_quanthash(routine) {
             return Ok(None);
         }
-        self.read_repeat_count_seq(&list)?;
+        self.read_unread_seq(&list)?;
         if crate::builtins::methods_0arg::is_value_lazy(&list) {
             return Ok(None);
         }
@@ -359,7 +373,8 @@ impl Interpreter {
             args.iter().try_for_each(Self::unhandled_failure_error)?;
         }
         let reads = method_reads(method);
-        if reads.is_none() && !reads_objects(method) {
+        let limit = method_limit(method);
+        if reads.is_none() && limit.is_none() && !reads_objects(method) {
             return Ok(None);
         }
         // An `is rw` or `\SELF` invocant arrives as its container.
@@ -385,9 +400,31 @@ impl Interpreter {
                 }
                 number.map(|number| vec![number])
             }
-            _ => None,
+            _ => match limit {
+                Some(at) => self.read_limit(method, args, at)?,
+                None => None,
+            },
         };
         Ok(read.or(objects))
+    }
+
+    /// `args` of `routine` with a list as the positional one at `limit` read as
+    /// the number of its elements; `None` for any other argument there.
+    // Cost: O(a), a = arguments, plus reading a Seq that has not been read yet.
+    fn read_limit(
+        &mut self,
+        routine: Symbol,
+        args: &[Value],
+        limit: usize,
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        let Some(at) = (0..args.len()).filter(|&at| !is_named(&args[at])).nth(limit) else {
+            return Ok(None);
+        };
+        Ok(self.list_count(routine, &args[at])?.map(|count| {
+            let mut read = args.to_vec();
+            read[at] = count;
+            read
+        }))
     }
 
     /// The arguments of a method call that no user method takes, with the
@@ -432,6 +469,10 @@ impl Interpreter {
             1..2
         } else if crate::sym_in!(name, "head" | "tail" | "skip" | "pick" | "roll") {
             0..1
+        } else if crate::sym_in!(name, "words" | "lines") {
+            return self.read_limit(name, args, 1);
+        } else if crate::sym_in!(name, "comb" | "split") {
+            return self.read_limit(name, args, 2);
         } else {
             return Ok(None);
         };

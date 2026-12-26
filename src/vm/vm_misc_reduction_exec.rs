@@ -126,7 +126,7 @@ impl Interpreter {
         }
         if matches!(base_op, "x" | "xx") {
             for count in list.iter().skip(usize::from(!reverse)) {
-                self.read_repeat_count_seq(count)?;
+                self.read_unread_seq(count)?;
             }
         }
         // A `CArray` / native-array element read inside the operand list
