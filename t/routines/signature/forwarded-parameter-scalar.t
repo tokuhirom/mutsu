@@ -3,7 +3,7 @@ use Test;
 # A routine that ends with a call hands on the read-only Scalar the callee
 # returned for its plain parameter, whichever way the call runs (#24825).
 
-plan 17;
+plan 23;
 
 sub kind(\p) { p.VAR.^name }
 sub id($a) { $a }
@@ -51,3 +51,21 @@ sub rw-var() is rw { $var }
 sub plain($a) { rw-var() }
 is kind(plain(1)), 'Int', 'a writable container is read';
 throws-like { plain(1) = 3 }, Exception, 'and cannot be assigned through';
+
+# Read where a value is asked for.
+class W {
+    multi method m(Int $x where id($x > 1)) { 'big' }
+    multi method m(Int $x) { 'small' }
+}
+is W.m(2), 'big', 'the verdict of a `where` clause';
+is W.m(1), 'small', 'a false verdict';
+throws-like { die with-state(X::AdHoc.new(payload => 'boo')) }, X::AdHoc,
+    message => 'boo', 'an exception to `die` with';
+sub failing { fail id(X::AdHoc.new(payload => 'bad')) }
+my $failure = failing();
+is $failure.exception.message, 'bad', 'an exception to `fail` with';
+$failure.so;
+throws-like { die id('text') }, X::AdHoc, message => 'text', 'a message';
+my $warned;
+{ warn id('careful'); CONTROL { when CX::Warn { $warned = .message; .resume } } }
+is $warned, 'careful', 'a warning';
