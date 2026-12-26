@@ -207,6 +207,11 @@ impl Compiler {
         if crate::with_desugar::is_tmp_name(&source) {
             return false;
         }
+        // The temporary that holds what a call returned tells a container from
+        // an Array by whether it holds a cell (`@$r &&= 7`).
+        if crate::ast::call_result::is_call_result_name(&source) {
+            return false;
+        }
         // A slot-only loop parameter (#19625) is readonly and has no env
         // binding of its own name, so there is no source binding to promote:
         // the target takes the value, whose aggregate is the element's own.

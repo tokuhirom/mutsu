@@ -1363,6 +1363,18 @@ impl Interpreter {
             && !element_share
             && matches!(bind_sources.as_slice(),
                 [Some(name)] if name.starts_with(['@', '%']) && !name.contains('\0'));
+        // Each slot of a slice takes an element of the source, container
+        // included: `%h<a b> := @a` leaves `@a` itself alone.
+        let element_cells = (bind_mode && !element_share && idx_is_slice && bind_sources.len() <= 1)
+            .then(|| Self::array_element_cells(&val.clone().into_deref().into_descalarized()))
+            .flatten();
+        let val = match element_cells {
+            Some(cells) => {
+                bind_sources.clear();
+                Value::array(cells)
+            }
+            None => val,
+        };
         let mut val = if bind_mode
             && !idx_is_slice
             && !matches!(idx.view(), ValueView::LazyList(_))
