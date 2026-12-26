@@ -82,6 +82,7 @@ impl Compiler {
         // decision 2), the declaring package, the enclosing distribution, and
         // `lexically_in_method` for the implicit `%_`/`@_` lexicals.
         let mut method_compiler = Compiler::new();
+        method_compiler.in_role_code = self.in_role_code;
         self.nest_static_info(&mut method_compiler, method_name);
         method_compiler.static_vessel = true;
         // The fold state alone IS shared: it is per compilation unit, and a

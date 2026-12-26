@@ -620,6 +620,9 @@ impl Interpreter {
         // The class whose statics hold the body's lexicals, for a role with
         // arguments.
         let mut body_home: Option<String> = None;
+        // The package that holds them for a plain role, when an earlier
+        // composition with another type took the role's own.
+        let mut mixin_home: Option<Symbol> = None;
         if role.is_some() {
             if !role_args.is_empty()
                 && self
@@ -654,6 +657,7 @@ impl Interpreter {
                 // unrelated base type already composed the same role.
                 let base_type = crate::value::types::what_type_name(&left);
                 let body_key = format!("mixin:{base_type}:{role_name}");
+                let mixin_type = Symbol::intern(&format!("{base_type}+{{{role_name}}}"));
                 // Probe before writing: the registry is world state, and a
                 // write publishes a new version (copying it while another
                 // thread holds a snapshot), so `1 but R` in a loop must not
@@ -679,6 +683,22 @@ impl Interpreter {
                     // (`my &AT-KEY := ::?CLASS.^find_method('AT-KEY')` in a
                     // role mixed into a Hash is `Hash`'s, not the role's own).
                     let saved_constants = self.save_role_body_constant_bindings(&ops);
+                    // Each run of the body has variables of its own: a cell the
+                    // env holds from an earlier one, or from the caller, is
+                    // set aside.
+                    let outer_vars = self.set_aside_env_names(&declared);
+                    // The first mixin type uses the role's own package.
+                    let first = declared.is_empty()
+                        || self
+                            .types
+                            .registry_mut()
+                            .composed_role_bodies
+                            .insert(format!("mixin-first:{role_name}"));
+                    let first_statics = if first {
+                        Vec::new()
+                    } else {
+                        self.set_aside_role_statics(role_name, &ops, &declared)
+                    };
                     let class_scope = self.begin_class_scope(Symbol::intern(&base_type));
                     let body_result = self
                         .run_role_body_for_composition(
@@ -689,10 +709,19 @@ impl Interpreter {
                         )
                         .and_then(|()| {
                             // An ancestor's body keeps its own (below).
-                            self.persist_role_body_lexicals(role_name, &declared);
+                            let later = role.as_ref().filter(|_| !first).map(|role| (mixin_type, role));
+                            self.keep_mixin_body_lexicals(role_name, later, &declared)?;
                             self.run_composed_role_ancestor_bodies(role_name, role_name)
                         });
                     self.end_scoped_fixtures(class_scope);
+                    self.put_back_role_statics(role_name, first_statics);
+                    for (name, prior) in outer_vars {
+                        crate::runtime::registration_class_compose_body::restore_env_entry(
+                            &mut self.env,
+                            &name,
+                            prior,
+                        );
+                    }
                     body_result?;
                     self.restore_role_body_constant_bindings(saved_constants);
                     self.run_role_body_block(
@@ -700,6 +729,10 @@ impl Interpreter {
                         Value::package(Symbol::intern(&base_type)),
                     )?;
                 }
+                mixin_home = self
+                    .types
+                    .role_body_scope(mixin_type, Symbol::intern(role_name))
+                    .map(|_| mixin_type);
             }
         }
 
@@ -715,6 +748,12 @@ impl Interpreter {
             _ => (left, ValueMap::default().into()),
         };
         mixins.insert(role_key, Value::TRUE);
+        if let Some(home) = mixin_home {
+            mixins.insert(
+                MetaNs::RoleBodyHome.owned_key_for_str(role_name),
+                Value::package(home),
+            );
+        }
         // A monotonic application-order stamp: Rakudo resolves a method-name
         // collision between two mixed-in roles by later-wins precedence
         // (`(0 but A) but B).m` answers from B), not alphabetically. The
@@ -918,6 +957,11 @@ impl Interpreter {
             let mut saved_statics = Vec::new();
             if role.attributes.iter().any(|attr| attr.default.is_some()) {
                 self.inject_class_body_statics_saving(role_name, &mut saved_statics);
+                if let Some(home) = mixin_home
+                    && let Some(scope) = self.types.role_body_scope(home, Symbol::intern(role_name))
+                {
+                    self.inject_class_body_statics_saving(scope.as_str(), &mut saved_statics);
+                }
                 if let Some(home) = &body_home {
                     self.inject_class_body_statics_saving(home, &mut saved_statics);
                 }

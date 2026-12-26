@@ -227,6 +227,9 @@ pub enum MetaNs {
     /// `__mutsu_role_id__<role>` — the `RoleDef` id this application resolved
     /// to, which differs per parameterisation.
     RoleId,
+    /// `__mutsu_role_body_home__<role>` — the package that holds the role
+    /// body's lexicals of this composition, when it is not the role's own.
+    RoleBodyHome,
     /// `__mutsu_role_typeargs__<role>` — the type arguments a parameterised
     /// role was applied with.
     RoleTypeargs,
@@ -308,6 +311,7 @@ impl MetaNs {
         MetaNs::Role,
         MetaNs::RoleSeq,
         MetaNs::RoleId,
+        MetaNs::RoleBodyHome,
         MetaNs::RoleTypeargs,
         MetaNs::RoleParam,
         MetaNs::RoleGroup,
@@ -363,6 +367,7 @@ impl MetaNs {
             MetaNs::Role => "__mutsu_role__",
             MetaNs::RoleSeq => "__mutsu_role_seq__",
             MetaNs::RoleId => "__mutsu_role_id__",
+            MetaNs::RoleBodyHome => "__mutsu_role_body_home__",
             MetaNs::RoleTypeargs => "__mutsu_role_typeargs__",
             MetaNs::RoleParam => "__mutsu_role_param__",
             MetaNs::RoleGroup => "__mutsu_role_group__",
@@ -656,6 +661,7 @@ mod tests {
             (MetaNs::Role, "__mutsu_role__@a"),
             (MetaNs::RoleSeq, "__mutsu_role_seq__@a"),
             (MetaNs::RoleId, "__mutsu_role_id__@a"),
+            (MetaNs::RoleBodyHome, "__mutsu_role_body_home__@a"),
             (MetaNs::RoleTypeargs, "__mutsu_role_typeargs__@a"),
             (MetaNs::RoleParam, "__mutsu_role_param__@a"),
             (MetaNs::RoleGroup, "__mutsu_role_group__@a"),

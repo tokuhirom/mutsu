@@ -1666,6 +1666,9 @@ impl Interpreter {
     /// `group-of { … my class Foo {} … }` named the class `Test::Util::Foo`
     /// and every message quoting it diverged from raku
     /// (roast/integration/error-reporting.t).
+    ///
+    /// The scope of a role's composition is a package to run in, though it is
+    /// spelled like a routine's (#24528).
     // Cost: O(1).
     pub(crate) fn enter_closure_package(
         &mut self,
@@ -1674,7 +1677,8 @@ impl Interpreter {
         let pkg = data.package.as_str();
         (data.package != self.current_package_sym()
             && !pkg.is_empty()
-            && !crate::runtime::utils::has_routine_scope_marker(pkg))
+            && (!crate::runtime::utils::has_routine_scope_marker(pkg)
+                || self.types.registry().role_composition_scopes.contains(&data.package)))
         .then(|| self.enter_package_guarded_sym(data.package))
     }
 
