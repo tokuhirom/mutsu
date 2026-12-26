@@ -25,7 +25,7 @@
 //! phaser-reordered tree, where declarations have been hoisted and the order
 //! is gone, so it takes every term as declared everywhere.
 
-use crate::ast::{CallArg, Expr, ParamDef, Stmt};
+use crate::ast::{AssignOp, CallArg, Expr, ParamDef, Stmt};
 use crate::ast_visit::{
     NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_regex_tree,
     walk_stmt, walk_stmts,
@@ -404,6 +404,16 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if let Stmt::Package { is_unit, .. } = stmt {
             self.unit_package |= is_unit;
         }
+        // `&f = 3` assigns to a variable that has to be declared.
+        if let Stmt::Assign {
+            name,
+            op: AssignOp::Assign,
+            ..
+        } = stmt
+            && let Some(routine) = name.strip_prefix('&')
+        {
+            self.record_code_var(routine);
+        }
         if let Stmt::Package { name, .. }
         | Stmt::ClassDecl { name, .. }
         | Stmt::RoleDecl { name, .. }
@@ -665,6 +675,16 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         {
             self.record_call(term);
         }
+        // `(&f = 3)`, as in `visit_stmt`.
+        if let Expr::AssignExpr {
+            name,
+            is_bind: false,
+            ..
+        } = expr
+            && let Some(routine) = name.strip_prefix('&')
+        {
+            self.record_code_var(routine);
+        }
         // `&name` names the routine `name` as a value: rakudo rejects an
         // undeclared one at CHECK time like a call (`say &nosuch` is
         // "Undeclared routine"). Only a plain identifier: `&infix:<+>`,
@@ -776,8 +796,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             // the safe (false-negative) direction. A callable parameter
             // (`&f`, also a role's `role R[&f]`) is in scope as the routine
             // `f`.
-            // The bare name of `f := 3` is judged as a call.
-            NameKind::AssignTarget if name.starts_with('\\') => {}
+            // The bare name of `f := 3` is judged as a call, `&f` as a routine.
+            NameKind::AssignTarget if name.starts_with(['\\', '&']) => {}
             NameKind::Decl
             | NameKind::AssignTarget
             | NameKind::Param

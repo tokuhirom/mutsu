@@ -1031,6 +1031,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     }
 
     super::package_syntax::require_definition(input, r, "class")?;
+    super::package_syntax::require_block(r, "class")?;
 
     // A type can refer to itself from its own methods. Register its name before
     // parsing the body so `when Name { ... }` is recognized as a type matcher

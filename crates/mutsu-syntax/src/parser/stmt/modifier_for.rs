@@ -15,7 +15,7 @@ pub(super) fn parse_for_modifier<'a>(
                 Some(rest.len()),
             ));
         }
-        let (r, _) = ws1(r)?;
+        let r = super::single::operand_start("for", r)?;
         // Sequence operators absorb a comma-separated seed list on their left:
         // `for 1, { $_ + 1 } ... 3` iterates one sequence, not an array whose
         // second item is another sequence.  This is the same special case used

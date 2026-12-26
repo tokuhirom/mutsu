@@ -503,6 +503,12 @@ fn branch_with_inline_adverbs(
     sigspace: bool,
     ratchet: bool,
 ) -> String {
+    // Under `:s` the blank after the last atom matches, also before a `|`.
+    let branch = if sigspace {
+        branch.trim_start()
+    } else {
+        branch.trim()
+    };
     let mut pattern = branch.to_string();
     if ignore_case && !branch.starts_with(":i") {
         pattern = format!(":i {}", pattern);
@@ -1388,16 +1394,14 @@ impl RegexParser<'_> {
             }
             let mut alt_patterns = Vec::new();
             for alt in &top_alts {
-                let alt_src = alt.trim();
-                if regex_branch_is_blank(alt_src) {
+                if regex_branch_is_blank(alt) {
                     continue;
                 }
                 // Re-apply inline adverbs for each alternative. Both `:i`
                 // (ignore-case) and `:s` (sigspace) must propagate to the
                 // re-parsed sub-pattern, otherwise an alternative like `(a) (b)`
                 // loses its sigspace whitespace matchers and fails to match.
-                let mut alt_pat =
-                    branch_with_inline_adverbs(alt_src, ignore_case, sigspace, ratchet);
+                let mut alt_pat = branch_with_inline_adverbs(alt, ignore_case, sigspace, ratchet);
                 // What a misplaced `:` is called depends on the blank after it.
                 if mode == RegexParseMode::Validate && ends_blank {
                     alt_pat.push(' ');
@@ -1456,11 +1460,10 @@ impl RegexParser<'_> {
             }
             let mut conj_patterns = Vec::new();
             for part in &conj_parts {
-                let part_src = part.trim();
-                if regex_branch_is_blank(part_src) {
+                if regex_branch_is_blank(part) {
                     continue;
                 }
-                let part_pat = branch_with_inline_adverbs(part_src, ignore_case, sigspace, ratchet);
+                let part_pat = branch_with_inline_adverbs(part, ignore_case, sigspace, ratchet);
                 if let Some(p) = self.parse_regex_with_mode(&part_pat, mode) {
                     conj_patterns.push(p);
                 }

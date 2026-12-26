@@ -1087,6 +1087,9 @@ impl Parser {
             if count > 3 {
                 return None;
             }
+            if count == 2 {
+                self.skip_leading_bar();
+            }
             Some(count > 1)
         } else {
             self.pos = before_leading;
@@ -1113,6 +1116,9 @@ impl Parser {
             let sequential = count > 1;
             sequential_operators.push(sequential);
             self.after_branch_opener = true;
+            if count == 2 {
+                self.skip_leading_bar();
+            }
             if sequential {
                 self.skip_leading_sequential_and();
             }
@@ -1150,6 +1156,17 @@ impl Parser {
             } else {
                 Some(RegexNode::SequentialAlternation(groups))
             }
+        }
+    }
+
+    /// Skip a `|` written after a `||` and a blank (`/a || | b/`), as it is
+    /// skipped in `|||`.
+    // Cost: O(w), w = leading whitespace.
+    fn skip_leading_bar(&mut self) {
+        let start = self.pos;
+        self.skip_whitespace();
+        if !(self.consume_if('|') && self.chars.get(self.pos) != Some(&'|')) {
+            self.pos = start;
         }
     }
 
