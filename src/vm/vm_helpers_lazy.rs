@@ -81,10 +81,10 @@ impl Interpreter {
             // Cost: runs the gather body to completion (ADR-11678).
             SeqSource::Gather(list) => {
                 if let ValueView::LazyList(ll) = list.view() {
-                    let items = match self.whole_stage_call(&ll) {
+                    let whole = self.whole_stage_call(&ll).or_else(|| self.whole_rows(&ll));
+                    let items = match whole {
                         Some(items) => items?,
                         None => {
-                            self.run_operands_ahead(&ll)?;
                             self.async_state.next_gather_reads_values = out.reads_values;
                             let items = self.force_lazy_list_vm(&ll);
                             self.async_state.next_gather_reads_values = false;
