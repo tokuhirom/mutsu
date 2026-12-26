@@ -162,9 +162,29 @@ impl Interpreter {
 
     /// The package `head` that the running package, or one around it, declares
     /// inside itself: `Foo::In` for `In` in `module Foo { module In { } }`.
-    // Cost: O(d), d = depth of the running package (two probes for each).
+    /// `module Foo::User { }` is not inside `Foo`: `Log` in it is not
+    /// `Foo::Log`.
+    // Cost: O(d), d = depth of the running package (three probes for each).
     fn nested_package(&self, head: Symbol) -> Option<Symbol> {
+        // The package that the last one of the walk is declared in, when its
+        // name says another.
+        let mut declared_in: Option<Symbol> = None;
         crate::qualified::package_ancestors(self.current_package_sym())
+            .filter(|pkg| {
+                if declared_in.is_some_and(|outer| {
+                    !crate::qualified::package_ancestors(outer).any(|p| p == *pkg)
+                }) {
+                    return false;
+                }
+                declared_in = self
+                    .types
+                    .registry()
+                    .class_decl_packages
+                    .get(pkg.as_str())
+                    .copied()
+                    .or(declared_in);
+                true
+            })
             .filter(|pkg| !crate::qualified::is_global_package(*pkg))
             .map(|pkg| crate::qualified::qualified(pkg, head))
             .find(|candidate| {
@@ -329,5 +349,32 @@ impl crate::runtime::type_state::TypeState {
             return;
         }
         crate::runtime::cow_table_mut(&mut self.package_block_types).insert(qualified, storage);
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// Record the package `declared_in` whose block declares `qualified`, a
+    /// class or package stored as `storage`, when its compound name puts it
+    /// under another one.
+    // Cost: O(|storage|) for such a name; else one map probe.
+    pub(crate) fn note_declaring_package(
+        &mut self,
+        storage: &str,
+        qualified: Symbol,
+        declared_in: Symbol,
+    ) {
+        // A `unit module` is entered before it is registered.
+        let declared_in = if declared_in == qualified {
+            crate::symbol::wk::global_package()
+        } else {
+            declared_in
+        };
+        if crate::qualified::package_parent(qualified).is_some_and(|parent| parent != declared_in) {
+            self.registry_mut()
+                .class_decl_packages
+                .insert(storage.to_string(), declared_in);
+        } else if self.registry().class_decl_packages.contains_key(storage) {
+            self.registry_mut().class_decl_packages.remove(storage);
+        }
     }
 }

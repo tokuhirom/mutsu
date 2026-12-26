@@ -7207,6 +7207,11 @@ impl Interpreter {
             // Cost: O(m), m = package name bytes.
             OpCode::RegisterPackage { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                self.types.note_declaring_package(
+                    &name,
+                    Symbol::intern(&name),
+                    self.current_package_sym(),
+                );
                 self.types.shadow_suppressed_type_with_package(&name);
                 let pkg_val = Value::package(Symbol::intern(&name));
                 if !self.qualified_identity_binding_is_redundant(&name, &name) {
