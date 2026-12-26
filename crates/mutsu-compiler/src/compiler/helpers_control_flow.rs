@@ -410,7 +410,7 @@ impl Compiler {
                     }
                 }
             } else {
-                self.compile_stmt(stmt);
+                self.compile_stmt_sunk(stmt);
                 // A non-final statement `given` nets one stack value that would
                 // shadow the block's real tail value — pop it (the final one is
                 // the block value and is kept, see the `Stmt::Given` arm above).
@@ -1261,7 +1261,7 @@ impl Compiler {
     }
 
     pub(super) fn compile_stmt_discarding_value(&mut self, stmt: &Stmt) {
-        self.compile_stmt(stmt);
+        self.compile_stmt_sunk(stmt);
         if Self::stmt_nets_a_stack_value(stmt) {
             self.code.emit(OpCode::Pop);
         }
@@ -1375,7 +1375,7 @@ impl Compiler {
         }
         self.with_succeed_barrier(stmts, false, |c| {
             for stmt in stmts {
-                c.compile_stmt(stmt);
+                c.compile_stmt_sunk(stmt);
                 if Self::stmt_nets_a_stack_value(stmt) {
                     c.code.emit(OpCode::Pop);
                 }
@@ -1427,7 +1427,7 @@ impl Compiler {
                     self.compile_last_stmt_as_value(s);
                     continue;
                 }
-                self.compile_stmt(s);
+                self.compile_stmt_sunk(s);
                 // A statement `given` always nets one stack value (see
                 // `exec_given_op`). This body is statement position — its value
                 // is never read — so pop it, or a `with $p { ... }` (lowered to
@@ -1817,7 +1817,7 @@ impl Compiler {
                         continue;
                     }
                 }
-                self.compile_stmt(stmt);
+                self.compile_stmt_sunk(stmt);
                 // A non-tail one must be popped, or it shadows the real tail.
                 if Self::stmt_nets_a_stack_value(stmt) {
                     self.code.emit(OpCode::Pop);
@@ -1901,7 +1901,7 @@ impl Compiler {
                 }
             } else {
                 for stmt in catch_body {
-                    self.compile_stmt(stmt);
+                    self.compile_stmt_sunk(stmt);
                 }
             }
             if control_stmts.is_some() {
@@ -1918,7 +1918,7 @@ impl Compiler {
         // Compile control block.
         if let Some(ref control_body) = control_stmts {
             for stmt in control_body {
-                self.compile_stmt(stmt);
+                self.compile_stmt_sunk(stmt);
             }
             // control result is Nil
             self.code.emit(OpCode::LoadNil);

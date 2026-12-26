@@ -392,7 +392,7 @@ impl Interpreter {
                 return Some(all_matches.swap_remove(i));
             }
             if invocant.is_some() {
-                self.dispatch.dispatch_ambiguous = true;
+                self.note_ambiguous_methods(ranked.iter().map(|(_, i)| &all_matches[*i]), mro);
             }
             let i = ranked[0].1;
             return Some(all_matches.swap_remove(i));
@@ -415,7 +415,7 @@ impl Interpreter {
             self.tied_methods_by_item_traits(tied, &all_matches, arg_values);
         let (winner, still_tied) = method_owner_tiebreak(&tied, &all_matches, mro);
         if item_ambiguous && invocant.is_some() {
-            self.dispatch.dispatch_ambiguous = true;
+            self.note_ambiguous_methods(tied.iter().map(|&i| &all_matches[i]), mro);
         }
         // Ambiguous dispatch: two or more candidates remain equally specific
         // (same tiers and the same most-derived owner class) and none is
@@ -451,7 +451,9 @@ impl Interpreter {
                     .filter(|p| !p.is_invocant),
             )
         {
-            self.dispatch.dispatch_ambiguous = true;
+            let owner = all_matches[winner].0;
+            let tied = tied.iter().map(|&i| &all_matches[i]);
+            self.note_ambiguous_methods(tied.filter(|(o, _)| *o == owner), mro);
         }
         Some(all_matches.swap_remove(winner))
     }
@@ -501,15 +503,15 @@ pub(super) fn method_specificity_positions(def: &MethodDef) -> usize {
 
 /// The nominal type an explicit invocant constraint (`(RM:D:)`) names, if
 /// the candidate writes one that is a plain type name (no type capture,
-/// no parameterization).
+/// no parameterization). An invocant written without a type (`($self: ...)`)
+/// is a `Mu`.
 // Cost: O(p), p = parameters.
 fn explicit_invocant_type(def: &MethodDef) -> Option<Symbol> {
-    let constraint = def
-        .param_defs
-        .iter()
-        .find(|p| p.is_invocant)?
-        .type_constraint
-        .as_deref()?;
+    let invocant = def.param_defs.iter().find(|p| p.is_invocant)?;
+    let Some(constraint) = invocant.type_constraint.as_deref() else {
+        return (!invocant.is_implicit_invocant() && !invocant.is_bare_type_capture())
+            .then(|| crate::sym!("Mu"));
+    };
     let constraint = ["D", "U", "_"]
         .iter()
         .find_map(|smiley| constraint.strip_suffix(&format!(":{smiley}")))

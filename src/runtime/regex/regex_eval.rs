@@ -216,7 +216,7 @@ impl Interpreter {
                 Some(format!("<{}>", full_name))
             }
             _ => {
-                let text = val.to_string_value();
+                let text = self.object_as_regex_text(val.clone())?.to_string_value();
                 self.admits_regex_source(&text)
                     .then(|| super::regex_code_interp::under_case(text, case))
             }

@@ -449,7 +449,7 @@ impl SortCaller for InterpCaller<'_> {
         item.is_proxy_value()
             || item.is_package_value()
             || item.is_nil()
-            || self.0.has_user_stringifier_operand(&item)
+            || self.0.needs_dispatched_order(&item)
     }
 
     fn dispatched_cmp(
@@ -499,11 +499,39 @@ pub(crate) fn sort_result_to_ordering(result: &Value) -> std::cmp::Ordering {
 
 /// Reorder `items` in place by `keys` (Schwartzian transform), preserving
 /// stability via an index sort.
-fn schwartzian_by_keys(items: &mut [Value], keys: &[Value]) {
+fn schwartzian_by_keys(
+    caller: &mut dyn SortCaller,
+    items: &mut [Value],
+    keys: &[Value],
+) -> Result<(), RuntimeError> {
     let mut indices: Vec<usize> = (0..items.len()).collect();
-    indices.sort_by(|&i, &j| compare_values(&keys[i], &keys[j]).cmp(&0));
+    sort_perm_by_keys(caller, &mut indices, keys)?;
     let sorted: Vec<Value> = indices.iter().map(|&i| items[i].clone()).collect();
     items.clone_from_slice(&sorted);
+    Ok(())
+}
+
+/// Sort the indices `perm` by the `cmp` order of their `keys`: the pure one,
+/// unless a key is an object only a dispatched `cmp` can order.
+// Cost: O(e log e) comparisons, e = keys.
+fn sort_perm_by_keys(
+    caller: &mut dyn SortCaller,
+    perm: &mut [usize],
+    keys: &[Value],
+) -> Result<(), RuntimeError> {
+    if !keys.iter().any(|key| caller.needs_dispatched_cmp(key)) {
+        perm.sort_by(|&i, &j| compare_values(&keys[i], &keys[j]).cmp(&0));
+        return Ok(());
+    }
+    let mut failure = FirstError::default();
+    perm.sort_by(|&i, &j| {
+        if failure.failed() {
+            return std::cmp::Ordering::Equal;
+        }
+        let result = caller.dispatched_cmp(&keys[i], &keys[j]);
+        failure.ordering(result)
+    });
+    failure.into_result(())
 }
 
 /// Cost: O(e log e) comparisons, e = elements. A 1-arity key extractor runs
@@ -581,8 +609,7 @@ pub(crate) fn sort_items_generic(
                 // a call per element. See `sort_keys_batched`.
                 extract_keys(caller, c, items)?
             };
-            schwartzian_by_keys(items, &keys);
-            Ok(())
+            schwartzian_by_keys(caller, items, &keys)
         }
         // Default order: the pure `cmp`, unless an element stringifies
         // through its own `Str`/`Stringy`, which only a dispatched `cmp` sees.
@@ -659,20 +686,9 @@ pub(crate) fn sort_indices_generic(
                 // One batched `.map` when faithful, else a call per element.
                 extract_keys(caller, c, items)?
             };
-            perm.sort_by(|&i, &j| compare_values(&keys[i], &keys[j]).cmp(&0));
+            sort_perm_by_keys(caller, &mut perm, &keys)?;
         }
-        None if items.iter().any(|v| caller.needs_dispatched_cmp(v)) => {
-            let mut failure = FirstError::default();
-            perm.sort_by(|&i, &j| {
-                if failure.failed() {
-                    return std::cmp::Ordering::Equal;
-                }
-                let result = caller.dispatched_cmp(&items[i], &items[j]);
-                failure.ordering(result)
-            });
-            failure.into_result(())?;
-        }
-        None => perm.sort_by(|&i, &j| compare_values(&items[i], &items[j]).cmp(&0)),
+        None => sort_perm_by_keys(caller, &mut perm, items)?,
     }
     Ok(indices(perm))
 }

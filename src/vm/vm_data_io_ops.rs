@@ -15,7 +15,12 @@ fn needs_method_dispatch(v: &Value) -> bool {
         // (`sub f(\x) is raw { x }; say f($obj)` printed `Thing()`).
         ValueView::ContainerRef(_) | ValueView::ContainerView(_) => true,
         // `for $seq { print $_ }` binds the itemized Seq (#24074).
-        ValueView::Scalar(inner) if inner.is_seq_value() => needs_method_dispatch(inner),
+        // `my @b := $obj` holds the item `$obj` is.
+        ValueView::Scalar(inner)
+            if inner.is_seq_value() || matches!(inner.view(), ValueView::Instance { .. }) =>
+        {
+            needs_method_dispatch(inner)
+        }
         ValueView::Instance { .. }
         | ValueView::CustomType { .. }
         | ValueView::CustomTypeInstance(_)

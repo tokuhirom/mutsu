@@ -8,6 +8,7 @@
 //! routine form silently bypassed the object's own method.
 
 use crate::runtime::Interpreter;
+use crate::runtime::str_subclass_stringy::{str_mixin_payload, str_subclass_payload};
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// The `Cool` string routines that rakudo defines as `x.NAME(|rest)`.
@@ -109,6 +110,58 @@ fn method_judges(name: &str, args: &[Value]) -> bool {
     }
 }
 
+/// Whether the routine `name` answers what the method of `invocant` does, where
+/// the native arm would answer for the object itself.
+///
+/// A routine of [`METHOD_FORWARDING_ROUTINES`] reads its invocant as text, which
+/// only the method of an object can give, or refuse. The others are the method
+/// where the object has its own.
+// Cost: O(a), a = arguments, plus one memoized method probe.
+fn is_the_method(
+    interp: &mut Interpreter,
+    name: &str,
+    invocant: &Value,
+    args: &[Value],
+) -> bool {
+    // Every call of a core routine asks: a tag probe leaves the plain values.
+    if !invocant.is_instance_value() && !invocant.is_mixin_value() {
+        return false;
+    }
+    let reads_text = METHOD_FORWARDING_ROUTINES.contains(&name)
+        || matches!(
+            name,
+            "chars" | "chr" | "uniname" | "uninames" | "unival" | "univals" | "uniprop"
+        );
+    let is_other = match name {
+        "defined" | "item" | "elems" | "end" | "sum" => args.len() == 1,
+        "split" => true,
+        // `reverse(@a)` and `sort(@a)` list anything that is no list.
+        "reverse" | "sort" => args.len() == 1 && invocant.is_iterable_instance(),
+        _ => false,
+    };
+    if !reads_text && !is_other {
+        return false;
+    }
+    // `chars` has a candidate for a `Str`, whatever its class.
+    if name == "chars"
+        && (str_subclass_payload(invocant).is_some() || str_mixin_payload(invocant).is_some())
+    {
+        return false;
+    }
+    match invocant.view() {
+        ValueView::Instance { class_name, .. } => {
+            reads_text
+                && interp
+                    .types
+                    .user_declared_classes
+                    .contains(class_name.as_str())
+                || interp.has_user_method_including_role(class_name.as_str(), name)
+        }
+        ValueView::Mixin(..) => interp.types.mixin_role_has_method(invocant, name),
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// `NAME($x, ...)` as `$x.NAME(...)`, which is what the setting's routine
     /// does, where the native arm would read an argument it cannot judge;
@@ -119,11 +172,16 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !method_judges(name, args) {
-            return None;
-        }
         // `duckmap(&op, $x)` and `split($needle, $x)` name the invocant last.
         let at = usize::from(matches!(name, "duckmap" | "deepmap" | "split"));
+        let own = args.get(at).is_some_and(|invocant| {
+            let invocant = invocant.deref_container();
+            let invocant = invocant.descalarize();
+            is_the_method(self, name, invocant, args)
+        });
+        if !own && !method_judges(name, args) {
+            return None;
+        }
         let mut rest = args.to_vec();
         let target = rest.remove(at).deref_container().descalarize().clone();
         Some(self.call_method_with_values(target, name, rest))

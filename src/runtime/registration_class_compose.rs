@@ -174,11 +174,7 @@ impl Interpreter {
             } else {
                 match parent_pre_args.get(i).copied().flatten() {
                     Some(chunks) => {
-                        let mut values = Vec::with_capacity(chunks.len());
-                        for chunk in chunks {
-                            values.push(self.eval_decl_trait_arg(chunk)?);
-                        }
-                        Some(values)
+                        Some(self.eval_role_argument_chunks(&resolved_parent_name, chunks)?)
                     }
                     None => None,
                 }
@@ -315,7 +311,10 @@ impl Interpreter {
         };
         // An argument evaluated before (`$obj does R[:a]`) is spelled as its
         // `Pair`'s `Str`, with a tab behind the key.
-        let written = parse_role_type_args(written)
+        let written = parse_role_type_args(written);
+        // A flattened argument stands for any number of them.
+        let flattened = written.iter().any(|arg| arg.trim_start().starts_with('|'));
+        let written = written
             .iter()
             .filter(|arg| !arg.trim_start().starts_with(':') && !arg.contains('\t'))
             .count();
@@ -336,7 +335,9 @@ impl Interpreter {
                 _ => args.push(value.clone()),
             }
         }
-        args.truncate(written);
+        if !flattened {
+            args.truncate(written);
+        }
         drop(registry);
         crate::value::value_arg_role_display::note_value_arg_role(registered, base, &args);
         self.types.note_composed_role_values(composer, registered, &args);
