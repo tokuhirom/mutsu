@@ -62,23 +62,53 @@ impl Compiler {
             | Expr::MultiDimIndex { .. }) => {
                 self.declared_native_arg_type(source).map(str::to_string)
             }
+            // `my @b := @n`.
+            Expr::ArrayVar(_) => self.native_item_type(source),
+            // `given $n -> \x { ... }`.
+            Expr::GivenPointyTopic => self.native_views.get("_").cloned(),
             _ => None,
         }
     }
 
     /// The native type of the items a loop over `iterable` hands its body.
-    // Cost: O(1).
+    // Cost: O(d), d = depth of the calls and prefixes around the array.
+    // ast-walkers: allow -- a spine: follows the array whose elements are listed
     pub(super) fn native_item_type(&self, iterable: &Expr) -> Option<String> {
-        let Expr::ArrayVar(name) = iterable.peel_parens() else {
+        match iterable.peel_parens() {
+            Expr::ArrayVar(name) => {
+                // `@.n` reads the attribute `@!n`.
+                let array = match name.strip_prefix('.') {
+                    Some(attribute) => format!("@!{attribute}"),
+                    None => format!("@{name}"),
+                };
+                self.declared_or_viewed_type(&array)
+                    .filter(|element| crate::native_types::is_native_array_element_type(element))
+                    .cloned()
+            }
             // `for $n { ... }`.
-            return match iterable.peel_parens() {
-                scalar @ Expr::Var(_) => self.viewed_native_type(scalar),
-                _ => None,
-            };
-        };
-        self.declared_or_viewed_type(&format!("@{name}"))
-            .filter(|element| crate::native_types::is_native_array_element_type(element))
-            .cloned()
+            scalar @ Expr::Var(_) => self.viewed_native_type(scalar),
+            // `for @n[0, 1]`.
+            Expr::Index {
+                target,
+                is_positional: true,
+                ..
+            } if matches!(target.as_ref(), Expr::ArrayVar(_)) => self.native_item_type(target),
+            // `for |@n`.
+            Expr::Unary {
+                op: TokenKind::Pipe,
+                expr,
+                ..
+            } => self.native_item_type(expr),
+            Expr::MethodCall {
+                target, name, args, ..
+            } if args.is_empty()
+                && name.with_str(|n| matches!(n, "values" | "reverse"))
+                && matches!(target.as_ref(), Expr::ArrayVar(_)) =>
+            {
+                self.native_item_type(target)
+            }
+            _ => None,
+        }
     }
 
     /// Enter a body whose `$_` is an item of the native type `native`, or of
@@ -103,9 +133,11 @@ impl Compiler {
         &mut self,
         param_defs: impl IntoIterator<Item = &'p crate::ast::ParamDef>,
         native: Option<&String>,
+        rw_block: bool,
     ) {
         for def in param_defs {
-            let holds_item = def.sigilless || def.traits.iter().any(|t| t == "rw" || t == "raw");
+            let holds_item =
+                rw_block || def.sigilless || def.traits.iter().any(|t| t == "rw" || t == "raw");
             let native = native.filter(|_| {
                 holds_item
                     && !def.is_variadic()
@@ -141,27 +173,32 @@ impl Compiler {
         for name in params {
             callee.native_views.remove(name);
         }
-        callee.note_native_params(param_defs, native.as_ref());
+        callee.note_native_params(param_defs, native.as_ref(), false);
         callee.enter_native_topic(native.filter(|_| params.is_empty() && param_defs.is_empty()));
-        let mut natives: Vec<(Symbol, Symbol)> = callee
+        let declared = callee
             .local_types
             .iter()
             .filter(|(_, tc)| crate::native_types::is_native_array_element_type(tc))
-            .chain(callee.native_views.iter())
-            .map(|(name, tc)| (Symbol::intern(name), Symbol::intern(tc)))
-            .collect();
-        natives.sort_by_key(|(name, _)| name.as_str());
-        natives.dedup_by_key(|(name, _)| *name);
+            .map(|(name, tc)| (Symbol::intern(name), Symbol::intern(tc), true));
+        let viewed = callee
+            .native_views
+            .iter()
+            .map(|(name, tc)| (Symbol::intern(name), Symbol::intern(tc), false));
+        let mut natives: Vec<_> = declared.chain(viewed).collect();
+        natives.sort_by_key(|(name, _, declared)| (name.as_str(), !declared));
         callee.code.visible_natives = natives;
     }
 
     /// Compile a body that was compiled as `origin` before, on its own.
     // Cost: O(v), v = native names visible in the body.
     pub fn seed_native_views_from(&mut self, origin: &CompiledCode) {
-        self.native_views = origin
-            .visible_natives
-            .iter()
-            .map(|(name, tc)| (name.as_str().to_string(), tc.as_str().to_string()))
-            .collect();
+        for (name, tc, declared) in &origin.visible_natives {
+            let types = if *declared {
+                &mut self.local_types
+            } else {
+                &mut self.native_views
+            };
+            types.insert(name.as_str().to_string(), tc.as_str().to_string());
+        }
     }
 }

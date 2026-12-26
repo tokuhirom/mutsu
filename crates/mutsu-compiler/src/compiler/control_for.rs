@@ -1332,7 +1332,11 @@ impl Compiler {
         if topic_loop {
             self.enter_native_topic(item_native);
         } else {
-            self.note_native_params(param_def.iter().chain(params_def), item_native.as_ref());
+            self.note_native_params(
+                param_def.iter().chain(params_def),
+                item_native.as_ref(),
+                rw_block,
+            );
         }
         // The parameters the declarations above gave no slot stay by-name env
         // bindings for the whole body. A by-name read of the name after the

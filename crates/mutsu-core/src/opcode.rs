@@ -8915,11 +8915,12 @@ pub struct CompiledCode {
     /// verdict, and the runtime decides from the receiver's List-vs-Array
     /// identity instead (`MapGrepPlanSlot::immutable_source`).
     pub topic_site_decided: bool,
-    /// The names this block reads as native values, each with its type: the
-    /// native variables around it and their aliases. The body of a
+    /// The names this block reads as native values, each with its type and
+    /// whether it was declared with it: the native variables around it, and
+    /// their aliases. The body of a
     /// `.map`/`.grep`/`.first` callback is compiled again on its own, where no
     /// declaration says so (#23866).
-    pub visible_natives: Vec<(Symbol, Symbol)>,
+    pub visible_natives: Vec<(Symbol, Symbol, bool)>,
     /// The declarator documentation (`#|`/`#=`) of the anonymous sub or
     /// block this chunk is the body of; `.WHY` on the closure reads it
     /// (ADR-0136).

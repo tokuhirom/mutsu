@@ -218,6 +218,11 @@ impl Compiler {
     /// The native kind of the scalar `name`.
     // Cost: O(1).
     fn native_kind_of_variable(&self, name: &str) -> Option<NativeKind> {
-        NativeKind::of(self.declared_or_viewed_type(name)?)
+        // Not of an alias: `$_ + 1` over a `my int @n` is an `Int`.
+        NativeKind::of(
+            self.local_types
+                .get(name)
+                .or_else(|| self.native_attributes.get(name))?,
+        )
     }
 }

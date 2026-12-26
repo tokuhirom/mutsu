@@ -1588,7 +1588,9 @@ impl Compiler {
                     self.local_types.remove(name.as_str());
                 }
                 let is_alias = bind.is_some() || marks.bound || marks.sigilless_decl;
-                self.note_native_view(name, marks.sigilless_decl, is_alias.then_some(expr));
+                let term =
+                    marks.sigilless_decl || marks.term == crate::ast::var_marks::TermMark::Bound;
+                self.note_native_view(name, term, is_alias.then_some(expr));
                 if !name.starts_with(['@', '%', '&'])
                     && !marks.signature_element
                     && !*is_our
