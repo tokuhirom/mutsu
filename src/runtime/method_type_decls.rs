@@ -33,7 +33,7 @@ impl<'ast> Visit<'ast> for FindsTypeDecl {
 pub(crate) fn methods_declare_types(methods: &[CompiledMethodDecl]) -> bool {
     let mut finder = FindsTypeDecl { found: false };
     for method in methods {
-        for stmt in method.body.iter() {
+        for stmt in &method.body {
             finder.visit_stmt(stmt);
         }
     }

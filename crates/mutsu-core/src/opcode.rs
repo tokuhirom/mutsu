@@ -765,9 +765,8 @@ pub struct CompiledMethodDecl {
     pub name_expr: Option<Expr>,
     #[bincode(with_serde)]
     pub param_defs: Vec<ParamDef>,
-    /// Shared with every `MethodDef` registered from this declaration.
     #[bincode(with_serde)]
-    pub body: std::sync::Arc<Vec<Stmt>>,
+    pub body: Vec<Stmt>,
     pub multi: bool,
     pub is_rw: bool,
     pub is_raw: bool,
@@ -840,7 +839,7 @@ impl CompiledMethodDecl {
             name: *name,
             name_expr: name_expr.clone(),
             param_defs: param_defs.clone(),
-            body: std::sync::Arc::new(body.clone()),
+            body: body.clone(),
             multi: *multi,
             is_rw: *is_rw,
             is_raw: *is_raw,

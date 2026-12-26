@@ -206,7 +206,9 @@ impl Interpreter {
             lexical_import_chain: Default::default(),
             params: (effective_params.clone()).into(),
             param_defs: (effective_param_defs.clone()).into(),
-            body: decl.body.clone(),
+            // A tree of its own per registration: its address tells one
+            // registration's methods from another's (`methods_mixin_dispatch`).
+            body: std::sync::Arc::new(decl.body.clone()),
             is_rw: decl.is_rw,
             is_raw: decl.is_raw,
             is_private: decl.is_private,

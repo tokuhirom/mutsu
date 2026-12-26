@@ -322,7 +322,7 @@ impl Interpreter {
             lexical_import_chain: Default::default(),
             params: (effective_params).into(),
             param_defs: (effective_param_defs).into(),
-            body: decl.body.clone(),
+            body: std::sync::Arc::new(decl.body.clone()),
             is_rw: decl.is_rw,
             is_raw: decl.is_raw,
             is_private: decl.is_private,

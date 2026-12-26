@@ -10,7 +10,7 @@ for one module is kept for the next module of the same distribution.
 Declaring a class also got cheaper. For each method the declared parameters
 were compared with the compiled ones by rendering both as text, and the
 method's syntax tree was copied twice. They are now compared directly, and the
-tree is shared.
+tree is copied once.
 
 Two more costs of declaring a class are gone. A forward declaration
 (`class C { ... }`) no longer compiles the methods an early registration of
