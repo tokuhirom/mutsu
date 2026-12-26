@@ -1995,7 +1995,7 @@ impl Interpreter {
                 // (`my Bool @a = Nil` -> `Array[Bool].new(Bool)`). Rewrite the
                 // bare Nil into a single-element `[Nil]` so the element coercion
                 // below turns it into that type object.
-                if self.is_definite_constraint(&constraint) {
+                if self.constraint_refuses_nil(&constraint) {
                     let err = runtime::utils::type_check_assignment_typed_error(
                         name,
                         &constraint,
@@ -2570,7 +2570,7 @@ impl Interpreter {
             && name_is_attr_twigil(&code.locals[idx])
             && self
                 .self_attr_bound_cell_constraint(&code.locals[idx])
-                .is_some_and(|tc| self.is_definite_constraint(&tc));
+                .is_some_and(|tc| self.constraint_refuses_nil(&tc));
         // A container with a custom descriptor (ADR-20492) maps the `Nil` to
         // `$desc.default` itself, in its store protocol
         // (`cell_store_descriptor_hook`), so none of the resets below apply.
@@ -2712,7 +2712,7 @@ impl Interpreter {
                     })
                 })
                 .flatten()
-                .filter(|tc| !val.is_nil() || self.is_definite_constraint(tc)),
+                .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc)),
         };
         let constraint: Option<&str> = match &declared_view {
             Some(ValueView::Str(tc)) => Some(tc.as_str()),
@@ -2750,7 +2750,7 @@ impl Interpreter {
             {
                 val = stored?;
             }
-            if val.is_nil() && self.is_definite_constraint(constraint) {
+            if val.is_nil() && self.constraint_refuses_nil(constraint) {
                 // A plain reassignment (not a `my` declaration at all) or a `my`
                 // declaration whose explicit initializer evaluated to Nil is a
                 // genuine failing assignment, not a missing initializer — only a

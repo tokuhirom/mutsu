@@ -400,10 +400,23 @@ impl Value {
             (ValueView::BigRat(_, _), ValueView::BigRat(_, _)) => {
                 self.is_bigfatrat() == other.is_bigfatrat() && self == other
             }
+            // Two members of one enum by their values: `a eqv b` for
+            // `enum E (a => 1, b => 1)`.
+            (
+                ValueView::Enum {
+                    enum_type: a_type,
+                    value: a,
+                    ..
+                },
+                ValueView::Enum {
+                    enum_type: b_type,
+                    value: b,
+                    ..
+                },
+            ) => self == other || (a_type == b_type && a.to_value().eqv_inner(&b.to_value(), seen)),
             (ValueView::Int(_), ValueView::Int(_))
             | (ValueView::Str(_), ValueView::Str(_))
             | (ValueView::Bool(_), ValueView::Bool(_))
-            | (ValueView::Enum { .. }, ValueView::Enum { .. })
             | (ValueView::Regex(_), ValueView::Regex(_))
             | (ValueView::RegexWithAdverbs { .. }, ValueView::RegexWithAdverbs { .. }) => {
                 self == other

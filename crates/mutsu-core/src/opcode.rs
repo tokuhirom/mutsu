@@ -8851,6 +8851,11 @@ pub struct CompiledCode {
     /// `unit module M; class R { }` is `M::R`, whatever `R` the program around
     /// the running call declares (#24231, #24597).
     pub written_type_words: Vec<(u32, String)>,
+    /// The packages a scope around this chunk's frame declares and a qualified
+    /// name of the chunk starts with, each with its full name: `P\0<id>` for a
+    /// `my package P`, `P` for a plain one. The scope that calls the code may
+    /// declare another `P` (#24689).
+    pub written_packages: Vec<(Symbol, Symbol)>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -11167,6 +11172,7 @@ impl CompiledCode {
             method_fatal_pragma: false,
             return_written_type: None,
             written_type_words: Vec::new(),
+            written_packages: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,
@@ -18603,14 +18609,14 @@ impl FastParamCheck {
     }
 
     /// How many slurpies end the signature `defs` in a shape the
-    /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
-    /// both in that order, or a plain `|c`, after required positionals only. `None` when the
+    /// positional-light bind fills itself: a plain `*@r` or `+@r`, a plain
+    /// `*%o`, or both in that order, or a plain `|c`, after required positionals only. `None` when the
     /// signature has a slurpy of any other kind or place.
     ///
     /// Plain means what it does for [`Self::light_aggregate_sigil`].
     // Cost: O(p), p = parameters.
     pub fn light_trailing_slurpies(defs: &[ParamDef]) -> Option<usize> {
-        let first = defs.iter().position(|pd| pd.slurpy)?;
+        let first = defs.iter().position(|pd| pd.slurpy || pd.onearg)?;
         let (fixed, tail) = defs.split_at(first);
         if fixed
             .iter()
@@ -18619,10 +18625,24 @@ impl FastParamCheck {
             return None;
         }
         let plain = Self::is_plain_slurpy;
+        let list = |pd| plain(pd, '@') || Self::is_plain_onearg(pd);
         match tail {
-            [one] if plain(one, '@') || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
-            [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
+            [one] if list(one) || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
+            [first, hash] if list(first) && plain(hash, '%') => Some(2),
             _ => None,
+        }
+    }
+
+    /// Whether `pd` is a `+@x` that is plain as [`Self::light_aggregate_sigil`]
+    /// means it. The parser records a routine's as an `@x` with `onearg`, a
+    /// block's with `slurpy` as well.
+    // Cost: O(1), plus a copy of such a parameter's definition.
+    pub fn is_plain_onearg(pd: &ParamDef) -> bool {
+        pd.onearg && !pd.double_slurpy && {
+            let mut bare = pd.clone();
+            bare.onearg = false;
+            bare.slurpy = false;
+            Self::light_aggregate_sigil(&bare) == Some('@')
         }
     }
 

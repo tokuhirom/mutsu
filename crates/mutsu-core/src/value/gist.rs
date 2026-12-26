@@ -534,6 +534,16 @@ fn gist_value_node(value: &Value) -> String {
         ValueView::Slip(items) => format!("({})", gist_elements(items.iter(), " ")),
         ValueView::Version { .. } => format!("v{}", value.to_string_value()),
         ValueView::Nil => "Nil".to_string(),
+        // `any((1 2), 3)`: the gists of its eigenstates, also inside a list.
+        ValueView::Junction { kind, values } => {
+            let name = match kind {
+                crate::value::JunctionKind::Any => "any",
+                crate::value::JunctionKind::All => "all",
+                crate::value::JunctionKind::One => "one",
+                crate::value::JunctionKind::None => "none",
+            };
+            format!("{name}({})", gist_elements(values.iter(), ", "))
+        }
         // Range.gist is identical to Range.raku in Rakudo: it shows the range
         // notation (not the expanded elements), numeric endpoints render plainly,
         // string endpoints are quoted (`"a".."c"`), `i64::MAX`/Whatever endpoints

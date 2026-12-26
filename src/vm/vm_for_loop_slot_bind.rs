@@ -132,6 +132,11 @@ impl Interpreter {
         if self.type_matches_value(tc, &item) {
             return Ok(item);
         }
+        let base = crate::runtime::types::strip_type_smiley(tc).0;
+        if self.subset_where_refuses(base, &item) {
+            let pd = crate::ast::ParamDef::blank(name.trim_start_matches('$').to_string());
+            return Err(self.subset_constraint_binding_error(&pd, &display, tc, base, &item));
+        }
         Err(self.typecheck_binding_parameter_failure(&display, tc, &item))
     }
 

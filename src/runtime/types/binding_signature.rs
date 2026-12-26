@@ -389,6 +389,18 @@ impl Interpreter {
         value
     }
 
+    /// [`Self::slurpy_item`] for a `+@a` or `**@a`, whose elements are assigned
+    /// like those of an `[...]`: a `Nil` argument becomes `Any`. A `*@a` keeps
+    /// its `Nil`.
+    // Cost: as `slurpy_item`.
+    pub(crate) fn assigned_slurpy_item(&mut self, value: Value) -> Value {
+        let value = self.slurpy_item(value);
+        if value.is_nil() {
+            return Value::package(crate::sym!("Any"));
+        }
+        value
+    }
+
     /// Evaluate a positional parameter's `where` post-constraint against the
     /// value the parameter is about to bind.
     ///
@@ -2073,7 +2085,12 @@ impl Interpreter {
                     // the caller's element container: reading through any
                     // `ContainerRef` cell here is what keeps `-> +@l { @l }(@x)[0]
                     // =:= @x[0]` False (rakudo).
-                    Value::real_array(items.into_iter().map(|v| self.slurpy_item(v)).collect())
+                    Value::real_array(
+                        items
+                            .into_iter()
+                            .map(|v| self.assigned_slurpy_item(v))
+                            .collect(),
+                    )
                 };
                 // `Int() +x` coerces the collected list as one value: `f("a", 4)`
                 // binds 2. A plain type (`Int +x`) is not checked, as in rakudo.
@@ -2382,7 +2399,18 @@ impl Interpreter {
                         let slurpy_value = if pd.traits.iter().any(|t| t == "raw") {
                             Value::array(items)
                         } else {
-                            Value::real_array(items)
+                            Value::real_array(
+                                items
+                                    .into_iter()
+                                    .map(|v| {
+                                        if v.is_nil() {
+                                            Value::package(crate::sym!("Any"))
+                                        } else {
+                                            v
+                                        }
+                                    })
+                                    .collect(),
+                            )
                         };
                         let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
                         self.bind_param_value(&key, assigned);

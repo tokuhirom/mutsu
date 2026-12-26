@@ -59,24 +59,13 @@ impl Interpreter {
         // (`P:D` reads `expected P`), as in rakudo. `UInt` is core's
         // own `subset UInt of Int where * >= 0`.
         let base = base_type;
-        let refinee = if base == "UInt" {
-            Some("Int".to_string())
-        } else {
-            self.types.registry()
-                .subsets
-                .get(base)
-                .map(|def| def.base.clone())
-        };
         // A parameter typed by a role's or a signature's type capture
         // (`T $x`) fails as a nominal one, whatever type `T` is.
         let declared = pd.type_constraint.as_deref().unwrap_or(resolved_constraint);
         let is_captured_type = crate::value::user_facing_type_name(
             crate::runtime::types::strip_type_smiley(declared).0,
         ) != crate::value::user_facing_type_name(base);
-        if let Some(refinee) = refinee
-            && !is_captured_type
-            && self.type_matches_value(&refinee, value)
-        {
+        if !is_captured_type && self.subset_where_refuses(base, value) {
             return self.subset_constraint_binding_error(
                 pd,
                 &display_name,
@@ -101,6 +90,22 @@ impl Interpreter {
         let expected_shown = crate::runtime::types::strip_type_smiley(resolved_constraint).0;
         self.typecheck_binding_parameter_failure(&param_display, expected_shown, value)
             .with_parameter_object(pd, Some(&*self))
+    }
+
+    /// Whether `value`, which does not match `base`, is of the type the subset
+    /// `base` refines, so that it is the `where` that refused it.
+    // Cost: one hashed probe, plus one type match for a subset.
+    pub(crate) fn subset_where_refuses(&mut self, base: &str, value: &Value) -> bool {
+        let refinee = if base == "UInt" {
+            Some("Int".to_string())
+        } else {
+            self.types
+                .registry()
+                .subsets
+                .get(base)
+                .map(|def| def.base.clone())
+        };
+        refinee.is_some_and(|refinee| self.type_matches_value(&refinee, value))
     }
 
     /// Refuses a `value` that is not the `Callable[resolved_constraint]` a

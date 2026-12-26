@@ -845,6 +845,7 @@ mod vm_named_root_guard;
 mod vm_named_sub_lvalue_target;
 mod vm_object_hash_keys;
 mod vm_object_hash_path;
+pub(crate) mod vm_object_key_subscript;
 mod vm_one_item_chain;
 pub(crate) mod vm_one_item_subscript;
 pub(crate) mod vm_op_diag;
