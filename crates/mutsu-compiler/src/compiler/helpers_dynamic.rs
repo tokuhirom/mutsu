@@ -58,6 +58,8 @@ pub(super) struct LexicalScopeSnapshot {
     /// declaration, typed or untyped, stops shadowing them (#21120). `None`
     /// for a push that owns no declarations.
     local_types: Option<std::collections::HashMap<String, String>>,
+    /// `Compiler::native_views`, likewise.
+    native_views: std::collections::HashMap<String, String>,
     class_names_current_scope: std::collections::HashSet<String>,
     type_names_current_scope:
         std::collections::HashMap<(String, String), super::type_redeclaration::TypeDeclKind>,
@@ -132,6 +134,7 @@ impl Compiler {
             my_vars_current_scope: std::mem::take(&mut self.my_vars_current_scope),
             assigned_my_vars: std::mem::take(&mut self.assigned_my_vars),
             local_types: owns_decls.then(|| self.local_types.clone()),
+            native_views: self.native_views.clone(),
             // Likewise a same-named class inside an inner block shadows rather
             // than redeclares the outer one.
             class_names_current_scope: std::mem::take(&mut self.class_names_current_scope),
@@ -203,6 +206,7 @@ impl Compiler {
         self.assigned_my_vars = saved.assigned_my_vars;
         if let Some(local_types) = saved.local_types {
             self.local_types = local_types;
+            self.native_views = saved.native_views;
         }
         self.class_names_current_scope = saved.class_names_current_scope;
         self.type_names_current_scope = saved.type_names_current_scope;

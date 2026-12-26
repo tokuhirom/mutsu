@@ -60,6 +60,7 @@ impl Compiler {
                 }
                 None => self.code.ops[start] = fused,
             }
+            self.note_fused_operands(left, right);
             return true;
         }
         self.compile_expr(right);
@@ -112,13 +113,17 @@ impl Compiler {
         // Both reads must be exactly one `GetLocal` each (see
         // `try_emit_str_eq_local_const` for why a jump to either index is
         // safe to land on the fused op).
-        if let Some(left) = left_slot
+        if let Some(left_slot) = left_slot
             && self.code.ops.len() == mid + 1
-            && let OpCode::GetLocal(right) = self.code.ops[mid]
+            && let OpCode::GetLocal(right_slot) = self.code.ops[mid]
         {
             // Overwrite the two reads in place (`op_lines` stays in step):
             // the prefix, when there is one, takes the first read's index.
-            let fused = OpCode::StrCmpLocals { left, right, kind };
+            let fused = OpCode::StrCmpLocals {
+                left: left_slot,
+                right: right_slot,
+                kind,
+            };
             match self.lex_import_builtin_infix_prefix(opcode) {
                 Some(prefix) => {
                     self.code.ops[start] = prefix;
@@ -130,6 +135,7 @@ impl Compiler {
                     self.code.op_lines.truncate(mid);
                 }
             }
+            self.note_fused_operands(left, right);
             return true;
         }
         self.emit_lex_import_builtin_op(opcode);

@@ -4,6 +4,7 @@
 
 use super::{ORIGINAL_SOURCE, source_position};
 use crate::ast::SrcSpan;
+use crate::source_excerpt::PREPOST_CHARS;
 
 /// The text `span` covers in the buffer being parsed, when the buffer holds
 /// it (`None` for an unrecorded span, or one outside the buffer).
@@ -27,6 +28,9 @@ pub(in crate::parser) fn span_text(span: SrcSpan) -> Option<String> {
 // Cost: O(l), l = the length of the line.
 pub(in crate::parser) fn here_pointer(at: u32) -> Option<String> {
     let (prefix, rest) = around(at)?;
+    let skipped = prefix.chars().count().saturating_sub(PREPOST_CHARS);
+    let prefix: String = prefix.chars().skip(skipped).collect();
+    let rest: String = rest.chars().take(PREPOST_CHARS).collect();
     let prefix = if prefix.is_empty() { "<BOL>" } else { &prefix };
     let rest = if rest.is_empty() { "<EOL>" } else { &rest };
     Some(format!("{prefix}<HERE>{rest}"))

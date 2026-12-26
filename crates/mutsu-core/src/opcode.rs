@@ -1470,6 +1470,10 @@ pub enum HeldCells {
     ListedList,
 }
 
+/// The start of the name of a slot that holds a subscript key, which is read
+/// again after the store it was evaluated for.
+pub const STASH_KEY_SLOT: &str = "__mutsu_stash_key_";
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -8927,6 +8931,12 @@ pub struct CompiledCode {
     /// verdict, and the runtime decides from the receiver's List-vs-Array
     /// identity instead (`MapGrepPlanSlot::immutable_source`).
     pub topic_site_decided: bool,
+    /// The names this block reads as native values, each with its type and
+    /// whether it was declared with it: the native variables around it, and
+    /// their aliases. The body of a
+    /// `.map`/`.grep`/`.first` callback is compiled again on its own, where no
+    /// declaration says so (#23866).
+    pub visible_natives: Vec<(Symbol, Symbol, bool)>,
     /// The declarator documentation (`#|`/`#=`) of the anonymous sub or
     /// block this chunk is the body of; `.WHY` on the closure reads it
     /// (ADR-0136).
@@ -11140,6 +11150,7 @@ impl CompiledCode {
             pointy_alias_param: false,
             immutable_topic: false,
             topic_site_decided: false,
+            visible_natives: Vec::new(),
             declarator_doc: None,
             writes_topic: false,
             declared_in_routine: false,
@@ -11487,6 +11498,15 @@ impl CompiledCode {
         if names.iter().any(Option::is_some) {
             self.numeric_operand_names
                 .push((self.ops.len() as u32, names));
+        }
+    }
+
+    /// [`Self::note_numeric_operand_names`] for the op emitted last.
+    // Cost: O(1).
+    pub fn note_last_op_operand_names(&mut self, names: [Option<Symbol>; 2]) {
+        if names.iter().any(Option::is_some) {
+            self.numeric_operand_names
+                .push((self.ops.len() as u32 - 1, names));
         }
     }
 

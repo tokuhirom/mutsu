@@ -10,6 +10,36 @@ pub(crate) struct ClassLevelScalar {
     pub(crate) is_default: Option<crate::opcode::DeclTraitArg>,
 }
 
+impl Registry {
+    /// Record that `class` declares the class-level attribute `attr`, after
+    /// those it declared before.
+    // Cost: O(a), a = the class's class-level attributes.
+    pub(crate) fn note_class_level_attr(&mut self, class: &str, attr: &str) {
+        self.class_level_attr_names.insert(attr.to_string());
+        let order = self
+            .class_level_attr_order
+            .entry(class.to_string())
+            .or_default();
+        order.retain(|known| known != attr);
+        order.push(attr.to_string());
+    }
+
+    /// The class-level attributes of `class`, in the order of their
+    /// declarations.
+    // Cost: O(a), a = the class's class-level attributes.
+    pub(crate) fn class_level_attrs_as_declared<'a>(
+        &'a self,
+        class: &str,
+    ) -> impl Iterator<Item = &'a String> {
+        let held = self.classes.get(class).map(|def| &def.class_level_attrs);
+        self.class_level_attr_order
+            .get(class)
+            .into_iter()
+            .flatten()
+            .filter(move |attr| held.is_some_and(|held| held.contains_key(*attr)))
+    }
+}
+
 impl Interpreter {
     /// The container of the class-level attribute `$.name`: it checks what it
     /// is assigned against the declared type, and a `Nil` resets it to its

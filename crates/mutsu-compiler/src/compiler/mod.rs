@@ -1214,6 +1214,7 @@ mod module_unit_sets;
 mod module_variable;
 mod native_args;
 mod native_str_coercion;
+mod native_views;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
 pub mod nqp_container_test;
@@ -1700,6 +1701,13 @@ pub struct Compiler {
     /// The native type of each natively typed attribute of the type whose
     /// method is being compiled: `!x` for `$!x`, `@!x` (the element type).
     native_attributes: std::sync::Arc<HashMap<String, String>>,
+    /// The aliases of native variables and elements, with their type: `$m` and
+    /// `\m` of `:= $n`, the topic or raw parameter of a loop over
+    /// `my int @n` (see `native_views.rs`).
+    native_views: HashMap<String, String>,
+    /// The native type of the items the callback compiled next is called
+    /// with (`@n.map({ ... })`). Consumed by that callback.
+    pending_callback_native: Option<String>,
     /// While a class declaration's methods compile (`add_class_decl_plan`):
     /// the outer names they write, and those they rebind, which the class
     /// body's own declaration of the name gives a shared cell
@@ -2008,6 +2016,12 @@ pub struct Compiler {
     /// The invocant temporaries of `$o.m ~~ s///` whose fallback form is being
     /// compiled (`expr_call_result`).
     subst_invocants: std::collections::HashMap<String, Expr>,
+    /// What the source calls the key that each temporary holds
+    /// (`note_subscript_key`).
+    held_key_names: std::collections::HashMap<String, Symbol>,
+    /// What the source calls the text of the `s///` that is compiled next, the
+    /// left side of its `~~` (`Some(None)`: it has no name). `None`: the topic.
+    subst_subject: Option<Option<Symbol>>,
     /// ADR-0059: when true we are compiling the operand of `return-rw`, i.e. an
     /// expression that denotes a *storage location* the routine is handing to
     /// its caller, not a value. Every subscript on the path to that location is
@@ -2827,6 +2841,8 @@ impl Compiler {
             class_body_static_code_vars: HashSet::new(),
             class_body_our_code_vars: HashSet::new(),
             native_attributes: Default::default(),
+            native_views: HashMap::new(),
+            pending_callback_native: None,
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
@@ -2894,6 +2910,8 @@ impl Compiler {
             bind_terminal: false,
             call_result_methods: Default::default(),
             subst_invocants: Default::default(),
+            held_key_names: Default::default(),
+            subst_subject: None,
             rw_return_operand: false,
             rw_tail: false,
             rw_tail_elems_only: false,
@@ -5492,6 +5510,7 @@ impl Compiler {
                     _ => None,
                 };
             }
+            Expr::BareWord(name) => return self.native_term_type(name),
             Expr::Var(name) | Expr::AssignExpr { name, .. } => name,
             Expr::CompoundAssign { target, .. }
             | Expr::PostfixOp {
@@ -5512,9 +5531,7 @@ impl Compiler {
             }
             _ => return None,
         };
-        self.local_types
-            .get(variable)
-            .or_else(|| self.native_attributes.get(variable))
+        self.declared_or_viewed_type(variable)
             .filter(|type_constraint| native(variable, type_constraint))
             .map(String::as_str)
     }
@@ -5683,10 +5700,10 @@ impl Compiler {
                 .is_some_and(|(_, outer)| outer.iter().any(|scope| scope.contains_key(name)))
     }
 
-    /// [`Self::add_arg_sources_constant`] for a method call, which also tells
+    /// [`Self::add_arg_sources_constant`] for a method or `&name` call, which also tells
     /// which arguments are native values (#23866).
     // Cost: O(n), n = AST nodes of the arguments.
-    fn add_method_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
+    fn add_typed_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         self.add_arg_sources(args, true)
     }
 

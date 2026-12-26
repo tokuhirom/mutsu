@@ -1121,6 +1121,7 @@ impl Compiler {
                         concat_append: true,
                         element_share: false,
                     },
+                    index,
                 );
                 return;
             }
@@ -1138,6 +1139,7 @@ impl Compiler {
                     concat_append: false,
                     element_share: share_value.is_some(),
                 },
+                index,
             );
         } else if let Some((name, chain)) = self
             .index_assign_deep_nested_target(target)
@@ -1237,6 +1239,7 @@ impl Compiler {
                     concat_append: false,
                     element_share: false,
                 },
+                index,
             );
         } else if let Expr::ArrayLiteral(elements) = target {
             // List construction container assignment:
