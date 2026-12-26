@@ -50,19 +50,36 @@ pub(in crate::parser::stmt) fn unit_scope_too_late(what: &str, at: &str) -> PErr
     PError::fatal_with_exception_at(message, exception, at)
 }
 
+/// Refuses a `kind` declaration of `C::<a>`: that looks a symbol up, so it
+/// names nothing. `header` starts at the name.
+// Cost: O(n), n = length of the name.
+pub(super) fn refuse_subscripted_name(header: &str, kind: &str) -> Result<(), PError> {
+    let header = header.trim_start();
+    let in_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | ':');
+    let rest = header.trim_start_matches(in_name);
+    if rest.starts_with('<') && header[..header.len() - rest.len()].ends_with("::") {
+        return Err(unparsable_definition(kind, rest));
+    }
+    Ok(())
+}
+
+/// rakudo's error for a `kind` declaration that stops making sense at `at`.
+// Cost: O(1).
+fn unparsable_definition(kind: &str, at: &str) -> PError {
+    PError::comp_adhoc_at(format!("Unable to parse {kind} definition"), at)
+}
+
 /// Refuses a named `kind` declaration that no block follows (`class does R {`,
 /// `role A B {`): `header` starts at its name and `rest` follows what was read
 /// of it.
 // Cost: O(n), n = length of the header.
 pub(super) fn require_definition(header: &str, rest: &str, kind: &str) -> Result<(), PError> {
+    refuse_subscripted_name(header, kind)?;
     if rest.starts_with(['{', ';']) {
         return Ok(());
     }
     let read = header[..header.len() - rest.len()].trim_end();
-    Err(PError::comp_adhoc_at(
-        format!("Unable to parse {kind} definition"),
-        &header[read.len()..],
-    ))
+    Err(unparsable_definition(kind, &header[read.len()..]))
 }
 
 pub(super) fn require_block(rest: &str, what: &str) -> Result<(), PError> {

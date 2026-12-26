@@ -40,7 +40,7 @@ impl Interpreter {
             val.view(),
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
         );
-        if !is_regex && let Some(err) = Self::interpolate_assertion_undefined_error(&val) {
+        if !is_regex && let Some(err) = Self::interpolate_assertion_undefined_error(&val, "Any") {
             crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| {
                 *e.borrow_mut() = Some(err);
             });
@@ -118,13 +118,15 @@ impl Interpreter {
     /// The error `<$var>` raises when `$var` holds an undefined value (Nil
     /// or a type object): rakudo has no `INTERPOLATE_ASSERTION` candidate for
     /// a `:U` argument, so the call dies with `X::Multi::NoMatch` (#13042).
-    /// `None` for a defined value.
+    /// `None` for a defined value. `nil` is the type a `Nil` stands for: `Any`
+    /// for what a variable holds, `Nil` for what a block returned.
     // Cost: O(1).
     pub(in crate::runtime) fn interpolate_assertion_undefined_error(
         val: &Value,
+        nil: &str,
     ) -> Option<RuntimeError> {
         let type_name = match val.view() {
-            ValueView::Nil => "Any".to_string(),
+            ValueView::Nil => nil.to_string(),
             ValueView::Package(name) => name.resolve().to_string(),
             _ => return None,
         };

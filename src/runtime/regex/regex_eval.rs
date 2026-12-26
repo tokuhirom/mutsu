@@ -174,7 +174,7 @@ impl Interpreter {
             ValueView::Hash(_) => Some(mutsu_core::regex_diagnostics::make_reserved_error(
                 "The use of a hash as a regex assertion is reserved",
             )),
-            _ => Self::interpolate_assertion_undefined_error(&val),
+            _ => Self::interpolate_assertion_undefined_error(&val, "Nil"),
         };
         if let Some(refusal) = refusal {
             self.park_regex_code_error(refusal);

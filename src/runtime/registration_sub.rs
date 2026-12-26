@@ -1494,7 +1494,11 @@ impl Interpreter {
             // present. (`lexical_hoist` only marks block-scope hoists; the
             // mainline hoist sets `hoisted` instead.)
             let is_hoisted = is_lexical_hoist || pass.hoisted;
-            if is_our_scoped && !is_hoisted && !self.types.routines().proto_subs_contains(&single_key) {
+            if is_our_scoped
+                && !is_hoisted
+                && !self.types.routines().proto_subs_contains(&single_key)
+                && !self.imports_routine_family(name)
+            {
                 let mut attrs = ValueMap::default();
                 attrs.insert("scope".to_string(), Value::str("our".to_string()));
                 attrs.insert(
@@ -2327,7 +2331,9 @@ impl Interpreter {
                     // already recorded it on the def via `is_test_assertion`);
                     // it must not be reported as unknown just because no user
                     // `trait_mod:<is>` handler happens to be in scope.
-                    if trait_name == "test-assertion" {
+                    // Neither must a trait of rakudo's setting that says
+                    // nothing here (`is inlinable`, `is revision-gated`).
+                    if !super::unknown_traits::is_user_routine_trait(trait_name) {
                         continue;
                     }
                     // In EVAL context, report the error. Outside EVAL
@@ -2482,7 +2488,7 @@ impl Interpreter {
                     // (plain module loading) a handler may simply not be
                     // registered yet, so stay silent there as before.
                     Err(e) if Self::is_trait_mod_no_candidate(&e) => {
-                        if trait_name != "test-assertion"
+                        if super::unknown_traits::is_user_routine_trait(trait_name)
                             && self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy())
                         {
                             return Err(super::unknown_traits::unknown_trait_error("is", trait_name, "sub"));

@@ -378,6 +378,17 @@ impl Interpreter {
     pub(crate) fn mop_nominalize(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let invocant_name = self.mop_receiver_owner(&args[0]);
             let nominal = self.types.nominalize_type_name(&invocant_name);
+            // A nominal type's metaobject has no such method.
+            if nominal == invocant_name {
+                let how = self.dispatch_how(&args[0], &[])?;
+                let how = match how.view() {
+                    ValueView::Instance { class_name, .. } => class_name.resolve().to_string(),
+                    _ => "Metamodel::ClassHOW".to_string(),
+                };
+                return Err(super::methods_signature_errors::make_method_not_found_error(
+                    "nominalize", &how, false,
+                ));
+            }
             Ok(Value::package(Symbol::intern(&nominal)))
     }
 
