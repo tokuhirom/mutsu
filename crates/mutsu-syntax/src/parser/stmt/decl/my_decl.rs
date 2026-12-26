@@ -583,7 +583,15 @@ fn my_decl_hoisting<'a>(
     }
 
     // Delegate to assignment/binding handler
-    my_decl_assign_or_default(rest, declaration_name_input, state)
+    let sigil = state.name.chars().next();
+    let assign_op = crate::parser::stmt::assign::parse_compound_assign_op(rest).map(|(_, op)| op);
+    let declared = my_decl_assign_or_default(rest, declaration_name_input, state)?;
+    if let Some(op) = assign_op {
+        // The name carries its sigil unless it is a scalar's.
+        let sigil = sigil.filter(|c| matches!(c, '@' | '%' | '&')).or(Some('$'));
+        crate::parser::expr::precedence::check_self_referential_assign(input, sigil, op)?;
+    }
+    Ok(declared)
 }
 
 /// The element type and the key type that `is array[int]` on an `@` variable or

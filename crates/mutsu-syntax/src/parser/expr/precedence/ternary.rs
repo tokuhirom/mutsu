@@ -281,6 +281,7 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
                 rhs,
             )
         {
+            check_self_referential_assign(input, operand_sigil(&expr, input), op)?;
             return Ok((r2, crate::parser::expr::wrap_finished_expr(compound)));
         }
     }

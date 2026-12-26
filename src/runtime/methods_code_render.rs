@@ -30,6 +30,16 @@ impl Interpreter {
         {
             return Some(Ok(Value::str(source)));
         }
+        // A `my regex` whose block is over: the handle holds its Regex.
+        if let ValueView::Routine {
+            is_regex: true,
+            captured_regex: Some(regex),
+            ..
+        } = target.view()
+            && let Some(source) = regex.regex_declared_source()
+        {
+            return Some(Ok(Value::str(source.to_string())));
+        }
         if method == "gist" {
             // Rakudo: a Sub handle gists as `&name` and a builtin-method
             // lookup handle (package = owning type) as the bare name.

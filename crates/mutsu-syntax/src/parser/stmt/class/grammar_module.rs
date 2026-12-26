@@ -47,6 +47,11 @@ pub fn trusts_decl(input: &str) -> PResult<'_, Stmt> {
 /// Parse a `token`, `regex`, or `rule` declaration (optionally `multi`-marked:
 /// `multi rule expr($p) {...}` — candidates accumulate instead of replacing).
 pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
+    token_decl_scoped(input, false)
+}
+
+/// [`token_decl`], after a `my` or `our` when `scoped`.
+pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     let (input, is_multi) = match keyword("multi", input).and_then(|r| ws1(r).ok()) {
         // Only treat `multi` as a marker when a rule-ish keyword follows
         // (`multi rule ...`); a bare `multi sub`/`multi method` belongs to
@@ -163,6 +168,9 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
         "{kind_word} {}",
         &name_start[..name_start.len() - rest.len()]
     );
+    if !scoped {
+        crate::parser::useless_has::note(name_start, &name);
+    }
     let regex_value = RegexLit::plain(pattern);
     let regex_value = match &source_regex {
         Some(tree) => regex_value.with_source_tree(tree.clone()),
@@ -325,7 +333,8 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     super::package_syntax::require_definition(name_start, r, "grammar")?;
     super::package_syntax::require_block(r, "grammar")?;
     let (rest, mut body) = {
-        let _pkg = super::super::simple::push_package_path(&name);
+        let _pkg =
+            super::super::simple::push_package_path(&name, super::super::simple::PackageBody::Type);
         package_body_block(r)?
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);
@@ -437,7 +446,10 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     }
     let block_start = rest;
     let (rest, mut body) = {
-        let _pkg = super::super::simple::push_package_path(&name);
+        let _pkg = super::super::simple::push_package_path(
+            &name,
+            super::super::simple::PackageBody::Module,
+        );
         package_body_block(rest)?
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, block_start, rest, &body);

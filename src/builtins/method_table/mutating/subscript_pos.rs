@@ -167,6 +167,13 @@ pub(super) fn assign_pos(
         place.reseat(interp);
         return Some(Ok(stored));
     }
+    // A `List` holds its elements bare: only one that is a variable's own
+    // container, stored above, takes a value.
+    if crate::value::type_name::value_type_name(&target) == "List" {
+        return Some(Err(RuntimeError::assignment_ro_value(
+            target.descalarize().clone(),
+        )));
+    }
     // In place through the shared node, with the same store the `[]=` opcode
     // uses: every holder of the array sees the write (container identity), and
     // a grown gap stays a hole.
@@ -233,10 +240,26 @@ fn delete_pos(
             "Cannot delete from a natively typed array",
         )));
     }
-    let Some(index) = pos_index(&args[0]) else {
-        return Some(Err(RuntimeError::new(
-            "Cannot DELETE-POS with a negative index",
-        )));
+    // Rakudo's candidate takes an `Int:D`; every other index reaches `Any`'s.
+    let index = match args[0].view() {
+        ValueView::Bool(flag) => usize::from(flag),
+        ValueView::Int(index) => match usize::try_from(index) {
+            Ok(index) => index,
+            Err(_) => {
+                return Some(Err(RuntimeError::out_of_range(
+                    "Index",
+                    Value::int(index),
+                    "0..^Inf",
+                )));
+            }
+        },
+        _ => {
+            return Some(Ok(
+                crate::runtime::methods_subscript_protocol::removal_refused_failure(
+                    "elements", &target,
+                ),
+            ));
+        }
     };
     // Through the shared backing node rather than a rebuild plus env rewrite: an
     // array held inside a `Mixin`'s `Arc<Value>` is not an env binding.

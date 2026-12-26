@@ -11,7 +11,7 @@ impl Interpreter {
     /// carry the role are kept as they are.
     // Cost: O(1) besides the role mixin.
     pub(crate) fn use_error_as_compile_time(&mut self, mut err: RuntimeError) -> RuntimeError {
-        if err.is_unsatisfied_dependency() || err.code().is_some() {
+        if err.code().is_some() {
             return err;
         }
         let exception = err.exception_value();

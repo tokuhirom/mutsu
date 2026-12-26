@@ -993,15 +993,15 @@ pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 /// (`raku-doc/doc/Language/control.rakudoc`), and Rakudo's answer there is an
 /// artifact of the *lowering* it chose for that particular matcher syntax, not
 /// of the comparison's runtime result — `(Any ~~ 2)` written as an ordinary
-/// expression is `Bool::False`, yet `given Any { when 2 {…} }` is `Int 0`.
-/// Measured against Rakudo v2026.06 (ADR-0052 §2.4):
+/// expression is `Bool::False`, yet `given 2 { when Str {…} }` is `Int 0`.
+/// Measured against Rakudo v2026.11 (ADR-0052 §2.4; v2026.06 also answered
+/// `0` for a literal constant against a type object):
 ///
 /// | matcher syntax | topic | Rakudo |
 /// |---|---|---|
 /// | literal type object (`when Str`, `when Nil`) | anything | `0` |
-/// | literal constant (`when 2`, `when "y"`) | type object | `0` |
-/// | literal constant | defined | `Bool::False` |
-/// | anything else (`when $m`, `when /x/`, `when 1..2`, `when {…}`, `when CONSTANT`) | anything | `Bool::False` |
+/// | a regex (`when /x/`, `when $regex`) | anything | `Nil` |
+/// | anything else (`when 2`, `when "y"`, `when $m`, `when 1..2`, `when {…}`, `when CONSTANT`) | anything | `Bool::False` |
 ///
 /// So the clause needs to know how its matcher was spelled; the runtime value
 /// alone cannot tell `when Str` from `when $mt` (both are the `Str` type
@@ -1009,15 +1009,15 @@ pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum WhenMatcherKind {
-    /// A literal token (`when 2`, `when "y"`, `when Nil`): `Int 0` when either
-    /// the matcher or the topic is a type object, `Bool::False` otherwise.
+    /// A literal token (`when 2`, `when "y"`, `when Nil`): `Int 0` when the
+    /// matcher is a type object, `Bool::False` otherwise.
     Literal,
     /// A bare name (`when Str`, `when Foo`, `when C2`): `Int 0` only when the
     /// name resolved to a type object. A named `constant` reaches here too and
     /// is `Bool::False`, which is why this is not merged with `Literal`.
     BareName,
     /// Anything the source had to evaluate (a variable, a call, a regex, a
-    /// range, a block): always `Bool::False`.
+    /// range, a block): `Nil` for a regex, else `Bool::False`.
     Computed,
 }
 
@@ -1845,8 +1845,9 @@ pub enum OpCode {
     /// Coerce top-of-stack value to a List (ArrayKind::List).
     /// Used for `constant @x = ...` where the @-sigil should produce a List, not an Array.
     CoerceToList,
-    /// Turn a top-of-stack `Seq` into a List; any other value is left alone.
-    /// Used by the unrolled `LHS xx N`, whose repetitions are Lists, not Seqs.
+    /// Turn the top of the stack into what a repetition of the unrolled
+    /// `LHS xx N` holds: a `Seq` as a List, any other value without its
+    /// container.
     SeqToList,
     /// Turn a top-of-stack List (not an Array) into a `Seq` of the same
     /// elements; any other value is left alone. Used by the unrolled
@@ -2969,6 +2970,9 @@ pub enum OpCode {
     ListRepeat {
         /// Each repetition of a list is a list of its own (`(@a, 2) xx 2`).
         fresh: bool,
+        /// The item is a thunk to call once per repetition. Any other code
+        /// object is a value (`$code xx 2` holds it twice).
+        thunk: bool,
     },
     /// Infix `o` / `∘` (function composition). Stack: `[f, g] → [f∘g]`.
     ///
@@ -3489,7 +3493,13 @@ pub enum OpCode {
     /// non-Pair values become positional args. `slips` has bit `i` set when item
     /// `i` is a `|EXPR`, whose Slip is flattened; one past the 32nd item is
     /// flattened whatever it is.
-    MakeCapture { count: u32, slips: u32 },
+    /// Bit `i` of `readonly` marks positional item `i` as a readonly
+    /// parameter: the Capture holds its value in a container that refuses.
+    MakeCapture {
+        count: u32,
+        slips: u32,
+        readonly: u32,
+    },
 
     // -- I/O --
     /// The `say` statement. Stack: `[a1, …, an] → []` (`n` = the operand, the
@@ -11742,6 +11752,12 @@ impl CompiledCode {
                 for name in &self.outer_ref_names {
                     set.insert(Symbol::intern(name));
                 }
+                // A `my regex` that a regex literal here calls.
+                set.extend(
+                    self.lexsub_refs
+                        .iter()
+                        .map(|name| crate::symbol::amp_sym(*name)),
+                );
                 Some(set)
             })
             .as_ref()

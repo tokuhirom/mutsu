@@ -220,7 +220,7 @@ impl Interpreter {
         // ADR-0019 F4c-1: enumerate via the canonical reverse index instead
         // of `class_def.methods.keys()` (zero-mismatch shadow-checked across
         // the full local `t/` suite before this cutover).
-        for method_name in registry.owner_method_names(class_name) {
+        for method_name in registry.listed_method_names(class_name) {
             let method_name = method_name.resolve();
             let Some(overloads) = registry.user_method_overloads(class_name, &method_name) else {
                 continue;
@@ -991,7 +991,8 @@ impl Interpreter {
                 false,
             )];
         }
-        if self.can_hides_pending_multi(target, method_name) {
+        // A metamethod (`method ^foo`) is the HOW's, not the type's.
+        if method_name.starts_with('^') || self.can_hides_pending_multi(target, method_name) {
             return Vec::new();
         }
         // A Mixin (`but`/`does`, or a trait handler's `$routine does Role`) has
