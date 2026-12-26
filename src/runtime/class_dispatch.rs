@@ -479,7 +479,10 @@ impl Interpreter {
         // Check for `is DEPRECATED` trait on the method
         if let Some(ref msg) = method_def.deprecated_message {
             let cl = self.test_pending_callsite_line;
-            self.check_deprecation_for_method_with_line(method_name, owner_class.as_str(), msg, cl);
+            let owner = method_def
+                .declaring_role()
+                .unwrap_or(owner_class.as_str());
+            self.check_deprecation_for_method_with_line(method_name, owner, msg, cl);
         }
         // §B: run the resolved (non-wrapped) candidate as compiled bytecode via the
         // VM-native `call_compiled_method` instead of the tree-walk

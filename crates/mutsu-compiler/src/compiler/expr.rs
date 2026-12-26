@@ -1290,6 +1290,16 @@ impl Compiler {
                     sugar: *sugar,
                 });
             }
+            // `$($/)` is the container `$/`, whose default is Nil, not a new
+            // one that would turn a Nil into Any.
+            Expr::MethodCall { name, .. }
+                if *name == crate::sym!("item")
+                    && let Some(special @ Expr::Var(var)) = Self::container_behind_item(expr)
+                    && matches!(var.as_str(), "/" | "!") =>
+            {
+                self.compile_expr(special);
+                self.code.emit(OpCode::Itemize);
+            }
             // The Slip of an array holds the element containers (#23277).
             Expr::MethodCall {
                 target, name, args, ..

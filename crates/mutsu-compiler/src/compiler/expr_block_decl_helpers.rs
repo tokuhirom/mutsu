@@ -17,15 +17,9 @@ impl Compiler {
     /// (`(my Int @c)`, `$(my Int %{Int})`) registers via `SetVarType`, or
     /// `None` when nothing should be tagged. Boxed element types only —
     /// native `int`/`num`/`str` change the storage and would panic in the
-    /// auto-vivify. For an *anonymous* object hash (`my Int %{Int}` as an
-    /// rvalue / `$(...)` itemization / EVAL round-trip) this keeps the FULL
-    /// constraint including the `{KeyType}` half, so the container's key type
-    /// survives and `(my Int %{Int})` round-trips through `.raku.EVAL`. A
-    /// *named* object hash (`my Int %j{Cool}`) tags only the VALUE-type half:
-    /// re-applying the key-type half would mark the value `.WHICH`-keyed
-    /// while a raw-binding mutation (`gen my Int %j{Cool}` → `sub gen(\h){
-    /// h{$_}=... }`) can still store plain string keys, so adverbs
-    /// (`%j<b>:k`) would miss.
+    /// auto-vivify. An object hash (`my Int %j{Cool}`) keeps its key type, as
+    /// the statement-position declaration does.
+    // Cost: O(n), n = length of the type.
     pub(super) fn expr_decl_settable_constraint(
         &self,
         name: &str,
@@ -44,13 +38,7 @@ impl Compiler {
         if is_native_value_type {
             return None;
         }
-        let value_tc = if name.starts_with('%') && !name.contains("__ANON_HASH__") {
-            resolved_tc.split('{').next().unwrap_or(&resolved_tc)
-        } else {
-            &resolved_tc
-        };
-        // Bare `my %h{KeyType}` (no value type): nothing to tag.
-        (!value_tc.is_empty()).then(|| value_tc.to_string())
+        (!resolved_tc.is_empty()).then_some(resolved_tc)
     }
 
     /// Compile DoStmt expression (do { ... }, do if, do for, etc.).
