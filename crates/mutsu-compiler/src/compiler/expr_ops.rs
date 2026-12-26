@@ -762,30 +762,14 @@ impl Compiler {
                 return;
             }
 
-            // `but` and `does` are mixins, compiled from the operands' source.
-            if matches!(base, "but" | "does") {
+            // `but` and `does` are mixins, compiled from the operands' source;
+            // `xx` makes a thunk of the operand it repeats.
+            if matches!(base, "but" | "does" | "xx") {
                 let rewritten = Expr::Binary {
                     left: Box::new(eval_left.clone()),
                     op: TokenKind::Ident(base.to_string()),
                     right: Box::new(eval_right.clone()),
                     form: Default::default(),
-                };
-                self.compile_expr(&rewritten);
-                return;
-            }
-
-            if base == "xx" {
-                let thunked = Expr::AnonSub {
-                    body: vec![Stmt::Expr(eval_left.clone())],
-                    is_rw: false,
-                    is_raw: false,
-                    is_block: true,
-                    doc: Default::default(),
-                };
-                let rewritten = Expr::Call {
-                    name: Symbol::intern("__mutsu_reverse_xx"),
-                    args: vec![eval_right.clone(), thunked],
-                    listop: false,
                 };
                 self.compile_expr(&rewritten);
                 return;

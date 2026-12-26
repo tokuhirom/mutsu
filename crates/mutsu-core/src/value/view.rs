@@ -534,6 +534,16 @@ impl Value {
         self
     }
 
+    /// What one repetition of `LHS xx N` holds: a Seq as a List, and any other
+    /// value without the container `LHS` reads it from (Rakudo's `nqp::decont`).
+    // Cost: as [`Self::listify_repeat_operand`].
+    pub fn into_repetition(self) -> Self {
+        if matches!(self.view(), ValueView::Seq(_)) {
+            return self.deitemize_element().listify_repeat_operand();
+        }
+        self.deitemize_element()
+    }
+
     /// `Some(list)` when `value` is a `SeqView::List`/`ItemList` handle (what
     /// [`Value::seq_list_view`] produced) — i.e. a value that Raku calls a
     /// `List` even though mutsu still represents it with a `Seq` body.
