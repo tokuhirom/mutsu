@@ -7,8 +7,10 @@
 //! name are the variants of one role, and a plain `package` may be opened
 //! again.
 
+use super::numeric_lineage::NumericKind;
 use super::{Ctx, ScopeDiagnostic};
 use crate::ast::{Expr, PackageKind, Stmt};
+use crate::symbol::Symbol;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,9 +34,18 @@ pub(super) struct DeclaredType {
     plain: bool,
     /// The declaration's id: the walk can meet a copy of a declaration.
     site: u64,
+    /// The numeric type it is, with its written name. A value of an enum has
+    /// that of the enum.
+    numeric: Option<(NumericKind, Symbol)>,
 }
 
 impl DeclaredType {
+    /// What numeric type it is, if it is one, with the name it was given.
+    // Cost: O(1).
+    pub(super) fn numeric(&self) -> Option<(NumericKind, Symbol)> {
+        self.numeric.filter(|_| !self.stub)
+    }
+
     /// Whether it is a class with no ancestor but `Any` and `Mu`.
     // Cost: O(1).
     pub(super) fn is_plain_class(&self) -> bool {
@@ -180,6 +191,7 @@ impl Ctx {
         if self.repeats_declaration {
             return;
         }
+        let numeric = self.declared_numeric(stmt);
         let written = name.as_str();
         if !written.is_empty() && !written.starts_with("__") {
             let now = DeclaredType {
@@ -187,6 +199,7 @@ impl Ctx {
                 stub,
                 plain: has_no_ancestor(stmt),
                 site,
+                numeric,
             };
             if self.type_name_taken(written, now, lexical) && self.found.is_none() {
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
@@ -202,6 +215,7 @@ impl Ctx {
                 stub: false,
                 plain: false,
                 site,
+                numeric,
             };
             for (value, _) in variants.iter().filter(|(v, _)| !v.starts_with("__")) {
                 self.type_name_taken(value, now, lexical);
