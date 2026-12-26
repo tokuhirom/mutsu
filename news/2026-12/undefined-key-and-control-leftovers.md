@@ -1,0 +1,3 @@
+# Undefined keys, control exceptions in Failures, and errors that name the subset
+
+`%h{Any}:p` and the other adverbs now find the entry `""` as a plain subscript does, and an instance of a `class H is Hash` warns about an undefined key like a hash. A control exception that the program put into a Failure goes to the `CONTROL` blocks, and is a `control exception without handler` when there is none. `.resume` goes on after `proceed`, `succeed` and `done`, and refuses the exceptions that cannot resume. A missing method on a subset names the subset, and on an enum it suggests the methods of the values' type.

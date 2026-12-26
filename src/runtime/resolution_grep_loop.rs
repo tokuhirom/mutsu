@@ -52,6 +52,14 @@ impl<'a> LoopFeed<'a> {
             .map_while(|i| self.fetch(i))
             .collect()
     }
+
+    /// Extend `items`, the elements read so far, to [`Self::window`], and at
+    /// least to the group of `arity` elements at `start`.
+    // Cost: O(limit * arity) fetches at most.
+    fn fill_window(self, items: &mut Vec<Value>, arity: usize, start: usize) {
+        let len = (self.limit * arity.max(1)).max(start + arity);
+        items.extend((items.len()..len).map_while(|i| self.fetch(i)));
+    }
 }
 
 /// The source elements of a map loop: a list held up front, or a
@@ -297,10 +305,25 @@ impl Interpreter {
                     || super::resolution_map_grep::callback_is_routine(&data));
             let arity = self.sub_group(&data);
             if needs_full_binding {
-                if let Some(feed) = feed.take() {
-                    list_items = feed.window(arity);
+                // The light call binds such a signature too, for less than
+                // the call below costs around it.
+                let mut start = 0usize;
+                if arity == 1 && crate::vm::signature_block_runs_light(&data) {
+                    let mut run = crate::vm::LightGrepRun {
+                        items: &mut list_items,
+                        feed: feed.as_ref(),
+                        result: &mut *result,
+                        matched: &mut matched,
+                        consumed: &mut *consumed,
+                    };
+                    match self.light_grep_front(&data, slot, &mut run)? {
+                        Some(at) => start = at,
+                        None => return Ok((list_items, Some(matched))),
+                    }
                 }
-                let mut matched = Vec::new();
+                if let Some(feed) = feed.take() {
+                    feed.fill_window(&mut list_items, arity, start);
+                }
                 // The body's `$_` is the element: what it leaves there is the
                 // element's new value, as in the inline loop below.
                 let topic_is_element =
@@ -308,7 +331,7 @@ impl Interpreter {
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(!list_items.is_empty());
-                for i in (0..list_items.len()).step_by(arity) {
+                for i in (start..list_items.len()).step_by(arity) {
                     let chunk = &list_items[i..(i + arity).min(list_items.len())];
                     *consumed = consumed_base + i + chunk.len();
                     if chunk.len() < arity {

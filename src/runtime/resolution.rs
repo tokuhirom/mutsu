@@ -291,6 +291,10 @@ impl Interpreter {
             }
             return if defs.is_empty() { None } else { Some(defs) };
         }
+        // A running block's own `my regex` is nearer than any package's rule.
+        if let Some(defs) = self.scoped_rule_defs(name) {
+            return Some(defs);
+        }
         let mut defs = Vec::new();
         // Check current package and its MRO, merging proto candidates.
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();

@@ -54,7 +54,8 @@ impl Interpreter {
     /// cell's string; STORE splices into it. Like rakudo's, the window's length
     /// follows each STORE: after `$r = "ZZ"` the Proxy spans the two new chars,
     /// so a later `$r = "W"` replaces both (#9216). The length lives in a
-    /// `ContainerRef` cell both closures capture.
+    /// `ContainerRef` cell both closures capture. A bare value (a literal, what
+    /// a routine returned) has no window: the answer is a Failure.
     // Cost: O(n), n = chars of the variable's string (the window is resolved
     // against it once).
     pub(crate) fn make_substr_rw_proxy(
@@ -62,7 +63,11 @@ impl Interpreter {
         cell: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let target = cell.deref_container();
+        let target = self.settle_substr_rw_container(&cell, args)?;
+        if !cell.is_container_ref() {
+            let refused = RuntimeError::requires_writeable_container("substr-rw");
+            return Ok(self.fail_error_to_failure_value(&refused));
+        }
         let str_len = crate::builtins::grapheme_index::with_str_index(&target, |_, idx| idx.len());
         let args = args.iter().map(Value::deref_container).collect();
         let args = self.substr_rw_positions(&target, args)?;

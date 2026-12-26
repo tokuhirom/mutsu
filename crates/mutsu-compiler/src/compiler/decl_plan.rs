@@ -93,6 +93,21 @@ impl Compiler {
         // An attribute's default calls the routines of the scopes around the
         // type through their bindings (`bind_attr_default_lexsubs` in the VM).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        // The terms of those scopes are variables the declaring frame captures.
+        chunk_compiler.enclosing_sigilless.extend(
+            self.sigilless_locals
+                .iter()
+                .chain(self.enclosing_sigilless.iter())
+                .filter(|name| !self.type_body_declares_term(name))
+                .cloned(),
+        );
+        chunk_compiler.enclosing_term_constants.extend(
+            self.constant_vars_in_scope
+                .iter()
+                .chain(self.enclosing_term_constants.iter())
+                .filter(|name| !self.type_body_declares_term(name))
+                .cloned(),
+        );
         chunk_compiler
             .class_body_types
             .clone_from(&self.class_body_types);
@@ -204,8 +219,14 @@ impl Compiler {
 
     /// Compile parts of the class or role body `body` with `f`, the names the
     /// body declares known to the `EVAL` calls in them, and its types known.
+    /// `class` is the name a class is registered under, where that is known.
     // Cost: O(b), b = the body's top-level statements, plus `f`.
-    fn within_type_body_scope<R>(&mut self, body: &[Stmt], f: impl FnOnce(&mut Self) -> R) -> R {
+    fn within_type_body_scope<R>(
+        &mut self,
+        body: &[Stmt],
+        class: Option<&str>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let mut frame = super::lex_scope::ScopeFrame::new();
         for name in Self::package_body_runtime_lexical_names(body)
             .iter()
@@ -214,9 +235,9 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
-        // What such a type is stored as depends on the type being composed: it
-        // is only known to be nearer than one of the scopes around.
-        let result = self.within_body_types(body, None, f);
+        // What a type of a role is stored as depends on the type being composed:
+        // it is only known to be nearer than one of the scopes around.
+        let result = self.within_body_types(body, class, f);
         self.declaring_scopes.pop();
         result
     }
@@ -521,8 +542,17 @@ impl Compiler {
         let saved_body_scope = self
             .type_body_scope
             .replace(Self::type_body_frame(body, *name, *decl_id));
-        let attr_decls =
-            self.within_type_body_scope(body, |compiler| compiler.compile_class_attr_decls(body));
+        let stored_as = (name_expr.is_none() && !self.in_role_body).then(|| {
+            self.declared_class_storage_name(
+                name.as_str(),
+                self.decl_name_is_prequalified(),
+                *is_lexical,
+                *decl_id,
+            )
+        });
+        let attr_decls = self.within_type_body_scope(body, stored_as.as_deref(), |compiler| {
+            compiler.compile_class_attr_decls(body)
+        });
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
         let parent_arg_chunks = self.compile_parent_arg_chunks(parent_args);
@@ -1305,8 +1335,9 @@ impl Compiler {
             }
             self.type_body_scope.replace(std::rc::Rc::new(frame))
         };
-        let attr_decls =
-            self.within_type_body_scope(body, |compiler| compiler.compile_role_attr_decls(body));
+        let attr_decls = self.within_type_body_scope(body, None, |compiler| {
+            compiler.compile_role_attr_decls(body)
+        });
         self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
@@ -1353,7 +1384,15 @@ impl Compiler {
         let saved_fatalize_calls = std::mem::replace(&mut self.fatalize_calls, false);
         let saved_role_type_params = std::mem::replace(
             &mut self.role_type_param_names,
-            type_param_defs.iter().map(|p| p.name.clone()).collect(),
+            type_param_defs
+                .iter()
+                .map(|p| p.name.clone())
+                // `R[::T]`: the word `T`, not a `$T`.
+                .chain(type_param_defs.iter().filter_map(|p| {
+                    let capture = p.type_capture.as_deref()?;
+                    Some(crate::term_names::term_key(capture))
+                }))
+                .collect(),
         );
         // A type of a parametric role's body may differ by composition.
         let storage_name = type_param_defs.is_empty().then(|| {

@@ -60,7 +60,7 @@ pub(super) fn make_private_unqualified_error(method_name: &str) -> RuntimeError 
 /// `X::Method::NotFound` for `method` called on `target`, naming a type
 /// object by its own name (`Int.name` is "for invocant of type 'Int'"). A
 /// `Str` invocant reads `for string 'abc'`, as in Rakudo.
-pub(super) fn method_not_found_for_value(method: &str, target: &Value) -> RuntimeError {
+pub(crate) fn method_not_found_for_value(method: &str, target: &Value) -> RuntimeError {
     match target.view() {
         crate::value::ValueView::Package(name) => {
             let name = name.resolve();

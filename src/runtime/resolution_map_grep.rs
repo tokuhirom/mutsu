@@ -920,10 +920,16 @@ impl Interpreter {
                 } else {
                     positional.len().saturating_sub(assumed).max(1)
                 };
+                let mut i = 0usize;
+                if !is_routine_callback && crate::vm::signature_block_runs_light(&data) {
+                    match self.light_map_front(&data, batch, &mut src, slot, out, None)? {
+                        Some(at) => i = at,
+                        None => return Ok(()),
+                    }
+                }
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(src.has(1));
-                let mut i = 0usize;
                 let mut by_last = false;
                 while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
                     src.has(i + batch);
