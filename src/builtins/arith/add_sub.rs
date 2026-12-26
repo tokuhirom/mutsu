@@ -8,8 +8,8 @@ use super::rat::{
 };
 use super::temporal::{
     instance_datetime_parts, instance_days, instance_duration_raw_value, instance_instant_raw,
-    instance_instant_value, make_duration_real, numify_beside_temporal, rebuild_date_like,
-    shift_datetime, value_add, value_sub,
+    instance_instant_value, make_duration_from_value, make_duration_real, numify_beside_temporal,
+    rebuild_date_like, shift_datetime, value_add, value_sub,
 };
 use crate::value::temporal_second::{datetime_to_tai_nanos, nanos_of, seconds_of_nanos};
 use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat};
@@ -72,7 +72,9 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
         return Ok(rebuild_date_like(&right, days + delta));
     }
     // Instant + Instant is illegal
-    if instance_instant_value(&left).is_some() && instance_instant_value(&right).is_some() {
+    let is_moment =
+        |v: &Value| instance_instant_value(v).is_some() || instance_datetime_parts(v).is_some();
+    if is_moment(&left) && is_moment(&right) {
         return Err(RuntimeError::new(
             "Adding two Instant values has no meaning.\nDid you mean to subtract?  Perhaps you need to convert to .Numeric first?",
         ));
@@ -291,6 +293,20 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
         && let ValueView::Int(delta) = right.view()
     {
         return rebuild_date_like(&left, days - delta);
+    }
+    // `Duration - Instant` is a Duration, and any other number beside an
+    // Instant is subtracted from in Num.
+    let right_tai = instance_instant_raw(&right).or_else(|| {
+        let parts = instance_datetime_parts(&right)?;
+        Some(seconds_of_nanos(datetime_to_tai_nanos(&parts)))
+    });
+    if let Some(tai) = right_tai {
+        if let Some(seconds) = instance_duration_raw_value(&left) {
+            return make_duration_from_value(value_sub(seconds, tai));
+        }
+        if left.is_numeric() && !matches!(left.view(), ValueView::Complex(_, _)) {
+            return Value::num(left.to_f64() - tai.to_f64());
+        }
     }
     // Range - Real: shift both bounds (only when the Range is on the left;
     // `Real - Range` numifies the Range, matching Raku).

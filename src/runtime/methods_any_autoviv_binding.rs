@@ -43,6 +43,10 @@ impl Interpreter {
         // binding here detaches the vivified array from that element, so later
         // reads still see Any. Descend through the alias when one exists;
         // ordinary lexical variables retain the old env fallback.
+        // `$!x.push(1)`: the attribute lives in the object's own cell.
+        if crate::value::attr_twigil_base(name).is_some() {
+            self.write_self_attr_cell(name, vivified.clone());
+        }
         if let Some(mut slot) = self.env_root_descended_mut(name) {
             *slot = vivified.clone();
         } else {

@@ -510,6 +510,15 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // `Any.max` takes an instance only (`(Any:D: ...)`).
+        if let ValueView::Package(name) = target.view() {
+            return Err(super::methods_signature_errors::builtin_type_no_match(
+                &crate::value::user_facing_type_name(name.as_str()),
+                false,
+                method,
+                &args,
+            ));
+        }
         // Range.min/.max with adverbs (`:k`/`:kv`/`:p`/`:v`): a Range's extremum
         // is always its first (min) / last (max) element, so report the index
         // analytically rather than materialising (which can't handle `n..Inf`).
@@ -550,8 +559,19 @@ impl Interpreter {
                 _ => value,
             });
         }
+        let by_args = extrema_by_args(args);
+        let target = mixin_iteration_target(target);
+        // The places of an associative, or of a Pair, are its keys.
+        if let Some(entries) = crate::builtins::associative_entries(&target)
+            .or_else(|| crate::builtins::pair_key_value(&target).map(|entry| vec![entry]))
+            && let (Some(adverb), rest) =
+                super::builtins_collection_extrema::extract_extrema_adverbs(&by_args)
+        {
+            let (by, _) = super::builtins_collection_extrema::split_by_argument(&rest);
+            return self.extremum_places(entries, by.as_ref(), method == "max", &adverb);
+        }
         let mut call_args = vec![self.quanthash_extremum_source(target)?];
-        call_args.extend(extrema_by_args(args));
+        call_args.extend(by_args);
         if method == "max" {
             self.builtin_max(&call_args)
         } else {

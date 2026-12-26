@@ -1019,6 +1019,12 @@ impl Interpreter {
                 self.clear_match_state();
                 false
             }
+            // Pair ~~ Regex: a Pair is a one-entry `Associative`, so its key.
+            (
+                ValueView::Pair(..) | ValueView::ValuePair(..),
+                ValueView::Regex(_) | ValueView::RegexWithAdverbs(_),
+            ) => crate::builtins::pair_key_value(left)
+                .is_some_and(|(key, _)| self.smart_match_into(&key, right, err)),
             // Single match: plain Regex or RegexWithAdverbs without multi-match flags
             // Cost: `Str ~~ /rx/`: O(1) setup for a `Str` topic already matched
             // recently (its MatchTarget is cached per payload), O(n) the first time,
@@ -1154,6 +1160,22 @@ impl Interpreter {
             }
             (ValueView::Hash(map), ValueView::ValuePair(key, val)) => {
                 self.element_matches(map.get(&key.to_string_value()), val, err)
+            }
+            // QuantHash ~~ Pair: the weight (or membership) of the pair's key.
+            (
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..),
+                ValueView::Pair(..) | ValueView::ValuePair(..),
+            ) => {
+                let Some((key, wanted)) = crate::builtins::pair_key_value(right) else {
+                    return false;
+                };
+                match self.call_method_with_values(left.clone(), "AT-KEY", vec![key]) {
+                    Ok(weight) => self.element_matches(Some(&weight), &wanted, err),
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                }
             }
             // Any ~~ Pair (`$x ~~ :so`, a `where :!so` clause): the method the
             // key names is called on the topic, and its truthiness is compared
@@ -1861,6 +1883,19 @@ impl Interpreter {
                     _ => false,
                 }
             }
+            // Two members of one enum match when they are the same member.
+            (
+                ValueView::Enum {
+                    enum_type: left_type,
+                    index: left_index,
+                    ..
+                },
+                ValueView::Enum {
+                    enum_type: right_type,
+                    index: right_index,
+                    ..
+                },
+            ) if left_type == right_type => left_index == right_index,
             // An enum value matches as the value it stands for, also a topic of
             // another enum: `1 ~~ External` in a parameter's `where` and in
             // `.grep(External)`, as the `~~` operator has it.

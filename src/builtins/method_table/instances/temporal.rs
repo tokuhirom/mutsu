@@ -67,10 +67,15 @@ pub(super) fn reclass(result: Value, class: &str) -> Value {
 
 /// The separator argument of a `Dateish` ordering. The guard hands a row plain
 /// scalars only, and the cascade this replaces read any of them as the
-/// separator's text, so a row does the same.
+/// separator's text, so a row does the same. A type object has none.
 // Cost: O(n), n = chars of the argument's string form (one copy).
-pub(super) fn sep_arg(arg: &Value) -> String {
-    arg.to_string_value()
+pub(super) fn sep_arg(arg: &Value) -> Result<String, RuntimeError> {
+    if let ValueView::Package(name) = arg.view() {
+        return Err(RuntimeError::new(format!(
+            "Cannot unbox a type object ({name}) to a str."
+        )));
+    }
+    Ok(arg.to_string_value())
 }
 
 /// `Date.year`.
