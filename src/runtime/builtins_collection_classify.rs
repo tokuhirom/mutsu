@@ -118,6 +118,8 @@ impl Interpreter {
             if path.is_empty() {
                 return Ok(());
             }
+            // A bucket is an Array, whose elements default to `Any`.
+            let item = crate::builtins::method_table::nil_to_any(item);
             // The bucket of most items is there already.
             if let [only] = path
                 && let ValueView::Str(key) = only.view()
@@ -129,8 +131,6 @@ impl Interpreter {
             }
             let key = path[0].to_string_value();
             if path.len() == 1 {
-                // A bucket is an Array, whose elements default to `Any`.
-                let item = crate::builtins::method_table::nil_to_any(item);
                 let entry = buckets
                     .entry(key)
                     .or_insert_with(|| Value::real_array(Vec::new()));
