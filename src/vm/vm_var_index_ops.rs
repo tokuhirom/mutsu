@@ -780,6 +780,11 @@ impl Interpreter {
                 } else {
                     self.stack.push(resolved.clone());
                     self.stack.push(index);
+                    // A list among the indices: `for @a[(0, 1), 2] { .[0]++ }`.
+                    if let Some(slice) = self.take_subscript_slice_cells(is_positional, true) {
+                        self.stack.push(slice);
+                        return Ok(());
+                    }
                     return self.exec_index_autovivify_op(is_positional);
                 }
             }

@@ -106,12 +106,13 @@ impl Link {
         }
     }
 
-    /// This link when `method` answers it: the Lists `.rotor` and `.batch` cut
+    /// This link when `method` answers it: the Lists `.rotor` and its like cut
     /// are read whole like a stored one (`for $b.rotor(2) { .sum }`).
     // Cost: O(1).
     fn cut_by(self, method: &str) -> Self {
         Self {
-            kept: self.kept || matches!(method, "rotor" | "batch"),
+            kept: self.kept
+                || matches!(method, "rotor" | "batch" | "combinations" | "permutations"),
             ..self
         }
     }
@@ -137,8 +138,21 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                     matches!(args.as_slice(), [block] if denotes_block(block))
                 }
                 "sort" => sorts_items(args),
+                // One rolled item is a value.
+                "roll" => !args.is_empty(),
                 _ => true,
             };
+            // `.flat` of a slice takes the lists in it apart: `@a[(1, 2), 3].flat`.
+            if method == "flat" && is_slice(target.peel_parens()) {
+                return Some(Expr::MethodCall {
+                    target: Box::new(call_helper(KEPT_SLICE, target.peel_parens().clone())),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
+            }
             if !args_fit || !(takes_values(method) || keeps_containers(method)) {
                 return None;
             }
@@ -255,6 +269,9 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                 }
                 ("sort", [by, list]) if sorts_items(std::slice::from_ref(by)) => {
                     vec![by.clone(), containers_arg(list)?]
+                }
+                ("flat", [list]) if is_slice(list) => {
+                    vec![call_helper(KEPT_SLICE, list.clone())]
                 }
                 // `for slip(@a) { $_++ }`, `for slip(|@a), 3 { $_++ }`.
                 ("slip", [list]) => {
@@ -462,6 +479,11 @@ pub(super) fn behind_pairs(target: &Expr) -> &Expr {
 /// The `[ ]` or `{ }` subscript `expr`, when it picks a list of elements.
 // Cost: O(d), d = dimensions of the subscript.
 pub(super) fn is_slice(expr: &Expr) -> bool {
+    if let Expr::MultiDimIndex { dimensions, .. } = expr {
+        return dimensions
+            .iter()
+            .any(|dim| super::Compiler::multidim_dim_is_slice_syntax(dim));
+    }
     let Expr::Index {
         target,
         index,
@@ -473,7 +495,49 @@ pub(super) fn is_slice(expr: &Expr) -> bool {
     };
     match crate::ast::subscript_adverb::subscript_what(target, index) {
         "slice" => *is_positional,
+        "element access" => *is_positional && index_makes_a_list(index),
         what => matches!(what, "whatever slice" | "{} slice"),
+    }
+}
+
+/// Whether the subscript `index`, written as neither a list nor a range, makes
+/// one: `1, 3 ... 7`, `*-2 .. *`, `(1, 2).Seq`, `@a.grep(...)`, `|$i`, `{ 1, 2 }`.
+/// The run time looks at what it made, so a wrong guess costs that look only;
+/// an index that may be the number of one element is left out.
+// Cost: O(1), plus the parentheses around `index`.
+fn index_makes_a_list(index: &Expr) -> bool {
+    let index = index.peel_parens();
+    match index {
+        Expr::MethodCall { name, .. } => matches!(
+            name.as_str(),
+            "list"
+                | "List"
+                | "Seq"
+                | "Slip"
+                | "lazy"
+                | "eager"
+                | "cache"
+                | "flat"
+                | "grep"
+                | "map"
+                | "keys"
+                | "values"
+                | "reverse"
+                | "rotate"
+                | "sort"
+                | "unique"
+        ),
+        Expr::Contextualizer {
+            kind: ContextKind::List,
+            ..
+        } => true,
+        Expr::Unary { op, .. } => matches!(op, TokenKind::Pipe),
+        Expr::AnonSub { body, .. } => matches!(
+            crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers),
+            Some(Stmt::Expr(Expr::ArrayLiteral(_)))
+        ),
+        Expr::WhateverCurry(..) | Expr::Binary { .. } => super::Compiler::for_index_is_slice(index),
+        _ => false,
     }
 }
 
@@ -566,6 +630,39 @@ fn body_answering_kept_slices(body: &[Stmt]) -> Option<Vec<Stmt>> {
     let mut body = rest.to_vec();
     body.push(Stmt::Expr(last));
     Some(body)
+}
+
+/// The value `expr` stored as one item of a container (`%h<k> = @a[0, 1]`,
+/// `@c.push(@a[0, 1])`), with the slices it answers kept as Lists of the
+/// elements' containers. `None` when it answers none.
+// Cost: O(n), n = AST nodes of the places `expr` answers.
+pub(super) fn stored_item(expr: &Expr) -> Option<Expr> {
+    if is_slice(expr) {
+        Some(call_helper(KEPT_SLICE, expr.clone()))
+    } else {
+        answering_kept_slices(expr)
+    }
+}
+
+/// `items` with [`stored_item`] applied to each. `None` when it changes none.
+// Cost: O(n), n = AST nodes of the places the items answer.
+pub(super) fn stored_items(items: &[Expr]) -> Option<Vec<Expr>> {
+    let mut stored: Option<Vec<Expr>> = None;
+    for (i, item) in items.iter().enumerate() {
+        if let Some(kept) = stored_item(item) {
+            stored.get_or_insert_with(|| items.to_vec())[i] = kept;
+        }
+    }
+    stored
+}
+
+/// Whether `expr` is a slice with a list among its indices, whose own lists are
+/// items: `@a[(0, 1), 2]`.
+// Cost: O(k), k = indices.
+pub(super) fn is_nested_slice(expr: &Expr) -> bool {
+    matches!(expr, Expr::Index { index, is_positional: true, .. }
+        if matches!(index.peel_parens(), Expr::ArrayLiteral(items)
+            if items.iter().any(|item| super::Compiler::for_index_is_slice(item.peel_parens()))))
 }
 
 /// The slice of a call [`answering_kept_slices`] built.
@@ -841,17 +938,20 @@ fn takes_values(method: &str) -> bool {
             | "toggle"
             | "rotor"
             | "batch"
+            | "combinations"
+            | "permutations"
+            | "roll"
     )
 }
 
-/// Whether the items of the chain `expr` are Lists `.rotor` or `.batch` cut from
-/// the items of an array.
+/// Whether the items of the chain `expr` are Lists that `.rotor`, `.batch`,
+/// `.combinations` or `.permutations` made of the items of an array.
 // Cost: O(d), d = length of the chain.
 pub(super) fn cuts_lists(expr: &Expr) -> bool {
     let mut link = expr.peel_parens();
     while let Expr::MethodCall { target, name, .. } = link {
         match name.as_str() {
-            "rotor" | "batch" => return true,
+            "rotor" | "batch" | "combinations" | "permutations" => return true,
             method if keeps_containers(method) || takes_values(method) => {
                 link = target.peel_parens();
             }
