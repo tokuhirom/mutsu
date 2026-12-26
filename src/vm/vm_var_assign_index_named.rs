@@ -25,6 +25,17 @@ enum SliceKeyTree {
     Nested(Vec<SliceKeyTree>, bool),
 }
 
+impl SliceKeyTree {
+    /// How many elements the tree names.
+    // Cost: O(n), n = nodes.
+    fn leaf_count(&self) -> usize {
+        match self {
+            SliceKeyTree::Leaf(_) => 1,
+            SliceKeyTree::Nested(children, _) => children.iter().map(Self::leaf_count).sum(),
+        }
+    }
+}
+
 impl Interpreter {
     fn build_slice_key_tree(&mut self, key: &Value) -> Result<SliceKeyTree, RuntimeError> {
         match key.view() {
@@ -2190,7 +2201,10 @@ impl Interpreter {
                     // not the raw RHS, is the assignment's rvalue in raku.
                     let mut assigned_values: Vec<Value> = Vec::new();
                     let empty_slice = keys.is_empty();
-                    if is_shaped {
+                    if is_shaped
+                        && (key_trees.is_none()
+                            || crate::vm::vm_var_multidim_helpers::array_depth(container) > 1)
+                    {
                         let depth = crate::vm::vm_var_multidim_helpers::array_depth(container);
                         if depth <= 1 {
                             // A list of indices into a 1D shaped array, one
@@ -2243,7 +2257,9 @@ impl Interpreter {
                         } else {
                             0
                         };
-                        if let Some(max_idx) = slice_key_tree_max_index(top_tree) {
+                        // A shaped array does not grow: the store refuses an
+                        // index past its end.
+                        if !is_shaped && let Some(max_idx) = slice_key_tree_max_index(top_tree) {
                             container
                                 .with_array_mut(|items, _| -> Result<(), RuntimeError> {
                                     // Container identity (§3): resize in place.
@@ -2262,6 +2278,11 @@ impl Interpreter {
                                     Ok(())
                                 })
                                 .transpose()?;
+                        }
+                        let mut vals = vals;
+                        let slots = top_tree.leaf_count();
+                        if vals.len() < slots {
+                            vals.resize(slots, pad.clone());
                         }
                         let mut vals_iter = vals.into_iter();
                         assign_slice_key_tree(
@@ -2490,7 +2511,14 @@ impl Interpreter {
                 let slice_constraint =
                     self.subscripted_element_constraint(decl, &var_name, &index_target_deref);
                 let slice_constraint = slice_constraint.filter(|c| !self.is_container_subclass(c));
-                let key_constraint = self.decl_hash_key_constraint(decl, &var_name);
+                // An object hash held by a `$` declares nothing for the
+                // variable: the hash carries its key type.
+                let key_constraint = self.decl_hash_key_constraint(decl, &var_name).or_else(|| {
+                    match index_target_deref.as_ref().map(Value::view) {
+                        Some(ValueView::Hash(h)) => h.key_type.clone(),
+                        _ => None,
+                    }
+                });
                 // A slice invokes the key parameter before storing each value.
                 // Validate in that order so a later bad key does not hide an
                 // earlier value failure, or vice versa.
@@ -2543,7 +2571,7 @@ impl Interpreter {
                     self.place_env_insert(place, &var_name, Value::hash(ValueMap::default()));
                 }
                 let mut celled_inner = celled_hash.as_ref().map(|cell| cell.load());
-                let slice_is_object_hash = self.decl_hash_key_constraint(decl, &var_name).is_some();
+                let slice_is_object_hash = key_constraint.is_some();
                 // Phase 2 Stage 2 (hash slice bind): pre-read each bind source
                 // before the mutable container borrow, reusing an existing
                 // `ContainerRef` cell binding or creating a fresh cell to
@@ -4063,7 +4091,7 @@ impl Interpreter {
         // A finite integer Range as the outer positional subscript
         // (`@a[1][1..2] = <A B>`) is a slice over its elements, same as `(1,2)`.
         let outer_idx = if outer_positional {
-            finite_int_range_as_list(&outer_idx).unwrap_or(outer_idx)
+            super::vm_positional_index_key::flat_indices(outer_idx)
         } else {
             outer_idx
         };
@@ -5920,10 +5948,9 @@ impl Interpreter {
         }
         // indices_val[0] = innermost, indices_val[depth-1] = outermost
         // `@a[0][0][1..2] = 8, 9` is the slice `[1, 2]`, as at two levels.
-        if flags_for_token.get(depth - 1) == Some(&true)
-            && let Some(positions) = finite_int_range_as_list(&indices_val[depth - 1])
-        {
-            indices_val[depth - 1] = positions;
+        if flags_for_token.get(depth - 1) == Some(&true) {
+            let outermost = std::mem::replace(&mut indices_val[depth - 1], Value::NIL);
+            indices_val[depth - 1] = super::vm_positional_index_key::flat_indices(outermost);
         }
 
         let raw_val_for_junction = self.stack.pop().unwrap_or(Value::NIL);
@@ -6884,6 +6911,8 @@ hash.insert(
         let raw_val = self.fetch_proxy_for_store(raw_val)?;
         if is_positional {
             self.positional_store_index_on_top(None)?;
+        } else {
+            self.range_keys_on_top();
         }
         self.seq_subscript_on_top()?;
         let idx = self.stack.pop().unwrap_or(Value::NIL);

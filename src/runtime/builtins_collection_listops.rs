@@ -391,6 +391,7 @@ impl Interpreter {
                 Ok(None)
             }
             ValueView::Package(_) | ValueView::Nil => self.undefined_element_str(value),
+            _ if value.is_regex_shape() => self.regex_str_coercion(value).transpose(),
             // A nested itemized list, hash or pair renders its own elements.
             ValueView::Array(..)
             | ValueView::Hash(_)

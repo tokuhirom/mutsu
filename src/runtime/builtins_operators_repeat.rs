@@ -105,6 +105,7 @@ impl Interpreter {
             }
             ValueView::Array(items, ..) => Ok(Some(items.len() as i64)),
             ValueView::Seq(items) => Ok(Some(items.len() as i64)),
+            ValueView::Slip(items) => Ok(Some(items.len() as i64)),
             ValueView::LazyList(ll) => Ok(Some(
                 ll.cache
                     .lock()

@@ -719,6 +719,7 @@ impl Interpreter {
             )))?;
         } else {
             self.failure_key_on_top()?;
+            self.range_keys_on_top();
         }
         // A user object key of a `Str`-keyed hash is stored under its `.Str`
         // (#13293), the key the read side looks up.

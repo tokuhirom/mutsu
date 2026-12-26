@@ -120,6 +120,8 @@ impl Interpreter {
             }
             let key = path[0].to_string_value();
             if path.len() == 1 {
+                // A bucket is an Array, whose elements default to `Any`.
+                let item = crate::builtins::method_table::nil_to_any(item);
                 let entry = buckets
                     .entry(key)
                     .or_insert_with(|| Value::real_array(Vec::new()));

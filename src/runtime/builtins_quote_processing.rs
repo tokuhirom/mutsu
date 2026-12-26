@@ -87,6 +87,12 @@ impl Interpreter {
                 }
                 continue;
             }
+            if arg.is_nil() {
+                let word = self
+                    .raise_resumable_warning("Use of Nil in string context", Value::str_from(""))?;
+                actual_args[idx] = Value::str(word.to_string_value());
+                continue;
+            }
             // A role-mixed value is neither an `Instance` nor a `Package` view,
             // so it used to skip this coercion entirely and the pure formatter
             // rendered its base value (`sprintf("%s", @a but R)` printed the

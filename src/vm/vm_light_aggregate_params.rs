@@ -154,7 +154,7 @@ impl Interpreter {
         bare_args: bool,
         caller_code: Option<&CompiledCode>,
     ) {
-        let Some(first) = cf.param_defs.iter().position(|pd| pd.slurpy) else {
+        let Some(first) = cf.param_defs.iter().position(|pd| pd.slurpy || pd.onearg) else {
             return;
         };
         let start = args_base + first;
@@ -170,7 +170,11 @@ impl Interpreter {
             }
             let container = if pd.name.starts_with('@') {
                 let surplus = self.stack.split_off(start);
-                self.bind_array_slurpy(&surplus, bare_args && pd.elems_exposed)
+                if pd.onearg {
+                    self.bind_onearg_slurpy(&surplus)
+                } else {
+                    self.bind_array_slurpy(&surplus, bare_args && pd.elems_exposed)
+                }
             } else {
                 Value::hash_bare_values(crate::value::ValueMap::default())
             };
@@ -256,7 +260,7 @@ fn aggregate_args_admitted_masked(cf: &CompiledFunction, args: &[Value]) -> bool
         let i = mask.trailing_zeros() as usize;
         mask &= mask - 1;
         // The slurpies end the signature.
-        if cf.param_defs[i].slurpy {
+        if cf.param_defs[i].slurpy || cf.param_defs[i].onearg {
             return Interpreter::positional_light_argc(args) >= i
                 && light_slurpy_args_admitted(&cf.param_defs[i], &args[i..]);
         }
@@ -300,6 +304,9 @@ fn light_slurpy_args_admitted(pd: &crate::ast::ParamDef, surplus: &[Value]) -> b
     // walks them (`light_capture_args_admitted`).
     if pd.sigilless {
         return true;
+    }
+    if pd.onearg {
+        return crate::vm::vm_method_array_slurpy::onearg_slurpy_args_light(surplus);
     }
     let takes_positionals = pd.name.starts_with('@');
     surplus.iter().all(|arg| {
@@ -347,6 +354,19 @@ fn named_aggregate_args_walk(
             && !Interpreter::is_callsite_line_marker(arg)
     });
     for (i, pd) in cf.param_defs.iter().enumerate() {
+        // The named light path has no bind for a `+@r`, but it takes no routine
+        // without a named parameter or `*%o` either: this answers for the
+        // positional one.
+        if pd.onearg {
+            return i + 1 == cf.param_defs.len()
+                && args.iter().all(|arg| {
+                    Interpreter::is_callsite_line_marker(arg)
+                        || !matches!(arg.unwrap_varref().view(), ValueView::Pair(..))
+                })
+                && crate::vm::vm_method_array_slurpy::onearg_slurpy_args_light(
+                    args.get(i..).unwrap_or_default(),
+                );
+        }
         // A `*%o` takes no positional (`vm_light_named_slurpy`).
         if pd.named || (pd.slurpy && !pd.name.starts_with('@')) {
             continue;

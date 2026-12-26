@@ -18600,14 +18600,14 @@ impl FastParamCheck {
     }
 
     /// How many slurpies end the signature `defs` in a shape the
-    /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
-    /// both in that order, or a plain `|c`, after required positionals only. `None` when the
+    /// positional-light bind fills itself: a plain `*@r` or `+@r`, a plain
+    /// `*%o`, or both in that order, or a plain `|c`, after required positionals only. `None` when the
     /// signature has a slurpy of any other kind or place.
     ///
     /// Plain means what it does for [`Self::light_aggregate_sigil`].
     // Cost: O(p), p = parameters.
     pub fn light_trailing_slurpies(defs: &[ParamDef]) -> Option<usize> {
-        let first = defs.iter().position(|pd| pd.slurpy)?;
+        let first = defs.iter().position(|pd| pd.slurpy || pd.onearg)?;
         let (fixed, tail) = defs.split_at(first);
         if fixed
             .iter()
@@ -18616,10 +18616,24 @@ impl FastParamCheck {
             return None;
         }
         let plain = Self::is_plain_slurpy;
+        let list = |pd| plain(pd, '@') || Self::is_plain_onearg(pd);
         match tail {
-            [one] if plain(one, '@') || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
-            [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
+            [one] if list(one) || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
+            [first, hash] if list(first) && plain(hash, '%') => Some(2),
             _ => None,
+        }
+    }
+
+    /// Whether `pd` is a `+@x` that is plain as [`Self::light_aggregate_sigil`]
+    /// means it. The parser records a routine's as an `@x` with `onearg`, a
+    /// block's with `slurpy` as well.
+    // Cost: O(1), plus a copy of such a parameter's definition.
+    pub fn is_plain_onearg(pd: &ParamDef) -> bool {
+        pd.onearg && !pd.double_slurpy && {
+            let mut bare = pd.clone();
+            bare.onearg = false;
+            bare.slurpy = false;
+            Self::light_aggregate_sigil(&bare) == Some('@')
         }
     }
 
