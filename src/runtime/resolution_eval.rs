@@ -307,7 +307,7 @@ impl Interpreter {
             // An `EVAL` inside a block that `use`s a module sees what the
             // block imported (ADR-8751): its bareword calls read the sets of
             // the blocks running around it.
-            compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
+            compiler.seed_lexical_import_chain(self.eval_call_import_chain());
             // Every scope of the chunk stands for a call that did not say
             // which one it runs in: nothing is known then.
             if let [scope] = self.eval_scope_names() {

@@ -684,6 +684,7 @@ pub fn is_stmt_modifier_ahead(input: &str) -> bool {
                 .get(kw.len())
                 .is_some_and(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'('))
             && !input[kw.len()..].trim_start().starts_with("=>")
+            && !crate::parser::stmt::modifier::calls_sub_named_like_keyword(kw, input)
         {
             return true;
         }

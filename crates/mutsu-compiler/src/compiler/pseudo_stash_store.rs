@@ -8,6 +8,7 @@
 //! name, which compiles as the plain `$OUTER::n` / `$n` store does.
 
 use super::Compiler;
+use super::own_pad_write::OwnPadWrite;
 use crate::ast::{Expr, IndexSpelling};
 use crate::opcode::OpCode;
 use crate::symbol::Symbol;
@@ -233,6 +234,19 @@ impl Compiler {
             .local_scopes
             .last()
             .is_some_and(|scope| scope.contains_key(&name));
+        let (sigil, bare) = split_sigil(&name);
+        let missing = matches!(
+            self.own_pad_write(&format!("{sigil}MY::{bare}")),
+            Some(OwnPadWrite::Missing(_))
+        );
+        if missing {
+            self.compile_expr(&Expr::AssignExpr {
+                name: format!("{sigil}MY::{bare}"),
+                expr: bound.clone(),
+                is_bind: true,
+            });
+            return true;
+        }
         if declared {
             self.compile_expr(&Expr::AssignExpr {
                 name,

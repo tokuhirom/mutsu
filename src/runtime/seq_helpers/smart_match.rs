@@ -1663,15 +1663,6 @@ impl Interpreter {
                 self.note_type_lane_witness(left, type_name, matched);
                 matched
             }
-            // Backward-compatibility: enum type objects may still arrive as Str values.
-            (_, ValueView::Str(type_name))
-                if self.types.registry().enum_types.contains_key(type_name.as_str()) =>
-            {
-                matches!(
-                    left.view(),
-                    ValueView::Enum { enum_type, .. } if enum_type.as_str() == &***type_name
-                )
-            }
             // Mu instances smartmatch only the Mu type object (Mu ~~ Mu.new is True).
             (
                 ValueView::Package(lhs_type),

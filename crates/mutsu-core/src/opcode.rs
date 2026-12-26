@@ -6870,6 +6870,9 @@ pub struct EvalScope {
     pub code_vars: Vec<Symbol>,
     /// The scopes themselves, outermost first, for the `OUTER::` of the unit.
     pub scopes: Vec<OutsideScope>,
+    /// The import sets around the call, innermost first
+    /// (`Interpreter::eval_call_import_chain`).
+    pub import_chain: Vec<Symbol>,
 }
 
 /// One scope around code that is compiled apart from it, at run time.
