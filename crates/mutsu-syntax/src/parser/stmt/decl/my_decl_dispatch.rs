@@ -362,7 +362,7 @@ pub(super) fn try_keyword_dispatch(
             }
             return Ok(Some((r, stmt)));
         }
-        let (rest, mut stmt) = super::super::class::token_decl(rest)?;
+        let (rest, mut stmt) = super::super::class::token_decl_scoped(rest, true)?;
         // Record the `my`/`our` scope so a duplicate `my token`/`our token` in one
         // grammar body is detected as X::Redeclaration. `my` is the default
         // declarator here (not `state`, not `our`).

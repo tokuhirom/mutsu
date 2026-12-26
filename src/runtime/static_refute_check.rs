@@ -69,6 +69,7 @@ mod outer;
 mod proto;
 mod report;
 mod rules;
+mod subsets;
 pub(crate) use conditional::defer_past_check_phase;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
@@ -119,6 +120,8 @@ struct Survey<'ast> {
     imports: bool,
     /// Names declared as a type anywhere in the unit.
     type_decls: HashSet<String>,
+    /// The base type of every `subset` of the unit.
+    subsets: HashMap<&'ast str, &'ast str>,
     /// How often each variable name (without its sigil) is declared, at any
     /// depth: a `my`/`our`/`state`, a parameter, a block or loop parameter.
     var_decls: HashMap<String, usize>,
@@ -190,6 +193,9 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                         stmt,
                     });
                 }
+            }
+            Stmt::SubsetDecl { name, base, .. } => {
+                self.subsets.insert(name.as_str(), base);
             }
             Stmt::MethodDecl { name, .. } => {
                 *self.methods.entry(name.to_string()).or_insert(0) += 1;
@@ -436,6 +442,7 @@ impl Interpreter {
                     None => continue,
                 },
             };
+            let spelled = survey.spell_subsets(*rules, candidates);
             // `Rules::Core` has no candidates here: its arity was judged.
             let refuted = match rules {
                 Rules::Core => true,
@@ -444,11 +451,11 @@ impl Interpreter {
                     .all(|declared| self.proto_refutes(&declared.params, &args, &survey.type_decls)),
                 Rules::Multi if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => true,
                 Rules::CoreArray => args.first().is_some_and(never_binds_array),
-                Rules::Only => candidates
+                Rules::Only => spelled
                     .iter()
                     .all(|declared| self.only_refutes(&declared.params, &args, &survey.type_decls)),
                 Rules::Multi => {
-                    let params: Vec<_> = candidates.iter().map(|declared| &*declared.params).collect();
+                    let params: Vec<_> = spelled.iter().map(|declared| &*declared.params).collect();
                     self.multi_refutes(&params, &args, &survey.type_decls)
                 }
             };
@@ -462,7 +469,7 @@ impl Interpreter {
                 continue;
             }
             errors.push(refutation_error(
-                site.name, *rules, candidates, &args, source, at,
+                site.name, *rules, &spelled, &args, source, at,
             ));
             conditions.push(
                 candidates

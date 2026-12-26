@@ -1336,7 +1336,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 .iter()
                 .any(|kw| keyword(kw, r_ws).is_some())
             {
-                return identifier_or_call(r_ws);
+                return crate::parser::useless_has::unnoted(|| identifier_or_call(r_ws));
             }
             // `anon subset NAME of T where ...`: the subset's type object,
             // named but installed nowhere.
@@ -1629,6 +1629,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 _ => crate::regex_tree::RegexDeclKind::Token,
             };
             let (r, _) = ws(rest)?;
+            let name_start = r;
             // `token :: { a }` / `token enum { a }` (from `anon token a { }`):
             // a name before the body names no installed routine (#22962).
             // TODO: keep the name on the Regex value (`.name`).
@@ -1641,7 +1642,13 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 })
                 .map(ws)
             {
-                Some(Ok((after, _))) if after.starts_with('{') => after,
+                Some(Ok((after, _))) if after.starts_with('{') => {
+                    let written = name_start[..name_start.len() - after.len()].trim_end();
+                    if written != "::" {
+                        crate::parser::useless_has::note(name_start, written);
+                    }
+                    after
+                }
                 _ => r,
             };
             if r.starts_with('{') {
