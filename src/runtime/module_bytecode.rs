@@ -278,7 +278,8 @@ impl Interpreter {
     ) -> (crate::compiler::Compiler, Option<crate::symbol::Symbol>) {
         let (mut compiler, compile_unit) = self.block_compiler();
         compiler.is_mainline = true;
-        compiler.is_routine = false;
+        // `is_routine` stays: it also says that the mainline's by-name stores
+        // land in the frame of the routine that loads it.
         compiler.lexically_in_routine = false;
         (compiler, compile_unit)
     }

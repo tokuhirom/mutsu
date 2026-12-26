@@ -3,7 +3,7 @@ use lib 't/lib';
 
 # A class that a body first stubs and then defines is one type: the types it
 # declares are found from its methods, wherever the module is loaded from.
-plan 6;
+plan 7;
 
 my class A { ... }
 my class A { my class C { method z { 1 } }; method m { C.new.z } }
@@ -29,3 +29,6 @@ my $loaded = load();
 is $loaded.outer-inner.answer, 42, 'a role of a module that a routine loads';
 is (try $loaded.outer-inner.^name.contains('Inner')), True, 'its name';
 is do { (require ::('StubbedClassInRoleUser')).outer-inner.answer }, 42, 'loaded again in a block';
+
+sub load-constant { require ::('ConstantReturnInClass') }
+lives-ok { load-constant() }, 'a module that a routine loads finds its own constant as a return type';
