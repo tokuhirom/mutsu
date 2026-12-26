@@ -161,7 +161,8 @@ pub fn is_raku_identifier(input: &str) -> bool {
 pub use expr::atomic_elem_update;
 pub use expr::precedence::build_compound_assign_target_expr;
 pub use outer_redecl::{
-    find_scope_diagnostic, non_placeholder_error, scope_diagnostic_error, term_rebind_error,
+    find_scope_diagnostic, infix_after_routine_error, non_placeholder_error,
+    scope_diagnostic_error, term_rebind_error,
 };
 pub use parse_result::PError;
 pub use stmt::assign::DOTTY_ASSIGN_OP;

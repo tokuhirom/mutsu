@@ -16,7 +16,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::backtrace_methods::{
-    dispatch, frame_code_value, frame_is_routine, frame_str, frames_of,
+    dispatch, frame_code_value, frame_is_routine, frame_kind_of, frame_str, frames_of,
 };
 use crate::builtins::method_table::Named;
 use crate::gc::Gc;
@@ -50,6 +50,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     super::narrow_row!("Backtrace::Frame", "line", 0, line_row),
     super::narrow_row!("Backtrace::Frame", "Str", 0, frame_str_row),
     super::narrow_row!("Backtrace::Frame", "code", 0, code_row),
+    super::narrow_row!("Backtrace::Frame", "subtype", 0, subtype_row),
     super::narrow_row!("Backtrace::Frame", "is-routine", 0, is_routine_row),
     super::narrow_row!("Backtrace::Frame", "is-hidden", 0, is_hidden_row),
     super::narrow_row!("Backtrace::Frame", "is-setting", 0, is_setting_row),
@@ -252,6 +253,13 @@ fn frame_str_row(target: &Value, _args: &[Value]) -> Answer {
 // Cost: O(a), a = attributes of the instance.
 fn code_row(target: &Value, _args: &[Value]) -> Answer {
     Some(Ok(frame_code_value(&attrs_of(target)?)))
+}
+
+/// `Backtrace::Frame.subtype`: the kind of code the frame's text names, such
+/// as `sub` or `block`.
+// Cost: O(1).
+fn subtype_row(target: &Value, _args: &[Value]) -> Answer {
+    Some(Ok(Value::str_from(frame_kind_of(target))))
 }
 
 // Cost: O(a), a = attributes of the instance.

@@ -30,6 +30,43 @@ pub(crate) struct LightItemBlock {
 }
 
 impl Interpreter {
+    /// The door of a built-in that calls the block it was handed
+    /// (`@a.max({ .value })`, `call_sub_value`): the value of the call, or
+    /// `None` with nothing changed when the ordinary call has to run it.
+    // Cost: as `try_value_call_closure_light`, plus O(a) to lay the a
+    // arguments on the stack.
+    pub(crate) fn try_native_call_closure_light(
+        &mut self,
+        callee: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Sub(data) = callee.view() else {
+            return None;
+        };
+        let (data, cc) = super::vm_closure_light_call::light_closure_of(&data, args)?;
+        if cc.is_routine
+            || self.dispatch.wrap_skip_once.is_some()
+            // What the call site knew about its arguments (`BareArgs`) is of
+            // the built-in's own call.
+            || data.param_name_syms().light_slurpy_params.is_some()
+        {
+            return None;
+        }
+        let bare = std::mem::take(&mut self.dispatch.value_call_bare_args);
+        let fns = data.compiled_fns.clone().unwrap_or_default();
+        let start = self.stack.len();
+        // A Pair is an element here, no named argument.
+        self.stack
+            .extend(args.iter().map(crate::runtime::utils::pair_as_positional));
+        let code = cc.clone();
+        let out = self.call_closure_light_at(&code, data, cc, (start, start), None, &fns);
+        if out.is_none() {
+            self.stack.truncate(start);
+            self.dispatch.value_call_bare_args = bare;
+        }
+        out.map(|result| result.map(|value| value.deref_container()))
+    }
+
     /// The block `data` when a loop taking `arity` elements a call may run it
     /// light. `loop_code`: the body as the loop compiled it.
     // Cost: O(s + n), s = the block's top-level statements, n = its ops.

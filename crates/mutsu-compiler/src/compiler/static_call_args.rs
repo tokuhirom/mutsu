@@ -106,7 +106,9 @@ impl Compiler {
                     expr,
                     ..
                 } => {
-                    if Self::is_bare_list_literal(expr) {
+                    if matches!(expr.peel_parens(), Expr::ArrayLiteral(items) if items.is_empty()) {
+                        // `|()` passes nothing.
+                    } else if Self::is_bare_list_literal(expr) {
                         positionals += 1;
                     } else if Self::for_iterable_yields_bare_items(expr) {
                         // Its items may be Pairs, that is named arguments.
@@ -170,12 +172,31 @@ impl Compiler {
             Expr::BareWord(_) | Expr::Call { .. } | Expr::CallOn { .. } => true,
             Expr::Index { target, .. } => Self::for_iterable_yields_bare_items(target),
             // One without arguments may be the accessor of an `is rw`
-            // attribute, whose container the value does not show.
+            // attribute, which answers the container here
+            // (`MarkRwArgRefContext`). The built-in methods listed hand out a
+            // container that their value does not show.
             Expr::MethodCall {
                 args,
+                name,
                 modifier: None,
+                quoted,
                 ..
-            } => !args.is_empty(),
+            } => {
+                !args.is_empty()
+                    || !quoted
+                        && !matches!(
+                            name.as_str(),
+                            "head"
+                                | "tail"
+                                | "first"
+                                | "value"
+                                | "self"
+                                | "item"
+                                | "VAR"
+                                | "pull-one"
+                                | "return-rw"
+                        )
+            }
             _ => false,
         }
     }

@@ -1969,7 +1969,7 @@ impl Interpreter {
                             .is_some_and(|tc| {
                                 crate::runtime::methods_object::native_scalar_default(tc).is_some()
                                     || tc.contains('[') && !tc.contains('(')
-                                    || self.package_type_spelling(tc).is_some()
+                                    || self.type_object_spelling(tc).is_some()
                                     // The storage name of a `my` class.
                                     || tc.contains('\u{0}')
                             })

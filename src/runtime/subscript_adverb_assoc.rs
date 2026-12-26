@@ -10,6 +10,35 @@
 use super::*;
 
 impl Interpreter {
+    /// The hash behind `target`, an instance of a class that `is Hash` and
+    /// declares none of the subscript protocol itself.
+    // Cost: O(d), d = the class's MRO.
+    pub(crate) fn inherited_hash_storage(&mut self, target: &Value) -> Option<Value> {
+        let held = target.deref_container();
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = held.descalarize().view()
+        else {
+            return None;
+        };
+        let storage = attributes
+            .as_map()
+            .get(crate::symbol::wk::hash_storage())
+            .cloned()?;
+        (!self.declares_hash_protocol(class_name.as_str())).then_some(storage)
+    }
+
+    /// Whether `class_name` declares or composes `AT-KEY`, `EXISTS-KEY` or
+    /// `DELETE-KEY`.
+    // Cost: O(d), d = the class's MRO.
+    fn declares_hash_protocol(&mut self, class_name: &str) -> bool {
+        ["AT-KEY", "EXISTS-KEY", "DELETE-KEY"]
+            .iter()
+            .any(|method| self.has_user_method_including_role(class_name, method))
+    }
+
     /// The plain-Hash view of `inst` that a slice adverb with `index` reads.
     /// Also returns the instance's own key order when `index` is a zen or
     /// Whatever slice, which expands to those keys.

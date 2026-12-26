@@ -527,7 +527,7 @@ impl Interpreter {
         if let ValueView::Package(_) = left.view() {
             // A `class M is Mu` type object is no `Any`: the type check
             // itself consults the MRO (#18804).
-            let own = self.package_type_spelling(base_type);
+            let own = self.type_object_spelling(base_type);
             if !self.type_matches_value_why(own.as_deref().unwrap_or(base_type), left, why) {
                 return false;
             }
@@ -552,7 +552,7 @@ impl Interpreter {
         // The type object `C` is the package's class, and `Array[C]` holds the
         // class its argument named where it was written: neither is a running
         // scope's `my class C` (#23149, #23445).
-        if let Some(own) = self.package_type_spelling(&type_name_resolved)
+        if let Some(own) = self.type_object_spelling(&type_name_resolved)
         {
             return self.type_matches_value_why(&own, left, why);
         }

@@ -54,6 +54,8 @@ impl Interpreter {
         mark: &RwArgCalleeMark,
     ) -> bool {
         let positional = mark.positional as usize;
+        // The signature index alone, for the built-in callees below.
+        let index = crate::runtime::rw_arg_container::split_positional(positional).0;
         let stack_offset = mark.stack_offset as usize;
         match &mark.callee {
             RwArgCallee::Method { name_idx } => {
@@ -61,7 +63,7 @@ impl Interpreter {
                 // second argument itself (rakudo's `\bindval` is raw): the
                 // built-in storage methods keep the caller's element container,
                 // whatever the invocant's class declares.
-                if positional == 1
+                if index == 1
                     && matches!(
                         crate::vm::vm_value_helpers::const_str(code, *name_idx),
                         "BIND-POS" | "BIND-KEY"
@@ -73,7 +75,7 @@ impl Interpreter {
                 // `range_int_bounds_rw`) writes both bounds into the caller's
                 // containers: an element argument (`@arr[0]`) must arrive as
                 // its container, not its value (#20855).
-                if positional <= 1
+                if index <= 1
                     && crate::vm::vm_value_helpers::const_str(code, *name_idx) == "int-bounds"
                     && self
                         .rw_arg_callee_stack_value(stack_offset)
@@ -92,7 +94,7 @@ impl Interpreter {
                 }
                 // `Pair.new($key, @a[0])` keeps the element's container as its
                 // value (rakudo's `\value` is raw).
-                if positional == 1
+                if index == 1
                     && code.const_sym(*name_idx) == crate::symbol::wk::new_method()
                     && self
                         .rw_arg_callee_stack_value(stack_offset)
@@ -189,7 +191,7 @@ impl Interpreter {
                 if crate::runtime::native_increment_dispatch::IncrementOp::from_routine_name(name)
                     .is_some()
                 {
-                    return positional == 0;
+                    return index == 0;
                 }
                 // A frame-lexical routine (ADR-0113) is in no registry, so
                 // both questions below miss it, and the code-variable
@@ -211,12 +213,29 @@ impl Interpreter {
                         code_value_binds_container_at(&callee, positional)
                     }
                     // The core `pair($key, \value)` keeps the container.
-                    _ if name == "pair" => positional == 1,
+                    _ if name == "pair" => index == 1,
                     Some(callee) => code_value_binds_container_at(&callee, positional),
                     None => false,
                 }
             }
         }
+    }
+
+    /// [`Self::rw_arg_callee_takes_container`] for `mark`'s own argument, a
+    /// call without arguments whose container a `*@x` may show too
+    /// ([`crate::opcode::RWARG_ACCESSOR`]).
+    // Cost: as `rw_arg_callee_binds_container`.
+    pub(super) fn rw_arg_callee_takes_accessor(
+        &mut self,
+        code: &CompiledCode,
+        mark: &RwArgCalleeMark,
+    ) -> bool {
+        let accessor = RwArgCalleeMark {
+            positional: crate::runtime::rw_arg_container::accessor_positional(mark.positional),
+            stack_offset: mark.stack_offset,
+            callee: mark.callee.clone(),
+        };
+        self.rw_arg_callee_takes_container(code, &accessor)
     }
 
     /// [`OpCode::IndexArgRef`]'s gate: the same question one stack slot deeper,
@@ -271,7 +290,7 @@ impl Interpreter {
         if self.rw_arg_callee_binds_container(code, mark) {
             return true;
         }
-        if mark.positional != 0 {
+        if crate::runtime::rw_arg_container::split_positional(mark.positional as usize).0 != 0 {
             return false;
         }
         let callee = match &mark.callee {
@@ -524,7 +543,7 @@ fn sub_binds_container_at(data: &crate::value::SubData, positional: usize) -> bo
     let mut positionals = data.param_defs.iter().filter(|p| !p.named);
     crate::runtime::rw_arg_container::positional_binds_container_at(positionals.clone(), positional)
         || positionals
-            .nth(positional)
+            .nth(crate::runtime::rw_arg_container::split_positional(positional).0)
             .is_some_and(crate::runtime::raw_invocant::param_is_raw_invocant)
         || data
             .compiled_code

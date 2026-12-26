@@ -208,7 +208,7 @@ impl Interpreter {
                 None if attr.default_is_seed
                     && attr_type_constraint
                         .as_deref()
-                        .is_some_and(|tc| self.package_type_spelling(tc).is_some()) =>
+                        .is_some_and(|tc| self.type_object_spelling(tc).is_some()) =>
                 {
                     let seed = self.seed_attr_value(cn_resolved, attr_name, *sigil, type_constraints);
                     attrs.insert_seed(attr_sym, seed);

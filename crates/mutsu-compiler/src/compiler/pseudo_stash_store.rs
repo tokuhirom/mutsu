@@ -197,8 +197,12 @@ impl Compiler {
         if stash == "MY::" {
             return self.compile_own_pad_store(&name, value);
         }
-        let Some(name) = self.lexical_name_to_store(name) else {
-            return false;
+        self.code.names_enclosing_scope = true;
+        let name = match self.lexical_name_to_store(name) {
+            Some(name) => name,
+            // `LEXICAL::<$nope>` is the `Nil` no scope has a variable for.
+            None if stash == "LEXICAL::" => "Nil".to_string(),
+            None => return false,
         };
         self.compile_expr(&Expr::AssignExpr {
             name,
@@ -273,7 +277,7 @@ impl Compiler {
     /// a lexical no scope known here declares, which keeps the run-time stash
     /// store.
     // Cost: O(s), s = scopes in the chain.
-    fn lexical_name_to_store(&self, name: String) -> Option<String> {
+    pub(super) fn lexical_name_to_store(&self, name: String) -> Option<String> {
         let (sigil, bare) = split_sigil(&name);
         if name.contains("::") || bare.starts_with('*') {
             return Some(name);

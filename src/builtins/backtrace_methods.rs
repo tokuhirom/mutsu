@@ -43,12 +43,14 @@ pub(crate) fn frame_str(attributes: &Gc<InstanceAttrs>) -> String {
     )
 }
 
-/// The kind of code a frame's `Str` names: `method`, `submethod`, `sub` or
-/// `block`.
+/// The kind of code a frame's `Str` names: `method`, `submethod`, `regex`,
+/// `sub` or `block`.
 // Cost: O(1).
 fn frame_kind(map: &crate::value::AttrMap) -> &'static str {
     if map.get("is-submethod").is_some_and(Value::truthy) {
         "submethod"
+    } else if let Some(kind) = map.get("shown-kind").and_then(shown_kind) {
+        kind
     } else if map.get("is-method").is_some_and(Value::truthy) {
         "method"
     } else if map.get("is-block").is_some_and(Value::truthy)
@@ -62,9 +64,20 @@ fn frame_kind(map: &crate::value::AttrMap) -> &'static str {
     }
 }
 
+/// The kind the backtrace's builder wrote on a frame whose flags do not tell.
+// Cost: O(1).
+fn shown_kind(kind: &Value) -> Option<&'static str> {
+    match kind.view() {
+        ValueView::Str(kind) => ["method", "submethod", "regex"]
+            .into_iter()
+            .find(|known| *known == kind.as_str()),
+        _ => None,
+    }
+}
+
 /// [`frame_kind`] of a `Backtrace::Frame` value.
 // Cost: O(1).
-fn frame_kind_of(frame: &Value) -> &'static str {
+pub(crate) fn frame_kind_of(frame: &Value) -> &'static str {
     match frame.view() {
         ValueView::Instance { attributes, .. } => frame_kind(&attributes.as_map()),
         _ => "sub",

@@ -40,6 +40,10 @@ use placeholders::PlaceholderScopes;
 /// already; the last field is then the kind of the block, `block` or `sub`.
 pub(super) type Undeclared = (&'static str, String, Vec<String>);
 
+/// The sigil slot of an [`Undeclared`] for the target of `f = 3`, which names
+/// no variable and no term.
+pub(super) const CALL_BEFORE_ASSIGNMENT: &str = "=";
+
 /// The first variable used without a declaration in scope, as
 /// `(sigil, name, suggestions)`, and the line of the statement that uses it.
 // Cost: O(n * d), n = size of the snippet's AST, d = depth of the scope
@@ -456,7 +460,17 @@ impl UndeclaredVars<'_> {
         } else {
             Expr::Var(name.trim_start_matches('$').to_string())
         };
+        let judged_before = self.found.is_some();
         self.check_var(&lhs);
+        // No term has the name `f` of `f = 3`, so rakudo reads a call of a
+        // routine `f`, which looks for its first argument at the `=`.
+        if target_is_sigilless
+            && !judged_before
+            && let Some((sigil, _, suggestions)) = &mut self.found
+        {
+            *sigil = CALL_BEFORE_ASSIGNMENT;
+            suggestions.clear();
+        }
     }
 
     /// A routine body's scope: its parameters (declared as the signature is
@@ -745,6 +759,16 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 ..
             } if self.bind_mode => {
                 self.note_outer_bind(name, false);
+                walk_expr(self, expr);
+            }
+            // The replacement sees what the pattern declares.
+            Expr::Subst {
+                tree: Some(tree), ..
+            }
+            | Expr::NonDestructiveSubst {
+                tree: Some(tree), ..
+            } => {
+                crate::ast_visit::walk_regex_tree(self, tree);
                 walk_expr(self, expr);
             }
             // `require M <$x>` declares the variables its import list names.
