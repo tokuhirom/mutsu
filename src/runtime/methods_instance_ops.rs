@@ -2178,6 +2178,8 @@ impl Interpreter {
                     .is_some_and(|(name, receiver)| {
                         name.as_str() == method && receiver.same_binding(&target)
                     })
+                    // Rakudo has no suggestion for a `module` or a `package`.
+                    || self.is_plain_package(&type_name)
                 {
                     return Err(super::methods_signature_errors::make_method_not_found_error_quiet(
                         method,

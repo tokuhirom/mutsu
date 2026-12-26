@@ -474,7 +474,15 @@ impl crate::runtime::type_state::TypeState {
 
     pub(crate) fn uninstantiable_error(&self, class_name: &str) -> Option<RuntimeError> {
         let reg = self.registry();
-        (!reg.uninstantiable_classes.is_empty() && reg.uninstantiable_classes.contains(class_name))
+        // A `package` or a `module` that is no class too.
+        let is_plain_package = matches!(
+            reg.package_kinds.get(class_name),
+            Some(crate::ast::PackageKind::Package | crate::ast::PackageKind::Module)
+        ) && !reg.classes.contains_key(class_name)
+            && !reg.roles.contains_key(class_name);
+        (is_plain_package
+            || !reg.uninstantiable_classes.is_empty()
+                && reg.uninstantiable_classes.contains(class_name))
             .then(|| RuntimeError::constrained_type_instantiation(class_name))
     }
 

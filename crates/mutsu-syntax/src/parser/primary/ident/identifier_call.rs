@@ -1445,7 +1445,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // expression form below, and mark it `anon` so the
                 // compiler builds the value without registering it.
                 if crate::parser::stmt::parse_sub_name_pub(r_sub).is_ok()
-                    && let Ok((r_decl, mut stmt)) = crate::parser::stmt::sub_decl_body_pub(r_sub)
+                    && let Some((r_decl, mut stmt)) =
+                        unless_refused(crate::parser::stmt::sub_decl_body_pub(r_sub))?
                 {
                     if let Stmt::SubDecl { scope, .. } = &mut stmt {
                         *scope = crate::ast::SubScope::Anon;
@@ -1586,17 +1587,20 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // A typed refusal of what was written is final.
                 match parse_anon_method_with_params(r, declarator) {
                     Ok(parsed) => return Ok(parsed),
-                    Err(e) if e.is_fatal() && e.exception.is_some() => return Err(e),
+                    Err(e) if e.is_fatal() && (e.exception.is_some() || !rest.starts_with('(')) => {
+                        return Err(e);
+                    }
                     Err(_) => {}
                 }
             } else if r.starts_with('{') {
                 let (r, body) = parse_block_body_routine(r)?;
                 return Ok((r, make_anon_method(body, declarator)));
             } else if r.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                && let Ok((r_decl, stmt)) = crate::parser::stmt::expr_position_method_decl_pub(
-                    r,
-                    matches!(declarator, RoutineDeclarator::Submethod),
-                )
+                && let Some((r_decl, stmt)) =
+                    unless_refused(crate::parser::stmt::expr_position_method_decl_pub(
+                        r,
+                        matches!(declarator, RoutineDeclarator::Submethod),
+                    ))?
             {
                 // A *named* method in expression position
                 // (`has @.x = method TOP ($/) { ... }`) is still a declaration:
@@ -3355,7 +3359,7 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
     // the compiler's do-expr `SubDecl` arm registers the routine and
     // loads `&NAME` as the expression value.
     if crate::parser::stmt::parse_sub_name_pub(r).is_ok()
-        && let Ok((r_decl, stmt)) = crate::parser::stmt::sub_decl_body_pub(r)
+        && let Some((r_decl, stmt)) = unless_refused(crate::parser::stmt::sub_decl_body_pub(r))?
     {
         // `sub foo { ... }(args)` as a term: declare `foo` in the enclosing
         // scope (the `DoStmt` of the declaration evaluates to `&foo`) and
@@ -3378,6 +3382,7 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
     if r.starts_with('(') {
         match parse_anon_sub_with_params(r) {
             Ok((r2, params_body)) => return Ok(Some((r2, params_body))),
+            Err(err) if err.is_fatal() && !rest.starts_with('(') => return Err(err),
             Err(err) => {
                 // `sub(` without whitespace can be a call to a routine named `sub`.
                 // Keep anonymous-sub diagnostics for `sub (...)` forms, but fall through
@@ -3417,14 +3422,26 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
             Symbol::intern("X::Syntax::Missing"),
             attrs,
         );
-        return Err(PError::fatal_with_exception(
-            "X::Syntax::Missing: Missing block".to_string(),
+        return Err(PError::fatal_with_exception_at(
+            crate::parser::parse_result::MISSING_BLOCK.to_string(),
             Box::new(ex),
+            r,
         ));
     } else {
         return Err(PError::expected_at("anonymous sub body '{' or '('", r));
     }
     Ok(None)
+}
+
+/// A declaration read as a term: `None` where it is none, the error where it is
+/// one that is refused.
+// Cost: O(1).
+fn unless_refused(parsed: PResult<'_, Stmt>) -> Result<Option<(&str, Stmt)>, PError> {
+    match parsed {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.is_fatal() => Err(error),
+        Err(_) => Ok(None),
+    }
 }
 
 /// The comma-separated arguments of a `die` call, each one expression; a

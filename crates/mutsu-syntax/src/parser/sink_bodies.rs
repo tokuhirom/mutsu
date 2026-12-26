@@ -260,7 +260,7 @@ fn opens_block(stmt: &Stmt) -> bool {
 
 /// The block of a `when` / `default` statement.
 // Cost: O(1).
-fn when_clause(stmt: &Stmt) -> Option<&[Stmt]> {
+pub(super) fn when_clause(stmt: &Stmt) -> Option<&[Stmt]> {
     match stmt {
         Stmt::When { body, .. } | Stmt::Default(body) => Some(body),
         Stmt::Ast(node) => match node.as_ref() {
