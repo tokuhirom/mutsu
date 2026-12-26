@@ -123,6 +123,11 @@ impl Interpreter {
             .get(crate::symbol::wk::hash_storage())
             .cloned()
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
+        let read = match self.storage_key_args(&storage, method, args) {
+            Ok(read) => read,
+            Err(err) => return Some(Err(err)),
+        };
+        let args = &*read;
         // `%h = pairs` / `my %h is Bar = pairs` (the tied-variable declaration
         // and reassignment paths — `vm_var_trait_ops.rs`/`vm_var_assign_local.rs`
         // — both dispatch a `STORE(list, :INITIALIZE)` call): wholesale-replace
@@ -399,6 +404,11 @@ impl Interpreter {
             .get(crate::symbol::wk::hash_storage())
             .cloned()
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
+        let read = match self.storage_key_args(&storage, method, args) {
+            Ok(read) => read,
+            Err(err) => return Some(Err(err)),
+        };
+        let args = &*read;
         let result = self.try_native_method(&storage, method_sym, args);
         // An `is Map` subclass names itself in its `.raku`/`.gist`.
         if matches!(method, "raku" | "gist")

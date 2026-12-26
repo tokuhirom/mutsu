@@ -304,7 +304,10 @@ impl LazyList {
         // a zip ends with its shortest operand, while a cross product and a
         // roundrobin run as long as their longest one.
         let operand_finite = |op: &crate::value::PullOperand| match op {
-            crate::value::PullOperand::Source(v) => Self::value_source_is_finite(v),
+            // A scalar is one element (`(gather {...}) X* 10`).
+            crate::value::PullOperand::Source(v) => {
+                Self::value_source_is_finite(v) || v.is_scalar_leaf()
+            }
             crate::value::PullOperand::Extended { .. } => false,
             crate::value::PullOperand::Segments(items) => {
                 items.iter().all(Self::value_source_is_finite_item)
@@ -329,15 +332,31 @@ impl LazyList {
         }
     }
 
-    /// Whether this list draws its elements from a gather (or a `.map` /
-    /// `.grep`) that has not run to its end: the gather itself, or a single-source pipe stage above
-    /// one. Such a list may never end (`gather { take $_ for 1..* }`), so a
-    /// streaming method stages over it instead of forcing it (#22017).
+    /// Whether this is a closure sequence with an end value it has not met
+    /// yet. A built-in generator (`1 ... 20000`) runs no code of the program
+    /// and always ends, so it does not count.
+    // Cost: O(1), one lock read.
+    pub fn has_unmet_closure_endpoint(&self) -> bool {
+        self.closure_seq.as_ref().is_some_and(|state| {
+            let state = state.lock().unwrap_or_else(|e| e.into_inner());
+            state.endpoint.is_some() && state.native.is_none() && !state.finished
+        })
+    }
+
+    /// Whether this list draws its elements from a gather (or a
+    /// `.map`/`.grep`) that has not run
+    /// to its end, or from a closure sequence that has not met its end value:
+    /// the source itself, or a single-source pipe stage above one. Such a
+    /// list may never end (`gather { take $_ for 1..* }`,
+    /// `1, { $_ + 2 } ... 8`), so a streaming method stages over it instead
+    /// of forcing it (#22017, #24400).
     /// Multi-operand adaptors (zip, cross, concat, ...) answer `false`.
     // Cost: O(p), p = pipe stages walked, one lock read each.
-    pub fn draws_on_open_gather(&self) -> bool {
+    pub fn draws_on_open_source(&self) -> bool {
         let Some(spec) = self.lazy_pipe.as_ref() else {
-            return (self.coroutine.is_some() || self.is_from_gather()) && !self.gather_finished();
+            return ((self.coroutine.is_some() || self.is_from_gather())
+                && !self.gather_finished())
+                || self.has_unmet_closure_endpoint();
         };
         let spec = spec.lock().unwrap_or_else(|e| e.into_inner());
         if spec.adaptor.is_some() {
@@ -346,7 +365,7 @@ impl LazyList {
         let source = spec.source.clone();
         drop(spec);
         match source.view() {
-            ValueView::LazyList(ll) => ll.draws_on_open_gather(),
+            ValueView::LazyList(ll) => ll.draws_on_open_source(),
             ValueView::Seq(body) => body.is_gather_source() || body.is_map_grep_source(),
             _ => false,
         }
@@ -485,11 +504,13 @@ impl LazyList {
 
     /// Whether `.map`/`.grep` on this list appends a lazy pipe stage
     /// (`is_lazy_pipe_source`) rather than forcing the list first: a pipe, an
-    /// infinite spec, a gather, a cat pull, or an explicitly `.lazy` finite
+    /// infinite spec, a closure sequence that has not met its end, a gather, a
+    /// cat pull, or an explicitly `.lazy` finite
     /// list, whose map is still a lazy Seq in Rakudo (#10918).
     pub fn map_grep_appends_stage(&self) -> bool {
         self.lazy_pipe.is_some()
             || self.is_infinite_spec()
+            || self.has_unmet_closure_endpoint()
             || self.is_from_gather()
             || self.cat_pull.is_some()
             || (self.is_lazy_marked() && self.is_cache_only())

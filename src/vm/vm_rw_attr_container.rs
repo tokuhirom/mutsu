@@ -29,12 +29,14 @@ use crate::value::{Value, ValueView};
 /// (`has @.a`, or `$!v := @a`). What a `$` attribute was assigned is itemized
 /// and sits in the attribute's Scalar, so it is not: `$o.v = [1, 2]` followed by
 /// `my $t := $o.v; $t = 5` replaces the Array (#23584).
-// Cost: O(1).
+// Cost: O(1); O(d) for a mixin, d = the mixins around the value.
 fn is_its_own_container(held: &Value) -> bool {
     match held.view() {
         ValueView::Array(_, kind) => !kind.is_itemized(),
         ValueView::Hash(_) => !held.hash_is_itemized(),
-        ValueView::Mixin(..) => true,
+        // `$!id = "q" but R` is a value in the Scalar like any other; an
+        // `@.a` with a role mixed in is still the Array.
+        ValueView::Mixin(inner, _) => is_its_own_container(inner),
         _ => false,
     }
 }
