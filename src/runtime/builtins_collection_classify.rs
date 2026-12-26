@@ -2,6 +2,31 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
+    /// The error of `classify` or `categorize` (`name`) with a test that can
+    /// neither be called nor looked up in.
+    // Cost: O(1) type checks.
+    fn classify_test_refusal(&mut self, name: &str, test: &Value) -> Option<RuntimeError> {
+        let test = test.deref_container().descalarize().clone();
+        let undefined = matches!(test.view(), ValueView::Package(_) | ValueView::Nil);
+        if matches!(test.view(), ValueView::Junction { .. })
+            || !undefined
+                && ["Callable", "Associative", "Iterable"]
+                    .into_iter()
+                    .any(|role| self.type_matches_value(role, &test))
+        {
+            return None;
+        }
+        let smiley = if undefined { 'U' } else { 'D' };
+        let type_name = crate::value::what_type_name(&test);
+        Some(super::methods_signature_errors::make_multi_no_match_error_detailed(
+            &format!("{name}-list"),
+            "Hash[Mu,Mu,Any]",
+            true,
+            &format!("{type_name}:{smiley}, List:D"),
+            &[],
+        ))
+    }
+
     /// Cost: O(e * d) average, e = elements of the source, d = key path length
     /// (1 for a plain classify; categories per element for `categorize`): one
     /// mapper call and one amortized hash upsert per key per element, plus the
@@ -184,6 +209,10 @@ impl Interpreter {
         let Some(mapper) = mapper else {
             return Ok(into_target.unwrap_or_else(|| Value::hash(ValueMap::default())));
         };
+
+        if let Some(refused) = self.classify_test_refusal(name, &mapper) {
+            return Err(refused);
+        }
 
         // A list element that is a named-marker `Pair` is data here, not a
         // call-site named argument — decay it to a positional `ValuePair` so

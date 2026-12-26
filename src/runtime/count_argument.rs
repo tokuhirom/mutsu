@@ -373,8 +373,10 @@ impl Interpreter {
         if args.iter().any(is_failure) && function_reads_values(name) {
             args.iter().try_for_each(Self::unhandled_failure_error)?;
         }
+        let bound = self.bind_core_candidate(name, args)?;
+        let args = bound.as_deref().unwrap_or(args);
         if args.len() < 2 || !may_need_reading(args) {
-            return Ok(None);
+            return Ok(bound);
         }
         let positions = if crate::sym_in!(name, "substr") {
             1..3
@@ -383,14 +385,14 @@ impl Interpreter {
         } else if crate::sym_in!(name, "head" | "tail" | "skip" | "pick" | "roll") {
             0..1
         } else {
-            return Ok(None);
+            return Ok(bound);
         };
         for count in args.iter().skip(positions.start).take(positions.len()) {
             Self::unhandled_failure_error(count)?;
         }
         let objects = self.object_counts(&args[0], name, args, positions.start)?;
         let read = self.read_counts(objects.as_deref().unwrap_or(args), positions)?;
-        Ok(read.or(objects))
+        Ok(read.or(objects).or(bound))
     }
 
     /// A `[ ]` subscript with each `Complex`, alone or in a slice, read as the

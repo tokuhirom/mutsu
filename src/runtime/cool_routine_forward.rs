@@ -43,7 +43,91 @@ const FAILURE_THROWING_ROUTINES: &[&str] = &[
     "cis", "polymod", "expmod", "is-prime", "lsb", "msb",
 ];
 
+/// Whether the native arm of the routine `name` reads some argument in `args`
+/// as text or as a number that only the method can judge: a `Whatever`, a
+/// code object, a pair or a set is no `Cool`, and a list has a number of its
+/// own.
+// Cost: O(a), a = arguments.
+fn method_judges(name: &str, args: &[Value]) -> bool {
+    let bare = |arg: &Value| arg.deref_container().descalarize().clone();
+    let no_cool = |value: &Value| {
+        matches!(
+            value.view(),
+            ValueView::Whatever
+                | ValueView::ValuePair(..)
+                | ValueView::Sub(_)
+                | ValueView::Routine { .. }
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+        ) || matches!(value.view(), ValueView::Instance { class_name, .. }
+            if matches!(class_name.as_str(), "Date" | "DateTime"))
+    };
+    let undefined =
+        |value: &Value| matches!(value.view(), ValueView::Package(_) | ValueView::Nil);
+    let Some(first) = args.first().map(bare) else {
+        return false;
+    };
+    match name {
+        "lc" | "uc" | "fc" | "tc" | "tclc" | "wordcase" | "flip" | "chars" | "chomp" | "chop"
+        | "ord" | "ords" | "chr" | "uniname" | "uninames" | "unival" | "univals" | "uniprop"
+        | "uniprops" | "unimatch" | "index" | "rindex" | "indices" | "substr" => no_cool(&first),
+        "samecase" | "samemark" => {
+            let unfit = |value: &Value| no_cool(value) || undefined(value);
+            unfit(&first) || args.get(1).is_some_and(|arg| unfit(&bare(arg)))
+        }
+        "floor" | "ceiling" => {
+            no_cool(&first) || matches!(first.view(), ValueView::Bool(_) | ValueView::Complex(..))
+        }
+        "is-prime" => first.is_range() || matches!(first.view(), ValueView::Array(..) | ValueView::Hash(_)),
+        "round" => {
+            matches!(first.view(), ValueView::Bool(_) | ValueView::Complex(..))
+                || args.len() == 2
+                && args.iter().map(bare).any(|arg| {
+                    !matches!(
+                        arg.view(),
+                        ValueView::Int(_)
+                            | ValueView::BigInt(_)
+                            | ValueView::Num(_)
+                            | ValueView::Rat(..)
+                            | ValueView::Package(_)
+                            | ValueView::Nil
+                    )
+                })
+        }
+        "roots" => args.get(1).is_some_and(|arg| undefined(&bare(arg))),
+        "permutations" => first.is_range(),
+        "split" => {
+            args.len() > 1
+                && (undefined(&first)
+                    || matches!(first.view(), ValueView::Whatever | ValueView::Sub(_) | ValueView::Routine { .. }))
+        }
+        // The method lists a value that is no list first.
+        "duckmap" | "deepmap" => args.len() == 2 && bare(&args[1]).is_scalar_leaf(),
+        _ => false,
+    }
+}
+
 impl Interpreter {
+    /// `NAME($x, ...)` as `$x.NAME(...)`, which is what the setting's routine
+    /// does, where the native arm would read an argument it cannot judge;
+    /// `None` for every other call.
+    // Cost: O(a), a = arguments, or that of the method.
+    pub(super) fn routine_by_its_method(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !method_judges(name, args) {
+            return None;
+        }
+        // `duckmap(&op, $x)` and `split($needle, $x)` name the invocant last.
+        let at = usize::from(matches!(name, "duckmap" | "deepmap" | "split"));
+        let mut rest = args.to_vec();
+        let target = rest.remove(at).deref_container().descalarize().clone();
+        Some(self.call_method_with_values(target, name, rest))
+    }
+
     /// A numeric routine works on values: what `abs(f())` gets for the `$x`
     /// that `f` answers is the variable's container (#24116).
     // Cost: O(a), a = arguments.

@@ -96,30 +96,12 @@ pub(crate) fn native_function_variadic(
         }
         // Cost: O(e), e = codepoints passed.
         "chrs" => {
-            let mut result = String::new();
-            let push_chr = |result: &mut String, v: &Value| -> Result<(), RuntimeError> {
-                let code = match v.view() {
-                    ValueView::Int(i) => i,
-                    ValueView::Num(f) => f as i64,
-                    _ => v.to_string_value().parse::<i64>().unwrap_or(-1),
-                };
-                // A literal U+10FFFD is escaped (ADR-17800).
-                crate::grapheme_break::push_codepoint(
-                    result,
-                    crate::builtins::str_prim::codepoint::chr_char(code)?,
-                );
-                Ok(())
-            };
-            for arg in args {
-                // Flatten Array/Range/Seq/Slip just like the slurpy `*@codes`
-                // signature so chrs(72..74) / chrs((72,73,74)) work.
-                for item in crate::runtime::utils::value_to_list(arg) {
-                    if let Err(e) = push_chr(&mut result, &item) {
-                        return Some(Err(e));
-                    }
-                }
-            }
-            Some(Ok(Value::str(crate::builtins::nfc(result))))
+            // The slurpy `*@codes` flattens (`chrs(72..74)`).
+            let codes = args.iter().flat_map(crate::runtime::utils::value_to_list);
+            Some(crate::builtins::method_table::collections::any_misc::chrs(
+                &Value::array(codes.collect()),
+                &[],
+            ))
         }
         // Cost: O(sum e_i + n * min(e_i)), e_i = elements of the i-th of n lists
         // (each copied whole). A lazy/infinite column never reaches here: the
