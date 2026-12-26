@@ -221,42 +221,29 @@ fn check_multi_underscore(input: &str) -> Result<(), PError> {
     Ok(())
 }
 
-/// Refuse a word operator or statement modifier glued to the end of a number
-/// (`1x 4`, `0x⒋`, `1if $c`): a number ends where no word goes on, so rakudo
-/// reads neither (`Confused`). A postfix the program declared (`5min`) is fine,
+/// Refuse a word glued to the end of a number (`1x 4`, `0x⒋`, `1if $c`, `5a`):
+/// a number ends where no word goes on (`Confused`). A postfix the program declared (`5min`) is fine,
 /// and so is a word after a literal that ends in no digit (`½x 4`,
 /// `:16<FF>x 2`). `literal` is the number as written.
-// Cost: O(w), w = length of the word after the number.
+// Cost: O(p), p = the postfixes the program declared.
 pub(super) fn refuse_glued_word(literal: &str, rest: &str) -> Result<(), PError> {
     if !rest.starts_with(|c: char| c.is_ascii_alphabetic())
         || !literal.ends_with(|c: char| c.is_ascii_alphabetic() || decimal_digit_value(c).is_some())
     {
         return Ok(());
     }
-    let end = rest
-        .find(|c: char| {
-            // A letter number (`ↂ`) is no letter of a name: `1xↂ` is `x` too.
-            let letter = c.is_alphabetic() && !c.is_numeric();
-            !(letter || c.is_ascii_digit() || c == '_')
-        })
-        .unwrap_or(rest.len());
-    let word = &rest[..end];
-    let modifier = matches!(
-        word,
-        "if" | "unless" | "with" | "without" | "for" | "while" | "until" | "given" | "when"
-    );
-    let infix =
-        |op: &str| crate::core_infix_names::rakudo_declares_infix(op) || matches!(op, "ff" | "fff");
-    // `3R- 4`, `3Rx 4`: a reversed operator is one word with its `R`.
-    let reversed = rest.strip_prefix('R').is_some_and(|op| {
-        infix(&word[1..]) || crate::core_infix_names::longest_core_symbolic_infix(op).is_some()
-    });
-    if (modifier || reversed || infix(word))
-        && crate::parser::stmt::simple::match_user_declared_postfix_op(rest).is_none()
-    {
-        return Err(make_confused_error("a word glued to a number"));
+    if crate::parser::stmt::simple::match_user_declared_postfix_op(rest).is_some() {
+        return Ok(());
     }
-    Ok(())
+    let message = crate::ast::compile_error::ErrAttr::str_from("Confused");
+    let exception = crate::ast::compile_error::CompileError::make_exception(
+        "X::Syntax::Confused",
+        &[("message", message.clone()), ("reason", message)],
+    );
+    Err(PError::fatal_with_exception(
+        "Confused".to_string(),
+        Box::new(exception),
+    ))
 }
 
 fn hex_alpha_value(c: char) -> Option<u32> {

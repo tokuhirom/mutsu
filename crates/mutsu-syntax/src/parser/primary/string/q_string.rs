@@ -348,7 +348,8 @@ fn quoted_content(
         let items = parse_quotewords_items(content, &flags)?;
         return Ok((rest, word_quote_node(&flags, content, items)));
     }
-    let expr = process_content_with_flags(content, &flags)?;
+    let expr = process_content_with_flags(content, &flags)
+        .map_err(|error| error.within(after_q, content))?;
 
     // Apply post-processing (execute, word-split, format)
     apply_post_processing(rest, expr, &flags)

@@ -1178,6 +1178,16 @@ impl Parser {
         }
     }
 
+    /// Skip a `&` written before the first term of a conjunct.
+    // Cost: O(w), w = leading whitespace.
+    fn skip_leading_and(&mut self) {
+        let start = self.pos;
+        self.skip_whitespace();
+        if !(self.consume_if('&') && self.chars.get(self.pos) != Some(&'&')) {
+            self.pos = start;
+        }
+    }
+
     /// Skip a `&&` written before the first term of a branch.
     // Cost: O(w), w = leading whitespace.
     fn skip_leading_sequential_and(&mut self) {
@@ -1198,16 +1208,16 @@ impl Parser {
     ) -> Option<RegexNode> {
         // A leading `&` (`/a |& b/`, `/& a/`) opens no empty conjunct;
         // rakudo drops it, as it drops a leading `|`.
-        let before_leading = self.pos;
-        self.skip_whitespace();
-        if !(self.consume_if('&') && self.chars.get(self.pos) != Some(&'&')) {
-            self.pos = before_leading;
-        }
+        self.skip_leading_and();
         let mut operands = vec![self.parse_sequence(stops, sequential_interpolation)?];
         let mut sequential_operators = Vec::new();
         while self.chars.get(self.pos) == Some(&'&') {
             self.pos += 1;
-            sequential_operators.push(self.consume_if('&'));
+            let sequential = self.consume_if('&');
+            if sequential {
+                self.skip_leading_and();
+            }
+            sequential_operators.push(sequential);
             operands.push(self.parse_sequence(stops, false)?);
         }
         if operands.len() == 1 {

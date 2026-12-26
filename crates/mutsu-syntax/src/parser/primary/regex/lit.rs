@@ -214,7 +214,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         if rest.starts_with('(') {
             return Err(PError::expected("regex delimiter"));
         }
-        let (spec, adverbs) = parse_match_adverbs(rest, "rx")?;
+        let (spec, adverbs) =
+            parse_match_adverbs(rest, "rx").map_err(|error| error.or_at(input))?;
         let pre_ws_len = spec.len();
         let (spec, _) = ws(spec)?;
         let had_ws = spec.len() != pre_ws_len;
@@ -378,7 +379,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     {
         let has_adverbs = starts_with_adverb(after_ss);
         let (spec, mut adverbs) = if has_adverbs {
-            parse_match_adverbs(after_ss, "s")?
+            parse_match_adverbs(after_ss, "s").map_err(|error| error.or_at(input))?
         } else {
             (after_ss, MatchAdverbs::default())
         };
@@ -431,7 +432,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
                     if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch));
+                        return Err(malformed_replacement_error(close_ch).or_at(r2));
                     }
                     if let Some((replacement, rest)) = replacement_scan {
                         let pattern_raw = pattern;
@@ -507,7 +508,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         // Parse optional adverbs between s and delimiter
         let has_adverbs = starts_with_adverb(after_s);
         let (spec, adverbs) = if has_adverbs {
-            parse_match_adverbs(after_s, "s")?
+            parse_match_adverbs(after_s, "s").map_err(|error| error.or_at(input))?
         } else {
             (after_s, MatchAdverbs::default())
         };
@@ -553,7 +554,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
                     if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch));
+                        return Err(malformed_replacement_error(close_ch).or_at(r2));
                     }
                     if let Some((replacement, rest)) = replacement_scan {
                         if !is_paired
@@ -681,7 +682,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     // A declared `S` is handled by the `quote_lang_shadowed` check at the top of
     // this function.
     if let Some(after_s) = input.strip_prefix('S') {
-        let (spec, adverbs) = parse_match_adverbs(after_s, "S")?;
+        let (spec, adverbs) =
+            parse_match_adverbs(after_s, "S").map_err(|error| error.or_at(input))?;
         // Allow whitespace between adverbs and the delimiter (e.g.
         // `S:g /pattern/replacement/`), mirroring the lowercase `s` parser.
         let pre_ws_len = spec.len();
@@ -722,7 +724,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
                     if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch));
+                        return Err(malformed_replacement_error(close_ch).or_at(r2));
                     }
                     if let Some((replacement, rest)) = replacement_scan {
                         if !is_paired
@@ -837,7 +839,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             let Some(rend) = super::trans::trans_half_end(r, close_ch) else {
                 return Err(PError::fatal(format!(
                     "X::Comp::AdHoc: Malformed replacement part; couldn't find final {close_ch}"
-                )));
+                ))
+                .or_at(r));
             };
             let to = &r[..rend];
             let rest = &r[rend + close_ch.len_utf8()..];
@@ -873,7 +876,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         && !after_m.starts_with("=>")
         && !after_m.starts_with("::")
     {
-        let (spec, mut adverbs) = parse_match_adverbs(after_m, "m")?;
+        let (spec, mut adverbs) =
+            parse_match_adverbs(after_m, "m").map_err(|error| error.or_at(input))?;
         // `m:x(2)(a)`: after a `:` adverb, `(` is a delimiter too (#22962).
         // A compact one (`ms(...)`) is not: that is a call.
         let mut had_adverb = spec.len() != after_m.len();
@@ -881,7 +885,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         // `ms:g/.../`: the compact form takes adverbs of its own.
         if !had_adverb && adverbs.sigspace && spec.starts_with(':') {
             let after = spec;
-            (spec, adverbs) = parse_match_adverbs(after, "m")?;
+            (spec, adverbs) =
+                parse_match_adverbs(after, "m").map_err(|error| error.or_at(input))?;
             adverbs.sigspace = true;
             had_adverb = spec.len() != after.len();
         }
@@ -982,7 +987,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| matches!(c, ';' | '}' | ')' | ']' | ','))
     {
-        return Err(crate::parser::stmt::class::null_regex_error());
+        return Err(crate::parser::stmt::class::null_regex_error().or_at(after));
     }
     // Bare /pattern/
     if let Some(r) = input.strip_prefix('/') {

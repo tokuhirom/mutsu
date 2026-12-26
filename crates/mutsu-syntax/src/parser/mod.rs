@@ -1737,7 +1737,16 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         {
             return render_parse_error(source, dangling);
         }
-        let near_offset = consumed + leading_ws_bytes(tail);
+        // An infix where a term belongs is reported right after it.
+        let after_infix = e
+            .typed_convention_message()
+            .is_some_and(|message| message.starts_with("X::Syntax::InfixInTermPosition"));
+        let blanks = if after_infix {
+            0
+        } else {
+            leading_ws_bytes(tail)
+        };
+        let near_offset = consumed + blanks;
         let (line_num, col_num) = line_col_at_offset(source, near_offset);
         // One of the alternatives that failed here may have diagnosed the
         // input precisely and named its Raku exception class in the

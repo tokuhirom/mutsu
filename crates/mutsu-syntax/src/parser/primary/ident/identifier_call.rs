@@ -709,6 +709,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         }
     }
 
+    super::lone_keyword::refuse(&name, rest)?;
+
     // Try to extend the identifier with colon-pair adverbs (e.g. meow:foo<bar>)
     // if the extended name matches a known user-defined sub.
     let rest = if let Some((extended_rest, extended_name)) =

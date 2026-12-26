@@ -26,13 +26,21 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
     let Some(source) = source else {
         return err;
     };
-    if err.column().is_some() {
-        return err;
-    }
     let Some(exception) = err.exception.as_deref().cloned() else {
         return err;
     };
-    let from = err.line().map_or(0, |line| line_offset(source, line));
+    // A placeholder in a routine with a signature is refused where the routine
+    // starts.
+    let routine = err
+        .parse_pos()
+        .filter(|_| class_of(&exception).as_deref() == Some("X::Signature::Placeholder"));
+    if err.column().is_some() && routine.is_none() {
+        return err;
+    }
+    let from = match routine {
+        Some(pos) => source.char_indices().nth(pos).map_or(source.len(), |(at, _)| at),
+        None => err.line().map_or(0, |line| line_offset(source, line)),
+    };
     let text = |key: &str| attribute(&exception, key).map(|value| value.to_string_value());
     match class_of(&exception).as_deref() {
         Some("X::InvalidType") => {
@@ -81,6 +89,24 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
                 place(&mut err, &exception, source, at);
             }
         }
+        Some("X::Placeholder::Mainline" | "X::Placeholder::Block" | "X::Signature::Placeholder") => {
+            let Some(name) = text("placeholder") else {
+                return err;
+            };
+            if let Some(at) = find(source, from, &name, &Ahead::Use) {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Comp::Trait::Unknown") => {
+            let (Some(name), Some(declaring)) = (text("subtype"), text("declaring")) else {
+                return err;
+            };
+            if let Some(at) = find(source, from, &name, &Ahead::Word(&["is"]))
+                .and_then(|end| carrier_of(&source[from..end - name.len()], declaring.trim()))
+            {
+                place(&mut err, &exception, source, from + at);
+            }
+        }
         Some("X::Comp::Group") => return place_declaration_type(err, &exception, source, from),
         _ => {}
     }
@@ -124,6 +150,24 @@ fn place_declaration_type(
     place(&mut err, &sorrow, source, end);
     err.set_grouped(vec![malformed]);
     err
+}
+
+/// Where in `before`, the text up to the name of a trait, what carries the trait
+/// is named: `declaring` is "a parameter", "variable" or the declarator.
+// Cost: O(n), n = length of `before`.
+fn carrier_of(before: &str, declaring: &str) -> Option<usize> {
+    let behind = |at: usize| before.len() - before[at..].trim_start().len();
+    match declaring {
+        "a parameter" => {
+            let list = before.rfind(['(', ',']).map(|at| at + 1);
+            list.max(before.rfind("->").map(|at| at + 2)).map(behind)
+        }
+        "variable" | "an attribute" => before.rfind(['$', '@', '%', '&']),
+        _ => {
+            let at = before.rfind(&format!("{declaring} "))?;
+            Some(behind(at + declaring.len()))
+        }
+    }
 }
 
 /// `err`, the refused composition of the class `name`, pointing at that name

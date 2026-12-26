@@ -663,6 +663,7 @@ impl Interpreter {
         let (mut stmts, finish_content) = match parse_result {
             Ok(parsed) => parsed,
             Err(e) => {
+                let e = super::type_name_place::place_type_name(e, Some(&preprocessed));
                 // A module the parse already loaded registered its END phasers
                 // (ADR-17558), and rakudo runs them when the compile fails
                 // afterwards, under `-c` too: report the error first, then END.

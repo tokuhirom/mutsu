@@ -233,7 +233,8 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     if let Some(prefixes) = duplicated_prefix_run(input) {
         return Err(PError::from_typed(
             crate::ast::compile_error::CompileError::duplicated_prefix(prefixes),
-        ));
+        )
+        .or_at(&input[prefixes.len()..]));
     }
     // A single `!` prefix in front of the run is still the same ambiguity, and
     // it cannot be resolved by recursing into `prefix_expr` on the tail:
@@ -248,7 +249,8 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     {
         return Err(PError::from_typed(
             crate::ast::compile_error::CompileError::duplicated_prefix(prefixes),
-        ));
+        )
+        .or_at(&after_bang[prefixes.len()..]));
     }
     if let Some(rest) = input.strip_prefix("++⚛") {
         let (rest, expr) = postfix_expr(rest)?;
@@ -575,6 +577,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         )
     {
         let r = &input[4..];
+        crate::parser::primary::ident::lone_keyword::refuse("lazy", r)?;
         let (r, _) = ws(r)?;
         // Try to parse as `lazy for ...` first
         if let Ok((r2, stmt)) = crate::parser::stmt::lazy_for_stmt_pub(r) {
@@ -628,6 +631,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         )
     {
         let r = &input[5..];
+        crate::parser::primary::ident::lone_keyword::refuse("hyper", r)?;
         let (r, _) = ws(r)?;
         if let Ok((r2, stmt)) = crate::parser::stmt::hyper_for_stmt_pub(r) {
             return Ok((r2, Expr::DoStmt(Box::new(stmt))));
@@ -659,6 +663,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         )
     {
         let r = &input[4..];
+        crate::parser::primary::ident::lone_keyword::refuse("race", r)?;
         let (r, _) = ws(r)?;
         if let Ok((r2, stmt)) = crate::parser::stmt::race_for_stmt_pub(r) {
             return Ok((r2, Expr::DoStmt(Box::new(stmt))));
@@ -689,6 +694,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         )
     {
         let r = &input[5..];
+        crate::parser::primary::ident::lone_keyword::refuse("eager", r)?;
         let (r, _) = ws(r)?;
         let operand_start = r;
         let (r, expr) = parse_prefix_listop_operand(r)?;

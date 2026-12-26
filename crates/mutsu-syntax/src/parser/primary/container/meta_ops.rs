@@ -616,6 +616,10 @@ pub fn try_inline_modifier(
                 rest = r;
                 break;
             }
+            // `(1 if 1 if 1)`: one modifier (a condition and a loop) at most.
+            if let Some(error) = crate::parser::stmt::modifier::pending_extra_modifier_error(r) {
+                return Err(error);
+            }
             let (r2, next_stmt) = parse_statement_modifier(r, modified_stmt)?;
             if r2.len() == r.len() {
                 return Err(PError::fatal_at(

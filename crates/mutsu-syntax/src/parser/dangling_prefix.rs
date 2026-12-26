@@ -25,8 +25,10 @@ fn symbol_at(text: &str) -> Option<&'static str> {
 /// Whether nothing at the start of `text` (after whitespace) can be an operand.
 // Cost: O(w), w = whitespace at the start of `text`.
 fn ends_here(text: &str) -> bool {
+    // `^..5`: a range operator.
+    let range = text.starts_with("..") && !text.starts_with("...");
     let text = text.trim_start();
-    text.is_empty() || text.starts_with([';', ')', ']', '}', ','])
+    range || text.is_empty() || text.starts_with([';', ')', ']', '}', ','])
 }
 
 /// The error for the prefix without operand that a parse of `source` stopped
@@ -35,6 +37,12 @@ fn ends_here(text: &str) -> bool {
 // Cost: O(w + p), w = the whitespace around, p = operators in a row there.
 pub(super) fn error_at(source: &str, at: usize) -> Option<PError> {
     let (before, tail) = source.split_at_checked(at)?;
+    // `say // 1`: a regex, not an infix, where a term belongs.
+    if let Some(after) = tail.trim_start().strip_prefix("//")
+        && !super::source_ends_with_term(before)
+    {
+        return Some(super::stmt::class::null_regex_error().or_at(after));
+    }
     let (start, operator) = operator_ahead(source, at + (tail.len() - tail.trim_start().len()))
         .or_else(|| ends_here(tail).then(|| operator_behind(before)).flatten())?;
     // `1 ||`, `1 ?? 2 !!`: the end of an infix, which misses its own operand.
