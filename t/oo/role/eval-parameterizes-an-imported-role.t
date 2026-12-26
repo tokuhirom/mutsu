@@ -1,5 +1,5 @@
 use Test;
-use lib $?FILE.IO.parent(2).add('lib');
+use lib $?FILE.IO.parent(3).add('lib');
 use EvalImportedRoleBase;
 use EvalImportedRoleMore;
 

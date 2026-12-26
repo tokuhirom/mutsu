@@ -33,6 +33,7 @@ both	S02-names/more-lookups	and MY::.{q[$*k]} finds and binds the dynamic variab
 both	S02-names/more-lookups	import PROCESS <%ENV> brings the environment in under its plain name
 both	S02-names/more-lookups	under 6.d MY:: in a block finds the variables and classes around it, by name and by key
 both	S02-names/programs	DYNAMIC:: by its name in a string finds a variable without the star, and the process variables with it
+both	S02-names/programs	DYNAMIC:: in a block in the spelling $DYNAMIC::x looks at the one who calls the block
 both	S02-names/programs	MY:: in an inner block binds a variable of the block around it
 #24491	S02-names/programs	OUTER:: and OUTERS:: go by the text and not by the caller
 both	S02-names/programs	binding through DYNAMIC:: binds in GLOBAL:: if the name is there, else in PROCESS::, and reads them in that order
