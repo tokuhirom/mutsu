@@ -1,5 +1,5 @@
 //! Signatures ending in plain slurpies the light closure call can bind once
-//! the surplus arguments are packed (#17497): `-> *@x`, `-> $a, *@r, *%o`,
+//! the surplus arguments are packed (#17497): `-> *@x`, `-> +@x`, `-> $a, *@r, *%o`,
 //! `-> |c`.
 //!
 //! The call packs what the fixed parameters leave into one Array
@@ -17,8 +17,11 @@ pub struct LightSlurpyParams {
     pub params: Box<[LightDefParam]>,
     /// How many parameters come before the slurpies.
     pub fixed: usize,
-    /// Whether a `*@x` takes the surplus.
+    /// Whether a `*@x` or `+@x` takes the surplus.
     pub list: bool,
+    /// Whether that list is a `+@x`, which a lone array argument fills with its
+    /// elements.
+    pub onearg: bool,
     /// Whether the body may write an element of the `*@x` or hand out its
     /// container ([`ParamDef::elems_exposed`]).
     pub exposed: bool,
@@ -30,7 +33,7 @@ pub struct LightSlurpyParams {
 }
 
 /// The [`LightSlurpyParams`] of `param_defs`; `None` when the signature ends in
-/// no plain `*@x`, `*%x` or `|c`, or when another parameter needs the general
+/// no plain `*@x`, `+@x`, `*%x` or `|c`, or when another parameter needs the general
 /// binder.
 // Cost: O(p + t), p = parameter count, t = the parameters' total trait count
 // and name lengths.
@@ -53,6 +56,7 @@ pub fn light_slurpy_params(param_defs: &[ParamDef]) -> Option<LightSlurpyParams>
         params,
         fixed,
         list: tail[0].name.starts_with('@'),
+        onearg: tail[0].onearg,
         exposed: tail[0].elems_exposed,
         hash: tail[slurpies - 1].name.starts_with('%'),
         capture: tail[0].sigilless,
