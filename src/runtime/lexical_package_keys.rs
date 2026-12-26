@@ -66,8 +66,10 @@ impl Interpreter {
                 let (pkg, short) =
                     crate::qualified::split_qualified(crate::qualified::known_symbol(name))?;
                 // A class of a `unit module M` is stored under `M::X`.
-                let storage = self
-                    .resolve_lexical_type_key(pkg.as_str())
+                // `M::A::f` does not reach the `my class A` of `M` from outside.
+                let storage = (!crate::qualified::is_qualified(pkg))
+                    .then(|| self.resolve_lexical_type_key(pkg.as_str()))
+                    .flatten()
                     .or_else(|| self.resolve_type_in_current_package(pkg.as_str()))
                     .filter(|storage| storage != pkg.as_str())?;
                 Some(crate::qualified::qualified_text(&storage, short.as_str()))
