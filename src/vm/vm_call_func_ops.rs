@@ -2191,7 +2191,7 @@ impl Interpreter {
                 name_idx,
                 arity,
                 arg_sources_idx,
-                0,
+                crate::vm::vm_call_helpers::native_args_mask(code, arg_sources_idx),
                 static_arg_types,
                 compiled_fns,
             );

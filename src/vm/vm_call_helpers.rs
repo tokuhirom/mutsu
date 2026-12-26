@@ -892,6 +892,32 @@ pub(super) fn bound_proxy(arg: &Value) -> Option<Value> {
     None
 }
 
+/// The `literal_native_args` mask of a call whose native arguments are noted
+/// with its argument sources (`&name(...)`).
+// Cost: O(n), n = native arguments of the call.
+pub(super) fn native_args_mask(code: &CompiledCode, arg_sources_idx: Option<u32>) -> u32 {
+    let Some(decode) = arg_sources_idx.and_then(|idx| decoded_arg_sources(code, idx)) else {
+        return 0;
+    };
+    // A `|EXPR` argument moves the positions of the ones after it.
+    if decode.has_slip {
+        return 0;
+    }
+    decode
+        .names
+        .natives()
+        .iter()
+        .filter(|(at, _)| *at < crate::opcode::LITERAL_MASK_SHIFT)
+        .map(|&(at, native)| {
+            if native.with_str(crate::runtime::native_types::native_family) == Some("uint") {
+                crate::opcode::unsigned_native_bits(at as usize)
+            } else {
+                1 << at
+            }
+        })
+        .fold(0, |mask, bits| mask | bits)
+}
+
 /// The site's decoded argument-source list, decoded once per constant.
 // Cost: O(1) once decoded; O(a) the first time, a = arguments.
 pub(super) fn decoded_arg_sources(
