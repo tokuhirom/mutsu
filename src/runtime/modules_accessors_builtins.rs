@@ -91,6 +91,7 @@ mod cool_type_object_gate;
 mod undefined_argument;
 pub(crate) mod undefined_numeric;
 pub(crate) mod inherited_methods;
+pub(crate) mod missing_method_names;
 pub(crate) mod type_object_refusal;
 pub(crate) mod undefined_temporal;
 pub(crate) mod json;

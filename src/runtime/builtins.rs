@@ -969,27 +969,17 @@ impl Interpreter {
             "sink" => {
                 // sink evaluates args and returns Nil.
                 // If the argument is a block/sub, call it first.
-                if let Some(func) = args.first()
-                    && matches!(func.view(), ValueView::Sub(_))
-                {
-                    let value = self.call_sub_value(func.clone(), Vec::new())?;
-                    if let ValueView::Instance {
-                        class_name,
-                        attributes,
-                        ..
-                    } = value.view()
-                        && crate::value::failure_class::is_failure_class(class_name)
-                        && let Some(ex) = attributes.as_map().get(crate::sym!("exception"))
-                    {
-                        let mut err = RuntimeError::new(ex.to_string_value());
-                        err.exception = Some(Box::new(ex.clone()));
-                        return Err(err);
-                    }
-                } else if let Some(ValueView::Instance {
+                let mut sunk = args.first().cloned().unwrap_or(Value::NIL);
+                if matches!(sunk.view(), ValueView::Sub(_)) {
+                    sunk = self.call_sub_value(sunk, Vec::new())?;
+                }
+                if let Some(thrown) = self.throw_failed_control(&sunk, true) {
+                    thrown?;
+                } else if let ValueView::Instance {
                     class_name,
                     attributes,
                     ..
-                }) = args.first().map(Value::view)
+                } = sunk.view()
                     && crate::value::failure_class::is_failure_class(class_name)
                     && let Some(ex) = attributes.as_map().get(crate::sym!("exception"))
                 {

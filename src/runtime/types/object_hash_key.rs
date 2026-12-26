@@ -3,7 +3,8 @@
 use super::*;
 
 impl Interpreter {
-    /// Apply the key parameter's constraint from the hash itself.
+    /// Apply the key parameter's constraint from the hash itself. A hash with
+    /// string keys takes the `.Str` of an undefined or code key, which warns.
     // Cost: O(T + k), T = matching/coercion cost, k = constraint spelling length.
     pub(crate) fn prepare_hash_key_arg(
         &mut self,
@@ -13,6 +14,12 @@ impl Interpreter {
         let hash = hash.deref_container();
         match self.hash_key_type(hash.descalarize()) {
             Some(constraint) => self.prepare_object_hash_key(&constraint, key),
+            None if Self::key_runs_str(&key)
+                && matches!(hash.descalarize().view(), ValueView::Hash(data)
+                    if !data.has_typed_keys()) =>
+            {
+                Ok(Value::str(self.plain_hash_key(&key)?))
+            }
             None => Ok(key),
         }
     }
