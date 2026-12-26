@@ -24,7 +24,7 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        let (left, right) = self.walk_set_operands(left, right)?;
+        let (left, right) = self.walk_set_operands(None, left, right)?;
         let result = self.eval_binary_with_junctions(left, right, f)?;
         self.stack.push(result);
         Ok(())

@@ -121,7 +121,12 @@ impl Interpreter {
             let cl = Some(self.cur_source_line);
             loan_env!(
                 self,
-                check_deprecation_for_method_with_line(method_name, owner_class, msg, cl,)
+                check_deprecation_for_method_with_line(
+                    method_name,
+                    method_def.declaring_role().unwrap_or(owner_class),
+                    msg,
+                    cl,
+                )
             );
         }
         // Build the base (self) value
@@ -1514,7 +1519,12 @@ impl Interpreter {
         if let Some(ref msg) = method_def.deprecated_message {
             loan_env!(
                 self,
-                check_deprecation_for_method_with_line(method_name, owner_class, msg, None,)
+                check_deprecation_for_method_with_line(
+                    method_name,
+                    method_def.declaring_role().unwrap_or(owner_class),
+                    msg,
+                    None,
+                )
             );
         }
 

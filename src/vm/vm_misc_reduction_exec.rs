@@ -615,6 +615,15 @@ impl Interpreter {
             for item in &mut list {
                 *item = item.deref_container();
             }
+            if list.len() > 1 && callable.is_none() {
+                // The first step of a `(+)` may take two lists as they are.
+                let whole = crate::runtime::SetOp::from_op(base_op).is_some_and(|op| {
+                    crate::vm::vm_set_ops::adds_lists_whole(op, &list[0], &list[1])
+                });
+                for item in list.iter_mut().skip(if whole { 2 } else { 0 }) {
+                    *item = self.flat_set_operand(std::mem::replace(item, Value::NIL))?;
+                }
+            }
             // The one-arg rule: `[(|)] $x` is `infix:<(|)>($x)`, which for
             // every set operator is a coercion (`[(|)] 3` is `Set.new(3)`,
             // `[(+)] Set.new("a")` is `("a"=>1).Bag`) -- not the bare operand
