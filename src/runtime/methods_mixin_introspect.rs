@@ -110,6 +110,7 @@ impl Interpreter {
                 }
             }
         }
+        self.methods_of_mixed_in_class(target, &method_name, &mut results);
         self.mixin_of_can_entry(target, &method_name, &mut results);
         Some(Value::array(results))
     }
@@ -211,7 +212,12 @@ impl crate::runtime::type_state::TypeState {
             ValueView::Instance { class_name, .. } => self
                 .class_mro(class_name.as_str())
                 .contains(&crate::symbol::Symbol::intern(&target_name)),
-            _ => inner.isa_check(&target_name),
+            _ => {
+                inner.isa_check(&target_name)
+                    || self
+                        .mixin_role_classes(mixins)
+                        .contains(&Symbol::intern(&target_name))
+            }
         };
         Some(Value::truth(result))
     }

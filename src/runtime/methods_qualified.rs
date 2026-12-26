@@ -734,7 +734,8 @@ impl Interpreter {
                 crate::vm::vm_stats::record_dispatch_entry_outcome("qualifieddispatch", "notfound");
             }
         }
-        if let Some((owner, method_def)) = resolved {
+        if let Some((owner, mut method_def)) = resolved {
+            self.types.bind_composing_class(inst_class, owner, &mut method_def);
             // A `.wrap` of the method wraps the owner-bound call too (a
             // Method object called as a value, `$obj.$m()`, #18049), with the
             // owner's candidate as the chain's winner, as ordinary dispatch
@@ -767,6 +768,15 @@ impl Interpreter {
                     }
                     return Some(Err(e));
                 }
+            }
+            if method_def.is_multi
+                && let Some(result) =
+                    self.run_proto_from_class(target, qualifier, actual_method, &args)
+            {
+                if let Some(saved) = saved_role_default_env {
+                    self.env = saved;
+                }
+                return Some(result);
             }
             // A class qualifier named as written resolves the same way for
             // this receiver class until the registry changes: the VM's
@@ -1096,6 +1106,10 @@ impl Interpreter {
                 }
                 Err(err) => return Some(Err(err)),
             }
+            if let Some(result) = self.run_mixin_role_proto(target, qualifier, actual_method, &args)
+            {
+                return Some(result);
+            }
             for def in overloads {
                 if def.is_private
                     || !match self.candidate_args_match(&def, &args) {
@@ -1167,6 +1181,14 @@ impl Interpreter {
                     result
                 }));
             }
+        }
+
+        // A class one of the roles inherits from (`role R is Q`).
+        let class = Symbol::intern(qualifier);
+        if self.classes_from_mixed_in_roles(target).contains(&class)
+            && self.has_user_method(qualifier, actual_method)
+        {
+            return Some(self.call_method_of_mixed_in_class(target, class, actual_method, args));
         }
 
         // 2) Otherwise the qualifier names a class (or compose-time role) reachable
@@ -1388,7 +1410,14 @@ impl Interpreter {
                     None,
                 ));
             }
-            if let Some((_owner, def)) = resolved {
+            if let Some((owner, mut def)) = resolved {
+                self.types.bind_composing_class(Symbol::intern(&pkg_name), owner, &mut def);
+                if def.is_multi
+                    && let Some(result) =
+                        self.run_proto_from_class(target, qualifier, actual_method, &args)
+                {
+                    return Some(result);
+                }
                 let res = self.run_resolved_method_compiled_or_treewalk(
                     &pkg_name,
                     qualifier,

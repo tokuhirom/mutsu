@@ -556,6 +556,13 @@ impl Interpreter {
                     }
                 }
             }
+            if !is_private_call
+                && !matches!(roles, MixinRoles::Behind(_))
+                && let Some(result) = self.run_mixin_role_proto(target, role_name, method, &args)
+            {
+                self.restore_role_params(saved_role_params);
+                return Some(result);
+            }
             // A lone non-multi private method has nothing to fall through to:
             // run it so a failed parameter bind raises its own
             // `X::TypeCheck::Binding::Parameter`, as rakudo does, rather than
@@ -759,13 +766,31 @@ impl Interpreter {
                 return Some(result);
             }
             // Where this composition keeps the body's lexicals, when not in the
-            // role's own package (`keep_mixin_body_lexicals`).
-            let home = mixins
+            // role's own package (`keep_mixin_body_lexicals`; the pun's, for a
+            // role with arguments beside a composition without).
+            let pun_home = match mixins
+                .get(MetaNs::RoleTypeargs.str_key_for_str(role_name))
+                .map(Value::view)
+            {
+                Some(ValueView::Array(type_args, _)) if !light => {
+                    let (_, pun) = crate::runtime::registration_class_augment::parametric_role_pun_name(
+                        role_name,
+                        type_args.as_slice(),
+                    );
+                    let statics = self.lexicals.package_lexicals.read();
+                    let shared = statics.get(pun.as_str()).zip(statics.get(role_name.as_str())).is_some_and(
+                        |(own, plain)| own.keys().any(|name| plain.contains_key(name)),
+                    );
+                    shared.then(|| Symbol::intern(&pun))
+                }
+                _ => None,
+            };
+            let home = pun_home.or_else(|| mixins
                 .get(MetaNs::RoleBodyHome.str_key_for_str(role_name))
                 .and_then(|home| match home.view() {
                     ValueView::Package(home) => Some(home),
                     _ => None,
-                });
+                }));
             if !light {
                 // Match ordinary signature binding: a callable parameter is
                 // installed under `&name`, while the bare `name` entry is absent
@@ -800,7 +825,11 @@ impl Interpreter {
                         Arc::new(Value::package(class_name)),
                         mixins.clone(),
                     )),
-                    _ => None,
+                    _ if inner.is_nil() => None,
+                    _ => Some(Value::mixin_parts(
+                        Arc::new(Value::package(Symbol::intern(&crate::value::what_type_name(inner)))),
+                        mixins.clone(),
+                    )),
                 };
                 if let Some(class_type) = class_type {
                     method_role_bindings.push(("?CLASS".to_string(), class_type));
@@ -908,11 +937,16 @@ impl Interpreter {
                 self.mixin_role_base_deferral(mixins, method, ranked)
             } else {
                 // A native inner value has no `MethodDef`s: the builtin on it
-                // is the one candidate behind the role's method.
-                vec![super::DeferralEntry::Native {
-                    name: lookup_name.to_string(),
-                    base: super::NativeBase::Value,
-                }]
+                // is the one candidate behind the role's method, unless a class
+                // the roles inherit from has the method.
+                match self.mixed_in_class_deferral(target, method, &args) {
+                    Ok(behind) if !behind.is_empty() => behind,
+                    Ok(_) => vec![super::DeferralEntry::Native {
+                        name: lookup_name.to_string(),
+                        base: super::NativeBase::Value,
+                    }],
+                    Err(e) => return Some(Err(e)),
+                }
             };
             // An open handle or a cat (`$*ARGFILES does R[:reset]`) is a
             // native class instance with no `MethodDef`s either: the native
@@ -1087,6 +1121,14 @@ impl Interpreter {
         if !matches!(roles, MixinRoles::All) {
             return None;
         }
+        if let Some(class) = self.mixed_in_class_answering(target, method) {
+            return Some(self.call_method_of_mixed_in_class(target, class, method, args));
+        }
+        if let Some(name) = method.strip_prefix('!')
+            && let Some(result) = self.call_private_method_of_mixed_in_class(target, name, &args)
+        {
+            return Some(result);
+        }
         // The base class's own `Str`/`Stringy` answers its mixed type object,
         // as `gist` does below (`(C but R).Str` is `C.Str`, #21589).
         if matches!(method, "Str" | "Stringy")
@@ -1209,6 +1251,9 @@ pub(super) enum MixinRoles<'a> {
     After(&'a str),
     /// This one alone.
     Only(&'a str),
+    /// The candidates of this one, behind the role's `proto method`: the `{*}`
+    /// of its body.
+    Behind(&'a str),
 }
 
 impl MixinRoles<'_> {
@@ -1218,7 +1263,7 @@ impl MixinRoles<'_> {
         match self {
             Self::All => newest_first,
             Self::After(role) => at(role).map_or(&[], |i| &newest_first[i + 1..]),
-            Self::Only(role) => at(role).map_or(&[], |i| &newest_first[i..=i]),
+            Self::Only(role) | Self::Behind(role) => at(role).map_or(&[], |i| &newest_first[i..=i]),
         }
     }
 }

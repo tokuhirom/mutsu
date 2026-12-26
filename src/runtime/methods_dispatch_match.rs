@@ -481,7 +481,7 @@ impl Interpreter {
                                 let ct = caps.target_or_new(&text);
                                 self.reduce_regex_captures_made(caps, Some(&ct));
                             }
-                            Value::make_match_object_full(
+                            Value::make_match_object_full_visible(
                                 caps.from as i64,
                                 caps.to as i64,
                                 &caps.positional,

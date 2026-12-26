@@ -1,6 +1,5 @@
 use crate::value::StmtConstantExt;
 use super::super::*;
-use crate::value::ValueMap;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// `$/` and the capture variables of the running scope, saved by
@@ -108,87 +107,6 @@ impl Interpreter {
                 crate::value::ArrayKind::List,
             ),
         );
-    }
-
-    pub(in crate::runtime) fn apply_single_regex_captures(&mut self, captures: &RegexCaptures) {
-        // `.from`/`.to` convert their code-point offsets into grapheme indices
-        // through the Match's `.orig`, so every Match built here carries it.
-        let orig: Option<Value> = captures
-            .target()
-            .map(|target| Value::str_arc(target.text().clone()));
-        let make_capture_match = |capture: &str, from: usize, to: usize| {
-            let mut attrs = ValueMap::default();
-            if let Some(orig) = &orig {
-                attrs.insert("orig".to_string(), orig.clone());
-            }
-            attrs.insert("str".to_string(), Value::str(capture.to_string()));
-            attrs.insert("from".to_string(), Value::int(from as i64));
-            attrs.insert("to".to_string(), Value::int(to as i64));
-            attrs.insert("list".to_string(), Value::array(Vec::new()));
-            attrs.insert(
-                "named".to_string(),
-                Value::hash_bare_values(ValueMap::default()),
-            );
-            Value::make_instance(crate::sym!("Match"), attrs)
-        };
-
-        let mut attrs = ValueMap::default();
-        if let Some(orig) = &orig {
-            attrs.insert("orig".to_string(), orig.clone());
-        }
-        attrs.insert("str".to_string(), Value::str(captures.matched_text()));
-        attrs.insert("from".to_string(), Value::int(captures.from as i64));
-        attrs.insert("to".to_string(), Value::int(captures.to as i64));
-        let positional: Vec<Value> = captures
-            .positional
-            .iter()
-            .map(|slot| make_capture_match(&captures.slot_text(slot), slot.from, slot.to))
-            .collect();
-        attrs.insert("list".to_string(), Value::array(positional));
-        let mut named = ValueMap::default();
-        for (k, v) in &captures.named {
-            if k.starts_with(crate::runtime::SILENT_ACTION_MARKER_PREFIX) {
-                continue;
-            }
-            let vals: Vec<Value> = v
-                .nodes
-                .iter()
-                .map(|n| make_capture_match(&captures.span_text(n.from, n.to), n.from, n.to))
-                .collect();
-            if vals.len() == 1 && !v.quantified {
-                named.insert(k.resolve(), vals[0].clone());
-            } else {
-                named.insert(k.resolve(), Value::array(vals));
-            }
-        }
-        // Add hash captures from %<name>=(...) aliasing
-        for (hash_name, entries) in captures.hash_captures() {
-            let mut hash_map: ValueMap = ValueMap::default();
-            for (key, value) in entries {
-                let val: Value = match value {
-                    Some(v) => Value::str(v.clone()),
-                    None => Value::NIL,
-                };
-                hash_map.insert(key.clone(), val);
-            }
-            named.insert(hash_name.clone(), Value::hash_bare_values(hash_map));
-        }
-        attrs.insert("named".to_string(), Value::hash_bare_values(named));
-        let match_obj = Value::make_instance(crate::sym!("Match"), attrs);
-        self.env.assign_match_var(match_obj.clone());
-
-        // Reset stale numeric/named captures before applying new ones.
-        self.reset_capture_env_vars();
-
-        self.env
-            .insert_sym(crate::symbol::wk::capture_index(0), Value::NIL);
-        // Set named capture env vars from the match object's named hash
-        let named_v = match_obj.match_named();
-        if let Some(ValueView::Hash(named_hash)) = named_v.as_ref().map(Value::view) {
-            for (k, v) in named_hash.iter() {
-                self.env.insert(format!("<{}>", k), v.clone());
-            }
-        }
     }
 
     /// Select non-overlapping matches from all matches (for :g/global).
@@ -393,7 +311,7 @@ impl Interpreter {
                 // (and nested captures' `.orig`) reports the source text, matching
                 // the single-match path and `.match(:g)` — the `~~ m:g/.../` path
                 // previously passed `None`, leaving `.orig` empty.
-                Value::make_match_object_full(
+                Value::make_match_object_full_visible(
                     c.from as i64,
                     c.to as i64,
                     &c.positional,
