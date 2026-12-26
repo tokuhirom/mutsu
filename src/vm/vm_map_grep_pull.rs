@@ -474,7 +474,12 @@ impl Interpreter {
             _ => None,
         });
         let _pkg_guard = callback_package
-            .filter(|&pkg| pkg != self.current_package_sym())
+            .filter(|&pkg| {
+                let current = self.current_package_sym();
+                // As `enter_closure_package`: a role method's block stays in
+                // the composition that runs it.
+                pkg != current && !self.runs_in_composition_of(pkg, current)
+            })
             .map(|pkg| self.enter_package_guarded_sym(pkg));
         // And under its DECLARING compunit: the same `run_reuse` bypass skips
         // the unit switch of `call_compiled_closure_with_topic`, so a Seq

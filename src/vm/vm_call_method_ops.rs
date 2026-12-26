@@ -49,7 +49,10 @@ impl Interpreter {
             ..
         } = target.view()
         else {
-            return None;
+            return want_ref
+                .then(|| self.mixin_accessor_container(target, method))
+                .flatten()
+                .map(Ok);
         };
         let cn = class_name.as_str();
         // Every gate below is a registry probe; when all of them pass for this
