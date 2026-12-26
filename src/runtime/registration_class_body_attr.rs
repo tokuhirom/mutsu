@@ -765,6 +765,15 @@ impl Interpreter {
         attr_name: &str,
     ) -> Result<(), RuntimeError> {
         let has_written_default = decl.default.is_some() && !decl.default_is_seed;
+        // `constant K = 5; has K $.x`: no type object is a `K`.
+        if !has_written_default
+            && decl.is_required.is_none()
+            && !matches!(decl.sigil, '@' | '%')
+            && let Some(constraint) = decl.type_constraint.as_deref()
+            && let Some((_, nominal)) = self.declared_value_constraint(constraint)
+        {
+            return Err(missing_attribute_initializer(attr_name, &nominal));
+        }
         if decl.type_smiley.as_deref() != Some("D")
             || matches!(decl.sigil, '@' | '%')
             || has_written_default
@@ -791,19 +800,7 @@ impl Interpreter {
             return Ok(());
         }
         let type_name = decl.type_constraint.as_deref().unwrap_or("Any");
-        let message = format!(
-            "Attribute definition of type {type_name}:D needs to be marked as required or given an initializer"
-        );
-        let mut attrs = crate::value::ValueMap::default();
-        attrs.insert("what".to_string(), Value::str("Attribute".to_string()));
-        attrs.insert("maybe".to_string(), Value::str("marked as required or".to_string()));
-        attrs.insert("type".to_string(), Value::str(format!("{type_name}:D")));
-        attrs.insert("name".to_string(), Value::str(format!("$!{attr_name}")));
-        attrs.insert("message".to_string(), Value::str(message));
-        Err(RuntimeError::typed(
-            "X::Syntax::Variable::MissingInitializer",
-            attrs,
-        ))
+        Err(missing_attribute_initializer(attr_name, &format!("{type_name}:D")))
     }
 
     /// Publish the in-progress class definition before dispatching an
@@ -862,4 +859,20 @@ impl Interpreter {
 fn is_named_constant(n: f64) -> bool {
     use std::f64::consts::{E, PI, TAU};
     !n.is_finite() || [E, PI, TAU].contains(&n)
+}
+
+/// The `X::Syntax::Variable::MissingInitializer` for the attribute `attr_name`
+/// of the type `type_name`, which no type object satisfies.
+// Cost: O(n), n = the names' length.
+fn missing_attribute_initializer(attr_name: &str, type_name: &str) -> RuntimeError {
+    let message = format!(
+        "Attribute definition of type {type_name} needs to be marked as required or given an initializer"
+    );
+    let mut attrs = crate::value::ValueMap::default();
+    attrs.insert("what".to_string(), Value::str("Attribute".to_string()));
+    attrs.insert("maybe".to_string(), Value::str("marked as required or".to_string()));
+    attrs.insert("type".to_string(), Value::str(type_name.to_string()));
+    attrs.insert("name".to_string(), Value::str(format!("$!{attr_name}")));
+    attrs.insert("message".to_string(), Value::str(message));
+    RuntimeError::typed("X::Syntax::Variable::MissingInitializer", attrs)
 }

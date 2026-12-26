@@ -49,7 +49,7 @@ impl Interpreter {
 
     /// The setting's truth values and numeric constants, by name.
     // Cost: O(1).
-    fn core_numeric_term(name: &str) -> Option<Value> {
+    pub(super) fn core_numeric_term(name: &str) -> Option<Value> {
         Some(match name {
             "e" | "\u{1D452}" => Value::num(std::f64::consts::E),
             "pi" | "\u{03C0}" => Value::num(std::f64::consts::PI),

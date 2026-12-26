@@ -378,6 +378,37 @@ pub(crate) fn type_check_assignment_error_with_hint(
     assignment_error_with_message(var_name, expected, val, msg)
 }
 
+/// The `X::TypeCheck::Assignment` for storing `val` in the variable
+/// `var_name` typed by the value `wanted` (`constant K = 5; my K $x = $three`).
+/// Rakudo's containers take no value there, the wanted one included.
+// Cost: one `.raku` of each side.
+pub(crate) fn type_check_assignment_value_error(
+    var_name: &str,
+    wanted: &Value,
+    val: &Value,
+) -> RuntimeError {
+    let raku = crate::builtins::methods_0arg::raku_repr::raku_value;
+    let (wanted_text, got) = (raku(wanted), raku(val));
+    let mismatch = if wanted_text == got {
+        format!(
+            "expected type {got} cannot be itself (perhaps Nil was assigned to a :D which had no default?)"
+        )
+    } else {
+        format!("expected {wanted_text} but got {got}")
+    };
+    let msg = format!(
+        "Type check failed in assignment to {}; {mismatch}",
+        format_var_name_for_error(var_name),
+    );
+    let mut attrs = ValueMap::default();
+    attrs.insert("symbol".to_string(), Value::str_from(var_name));
+    attrs.insert("operation".to_string(), Value::str_from("assignment"));
+    attrs.insert("expected".to_string(), wanted.clone());
+    attrs.insert("got".to_string(), val.clone());
+    attrs.insert("message".to_string(), Value::str(msg));
+    RuntimeError::typed("X::TypeCheck::Assignment", attrs)
+}
+
 /// The `X::Comp::TypeCheck` for `constant &f = 5`, its message naming the
 /// value by `repr` (`""` for none).
 pub(crate) fn type_check_constant_error_with_repr(
