@@ -304,7 +304,10 @@ impl LazyList {
         // a zip ends with its shortest operand, while a cross product and a
         // roundrobin run as long as their longest one.
         let operand_finite = |op: &crate::value::PullOperand| match op {
-            crate::value::PullOperand::Source(v) => Self::value_source_is_finite(v),
+            // A scalar is one element (`(gather {...}) X* 10`).
+            crate::value::PullOperand::Source(v) => {
+                Self::value_source_is_finite(v) || v.is_scalar_leaf()
+            }
             crate::value::PullOperand::Extended { .. } => false,
             crate::value::PullOperand::Segments(items) => {
                 items.iter().all(Self::value_source_is_finite_item)
@@ -406,8 +409,7 @@ impl LazyList {
                 }
             }
             ValueView::Junction { values, .. } => values.iter().all(Self::value_source_is_finite),
-            // One element (`(gather {...}) X* 10`).
-            _ => source.is_scalar_leaf(),
+            _ => false,
         }
     }
 

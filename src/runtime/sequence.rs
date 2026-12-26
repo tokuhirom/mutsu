@@ -1044,6 +1044,11 @@ impl Interpreter {
                 finished: false,
                 native: Some(Box::new(seq_gen)),
             };
+            if state.endpoint.is_none() {
+                return Ok(Value::lazy_list(crate::gc::Gc::new(
+                    crate::value::LazyList::new_closure_sequence(result, state),
+                )));
+            }
             return Ok(ending_sequence_seq(result, state));
         }
 
