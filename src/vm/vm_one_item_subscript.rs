@@ -292,7 +292,7 @@ impl Interpreter {
             return Ok(Some(one_element_positional_read(
                 target,
                 &Value::array(positions),
-            )?));
+            )));
         }
         let ValueView::Sub(code) = index.view() else {
             return Ok(None);
@@ -300,7 +300,7 @@ impl Interpreter {
         let position = self.one_item_position(&code, elems)?;
         Ok(Some(match position.view() {
             ValueView::Int(i) if i != 0 => make_scalar_effective_index_failure(i),
-            _ => one_element_positional_read(target, &position)?,
+            _ => one_element_positional_read(target, &position),
         }))
     }
 
