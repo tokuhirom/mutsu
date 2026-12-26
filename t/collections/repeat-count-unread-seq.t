@@ -3,7 +3,7 @@ use Test;
 # The right side of `xx` and `x` counts the elements of a list, also of one that
 # has not been read yet.
 
-plan 18;
+plan 21;
 
 my @s = 1, 2, 3;
 
@@ -35,3 +35,7 @@ my $runs = 0;
 my @once = 7 xx @s.map({ $runs++; $_ });
 is $runs, 3, 'the block runs once for each element';
 is @once.elems, 3, 'and its elements are counted';
+
+is (7 xx ("a" .. "c")).elems, 3, 'xx with a Range of strings';
+is "ab" x ("a" .. "c"), 'ababab', 'x with a Range of strings';
+is (7 xx (1.5 .. 3.5)).elems, 3, 'xx with a Range of Rats';

@@ -3,7 +3,8 @@
 //!
 //! Rakudo coerces such an argument with `.Int`: a `Complex` without an
 //! imaginary part and a string that spells a number stand for that number, and
-//! any other `Complex` or string is refused (#23961).
+//! any other `Complex` or string is refused (#23961). A list stands for the
+//! number of its elements (#24411).
 
 use super::Interpreter;
 use super::object_argument::{is_object, reads_objects};
@@ -80,6 +81,38 @@ pub(crate) fn count_as_real(value: &Value) -> Result<Option<Value>, RuntimeError
         }
         _ => complex_as_real(value, "Int"),
     }
+}
+
+/// Whether `value` is a list, which as a count stands for its elements.
+// Cost: O(1).
+fn is_list(value: &Value) -> bool {
+    match value.view() {
+        ValueView::ContainerRef(_) => is_list(&value.deref_container()),
+        ValueView::Scalar(item) => is_list(item),
+        ValueView::Array(..)
+        | ValueView::Seq(_)
+        | ValueView::LazyList(_)
+        | ValueView::Hash(_)
+        | ValueView::Set(..)
+        | ValueView::Bag(..)
+        | ValueView::Mix(..) => true,
+        _ => value.is_range(),
+    }
+}
+
+/// Whether `routine` takes a list for its count, but no Set, Bag or Mix: its
+/// parameter is a `Cool` one.
+// Cost: O(1).
+fn refuses_quanthash(routine: Symbol) -> bool {
+    crate::sym_in!(routine, "pick" | "roll" | "roots" | "base")
+}
+
+/// Whether the argument `at` (counted from the first count) of `routine` may be
+/// a Range that is no count: the part `.substr` takes, the sizes of
+/// `.combinations`.
+// Cost: O(1).
+fn takes_range(routine: Symbol, at: usize) -> bool {
+    at == 0 && crate::sym_in!(routine, "substr" | "combinations")
 }
 
 /// Whether the built-in method `method` reads the value of each positional
@@ -167,7 +200,8 @@ pub(crate) fn may_need_reading(args: &[Value]) -> bool {
                 | ValueView::Bool(_)
                 | ValueView::Mixin(..)
                 | ValueView::ValuePair(..)
-        ) || is_object(arg)
+        ) || is_list(arg)
+            || is_object(arg)
     })
 }
 
@@ -246,21 +280,57 @@ impl Interpreter {
         real_part(value, target, |im| self.complex_im_is_negligible(im))
     }
 
-    /// `args` with the positional ones at `positions` read as numbers; `None` when
-    /// none of them needs it.
-    // Cost: O(a), a = arguments, plus the length of the strings read.
+    /// The number of elements of the list `value` as a count of `routine`; `None`
+    /// for any other value and for a list without an end.
+    // Cost: O(1), but reads a Seq that has not been read yet.
+    fn list_count(
+        &mut self,
+        routine: Symbol,
+        value: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if !is_list(value) {
+            return Ok(None);
+        }
+        let list = value.deref_container().deitemize_element();
+        if list.is_quanthash() && refuses_quanthash(routine) {
+            return Ok(None);
+        }
+        self.read_repeat_count_seq(&list)?;
+        if crate::builtins::methods_0arg::is_value_lazy(&list) {
+            return Ok(None);
+        }
+        match crate::builtins::sampling::list_count(&list) {
+            Some(count) => Ok(Some(count)),
+            None => Ok(Self::parse_repeat_count(&list)?.map(Value::int)),
+        }
+    }
+
+    /// `args` of `routine` with the positional ones at `positions` read as
+    /// numbers; `None` when none of them needs it.
+    // Cost: O(a), a = arguments, plus the length of the strings read and the
+    // Seqs read.
     fn read_counts(
-        &self,
+        &mut self,
+        routine: Symbol,
         args: &[Value],
         positions: std::ops::Range<usize>,
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
         let mut read: Option<Vec<Value>> = None;
         let positional = (0..args.len()).filter(|&at| !is_named(&args[at]));
-        for at in positional.skip(positions.start).take(positions.len()) {
-            let number = match self.complex_count(&args[at], "Int")? {
-                Some(real) => Some(real),
-                None => count_as_real(&args[at])?,
-            };
+        let counts = positional.skip(positions.start).take(positions.len());
+        for (nth, at) in counts.enumerate() {
+            let mut number = self.complex_count(&args[at], "Int")?;
+            if number.is_none() {
+                number = count_as_real(&args[at])?;
+            }
+            // `.rotor` takes its lists apart.
+            if number.is_none()
+                && routine != crate::sym!("rotor")
+                && !(takes_range(routine, nth)
+                    && args[at].deref_container().deitemize_element().is_range())
+            {
+                number = self.list_count(routine, &args[at])?;
+            }
             if let Some(number) = number {
                 read.get_or_insert_with(|| args.to_vec())[at] = number;
             }
@@ -307,9 +377,13 @@ impl Interpreter {
         let args = objects.as_deref().unwrap_or(args);
         let positional = args.iter().filter(|arg| !is_named(arg)).count();
         let read = match reads {
-            Some(Reads::Counts(n)) if positional <= n => self.read_counts(args, 0..n)?,
+            Some(Reads::Counts(n)) if positional <= n => self.read_counts(method, args, 0..n)?,
             Some(Reads::Real(wanted)) if args.len() == 1 => {
-                self.complex_count(&args[0], wanted)?.map(|real| vec![real])
+                let mut number = self.complex_count(&args[0], wanted)?;
+                if number.is_none() && crate::sym_in!(method, "base" | "round") {
+                    number = self.list_count(method, &args[0])?;
+                }
+                number.map(|number| vec![number])
             }
             _ => None,
         };
@@ -365,7 +439,7 @@ impl Interpreter {
             Self::unhandled_failure_error(count)?;
         }
         let objects = self.object_counts(&args[0], name, args, positions.start)?;
-        let read = self.read_counts(objects.as_deref().unwrap_or(args), positions)?;
+        let read = self.read_counts(name, objects.as_deref().unwrap_or(args), positions)?;
         Ok(read.or(objects))
     }
 

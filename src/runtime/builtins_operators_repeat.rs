@@ -126,7 +126,8 @@ impl Interpreter {
             | ValueView::Range(..)
             | ValueView::RangeExcl(..)
             | ValueView::RangeExclStart(..)
-            | ValueView::RangeExclBoth(..) => Self::parse_repeat_count(
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. } => Self::parse_repeat_count(
                 &crate::value::radix_numeric::coerce_to_numeric(current.clone()),
             ),
             ValueView::Package(_) => Ok(Some(0)),
