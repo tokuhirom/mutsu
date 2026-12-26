@@ -140,7 +140,7 @@ impl Compiler {
             // A constructor call does not write its type receiver. Keep the
             // ordinary bareword key so raw constructor arguments retain
             // their source containers through the existing call path.
-            Expr::BareWord(n) if name.resolve() == "new" => self.sigilless_storage_key(n),
+            Expr::BareWord(n) if name.as_str() == "new" => self.sigilless_storage_key(n),
             // An EVAL'd term can come from the caller's lexical constant;
             // this compile unit cannot see its declaration. Use the term key
             // chosen for an unknown sigilless assignment target.
@@ -219,7 +219,7 @@ impl Compiler {
         // Only for local variables (not captured closures) to avoid COW env
         // sync issues. Custom positional containers captured by a closure use
         // the ordinary method receiver path, which resolves their live value.
-        if name.resolve() == "push"
+        if name.as_str() == "push"
             && args.len() == 1
             && modifier.is_none()
             && !quoted
@@ -269,7 +269,7 @@ impl Compiler {
         // to a bare `$`-sigil variable target (matching ADR-0032 D1's own
         // `$`-only restriction) so `@`/`%` and non-variable targets (`$!`,
         // sigilless attrs) are unaffected.
-        if name.resolve() == "VAR"
+        if name.as_str() == "VAR"
             && args.is_empty()
             && modifier.is_none()
             && !quoted
@@ -307,7 +307,7 @@ impl Compiler {
         // type (any other receiver unwraps to the plain value).
         let pair_value_capture = matches!(target, Expr::BareWord(_))
             && target_name == "Pair"
-            && name.resolve() == "new"
+            && name.as_str() == "new"
             && modifier.is_none()
             && !quoted
             && args.len() == 2
@@ -318,7 +318,7 @@ impl Compiler {
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
         let list_item_capture = matches!(target, Expr::BareWord(_))
             && target_name == "List"
-            && name.resolve() == "new"
+            && name.as_str() == "new"
             && modifier.is_none()
             && !quoted;
         let attribute_value_capture = mname == "set_value"
@@ -1035,7 +1035,7 @@ impl Compiler {
                 index,
                 is_positional,
                 ..
-            } if crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str())
+            } if crate::compile_shared::vivifies_undefined_receiver(name.as_str())
                 && self.vivifying_chain_root_supported(index_target) =>
             {
                 self.compile_vivifying_receiver_base(index_target);
@@ -1059,7 +1059,7 @@ impl Compiler {
                     self.compile_expr(target);
                 }
             }
-            _ if Self::method_iterates_receiver_elements(name.resolve().as_str())
+            _ if Self::method_iterates_receiver_elements(name.as_str())
                 && self.emit_slice_locations(target) => {}
             _ => self.compile_expr(target),
         }
@@ -1069,9 +1069,8 @@ impl Compiler {
         // Inert for every other zero-argument call, which ignores the flag.
         // A method that replaces its receiver's value (`$o.s.subst-mutate`)
         // needs the attribute's container to store the new value into.
-        let writes_value = crate::compile_shared::writes_receiver_value(name.resolve().as_str());
-        if (writes_value
-            || crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str()))
+        let writes_value = crate::compile_shared::writes_receiver_value(name.as_str());
+        if (writes_value || crate::compile_shared::vivifies_undefined_receiver(name.as_str()))
             && matches!(
                 target,
                 Expr::MethodCall { args, modifier: None, quoted: false, .. } if args.is_empty()
@@ -1086,13 +1085,13 @@ impl Compiler {
         // has already been read onto the stack. Rawness is not statically
         // knowable (it depends on the element's runtime type), so the swap is
         // unconditional and the gate is at run time.
-        if Self::method_iterates_receiver_elements(name.resolve().as_str()) {
+        if Self::method_iterates_receiver_elements(name.as_str()) {
             self.mark_trailing_slip_as_cells(target);
         }
         self.mark_trailing_index_as_invocant_ref(
             target,
-            crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str()),
-            Self::method_iterates_receiver_elements(name.resolve().as_str()),
+            crate::compile_shared::vivifies_undefined_receiver(name.as_str()),
+            Self::method_iterates_receiver_elements(name.as_str()),
             writes_value,
         );
         let arity = args.len() as u32;
@@ -1377,38 +1376,16 @@ impl Compiler {
         modifier: &Option<char>,
         quoted: bool,
     ) {
-        // A mutating hyper postfix on a subscript/slice (`%h<a b c>»++`,
-        // `@a[0,1]»--`) has no simple `@`/`%` variable name for the generic hyper
-        // path to write back through, so the in/decremented values were computed
-        // and discarded. Desugar it to a post-increment: read the OLD slice, then
-        // mutate it in place through the working `»+=»`/`»-=»` metaop, and leave
-        // the OLD values as the expression result.
         let resolved = name.resolve();
         if args.is_empty()
             && modifier.is_none()
             && matches!(resolved.as_str(), "postfix:<++>" | "postfix:<-->")
-            && matches!(target, Expr::Index { .. } | Expr::MultiDimIndex { .. })
+            && matches!(
+                target.peel_parens(),
+                Expr::Index { .. } | Expr::MultiDimIndex { .. }
+            )
         {
-            let op = if resolved == "postfix:<++>" {
-                "+="
-            } else {
-                "-="
-            };
-            let mutate = Expr::HyperOp {
-                op: op.to_string(),
-                left: Box::new(target.clone()),
-                right: Box::new(Expr::Literal(crate::ast::Literal::int(1))),
-                dwim_left: false,
-                dwim_right: true,
-            };
-            self.compile_expr(target); // OLD slice values (post-increment result)
-            // Snapshot them to plain VALUES: a slice of a mutable array or hash
-            // hands out the elements' own containers, which the mutation below
-            // writes through — the "old" result would otherwise read back as the
-            // NEW values.
-            self.code.emit(OpCode::DecontListElems);
-            self.compile_expr(&mutate); // mutate in place, pushes NEW
-            self.code.emit(OpCode::Pop); // discard NEW, keep OLD
+            self.compile_hyper_step_of_subscript(target.peel_parens(), *name);
             return;
         }
         let cells = resolved
@@ -1417,7 +1394,7 @@ impl Compiler {
             .flatten();
         let target = cells.as_ref().unwrap_or(target);
         // `$s<a b>».push(1)` creates the elements that do not exist.
-        if !crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str())
+        if !crate::compile_shared::vivifies_undefined_receiver(name.as_str())
             || !self.emit_slice_locations(target)
         {
             self.compile_expr(target);
@@ -1458,6 +1435,49 @@ impl Compiler {
             target_name_idx,
             arg_sources_idx,
         });
+    }
+
+    /// `%h<a b c>»++`, `@a[f]»--`: bind what the subscript names to a
+    /// sigilless temporary, which keeps the elements' containers and evaluates
+    /// the subscript once, and step that.
+    // Cost: O(n), n = nodes of `target`.
+    fn compile_hyper_step_of_subscript(&mut self, target: &Expr, step: Symbol) {
+        // No program can spell the name: a digit follows the hyphen. A name
+        // that starts with `__` would not alias the containers.
+        let tmp = format!("hyper-step-src-{}", self.code.constants.len());
+        let bind = Stmt::VarDecl {
+            marks: crate::ast::var_marks::VarMarks {
+                sigilless_decl: true,
+                bound: true,
+                term: crate::ast::var_marks::TermMark::Bound,
+                ..Default::default()
+            },
+            anonymous: false,
+            name: tmp.clone(),
+            expr: target.clone(),
+            type_constraint: None,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            export_tags: Vec::new(),
+            custom_traits: Vec::new(),
+            has_initializer: true,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+        };
+        let stepped = Expr::HyperMethodCall {
+            target: Box::new(Expr::BareWord(tmp)),
+            name: step,
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+        };
+        self.compile_expr(&Expr::desugar_block(vec![
+            crate::ast::var_marks::bind_group(vec![bind]),
+            Stmt::Expr(stepped),
+        ]));
     }
 
     /// Compile hyper method call with dynamic name.

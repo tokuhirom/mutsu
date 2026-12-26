@@ -2138,14 +2138,14 @@ impl Compiler {
     }
 
     fn expr_is_resume_call(e: &Expr) -> bool {
-        matches!(e, Expr::MethodCall { name, .. } if name.resolve() == "resume")
+        matches!(e, Expr::MethodCall { name, .. } if name.as_str() == "resume")
     }
 
     fn stmt_exits_control_block(s: &Stmt) -> bool {
         match s {
             Stmt::When { .. } => true,
-            Stmt::Call { name, .. } => name.resolve() == "succeed",
-            Stmt::Expr(Expr::Call { name, .. }) => name.resolve() == "succeed",
+            Stmt::Call { name, .. } => name.as_str() == "succeed",
+            Stmt::Expr(Expr::Call { name, .. }) => name.as_str() == "succeed",
             _ => false,
         }
     }

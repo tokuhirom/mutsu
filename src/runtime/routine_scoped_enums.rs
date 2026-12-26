@@ -187,6 +187,10 @@ impl crate::runtime::type_state::TypeState {
                 Some(package) if !crate::qualified::is_global_package(package) => {
                     crate::qualified::qualified(package, Symbol::intern(&decl.name)).resolve()
                 }
+                // A core type's name goes by the enum's site (#24384).
+                _ if crate::ast::core_named_type::is_core_type_name(&decl.name) => {
+                    self.enum_storage_key(decl.name.clone(), true, decl.decl_id)
+                }
                 _ => decl.name.clone(),
             };
             let variants: Vec<(String, EnumValue)> = decl
@@ -203,7 +207,11 @@ impl crate::runtime::type_state::TypeState {
             crate::value::note_enum_display_name(&key, &decl.name);
             self.registry_mut().enum_types.insert(key.clone(), variants);
             self.note_enum_site(&key, true, decl.decl_id);
-            self.mark_my_scoped_package_item(decl.name.clone());
+            self.mark_my_scoped_package_item(if key.contains('\u{0}') {
+                key.clone()
+            } else {
+                decl.name.clone()
+            });
             self.store_language_revision_from_version(&key, &decl.language_version);
             if decl.in_class && !crate::qualified::is_qualified_str(&decl.name) {
                 self.register_class_scoped_short_name(&decl.name);

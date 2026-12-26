@@ -17,7 +17,7 @@ impl super::Compiler {
         let [code, source] = args else {
             return None;
         };
-        if !matches!(name.resolve().as_str(), "map" | "grep" | "first")
+        if !matches!(name.as_str(), "map" | "grep" | "first")
             || !Self::is_scalar_operand(source)
             || Self::is_junction_constructor(code)
         {
