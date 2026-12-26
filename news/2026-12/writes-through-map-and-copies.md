@@ -9,3 +9,4 @@
 - `my @x = |%h, 3; @x.map(-> $v { ... })` dropped the Pairs of the hash, or died
   with "Too few positionals".
 - `$_ = 4 for @objects.reverse».size` writes the attributes.
+- `@a[1..2].head = 7`, `.tail` and `.first` of a slice write the element (#24772).

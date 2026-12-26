@@ -520,6 +520,20 @@ pub(super) fn slipped_pairs(source: &Expr) -> Option<Expr> {
         .flatten()
 }
 
+/// Whether `target` is a chain of method calls [`chained_items`] made read the
+/// containers of its source.
+// Cost: O(d), d = links of the chain.
+pub(super) fn reads_held_cells(target: &Expr) -> bool {
+    let mut link = target.peel_parens();
+    while let Expr::MethodCall { target, .. } = link {
+        link = target.peel_parens();
+        if matches!(held_cells_call(link), Some((_, cells)) if cells != HeldCells::Pairs) {
+            return true;
+        }
+    }
+    false
+}
+
 /// `target`, or the variable or element [`pairs_source`] made it of.
 // Cost: O(1).
 pub(super) fn behind_pairs(target: &Expr) -> &Expr {
@@ -900,7 +914,18 @@ pub(super) fn picked_from(invocant: &Expr, method: &Expr) -> Option<Expr> {
     method
         .as_str()
         .filter(|method| picks_item(method))
-        .and_then(|_| containers_source(invocant))
+        .and_then(|_| pick_source(invocant))
+}
+
+/// The list `.head`, `.tail` or `.first` picks a container from: a slice hands
+/// out those of its elements (`@a[1..2].head = 7`).
+// Cost: O(n), n = AST nodes of `list`.
+fn pick_source(list: &Expr) -> Option<Expr> {
+    let slice = list.peel_parens();
+    if is_slice(slice) && !is_whatever_slice(slice) {
+        return Some(call_helper(KEPT_SLICE, slice.clone()));
+    }
+    containers_source(list)
 }
 
 /// The subscript or the pick (`LIST.head`) `element` with its target rewritten
@@ -918,7 +943,7 @@ pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
         && picks_item(name.as_str())
     {
         return Some(Expr::MethodCall {
-            target: Box::new(containers_source(target)?),
+            target: Box::new(pick_source(target)?),
             name: *name,
             args: args.clone(),
             modifier: None,
