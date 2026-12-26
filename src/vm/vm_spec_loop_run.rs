@@ -402,6 +402,9 @@ impl Interpreter {
         {
             return None;
         }
+        // Another thread may be growing the map under the walk (ADR-0068).
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, hash);
         Some(crate::value::list_gen_mappy::mappy_snapshot(hash, false))
     }
 

@@ -773,7 +773,11 @@ impl Compiler {
                     if preapply_default {
                         self.emit_state_store_into_defaulted(slot);
                     }
-                    self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                    self.emit_state_shape_mark(
+                        name,
+                        marks.shaped || !*has_initializer,
+                        default_trait_expr.is_some(),
+                    );
                     let ip = self.code.ops.len();
                     let key_sym = if let Some((guard_idx, key_sym)) = state_guard {
                         // A taken guard lands on the `StateVarInit` below.
@@ -880,7 +884,7 @@ impl Compiler {
                         && let Some(tc) = type_constraint
                         && !custom_traits.iter().any(|(t, _)| t == "default")
                     {
-                        let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                        let tc_idx = self.checked_type_constant(tc);
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
                         self.code.emit(OpCode::TypeCheck(
                             tc_idx,
@@ -939,11 +943,15 @@ impl Compiler {
                     // argument gets the mark but no raw copy, which nothing
                     // here would consume.
                     let container_decl = name.starts_with('@') || name.starts_with('%');
-                    let mut raw_init_pending = container_decl
+                    // A declaration without an initializer has nothing to feed
+                    // it: `f (my @x is C), 1` starts with an empty `C`.
+                    let mut raw_init_pending = has_initializer
+                        && container_decl
                         && custom_traits
                             .iter()
                             .any(|(t, a)| a.is_none() && Self::is_type_named_trait(t));
-                    if container_decl
+                    if has_initializer
+                        && container_decl
                         && custom_traits
                             .iter()
                             .any(|(t, _)| Self::is_type_named_trait(t))
@@ -1216,7 +1224,7 @@ impl Compiler {
                             let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                             self.emit_set_var_type(name, name_idx2, tc_idx, false);
                             // TypeCheck wraps the value on the stack for native types
-                            let tc_idx2 = self.code.add_constant(Value::str(tc.clone()));
+                            let tc_idx2 = self.checked_type_constant(&tc);
                             self.code
                                 .emit(OpCode::TypeCheck(tc_idx2, None, false, false));
                             // Now Dup the wrapped value and store
@@ -1314,7 +1322,7 @@ impl Compiler {
                                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                                         self.emit_set_var_type(name, name_idx, tc_idx, false);
                                     }
-                                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                                    let tc_idx = self.checked_type_constant(tc);
                                     let display_name = format!("${}", name);
                                     let var_name_idx =
                                         self.code.add_constant(Value::str(display_name));
@@ -1525,6 +1533,7 @@ impl Compiler {
                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                         self.emit_set_var_type(name, name_idx, tc_idx, false);
                         let var_name_idx = self.code.add_constant(Value::str(format!("${name}")));
+                        let tc_idx = self.checked_type_constant(tc);
                         self.code.emit(OpCode::TypeCheck(
                             tc_idx,
                             Some(var_name_idx),
@@ -1977,11 +1986,13 @@ impl Compiler {
             // ADR-0067's argument producer: `&g($c.v)` has no callee on the
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
-            let code_var_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_sym = Symbol::intern(name);
+            let amp = crate::symbol::amp_sym(name_sym);
+            let name_idx = self.code.add_constant(Value::str(name.clone()));
             let code_var_callee = crate::opcode::RwArgCallee::CodeVar {
-                name_idx: code_var_idx,
+                name_idx,
                 upvalue: None,
-                local_slot: self.local_map.get(format!("&{name}").as_str()).copied(),
+                local_slot: self.local_map.get(amp.as_str()).copied(),
             };
             let positional_indices = Self::arg_positional_indices(args);
             // A slip flattens once the arguments after it ran (#19135).
@@ -2067,13 +2078,12 @@ impl Compiler {
             }
             self.reread_late_written_args(None, args, &deferred_slips);
             self.emit_deferred_slip_args(&deferred_slips, args, |_| code_var_callee.clone());
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
             // A `&name` local in scope here is the callee's home, read through
             // ITS slot (see `OpCode::CallOnCodeVar::local_slot`).
-            let local_slot = self.local_map.get(format!("&{name}").as_str()).copied();
+            let local_slot = self.local_map.get(amp.as_str()).copied();
             self.note_unscoped_amp_read(name);
             self.note_lexsub_code_var(name);
-            if let Some(chain_idx) = self.lexical_import_chain_idx(Symbol::intern(name)) {
+            if let Some(chain_idx) = self.lexical_import_chain_idx(name_sym) {
                 self.code.emit(OpCode::LexImportCall { chain_idx });
             }
             self.code.emit(OpCode::CallOnCodeVar {

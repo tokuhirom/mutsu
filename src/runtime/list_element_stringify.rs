@@ -216,12 +216,15 @@ impl crate::Interpreter {
     /// body holds only an empty seed, so the pure renderer would print it as
     /// nothing (`(((1,2).map(*+1),),).join` gave `""`). Rakudo calls `.Str`
     /// on the element, which iterates it; here the resolver reifies it first.
+    /// A Seq that was read before counts as well: the resolver refuses it.
     // Cost: O(1), a tag probe and a source-state read.
     fn is_unrun_nested_seq(item: &Value) -> bool {
         item.holds_seq_body()
             && matches!(item.view(), ValueView::Seq(body)
                 | ValueView::HyperSeq(body)
-                | ValueView::RaceSeq(body) if body.is_map_grep_source() || body.is_gather_source())
+                | ValueView::RaceSeq(body) if body.is_map_grep_source()
+                    || body.is_gather_source()
+                    || body.is_consumed())
     }
 
     /// Replace every `Instance` element with the string its class's `Str`
@@ -249,7 +252,7 @@ impl crate::Interpreter {
         // A nested un-run `.map`/`gather` element must run before its
         // elements can be read (`is_unrun_nested_seq`); reification fills
         // each body in place.
-        self.reify_nested_map_grep_for_read(value)?;
+        self.reify_nested_for_text(value)?;
         let node = aggregate_node(value);
         if let Some(node) = node {
             if above.get(node).is_some() {

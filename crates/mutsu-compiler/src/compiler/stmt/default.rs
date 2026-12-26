@@ -83,10 +83,22 @@ impl Compiler {
 
     /// Tell the `StateVarInit` that follows whether the shape of its value is
     /// the declared one (`state @a[2]`) or that of a source whose elements an
-    /// array without a shape takes (`state @u = @shaped`).
+    /// array without a shape takes (`state @u = @shaped`). For a scalar the
+    /// mark says that an `is default` trait follows, which replaces a `Nil`
+    /// (`state $s is default(f())`); without it, `Nil` leaves `Any` there.
     // Cost: O(1).
-    pub(in crate::compiler) fn emit_state_shape_mark(&mut self, name: &str, declared: bool) {
-        if declared && name.starts_with('@') {
+    pub(in crate::compiler) fn emit_state_shape_mark(
+        &mut self,
+        name: &str,
+        declared: bool,
+        default_trait: bool,
+    ) {
+        let marked = match name.as_bytes().first() {
+            Some(b'@') => declared,
+            Some(b'%' | b'&') => false,
+            _ => default_trait,
+        };
+        if marked {
             self.code.emit(OpCode::MarkShapedDeclContext);
         }
     }

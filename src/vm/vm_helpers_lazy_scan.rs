@@ -91,6 +91,8 @@ impl Interpreter {
                     body.extend_gather_prefix(idx + 1, |list, from, n| {
                         self.pull_gather_window(list, from, n)
                     })?;
+                } else if idx >= body.len() && body.is_map_grep_source() {
+                    self.reify_seq_body_prefix(&body, idx + 1)?;
                 } else if idx >= body.len() {
                     // An `IO::Handle.lines` / `.words` source reads the lines
                     // up to `idx` and no further (#16065); any other source

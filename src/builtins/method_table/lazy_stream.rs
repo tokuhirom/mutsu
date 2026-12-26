@@ -108,6 +108,12 @@ pub(crate) fn stream_of(target: &Value, method: &str) -> Option<StreamFn> {
     })
 }
 
+/// Whether a `Seq` has a stream for `method`.
+// Cost: O(s), s = registered streams.
+pub(crate) fn stream_names(method: &str) -> bool {
+    STREAMS.iter().any(|entry| entry.name == method)
+}
+
 /// A zero-argument index view (`pairs`, `antipairs`, `kv`, `keys`) as a lazy
 /// index-pipe stage over the receiver.
 // Cost: O(1).

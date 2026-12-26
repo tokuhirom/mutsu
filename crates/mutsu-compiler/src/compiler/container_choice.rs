@@ -173,30 +173,49 @@ pub(super) fn xor_as_conditional(expr: &Expr) -> Option<Expr> {
     Some(answer)
 }
 
-/// The element `target` of `@a[f()] += v`, named through the temporary in which
-/// `expanded` keeps the subscript.
+/// The element `target` of `@a[f()] += v`, named through the temporaries in
+/// which `expanded` keeps its subscripts.
 // Cost: O(n), n = nodes of `target`.
 fn element_of_held_subscript(target: &Expr, expanded: &Expr) -> Option<Expr> {
-    let Expr::Index {
-        target,
-        is_positional,
-        spelling,
-        ..
-    } = target.peel_parens()
-    else {
+    let Expr::Index { spelling, .. } = target.peel_parens() else {
         return None;
     };
     let Expr::DoBlock { body, .. } = expanded else {
         return None;
     };
-    let Some(crate::ast::Stmt::VarDecl { name, .. }) = body.first() else {
+    let [
+        crate::ast::Stmt::VarDecl { name, .. },
+        ..,
+        crate::ast::Stmt::Expr(tail),
+    ] = body.as_slice()
+    else {
+        return None;
+    };
+    // `//=` stores in one arm of a conditional.
+    let store = match tail {
+        Expr::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => [then_expr, else_expr]
+            .into_iter()
+            .find(|arm| matches!(arm.as_ref(), Expr::IndexAssign { .. }))?,
+        store => store,
+    };
+    let Expr::IndexAssign {
+        target,
+        index,
+        is_positional,
+        ..
+    } = store
+    else {
         return None;
     };
     (name.starts_with("__mutsu_idx_")
         && (is_aggregate_var(target) || Compiler::choice_reads_twice(target)))
     .then(|| Expr::Index {
         target: target.clone(),
-        index: Box::new(Expr::Var(name.clone())),
+        index: index.clone(),
         is_positional: *is_positional,
         spelling: *spelling,
     })

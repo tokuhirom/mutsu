@@ -45,6 +45,36 @@ impl<'de> Deserialize<'de> for Symbol {
     }
 }
 
+/// The interned code-variable key `"&{name}"` for an interned `name`.
+///
+/// A call site's callee name is fixed at compile time, so its `&name` is too;
+/// the probes on every `CallFunc` used to rebuild and re-intern it per call
+/// (#10961). The answer is memoized per name id in a thread-local table
+/// indexed by [`Symbol::raw`] — no string is built or hashed after a name's
+/// first call. Symbols are global and append-only, so an entry never goes
+/// stale.
+// Cost: O(1) after a name's first call, which interns `&name` (O(len)).
+pub fn amp_sym(name: Symbol) -> Symbol {
+    thread_local! {
+        /// `name id -> (&name id) + 1`; 0 means not computed yet.
+        static AMP_SYMS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    }
+    let idx = name.raw() as usize;
+    let cached = AMP_SYMS.with(|c| c.borrow().get(idx).copied().unwrap_or(0));
+    if cached != 0 {
+        return Symbol::from_raw(cached - 1);
+    }
+    let sym = name.with_str(|n| Symbol::intern(&format!("&{n}")));
+    AMP_SYMS.with(|c| {
+        let mut table = c.borrow_mut();
+        if table.len() <= idx {
+            table.resize(idx + 1, 0);
+        }
+        table[idx] = sym.raw() + 1;
+    });
+    sym
+}
+
 /// The [`Symbol`] of a constant name, interned once per call site.
 ///
 /// `sym!("Failure")` or `sym!(SOME_CONST)`: the argument must be a `&'static

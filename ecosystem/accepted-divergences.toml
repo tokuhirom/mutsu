@@ -425,10 +425,10 @@ instantiates `CompUnit::PrecompilationRepository::Default` and reads `$COMPILER_
 [[divergence]]
 dist = "CompUnit::Repository::Lib"
 file = "t/require-name.rakutest"
-shape = { verdict = "die", ok = 0, nok = 0, plan = 2, first_failure = "Type check failed for return value; expected CompUnit::PrecompilationRepository but got CompUnit::PrecompilationRepository::Default (CompUnit::Precompila...)" }
-issue = 22246
-reason = """same as t/files.rakutest: the repository returns rakudo's own \
-`CompUnit::PrecompilationRepository::Default` (rakudo internals, maintainer rule 2026-12-13)."""
+shape = { verdict = "die", ok = 0, nok = 0, plan = 2, first_failure = "No such method 'precomp-store' for invocant of type" }
+issue = 24341
+reason = """same as t/files.rakutest: the repository asks every repository of the chain for its \
+undocumented `precomp-store` (rakudo internals, maintainer rule 2026-12-13)."""
 
 [[divergence]]
 dist = "CompUnit::Repository::Lib"
