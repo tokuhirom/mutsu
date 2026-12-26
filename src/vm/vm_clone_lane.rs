@@ -17,6 +17,16 @@
 
 use super::*;
 
+/// Whether the clone lane can store the twiddle value `held` as it is: no
+/// argument wrapper and nothing still to be read.
+// Cost: O(1).
+fn settled_twiddle(held: &Value) -> bool {
+    !held.is_varref()
+        && held.with_deref(|value| {
+            !value.holds_seq_body() && !matches!(value.view(), ValueView::LazyList(_))
+        })
+}
+
 impl Interpreter {
     /// `Mu.clone` on a user-class instance; `None` leaves the call to the
     /// cascade.
@@ -75,10 +85,11 @@ impl Interpreter {
         let base = self.stack.len().checked_sub(arity as usize + 1)?;
         self.stack[base].plain_instance_class()?;
         // A twiddle whose value is still a variable's argument wrapper is
-        // unwrapped by the generic path.
+        // unwrapped by the generic path, which also reads a Seq or a lazy list
+        // given to an `@` attribute.
         if !self.stack[base + 1..]
             .iter()
-            .all(|arg| matches!(arg.view(), ValueView::Pair(_, held) if !held.is_varref()))
+            .all(|arg| matches!(arg.view(), ValueView::Pair(_, held) if settled_twiddle(held)))
         {
             return None;
         }
