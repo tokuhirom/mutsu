@@ -75,8 +75,13 @@ impl Interpreter {
         let mut continue_from: Option<usize> = None;
         let mut transforms = SubstCaseTransforms::default();
         let mut overlapping = false;
-        for arg in args {
+        for (at, arg) in args.iter().enumerate() {
             if let ValueView::Pair(key, value) = arg.view() {
+                // Of a name passed twice, the last value counts.
+                let named_again = |later: &Value| matches!(later.view(), ValueView::Pair(name, _) if name == key);
+                if args[at + 1..].iter().any(named_again) {
+                    continue;
+                }
                 let value = &crate::runtime::methods_match_dispatch::match_adverb_value(value);
                 match key.as_str() {
                     "g" | "global" => global = value.truthy(),
@@ -98,8 +103,12 @@ impl Interpreter {
                     "2nd" | "second" if value.truthy() => nth = Some(vec![2]),
                     "3rd" | "third" if value.truthy() => nth = Some(vec![3]),
                     "4th" | "fourth" if value.truthy() => nth = Some(vec![4]),
-                    "p" | "pos" => pos_start = Some(value.to_f64() as usize),
-                    "c" | "continue" => continue_from = Some(value.to_f64() as usize),
+                    "p" | "pos" => {
+                        pos_start = Some(crate::value::match_helpers::grapheme_to_cp_index(&text, value.to_f64() as usize))
+                    }
+                    "c" | "continue" => {
+                        continue_from = Some(crate::value::match_helpers::grapheme_to_cp_index(&text, value.to_f64() as usize))
+                    }
                     // A substitution cannot overlap its matches: rakudo refuses
                     // the short adverbs (#18897), and only those.
                     "ov" | "ex" if value.truthy() => {

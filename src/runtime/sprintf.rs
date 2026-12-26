@@ -9,7 +9,7 @@ use super::sprintf_hexfloat::format_hexfloat;
 pub(crate) use super::sprintf_coerce::formats_natively;
 pub(crate) use super::sprintf_validate::{
     directives_count_message, sprintf_arg_specs, sprintf_directive_count, sprintf_sequential_count,
-    validate_sprintf_arg_types, validate_sprintf_directives,
+    validate_sprintf_arg_types, validate_sprintf_call, validate_sprintf_directives,
 };
 
 /// Numify a string argument the way Raku does when a numeric directive (%d,
@@ -150,8 +150,8 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
             has_precision = true;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                // A negative `*` precision is refused up front
-                // (`validate_sprintf_arg_types`); here it counts as none.
+                // A negative `*` precision counts as none; a float directive
+                // refuses it up front (`validate_sprintf_arg_types`).
                 let p = star_count(args.get(arg_index));
                 arg_index += 1;
                 if p < 0 {
@@ -176,14 +176,17 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
             's'
         };
         let width_num = width.parse::<usize>().unwrap_or(0);
-        let prec_num = if has_precision {
+        // A `.` with no digits is no precision for a string or an integer.
+        let no_digits = precision.is_empty()
+            && matches!(spec, 's' | 'd' | 'i' | 'b' | 'B' | 'o' | 'x' | 'X');
+        let prec_num = if has_precision && !no_digits {
             Some(precision.parse::<usize>().unwrap_or(0))
         } else {
             None
         };
         // In 6.e the `0` flag zero-pads strings even when a precision is given,
         // so precision no longer cancels the `0` flag for `%s`.
-        let prec_cancels_zero = prec_num.is_some()
+        let prec_cancels_zero = has_precision
             && (matches!(spec, 'b' | 'B' | 'd' | 'i' | 'o' | 'x' | 'X' | 'u')
                 || (spec == 's' && !v6e));
         // 6.e: for float specs the `0` flag beats `-` (zero-pads instead of
