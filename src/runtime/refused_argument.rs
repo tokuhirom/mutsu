@@ -228,7 +228,7 @@ fn is_quant_hash(value: &Value) -> bool {
 
 /// Whether `value` is one that can be called, or that only its class can tell.
 // Cost: O(1).
-fn may_be_callable(value: &Value) -> bool {
+pub(crate) fn may_be_callable(value: &Value) -> bool {
     matches!(
         value.view(),
         ValueView::Sub(_)
@@ -265,6 +265,19 @@ fn has_position(method: Symbol) -> bool {
     crate::sym_in!(method, "contains" | "index" | "rindex" | "indices")
 }
 
+/// Whether the count or position `number` of the built-in method `method` is
+/// no `Int`. An endless count takes everything.
+// Cost: O(1).
+fn has_no_int(method: Symbol, number: f64) -> bool {
+    if crate::sym_in!(method, "rotate" | "skip" | "combinations" | "substr") {
+        !number.is_finite()
+    } else if crate::sym_in!(method, "tail" | "pick" | "roll") {
+        number.is_nan() || number == f64::NEG_INFINITY
+    } else {
+        crate::sym_in!(method, "head") && number.is_nan()
+    }
+}
+
 /// What [`may_refuse`] asks about a method's name, computed once per name.
 mod name_bits {
     /// [`super::takes`] knows the method.
@@ -279,6 +292,8 @@ mod name_bits {
     pub(super) const SCALE: u16 = 1 << 4;
     /// [`super::most_positionals`] knows the method.
     pub(super) const COUNTED: u16 = 1 << 5;
+    /// [`super::has_no_int`] knows the method.
+    pub(super) const FINITE: u16 = 1 << 6;
 }
 
 // Cost: O(1) after the first call for a name.
@@ -311,6 +326,7 @@ fn name_bits_of(method: Symbol) -> u16 {
             (list_reader(method).is_some(), name_bits::LIST),
             (matches!(takes, Some(Takes::Scale)), name_bits::SCALE),
             (most_positionals(method).is_some(), name_bits::COUNTED),
+            (has_no_int(method, f64::NAN), name_bits::FINITE),
             (
                 has_position(method) || method == crate::sym!("substr"),
                 name_bits::SECOND,
@@ -348,6 +364,11 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     let Some(first) = positional(args, 0) else {
         return false;
     };
+    if bits & name_bits::FINITE != 0
+        && matches!(first.view(), ValueView::Num(count) if has_no_int(method, count))
+    {
+        return true;
+    }
     if bits & name_bits::SECOND != 0
         && args.len() > 1
         && let Some(second) = positional(args, 1)
@@ -438,6 +459,14 @@ impl Interpreter {
             return (crate::sym_in!(method, "max" | "min" | "minmax")
                 && !self.type_matches_value("Callable", &first))
             .then(|| self.typecheck_binding_parameter_failure("&by", "Callable", &first));
+        }
+        if let ValueView::Num(count) = first.view()
+            && has_no_int(method, count)
+        {
+            // Nothing to turn, to skip or to take, so the count is not read.
+            let unread = crate::sym_in!(method, "rotate" | "skip" | "tail")
+                && target.as_list_items().is_some_and(|items| items.is_empty());
+            return (!unread).then(|| RuntimeError::cannot_convert_number(count, "Int"));
         }
         let no_candidate = || builtin_method_no_match(target, method.as_str(), args);
         if has_position(method)

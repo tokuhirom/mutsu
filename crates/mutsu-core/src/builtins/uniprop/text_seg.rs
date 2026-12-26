@@ -304,16 +304,21 @@ pub fn unicode_sentence_break(ch: char) -> &'static str {
     "Other"
 }
 
+/// The value of `ch` in a table of `(first, last, index into names)`.
+// Cost: O(log t), t = ranges in the table.
+fn value_in(ranges: &[(u32, u32, u8)], names: &[&'static str], ch: char) -> Option<&'static str> {
+    let cp = ch as u32;
+    let i = ranges.partition_point(|&(_, last, _)| last < cp);
+    let &(first, _, value) = ranges.get(i)?;
+    (first <= cp).then(|| names[value as usize])
+}
+
 /// Word_Break property (UAX #29 WordBreakProperty).
 // Cost: O(log t), t = ranges in the table.
 pub fn unicode_word_break(ch: char) -> &'static str {
     use super::word_break_table::{WORD_BREAK_NAMES, WORD_BREAK_RANGES};
-    let cp = ch as u32;
-    let i = WORD_BREAK_RANGES.partition_point(|&(_, last, _)| last < cp);
-    if let Some(&(first, _, value)) = WORD_BREAK_RANGES.get(i)
-        && first <= cp
-    {
-        return WORD_BREAK_NAMES[value as usize];
+    if let Some(value) = value_in(WORD_BREAK_RANGES, &WORD_BREAK_NAMES, ch) {
+        return value;
     }
     // Extend: grapheme-extending marks, spacing marks and emoji modifiers.
     if crate::builtins::unicode::unicode_general_category(ch) == "Mc"
@@ -325,84 +330,16 @@ pub fn unicode_word_break(ch: char) -> &'static str {
     "Other"
 }
 
-/// Line_Break property.
+/// Line_Break property, as its short value (`AL`, `ID`, ...).
+// Cost: O(log t), t = ranges in the table.
 pub fn unicode_line_break(ch: char) -> &'static str {
-    let cp = ch as u32;
-    match cp {
-        0x000A => "LF",
-        0x000D => "CR",
-        0x000B => "BK",
-        0x000C => "BK",
-        0x0085 => "NL",
-        0x2028 => "BK",
-        0x2029 => "BK",
-        0x0020 => "SP",
-        0x200D => "ZWJ",
-        0x200B => "ZW",
-        0x00AD => "BA", // SOFT HYPHEN
-        _ => {
-            // Check for surrogates (not valid Rust chars but handle codepoints)
-            if (0xD800..=0xDFFF).contains(&cp) {
-                return "SG";
-            }
-            // Noncharacters
-            if (cp & 0xFFFE == 0xFFFE) || (0xFDD0..=0xFDEF).contains(&cp) {
-                return "XX";
-            }
-            let gc = crate::builtins::unicode::unicode_general_category(ch);
-            match gc {
-                "Ps" => "OP",
-                "Pe" => "CL",
-                "Zs" => "SP",
-                "Mn" | "Mc" | "Me" => {
-                    // Southeast Asian scripts use SA for combining marks too
-                    let script = crate::builtins::unicode::unicode_script_name(ch);
-                    match script {
-                        "Thai" | "Lao" | "Myanmar" | "Khmer" | "Javanese" | "Tai_Tham"
-                        | "New_Tai_Lue" | "Tai_Le" => "SA",
-                        _ => "CM",
-                    }
-                }
-                "Nd" => "NU",
-                "Lu" | "Ll" | "Lt" | "Lm" | "Lo" => {
-                    let script = crate::builtins::unicode::unicode_script_name(ch);
-                    match script {
-                        "Thai" | "Lao" | "Myanmar" | "Khmer" | "Javanese" | "Tai_Tham"
-                        | "New_Tai_Lue" | "Tai_Le" => "SA",
-                        // Ideographic scripts have Line_Break=ID (not AL), e.g. a
-                        // CJK ideograph or a Hiragana/Katakana letter.
-                        "Han"
-                        | "Hiragana"
-                        | "Katakana"
-                        | "Bopomofo"
-                        | "Yi"
-                        | "Tangut"
-                        | "Nushu"
-                        | "Khitan_Small_Script" => "ID",
-                        _ => "AL",
-                    }
-                }
-                "Sm" => "AL",
-                "Sc" => "PR",
-                "Sk" => "AL",
-                "So" => "AL",
-                "Pi" => "QU",
-                "Pf" => "QU",
-                "Pd" => "HY",
-                "Po" => {
-                    if cp == 0x002E || cp == 0x002C || cp == 0x003A || cp == 0x003B {
-                        "IS"
-                    } else {
-                        "AL"
-                    }
-                }
-                "Pc" => "AL",
-                "Cc" => "CM",
-                "Cf" => "CM",
-                "Cn" => "XX",
-                "Co" => "XX",
-                _ => "XX",
-            }
-        }
-    }
+    use super::line_break_table::{LINE_BREAK_NAMES, LINE_BREAK_RANGES};
+    value_in(LINE_BREAK_RANGES, &LINE_BREAK_NAMES, ch).unwrap_or("XX")
+}
+
+/// East_Asian_Width property, as its short value (`W`, `Na`, ...).
+// Cost: O(log t), t = ranges in the table.
+pub fn east_asian_width_abbrev(ch: char) -> &'static str {
+    use super::east_asian_width_table::{EAST_ASIAN_WIDTH_NAMES, EAST_ASIAN_WIDTH_RANGES};
+    value_in(EAST_ASIAN_WIDTH_RANGES, &EAST_ASIAN_WIDTH_NAMES, ch).unwrap_or("N")
 }

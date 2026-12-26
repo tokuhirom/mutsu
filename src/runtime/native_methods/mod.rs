@@ -189,7 +189,7 @@ impl Interpreter {
             ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => return Ok(total_len),
             ValueView::Num(f) if f.is_infinite() && f.is_sign_negative() => return Ok(0),
             ValueView::Num(f) if f.is_nan() => {
-                return Err(RuntimeError::new("Cannot use NaN as a tail count"));
+                return Err(RuntimeError::cannot_convert_number(f64::NAN, "Int"));
             }
             ValueView::Num(f) => f as i64,
             ValueView::Str(s) => {
@@ -204,7 +204,7 @@ impl Interpreter {
                     Ok(f) if f.is_infinite() && f.is_sign_positive() => return Ok(total_len),
                     Ok(f) if f.is_infinite() && f.is_sign_negative() => return Ok(0),
                     Ok(f) if f.is_nan() => {
-                        return Err(RuntimeError::new("Cannot use NaN as a tail count"));
+                        return Err(RuntimeError::cannot_convert_number(f64::NAN, "Int"));
                     }
                     Ok(f) => f as i64,
                     Err(_) => {

@@ -285,21 +285,9 @@ fn strip_trailing_zeros_sci(s: &str) -> String {
 /// Format Inf/NaN values consistently across all format specifiers.
 /// Raku always uses "Inf", "-Inf", "NaN" regardless of %e/%E/%f/%g/%G.
 pub(super) fn format_inf_nan(f: f64, plus_sign: bool, space_flag: bool) -> String {
-    if f.is_nan() {
-        "NaN".to_string()
-    } else {
-        let is_neg = f.is_sign_negative();
-        let prefix = if is_neg {
-            "-"
-        } else if plus_sign {
-            "+"
-        } else if space_flag {
-            " "
-        } else {
-            ""
-        };
-        format!("{}Inf", prefix)
-    }
+    let negative = !f.is_nan() && f.is_sign_negative();
+    let digits = if f.is_nan() { "NaN" } else { "Inf" };
+    format!("{}{digits}", sign_prefix(negative, plus_sign, space_flag))
 }
 
 /// Returns the sign prefix for a numeric value.

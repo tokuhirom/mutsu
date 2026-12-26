@@ -85,11 +85,13 @@ pub(crate) fn native_function_2arg(
                 | ValueView::Hash(..) => runtime::value_to_list_for_receiver(arg1),
                 _ => {
                     let n = runtime::to_int(arg1);
-                    if n <= 0 {
-                        Vec::new()
-                    } else {
-                        (0..n).map(Value::int).collect()
+                    // The combinations of a number count its size, unlike
+                    // those of an empty list: `combinations(0, 1)` is empty.
+                    let size = arg2.descalarize();
+                    if n <= 0 && !size.is_range() && runtime::to_int(size) != 0 {
+                        return Some(Ok(Value::seq(Vec::new())));
                     }
+                    (0..n).map(Value::int).collect()
                 }
             };
             // `$k` is an Int or a Range, read by the `combinations($of)` rows'

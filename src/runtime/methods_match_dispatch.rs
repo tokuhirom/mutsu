@@ -173,17 +173,21 @@ impl Interpreter {
             }
             // A Callable `:nth` stands for its answer from here on, so a
             // single-index answer yields a single Match.
+            let mut nth_out_of_range = false;
             if let Some(nth_val) = nth_arg.take() {
                 let callable = matches!(nth_val.view(), ValueView::Sub(_));
+                nth_out_of_range = callable && selected.is_empty();
                 let resolved = self.resolve_callable_nth(&nth_val, selected.len())?;
                 if callable && crate::runtime::match_nth_callable::callable_nth_out_of_range(&resolved, selected.len()) {
+                    nth_out_of_range = true;
                     selected.clear();
                 }
                 nth_arg = Some(resolved);
             }
-            // Apply :nth filtering before :x bounds
+            // Apply :nth filtering before :x bounds. An index below 1 is an
+            // error even where nothing matched.
             if let Some(ref nth_val) = nth_arg
-                && !selected.is_empty()
+                && !nth_out_of_range
             {
                 let indices = self.resolve_nth_value_indices(nth_val, selected.len())?;
                 selected = indices
@@ -213,8 +217,6 @@ impl Interpreter {
                 // List, Seq or Range) returns the empty list, as `:g` does.
                 if nth_arg.as_ref().is_some_and(is_single_nth)
                     && repeat_bounds.is_none()
-                    && !global
-                    && !overlap
                 {
                     self.env.assign_match_var(Value::NIL);
                     return Ok(Value::NIL);
