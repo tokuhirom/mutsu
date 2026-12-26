@@ -101,6 +101,7 @@ pub(crate) mod module_load_claims;
 pub(crate) mod world_tokens;
 mod module_trait_routine_bindings;
 mod numeric_subclass_repr;
+pub(crate) mod date_day_callable;
 pub(crate) mod proxy_store;
 pub(crate) use builtins_multidim_exists_adverb::exists_among;
 pub(crate) use builtins_multidim_subscript::PositionalMissing;

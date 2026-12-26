@@ -840,8 +840,8 @@ impl Compiler {
             || self.lexically_in_routine
             || crate::qualified::is_qualified(name)
             || name.resolve().starts_with("__mutsu")
-            || crate::builtin_functions::is_builtin_function(&name.resolve())
-            || self.amp_binding_in_active_scope(&name.resolve())
+            || crate::builtin_functions::is_builtin_function(name.as_str())
+            || self.amp_binding_in_active_scope(name.as_str())
             || self
                 .inherited_scope_routine_decls
                 .iter()

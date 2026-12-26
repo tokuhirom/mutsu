@@ -197,13 +197,12 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
         // postfix (`$value ~~ /capture/[0]`), rather than leaving `[0]` for
         // the list-infix parser to mistake for a reduce metaoperator.
         rest.starts_with('[')
-            || parse_junctive_op(rest).is_some()
             || parse_junction_infix_op(rest).is_some()
             // `$_ ~~ /a/ + 1`: an operator tighter than the smartmatch.
             || crate::core_infix_names::longest_core_symbolic_infix(rest).is_some_and(|op| {
                 matches!(
                     op,
-                    "+" | "-" | "\u{2212}" | "~" | "*" | "\u{D7}" | "/" | "\u{F7}" | "%" | "%%" | "**"
+                    "+" | "-" | "\u{2212}" | "?|" | "?^" | "?&" | "~" | "*" | "\u{D7}" | "/" | "\u{F7}" | "%" | "%%" | "**"
                 )
             })
             || ["x", "xx", "div", "mod", "but", "does"]
@@ -329,14 +328,15 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                 reject_diffy_assign_meta(cop, r2, chain_len)?;
                 let r2 = &r2[chain_len..];
                 let (r2, _) = ws(r2)?;
-                let (r2, next_right) = junctive_expr_mode(r2, mode).map_err(|err| PError {
-                    messages: merge_expected_messages(
-                        "expected expression after chained negated comparison operator",
-                        &err.messages,
-                    ),
-                    remaining_len: err.remaining_len.or(Some(r2.len())),
-                    exception: err.exception,
-                })?;
+                let (r2, next_right) =
+                    structural_comparison_expr_mode(r2, mode).map_err(|err| PError {
+                        messages: merge_expected_messages(
+                            "expected expression after chained negated comparison operator",
+                            &err.messages,
+                        ),
+                        remaining_len: err.remaining_len.or(Some(r2.len())),
+                        exception: err.exception,
+                    })?;
                 chain_ops.push((cop.token_kind(), true));
                 operands.push(next_right);
                 r = r2;
@@ -347,14 +347,15 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                 reject_diffy_assign_meta(cop, r2, chain_len)?;
                 let r2 = &r2[chain_len..];
                 let (r2, _) = ws(r2)?;
-                let (r2, next_right) = junctive_expr_mode(r2, mode).map_err(|err| PError {
-                    messages: merge_expected_messages(
-                        "expected expression after chained comparison operator",
-                        &err.messages,
-                    ),
-                    remaining_len: err.remaining_len.or(Some(r2.len())),
-                    exception: err.exception,
-                })?;
+                let (r2, next_right) =
+                    structural_comparison_expr_mode(r2, mode).map_err(|err| PError {
+                        messages: merge_expected_messages(
+                            "expected expression after chained comparison operator",
+                            &err.messages,
+                        ),
+                        remaining_len: err.remaining_len.or(Some(r2.len())),
+                        exception: err.exception,
+                    })?;
                 chain_ops.push((cop.token_kind(), false));
                 operands.push(next_right);
                 r = r2;

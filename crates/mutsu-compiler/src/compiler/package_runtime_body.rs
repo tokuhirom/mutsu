@@ -42,8 +42,8 @@ impl Compiler {
             PackageRuntimeDecl::Class {
                 is_lexical,
                 decl_id,
-            } => self.qualified_class_decl_name(&name.resolve(), is_lexical, decl_id),
-            PackageRuntimeDecl::Package => self.qualify_package_name(&name.resolve()),
+            } => self.qualified_class_decl_name(name.as_str(), is_lexical, decl_id),
+            PackageRuntimeDecl::Package => self.qualify_package_name(name.as_str()),
         };
         let name_idx = self.code.add_constant(Value::str(qualified_name.clone()));
         // `$?CLASS` is a lexical of a class body too.

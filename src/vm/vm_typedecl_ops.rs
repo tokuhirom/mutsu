@@ -1159,9 +1159,10 @@ impl Interpreter {
             // read in between, making the compile 100% wasted work. If a
             // forward reference does call a method on the shell-registered type
             // before the real declaration runs, `populate_uncompiled_method`
-            // compiles that one body on demand.
+            // compiles that one body on demand. A stub (`class C { ... }`)
+            // declares no method: what it finds under its name is that shell's.
             if !is_hoisted_shell {
-                if !reuse_site {
+                if !reuse_site && !*is_stub {
                     self.compile_class_methods(&storage_name);
                 }
                 // The class body's statements (`BEGIN { $x = 5 }`, `$x = 11`)

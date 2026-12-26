@@ -45,7 +45,7 @@ pub fn parse_list_infix_loop<'a>(
 }
 
 /// Like `parse_list_infix_loop`, but parses each Z/X/`...` operand at the loose
-/// "item" level (`operand`) rather than at `range_expr`. Used by the top-level
+/// "item" level (`operand`) rather than at `structural_expr`. Used by the top-level
 /// list-infix layer so `1 == 1 Z 2 == 2` is `(1 == 1) Z (2 == 2)`.
 pub fn parse_list_infix_loop_with_operand<'a>(
     input: &'a str,
@@ -190,7 +190,7 @@ fn parse_list_infix_loop_impl<'a>(
                 BracketInfix::PlainOp(op, len) => {
                     let r = &r[1 + len..];
                     let (r, _) = ws(r)?;
-                    let (r, right) = range_expr(r).map_err(|err| {
+                    let (r, right) = structural_expr(r).map_err(|err| {
                         enrich_expected_error(
                             err,
                             "expected expression after negated bracket infix op",
@@ -231,7 +231,7 @@ fn parse_list_infix_loop_impl<'a>(
                 BracketInfix::MetaOp(meta, op, len) => {
                     let r = &r[1 + len..];
                     let (r, _) = ws(r)?;
-                    let (r, right) = range_expr(r).map_err(|err| {
+                    let (r, right) = structural_expr(r).map_err(|err| {
                         enrich_expected_error(
                             err,
                             "expected expression after negated bracket meta infix op",
@@ -254,7 +254,7 @@ fn parse_list_infix_loop_impl<'a>(
                 BracketInfix::UserInfix(name, len) => {
                     let r = &r[1 + len..];
                     let (r, _) = ws(r)?;
-                    let (r, right) = range_expr(r).map_err(|err| {
+                    let (r, right) = structural_expr(r).map_err(|err| {
                         enrich_expected_error(
                             err,
                             "expected expression after negated bracket user infix op",
@@ -282,7 +282,7 @@ fn parse_list_infix_loop_impl<'a>(
         {
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = range_expr(r).map_err(|err| {
+            let (r, right) = structural_expr(r).map_err(|err| {
                 enrich_expected_error(err, "expected expression after bracket hyper op", r.len())
             })?;
             *left = Expr::HyperOp {
@@ -308,7 +308,7 @@ fn parse_list_infix_loop_impl<'a>(
                 BracketInfix::PlainOp(op, len) => {
                     let r = &r[len..];
                     let (r, _) = ws(r)?;
-                    let (r, right) = range_expr(r).map_err(|err| {
+                    let (r, right) = structural_expr(r).map_err(|err| {
                         enrich_expected_error(
                             err,
                             "expected expression after bracket infix op",
@@ -348,7 +348,7 @@ fn parse_list_infix_loop_impl<'a>(
                             (r, Expr::ArrayLiteral(items))
                         }
                     } else {
-                        range_expr(r).map_err(|err| {
+                        structural_expr(r).map_err(|err| {
                             enrich_expected_error(
                                 err,
                                 "expected expression after bracket meta infix op",
@@ -361,7 +361,7 @@ fn parse_list_infix_loop_impl<'a>(
                         if let Some(after_op) = r_ws.strip_prefix("~~") {
                             let (after_op, _) = ws(after_op)?;
                             let (r_after_rhs, rhs_expr) =
-                                junctive_expr_mode(after_op, ExprMode::Full).map_err(|err| {
+                                structural_expr(after_op).map_err(|err| {
                                     enrich_expected_error(
                                         err,
                                         "expected expression after smartmatch",
@@ -409,7 +409,7 @@ fn parse_list_infix_loop_impl<'a>(
                 BracketInfix::UserInfix(name, len) => {
                     let r = &r[len..];
                     let (r, _) = ws(r)?;
-                    let (r, right) = range_expr(r).map_err(|err| {
+                    let (r, right) = structural_expr(r).map_err(|err| {
                         if let Some(diag) = missing_infix_inside_brackets(&name, bracket) {
                             return diag;
                         }
@@ -544,7 +544,7 @@ fn parse_list_infix_loop_impl<'a>(
             // same precedence worry as a plain range: `|4 R.. 5` / `~4 R.. 5` mean
             // `|(4 R.. 5)` / `~(4 R.. 5)`, not `(|4) R.. 5`. Fire the worry off the
             // ORIGINAL input text (parentheses are transparent in the AST), matching
-            // the direct-range path in `range_expr`.
+            // the direct-range path in `structural_expr`.
             if matches!(op.as_str(), ".." | "..^" | "^.." | "^..^") {
                 check_range_precedence_worry(orig_input)?;
             }
@@ -584,7 +584,7 @@ fn parse_list_infix_loop_impl<'a>(
                 let read = if meta == "R" && super::list_infix_top::is_pair_infix(&op) {
                     item_expr(r, ExprMode::NoSequenceNoFeed)
                 } else {
-                    range_expr(r)
+                    structural_expr(r)
                 };
                 read.map_err(|err| {
                     enrich_expected_error(err, "expected expression after meta operator", r.len())
@@ -594,14 +594,13 @@ fn parse_list_infix_loop_impl<'a>(
                 let (r_ws, _) = ws(r)?;
                 if let Some(after_op) = r_ws.strip_prefix("~~") {
                     let (after_op, _) = ws(after_op)?;
-                    let (r_after_rhs, rhs_expr) = junctive_expr_mode(after_op, ExprMode::Full)
-                        .map_err(|err| {
-                            enrich_expected_error(
-                                err,
-                                "expected expression after smartmatch",
-                                after_op.len(),
-                            )
-                        })?;
+                    let (r_after_rhs, rhs_expr) = structural_expr(after_op).map_err(|err| {
+                        enrich_expected_error(
+                            err,
+                            "expected expression after smartmatch",
+                            after_op.len(),
+                        )
+                    })?;
                     (
                         r_after_rhs,
                         Expr::Binary {

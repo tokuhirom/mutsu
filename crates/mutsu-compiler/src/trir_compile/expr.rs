@@ -154,7 +154,7 @@ impl TrirCompiler<'_> {
             Expr::Binary {
                 left, op, right, ..
             } => self.compile_binary(left, op, right),
-            Expr::Call { name, args, .. } => self.compile_call(&name.resolve(), args),
+            Expr::Call { name, args, .. } => self.compile_call(name.as_str(), args),
             Expr::LvalueCall { form, args } => self.compile_call(form.name(), args),
             Expr::MethodCall {
                 target,
@@ -163,7 +163,7 @@ impl TrirCompiler<'_> {
                 modifier: None,
                 quoted: false,
                 ..
-            } => self.compile_method_call(target, &name.resolve(), args),
+            } => self.compile_method_call(target, name.as_str(), args),
             // `.^name`: the general method dispatch's `^name`, which is what
             // the VM's `CallMethod` with a `^` modifier calls once its
             // plain-value lane does not apply (`rewrite_method_name`).

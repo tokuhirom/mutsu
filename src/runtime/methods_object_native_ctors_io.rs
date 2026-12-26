@@ -201,12 +201,12 @@ impl Interpreter {
             Some(self.build_native_buf_value(class_name, args))
         } else if cn == "Date" {
             Some(
-                self.fetch_proxy_ctor_args(args)
+                self.date_ctor_args(args)
                     .and_then(|a| crate::runtime::methods_object_native_ctors_temporal::build_native_date(&a)),
             )
         } else if cn == "DateTime" {
             Some(
-                self.fetch_proxy_ctor_args(args)
+                self.date_ctor_args(args)
                     .and_then(|a| crate::runtime::methods_object_native_ctors_temporal::build_native_datetime(&a)),
             )
         } else {

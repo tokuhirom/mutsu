@@ -28,7 +28,7 @@ impl Interpreter {
                 return Ok(result);
             }
             // Shared with the VM's native fast path.
-            let args = self.fetch_proxy_ctor_args(&args)?;
+            let args = self.date_ctor_args(&args)?;
             crate::runtime::methods_object_native_ctors_temporal::build_native_date(&args)
     }
 
@@ -43,7 +43,7 @@ impl Interpreter {
                 return Ok(result);
             }
             // Shared with the VM's native fast path.
-            let args = self.fetch_proxy_ctor_args(&args)?;
+            let args = self.date_ctor_args(&args)?;
             crate::runtime::methods_object_native_ctors_temporal::build_native_datetime(&args)
     }
 

@@ -20,8 +20,9 @@
 //!   (`lexsub_call_cell`) -- or, for a sub declared at the mainline or in
 //!   a bare block, the cell ADR-0024 captured into its unit-lexical bucket,
 //!   also fixed for the call -- unless a probe the by-name chain asks ahead of
-//!   the alias could answer instead (the guards below, a frame linked to a
-//!   code object that captured its activation, a name the sub rebinds). That
+//!   the alias could answer instead (the guards below, a name the sub
+//!   rebinds). In a frame linked to a code object that captured its
+//!   activation, it is the capture's cell. That
 //!   binding is a shared cell, or the plain value of a read-only parameter
 //!   the alias holds as is, which nobody writes. Keep it in the slot. When
 //!   no alias answers, the read goes by name and the slot stays empty.
@@ -44,7 +45,7 @@
 //! The slot is per frame by construction. Call entry selects a live declaring
 //! activation, the latest registration for an escaped sub, or a code value's
 //! captured alias. A code value whose own activation capture answers first
-//! still reads by name when the capture guard requires it.
+//! reads by name when the capture holds a plain value, not the variable's cell.
 
 use super::*;
 use crate::opcode::LexFreeKind;
@@ -259,8 +260,9 @@ impl Interpreter {
 
     /// The running sub's alias binding for the name `name_idx`, taken without
     /// the by-name chain, when nothing the chain asks ahead of the alias can
-    /// answer: the guards hold, the sub does not rebind the name, and the
-    /// frame is not linked to a code object that captured its activation.
+    /// answer: the guards hold and the sub does not rebind the name. In a
+    /// frame linked to a code object that captured its activation the binding
+    /// is that capture's ([`Self::lex_free_captured_cell`]).
     /// A plain value (a read-only parameter the alias holds as is) counts only
     /// when this body writes nothing under the name.
     ///
@@ -278,11 +280,11 @@ impl Interpreter {
     ) -> Option<Value> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let name_sym = code.const_sym(name_idx);
-        if !self.lex_free_guards_hold(name, kind)
-            || code.free_var_rebinds.contains(&name_sym)
-            || self.env().frame_capture_holds_name(name, Some(name_sym))
-        {
+        if !self.lex_free_guards_hold(name, kind) || code.free_var_rebinds.contains(&name_sym) {
             return None;
+        }
+        if self.env().frame_capture_holds_name(name, Some(name_sym)) {
+            return self.lex_free_captured_cell(name_sym, kind);
         }
         let binding = match self.lexsub_call_cell(name_sym) {
             Some(cell) => cell.clone(),
@@ -308,6 +310,24 @@ impl Interpreter {
         } else {
             None
         }
+    }
+
+    /// The cell `name_sym` names in a frame linked to a code object that
+    /// captured its declaring activation: the per-routine stores step aside
+    /// there, and the by-name chain reads the env. The cell is the captured
+    /// variable itself, so it stays the binding for the whole call. A copied
+    /// plain value is not (its variable may be written elsewhere), and in a
+    /// thread clone the chain prefers the shared copy of an aggregate: both
+    /// keep reading by name.
+    // Cost: O(d), d = tiers between the frame and its capture.
+    fn lex_free_captured_cell(&self, name_sym: Symbol, kind: LexFreeKind) -> Option<Value> {
+        if self.io.is_thread_clone() && matches!(kind, LexFreeKind::Array | LexFreeKind::Hash) {
+            return None;
+        }
+        self.env()
+            .get_sym(name_sym)
+            .filter(|held| held.is_container_ref())
+            .cloned()
     }
 
     /// Debug builds: the by-name read of a first `GetLexFree` read answers
