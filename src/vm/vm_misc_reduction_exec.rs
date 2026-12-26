@@ -431,7 +431,12 @@ impl Interpreter {
         }
         if scan {
             if list.is_empty() {
-                self.stack.push(Value::seq(Vec::new()));
+                // A chain of no comparisons holds.
+                let holds = runtime::is_chain_comparison_op(base_op);
+                self.stack.push(Value::seq(match holds {
+                    true => vec![Value::TRUE],
+                    false => Vec::new(),
+                }));
                 return Ok(());
             }
             if list.len() == 1 {
@@ -546,6 +551,13 @@ impl Interpreter {
                                 call_args,
                             )?;
                             acc = if negate { Value::truth(!v.truthy()) } else { v };
+                            // `notandthen` ends with the first defined value,
+                            // as the plain reduction below does.
+                            if base_op == "notandthen"
+                                && matches!(acc.view(), ValueView::Slip(s) if s.is_empty())
+                            {
+                                break;
+                            }
                             out.push(acc.clone());
                             idx += step;
                         }

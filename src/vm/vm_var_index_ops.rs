@@ -2070,7 +2070,7 @@ impl Interpreter {
             // arm rather than the one-element rule.
             (_, ValueView::Whatever)
                 if is_positional
-                    && !matches!(target.view(), ValueView::Mixin(..))
+                    && (!target.is_mixin_value() || target.is_one_element_scalar())
                     && target.is_one_element_under_positional_subscript() =>
             {
                 // Decontainerized first, so a hash held in a `$` still lists its
@@ -2087,7 +2087,7 @@ impl Interpreter {
                         ValueView::Array(_, crate::value::ArrayKind::ItemList)
                     ) =>
             {
-                one_element_positional_read(&target, &index)
+                one_element_positional_read(&target, &index)?
             }
             // A RANGE slice of the same one-element list. Unlike the single-index
             // read, which answers a Failure, an out-of-range range THROWS
@@ -2108,7 +2108,7 @@ impl Interpreter {
                         "0..0",
                     ));
                 }
-                Value::array(vec![one_element_positional_read(&target, &Value::int(0))])
+                Value::array(vec![one_element_positional_read(&target, &Value::int(0))?])
             }
             // Whatever (*) index on Array: @a[*] returns all elements as a List
             (ValueView::Array(items, _), ValueView::Whatever) => {
@@ -3429,7 +3429,9 @@ impl Interpreter {
                     .deref_container();
                 if result.is_nil() { default } else { result }
             }
-            (ValueView::Mixin(inner, _), ValueView::Int(i)) => {
+            (ValueView::Mixin(inner, _), ValueView::Int(i))
+                if is_positional || !crate::value::types::is_plain_allomorph(&target) =>
+            {
                 if let ValueView::Mixin(_, mixins) = target.view()
                     && let Some(attr_value) = self
                         .types
@@ -4190,7 +4192,7 @@ impl Interpreter {
             (ValueView::Channel(_) | ValueView::Promise(_), ValueView::Array(..))
                 if is_positional =>
             {
-                one_element_positional_read(&target, &index)
+                one_element_positional_read(&target, &index)?
             }
             // A type-object index (an uninitialized `my $i;`, or a bare type
             // like `Int`) reached no arm above that gives it meaning: raku's
@@ -4305,23 +4307,25 @@ pub(super) fn numeric_index_to_int(n: &Value) -> i64 {
 /// ized, as `Any.AT-POS` is) and every other index answers the out-of-range
 /// Failure. An index list reads each of its elements this way, so a slice
 /// keeps its shape.
-pub(super) fn one_element_positional_read(target: &Value, index: &Value) -> Value {
+pub(super) fn one_element_positional_read(target: &Value, index: &Value) -> Result<Value, RuntimeError> {
     if let ValueView::Array(indices, ..) = index.view() {
-        return Value::array(
-            indices
-                .iter()
-                .map(|i| one_element_positional_read(target, i))
-                .collect::<Vec<_>>(),
-        );
+        // A slice reads every place it names, unlike a lone index.
+        let mut elements = Vec::with_capacity(indices.len());
+        for index in indices.iter() {
+            let element = one_element_positional_read(target, index)?;
+            Interpreter::unhandled_failure_error(&element)?;
+            elements.push(element);
+        }
+        return Ok(Value::array(elements));
     }
     let i = match index.view() {
         ValueView::Int(i) => i,
         ValueView::Num(n) => n as i64,
         // A non-numeric index cannot address the single slot; report it as
         // the out-of-range it is rather than silently answering the value.
-        _ => return make_scalar_index_out_of_range_failure(1),
+        _ => return Ok(make_scalar_index_out_of_range_failure(1)),
     };
-    if i == 0 {
+    Ok(if i == 0 {
         // `Any.AT-POS` hands back the value itself, decontainerized: reading
         // `$c[0]` out of `my $c = {a => 1}` is `{:a(1)}`, not the itemized
         // `${:a(1)}` the `$` holds. A hash carries its itemization as a flag
@@ -4330,7 +4334,7 @@ pub(super) fn one_element_positional_read(target: &Value, index: &Value) -> Valu
         target.descalarize().clone().with_hash_itemized(false)
     } else {
         make_scalar_index_out_of_range_failure(i)
-    }
+    })
 }
 
 /// Normalize a bind-time array-slice index (`@array[1,2]`) to a list of
