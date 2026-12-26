@@ -346,7 +346,7 @@ impl PError {
         Self::fatal_with_exception_at(message, Box::new(exception), input)
     }
 
-    fn adhoc_exception(message: &str) -> crate::ast::compile_error::CompileError {
+    pub fn adhoc_exception(message: &str) -> crate::ast::compile_error::CompileError {
         use crate::ast::compile_error::{CompileError, ErrAttr};
         let text = || ErrAttr::str(message.to_string());
         CompileError::make_exception(

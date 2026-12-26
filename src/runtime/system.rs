@@ -377,7 +377,10 @@ impl Interpreter {
                         }
                     }
                     self.module.eval_hook_recording = false;
-                    loaded.map_err(|err| self.module.in_place_use_error(module, err))?;
+                    loaded.map_err(|err| {
+                        let err = self.use_error_as_compile_time(err);
+                        self.module.in_place_use_error(module, err)
+                    })?;
                 }
                 _ => {}
             }

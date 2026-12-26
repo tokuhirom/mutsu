@@ -92,11 +92,12 @@ impl Interpreter {
             // Every `use` loads at compile time in rakudo, so a module the
             // repository chain cannot find is a compile error of the `use`'s
             // unit: `===SORRY!=== Error while compiling`, pointing at its line.
-            if err.is_unsatisfied_dependency() && err.code().is_none() {
+            let missing = err.is_unsatisfied_dependency() && err.code().is_none();
+            err = self.use_error_as_compile_time(err);
+            if missing {
                 err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
                 err.set_line(self.current_source_line().map(|line| line as usize));
             }
-            let err = self.use_error_as_compile_time(err);
             return Err(self.module.in_place_use_error(module, err));
         }
         // Shadow-only: confirms the claim above holds; does not affect

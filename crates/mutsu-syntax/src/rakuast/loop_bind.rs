@@ -1,6 +1,7 @@
 //! The pointy parameter of a `while` / `until` / `repeat` loop: the loop
 //! expansion `rakuast::lower` runs over a written `PointyBlock`.
 
+use crate::ast::closure_literals::creates_closure;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
@@ -41,13 +42,22 @@ pub fn loop_pointy_clause(
         param.traits.push("rw".to_string());
         return Ok(expand_loop(cond, Some(param), body, is_until, label));
     }
-    Ok(expand_loop(
-        cond,
-        defs.and_then(|mut defs| defs.pop()),
-        body,
-        is_until,
-        label,
-    ))
+    let mut body = body;
+    let mut param = defs.and_then(|mut defs| defs.pop());
+    // A closure in the body keeps the parameter of its own iteration, so the
+    // body declares it. Without one the loop assigns a single variable.
+    if let Some(def) = param
+        .as_ref()
+        .filter(|def| !def.sigilless && is_plain_scalar_param(def) && creates_closure(&body))
+    {
+        let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+        body.insert(
+            0,
+            simple_pointy_bind(&def.name, &Expr::Var(tmp.clone()), false),
+        );
+        param = Some(super::lower::positional_param(&tmp));
+    }
+    Ok(expand_loop(cond, param, body, is_until, label))
 }
 
 /// Whether a block with the parameters `defs` takes no positional argument:

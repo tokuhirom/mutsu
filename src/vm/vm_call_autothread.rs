@@ -1021,14 +1021,17 @@ impl Interpreter {
         // called from Test.rakumod's `cmp-ok` with a Junction expected value).
         // A core routine none of whose candidates takes a Junction whole
         // (`abs`, `chr`, `uc`) threads the same way (#18098).
-        let core_routine = super::vm_core_routine_autothread::core_routine_threads_junctions(name);
-        if core_routine
+        // So does a multi none of whose candidates takes the first value:
+        // rakudo calls it for each value and reports that value's failure.
+        let threads_all = super::vm_core_routine_autothread::core_routine_threads_junctions(name)
+            || self.has_multi_candidates_cached(name);
+        if threads_all
             || ((name.starts_with("infix:<")
                 || name.starts_with("prefix:<")
                 || name.starts_with("postfix:<"))
                 && name.ends_with('>'))
         {
-            let n = if core_routine {
+            let n = if threads_all {
                 args.len()
             } else if name.starts_with("prefix:<") || name.starts_with("postfix:<") {
                 1usize
