@@ -1048,7 +1048,7 @@ impl Interpreter {
                 None => dispatcher,
             }
         } else if self.has_proto(lookup_name) && !shadows_proto
-            || self.resolve_token_defs(lookup_name).is_some()
+            || self.code_variable_token_defs(lookup_name).is_some()
             || self.has_proto_token(lookup_name)
         {
             // No concrete multi-candidate bodies exist to materialize (an
@@ -1056,11 +1056,11 @@ impl Interpreter {
             // token/rule) — fall back to the lazy by-name reference; there is
             // nothing to capture by value instead.
             let is_regex_ref =
-                self.resolve_token_defs(lookup_name).is_some() || self.has_proto_token(lookup_name);
+                self.code_variable_token_defs(lookup_name).is_some() || self.has_proto_token(lookup_name);
             // A rule's package is the one that declares it; a method of a class
             // outside any package runs in `GLOBAL` (#24241).
             let package = is_regex_ref
-                .then(|| self.resolve_token_defs(lookup_name))
+                .then(|| self.code_variable_token_defs(lookup_name))
                 .flatten()
                 .and_then(|defs| {
                     defs.first()

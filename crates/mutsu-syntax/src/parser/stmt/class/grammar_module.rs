@@ -75,6 +75,8 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
     let (rest, name) = parse_token_like_name(rest)?;
+    let written = &name_start[..name_start.len() - rest.len()];
+    let name_written = crate::parser::stmt::sub::name_as_written(&name, written);
     let (rest, _) = ws(rest)?;
 
     // Optional params
@@ -141,6 +143,7 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     )?
     .map(|mut tree| {
         tree.declaration_kind = Some(regex_kind);
+        tree.name_written = name_written;
         tree
     });
     pattern = source_pattern;

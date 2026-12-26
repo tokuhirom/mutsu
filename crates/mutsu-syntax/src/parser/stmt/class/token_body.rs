@@ -3,6 +3,7 @@ use crate::ast::Stmt;
 use crate::parser::parse_result::{PError, PResult, take_while1};
 use crate::parser::primary::regex::scan_to_delim;
 use crate::parser::stmt::ident;
+pub use crate::regex_named_lookup::{quoted_sym_adverb, sym_adverb_inner};
 
 pub fn consume_raw_braced_body(input: &str) -> PResult<'_, Vec<Stmt>> {
     if !input.starts_with('{') {
@@ -65,18 +66,6 @@ pub fn consume_raw_braced_body(input: &str) -> PResult<'_, Vec<Stmt>> {
     Err(PError::expected("closing '}'"))
 }
 
-/// The content of a `:sym<...>` (or `«...»` / `<<...>>`) adverb is word-quoted,
-/// so surrounding whitespace is insignificant: `:sym<foo >` names the same
-/// candidate as `:sym<foo>`. Trim it so a grammar token candidate whose sym
-/// carries stray whitespace still matches its action method's `:sym<foo>`
-/// (e.g. POFile's `token comment:sym<format-directive >` vs
-/// `method comment:sym<format-directive>`). A whitespace-only symbol is left
-/// verbatim so null-operator detection (`infix:< >`) still sees the spacing.
-pub fn sym_adverb_inner(inner: &str) -> &str {
-    let trimmed = inner.trim();
-    if trimmed.is_empty() { inner } else { trimmed }
-}
-
 /// Whether a rule named `name` may use `<sym>` in its body.
 // Cost: O(n), n = length of the name.
 pub fn names_sym(name: &str) -> bool {
@@ -125,10 +114,7 @@ pub fn parse_token_like_name(input: &str) -> PResult<'_, String> {
             // <<...>> delimiter (ASCII double-angle quotes)
             let after_open = &r2[2..];
             if let Some(end) = after_open.find(">>") {
-                // Store as «...» internally for consistency
-                name.push('\u{ab}');
-                name.push_str(sym_adverb_inner(&after_open[..end]));
-                name.push('\u{bb}');
+                name.push_str(&quoted_sym_adverb(&after_open[..end]));
                 r2 = &after_open[end + 2..];
             }
         } else if r2.starts_with('<')
@@ -143,18 +129,12 @@ pub fn parse_token_like_name(input: &str) -> PResult<'_, String> {
         {
             // `token data:sym(NAWS)`: the compile-time value names the rule
             // `data:sym<naws>`, the candidate a `proto token data` tries.
-            name.push('<');
-            name.push_str(&text);
-            name.push('>');
+            name.push_str(&quoted_sym_adverb(&text));
             r2 = r3;
         } else if r2.starts_with('\u{ab}') {
-            // «» (French quotes) — keep as «» internally to avoid
-            // ambiguity when the value contains '>'
             let after_open = &r2['\u{ab}'.len_utf8()..];
             if let Some(end) = after_open.find('\u{bb}') {
-                name.push('\u{ab}');
-                name.push_str(sym_adverb_inner(&after_open[..end]));
-                name.push('\u{bb}');
+                name.push_str(&quoted_sym_adverb(&after_open[..end]));
                 r2 = &after_open[end + '\u{bb}'.len_utf8()..];
             }
         }

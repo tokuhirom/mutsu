@@ -450,7 +450,22 @@ fn by_kind_body(
             ..
         } => {
             let (name, package) = (name.resolve(), package.resolve());
-            handle(interp, target, &name, &package, op, args, is_regex)
+            match op {
+                CodeOp::Cando if is_regex => Some(Ok(super::code_regex::cando(target, &args))),
+                // A `proto token` answers no candidates, as in Rakudo; any
+                // other rule is its own.
+                CodeOp::Candidates | CodeOp::Dispatchees if is_regex => {
+                    let is_proto = interp
+                        .routine_is_dispatcher(target)
+                        .is_some_and(|proto| proto.truthy());
+                    if is_proto {
+                        Some(Ok(Value::array(Vec::new())))
+                    } else {
+                        super::code_regex::answer(target, op)
+                    }
+                }
+                _ => handle(interp, target, &name, &package, op, args, is_regex),
+            }
         }
         ValueView::Sub(data) => {
             let data = data.clone();

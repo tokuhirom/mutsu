@@ -310,8 +310,8 @@ pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
     // `<value:sym<number>>` names one candidate of a proto rule: the
     // `:sym<…>` is part of the rule's long name, not a `<name: args>`
     // argument colon.
-    if is_sym_long_name(trimmed) {
-        return (trimmed.to_string(), Vec::new());
+    if let Some(name) = sym_long_name(trimmed) {
+        return (name, Vec::new());
     }
     if let Some(colon_idx) = find_top_level_call_colon(trimmed) {
         // Don't split on colon that's part of a Unicode property prefix
@@ -379,16 +379,50 @@ pub fn contextualizer_alias_code(rhs: &str) -> Option<String> {
     })
 }
 
-pub fn is_sym_long_name(text: &str) -> bool {
-    let Some((head, adverb)) = text.split_once(':') else {
-        return false;
+/// The content of a `:sym<...>` (or `«...»` / `<<...>>`) adverb is word-quoted,
+/// so surrounding whitespace is insignificant: `:sym<foo >` names the same
+/// candidate as `:sym<foo>`. Trim it so a grammar token candidate whose sym
+/// carries stray whitespace still matches its action method's `:sym<foo>`
+/// (e.g. POFile's `token comment:sym<format-directive >` vs
+/// `method comment:sym<format-directive>`). A whitespace-only symbol is left
+/// verbatim so null-operator detection (`infix:< >`) still sees the spacing.
+pub fn sym_adverb_inner(inner: &str) -> &str {
+    let trimmed = inner.trim();
+    if trimmed.is_empty() { inner } else { trimmed }
+}
+
+/// The value of a colon pair in a name, in its quotes. All three ways to quote
+/// it give one name, as in rakudo: `x:sym«a»` and `x:sym<<a>>` name `x:sym<a>`,
+/// and only a value with an angle bracket in it is written `«>»` (#24695).
+// Cost: O(n), n = length of the value.
+pub fn quoted_sym_adverb(inner: &str) -> String {
+    let value = sym_adverb_inner(inner);
+    if value.contains(['<', '>']) {
+        format!("\u{ab}{value}\u{bb}")
+    } else {
+        format!("<{value}>")
+    }
+}
+
+/// The name of the proto candidate that `text` calls (`value:sym<number>`,
+/// `value:sym«number»`, `value:<number>`), as its declaration spells it; `None`
+/// when `text` is no such name.
+// Cost: O(n), n = length of the text.
+pub fn sym_long_name(text: &str) -> Option<String> {
+    let word = |part: &str, colons: bool| {
+        part.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'') || (colons && c == ':'))
     };
-    !head.is_empty()
-        && head
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
-        && ((adverb.starts_with("sym<") && adverb.ends_with('>'))
-            || (adverb.starts_with("sym«") && adverb.ends_with('»')))
+    let (name, quoted) = text.split_at(text.find(['<', '\u{ab}'])?);
+    // The head may be qualified (`G::value`) or hold a colon pair itself.
+    let (head, key) = name.rsplit_once(':')?;
+    if head.is_empty() || head.ends_with(':') || !word(head, true) || !word(key, false) {
+        return None;
+    }
+    let value = [("<<", ">>"), ("<", ">"), ("\u{ab}", "\u{bb}")]
+        .into_iter()
+        .find_map(|(open, close)| quoted.strip_prefix(open)?.strip_suffix(close))?;
+    Some(format!("{head}:{key}{}", quoted_sym_adverb(value)))
 }
 
 fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
@@ -557,6 +591,12 @@ mod tests {
 
         let long = parse_named_regex_lookup_spec("value:sym<number>");
         assert_eq!(long.lookup_name, "value:sym<number>");
+        for text in ["value:sym\u{ab}number\u{bb}", "value:sym<<number>>"] {
+            assert_eq!(
+                parse_named_regex_lookup_spec(text).lookup_name,
+                "value:sym<number>"
+            );
+        }
         assert!(long.arg_exprs.is_empty());
     }
 
