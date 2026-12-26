@@ -166,7 +166,10 @@ impl Interpreter {
         let legacy = self.legacy_atomic_value(name);
         let cur = match &legacy {
             Some(v) => v.clone(),
-            None => self.locals.get(slot)?.clone(),
+            // A variable bound to a missing element (`my $v := %h<x>`): rakudo's
+            // atomics write the container the variable holds, which makes no
+            // element.
+            None => self.locals.get(slot)?.hash_entry_read(),
         };
         // Only plain scalar containers are boxed; reference types
         // already share, and hiding a type object / Proxy behind a
