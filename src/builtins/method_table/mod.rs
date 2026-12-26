@@ -162,7 +162,7 @@ pub(crate) use mutating::type_object_owners as mut_type_object_owners;
 pub(crate) use owner_pure::invoke_owner_pure;
 pub(crate) use packed_row::{PackedRow, name_fact};
 pub(crate) use place::ReceiverPlace;
-pub(crate) use row::{CallFrameCtx, Handler, MethodRow, Named, NamedFn, NarrowFn, RowFlags};
+pub(crate) use row::{CallFrameCtx, Handler, InterpFn, MethodRow, Named, NarrowFn, RowFlags};
 #[cfg(test)]
 use table::all_rows;
 use table::names_any_row;

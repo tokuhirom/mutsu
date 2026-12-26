@@ -159,7 +159,7 @@ impl Interpreter {
         });
         let (scope, enclosing_package) = if let Some(frame) = frame {
             (
-                format!("{}::&{}", frame.package, frame.name),
+                [frame.package.as_str(), "::&", frame.name.as_str()].concat(),
                 Some(if is_eval_unit && self.eval.context_routine.is_some() {
                     current_package.clone()
                 } else {

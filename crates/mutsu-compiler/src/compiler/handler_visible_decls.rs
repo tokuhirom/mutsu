@@ -100,7 +100,7 @@ fn declares_type(stmt: &Stmt, constraint: &str) -> bool {
         Stmt::ClassDecl { name, .. }
         | Stmt::RoleDecl { name, .. }
         | Stmt::SubsetDecl { name, .. }
-        | Stmt::EnumDecl { name, .. } => constraint.starts_with(&name.resolve()),
+        | Stmt::EnumDecl { name, .. } => constraint.starts_with(name.as_str()),
         _ => false,
     }
 }

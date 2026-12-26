@@ -27,6 +27,9 @@ pub(super) fn arg_binding_value(arg: &Value) -> std::borrow::Cow<'_, Value> {
     if v.needs_hllize_for_binding() {
         return std::borrow::Cow::Owned(v.clone().hllize_for_binding());
     }
+    if v.is_hash_entry_ref_value() {
+        return std::borrow::Cow::Owned(v.hash_entry_read());
+    }
     if !v.is_container_ref() {
         return std::borrow::Cow::Borrowed(v);
     }
@@ -1037,6 +1040,11 @@ impl Interpreter {
                     // routine that binds one; this parameter takes the value.
                     if val.is_container_ref() && cf.param_defs[param_idx].binds_scalar_value() {
                         val = val.into_deref();
+                    } else if val.is_hash_entry_ref_value()
+                        && cf.param_defs[param_idx].binds_scalar_value()
+                    {
+                        // A variable bound to a missing element (#24468).
+                        val = val.hash_entry_read();
                     }
                     // Whether this parameter itemizes its bound value depends
                     // only on its declaration, so it was settled at

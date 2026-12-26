@@ -198,6 +198,13 @@ fn binds_tighter_than_power(level: i32) -> bool {
 }
 
 pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
+    // Every built-in prefix below starts with a symbol or a letter, so before a
+    // digit only a declared one can stand.
+    if input.starts_with(|c: char| c.is_ascii_digit())
+        && !crate::parser::expr::USER_PREFIX_STARTS.may_start(input)
+    {
+        return crate::parser::expr::precedence_meta_ops::power_expr(input);
+    }
     // A loose `not`/`so` as the operand of a tighter infix keeps its own loose
     // operand, as in rakudo: `" not" xx not b(1)` is `" not" xx (not b(1))`,
     // and `3 + not 0 + 1` is `3 + (not (0 + 1))`.
@@ -1084,6 +1091,10 @@ fn postfix_expr_loop_from<'a>(
             term_ends_with_ws = consumed.ends_with(char::is_whitespace);
         }
         last_iter_start = Some(rest);
+        // Most terms end here: a closer, or the infix of a glued operand.
+        if crate::parser::expr::no_postfix_at(rest) {
+            break;
+        }
         // Allow whitespace before dotty postfix call in expression context:
         // e.g. `^3 .map: { ... }`.
         if allow_ws_dot {

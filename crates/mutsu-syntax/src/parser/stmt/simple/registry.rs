@@ -10,8 +10,12 @@ pub fn register_user_sub(name: &str) {
         let name = name.to_string();
         if current.user_subs.insert(name.clone()) {
             if name.starts_with("prefix:<") && name.ends_with('>') {
+                crate::parser::expr::USER_PREFIX_STARTS
+                    .note(&name["prefix:<".len()..name.len() - 1]);
                 current.prefix_operator_subs.insert(name);
             } else if name.starts_with("postfix:<") && name.ends_with('>') {
+                crate::parser::expr::USER_POSTFIX_STARTS
+                    .note(&name["postfix:<".len()..name.len() - 1]);
                 current.postfix_operator_subs.insert(name);
             } else if name.starts_with("infix:<") && name.ends_with('>') {
                 crate::parser::expr::note_user_infix_symbol(&name["infix:<".len()..name.len() - 1]);
@@ -19,6 +23,8 @@ pub fn register_user_sub(name: &str) {
             } else if name.starts_with("circumfix:<") && name.ends_with('>') {
                 current.circumfix_operator_subs.insert(name);
             } else if name.starts_with("postcircumfix:<") && name.ends_with('>') {
+                crate::parser::expr::USER_POSTFIX_STARTS
+                    .note(&name["postcircumfix:<".len()..name.len() - 1]);
                 current.postcircumfix_operator_subs.insert(name);
             }
         }
