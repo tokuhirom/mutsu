@@ -32,6 +32,10 @@ pub enum ScalarParamBind {
     /// (`Interpreter::resolve_param_bind`, #20151). Where nothing resolves
     /// it (the compiler's `@a = $x`), it is `Itemize`.
     Nominal,
+    /// An untyped `$x is copy`: a Scalar of its own the argument is assigned
+    /// to, so `Nil` leaves the default in it, and anything else is
+    /// [`Self::Itemize`]d.
+    Copy,
 }
 
 /// The [`ScalarParamBind`] of a parameter declaration.
@@ -56,7 +60,10 @@ pub fn scalar_param_bind(pd: &ParamDef) -> ScalarParamBind {
         return ScalarParamBind::Keep;
     }
     if has_trait("copy") {
-        return ScalarParamBind::Itemize;
+        return match pd.type_constraint.as_deref() {
+            None | Some("Any") => ScalarParamBind::Copy,
+            Some(_) => ScalarParamBind::Itemize,
+        };
     }
     if pd.is_does_target() {
         return ScalarParamBind::ItemizeInPlace;

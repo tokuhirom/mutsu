@@ -273,6 +273,9 @@ pub(crate) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Valu
         ScalarParamBind::Itemize | ScalarParamBind::ItemizeInPlace | ScalarParamBind::Nominal => {
             crate::runtime::Interpreter::itemize_scalar_store_value(val)
         }
+        ScalarParamBind::Copy => {
+            crate::runtime::Interpreter::assigned_scalar_value(bound_argument_value(val))
+        }
         ScalarParamBind::Keep => val,
         ScalarParamBind::Decont if !val.is_container_ref() => val.deitemize_for_sigil_bind(),
         ScalarParamBind::Decont => match val.view() {
@@ -299,6 +302,7 @@ pub(crate) fn readonly_kind_for_bind(mode: ScalarParamBind) -> crate::ast::Reado
         ScalarParamBind::Decont => crate::ast::ReadonlyKind::Immutable,
         ScalarParamBind::Itemize
         | ScalarParamBind::ItemizeInPlace
+        | ScalarParamBind::Copy
         | ScalarParamBind::Keep
         | ScalarParamBind::Nominal => crate::ast::ReadonlyKind::Alias,
     }

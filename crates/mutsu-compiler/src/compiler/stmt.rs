@@ -2150,7 +2150,11 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
-                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                        self.emit_state_shape_mark(
+                            name,
+                            marks.shaped || !*has_initializer,
+                            has_default_trait,
+                        );
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
                         self.code.ops[guard_idx] =
@@ -2163,7 +2167,11 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
-                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                        self.emit_state_shape_mark(
+                            name,
+                            marks.shaped || !*has_initializer,
+                            has_default_trait,
+                        );
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,

@@ -1828,7 +1828,8 @@ pub enum OpCode {
     /// Mark that the next SetLocal declares a *shaped* (fixed-dimension) array
     /// (`my @a[5]`, `my int @a[3;3] = ...`). The shape comes from the declaration
     /// itself, so SetLocal must KEEP it (unlike `my @u = @shaped`, which copies
-    /// values and drops shaped-ness).
+    /// values and drops shaped-ness). Before the `StateVarInit` of a scalar it
+    /// says that an `is default` trait follows (`emit_state_shape_mark`).
     MarkShapedDeclContext,
     /// Precedes the store (`SetLocal`/`SetGlobal`) of an `@`/`%` declaration
     /// that carries a type-named `is` trait, and sets the `TRAIT_INIT` mark that
