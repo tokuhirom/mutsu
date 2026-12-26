@@ -32,8 +32,8 @@ impl Interpreter {
     /// elements whatever Positional or Associative it was (a `Range`, a
     /// `Seq`, a `Bag`, #23229). A `$` copy is a fresh Scalar holding the same
     /// Array or Hash, as in rakudo (#22954).
-    // Cost: O(1) for a `$` parameter or an unshared plain container; O(n),
-    // n = elements copied or produced, otherwise. An unbounded `Range` or a
+    // Cost: O(1) for a `$` parameter; O(n), n = elements copied, produced or
+    // looked at, otherwise. An unbounded `Range` or a
     // lazy `Seq` stays lazy.
     pub(crate) fn param_container_copy(
         &mut self,
@@ -44,6 +44,25 @@ impl Interpreter {
             Some(sigil @ ('@' | '%')) => sigil,
             _ => return Ok(value),
         };
+        let copied = self.param_container_elements(sigil, name, value)?;
+        // What a `Seq` hands out may be the containers of the caller's
+        // elements (`@a.grep(...)`, `@a.sort`), which the copy must not write.
+        Ok(if sigil == '@' {
+            copied.settle_param_elements()
+        } else {
+            copied
+        })
+    }
+
+    /// The Array or Hash of the elements of `value` for
+    /// [`Self::param_container_copy`].
+    // Cost: as there.
+    fn param_container_elements(
+        &mut self,
+        sigil: char,
+        name: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
         let value = value.deitemize_for_sigil_bind();
         if sigil == '@'
             && let Some(leaves) = self.assign_from_shaped(None, &value)?

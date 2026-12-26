@@ -125,6 +125,26 @@ impl Interpreter {
         } else {
             self.exec_make_slip_at_op(depth)?;
         }
+        // `|%h` slips the Pairs of the hash as items, which bind positionally.
+        let items = match self.stack[at].view() {
+            ValueView::Slip(items)
+                if items
+                    .iter()
+                    .any(|item| matches!(item.view(), ValueView::Pair(..))) =>
+            {
+                Some(
+                    items
+                        .iter()
+                        .cloned()
+                        .map(Self::containerize_pair_item)
+                        .collect(),
+                )
+            }
+            _ => None,
+        };
+        if let Some(items) = items {
+            self.stack[at] = Value::slip(items);
+        }
         Ok(())
     }
 

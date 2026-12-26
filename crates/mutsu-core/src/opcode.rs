@@ -2372,6 +2372,15 @@ pub enum OpCode {
     /// `name_idx` is the constant-pool index of the variable name; `slot` is
     /// its compiler-resolved local, when one exists. Emitted for `@a = $var`.
     ItemizeVar { name_idx: u32, slot: Option<u32> },
+    /// The operand of `Z` or `X` on top of the stack, a list literal of the one
+    /// thing written there: that List when it is one item in a container
+    /// (`$x`, `@a[0]`), which the rows then hold, else what it holds.
+    /// `variable` names the `$` variable, which has no container when it was
+    /// bound to a list.
+    ListInfixItem {
+        variable: Option<u32>,
+        slot: Option<u32>,
+    },
     /// Wrap the top-of-stack value in a Scalar container.
     /// Used for `my $ = expr` (anonymous scalar) in argument position,
     /// so the anonymous container is preserved in immutable List contexts.
