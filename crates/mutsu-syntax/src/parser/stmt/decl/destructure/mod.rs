@@ -10,6 +10,7 @@ use crate::ast::{Expr, ParamDef, ParamTarget, Stmt};
 use crate::parser::stmt::sub::param_validate::refuse_optional_rw;
 
 mod elements;
+mod signature_check;
 use crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical;
 use elements::{collect_nested_group_vars, parse_element_traits};
 
@@ -188,6 +189,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     }
     let group_shape = has_nested_group.then_some(group_shape);
     let is_binding = rest.starts_with(":=") || rest.starts_with("::=");
+    signature_check::check_order(&vars, params.as_deref(), group_shape.as_deref(), is_binding)?;
     if let Some(after) = rest.strip_prefix(".=")
         && after
             .trim_start()

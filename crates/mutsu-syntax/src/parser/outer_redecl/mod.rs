@@ -59,7 +59,9 @@ mod redeclared;
 mod redeclared_type;
 mod visit;
 
-pub use errors::{NO_BIND_TARGET, non_placeholder_error, scope_diagnostic_error};
+pub use errors::{
+    NO_BIND_TARGET, non_placeholder_error, scope_diagnostic_error, term_rebind_error,
+};
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
 use crate::ast::{ParamDef, SrcSpan, Stmt};

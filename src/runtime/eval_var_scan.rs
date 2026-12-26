@@ -68,7 +68,7 @@ pub(super) fn first_undeclared_var(
 
 /// The first `:=` of the snippet whose target is a lexical of the scope
 /// around the `EVAL` rather than one the snippet declares, as the target's
-/// source spelling (`$x`, `@a`, `&h`). Rakudo refuses it while compiling the
+/// source spelling (`$x`, `@a`, `&h`), or `\t` for a term. Rakudo refuses it while compiling the
 /// `EVAL` (`X::Bind`, "Cannot use bind operator with this left-hand side");
 /// a bind to a variable the snippet declares itself is fine (#14657).
 // Cost: O(n * d), n = size of the snippet's AST, d = depth of the scope
@@ -370,7 +370,11 @@ impl UndeclaredVars<'_> {
     /// `EVAL` that the snippet does not declare.
     // Cost: O(d + 1) hash probes, d = depth of the scope stack.
     fn note_outer_bind(&mut self, name: &str, target_is_sigilless: bool) {
-        if self.outer_bind.is_some() || target_is_sigilless {
+        if self.outer_bind.is_some() {
+            return;
+        }
+        if target_is_sigilless || name.starts_with('\\') {
+            self.note_outer_term_bind(name.trim_start_matches('\\'));
             return;
         }
         let (sigil, bare) = match name.chars().next() {
@@ -400,6 +404,23 @@ impl UndeclaredVars<'_> {
                 && !self.interp.has_function(bare));
         if outer {
             self.outer_bind = Some(sigiled);
+        }
+    }
+
+    /// `t := 5` where `t` is a constant or a `\t` of the scope around the
+    /// `EVAL`: recorded as `\t`.
+    // Cost: O(1) probes per scope around the `EVAL`.
+    fn note_outer_term_bind(&mut self, bare: &str) {
+        if bare.is_empty() || is_exempt(bare) || self.is_declared(bare) {
+            return;
+        }
+        let spelled = format!("\\{bare}");
+        if self.caller_scope_declares(&spelled)
+            || self.caller_scope_declares(bare)
+            || self.env_declares(&spelled)
+            || self.unit_lexical_declares(&spelled)
+        {
+            self.outer_bind = Some(spelled);
         }
     }
 
@@ -717,6 +738,14 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => {
                 self.declare_placeholder(expr);
                 self.check_var(expr);
+            }
+            Expr::AssignExpr {
+                name,
+                is_bind: true,
+                ..
+            } if self.bind_mode => {
+                self.note_outer_bind(name, false);
+                walk_expr(self, expr);
             }
             // `require M <$x>` declares the variables its import list names.
             Expr::Call { name, args, .. } if *name == crate::sym!("require") => {

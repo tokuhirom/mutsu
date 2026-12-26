@@ -46,12 +46,15 @@ impl Compiler {
             unreachable!("indexed bind has a bind value");
         };
         let rhs = rhs.peel_parens();
-        self.compile_call_arg(rhs);
-        self.emit_index_bind_sources(rhs);
-        self.code.emit(OpCode::IndexBindValue);
-        for dimension in dimensions.iter().rev() {
-            self.compile_expr(dimension);
-        }
+        let Some((outer, inner)) = dimensions.split_last() else {
+            return;
+        };
+        let inner: Vec<&Expr> = inner.iter().collect();
+        self.compile_chained_store_operands(&inner, outer, rhs, |c| {
+            c.compile_call_arg(rhs);
+            c.emit_index_bind_sources(rhs);
+            c.code.emit(OpCode::IndexBindValue);
+        });
         let target_slot = self.local_map.get(&name).copied();
         let name_idx = self.code.add_constant(Value::str(name));
         let flags = vec![Value::truth(is_positional); dimensions.len()];

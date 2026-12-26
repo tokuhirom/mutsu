@@ -73,6 +73,8 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
         | Expr::MetaOp { .. }
         // `@a[] = 1`: the zen slice is the container itself (#22962).
         | Expr::ZenSlice(_)
+        // `[$a, $b] = LIST`: the composed array is.
+        | Expr::BracketArray(..)
         // `@a[0;1]:!exists = 1` is an immutable `Bool`.
         | Expr::Exists { .. }
         | Expr::PositionalPair(_)

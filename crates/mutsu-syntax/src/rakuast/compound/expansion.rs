@@ -22,7 +22,7 @@ fn index_is_reevaluable(index: &Expr) -> bool {
 }
 
 fn compound_index_assign_expr<F>(
-    target: Expr,
+    mut target: Expr,
     index: Expr,
     is_positional: bool,
     build_assigned_value: F,
@@ -30,6 +30,7 @@ fn compound_index_assign_expr<F>(
 where
     F: FnOnce(Expr) -> Expr,
 {
+    let mut body = hoist_inner_subscripts(&mut target, &index);
     if index_is_reevaluable(&index) {
         // No temporary and no isolating block: the read and the store each
         // evaluate the subscript themselves (see `index_is_reevaluable`).
@@ -39,13 +40,18 @@ where
             is_positional,
             spelling: Default::default(),
         };
-        return Expr::IndexAssign {
+        let store = Expr::IndexAssign {
             target: Box::new(target),
             index: Box::new(index),
             value: Box::new(build_assigned_value(lhs_expr)),
             is_positional,
             spelling: Default::default(),
         };
+        if body.is_empty() {
+            return store;
+        }
+        body.push(Stmt::Expr(store));
+        return Expr::desugar_block(body);
     }
     let tmp_idx = format!(
         "__mutsu_idx_{}",
@@ -58,23 +64,7 @@ where
         is_positional,
         spelling: Default::default(),
     };
-    let mut body = vec![Stmt::VarDecl {
-        marks: Default::default(),
-        anonymous: false,
-        name: tmp_idx,
-        expr: index,
-        type_constraint: None,
-        is_state: false,
-        is_our: false,
-        is_dynamic: false,
-        is_export: false,
-        export_tags: Vec::new(),
-        custom_traits: Vec::new(),
-        has_initializer: false,
-        constant: None,
-        bind: None,
-        where_constraint: None,
-    }];
+    body.push(subscript_declaration(tmp_idx, index));
     // Preserve the subscript's positional/associative kind so an autovivified
     // intermediate is a Hash for `%h<a><b> += 1` (associative) and an Array for
     // `@a[0][1] += 1` (positional) — a hardcoded `true` here wrongly made
@@ -88,6 +78,91 @@ where
     };
     body.push(Stmt::Expr(store(build_assigned_value(lhs_expr))));
     Expr::desugar_block(body)
+}
+
+/// Whether evaluating the subscript `index` runs no code that a second
+/// evaluation could show: a value, a variable, or an operator over those.
+// Cost: O(n), n = nodes of `index`.
+fn subscript_runs_no_code(index: &Expr) -> bool {
+    let mut pending = vec![index];
+    while let Some(part) = pending.pop() {
+        match part.peel_parens() {
+            Expr::Literal(_) | Expr::Var(_) | Expr::Whatever => {}
+            // A `*-1` is a closure; the subscript calls it with the length.
+            Expr::WhateverCurry(..)
+            | Expr::Lambda {
+                is_whatever_code: true,
+                ..
+            } => {}
+            Expr::ArrayLiteral(items) => pending.extend(items),
+            Expr::Unary { op, expr, .. }
+                if !matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus) =>
+            {
+                pending.push(expr);
+            }
+            Expr::Binary { left, right, .. } => pending.extend([&**left, &**right]),
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Bind the subscripts of `target`, the element a compound assignment or a
+/// step stores below, to temporaries, so that each is evaluated once, before
+/// `index` and from left to right: `%h{$i++}{$i++} += 1` reads and writes one
+/// element. Answers the declarations; a subscript that is the same each time
+/// stays as written.
+// Cost: O(n), n = nodes of the subscripts.
+pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
+    let mut levels = Vec::new();
+    let mut level = target;
+    while let Expr::Index { target, index, .. } = level {
+        levels.push(&mut **index);
+        level = &mut **target;
+    }
+    // From the outermost level in: a variable an outer subscript may write is
+    // read before that subscript runs.
+    let mut settled = subscript_runs_no_code(index);
+    let mut declarations = Vec::new();
+    for level in levels {
+        let stays = subscript_runs_no_code(level);
+        // A subscript that is a temporary already stays one.
+        let varies = matches!(level.peel_parens(), Expr::Var(name)
+            if !name.starts_with("__mutsu_"));
+        if !stays || (!settled && varies) {
+            let name = format!(
+                "__mutsu_idx_{}",
+                TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
+            );
+            let subscript = std::mem::replace(level, Expr::Var(name.clone()));
+            declarations.push(subscript_declaration(name, subscript));
+        }
+        settled &= stays;
+    }
+    declarations.reverse();
+    declarations
+}
+
+/// `my $name = subscript`, for a temporary of an expansion.
+// Cost: O(1).
+pub(in crate::rakuast) fn subscript_declaration(name: String, subscript: Expr) -> Stmt {
+    Stmt::VarDecl {
+        marks: Default::default(),
+        anonymous: false,
+        name,
+        expr: subscript,
+        type_constraint: None,
+        is_state: false,
+        is_our: false,
+        is_dynamic: false,
+        is_export: false,
+        export_tags: Vec::new(),
+        custom_traits: Vec::new(),
+        has_initializer: false,
+        constant: None,
+        bind: None,
+        where_constraint: None,
+    }
 }
 
 /// Bind each dimension of a multi-dimensional subscript to a temp, so a
@@ -172,7 +247,7 @@ fn compound_dynamic_method_assign(
 /// which additionally knows how to SHORT CIRCUIT (see
 /// [`short_circuit_subscript_assign`]).
 fn compound_index_assign_op_expr(
-    target: Expr,
+    mut target: Expr,
     index: Expr,
     is_positional: bool,
     op: CompoundAssignOp,
@@ -188,23 +263,8 @@ fn compound_index_assign_op_expr(
         TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
     );
     let tmp_idx_expr = Expr::Var(tmp_idx.clone());
-    let mut body = vec![Stmt::VarDecl {
-        marks: Default::default(),
-        anonymous: false,
-        name: tmp_idx,
-        expr: index,
-        type_constraint: None,
-        is_state: false,
-        is_our: false,
-        is_dynamic: false,
-        is_export: false,
-        export_tags: Vec::new(),
-        custom_traits: Vec::new(),
-        has_initializer: false,
-        constant: None,
-        bind: None,
-        where_constraint: None,
-    }];
+    let mut body = hoist_inner_subscripts(&mut target, &index);
+    body.push(subscript_declaration(tmp_idx, index));
     let lhs_expr = Expr::Index {
         target: Box::new(target.clone()),
         index: Box::new(tmp_idx_expr.clone()),
