@@ -1220,8 +1220,9 @@ impl Compiler {
             self.emit_store_by_name(tmp_idx);
             // SetGlobal preserves the value for expression context. The
             // assignment loop reads the snapshot through tmp_name, so the
-            // duplicate must not remain below the later call arguments.
-            self.code.emit(OpCode::Pop);
+            // duplicate must not remain below the later call arguments. It is
+            // not a sunk value: a lazy one runs as the targets read it.
+            self.code.emit(OpCode::SinkPopAssign);
             // List assignment copies RHS *values* into the LHS containers, and
             // the whole RHS is decontainerized into a value buffer BEFORE any LHS
             // is written (`($p, $q) = ($q, $p)` swaps, `($a, $b) = ($x, ++$x)`

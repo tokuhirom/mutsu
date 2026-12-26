@@ -947,9 +947,10 @@ impl Interpreter {
         }
         // A type object operand (`$seq eqv Any`) is answered by the `:U`
         // candidate without iterating the other side: the Seq stays usable.
-        let (left, right) = if matches!(left.view(), ValueView::Package(_))
-            || matches!(right.view(), ValueView::Package(_))
-        {
+        // So is a plain scalar one, whose type differs (`$seq eqv 5`).
+        let answered_by_type =
+            |value: &Value| matches!(value.view(), ValueView::Package(_)) || value.is_scalar_leaf();
+        let (left, right) = if answered_by_type(&left) || answered_by_type(&right) {
             (left, right)
         } else {
             (

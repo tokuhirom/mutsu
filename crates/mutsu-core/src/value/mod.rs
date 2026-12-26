@@ -4090,6 +4090,14 @@ pub struct MapGrepSpec {
 pub enum PipeAdaptor {
     /// `.skip(n)`: drop the first `remaining` source elements.
     Skip { remaining: usize },
+    /// `.head(n)`: the first `n` source elements.
+    Take { n: usize },
+    /// `.tail(n)`: the last `n` source elements, which are known once the
+    /// source has ended.
+    Last { n: usize },
+    /// `.head(*-n)`: the source without its last `n` elements; each element
+    /// comes once the one `n` further on is there.
+    ButLast { n: usize },
     /// `.map` or `.grep` with a callback taking `arity` (> 1) positionals per
     /// call. The callback is the owning spec's `func`.
     MultiMap {

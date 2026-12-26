@@ -602,6 +602,7 @@ impl Interpreter {
         }
         let list = capture_list(target);
         let target = list.as_ref().unwrap_or(target);
+        self.reify_nested_map_grep_for_read(target)?;
         // A `Buf`/`Blob` is mapped over its elements and rebuilt with its own
         // type (rakudo: `Buf.new(1,2).deepmap(*+1)` is `Buf.new(2,3)`, #21538).
         if let Some((class, elems)) = crate::value::value_buf::buf_hyper_operand(target) {

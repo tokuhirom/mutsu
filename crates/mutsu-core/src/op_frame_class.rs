@@ -244,6 +244,7 @@ impl OpCode {
             | OpCode::PatchRegexAdverbNth
             | OpCode::PatchRegexAdverbX
             | OpCode::GetLocalRaw(..)
+            | OpCode::KeepLocalCell(..)
             | OpCode::GetScalarContainer { .. }
             | OpCode::WrapPackageVarRef { .. }
             | OpCode::GetCallTempRaw(..)

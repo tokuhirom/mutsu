@@ -5275,6 +5275,7 @@ impl Compiler {
     /// Slip-flatten pass; `|EXPR` args (already a `MakeSlip`) are left to flatten.
     fn compile_slurpy_out_args(&mut self, exprs: &[Expr]) {
         self.expect_late_writes_in(exprs);
+        let mut rendering_runs_code = false;
         for expr in exprs {
             // These statement-form listops have the same `**@` / `**%`
             // split as their routine forms.  Preserve the in-band named
@@ -5287,6 +5288,10 @@ impl Compiler {
             }
             self.note_slip_argument(expr);
             self.compile_expr(expr);
+            if rendering_runs_code {
+                self.keep_printed_cell(expr);
+            }
+            rendering_runs_code |= Self::rendering_can_run_code(expr);
             if !Self::is_slip_interpolation_arg(expr) {
                 self.code.emit(OpCode::DeSlip);
             }

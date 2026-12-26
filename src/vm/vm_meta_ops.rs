@@ -74,8 +74,19 @@ impl Interpreter {
         // ADR-0058: the meta-ops below read their operands' elements through
         // pure helpers (`value_to_list`), so a
         // still-deferred `.map` operand has to run its callback first.
-        self.reify_map_grep_seq(&left)?;
-        self.reify_map_grep_seq(&right)?;
+        // A Seq in a `$` is one cell of the rows of a plain `Z` or `X`, which
+        // do not read it.
+        let cell = |operand: &Value| {
+            matches!(meta, MetaKind::Zip | MetaKind::Cross)
+                && matches!(op.as_str(), "" | ",")
+                && matches!(operand.view(), ValueView::Seq(ref body)
+                    if matches!(body.view(), crate::value::SeqView::ItemSeq))
+        };
+        for operand in [&left, &right] {
+            if !cell(operand) {
+                self.reify_map_grep_seq(operand)?;
+            }
+        }
         // Both operands are compile-time data: `meta` is typed and `op` was
         // interned by the compiler, so `as_str` hands back the interner's own
         // `&'static str` and nothing here allocates. Its structure is decoded

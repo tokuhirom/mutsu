@@ -1087,6 +1087,13 @@ impl Interpreter {
     // Cost: O(1); O(e) for a hash of e entries or an `Iterable` instance of e
     // elements, plus one `Iterable` type check for an instance.
     pub(crate) fn list_assign_source(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        // The targets read what they take, and no more of the source runs.
+        let held = value.deref_container().descalarize().clone();
+        if let ValueView::Seq(body) = held.view()
+            && let Some(stream) = self.unread_stream(&held, &body)
+        {
+            return Ok(stream);
+        }
         let value = self.own_seq_for_list_assign(value)?;
         let value = Self::list_assign_rhs_value(&value);
         let inner = value.deref_container().descalarize().clone();

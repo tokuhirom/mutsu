@@ -1064,7 +1064,7 @@ impl Interpreter {
         // A streaming method (`skip`, `rotor`, `pairs`, ...) on a receiver
         // that may not end: a lazy stage over it instead of forcing the
         // (possibly infinite) source (ADR-13891 §4).
-        if let Some(stage) = self.lazy_stream(&target, method, &args) {
+        if let Some(stage) = self.lazy_stream(&target, method, &args)? {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "lazy-stream");
             self.stack.push(stage);
             return Ok(());

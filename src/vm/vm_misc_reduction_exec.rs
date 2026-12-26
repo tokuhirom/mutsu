@@ -66,14 +66,32 @@ impl Interpreter {
         let input_is_lazy = crate::builtins::methods_0arg::is_value_lazy(&list_value);
         // For scan (triangle reduce) on infinite/lazy inputs, handle lazily
         // to avoid materializing the entire infinite range.
-        if scan && input_is_lazy {
+        let unread = matches!(list_value.view(), ValueView::LazyList(ref list)
+            if !list.is_genuinely_lazy() && list.draws_on_open_source());
+        // An operator that folds from the right, or all its operands at once,
+        // needs them all.
+        let streams = if unread {
+            !reverse && !matches!(base_op, "**" | "," | "=>")
+        } else {
+            input_is_lazy
+        };
+        if scan && streams {
             let callable = match op_callable {
                 None if base_op.starts_with('&') => {
                     self.reduction_callable_for_op(base_op, Some(code))
                 }
                 callable => callable,
             };
-            return self.exec_lazy_scan_reduction(base_op, negate, &list_value, callable);
+            // The first value is read at once, as Rakudo reads it.
+            if unread {
+                self.pull_source_element(&list_value, 0)?;
+            }
+            self.exec_lazy_scan_reduction(base_op, negate, &list_value, callable)?;
+            if unread && let Some(stage) = self.stack.pop() {
+                self.stack
+                    .push(Value::seq_deferred(crate::value::SeqSource::Gather(stage)));
+            }
+            return Ok(());
         }
         let operand_is_buf = value_is_buf(&list_value);
         // Nor does a Set/SetHash/Bag/BagHash/Mix/MixHash — `Set ~~ Iterable`
@@ -123,6 +141,12 @@ impl Interpreter {
                 }
             }
             list = flattened;
+        }
+        // These compare whole operands, or answer one of them.
+        if matches!(base_op, "max" | "min" | "minmax") {
+            for operand in &list {
+                self.read_unread_seq(operand)?;
+            }
         }
         if matches!(base_op, "x" | "xx") {
             for count in list.iter().skip(usize::from(!reverse)) {
