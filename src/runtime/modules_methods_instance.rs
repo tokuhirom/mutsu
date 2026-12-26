@@ -10,6 +10,7 @@ mod methods_mixin_introspect;
 mod methods_mixin_clone;
 pub(crate) use methods_mixin_dispatch::{MixinFrontEntry, MixinFrontKey, MixinWinnerKey};
 mod methods_mixin_role_deferral;
+mod mixin_role_classes;
 mod methods_mixin_what_cache;
 mod mixin_type_object_str;
 mod methods_sub_return_type_what;

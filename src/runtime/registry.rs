@@ -1589,7 +1589,13 @@ impl Registry {
                 if !ordered.contains(p) {
                     ordered.push(p.clone());
                 }
-                if let Some(rps) = self.role_parents.get(p) {
+                // A role the class only does has its classes behind the parents
+                // already (`place_role_parents`).
+                let does_only = self
+                    .class_does_only_roles
+                    .get(class_name)
+                    .is_some_and(|roles| roles.contains(p));
+                if !does_only && let Some(rps) = self.role_parents.get(p) {
                     for rp in rps {
                         let rp_base = rp.split_once('[').map(|(b, _)| b).unwrap_or(rp).to_string();
                         if self.classes.contains_key(&rp_base) && !ordered.contains(&rp_base) {
