@@ -189,7 +189,14 @@ impl Interpreter {
             let frame = self.pop_call_frame();
             // Drop the scoped overlay, restoring the caller env.
             self.set_env(frame.saved_env);
-            return Err(Interpreter::reject_args_for_empty_sig(&args));
+            return Err(self.enhance_binding_error_at_site(
+                Interpreter::reject_args_for_empty_sig(&args),
+                site,
+                cf.package_sym(),
+                fn_name,
+                &cf.param_defs,
+                &args,
+            ));
         }
 
         // Set current_package to the function's defining package so that default
