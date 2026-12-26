@@ -172,6 +172,7 @@ fn body_may_answer_container(body: &[Stmt]) -> bool {
 
 /// [`may_answer_container`] of the value of `stmt`.
 // Cost: O(n), n = the statements and expressions the value is chosen from.
+// ast-walkers: allow -- the places a statement takes its value from
 fn stmt_may_answer_container(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::Expr(expr) => may_answer_container(expr),

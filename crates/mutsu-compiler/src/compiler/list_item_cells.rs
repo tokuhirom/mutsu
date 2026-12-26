@@ -550,6 +550,7 @@ pub(super) fn answering_kept_slices(expr: &Expr) -> Option<Expr> {
 
 /// `body` with [`answering_kept_slices`] applied to its last statement.
 // Cost: O(n), n = AST nodes of `body`.
+// ast-walkers: allow -- the last statement of a body
 fn body_answering_kept_slices(body: &[Stmt]) -> Option<Vec<Stmt>> {
     let (Stmt::Expr(last), rest) = body.split_last()? else {
         return None;
