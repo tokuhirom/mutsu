@@ -21,6 +21,7 @@ impl Interpreter {
         if outer_lexical_slots.is_empty()
             && code.sub_decl_plans.is_empty()
             && code.lexsub_refs.is_empty()
+            && code.token_decl_plans.is_empty()
         {
             return;
         }
@@ -97,6 +98,7 @@ impl Interpreter {
                 })
                 .collect();
             entries.extend(self.token_lexsub_bindings(code, patterns, outer_lexical_slots));
+            entries.extend(self.hold_rules_around_type(code, key, patterns));
             if entries.is_empty() {
                 return;
             }

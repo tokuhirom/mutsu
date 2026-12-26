@@ -102,3 +102,17 @@ words(@w) for ^2000;
     let entries = count(tier.expect("the tier's counters"), "entries");
     assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
 }
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_that_calls_a_code_attribute_with_a_slip_runs_its_compiled_body() {
+    let code = r#"
+class F { has &.f; has $!v; method eval(*@a) { $!v = &!f(|@a); 1 } }
+my $f = F.new(f => -> $x, $y { $x + $y });
+$f.eval(1, 2) for ^2000;
+"#;
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let entries = count(tier.expect("the tier's counters"), "entries");
+    assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
+}

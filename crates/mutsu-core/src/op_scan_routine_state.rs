@@ -34,12 +34,23 @@ impl CompiledCode {
             matches!(self.constants.get(idx as usize).map(Value::view),
                 Some(ValueView::Str(s)) if MATCH_SETTING_METHODS.contains(&s.as_str()))
         };
-        let sets = self.ops.iter().any(|op| match op {
+        // `$x ~~ $rx`: a variable may hold a regex. Only a block's match has
+        // to reach the scope around it.
+        let matches_variable = |ip: usize, rhs_end: u32| {
+            !self.is_routine
+                && rhs_end as usize == ip + 2
+                && matches!(
+                    self.ops.get(ip + 1),
+                    Some(OpCode::GetLocal(_) | OpCode::GetUpvalue { .. } | OpCode::GetGlobal(..))
+                )
+        };
+        let sets = self.ops.iter().enumerate().any(|(ip, op)| match op {
             OpCode::SmartMatchExpr {
                 rhs_pure_regex,
                 rhs_is_match_regex,
+                rhs_end,
                 ..
-            } => *rhs_pure_regex || *rhs_is_match_regex,
+            } => *rhs_pure_regex || *rhs_is_match_regex || matches_variable(ip, *rhs_end),
             OpCode::Subst { .. } | OpCode::NonDestructiveSubst { .. } => true,
             // A `try` or `CATCH` sets `$!`.
             OpCode::TryCatch { .. } => true,

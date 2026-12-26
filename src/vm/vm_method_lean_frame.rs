@@ -86,9 +86,9 @@ pub(crate) enum LeanShapes {
     /// [`Self::Method`] for a guarded plan (`vm_method_call_plan_where`),
     /// whose guard decides the parameters' `where` clauses.
     GuardedMethod,
-    /// [`Self::Method`] with a `*@x` too, which the lean frame does not bind:
-    /// a call the fast binder's frame runs, from a body that could not see
-    /// the difference (`MethodCallPlan::lean_but_slurpy`).
+    /// [`Self::Method`] with a `*@x` too, which the lean frame binds once the
+    /// call's arguments are packed for it (`MethodCallPlan::lean_but_slurpy`,
+    /// `pack_method_slurpy`).
     SlurpyMethod,
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
@@ -267,10 +267,11 @@ impl Interpreter {
         if !named_ok {
             return false;
         }
-        let mut params = def
-            .param_defs
-            .iter()
-            .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named);
+        let mut params = def.param_defs.iter().filter(|pd| {
+            !pd.is_invocant
+                && !pd.named
+                && (!pd.slurpy || crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd))
+        });
         args.iter().all(|a| {
             // A named argument binds a named parameter (an attributive one,
             // `LeanShapes::PhaseStep`) or the implicit `*%_`: only the
@@ -287,6 +288,10 @@ impl Interpreter {
             };
             if a.is_proxy_value() {
                 return false;
+            }
+            // A `*@x`: the Array made for it (`pack_method_slurpy`).
+            if pd.slurpy {
+                return a.as_array().is_some();
             }
             if let Some(sigil) = crate::opcode::FastParamCheck::light_aggregate_sigil(pd) {
                 return crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
@@ -452,7 +457,11 @@ impl Interpreter {
                 param_values.push_at(idx, (param_name.as_str(), param_syms[idx], invocant));
                 continue;
             }
-            if pd.is_some_and(|pd| pd.slurpy) {
+            // A `*@x` takes the Array made for it (`pack_method_slurpy`), the
+            // next positional argument; the implicit `*%_` nothing.
+            let array_slurpy =
+                pd.is_some_and(crate::vm::vm_method_array_slurpy::method_array_slurpy_light);
+            if !array_slurpy && pd.is_some_and(|pd| pd.slurpy) {
                 continue;
             }
             // An attributive named parameter (`LeanShapes::PhaseStep`): the
@@ -498,6 +507,10 @@ impl Interpreter {
                         param_values.len(),
                         &mut light_aggregate_binds,
                     )
+                } else if array_slurpy {
+                    // (Its constraint is registered as a copied array's is.)
+                    copied_arrays.push(param_values.len());
+                    val
                 } else if pd.is_some_and(crate::opcode::FastParamCheck::is_copied_array) {
                     copied_arrays.push(param_values.len());
                     crate::vm::vm_light_aggregate_params::copied_array_value(val)

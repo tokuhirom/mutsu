@@ -46,6 +46,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::NumMethod(_)
         | SOp::Itemize
         | SOp::Fatalize { .. }
+        | SOp::SlipArg
         | SOp::Unscalar
         | SOp::PlainList => (1, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
@@ -58,7 +59,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::CArrayStore(_) => (2, 1),
         SOp::HashRowStore(_) => (3, 1),
         // (The region's value is accounted for by its own ops.)
-        SOp::Deopt | SOp::AttrClear(_) | SOp::Try(_) => (0, 0),
+        SOp::Deopt | SOp::AttrClear(_) | SOp::Try(_) | SOp::SlipCallee(_) | SOp::Nop => (0, 0),
         SOp::AttrPush(_)
         | SOp::AttrHashAssign(_)
         | SOp::AttrArrayAssign(_)
@@ -388,15 +389,8 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
         {
             SOp::ExistsKey(flags & 1 != 0)
         }
-        OpCode::CallOnCodeVar {
-            name_idx,
-            arity,
-            upvalue: None,
-            local_slot: None,
-            ..
-        } if crate::vm::vm_value_helpers::const_str(body, *name_idx)
-            .strip_prefix('!')
-            .is_some_and(|attr| !attr.is_empty() && !crate::qualified::is_qualified_str(attr)) =>
+        OpCode::CallOnCodeVar { arity, .. }
+            if super::vm_spec_slip_call::is_attr_code_call(body, Some(op)) =>
         {
             SOp::CallAttrCode {
                 at: u16::try_from(at).ok()?,

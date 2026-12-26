@@ -77,10 +77,10 @@ pub use comparison::comparison_expr_mode;
 pub use custom_infix::{ListInfixOperand, parse_flipflop_infix};
 pub use errors::{at_comma_list, at_expression};
 pub use errors::{
-    cannot_meta_assign_diffy_error, check_range_precedence_worry,
+    cannot_meta_assign_diffy_error, check_range_precedence_worry, check_self_referential_assign,
     conditional_precedence_too_loose_error, conditional_second_part_gobbled_error,
     conditional_second_part_invalid_error, non_associative_error, non_associative_pair_error,
-    non_list_associative_error, syntax_exception,
+    non_list_associative_error, operand_sigil, syntax_exception,
 };
 pub use list_infix::{attach_trailing_adverbs, sequence_only_expr};
 pub use list_infix_loop::{parse_list_infix_loop, parse_list_infix_loop_with_operand};

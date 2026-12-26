@@ -1,44 +1,17 @@
 use super::*;
+use crate::parser::primary::ident::bare_core_routine::bare_routine_error;
 
 /// Check if `say`/`print`/`put` is used bare (no arguments) — this is a compile error in Raku.
 fn check_bare_io_func<'a>(name: &str, rest: &'a str) -> PResult<'a, ()> {
     let trimmed = rest.trim_start();
     if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('}') {
-        // rakudo collects TWO complaints here: a *worry* explaining the bare
-        // form, and then a panic because the argument list is missing. Two
-        // collected complaints is exactly the condition for `X::Comp::Group`,
-        // which is what roast/S16-io/bare-say.t asks for — a lone `X::Comp`
-        // would be right only if rakudo had stopped at the worry.
-        let advice = format!(
-            "Unsupported use of bare \"{name}\". \
-             In Raku please use: .{name} if you meant to call it as a method on $_, \
-             or use an explicit invocant or argument, \
-             or use &{name} to refer to the function as a noun."
-        );
-        let worry = crate::ast::compile_error::CompileError::make_exception(
-            "X::Comp::AdHoc",
-            &[
-                (
-                    "message",
-                    crate::ast::compile_error::ErrAttr::str(advice.clone()),
-                ),
-                (
-                    "payload",
-                    crate::ast::compile_error::ErrAttr::str(advice.clone()),
-                ),
-            ],
-        );
-        return Err(PError::comp_group(
-            worry,
-            true,
-            &format!("Argument to \"{name}\" seems to be malformed"),
-            advice,
-        ));
+        return Err(bare_routine_error(name, rest)
+            .unwrap_or_else(|| PError::expected("io statement with arguments")));
     }
     Ok((rest, ()))
 }
 
-/// Check if `say`/`print`/`put` is followed by `for`/`while`/`until` — X::Obsolete error.
+/// Check if `say`/`print`/`put` is followed by `for`/`while`/`until` — a compile error too.
 fn check_io_func_followed_by_loop<'a>(name: &str, rest_after_ws: &'a str) -> PResult<'a, ()> {
     for kw in &["for", "while", "until"] {
         if let Some(r) = keyword(kw, rest_after_ws) {
@@ -48,14 +21,8 @@ fn check_io_func_followed_by_loop<'a>(name: &str, rest_after_ws: &'a str) -> PRe
                 || next_char == Some('\t')
                 || next_char == Some('\n')
             {
-                return Err(PError::obsolete(
-                    &format!("bare \"{name}\""),
-                    &format!(
-                        ".{name} if you meant to call it as a method on $_, or use \
-                         an explicit invocant or argument, or use &{name} to refer \
-                         to the function as a noun"
-                    ),
-                ));
+                return Err(bare_routine_error(name, rest_after_ws)
+                    .unwrap_or_else(|| PError::expected("io statement with arguments")));
             }
         }
     }
