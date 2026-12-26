@@ -1518,7 +1518,8 @@ impl Interpreter {
     /// the dispatch of a class above the winner's is made with the arguments
     /// the chain hands on when none of its candidates takes the call's own, or
     /// when the winner is no `multi` (`method_defer_parent_multis.rs`).
-    // Cost: O(c), c = candidates in the expansion, one signature match each.
+    // Cost: O(c), c = candidates in the expansion, one signature match each;
+    // times the `is default` ones among them.
     pub(super) fn matched_deferral_candidates(
         &mut self,
         receiver_class: &str,
@@ -1565,11 +1566,29 @@ impl Interpreter {
             }
             matched.push(takes);
         }
+        let defaults: Vec<usize> = (0..matched.len())
+            .filter(|&i| matched[i] && expansion[i].1.is_default)
+            .collect();
         let mut unmatched: Vec<Symbol> = Vec::new();
         let mut all_candidates = Vec::with_capacity(expansion.len());
         // A class below the one that answered had its turn before the call.
         let mut below = true;
         for ((owner, def), takes) in expansion.iter().zip(&matched) {
+            // A candidate that ties with an `is default` one of its class is
+            // out of the chain (`yields_to_default` is the same for subs).
+            if !def.is_default
+                && defaults.iter().any(|&i| {
+                    use super::resolution_method_rank::method_rank_params;
+                    let (at, default) = &expansion[i];
+                    at == owner
+                        && self.tie_without_conditions(
+                            &method_rank_params(def),
+                            &method_rank_params(default),
+                        )
+                })
+            {
+                continue;
+            }
             below &= called.is_some_and(|(called, _)| called != *owner);
             if !takes {
                 let own_class = called.is_none_or(|(called, _)| called == *owner) || below;

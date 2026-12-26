@@ -23,7 +23,8 @@ impl Interpreter {
     /// The next candidate of the chain `candidates` for `call_args`, with its
     /// index and whether it accepted them whole; the last is `false` for one
     /// whose bind has to raise.
-    // Cost: O(c * m), c = candidates left, m = cost of one signature match.
+    // Cost: O(c * (m + f * p)), c = candidates left, m = cost of one signature
+    // match, f = candidates of the family, p = parameters.
     pub(super) fn next_multi_candidate(
         &mut self,
         candidates: &MultiRemaining,
@@ -36,6 +37,14 @@ impl Interpreter {
             if let Some(first_args) = &selected_by
                 && (candidates.precedes_selected(i) || !self.accepts_nominally(first_args, cand)?)
             {
+                continue;
+            }
+            let first_args = selected_by.as_deref().map_or(call_args, |args| args.as_slice());
+            let mut yields = false;
+            for other in candidates.family() {
+                yields = yields || self.yields_to_default(cand, other, first_args)?;
+            }
+            if yields {
                 continue;
             }
             if self.args_match_multi_candidate_in_scope(call_args, cand, &CallSite::none())? {
@@ -107,6 +116,58 @@ impl Interpreter {
         Some(order)
     }
 
+    /// Whether `cand` is no candidate of the chain a call with `args` started
+    /// because `default`, declared `is default`, takes its place: the call
+    /// accepts it, the two tie, and nothing but the trait decides between
+    /// them. Rakudo keeps the default alone then, so its `nextsame` goes past
+    /// the other one.
+    // Cost: O(p) plus one signature match, p = parameters; O(1) unless
+    // `default` carries the trait.
+    pub(super) fn yields_to_default(
+        &mut self,
+        cand: &FunctionDef,
+        default: &std::sync::Arc<FunctionDef>,
+        args: &[Value],
+    ) -> Result<bool, RuntimeError> {
+        use crate::runtime::dispatch::dispatch_visible_params;
+        Ok(default.is_default
+            && !cand.is_default
+            && self.tie_without_conditions(
+                &dispatch_visible_params(cand),
+                &dispatch_visible_params(default),
+            )
+            && self.accepts_nominally(args, default)?)
+    }
+
+    /// Whether two signatures declare the same types position by position and
+    /// neither has a condition the call tries by binding: a `where`, a subset,
+    /// a literal, a named parameter, a sub-signature. A `:D` or `:U` does not
+    /// tell them apart, as in Rakudo.
+    // Cost: O(p), p = parameters.
+    pub(super) fn tie_without_conditions(&self, a: &[&ParamDef], b: &[&ParamDef]) -> bool {
+        // `*%h` takes what is left over and refuses nothing.
+        let positional = |params: &[&'_ ParamDef]| params.iter().filter(|pd| !is_named_slurpy(pd)).count();
+        if positional(a) != positional(b) {
+            return false;
+        }
+        a.iter()
+            .filter(|pd| !is_named_slurpy(pd))
+            .zip(b.iter().filter(|pd| !is_named_slurpy(pd)))
+            .all(|(a, b)| {
+                let plain = |pd: &ParamDef| !pd.named && pd.sub_signature.is_none();
+                let optional = |pd: &ParamDef| pd.optional_marker || pd.default.is_some();
+                plain(a)
+                    && plain(b)
+                    && optional(a) == optional(b)
+                    && a.is_variadic() == b.is_variadic()
+                    && match (self.nominal_slot(a), self.nominal_slot(b)) {
+                        (Some(a), Some(b)) => a == b && !a.1,
+                        (None, None) => a.type_constraint == b.type_constraint && a.where_constraint.is_none() && b.where_constraint.is_none(),
+                        _ => false,
+                    }
+            })
+    }
+
     /// The declared nominal type of each positional of `params`, and whether it
     /// carries a condition on top. `None` for a signature whose order the
     /// types alone do not say: an optional or slurpy positional, a coercion.
@@ -119,29 +180,35 @@ impl Interpreter {
                 if pd.is_variadic() || pd.optional_marker || pd.default.is_some() {
                     return None;
                 }
-                let mut refined = pd.where_constraint.is_some() || pd.literal_value.is_some();
-                let nominal = match (&pd.type_constraint, &pd.literal_value) {
-                    (Some(tc), _) => {
-                        if crate::type_smiley::split_coercion(tc).is_some() {
-                            return None;
-                        }
-                        let base = strip_type_smiley(tc).0;
-                        refined |= self.types.constraint_is_subset(base);
-                        Symbol::intern(&self.types.dispatch_subset_chain_base(base))
-                    }
-                    (None, Some(literal)) => {
-                        Symbol::intern(crate::runtime::utils::value_type_name(&literal.to_value()))
-                    }
-                    (None, None) => match pd.name.as_bytes().first() {
-                        Some(b'@') => Symbol::intern("Positional"),
-                        Some(b'%') => Symbol::intern("Associative"),
-                        Some(b'&') => Symbol::intern("Callable"),
-                        _ => crate::symbol::wk::any(),
-                    },
-                };
-                Some((nominal, refined))
+                self.nominal_slot(pd)
             })
             .collect()
+    }
+
+    /// The [`DeferralSlot`] of one positional, `None` for a coercion.
+    // Cost: O(n), n = length of the type name.
+    fn nominal_slot(&self, pd: &ParamDef) -> Option<DeferralSlot> {
+        let mut refined = pd.where_constraint.is_some() || pd.literal_value.is_some();
+        let nominal = match (&pd.type_constraint, &pd.literal_value) {
+            (Some(tc), _) => {
+                if crate::type_smiley::split_coercion(tc).is_some() {
+                    return None;
+                }
+                let base = strip_type_smiley(tc).0;
+                refined |= self.types.constraint_is_subset(base);
+                Symbol::intern(&self.types.dispatch_subset_chain_base(base))
+            }
+            (None, Some(literal)) => {
+                Symbol::intern(crate::runtime::utils::value_type_name(&literal.to_value()))
+            }
+            (None, None) => match pd.name.as_bytes().first() {
+                Some(b'@') => Symbol::intern("Positional"),
+                Some(b'%') => Symbol::intern("Associative"),
+                Some(b'&') => Symbol::intern("Callable"),
+                _ => crate::symbol::wk::any(),
+            },
+        };
+        Some((nominal, refined))
     }
 
     /// Whether the candidate of the slots `a` is narrower than that of `b`: at

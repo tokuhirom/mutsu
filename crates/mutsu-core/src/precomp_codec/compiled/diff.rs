@@ -214,6 +214,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         uses_dispatcher,
         may_observe_named_slurpy,
         reads_routine_magical,
+        names_enclosing_scope,
         is_supply_block_body,
         eval_context_target_callable_id,
         supply_emitter_sym,

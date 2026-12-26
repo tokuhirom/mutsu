@@ -1123,6 +1123,7 @@ mod dd_call;
 mod decl_plan;
 mod decl_reset;
 mod destructure_lane;
+mod dynamic_key_choice;
 mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
@@ -1508,6 +1509,9 @@ pub struct Compiler {
     /// declare further down and share from their entry
     /// ([`OpCode::ShareLaterDecl`]).
     keys_shared_ahead: std::collections::HashSet<String>,
+    /// The `LEXICAL::{$key}` being compiled is the one for a key that names no
+    /// variable declared further down (`compile_later_lexical_choice`).
+    later_keys_ruled_out: bool,
     /// The names the unit looks up through `CALLERS::` or in a caller's scopes
     /// (`CALLER::LEXICAL::<$x>`): a closure keeps the enclosing scopes' ones it
     /// does not mention itself, as its own frame may be the one that is asked.
@@ -2770,6 +2774,7 @@ impl Compiler {
             eval_caller_vars: Default::default(),
             outer_write_names: Default::default(),
             keys_shared_ahead: Default::default(),
+            later_keys_ruled_out: false,
             caller_scope_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
@@ -4519,6 +4524,7 @@ impl Compiler {
     /// Emit a read of `bare` from the scope `depth` levels out (`$OUTER::x`,
     /// `OUTER::<$x>`, and their `OUTER::OUTER::` chains).
     fn emit_outer_var_access(&mut self, bare: String, depth: usize) {
+        self.code.names_enclosing_scope = true;
         let depth = self.written_outer_depth(&bare, depth);
         self.emit_outer_scope_read(bare, depth);
     }
@@ -4576,6 +4582,15 @@ impl Compiler {
     }
 
     pub(super) fn emit_outers_var_access(&mut self, bare: String) {
+        self.code.names_enclosing_scope = true;
+        self.emit_enclosing_params_access(bare);
+    }
+
+    /// [`Self::emit_outers_var_access`] for the `@_` or `%_` of the routine
+    /// around the code. The program did not name that scope: a `.map` body
+    /// compiled again on its own finds it in the env.
+    // Cost: O(s), s = scopes in the chain.
+    pub(super) fn emit_enclosing_params_access(&mut self, bare: String) {
         // The nearest enclosing scope that declares the name is an `OUTER::`
         // at that depth, so a binding of an enclosing frame that this frame
         // shadows is read through the same capture `OUTER::` uses.
@@ -5062,7 +5077,7 @@ impl Compiler {
                 let below_any = pd
                     .type_constraint
                     .as_deref()
-                    .is_some_and(|tc| !matches!(tc.split(':').next(), Some("Any" | "Mu")));
+                    .is_some_and(|tc| !matches!(tc.split(':').next(), Some("Any" | "Mu" | "Cool")));
                 if below_any
                     && !pd.traits.iter().any(|t| t == "copy")
                     && let Some(&slot) = self.local_map.get(name.as_ref() as &str)
@@ -5816,7 +5831,7 @@ impl Compiler {
         params_def: &[crate::ast::ParamDef],
         rw_block: bool,
     ) -> Vec<Stmt> {
-        use crate::param_destructure::{bind_stmt, decl_stmt, destructure_binds};
+        use crate::param_destructure::{bind_stmt, bound_term_decl, decl_stmt, destructure_binds};
         // `rw_block` also holds for a block with a parameter that says `is rw`,
         // which makes the others no more writable than they were.
         let arrow_rw_block = rw_block
@@ -6091,7 +6106,10 @@ impl Compiler {
                     || params_def.get(i).is_some_and(|d| {
                         d.aliases_element() || d.traits.iter().any(|t| t == "rw")
                     }));
-            let stmt = if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
+            let term = crate::term_names::term_spelling(&actual_name).filter(|_| rw_scalar_alias);
+            let stmt = if let Some(term) = term {
+                bound_term_decl(term.to_string(), value_expr)
+            } else if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
                 crate::ast::var_marks::bound_decl_group(decl_stmt(actual_name.clone(), value_expr))
             } else if actual_name == "_" {
                 bind_stmt(actual_name.clone(), value_expr)
