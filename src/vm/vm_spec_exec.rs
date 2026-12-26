@@ -1023,6 +1023,12 @@ impl Interpreter {
             }
             SOp::IndexArgCode(offset) => self.spec_index_arg_code(stack, offset)?,
             SOp::HashStore(k) => self.spec_hash_store(stack, locals.get(usize::from(k))?)?,
+            SOp::CArrayNew { at, len } => self.spec_carray_new(body, stack, (at, len))?,
+            SOp::CArrayStore(k) => {
+                let array = locals.get(usize::from(k))?;
+                self.spec_carray_store(run, array, stack, (stores, effected))?;
+            }
+            SOp::PlainList => self.spec_plain_list(stack.peek(0)?)?,
             SOp::HashRowStore(k) => {
                 let hash = locals.get(usize::from(k))?;
                 self.spec_hash_row_store(run, stack, hash, (stores, effected))?;

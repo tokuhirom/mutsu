@@ -19,6 +19,16 @@ pub(super) fn lean_type_ok(tc: &str) -> bool {
         )
 }
 
+/// The core container type `tc` names (`Positional:D`, `List`), which an
+/// argument is seen to satisfy by its shape.
+// Cost: O(k), k = length of `tc`.
+pub(super) fn container_type(
+    tc: &str,
+) -> Option<crate::opcode::inline_param_admission::InlineParamAdmission> {
+    use crate::opcode::inline_param_admission::InlineParamAdmission as Admission;
+    Admission::of(tc).filter(|a| !matches!(a, Admission::Identity(_)))
+}
+
 /// A return spec a lean frame's finalize checks on the type's own name
 /// (`finalize_planned_return`, which hands what `method_return_fast` does
 /// not answer to the general return check): a [`lean_type_ok`] value type,

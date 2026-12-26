@@ -36,6 +36,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::LocalGet(_)
         | SOp::BareWord(_)
         | SOp::HashVar(_)
+        | SOp::CArrayNew { .. }
         | SOp::Capture(_)
         | SOp::AttrElems(_)
         | SOp::LocalMeta(..) => (0, 1),
@@ -45,14 +46,16 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::NumMethod(_)
         | SOp::Itemize
         | SOp::Fatalize { .. }
-        | SOp::Unscalar => (1, 1),
+        | SOp::Unscalar
+        | SOp::PlainList => (1, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::HashDeclList { n, .. } => (usize::from(n), 0),
         SOp::ListPair { .. }
         | SOp::AttrElemStore(_)
         | SOp::AttrHashStore(_)
         | SOp::IndexArgCode(_)
-        | SOp::HashStore(_) => (2, 1),
+        | SOp::HashStore(_)
+        | SOp::CArrayStore(_) => (2, 1),
         SOp::HashRowStore(_) => (3, 1),
         // (The region's value is accounted for by its own ops.)
         SOp::Deopt | SOp::AttrClear(_) | SOp::Try(_) => (0, 0),
@@ -166,9 +169,17 @@ pub(super) fn kind_fixes_type_check(k: u32) -> bool {
 }
 
 /// A return spec that names a type, maybe with a smiley (`Node:D`,
-/// `Bool:D`, `Foo::Bar`): no coercion, parameterization, literal or `where`.
+/// `Bool:D`, `Foo::Bar`), or a typed `CArray` (`CArray[Str]`), whose
+/// element type is part of its objects' class: no coercion, other
+/// parameterization, literal or `where`.
 // Cost: O(len).
 pub(super) fn nominal_return_spec(spec: &str) -> bool {
+    let spec = spec
+        .strip_prefix("NativeCall::Types::")
+        .unwrap_or(spec)
+        .strip_prefix("CArray[")
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(spec);
     spec.starts_with(|c: char| c.is_ascii_uppercase())
         && spec
             .chars()

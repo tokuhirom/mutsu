@@ -82,3 +82,23 @@ $h.keep('a', @x) for ^2000;
     let entries = count(tier.expect("the tier's counters"), "entries");
     assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
 }
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_sub_that_builds_a_typed_carray_runs_its_compiled_body() {
+    let code = r#"
+use NativeCall;
+sub words(Positional:D $word --> CArray[Str]) {
+    my $result = CArray[Str].new;
+    for $word.list.kv -> $i, $token { $result[$i] = $token.Str }
+    $result[$word.elems] = Str;
+    $result
+}
+my @w = <a b c>;
+words(@w) for ^2000;
+"#;
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let entries = count(tier.expect("the tier's counters"), "entries");
+    assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
+}
