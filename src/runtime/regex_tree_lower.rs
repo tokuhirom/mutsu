@@ -659,6 +659,7 @@ impl RegexTreeLowerExt for RegexTree {
                         crate::regex_syntax::types::RegexAtom::ClosureInterpolation {
                             code: code.clone(),
                             body: Some(std::sync::Arc::new(body.clone())),
+                            markless: false,
                         },
                         crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
