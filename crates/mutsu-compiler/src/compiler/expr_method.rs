@@ -843,6 +843,14 @@ impl Compiler {
         modifier: &Option<char>,
         quoted: bool,
     ) {
+        // A `.map` block in two forms (`list_item_cells.rs`): everything here
+        // goes by the block as written, and only its code is made twice.
+        let own_map = match args {
+            [arg] => super::list_item_cells::own_map_blocks(arg),
+            _ => None,
+        };
+        let args = own_map.map_or(args, |(block, _)| std::slice::from_ref(block));
+        let containers_block = own_map.map(|(_, containers)| containers);
         // Lower index :delete adverb to dedicated delete opcodes.
         if *name == crate::sym!("DELETE-KEY")
             && args.is_empty()
@@ -1155,7 +1163,11 @@ impl Compiler {
             self.pending_topic_site_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
-            self.compile_method_arg_with_escape(arg, arg_esc);
+            if let Some(containers) = containers_block {
+                self.compile_own_map_block(&mname, arg, containers, arg_esc);
+            } else {
+                self.compile_method_arg_with_escape(arg, arg_esc);
+            }
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
             self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
@@ -1218,6 +1230,35 @@ impl Compiler {
             arg_sources_idx,
         });
         self.mark_bare_args_site(args);
+    }
+
+    /// Compile the block argument of `.map` for an invocant, already on the
+    /// stack, that may have a method `name` of its own: `block` for that one,
+    /// `containers` for the built-in one.
+    // Cost: O(n), n = AST nodes of the two blocks.
+    fn compile_own_map_block(
+        &mut self,
+        name: &str,
+        block: &Expr,
+        containers: &Expr,
+        escaping: bool,
+    ) {
+        let pending = (
+            self.pending_immutable_topic_block,
+            self.pending_topic_site_block,
+        );
+        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        self.code.emit(OpCode::HasOwnMethod(name_idx));
+        let to_containers = self.code.emit(OpCode::JumpIfFalse(0));
+        self.compile_method_arg_with_escape(block, escaping);
+        let to_end = self.code.emit(OpCode::Jump(0));
+        self.code.patch_jump(to_containers);
+        (
+            self.pending_immutable_topic_block,
+            self.pending_topic_site_block,
+        ) = pending;
+        self.compile_method_arg_with_escape(containers, escaping);
+        self.code.patch_jump(to_end);
     }
 
     /// Whether `target.name_expr` compiles as the call `name_expr(target)`.

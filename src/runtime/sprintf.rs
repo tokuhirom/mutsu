@@ -618,11 +618,18 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
                 None => String::new(),
             },
         };
+        // 6.e: `NaN` takes no sign.
+        let rendered = match rendered.strip_prefix(['+', ' ']) {
+            Some(number) if v6e && number.eq_ignore_ascii_case("nan") && spec != 's' => {
+                number.to_string()
+            }
+            _ => rendered,
+        };
         // 6.d zero-pads o/x/X by prepending zeros before the whole (sign-first)
         // body. 6.e instead threads the sign/prefix out (handled by
-        // `zero_pad_prefix_len`), so o/x/X drop out of `plain_zero`; strings,
-        // which have no sign to thread, join it (zeros always prepend).
-        let plain_zero = (matches!(spec, 'o' | 'x' | 'X') && !v6e) || (spec == 's' && v6e);
+        // `zero_pad_prefix_len`), so o/x/X drop out of `plain_zero`. A string
+        // has no sign, so its zeros always come first.
+        let plain_zero = (matches!(spec, 'o' | 'x' | 'X') && !v6e) || spec == 's';
         if float_minus_zero && width_num > 0 {
             apply_float_minus_zero(&mut out, &rendered, width_num);
         } else {

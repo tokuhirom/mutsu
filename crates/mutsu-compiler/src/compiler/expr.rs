@@ -1071,6 +1071,13 @@ impl Compiler {
                     self.code.emit(OpCode::HeldCells(cells));
                 }
             }
+            // A `.map` block with its value handed out as a container, beside
+            // the block as written; `compile_expr_method_generic` picks.
+            Expr::Call { .. } if super::list_item_cells::own_map_blocks(expr).is_some() => {
+                if let Some((block, _)) = super::list_item_cells::own_map_blocks(expr) {
+                    self.compile_expr(block);
+                }
+            }
             Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
                 if let Some((list, cells)) = super::list_item_cells::listed_cells_call(expr) {
                     self.compile_expr(list);
