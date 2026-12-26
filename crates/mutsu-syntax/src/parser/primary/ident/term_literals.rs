@@ -46,7 +46,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
         return Ok((rest, Expr::PseudoStash("::".to_string())));
     }
     if let Some(after_bracket) = rest.strip_prefix('<')
-        && let Some(end) = after_bracket.find('>')
+        && let Some(end) = super::identifier_call::find_angle_subscript_end(after_bracket)
     {
         let symbol = &after_bracket[..end];
         if !symbol.is_empty() {
@@ -54,27 +54,16 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
                 &after_bracket[end + 1..],
                 Expr::Index {
                     target: Box::new(Expr::PseudoStash("::".to_string())),
-                    index: Box::new(Expr::Literal(crate::ast::Literal::str(symbol.to_string()))),
+                    index: Box::new(super::identifier_call::stash_angle_index(symbol)),
                     is_positional: false,
                     spelling: Default::default(),
                 },
             ));
         }
     }
-    if let Some(after_brace) = rest.strip_prefix('{') {
-        let (r, _) = ws(after_brace)?;
-        let (r, key_expr) = expression(r)?;
-        let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, '}')?;
-        return Ok((
-            r,
-            Expr::Index {
-                target: Box::new(Expr::PseudoStash("::".to_string())),
-                index: Box::new(key_expr),
-                is_positional: false,
-                spelling: Default::default(),
-            },
-        ));
+    // `::{KEY}` is the root stash with an ordinary subscript.
+    if rest.starts_with('{') {
+        return Ok((rest, Expr::PseudoStash("::".to_string())));
     }
     // Handle ::?PACKAGE and ::?MODULE — compile-time pseudo-packages
     if let Some(after) = rest.strip_prefix("?PACKAGE")

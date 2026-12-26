@@ -289,6 +289,15 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
         has_named = true;
     } else if let Some(v) = positional.first() {
         refuse_named_beside_epoch(v, args)?;
+        // A Date is taken by name (`:date`), never by position.
+        if matches!(v.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Date"))
+        {
+            return Err(super::methods_signature_errors::builtin_method_no_match(
+                &Value::package(crate::sym!("DateTime")),
+                "new",
+                args,
+            ));
+        }
         match v.view() {
             ValueView::Str(s) => {
                 if timezone_set && string_has_numeric_tz_offset(&s) {

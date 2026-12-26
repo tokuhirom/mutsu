@@ -304,12 +304,14 @@ impl Interpreter {
         // Look where the executing routine was written, then outward through
         // the enclosing packages — the lexical scopes that body can see
         // (Getopt::Long's `class Option` checks names against the
-        // `my rule name` of its enclosing unit).
-        if defs.is_empty()
-            && let Some(frame) = self.routine_stack_top()
-        {
+        // `my rule name` of its enclosing unit). A statement of the body itself
+        // runs in no routine: the package is the current one.
+        if defs.is_empty() {
+            let written_in = self
+                .routine_stack_top()
+                .map_or_else(|| self.current_package_sym(), |frame| frame.package);
             let mut seen = std::collections::HashSet::new();
-            for scope in crate::qualified::package_ancestors(frame.package) {
+            for scope in crate::qualified::package_ancestors(written_in) {
                 // The body's lexical rules (a class body's `my token`,
                 // `crate::runtime::lexical_tokens`) are in scope where its
                 // methods were written.

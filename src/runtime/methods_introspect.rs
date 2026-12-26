@@ -581,6 +581,7 @@ impl Interpreter {
                     ValueView::Rat(_, _) | ValueView::BigRat(_, _) => "Rat",
                     ValueView::FatRat(_, _) => "FatRat",
                     ValueView::Complex(_, _) => "Complex",
+                    ValueView::Hash(_) if target.is_immutable_map() => "Map",
                     ValueView::Hash(_) => "Hash",
                     ValueView::Array(_, kind) if kind.is_real_array() => "Array",
                     ValueView::Array(_, _) => "List",
@@ -754,6 +755,9 @@ impl Interpreter {
             return Ok(None);
         };
         let how = (*c.how).clone();
+        if self.built_in_how_answers(&how, "name") {
+            return Ok(self.types.custom_type_data.get(&c.id).map(|data| data.name.clone()));
+        }
         if !self.value_can_method(&how, "name") {
             return Ok(None);
         }
@@ -763,6 +767,25 @@ impl Interpreter {
         // no name to give", which is a different thing.
         let named = self.call_method_with_values(how, "name", vec![type_val.clone()])?;
         Ok(Some(named.to_string_value()))
+    }
+
+    /// Whether `how.method(...)` is the method of the built-in
+    /// `Metamodel::ClassHOW`, which answers for a `create_type` type from what
+    /// this interpreter stores for it. Asking the metaobject again would only
+    /// come back to the same question.
+    // Cost: O(m), m = the metaobject's MRO.
+    pub(super) fn built_in_how_answers(&mut self, how: &Value, method: &str) -> bool {
+        let ValueView::Instance { class_name, .. } = how.view() else {
+            return false;
+        };
+        let class = class_name.as_str();
+        !self.types.class_has_method(class, method)
+            && (class == "Metamodel::ClassHOW"
+                || self
+                    .types
+                    .class_mro(class)
+                    .iter()
+                    .any(|c| c.as_str() == "Metamodel::ClassHOW"))
     }
 
     /// `Mu.set_why($pod)`: attach documentation to the invocant's type, the

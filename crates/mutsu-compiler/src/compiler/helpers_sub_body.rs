@@ -1682,6 +1682,7 @@ impl Compiler {
         sub_compiler.lexically_in_routine =
             is_routine || self.is_routine || self.lexically_in_routine;
         sub_compiler.in_closure_body = true;
+        sub_compiler.topic_is_outer = !params.is_empty();
         // `%_` / `@_` from an enclosing method stay visible inside nested
         // closures (e.g. a `do {}` block inside a `.protect: { ... }` block),
         // so carry the method context down. A nested *named sub* is not a method

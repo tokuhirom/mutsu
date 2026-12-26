@@ -43,6 +43,8 @@
 //!   arbitrary user code whose result no static walk can bound;
 //! - **a name a grammar method also answers to**, even when rules exist: which
 //!   one the engine picks is not this module's decision to re-derive;
+//! - **a wrapped rule** (`&x.wrap(...)`) — its wrappers are user code that runs
+//!   wherever the rule is tried;
 //! - **recursion**. A rule reached from itself is answered "unknown" rather
 //!   than by unrolling, which is the only sound direction: the first-set must
 //!   be a *superset* of what can match, and a partially-walked recursive rule
@@ -80,6 +82,11 @@ impl Interpreter {
         // Both resolve per call against something the memo key does not carry:
         // the argument values, and the symbol the indirection evaluates to.
         if !spec.arg_exprs.is_empty() || spec.lookup_name == "::" {
+            return None;
+        }
+        // The wrappers of a rule run at every position it is tried at, and
+        // may answer a match its body has not (#24304).
+        if self.token_method_has_wrap_chain(pkg.as_str(), &spec.lookup_name) {
             return None;
         }
         // `<&re>` / `<&$re>` read the caller's lexical scope.

@@ -64,7 +64,14 @@ impl Interpreter {
         let ValueView::Array(items, _) = resolved.view() else {
             return Ok(());
         };
-        let (data, len) = (data.clone(), items.len() as i64);
+        let data = data.clone();
+        let len = {
+            // Another thread may shrink the array; the code runs with nothing
+            // held.
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, &resolved);
+            items.len() as i64
+        };
         let position = self.call_subscript_code_checked(&data, len)?;
         crate::vm::vm_var_ops::throw_if_failure(&position)?;
         let names_no_element = matches!(position.view(), ValueView::Int(at) if at < 0);
@@ -1229,6 +1236,17 @@ impl Interpreter {
                 self.try_sequence_role_delegate(&target, crate::sym!("List"), &[])
         {
             target = list;
+        }
+        // A role mixed into a list or a hash does not hide its elements.
+        if let Some(elements) = self.types.mixed_in_elements(&target) {
+            target = elements;
+        }
+        // `@a[1.5 but R]` reads the number, as `@a[1.5]` does.
+        if is_positional
+            && let ValueView::Mixin(inner, _) = index.view()
+            && crate::value::types::is_built_in_number(inner)
+        {
+            index = inner.as_ref().clone();
         }
         // A scalar-held Range is a Range receiver for its own positional
         // indexing; only an itemized Range *index* above remains a single index.
