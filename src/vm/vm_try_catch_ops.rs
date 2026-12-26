@@ -502,6 +502,13 @@ impl Interpreter {
                         self.env_mut().insert("_".to_string(), topic);
                     }
                     loan_env!(self, topic_state.set_when_matched(false));
+                    let resumes_at_site = pending_err.is_proceed()
+                        || pending_err.is_any_succeed()
+                        || pending_err.is_done()
+                        || pending_err.is_react_done();
+                    let raise_site = self
+                        .take_control_raise_site(code)
+                        .filter(|_| resumes_at_site);
                     let control_result = self.run_handler_range(
                         code,
                         control_begin,
@@ -523,9 +530,8 @@ impl Interpreter {
                             }
                             self.take_resume_ip_for(code)
                         }
-                        Err(ce) if ce.is_resume() => {
-                            let _ = ce;
-                            self.take_resume_ip_for(code)
+                        Err(ref ce) if ce.is_resume() => {
+                            raise_site.or_else(|| self.take_resume_ip_for(code))
                         }
                         Err(ce) => {
                             loan_env!(self, topic_state.set_when_matched(saved_when));

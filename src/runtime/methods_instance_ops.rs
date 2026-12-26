@@ -2089,11 +2089,7 @@ impl Interpreter {
                     _ => None,
                 };
                 if let Some(base) = subset_base {
-                    return self.call_method_with_values(
-                        Value::package(Symbol::intern(&base)),
-                        method,
-                        args,
-                    );
+                    return self.subset_base_method(&target, &base, method, args);
                 }
                 // A built-in method the receiver has, called with fewer
                 // positionals than any candidate takes (`5.base`).
@@ -2151,7 +2147,7 @@ impl Interpreter {
                 let text = match target.view() {
                     ValueView::Str(s) => Some(s.to_string()),
                     ValueView::Package(name) if name.as_str() == "Str" => Some(String::new()),
-                    _ => None,
+                    _ => self.string_enum_text(&target, &type_name),
                 };
                 // A `.?` call's own miss becomes `Nil`: nobody reads the
                 // "Did you mean" tip, which is the costly part of the message.
@@ -2162,8 +2158,12 @@ impl Interpreter {
                     .is_some_and(|(name, receiver)| {
                         name.as_str() == method && receiver.same_binding(&target)
                     })
-                    // Rakudo has no suggestion for a `module` or a `package`.
+                    // Rakudo has no suggestion for a `module`, a `package` or a
+                    // type that is `my` or has no name.
                     || self.is_plain_package(&type_name)
+                    || self.types.is_my_scoped_type_name(&type_name)
+                    || crate::value::is_internal_anon_type_name(&type_name)
+                    || self.types.is_my_scoped_package_item(&type_name)
                 {
                     return Err(super::methods_signature_errors::make_method_not_found_error_quiet(
                         method,
