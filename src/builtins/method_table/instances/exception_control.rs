@@ -86,9 +86,12 @@ fn raise(interp: &mut Interpreter, target: &Value, method: &str) -> Answer {
     Some(interp.exception_control(target, method))
 }
 
-/// `Exception.Failure` (the idiom `CATCH { return .Failure }`): the same value
-/// `Failure.new($exception)` builds.
-// Cost: O(1).
+/// `Exception.Failure` (the idiom `CATCH { return .Failure }`): the value
+/// `Failure.new($exception)` builds, created in the frame that calls it.
+// Cost: as `Interpreter::failure_wrapping`.
 fn failure(interp: &mut Interpreter, target: &Value) -> Answer {
-    Some(interp.build_native_failure_value(std::slice::from_ref(target)))
+    Some(Ok(interp.failure_wrapping(
+        target.clone(),
+        Interpreter::build_backtrace_value,
+    )))
 }

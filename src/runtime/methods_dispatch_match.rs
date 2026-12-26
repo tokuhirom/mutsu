@@ -418,14 +418,20 @@ impl Interpreter {
 
         // Extract limit from second positional arg (default: unlimited)
         let limit: Option<i64> = if positional.len() >= 2 {
-            Some(positional[1].to_f64() as i64)
+            match crate::builtins::comb::comb_limit(positional[0], positional[1]) {
+                Ok(limit) => limit,
+                Err(error) => return Some(Err(error)),
+            }
         } else {
             None
         };
 
-        // If limit is 0 or negative, return empty
+        // If limit is 0 or negative, return empty (`comb_pure` reads a
+        // negative one beside a needle)
+        let needle = positional.first().is_some_and(|m| m.as_str().is_some());
         if let Some(lim) = limit
             && lim <= 0
+            && !needle
         {
             return Some(Ok(Value::seq(Vec::new())));
         }
@@ -475,7 +481,7 @@ impl Interpreter {
                                 let ct = caps.target_or_new(&text);
                                 self.reduce_regex_captures_made(caps, Some(&ct));
                             }
-                            Value::make_match_object_full(
+                            Value::make_match_object_full_visible(
                                 caps.from as i64,
                                 caps.to as i64,
                                 &caps.positional,

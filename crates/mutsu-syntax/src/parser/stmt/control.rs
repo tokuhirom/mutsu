@@ -139,31 +139,15 @@ fn more_specific<'a>(error: PError, second: PResult<'a, Expr>) -> PResult<'a, Ex
     }
 }
 
-/// Detect the Perl 5 `for my $x (LIST) { }` foreach pattern: a `my`/`our`/
-/// `state` declaration of a single variable immediately followed by a
-/// parenthesized list. In Raku the topic variable goes in a pointy block
+/// Detect the Perl 5 `for my $x (LIST) { }` foreach pattern: a scalar, with or
+/// without a `my`, and a parenthesized list after a space. In Raku the topic variable goes in a pointy block
 /// (`for LIST -> $x { }`), so this is X::Syntax::P5.
 fn looks_like_p5_foreach(input: &str) -> bool {
-    let rest = keyword("my", input)
-        .or_else(|| keyword("our", input))
-        .or_else(|| keyword("state", input));
-    let Some(rest) = rest else { return false };
-    let Ok((rest, _)) = ws1(rest) else {
+    let variable = keyword("my", input).map_or(input, str::trim_start);
+    let Some(Ok((rest, _name))) = variable.strip_prefix('$').map(ident) else {
         return false;
     };
-    // A single sigil-variable: `$x`, `@x`, `%x`.
-    let Some(after_sigil) = rest
-        .strip_prefix('$')
-        .or_else(|| rest.strip_prefix('@'))
-        .or_else(|| rest.strip_prefix('%'))
-    else {
-        return false;
-    };
-    let Ok((rest, _name)) = ident(after_sigil) else {
-        return false;
-    };
-    let (rest, _) = ws(rest).unwrap_or((rest, ()));
-    rest.starts_with('(')
+    ws1(rest).is_ok_and(|(list, _)| list.starts_with('('))
 }
 
 fn p5_foreach_error() -> PError {
@@ -190,6 +174,7 @@ mod given_when;
 mod labeled_loop;
 mod loop_repeat;
 mod missing_block;
+pub(in crate::parser) use missing_block::missing_block_error;
 pub use missing_block::refuse_word_after_routine_name;
 pub mod parsed_block;
 pub use parsed_block::{finish, parsed_block};

@@ -1,126 +1,67 @@
 use super::*;
 
 impl Interpreter {
-    /// Apply :k, :v, :kv, :p adverbs to min/max result.
-    /// These return index/value/both/pair information about the extremum.
-    pub(crate) fn apply_extrema_adverb(
-        &self,
-        args: &[Value],
-        result: Value,
-        _want_max: bool,
-        adverb: Option<&str>,
+    /// `.min`/`.max` with one of `:k`, `:v`, `:kv`, `:p`: every place that
+    /// holds the extremum, not only the first. `entries` are the candidates
+    /// with their places: an index for a list, a key for an associative or a
+    /// Pair, whose VALUES are what is compared.
+    // Cost: O(e) comparisons (and `:by` calls), e = entries.
+    pub(crate) fn extremum_places(
+        &mut self,
+        entries: Vec<(Value, Value)>,
+        by: Option<&Value>,
+        want_max: bool,
+        adverb: &str,
     ) -> Result<Value, RuntimeError> {
-        let adverb = match adverb {
-            Some(a) => a,
-            None => return Ok(result),
-        };
-
-        // Get the list items from the first positional arg. (Ranges are routed to
-        // the Range-aware scalar path in `dispatch_min_max_method` /
-        // `range_extrema_sub_form` and never reach here, so a plain List's
-        // min/max with adverbs reports ALL matching indices as a list.)
-        let positional: Vec<Value> = args
-            .iter()
-            .filter(|arg| {
-                !matches!(arg.view(), ValueView::Pair(_, _))
-                    && !matches!(arg.view(), ValueView::ValuePair(_, _))
-            })
-            .cloned()
-            .collect();
-
-        // A Hash is its Pairs (`%h.max(:k)` answers the key of the extremal
-        // Pair, not an index); the :k/:v/:kv/:p answers then name keys.
-        if positional.len() == 1
-            && let ValueView::Hash(map) = positional[0].deref_container().view()
-        {
-            let pairs: Vec<(Value, Value)> = map
-                .as_ref()
-                .iter()
-                .map(|(k, v)| (map.typed_key(k), v.clone()))
-                .collect();
-            // `result` is the extremal Pair; every Pair with an equal VALUE
-            // is extremal as well (`%(a=>1, b=>5, c=>5).max(:k)` is `(b c)`).
-            let extremal_value = match result.view() {
-                ValueView::ValuePair(_, v) | ValueView::Pair(_, v) => (*v).clone(),
-                _ => result.clone(),
+        let maps_key = by.is_some_and(|by| self.extrema_callable_arity(by) == 1);
+        let mut best_rank: Option<Value> = None;
+        let mut best: Vec<(Value, Value)> = Vec::new();
+        for (place, value) in entries {
+            if !crate::runtime::types::value_is_defined(&value) {
+                continue;
+            }
+            let rank = match by {
+                Some(by) if maps_key => self.call_sub_value(by.clone(), vec![value.clone()])?,
+                _ => value.clone(),
             };
-            let best: Vec<&(Value, Value)> = pairs
-                .iter()
-                .filter(|(_, v)| crate::runtime::compare_values(v, &extremal_value) == 0)
-                .collect();
-            let mut out = Vec::new();
-            for (k, v) in best {
-                match adverb {
-                    "k" => out.push(k.clone()),
-                    "v" => out.push(v.clone()),
-                    "kv" => {
-                        out.push(k.clone());
-                        out.push(v.clone());
+            let order = match (&best_rank, by) {
+                (None, _) => None,
+                (Some(current), Some(by)) if !maps_key => {
+                    let order =
+                        self.call_sub_value(by.clone(), vec![rank.clone(), current.clone()])?;
+                    Some(order_to_int(&order))
+                }
+                (Some(current), _) => {
+                    if by.is_none()
+                        && let Some(err) =
+                            crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&rank, current)
+                    {
+                        return Err(err);
                     }
-                    "p" => out.push(Value::value_pair(k.clone(), v.clone())),
-                    _ => return Ok(result),
+                    Some(crate::runtime::compare_values(&rank, current))
+                }
+            };
+            match order {
+                Some(0) => best.push((place, value)),
+                Some(order) if (order > 0) != want_max => {}
+                _ => {
+                    best_rank = Some(rank);
+                    best.clear();
+                    best.push((place, value));
                 }
             }
-            return Ok(Value::array(out));
         }
-
-        // Flatten list items
-        let items: Vec<Value> = if positional.len() == 1 {
-            if let Some(list) = positional[0].as_list_items() {
-                list.to_vec()
-            } else {
-                positional
-            }
-        } else {
-            positional
-        };
-
-        if items.is_empty() {
-            return Ok(Value::array(vec![]));
-        }
-
-        // Find all indices matching the extremum
-        let mut matching_indices = Vec::new();
-        for (i, item) in items.iter().enumerate() {
-            let cmp = crate::runtime::compare_values(item, &result);
-            if cmp == 0 {
-                matching_indices.push(i);
+        let mut out = Vec::with_capacity(best.len());
+        for (place, value) in best {
+            match adverb {
+                "k" => out.push(place),
+                "v" => out.push(value),
+                "kv" => out.extend([place, value]),
+                _ => out.push(Value::value_pair(place, value)),
             }
         }
-
-        match adverb {
-            "k" => {
-                let keys: Vec<Value> = matching_indices
-                    .iter()
-                    .map(|&i| Value::int(i as i64))
-                    .collect();
-                Ok(Value::array(keys))
-            }
-            "v" => {
-                let vals: Vec<Value> = matching_indices.iter().map(|&i| items[i].clone()).collect();
-                Ok(Value::array(vals))
-            }
-            "kv" => {
-                let mut kvs = Vec::new();
-                for &i in &matching_indices {
-                    kvs.push(Value::int(i as i64));
-                    kvs.push(items[i].clone());
-                }
-                Ok(Value::array(kvs))
-            }
-            "p" => {
-                let pairs: Vec<Value> = matching_indices
-                    .iter()
-                    .map(|&i| Value::value_pair(Value::int(i as i64), items[i].clone()))
-                    .collect();
-                Ok(Value::array(pairs))
-            }
-            _ => Ok(result),
-        }
+        Ok(Value::array(out))
     }
-
-
-
 
     /// Cost: O(e) comparisons (or `:by` calls), e = elements of the flattened
     /// arguments (a Range argument contributes its two endpoints).

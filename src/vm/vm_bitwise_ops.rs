@@ -150,6 +150,31 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `~&`, `~|` or `~^` of two values: Blobs element by element, any other
+    /// pair by the texts they stringify to (an object's own `Str`; a type
+    /// object warns and is empty). The opcodes, the called forms and the
+    /// metaoperators' element step share it.
+    // Cost: O(n1 + n2), n = chars (or elements of a Blob), plus the operands'
+    // `Str`.
+    pub(super) fn str_bitwise_values(
+        &mut self,
+        op: &str,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        let (left, right) = if Self::is_buf_value(&left) || Self::is_buf_value(&right) {
+            (left, right)
+        } else {
+            let left = self.coerce_stringy_operand(left)?;
+            (left, self.coerce_stringy_operand(right)?)
+        };
+        match op {
+            "~&" => Self::str_bitwise_op(&left, &right, |a, b| a & b, false),
+            "~|" => Self::str_bitwise_op(&left, &right, |a, b| a | b, true),
+            _ => Self::str_bitwise_op(&left, &right, |a, b| a ^ b, true),
+        }
+    }
+
     /// String bitwise AND (~&): AND corresponding codepoints of two strings.
     /// Delegates to the shared `str_bitwise_op` so the opcode path (used by
     /// `$x ~&= …`) matches the `infix:<~&>` builtin exactly: codepoint-wise
@@ -161,7 +186,7 @@ impl Interpreter {
         }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let result = Self::str_bitwise_op(&left, &right, |a, b| a & b, false)?;
+        let result = self.str_bitwise_values("~&", left, right)?;
         self.stack.push(result);
         Ok(())
     }
@@ -174,7 +199,7 @@ impl Interpreter {
         }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let result = Self::str_bitwise_op(&left, &right, |a, b| a | b, true)?;
+        let result = self.str_bitwise_values("~|", left, right)?;
         self.stack.push(result);
         Ok(())
     }
@@ -187,7 +212,7 @@ impl Interpreter {
         }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let result = Self::str_bitwise_op(&left, &right, |a, b| a ^ b, true)?;
+        let result = self.str_bitwise_values("~^", left, right)?;
         self.stack.push(result);
         Ok(())
     }

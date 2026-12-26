@@ -228,7 +228,7 @@ impl Interpreter {
             let matches: Vec<Value> = selected
                 .iter()
                 .map(|c| {
-                    Value::make_match_object_full(
+                    Value::make_match_object_full_visible(
                         c.from as i64,
                         c.to as i64,
                         &c.positional,

@@ -717,8 +717,16 @@ impl Interpreter {
             self.positional_store_index_on_top(Some(crate::vm::vm_value_helpers::const_str(
                 code, name_idx,
             )))?;
+            if self.stack.last().is_some_and(Value::is_array_view_value)
+                && let Some(target) = target_slot
+                    .and_then(|slot| self.locals.get(slot as usize).cloned())
+                    .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
+            {
+                self.endless_ranges_on_top(&target);
+            }
         } else {
             self.failure_key_on_top()?;
+            self.range_keys_on_top();
         }
         // A user object key of a `Str`-keyed hash is stored under its `.Str`
         // (#13293), the key the read side looks up.

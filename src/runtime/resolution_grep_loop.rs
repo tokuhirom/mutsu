@@ -285,6 +285,7 @@ impl Interpreter {
                             || pd.outer_sub_signature.is_some()
                             // The binder checks the element.
                             || pd.type_constraint.is_some()
+                            || pd.name.starts_with('&')
                             || pd.where_constraint.is_some()
                             // `\a` is the element's own container.
                             || pd.sigilless

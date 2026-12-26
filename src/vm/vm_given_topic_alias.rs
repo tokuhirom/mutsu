@@ -7,22 +7,39 @@ impl Interpreter {
     /// The container `$_` is bound to (the variable, element or entry a `for`
     /// or `given` handed it), for a call of `method` that vivifies an undefined
     /// receiver: `.push(5) for @a[0]` stores the new array in the element.
+    /// The same for a scalar variable whose element methods (`ASSIGN-POS`,
+    /// `ASSIGN-KEY`) replace what it holds, when it shares its container: an
+    /// `is rw` parameter, a `:=` alias, a sigilless name.
     // Cost: O(1).
-    pub(super) fn topic_to_vivify(
+    pub(super) fn receiver_to_vivify(
         &self,
         code: &CompiledCode,
         slot: Option<u32>,
         name: &str,
         method: &str,
     ) -> Option<Value> {
-        if name != "_" || !crate::compile_shared::writes_undefined_receiver_binding(method) {
+        let is_topic = name == "_";
+        if !crate::compile_shared::writes_undefined_receiver_binding(method)
+            || !is_topic
+                && (crate::compile_shared::appends_elements(method)
+                    || name.is_empty()
+                    || name.starts_with(['@', '%', '&'])
+                    || self.check_readonly_for_modify(name).is_err())
+        {
             return None;
         }
         let topic = match slot.filter(|slot| (*slot as usize) < code.locals.len()) {
             Some(slot) => self.locals.get(slot as usize),
-            None => self.env().get_sym(crate::symbol::wk::topic()),
+            None if is_topic => self.env().get_sym(crate::symbol::wk::topic()),
+            None => self.env().get(name),
         };
-        topic.filter(|topic| topic.is_container_ref()).cloned()
+        topic
+            .filter(|topic| {
+                topic.is_container_ref()
+                    || !is_topic && matches!(topic.view(), ValueView::HashEntryRef { .. })
+            })
+            .cloned()
+            .map(Self::bound_container)
     }
 
     /// The shared cell `$_` binds to for a `given`/`with` whose topic is the

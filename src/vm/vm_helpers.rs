@@ -299,7 +299,7 @@ impl Interpreter {
             .running_baked_scalar_type(&root)
             .or_else(|| self.var_type_constraint(&root));
         match constraint {
-            Some(constraint) if self.is_definite_constraint(&constraint) => None,
+            Some(constraint) if self.constraint_refuses_nil(&constraint) => None,
             Some(constraint) if constraint == "Nil" => None,
             Some(constraint) => Some(self.typed_scalar_nil_seed_value(&root, &constraint)),
             None => Some(self.reset_nil_untyped_scalar(&root, Value::NIL)),

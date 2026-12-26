@@ -226,6 +226,12 @@ impl Interpreter {
         if let Some(sig) = data.routine_cell.bound_signature() {
             return Some(Ok(Self::signature_arity_or_count(&sig, which)));
         }
+        // A composition is called with what its right-hand side takes. (Its own
+        // parameters are always spelled out, so a bare block's optional topic
+        // would count as a required one.)
+        if let Some(right) = data.env.get_sym(crate::sym!("__mutsu_compose_right")).cloned() {
+            return self.code_arity_count(&right, which);
+        }
         // A multi sub's dispatcher answers its proto's arity/count.
         if let Some(sig) = self.sub_dispatcher_signature(data) {
             return Some(Ok(Self::signature_arity_or_count(&sig, which)));

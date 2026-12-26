@@ -352,7 +352,7 @@ impl Interpreter {
                     if val.is_nil() {
                         if let Some(default) = self.var_default(var_name) {
                             default.clone()
-                        } else if explicit_initializer && self.is_definite_constraint(constraint) {
+                        } else if explicit_initializer && self.constraint_refuses_nil(constraint) {
                             return Err(self.type_check_element_failure(var_name, constraint, val));
                         } else {
                             val.clone()
@@ -536,7 +536,7 @@ impl Interpreter {
             if item.is_nil() {
                 if let Some(default) = self.var_default(var_name) {
                     coerced_items.push(default.clone());
-                } else if explicit_initializer && self.is_definite_constraint(constraint) {
+                } else if explicit_initializer && self.constraint_refuses_nil(constraint) {
                     return Err(self.type_check_element_failure(var_name, constraint, item));
                 } else if native_constraint {
                     // A native element type has no type object; Nil reverts to the

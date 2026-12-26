@@ -52,6 +52,13 @@ pub fn brace_deref_text(at_brace: &str) -> &str {
 /// Rakudo has read the character after a `$$` when it refuses it.
 // Cost: O(l), l = length of the line.
 pub fn perl5_scalar_var_error(message: String, input: &str) -> PError {
+    // `$#x`: behind the name.
+    if let Some(name) = input.strip_prefix('#') {
+        let end = name
+            .find(|c: char| !is_raku_identifier_continue(c))
+            .unwrap_or(name.len());
+        return PError::fatal_at(message, &name[end..]);
+    }
     let Some(after) = input.strip_prefix('$') else {
         return PError::fatal(message);
     };

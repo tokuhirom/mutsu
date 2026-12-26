@@ -534,6 +534,16 @@ fn gist_value_node(value: &Value) -> String {
         ValueView::Slip(items) => format!("({})", gist_elements(items.iter(), " ")),
         ValueView::Version { .. } => format!("v{}", value.to_string_value()),
         ValueView::Nil => "Nil".to_string(),
+        // `any((1 2), 3)`: the gists of its eigenstates, also inside a list.
+        ValueView::Junction { kind, values } => {
+            let name = match kind {
+                crate::value::JunctionKind::Any => "any",
+                crate::value::JunctionKind::All => "all",
+                crate::value::JunctionKind::One => "one",
+                crate::value::JunctionKind::None => "none",
+            };
+            format!("{name}({})", gist_elements(values.iter(), ", "))
+        }
         // Range.gist is identical to Range.raku in Rakudo: it shows the range
         // notation (not the expanded elements), numeric endpoints render plainly,
         // string endpoints are quoted (`"a".."c"`), `i64::MAX`/Whatever endpoints
@@ -760,43 +770,24 @@ pub fn match_gist_with(
     // position (named and positional interleave by position).
     let mut entries: Vec<(i64, String, Value)> = Vec::new();
     let push_capture = |label: &str, value: &Value, entries: &mut Vec<(i64, String, Value)>| {
-        match value.view() {
-            ValueView::Instance { attributes, .. } if value.is_match_instance() => {
-                entries.push((
-                    match_from(&(attributes).as_map()),
-                    label.to_string(),
-                    value.clone(),
-                ));
-            }
+        // `list => ($m,)` holds the variable's container.
+        let value = value.deref_container();
+        let matches = match value.view() {
+            ValueView::Instance { .. } => vec![value],
             // Quantified capture: a list of Match values under one index.
-            ValueView::Array(items, _) => {
-                for item in items.iter() {
-                    if let ValueView::Instance { attributes, .. } = item.view()
-                        && item.is_match_instance()
-                    {
-                        entries.push((
-                            match_from(&(attributes).as_map()),
-                            label.to_string(),
-                            item.clone(),
-                        ));
-                    }
-                }
+            ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) => {
+                crate::value::to_list::value_to_list(&value.deitemize_for_sigil_bind())
             }
-            ValueView::Seq(_) | ValueView::Slip(_) => {
-                let items = crate::value::to_list::value_to_list(value);
-                for item in items.iter() {
-                    if let ValueView::Instance { attributes, .. } = item.view()
-                        && item.is_match_instance()
-                    {
-                        entries.push((
-                            match_from(&(attributes).as_map()),
-                            label.to_string(),
-                            item.clone(),
-                        ));
-                    }
-                }
+            _ => return,
+        };
+        for item in matches {
+            let item = item.deref_container();
+            if let ValueView::Instance { attributes, .. } = item.view()
+                && item.is_match_instance()
+            {
+                let from = match_from(&attributes.as_map());
+                entries.push((from, label.to_string(), item.clone()));
             }
-            _ => {}
         }
     };
 

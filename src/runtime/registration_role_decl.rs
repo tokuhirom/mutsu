@@ -11,6 +11,8 @@ use crate::ast::ParamDef;
 /// per-statement arms instead of threading the individual locals
 /// (ADR-0019 D0).
 pub(super) struct RoleDeclCx<'a> {
+    /// The revision the role was declared under.
+    pub(super) language_version: &'a str,
     pub(super) name: &'a str,
     pub(super) type_params: &'a [String],
     /// The registration hoisted to the head of the unit, before the

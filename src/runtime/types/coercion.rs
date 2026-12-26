@@ -270,6 +270,10 @@ impl Interpreter {
         {
             return Ok(value);
         }
+        // The `Str` of an exception is its message, which a method may compute.
+        if base_target == "Str" && self.types.value_is_exception_instance(&value) {
+            return self.call_method_with_values(value, "Str", vec![]);
+        }
         if let ValueView::Instance { class_name, .. } = value.view()
             && let Some(method) = self.user_coercion_method(class_name.as_str(), base_target)
         {

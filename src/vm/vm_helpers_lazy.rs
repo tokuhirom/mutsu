@@ -560,6 +560,8 @@ impl Interpreter {
         index = crate::vm::vm_positional_index_key::slip_subscript(index);
         if is_positional {
             index = self.positional_index_to_store(index)?;
+        } else if let Some(keys) = crate::vm::vm_object_key_subscript::range_as_key_list(&index) {
+            index = keys;
         }
         Ok(match index.view() {
             ValueView::Array(items, kind) if kind.is_itemized() => {

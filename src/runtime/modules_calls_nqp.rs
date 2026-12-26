@@ -43,7 +43,7 @@ mod ctor_phase_plan;
 pub(crate) mod ctor_early_tweaks;
 mod ctor_user_new;
 mod ctor_phase_bind_only;
-mod ctor_phase_role_multi;
+mod composed_multi_order;
 pub(crate) mod native_decl;
 pub(crate) mod instance_backing;
 mod native_pointer_value;
