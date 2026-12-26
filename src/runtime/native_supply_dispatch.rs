@@ -1559,6 +1559,17 @@ impl Interpreter {
                             other_values.push(self.supply_get_values(&(attributes).as_map())?);
                         }
                     }
+                    if is_latest {
+                        let tuples = latest_tuples(source_values, other_values, initial);
+                        let emitted = match with_fn {
+                            Some(with) => tuples
+                                .into_iter()
+                                .map(|tuple| self.call_supply_callback(with.clone(), tuple))
+                                .collect::<Result<Vec<_>, _>>()?,
+                            None => tuples.into_iter().map(Value::array).collect(),
+                        };
+                        return Ok(self.make_supply_from_values(emitted, attributes));
+                    }
                     let min_len = std::iter::once(source_values.len())
                         .chain(other_values.iter().map(|v| v.len()))
                         .min()
@@ -1696,4 +1707,29 @@ impl Interpreter {
     }
 
     // --- Supplier immutable ---
+}
+
+/// The tuples `zip-latest` emits for sources that are there at once. Each one
+/// runs to its end before the next is tapped, and every value emits the latest
+/// value of all the sources, once each has one. `initial` gives the values the
+/// first sources start with.
+// Cost: O(v * s), v = the values of all sources, s = sources.
+fn latest_tuples(
+    source: Vec<Value>,
+    others: Vec<Vec<Value>>,
+    initial: Option<Vec<Value>>,
+) -> Vec<Vec<Value>> {
+    let mut latest: Vec<Option<Value>> =
+        initial.unwrap_or_default().into_iter().map(Some).collect();
+    latest.resize(others.len() + 1, None);
+    let mut tuples = Vec::new();
+    for (i, values) in std::iter::once(source).chain(others).enumerate() {
+        for value in values {
+            latest[i] = Some(value);
+            if let Some(tuple) = latest.iter().cloned().collect::<Option<Vec<_>>>() {
+                tuples.push(tuple);
+            }
+        }
+    }
+    tuples
 }

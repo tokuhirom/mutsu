@@ -409,7 +409,10 @@ impl crate::runtime::dispatch_state::DispatchState {
     pub(crate) fn take_pending_call_arg_sources(&mut self) -> Option<Vec<Option<String>>> {
         self.call_arg_sources
             .take()
-            .map(|shared| std::sync::Arc::try_unwrap(shared).unwrap_or_else(|shared| (*shared).clone()))
+            .map(|shared| match std::sync::Arc::try_unwrap(shared) {
+                Ok(sources) => sources.into_names(),
+                Err(shared) => (**shared).clone(),
+            })
     }
 
     /// [`Self::take_pending_call_arg_sources`] for a reader that only borrows
@@ -417,7 +420,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     // Cost: O(1).
     pub(crate) fn take_pending_call_arg_sources_shared(
         &mut self,
-    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+    ) -> Option<std::sync::Arc<crate::opcode::ArgSourceNames>> {
         self.call_arg_sources.take()
     }
 
@@ -430,14 +433,14 @@ impl crate::runtime::dispatch_state::DispatchState {
     // Cost: O(1), one refcount bump.
     pub(crate) fn pending_call_arg_sources_handle(
         &self,
-    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+    ) -> Option<std::sync::Arc<crate::opcode::ArgSourceNames>> {
         self.call_arg_sources.clone()
     }
 }
 
 impl crate::runtime::dispatch_state::DispatchState {
     pub(crate) fn set_pending_call_arg_sources(&mut self, sources: Option<Vec<Option<String>>>) {
-        self.call_arg_sources = sources.map(std::sync::Arc::new);
+        self.call_arg_sources = sources.map(crate::opcode::ArgSourceNames::shared);
     }
 
     /// [`Self::set_pending_call_arg_sources`] for a call site that keeps using
@@ -445,7 +448,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     /// and every name in it.
     pub(crate) fn set_pending_call_arg_sources_shared(
         &mut self,
-        sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+        sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
     ) {
         self.call_arg_sources = sources;
     }
@@ -460,7 +463,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     }
 
     pub(crate) fn pending_call_arg_sources(&self) -> Option<&Vec<Option<String>>> {
-        self.call_arg_sources.as_deref()
+        self.call_arg_sources.as_deref().map(|sources| &**sources)
     }
 
     /// The shared container the caller's `index`-th positional argument names,

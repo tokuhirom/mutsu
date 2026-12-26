@@ -173,6 +173,7 @@ impl Interpreter {
             let items = crate::runtime::utils::value_to_list_for_receiver(&target);
             // A `Map`'s values are not containers (#19839).
             let source = crate::runtime::resolution_map_grep::FirstSource {
+                one_value: crate::vm::vm_multidim_level_read::is_core_scalar(target.descalarize()),
                 bare_values: matches!(target.view(), ValueView::Seq(body) if body.has_bare_values()),
                 owner: None,
             };

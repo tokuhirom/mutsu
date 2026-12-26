@@ -9,6 +9,7 @@
 //! nothing the plan reads differs between two of its closures: the chunk keeps
 //! the plan, and every closure of the body uses it.
 
+use super::map_grep_plan::MapGrepPlanSlotSourceExt as _;
 use super::*;
 use crate::map_grep_plan_data::{InlineLoopKind, InlineLoopPlan, MapGrepPlanSlot};
 use crate::value::SubData;
@@ -48,9 +49,8 @@ impl Interpreter {
         site_decided: bool,
     ) -> Option<Arc<InlineLoopPlan>> {
         let cc = data.compiled_code.as_ref().filter(|_| shares_inline_plan(data))?;
-        let per_element = slot.immutable_source
-            && !super::resolution_map_grep::block_keeps_outer_topic(data)
-            && !site_decided;
+        let per_element = slot.item_decides_topic(site_decided)
+            && !super::resolution_map_grep::block_keeps_outer_topic(data);
         let index =
             crate::map_grep_plan_data::shared_plan_index(
                 kind,
@@ -97,7 +97,7 @@ impl Interpreter {
             return None;
         }
         let keeps_outer_topic = super::resolution_map_grep::block_keeps_outer_topic(data);
-        let per_element = slot.immutable_source && !keeps_outer_topic && !site_decided;
+        let per_element = slot.item_decides_topic(site_decided) && !keeps_outer_topic;
         let index =
             crate::map_grep_plan_data::shared_plan_index(
                 kind,

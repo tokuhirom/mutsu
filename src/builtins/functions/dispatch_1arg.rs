@@ -7,6 +7,45 @@ use crate::value::flat::{deitemize_flat_operand, flat_val, is_infinite_range};
 use crate::value::{RuntimeError, Value, ValueView};
 use unicode_normalization::UnicodeNormalization;
 
+/// The functions of `Cool` that compute with their argument's number.
+// Cost: O(1).
+fn is_cool_numeric_function(name: &str) -> bool {
+    matches!(
+        name,
+        "abs"
+            | "sign"
+            | "exp"
+            | "log"
+            | "log2"
+            | "log10"
+            | "sqrt"
+            | "ceiling"
+            | "floor"
+            | "truncate"
+            | "round"
+            | "conj"
+            | "cis"
+            | "sin"
+            | "cos"
+            | "tan"
+            | "asech"
+            | "acosech"
+            | "acotanh"
+            | "asin"
+            | "acos"
+            | "atan"
+            | "sinh"
+            | "cosh"
+            | "tanh"
+            | "re"
+            | "im"
+            | "sec"
+            | "cosec"
+            | "cotan"
+            | "narrow"
+    )
+}
+
 pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Value, RuntimeError>> {
     // Eager list operations (combinations/permutations/...) cannot run on a
     // lazy/infinite source: throw X::Cannot::Lazy instead of hanging while
@@ -51,6 +90,13 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     {
         return Some(res);
     }
+    // A number with a role (`floor(1.5 but R)`) computes with the number.
+    if let ValueView::Mixin(inner, mixins) = arg.view()
+        && crate::value::types::computes_with_inner(inner, mixins)
+        && is_cool_numeric_function(name)
+    {
+        return native_function_1arg(name, inner);
+    }
     // A numeric Str must coerce to its Numeric value before a Cool numeric
     // function runs, matching the method form (`f("x")` == `"x".f`). The numeric
     // arms below match scalar `ValueView` variants and fall to a `0`/`NaN`
@@ -60,40 +106,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     // falls through. Restricted to the Cool numeric functions so a string
     // function like `chars "6+8i"` stays a string length.
     if let ValueView::Str(s) = arg.view()
-        && matches!(
-            name,
-            "abs"
-                | "sign"
-                | "exp"
-                | "log"
-                | "log2"
-                | "log10"
-                | "sqrt"
-                | "ceiling"
-                | "floor"
-                | "truncate"
-                | "round"
-                | "conj"
-                | "cis"
-                | "sin"
-                | "cos"
-                | "tan"
-                | "asech"
-                | "acosech"
-                | "acotanh"
-                | "asin"
-                | "acos"
-                | "atan"
-                | "sinh"
-                | "cosh"
-                | "tanh"
-                | "re"
-                | "im"
-                | "sec"
-                | "cosec"
-                | "cotan"
-                | "narrow"
-        )
+        && is_cool_numeric_function(name)
     {
         match crate::runtime::str_numeric::parse_raku_str_to_numeric(&s) {
             Some(coerced) => {

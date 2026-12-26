@@ -124,12 +124,17 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         package_effects.push(std::mem::take(&mut lifted.package_effects));
         let mut shells = crate::compiler::nested_type_decls(stmt);
         // The traits of a type run between the BEGINs around it.
-        for (at, decl_id) in std::mem::take(&mut lifted.traited_types).into_iter().rev() {
+        for traited in std::mem::take(&mut lifted.traited_types).into_iter().rev() {
             if let Some(shell) = shells.iter().position(|shell| {
-                shell.packages.is_empty() && type_decl_id(&shell.decl) == Some(decl_id)
+                shell.packages.is_empty() && type_decl_id(&shell.decl) == Some(traited.decl_id)
             }) {
-                let shell = Stmt::NestedTypeShells(vec![shells.remove(shell)]);
-                stmt_effects.insert(at - before, shell);
+                let shell = shells.remove(shell);
+                if !traited.declared_early {
+                    stmt_effects.insert(
+                        traited.effects_ahead - before,
+                        Stmt::NestedTypeShells(vec![shell]),
+                    );
+                }
             }
         }
         effects.push(stmt_effects);

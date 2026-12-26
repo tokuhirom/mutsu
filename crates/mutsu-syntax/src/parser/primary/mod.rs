@@ -1772,7 +1772,7 @@ mod tests {
 
     #[test]
     fn parse_root_stash_brace_lookup_term() {
-        let (rest, expr) = primary("::{'$x'}").unwrap();
+        let (rest, expr) = crate::parser::expr::expression("::{'$x'}").unwrap();
         assert_eq!(rest, "");
         assert!(matches!(
             expr,

@@ -72,6 +72,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         handler: Handler::Narrow(batch),
         flags: RowFlags::LIVE_VIEW
             .or(RowFlags::CONSUMES)
+            .or(RowFlags::ANY_ARGS)
             .or(RowFlags::DEFINITE_MULTI),
         named: &[],
     },
@@ -225,6 +226,9 @@ pub(crate) fn batch(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
     let [arg] = args else { return None };
     let n = match arg.view() {
         ValueView::Int(i) => i,
+        ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
+            inner.to_f64() as i64
+        }
         ValueView::Pair(key, val) if key == "elems" || key == "batch" => val.to_f64() as i64,
         _ => return None,
     };

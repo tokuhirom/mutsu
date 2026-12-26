@@ -1154,6 +1154,7 @@ mod for_topic_mirror;
 mod frame_lexical_ast_scan;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
+mod gather_body;
 mod given_topic_slot;
 mod given_when_ladder;
 mod helpers;
@@ -1224,6 +1225,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outside_scopes;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
@@ -1668,6 +1670,9 @@ pub struct Compiler {
     /// (#19152). A method or sub body inherits the set too: a bodiless `our &t` shares its cell with
     /// `&S::t` as `our &t = ...` does (#19159).
     pub class_body_our_code_vars: HashSet<String>,
+    /// The native type of each natively typed attribute of the type whose
+    /// method is being compiled: `!x` for `$!x`, `@!x` (the element type).
+    native_attributes: std::sync::Arc<HashMap<String, String>>,
     /// While a class declaration's methods compile (`add_class_decl_plan`):
     /// the outer names they write, and those they rebind, which the class
     /// body's own declaration of the name gives a shared cell
@@ -1921,6 +1926,10 @@ pub struct Compiler {
     /// declared here has that frame, not the program scope, as its lexical
     /// outer (`CompiledCode::outer_is_unit`, ADR-12529 phase 3).
     pub in_closure_body: bool,
+    /// Whether that closure takes parameters of its own (`-> $a { ... }`,
+    /// `{ $^a }`), so that it has no `$_` parameter and `$_` is the variable of
+    /// the code around it.
+    pub topic_is_outer: bool,
     /// Whether the enclosing routine is a `method` (or submethod). A method
     /// always carries an implicit `*%_` / `*@_` slurpy, so the legacy argument
     /// variables `%_` / `@_` are valid lexicals throughout its body — including
@@ -2368,6 +2377,10 @@ pub struct Compiler {
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
     /// written out: taken by `compile_closure_body_of_kind`.
     next_body_is_pointy: bool,
+    /// The next closure body is a lowering's wrap of a loop used as a term,
+    /// whose scope is no block of the source: taken as `next_body_is_pointy`
+    /// is.
+    next_body_wraps_construct: bool,
     /// Whether the body compiled next is that of a method whose signature does
     /// not write the `*%_` it has.
     next_body_has_method_hash: bool,
@@ -2768,6 +2781,7 @@ impl Compiler {
             in_unit_package: false,
             class_body_static_code_vars: HashSet::new(),
             class_body_our_code_vars: HashSet::new(),
+            native_attributes: Default::default(),
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
@@ -2809,6 +2823,7 @@ impl Compiler {
             unit_tail_sinks: false,
             body_statement_unit: false,
             in_closure_body: false,
+            topic_is_outer: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
             package_body_level: None,
@@ -2905,6 +2920,7 @@ impl Compiler {
             given_binds_args: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
+            next_body_wraps_construct: false,
             next_body_has_method_hash: false,
             enclosing_args_past_routine: false,
             outer_named_args: false,
@@ -4003,6 +4019,7 @@ impl Compiler {
         sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
+        sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
         sub.type_body_constants = self.visible_type_body_constants();
         self.inherit_imported_terms(sub);
@@ -4069,6 +4086,7 @@ impl Compiler {
             .extend(self.package_body_lexicals.iter().cloned());
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
+        sub.native_attributes = std::sync::Arc::clone(&self.native_attributes);
         sub.class_body_our_code_vars
             .extend(self.class_body_our_code_vars.iter().cloned());
         // A `:=`-bound container-less scalar stays container-less inside the
@@ -4464,7 +4482,9 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return;
         }
-        if self.try_emit_outer_capture_read(&bare, depth) || self.emit_later_decl_read(&bare, depth)
+        if self.try_emit_visible_outer_read(&bare, depth)
+            || self.try_emit_outer_capture_read(&bare, depth)
+            || self.emit_later_decl_read(&bare, depth)
         {
             return;
         }
@@ -5334,17 +5354,26 @@ impl Compiler {
     /// `f($x = 5)`, `f($x += 1)`, `f($x++)`, `f(my int $x = 5)`.
     // Cost: O(d), d = dimensions of a subscript.
     fn is_declared_native_arg(&self, arg: &Expr) -> bool {
+        self.declared_native_arg_type(arg).is_some()
+    }
+
+    /// The native type [`Self::is_declared_native_arg`] finds.
+    // Cost: O(d), d = dimensions of a subscript.
+    fn declared_native_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
         let native = |name: &str, type_constraint: &str| {
             !name.starts_with(['@', '%', '&'])
                 && crate::native_types::is_native_array_element_type(type_constraint)
         };
         let variable = match Self::peel_assign_parens(arg) {
             Expr::DoStmt(stmt) => {
-                return matches!(stmt.as_ref(), Stmt::VarDecl {
-                    name,
-                    type_constraint: Some(type_constraint),
-                    ..
-                } if native(name, type_constraint));
+                return match stmt.as_ref() {
+                    Stmt::VarDecl {
+                        name,
+                        type_constraint: Some(type_constraint),
+                        ..
+                    } if native(name, type_constraint) => Some(type_constraint),
+                    _ => None,
+                };
             }
             Expr::Var(name) | Expr::AssignExpr { name, .. } => name,
             Expr::CompoundAssign { target, .. }
@@ -5358,17 +5387,26 @@ impl Compiler {
                 ..
             } => match target.as_ref() {
                 Expr::Var(name) => name,
-                _ => return false,
+                _ => return None,
             },
             // `f(@a[0])` over `my int @a`: the element, read as a native value.
             element @ (Expr::Index { .. } | Expr::MultiDimIndex { .. }) => {
-                return self.is_native_element_arg(element);
+                return self.native_element_arg_type(element);
             }
-            _ => return false,
+            _ => return None,
         };
         self.local_types
             .get(variable)
-            .is_some_and(|type_constraint| native(variable, type_constraint))
+            .or_else(|| self.native_attributes.get(variable))
+            .filter(|type_constraint| native(variable, type_constraint))
+            .map(String::as_str)
+    }
+
+    /// The native type of the argument `arg` when it is a native value.
+    // Cost: O(n), n = operands of the expression.
+    fn native_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
+        self.declared_native_arg_type(arg)
+            .or_else(|| self.native_arithmetic_arg_type(arg))
     }
 
     /// One position's test for `literal_native_args_mask`. An anonymous native
@@ -5528,7 +5566,18 @@ impl Compiler {
                 .is_some_and(|(_, outer)| outer.iter().any(|scope| scope.contains_key(name)))
     }
 
+    /// [`Self::add_arg_sources_constant`] for a method call, which also tells
+    /// which arguments are native values (#23866).
+    // Cost: O(n), n = AST nodes of the arguments.
+    fn add_method_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
+        self.add_arg_sources(args, true)
+    }
+
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
+        self.add_arg_sources(args, false)
+    }
+
+    fn add_arg_sources(&mut self, args: &[Expr], native_values: bool) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
         // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
         // (`BareArgs::named`), so each one that is bare says so itself.
@@ -5592,6 +5641,15 @@ impl Compiler {
             } else {
                 Value::NIL
             };
+            let is_named =
+                Self::is_named_arg_expr(arg) && Self::callsite_line_marker_const(arg).is_none();
+            // `[TYPE, source]` is an argument known to be a native value.
+            let source = match self.native_arg_type(arg) {
+                Some(native) if native_values && !is_named => {
+                    Value::array(vec![Value::str_from(native), source])
+                }
+                _ => source,
+            };
             // ADR-0021: the namedness of an argument belongs to the call site,
             // not to the runtime Pair flavour. Preserve that fact alongside
             // the existing source descriptor so positional-light dispatch can
@@ -5603,17 +5661,15 @@ impl Compiler {
             // the call a named one, which would shut the positional light
             // and TRIR doors for every parenthesized zero-argument call
             // (#18080).
-            entries.push(
-                if Self::is_named_arg_expr(arg) && Self::callsite_line_marker_const(arg).is_none() {
-                    if source.is_nil() {
-                        Value::FALSE
-                    } else {
-                        Value::array(vec![Value::FALSE, source])
-                    }
+            entries.push(if is_named {
+                if source.is_nil() {
+                    Value::FALSE
                 } else {
-                    source
-                },
-            );
+                    Value::array(vec![Value::FALSE, source])
+                }
+            } else {
+                source
+            });
         }
         if entries.iter().all(|v| v.is_nil()) {
             None

@@ -1399,14 +1399,20 @@ pub enum CodeVarStore {
 pub enum ListAssignStep {
     /// `[target, index] → [index, width]`: the subscript with its `*` and
     /// Ranges settled for `target`, as a list, and how many elements it
-    /// selects.
-    Width { is_positional: bool },
+    /// selects. `after_rest`: an array before the target takes what is left of
+    /// the list, so a subscript that names one element gets no value; a slice
+    /// still does.
+    Width {
+        is_positional: bool,
+        after_rest: bool,
+    },
     /// `[list] → [list]`: the values, read before any target is written. A
     /// lazy list stays as it is.
     Snapshot,
     /// `[list, width] → [rest, values]`: the values of a target of `width`
-    /// past the first `offset`, and what follows them.
-    Take { offset: u32 },
+    /// past the first `offset`, and what follows them. `at_most_one`: the
+    /// width is another target's, and this one takes a value if that did.
+    Take { offset: u32, at_most_one: bool },
 }
 
 /// What [`OpCode::HeldCells`] makes of an Array.
@@ -3851,13 +3857,12 @@ pub enum OpCode {
         /// As [`Self::Given`]'s `pointy_rw`.
         pointy_rw: bool,
     },
-    /// Create a lazy gather list from `stmt_pool[.0]`. `.1` indexes the
-    /// analysis-only escaping closure compiled from the same body
-    /// (`surface_stashed_body_free_vars`): exec boxes the captured-and-mutated
+    /// Create a lazy gather list whose body is `closure_compiled_codes[.0]`
+    /// (`Compiler::compile_gather_body`). Exec boxes the captured-and-mutated
     /// lexicals it names (`box_captured_lexicals`) BEFORE snapshotting the env,
     /// so a lazy pull after the frame moves on reads the live cell, not a stale
-    /// by-value copy. `.2` is what the gather becomes (ADR-11678 §2.3).
-    MakeGather(u32, Option<u32>, GatherMode),
+    /// by-value copy. `.1` is what the gather becomes (ADR-11678 §2.3).
+    MakeGather(u32, GatherMode),
     /// Force eager evaluation of the top-of-stack value (LazyList → Array)
     Eager,
     /// `callable(args) = value`, the `crate::lvalue_call::ASSIGN_CALLABLE`
@@ -6423,8 +6428,7 @@ mod const_pool_dedup {
         gather_body.free_var_parent_slots.push(Some(0));
         code.closure_compiled_codes
             .push(std::sync::Arc::new(gather_body));
-        code.ops
-            .push(OpCode::MakeGather(0, Some(0), GatherMode::Seq));
+        code.ops.push(OpCode::MakeGather(0, GatherMode::Seq));
         code.compute_needs_env_sync();
 
         assert_eq!(code.env_consumer_slots.gather, vec![true, false]);
@@ -6839,6 +6843,19 @@ pub struct EvalScope {
     /// there, not a routine: `f` where `my &f` or a `&f` parameter is nearer
     /// than every `sub f`.
     pub code_vars: Vec<Symbol>,
+    /// The scopes themselves, outermost first, for the `OUTER::` of the unit.
+    pub scopes: Vec<OutsideScope>,
+}
+
+/// One scope around code that is compiled apart from it, at run time.
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct OutsideScope {
+    /// The variables it had declared before that code, sorted, each with its
+    /// slot when the scope is one of the frame that runs that code.
+    pub names: Vec<(String, Option<u32>)>,
+    /// See `ScopeFrame::no_block`.
+    pub no_block: bool,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -8465,6 +8482,10 @@ pub struct CompiledCode {
     /// re-parsed out of a pooled string on every execution — see
     /// [`crate::compiled_operator`].
     pub reduction_specs: Vec<crate::compiled_operator::ReductionSpec>,
+    /// The arguments a method call site knows to be native values, by the
+    /// constant of its method name, which such a site shares with no other
+    /// ([`Self::native_method_args`]).
+    pub native_method_args: Vec<(u32, NativeArgs)>,
     pub locals: Vec<String>,
     /// Pre-interned Symbol for each local name. Avoids Symbol::intern()
     /// on every env sync in hot paths.
@@ -10137,6 +10158,84 @@ pub fn empty_signature_param_syms() -> SharedParamSyms {
 pub type SharedParamSyms =
     std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::value::ParamNameSyms>>>;
 
+/// The source variable of each argument of a call, where it has one, and
+/// which arguments the call site knows to be native values.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArgSourceNames {
+    names: Vec<Option<String>>,
+    /// Argument position and native type of `my int $i`, `@ints[0]` or
+    /// `$i + 1` (method calls only, #23866).
+    natives: NativeArgs,
+}
+
+/// The arguments of a call known to be native values: position and native
+/// type.
+pub type NativeArgs = Vec<(u32, Symbol)>;
+
+impl ArgSourceNames {
+    /// `names` as a call path shares them, with no native argument known.
+    // Cost: O(1).
+    pub fn shared(names: Vec<Option<String>>) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(names.into())
+    }
+
+    // Cost: O(1).
+    pub fn with_natives(names: Vec<Option<String>>, natives: Vec<(u32, Symbol)>) -> Self {
+        Self { names, natives }
+    }
+
+    /// These sources for a call that passes its invocant first, which has no
+    /// source.
+    // Cost: O(a), a = arguments.
+    pub fn with_invocant(&self) -> Self {
+        let mut names = Vec::with_capacity(self.names.len() + 1);
+        names.push(None);
+        names.extend(self.names.iter().cloned());
+        let natives = self.natives.iter().map(|&(at, ty)| (at + 1, ty)).collect();
+        Self::with_natives(names, natives)
+    }
+
+    /// The native type of the argument at `position`, if the call site knows
+    /// it to be a native value.
+    // Cost: O(n), n = native arguments of the call.
+    pub fn native_type(&self, position: usize) -> Option<Symbol> {
+        self.natives
+            .iter()
+            .find(|(at, _)| *at as usize == position)
+            .map(|&(_, native)| native)
+    }
+
+    // Cost: O(1).
+    pub fn natives(&self) -> &[(u32, Symbol)] {
+        &self.natives
+    }
+
+    // Cost: O(1).
+    pub fn into_names(self) -> Vec<Option<String>> {
+        self.names
+    }
+}
+
+impl From<Vec<Option<String>>> for ArgSourceNames {
+    fn from(names: Vec<Option<String>>) -> Self {
+        Self::with_natives(names, Vec::new())
+    }
+}
+
+impl std::ops::Deref for ArgSourceNames {
+    type Target = Vec<Option<String>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.names
+    }
+}
+
+impl std::ops::DerefMut for ArgSourceNames {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.names
+    }
+}
+
 /// The per-`stmt_pool`-slot shared signature table of a chunk; see
 /// [`CompiledCode::closure_signature`].
 /// One call site's decoded argument-source descriptor: the caller-visible
@@ -10144,7 +10243,7 @@ pub type SharedParamSyms =
 /// local slots of the sources that have one.
 #[derive(Debug, Clone)]
 pub struct ArgSourceDecode {
-    pub names: std::sync::Arc<Vec<Option<String>>>,
+    pub names: std::sync::Arc<ArgSourceNames>,
     pub slots: Vec<(Symbol, u32)>,
     /// Whether any argument is written `|EXPR` (then the arguments spread).
     pub has_slip: bool,
@@ -10157,7 +10256,7 @@ pub struct ArgSourceDecode {
     /// `names` with every entry that names one of `slots` dropped: the list a
     /// call passes when all its slotted sources are readonly bindings (the
     /// usual `$o.m($_)` in a `for` loop), built once instead of per call.
-    pub names_without_slotted: std::sync::OnceLock<std::sync::Arc<Vec<Option<String>>>>,
+    pub names_without_slotted: std::sync::OnceLock<std::sync::Arc<ArgSourceNames>>,
 }
 
 /// [`CompiledCode::arg_source_decodes`]: one lazily-filled slot per constant.
@@ -10813,6 +10912,7 @@ impl CompiledCode {
             decl_plans: Vec::new(),
             trir_call_sites: Vec::new(),
             reduction_specs: Vec::new(),
+            native_method_args: Vec::new(),
             locals: Vec::new(),
             locals_sym: Vec::new(),
             binding_descs: Vec::new(),
@@ -12570,11 +12670,10 @@ impl CompiledCode {
                         &mut block_local_scope_slots,
                     );
                 }
-                OpCode::MakeGather(_, Some(cc_idx), _) => {
+                OpCode::MakeGather(cc_idx, _) => {
                     has_gather = true;
                     self.mark_closure_parent_slots(*cc_idx, &mut gather_slots);
                 }
-                OpCode::MakeGather(_, None, _) => has_gather = true,
                 OpCode::PackageScope {
                     body_end,
                     own_slots_idx,
@@ -14251,8 +14350,8 @@ impl CompiledCode {
             OpCode::MakeAnonSub(_, cc, _)
             | OpCode::MakeAnonSubParams(_, cc, _, _, _)
             | OpCode::MakeLambda(_, cc, _)
-            | OpCode::MakeBlockClosure(_, cc)
-            | OpCode::MakeGather(_, cc, _) => (*cc, &[]),
+            | OpCode::MakeBlockClosure(_, cc) => (*cc, &[]),
+            OpCode::MakeGather(cc, _) => (Some(*cc), &[]),
             OpCode::WheneverScope {
                 body_cc_idx,
                 phasers,
@@ -15555,20 +15654,6 @@ impl CompiledCode {
         }
     }
 
-    /// Hand the names a frame vouches for to every closure nested in this
-    /// recompiled body, as `compute_free_vars` does at the declaring frame (a
-    /// `gather` body is compiled afresh at run time, so the pass that already
-    /// ran on its analysis closure never reached the copy that executes).
-    // Cost: O(c * n), c = closures nested in the body, n = `names`.
-    pub fn inherit_authoritative_free_vars(&mut self, names: &[Symbol]) {
-        if names.is_empty() {
-            return;
-        }
-        for child in &mut self.closure_compiled_codes {
-            Self::propagate_authoritative_down(child, names);
-        }
-    }
-
     /// Append `names` to the authoritative set of `cc` (when it captures them)
     /// and recurse into its closure subtree, stopping at any level that
     /// redeclares a name — from there down the name is a different binding.
@@ -16840,6 +16925,23 @@ impl CompiledCode {
         self.push_const_sym(&value);
         self.constants.push(value);
         idx
+    }
+
+    /// The arguments the method call named by the constant `name_idx` knows to
+    /// be native values.
+    // Cost: O(log s), s = call sites with such an argument; O(1) for none.
+    #[inline]
+    pub fn native_method_args(&self, name_idx: u32) -> &[(u32, Symbol)] {
+        if self.native_method_args.is_empty() {
+            return &[];
+        }
+        match self
+            .native_method_args
+            .binary_search_by_key(&name_idx, |(idx, _)| *idx)
+        {
+            Ok(at) => &self.native_method_args[at].1,
+            Err(_) => &[],
+        }
     }
 
     /// The constant of the bare word `name` that names the package's type

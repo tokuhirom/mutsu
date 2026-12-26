@@ -106,7 +106,7 @@ impl Interpreter {
                 continue;
             };
             for def in overloads {
-                let matched = match self.method_args_match(args, &def.param_defs) {
+                let matched = match self.candidate_args_match(&def, args) {
                     Ok(matched) => matched,
                     Err(e) => return Some(Err(e)),
                 };

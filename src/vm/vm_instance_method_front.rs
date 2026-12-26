@@ -104,8 +104,7 @@ impl Interpreter {
         match self.try_plain_method_early_lane(
             code,
             crate::vm::vm_value_helpers::const_str(code, target_name_idx),
-            name.raw,
-            name.sym,
+            *name,
             arity as usize,
             arg_sources_idx,
         ) {

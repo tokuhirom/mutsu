@@ -91,7 +91,12 @@ pub(super) static ROWS: &[MethodRow] = &[
     narrow!("reverse", list::reverse, RowFlags::CONSUMES),
     narrow!("sink", sink, RowFlags::CONSUMES),
     narrow!("head", super::terminals::head_one, RowFlags::CONSUMES),
-    narrow_at!("head", 1, list::head, RowFlags::CONSUMES),
+    narrow_at!(
+        "head",
+        1,
+        list::head,
+        RowFlags::CONSUMES.or(RowFlags::ANY_ARGS)
+    ),
     narrow_at!(
         "join",
         0,

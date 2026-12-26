@@ -39,7 +39,7 @@ pub(crate) struct CallSite {
     /// while the call path still publishes them on the interpreter
     /// (`set_pending_call_arg_sources`): the bind then takes those.
     /// `Some(None)` when the call has none.
-    pub(crate) arg_sources: Option<Option<std::sync::Arc<Vec<Option<String>>>>>,
+    pub(crate) arg_sources: Option<Option<std::sync::Arc<crate::opcode::ArgSourceNames>>>,
     /// The callee is a type object, so the call is that type's `CALL-ME` or a
     /// coercion to it: a routine sharing the type's name is not the callee.
     pub(crate) invokes_type: bool,
@@ -94,7 +94,7 @@ impl CallSite {
     #[inline]
     pub(crate) fn with_arg_sources(
         &self,
-        sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+        sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
     ) -> Self {
         Self {
             arg_sources: Some(sources),
