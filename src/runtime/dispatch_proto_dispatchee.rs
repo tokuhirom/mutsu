@@ -360,11 +360,11 @@ impl Interpreter {
         // general call's captured env would answer and the light bind's
         // caller env might not.
         // A plain family (#22860) qualifies too when its body can reach the
-        // family by no name at all: it builds no closure and reaches no
-        // routine by name (bar the dispatch keywords), so the `&<family>` the general
-        // call binds into the candidate's env is never read. Its unit must
-        // be one the light paths already run (this unit or a settled loaded
-        // module), as for a by-name call.
+        // family by no name at all and nothing else by a name its captured env
+        // binds: it builds no closure and never spells the family, so the
+        // `&<family>` the general call binds into the env is never read. Its
+        // unit must be one the light paths already run (this unit or a
+        // settled loaded module), as for a by-name call.
         if !data.name.as_str().contains(":<") && !self.captured_plain_winner_light_ok(&data, &cf)
         {
             return None;
@@ -375,13 +375,22 @@ impl Interpreter {
         {
             return None;
         }
-        if self.has_wrap_chain(&data)
-            || args.iter().any(|a| a.unwrap_varref().is_any_pair_value())
-        {
+        if self.has_wrap_chain(&data) {
             return None;
         }
         let name_sym = data.name;
         let name = name_sym.as_str();
+        let empty_fns = crate::opcode::CompiledFns::default();
+        let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
+        // Named parameters bind through the named light bind, as for a by-name
+        // call of the family (`try_multi_light_call`).
+        if cf.named_call_plan.is_some() {
+            let name = (name, name_sym);
+            return self.call_captured_winner_named_light(&cf, &data.param_defs, name, args, fns);
+        }
+        if args.iter().any(|a| a.unwrap_varref().is_any_pair_value()) {
+            return None;
+        }
         if crate::vm::vm_light_aggregate_params::light_slurpy_needs_bare_args(&cf)
             || !self.is_positional_light_call_eligible_where(
                 &cf,
@@ -394,8 +403,6 @@ impl Interpreter {
         {
             return None;
         }
-        let empty_fns = crate::opcode::CompiledFns::default();
-        let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
         if cf.multi_trir.is_some() && crate::vm::multi_trir_enabled() {
             let start = self.stack.len();
             self.stack.extend(args.iter().cloned());
@@ -411,8 +418,9 @@ impl Interpreter {
 
     /// Whether a non-operator family's winner `data` (compiled body `cf`)
     /// may take the light bind: it is declared at a unit's top level, its
-    /// body builds no closure and reaches no routine by name, and its unit is
-    /// this one or a settled loaded module.
+    /// body builds no closure and reaches nothing by the family's name or a
+    /// name its captured env binds, and its unit is this one or a settled
+    /// loaded module.
     // Cost: O(1) after the body scan is memoized on `cf`.
     fn captured_plain_winner_light_ok(
         &self,
@@ -426,10 +434,20 @@ impl Interpreter {
         // env answers those.
         if name.with_str(str::is_empty)
             || cf.package_is_routine_scoped()
+            || cf.code.declared_in_routine
+            || cf.code.declared_in_block
             || data.env.get(crate::meta_ns::CORE_ROUTINE_KEY).is_some()
             || *cf
                 .names_self_or_closes_cache
-                .get_or_init(|| name.with_str(|n| cf.code.makes_closure_or_names(n)))
+                .get_or_init(|| {
+                    // A name the candidate's captured scope binds is that
+                    // scope's to answer; any other resolves from the routine's
+                    // unit and package, which the light binds enter.
+                    let declared = |n: &str| {
+                        data.env.contains_key(n) || data.env.contains_key(&format!("&{n}"))
+                    };
+                    name.with_str(|n| cf.code.makes_closure_or_reaches(n, declared))
+                })
         {
             return false;
         }

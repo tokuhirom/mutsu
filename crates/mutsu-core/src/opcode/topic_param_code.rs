@@ -21,11 +21,28 @@ impl CompiledCode {
             .flatten()
     }
 
+    /// [`Self::derive_topic_param_code`] for a body that ends in a subscript of
+    /// its topic (`{ $_[0] }`), which reads the topic raw. The caller hands the
+    /// twin only a topic that is a list or a hash, and raw is as good as read.
+    // Cost: O(n), n = the size of the chunk.
+    pub fn derive_topic_element_code(&self) -> Option<Arc<CompiledCode>> {
+        self.locals
+            .is_empty()
+            .then(|| self.derive_topic_code(true))
+            .flatten()
+    }
+
     /// [`Self::derive_topic_param_code`] for a body that may declare variables
     /// of its own (`{ my $y = $_ * 2; $y + 1 }`): the topic's slot is the one
     /// after theirs.
     // Cost: O(n), n = the size of the chunk.
     pub fn derive_topic_call_code(&self) -> Option<Arc<CompiledCode>> {
+        self.derive_topic_code(false)
+    }
+
+    /// `raw_reads`: a raw read of the topic is one of its value.
+    // Cost: O(n), n = the size of the chunk.
+    fn derive_topic_code(&self, raw_reads: bool) -> Option<Arc<CompiledCode>> {
         // A loop's topic slot has the name the twin gives its own.
         if self.is_routine
             || self.is_whatever_code
@@ -42,6 +59,12 @@ impl CompiledCode {
             .iter()
             .map(|op| match op {
                 OpCode::GetGlobal(name, _) if self.const_sym(*name) == topic => {
+                    reads = true;
+                    OpCode::GetLocal(slot)
+                }
+                OpCode::GetGlobalDeferred(name, _)
+                    if raw_reads && self.const_sym(*name) == topic =>
+                {
                     reads = true;
                     OpCode::GetLocal(slot)
                 }
