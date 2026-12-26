@@ -213,6 +213,14 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
         let is_list = |v: &Value| v.is_range() || is_lazy_set_operand(v) || v.as_list_items().is_some();
         return Err(op.lazy_error(lazy_right, is_list(&l) && is_list(&r)));
     }
+    // A type object matches only the `Any:U` candidate of `(-)`, which takes
+    // the difference of two Sets whatever the left operand is.
+    if op == SetOp::Diff && crate::runtime::buf_elements::is_type_object(&right.deref_container()) {
+        let mut originals = ValueMap::default();
+        let a = coerce_to_set(&l, &mut originals);
+        let b = coerce_to_set(&r, &mut originals);
+        return Ok(Value::set_typed(combine_sets(op, a, b), originals));
+    }
     let level = op
         .operand_level(&l)
         .max(op.operand_level(&r))
@@ -235,7 +243,64 @@ pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Va
             Value::mix_with_original_keys(combine_mixes(op, a, b), originals)
         }
     };
-    Ok(shape_result(op, left, &l, &r, result))
+    let mutable = if op == SetOp::SymDiff {
+        set_sym_diff_mutability(&l, &r)
+    } else {
+        set_result_mutability(&l)
+    };
+    Ok(shape_result(op, left, &l, mutable, result))
+}
+
+/// A set operator over three or more operands, in every form: one call, not a
+/// fold of its binary form. Every operand is read at the highest level among
+/// them, and `(^)` takes the distance between the two largest weights of a key.
+// Cost: O(n), n = elements of all operands.
+pub(crate) fn set_op_chain(op: SetOp, args: &[Value]) -> Result<Value, RuntimeError> {
+    debug_assert!(!args.is_empty());
+    let operands: Vec<Value> = args.iter().map(set_operand).collect();
+    for operand in &operands {
+        crate::runtime::Interpreter::unhandled_failure_error(operand)?;
+    }
+    if operands.iter().any(is_lazy_set_operand) {
+        return Err(op.lazy_error(false, false));
+    }
+    let result = if op == SetOp::SymDiff {
+        set_sym_diff_multi(&operands)
+    } else {
+        let levels = operands.iter().map(|v| op.operand_level(v));
+        let level = levels.max().unwrap_or(op.floor()).max(op.floor());
+        let mut originals = ValueMap::default();
+        match level {
+            SetLevel::Set => {
+                let sets = operands.iter().map(|v| coerce_to_set(v, &mut originals));
+                let set = sets.reduce(|a, b| combine_sets(op, a, b));
+                Value::set_typed(set.unwrap_or_default(), originals)
+            }
+            SetLevel::Bag => {
+                let bags = operands.iter().map(|v| operand_bag_counts(v, &mut originals));
+                let bag = bags.reduce(|a, b| combine_bags(op, a, b));
+                Value::bag_typed_big(bag.unwrap_or_default(), originals)
+            }
+            SetLevel::Mix => {
+                let mixes = operands.iter().map(|v| operand_mix_weights(v, &mut originals));
+                let mix = mixes.reduce(|a, b| combine_mixes(op, a, b));
+                Value::mix_with_original_keys(mix.unwrap_or_default(), originals)
+            }
+        }
+    };
+    let first = &operands[0];
+    let mutable = set_result_mutability(first);
+    if matches!(op, SetOp::Diff | SetOp::SymDiff) {
+        // The result is of a core type, and a mutable one only when the first
+        // operand is: a subclass, a role or an element type is left behind.
+        let of_core_type = crate::value::quanthash_render::quanthash_type_name(first)
+            .is_some_and(|name| matches!(&*name, "SetHash" | "BagHash" | "MixHash"));
+        return Ok(with_set_mutability(
+            result,
+            mutable && of_core_type && !args[0].descalarize().is_mixin_value(),
+        ));
+    }
+    Ok(shape_result(op, &args[0], first, mutable, result))
 }
 
 /// Give a freshly built result the left operand's shape.
@@ -257,14 +322,9 @@ fn shape_result(
     op: SetOp,
     left: &Value,
     l: &Value,
-    r: &Value,
+    mutable: bool,
     result: Value,
 ) -> Value {
-    let mutable = if op == SetOp::SymDiff {
-        set_sym_diff_mutability(l, r)
-    } else {
-        set_result_mutability(l)
-    };
     let result = with_set_mutability(result, mutable);
     let level = set_level(&result);
     if let ValueView::Mixin(_, mixins) = left.descalarize().view()

@@ -104,6 +104,7 @@ pub mod lexical_import_marks;
 mod light_closure_loops;
 mod light_closure_methods;
 pub mod light_closure_shape;
+mod light_list_items;
 #[doc(hidden)]
 pub mod local_read_names;
 #[doc(hidden)]

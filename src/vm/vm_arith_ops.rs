@@ -1018,7 +1018,9 @@ impl Interpreter {
         let val = self.coerce_numeric_bridge_value(val)?;
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
         throw_if_not_a_number(&val)?;
-        self.stack.push(crate::builtins::int_bitneg(&val));
+        let negated = crate::builtins::int_bitneg(&val);
+        crate::vm::vm_var_ops::throw_if_failure(&negated)?;
+        self.stack.push(negated);
         Ok(())
     }
 

@@ -27,6 +27,36 @@ pub(crate) struct LightItemBlock {
     /// The twin ends in a subscript of the topic, whose container only a list
     /// or hash topic shares with its copy.
     topic_element: bool,
+    /// The twin puts the topic in a list, which wants the element's container.
+    lists_topic: bool,
+}
+
+impl LightItemBlock {
+    /// Bind the block's topic to `element`, an array and an index into it,
+    /// before the element's call: a list the block makes of its topic holds
+    /// that element's container.
+    // Cost: O(1).
+    pub(super) fn bind_element(
+        &self,
+        topic: &mut crate::runtime::topic_state::TopicState,
+        element: Option<(&Value, usize)>,
+    ) {
+        if self.lists_topic {
+            topic.set_topic_element(element, &self.cc);
+        }
+    }
+
+    /// Whether the light call has taken every element so far.
+    // Cost: O(1).
+    pub(super) fn is_live(&self) -> bool {
+        self.live
+    }
+
+    /// Whether [`Self::bind_element`] has anything to bind.
+    // Cost: O(1).
+    pub(super) fn lists_topic(&self) -> bool {
+        self.lists_topic
+    }
 }
 
 impl Interpreter {
@@ -45,6 +75,11 @@ impl Interpreter {
         };
         let (data, cc) = super::vm_closure_light_call::light_closure_of(&data, args)?;
         if cc.is_routine
+            // Only the built-in knows whose element it hands over.
+            || cc
+                .light_closure_shape
+                .get()
+                .is_some_and(|shape| shape.as_ref().is_some_and(|s| s.lists_topic))
             || self.dispatch.wrap_skip_once.is_some()
             // What the call site knew about its arguments (`BareArgs`) is of
             // the built-in's own call.
@@ -105,6 +140,7 @@ impl Interpreter {
             live: true,
             topic: false,
             topic_element: false,
+            lists_topic: false,
         })
     }
 
@@ -129,9 +165,11 @@ impl Interpreter {
             own
         } else if let Some(twin) = super::vm_closure_topic_twin::topic_twin(data, own) {
             twin
-        } else {
+        } else if let Some(twin) = super::vm_closure_topic_twin::topic_element_twin(data, own) {
             topic_element = true;
-            super::vm_closure_topic_twin::topic_element_twin(data, own)?
+            twin
+        } else {
+            super::vm_closure_topic_twin::topic_list_twin(data, own)?
         };
         let shape = cc
             .light_closure_shape
@@ -153,7 +191,9 @@ impl Interpreter {
         }
         if (branches && subscripts)
             || shape.params as usize != arity
-            || shape.needs_names
+            // The loop runs a body that needs names for less than an env tier
+            // costs, but not one that makes a list of its topic.
+            || (shape.needs_names && !shape.lists_topic)
             || data.is_decl_expr_thunk
             || self.has_wrap_chain(data)
             || (one_topic
@@ -170,7 +210,7 @@ impl Interpreter {
         {
             return None;
         }
-        let kernel_first = one_topic && shape.upvalues.is_empty();
+        let kernel_first = one_topic && shape.upvalues.is_empty() && !shape.lists_topic;
         let block = LightItemBlock {
             data: data.clone(),
             cc: cc.clone(),
@@ -178,6 +218,7 @@ impl Interpreter {
             live: true,
             topic,
             topic_element,
+            lists_topic: shape.lists_topic,
         };
         Some((block, kernel_first))
     }
@@ -205,6 +246,10 @@ impl Interpreter {
                     if (block.topic_element
                         && !matches!(topic.view(), ValueView::Array(..) | ValueView::Hash(_)))
                         || topic.is_container_ref()
+                        || (block.lists_topic
+                            && (item.is_container_ref()
+                                && self.topic_state.topic_element.is_none()
+                                || !super::vm_closure_topic_twin::topic_has_no_container(&topic)))
                         || topic.is_proxy_value()
                         || topic.is_nil()
                         || topic.is_package_value()

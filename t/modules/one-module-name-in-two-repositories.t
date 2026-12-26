@@ -4,7 +4,7 @@ use Test;
 # Two repositories may each hold a file for one module name. Each `need`
 # answers its own compunit, with symbols of its own (#24534).
 
-plan 24;
+plan 25;
 
 my $root = $*TMPDIR.add("mutsu-two-repos-$*PID-{(1e9 * rand).Int}");
 LEAVE {
@@ -102,4 +102,5 @@ is-deeply @mapped.map({ .globalish-package<Cls>.new.m }).List,
 # Only a `need` loaded the first unit, so the second may be merged.
 lives-ok { GLOBAL.WHO.merge-symbols(@laws[1].handle.globalish-package) }, 'merge-symbols';
 is ::('Laws').WHO<&name>(), 'two', 'gives the name to the merged unit';
+ok GLOBAL.WHO.keys.any eq 'Laws', '... and GLOBAL lists it';
 is @laws[0].handle.globalish-package<Laws>.WHO<&name>(), 'one', 'and the other keeps its symbols';
