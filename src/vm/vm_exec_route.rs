@@ -476,6 +476,7 @@ impl Interpreter {
             | OpCode::GetOuterCapture { .. }
             | OpCode::GetOuterVar { .. }
             | OpCode::GetScalarContainer { .. }
+            | OpCode::LocalHasElementContainers(..)
             | OpCode::LocalHoldsContainer(..)
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }

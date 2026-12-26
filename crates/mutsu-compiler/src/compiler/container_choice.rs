@@ -725,6 +725,12 @@ impl Compiler {
         arg: &Expr,
         compile: &dyn Fn(&mut Self, &Expr),
     ) -> bool {
+        if let Some(first) = self.begin_late_hoist(arg) {
+            if !self.compile_choice_arg(callee, positional, below, &first, compile) {
+                compile(self, &first);
+            }
+            return true;
+        }
         if self.compile_late_cell(arg) {
             return true;
         }

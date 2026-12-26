@@ -756,7 +756,7 @@ impl Interpreter {
             .check_mainline_undeclared_types(&stmts)
             .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)))
             .and(unknown_traits)
-            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts))
+            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts, false))
             .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
             .and(crate::runtime::static_default_check::check_static_defaults(&stmts));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`

@@ -539,7 +539,19 @@ impl Compiler {
                     },
                     _ => left,
                 };
+                let written = if rhs_is_destructive || rhs_is_match_regex {
+                    None
+                } else {
+                    self.late_written_match_lhs(left, right)
+                };
+                let left = written.as_ref().unwrap_or(left);
                 let lhs = match left {
+                    Expr::Var(name) if written.is_some() => {
+                        Some(Box::new(crate::opcode::SmartMatchLhs::Written {
+                            name: name.clone(),
+                            slot: self.local_map.get(name.as_str()).copied(),
+                        }))
+                    }
                     Expr::Var(name) => Some(Box::new(crate::opcode::SmartMatchLhs::Var {
                         name: name.clone(),
                         slot: self.local_map.get(name.as_str()).copied(),

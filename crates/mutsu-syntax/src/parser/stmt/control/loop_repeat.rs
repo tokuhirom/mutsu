@@ -362,7 +362,7 @@ fn refuse_placeholder(body: &[Stmt], name: &str) -> Result<(), PError> {
 // Cost: O(n), n = length of the loop's source.
 fn repeat_condition_first(r: &str, until: bool) -> PResult<'_, Stmt> {
     let (r, _) = ws1(r)?;
-    let (r, cond) = condition_expr(r)?;
+    let (r, cond) = block_condition(r)?;
     let (r, _) = ws(r)?;
     let start = r;
     let (r, (param, param_def, params, params_def, _rw_block, _explicit_zero)) =
