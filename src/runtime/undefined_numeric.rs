@@ -111,6 +111,20 @@ pub(super) fn wants_defined(owner: &str, type_name: &str, method: &str) -> Runti
     RuntimeError::parameter_invalid_concreteness(owner, type_name, method, "self", true, true)
 }
 
+/// The refusal of the number of the type object `type_name` when it is that of
+/// a defined value: a `Set`'s `total`, an `IO::Path`'s own `Numeric`.
+// Cost: O(|type_name|).
+pub(super) fn uncounted_type_refusal(type_name: &str) -> Option<RuntimeError> {
+    let (owner, method) = match type_name {
+        "Set" | "SetHash" => ("Setty", "total"),
+        "Bag" | "Mix" => (type_name, "total"),
+        "BagHash" | "MixHash" => return Some(no_attributes(type_name)),
+        "IO::Path" => (type_name, "Numeric"),
+        _ => return None,
+    };
+    Some(wants_defined(owner, type_name, method))
+}
+
 fn no_match(method: &str, type_name: &str, profile: &str) -> RuntimeError {
     make_multi_no_match_error_detailed(method, type_name, false, profile, &[])
 }

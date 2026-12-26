@@ -6307,6 +6307,12 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                if self.chained_store_index_is_odd(2) {
+                    self.check_chained_store_indices(
+                        crate::vm::vm_value_helpers::const_str(code, *name_idx),
+                        &flags,
+                    )?;
+                }
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                     vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
@@ -6351,6 +6357,15 @@ impl Interpreter {
                         *ip += 1;
                         return Ok(());
                     }
+                }
+                if self.chained_store_index_is_odd(*depth as usize) {
+                    self.check_chained_store_indices(
+                        crate::vm::vm_value_helpers::const_str(code, *name_idx),
+                        &crate::vm::vm_typed_scalar_vivify::subscript_flags(
+                            code,
+                            *positional_flags_idx,
+                        ),
+                    )?;
                 }
                 let bound = self.nested_bind_expression_value(*depth as usize);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6748,7 +6763,7 @@ impl Interpreter {
                 control_offers,
                 is_bare_block,
                 traps,
-                decay_failure,
+                failure_value,
                 ..
             } => {
                 self.sync_source_line(code, *ip);
@@ -6763,7 +6778,7 @@ impl Interpreter {
                     *control_offers,
                     *is_bare_block,
                     *traps,
-                    *decay_failure,
+                    *failure_value,
                     ip,
                     compiled_fns,
                 )?;
@@ -6891,6 +6906,11 @@ impl Interpreter {
                 } else {
                     val
                 };
+                if let Some(outcome) = self.die_with_built_control(&val) {
+                    outcome?;
+                    *ip += 1;
+                    return Ok(());
+                }
                 self.types.forget_earlier_throw_site(&val);
                 let mut err = self.runtime_error_from_exception_value(val, false);
                 self.attach_lazy_backtrace_to_error(&mut err, &["throw", "die"]);

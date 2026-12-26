@@ -12,6 +12,7 @@ use crate::ast::ParamDef;
 use crate::value::{Value, ValueView};
 
 use super::Interpreter;
+use crate::runtime::types::param_display_name;
 
 /// Which of rakudo's static checks judges a callee: an `only` sub's, a
 /// multi's, which tries every candidate as the dispatcher would, or a core
@@ -81,6 +82,39 @@ fn stops_the_judgement(param: &ParamDef, captures: &[&str]) -> bool {
         || param.type_constraint.as_deref().is_some_and(|ty| {
             without_smiley(ty).is_some() || coercion(ty).is_some() || captures.contains(&ty)
         })
+}
+
+/// Whether rakudo's optimizer leaves a call that dies with `error` to the
+/// binder: a parameter it does not judge stands ahead of the one that
+/// refused, or is that one.
+// Cost: O(p * t + |message|), p = parameters, t = length of a type name.
+pub(in crate::runtime) fn left_to_the_binder(
+    error: &str,
+    params: &[ParamDef],
+    args: &[Value],
+) -> bool {
+    let positionals = || params.iter().filter(|param| !param.named && !slurps_named(param));
+    let judged = if error.contains("Too few positionals passed") {
+        let passed = args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+            .count();
+        passed + 1
+    } else if error.contains("Too many positionals passed") {
+        usize::MAX
+    } else if let Some((name, _)) = error
+        .split_once("parameter '")
+        .and_then(|(_, rest)| rest.split_once('\''))
+    {
+        // An unnamed parameter cannot be told from the message.
+        match positionals().position(|param| param_display_name(param) == name) {
+            Some(place) if name != "<anon>" => place + 1,
+            _ => return false,
+        }
+    } else {
+        return false;
+    };
+    positionals().take(judged).any(|param| stops_the_judgement(param, &[]))
 }
 
 impl Interpreter {

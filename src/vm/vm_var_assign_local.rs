@@ -207,6 +207,15 @@ impl Interpreter {
             self.stack.push(holder.into_deref());
             return Ok(());
         }
+        let raw_val = if name.starts_with('@')
+            && self.locals[idx]
+                .with_deref(crate::runtime::utils::shaped_array_shape)
+                .is_some()
+        {
+            crate::vm::vm_var_assign_ops::shaped_store_source(raw_val)
+        } else {
+            raw_val
+        };
         // A not-yet-run Seq (a gather, a `.map`) is read here, as the
         // statement-form `SetLocal` reads it: the coercions below read stored
         // elements only, so `(@a = gather { take 1 })` stored nothing (#21365).

@@ -1,7 +1,8 @@
 //! Parent-role and parent-class composition for a role declaration.
 
+use super::registration::is_stub_method_def;
 use super::registration_class::{
-    parse_role_type_args, should_treat_role_arg_as_type_expr, substitute_type_params_in_method,
+    parse_role_type_args, substitute_type_params_in_method,
     type_value_name,
 };
 use super::registration_class_decl::{BUILTIN_INHERITABLE_TYPES, BUILTIN_PARENT_TYPES};
@@ -216,6 +217,23 @@ impl Interpreter {
             || BUILTIN_PARENT_TYPES.contains(&base_role_name)
             || BUILTIN_INHERITABLE_TYPES.contains(&base_role_name)
         {
+            // What the core role requires, this role requires (`role R does
+            // Iterator`); the rest of its methods reach a class through
+            // `role_parents`.
+            if !op.from_is
+                && !cx.type_params.iter().any(|tp| tp == base_role_name)
+                && let Some(role) = self.types.registry().roles.get(base_role_name).cloned()
+            {
+                for (method, defs) in role.methods.iter() {
+                    for def in defs.iter().filter(|def| is_stub_method_def(def)) {
+                        let mut def = def.clone();
+                        def.original_role
+                            .get_or_insert_with(|| base_role_name.to_string());
+                        def.role_origin = Some(base_role_name.to_string());
+                        cx.role_def.methods.or_default(method).push(def);
+                    }
+                }
+            }
             self.types.registry_mut()
                 .role_parents
                 .entry(name.to_string())
@@ -335,20 +353,12 @@ impl Interpreter {
         // to re-parse the concatenated parent string — same bail-out as the
         // class-header site (D4-3): a coercion-type argument
         // (`does R[Str:D(Numeric)]`) parses cleanly as an `Expr` but must
-        // NOT be evaluated as one (`should_treat_role_arg_as_type_expr`
+        // NOT be evaluated as one (`role_arg_names_type`
         // turns it into a `Package` marker instead), so skip the chunk path
         // for the whole application when any raw argument would trigger it.
         // A forwarded type parameter has no value yet, so nothing may run its
         // argument: the name is unbound, or worse a type out of scope (#23724).
-        let has_type_expr_arg = role_name_str
-            .find('[')
-            .map(|start| {
-                let args_str = &role_name_str[start + 1..role_name_str.len() - 1];
-                parse_role_type_args(args_str)
-                    .iter()
-                    .any(|a| should_treat_role_arg_as_type_expr(a))
-            })
-            .unwrap_or(false);
+        let has_type_expr_arg = self.role_has_type_argument(&role_name_str);
         let pre_args = if has_type_expr_arg || forwards_type_param {
             None
         } else {
@@ -414,6 +424,8 @@ impl Interpreter {
                 .zip(resolved_values.iter())
                 .map(|(p, v)| (p.clone(), type_value_name(v)))
                 .collect();
+            self.types
+                .note_composed_role_values(name, &role_name_str, &resolved_values);
             parent_arguments = Some((resolved_param_names, resolved_values));
             subs
         } else if let Some(parent_type_params) =

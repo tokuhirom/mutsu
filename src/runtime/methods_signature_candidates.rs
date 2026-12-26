@@ -323,10 +323,14 @@ impl Interpreter {
         // multi-dispatcher convention above).
         let exact_local = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
         let exact_global = Symbol::intern(&format!("GLOBAL::{name}"));
+        let scoped = crate::runtime::regex::regex_held_rules::scoped_rule_key(
+            Symbol::intern(package),
+            name,
+        );
         let registry = self.types.routines();
-        if let Some(def) = registry
-            .token_defs
-            .get(&exact_local)
+        if let Some(def) = scoped
+            .and_then(|scoped| registry.token_defs.get(&scoped))
+            .or_else(|| registry.token_defs.get(&exact_local))
             .or_else(|| registry.token_defs.get(&exact_global))
             .and_then(|defs| defs.first())
         {
@@ -491,7 +495,9 @@ impl Interpreter {
                                 double_slurpy: false,
                                 onearg: false,
                                 sigilless: false,
-                                type_constraint: None,
+                                type_constraint: (data.name.as_str()
+                                    == crate::value::signature_where::CONSTRAINT_BLOCK)
+                                    .then(|| "Mu".to_string()),
                                 literal_value: None,
                                 sub_signature: None,
                                 where_constraint: None,

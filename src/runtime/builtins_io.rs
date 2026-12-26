@@ -257,6 +257,11 @@ impl Interpreter {
         if let Err(err) = crate::runtime::io_env::refuse_empty_paths(name, args) {
             return Some(Err(err));
         }
+        let coerced = match self.coerced_path_arguments(name, args) {
+            Ok(coerced) => coerced,
+            Err(err) => return Some(Err(err)),
+        };
+        let args = coerced.as_deref().unwrap_or(args);
         let r = match name {
             "slurp" => self.builtin_slurp(args),
             "spurt" => self.builtin_spurt(args),

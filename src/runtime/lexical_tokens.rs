@@ -384,7 +384,9 @@ impl crate::runtime::type_state::TypeState {
     ) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
         let routines = self.routines();
         let probe = |key: Symbol| routines.token_defs.get(&key).cloned();
-        probe(crate::qualified::qualified(package, name))
+        crate::runtime::regex::regex_held_rules::scoped_rule_key(package, name.as_str())
+            .and_then(probe)
+            .or_else(|| probe(crate::qualified::qualified(package, name)))
             .or_else(|| probe(lexical_token_key(package.as_str(), name.as_str())?))
             .or_else(|| {
                 let global = crate::symbol::wk::global_package();

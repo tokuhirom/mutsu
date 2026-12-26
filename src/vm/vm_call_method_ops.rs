@@ -1193,6 +1193,7 @@ impl Interpreter {
                 {
                     let cn = class_name.as_str();
                     if !self.has_user_method(cn, method)
+                        && !self.writes_via_class_print(cn, method)
                         && !Self::is_type_identity_method(method)
                         && attributes.contains_key(crate::symbol::wk::array_storage())
                         && self

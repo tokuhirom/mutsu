@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::FailureValue;
 
 impl Interpreter {
     #[allow(clippy::too_many_arguments)]
@@ -14,11 +15,12 @@ impl Interpreter {
         control_offers: crate::opcode::ControlOffers,
         is_bare_block: bool,
         traps: bool,
-        decay_failure: bool,
+        failure_value: FailureValue,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let region = self.open_try_region(traps, is_bare_block);
+        let keeps_failure = Self::try_keeps_failure(code, *ip);
+        let region = self.open_try_region(traps && !keeps_failure, is_bare_block);
         let result = self.exec_try_catch_op_inner(
             code,
             catch_start,
@@ -29,7 +31,7 @@ impl Interpreter {
             resume_safe,
             control_offers,
             traps,
-            decay_failure,
+            failure_value,
             ip,
             compiled_fns,
         );
@@ -53,7 +55,7 @@ impl Interpreter {
         resume_safe: bool,
         control_offers: crate::opcode::ControlOffers,
         traps: bool,
-        decay_failure: bool,
+        failure_value: FailureValue,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -86,8 +88,7 @@ impl Interpreter {
             // here). The depth invariant `control_handlers.len() ==
             // control_handler_depth` is preserved so the innermost handler is
             // always `control_handlers.last()`.
-            self.control.catch_handler_seq += 1;
-            let token = self.control.catch_handler_seq;
+            let token = self.control.reserve_region_tokens();
             self.push_control_handler(
                 code,
                 (try_ip, control_begin, end),
@@ -110,8 +111,13 @@ impl Interpreter {
         let has_catch = catch_begin < control_begin;
         let registers_catch = has_catch || traps;
         let catch_token = if registers_catch {
-            self.control.catch_handler_seq += 1;
-            let token = self.control.catch_handler_seq;
+            let token = match control_token {
+                Some(control) => crate::runtime::control_state::catch_token_beside(control),
+                None => {
+                    self.control.catch_handler_seq += 1;
+                    self.control.catch_handler_seq
+                }
+            };
             self.push_catch_handler(
                 code,
                 try_ip,
@@ -167,6 +173,14 @@ impl Interpreter {
         if catch_token.is_some() {
             self.control.catch_handlers.pop();
         }
+        // What a handler of this region raises leaves the region: neither its
+        // `CATCH` nor its `CONTROL` sees it. Only a `try` without a `CATCH` of
+        // its own stops an exception from its `CONTROL`.
+        let raised_by_own_handler = |e: &RuntimeError| {
+            (catch_token.is_some() && e.raised_by_catch() == catch_token)
+                || (control_token.is_some() && e.raised_by_control() == control_token)
+        };
+        let stops_own_errors = traps && !explicit_catch;
         match body_result {
             // A lazy-gather take-limit suspension is not an exception: CATCH
             // never sees it and the region does not end (#9585).
@@ -189,7 +203,7 @@ impl Interpreter {
             // it as the `CX::Return` it is, keeps the older routing.)
             Err(e)
                 if e.is_fail()
-                    && !traps
+                    && (!traps || Self::try_keeps_failure(code, try_ip))
                     && control_begin >= end
                     && !self.module.fatal_mode
                     && !self.module.lexical_fatal_mode
@@ -229,14 +243,14 @@ impl Interpreter {
                 // reported every such block as *died*.
                 // All of it is `try`'s doing: a block that merely holds a
                 // `CATCH`/`CONTROL` leaves `$!` and its value alone (#23153).
-                let failure_exception = traps
+                let failure_exception = (failure_value != FailureValue::Kept)
                     .then(|| self.stack.last().and_then(Self::catch_live_failure))
                     .flatten();
                 // `my $x = try %*UNDECLARED`: the Failure this `try` caught is
                 // not the declaration's value (rakudo leaves `Any`). A Failure
                 // that was already handled is an ordinary value the `try`
                 // answers (`my $s = try { $handled }` is that Failure, #18604).
-                if decay_failure
+                if failure_value == FailureValue::Decays
                     && failure_exception.is_some()
                     && self
                         .stack
@@ -256,11 +270,7 @@ impl Interpreter {
                 Ok(())
             }
             Err(e) if e.is_return() => {
-                // A `return` raised by this region's own CATCH handler is not
-                // offered to its CONTROL block.
-                let raised_by_own_catch =
-                    catch_token.is_some() && e.raised_by_catch() == catch_token;
-                if control_begin < end && !raised_by_own_catch {
+                if control_begin < end && !raised_by_own_handler(&e) {
                     self.stack.truncate(saved_depth);
                     let saved_topic = self.env().get("_").cloned();
                     let signal_topic = self.control_signal_topic(&e);
@@ -296,6 +306,24 @@ impl Interpreter {
                     if let Err(control_err) = control_result
                         && !control_err.is_succeed()
                     {
+                        if stops_own_errors
+                            && !super::vm_try_region::signal_passes_try(&control_err)
+                        {
+                            return self.dispatch_to_catch_handler(
+                                code,
+                                control_err,
+                                catch_begin,
+                                control_begin,
+                                end,
+                                explicit_catch,
+                                catch_value,
+                                traps,
+                                catch_token,
+                                saved_depth,
+                                ip,
+                                compiled_fns,
+                            );
+                        }
                         return Err(control_err);
                     }
                     if handled {
@@ -349,6 +377,16 @@ impl Interpreter {
                     self.control.discard_let_saves(let_mark);
                     Err(e)
                 }
+            }
+            Err(e)
+                if raised_by_own_handler(&e)
+                    && (super::vm_try_region::signal_passes_try(&e)
+                        || e.is_return()
+                        || !stops_own_errors) =>
+            {
+                loan_env!(self, restore_let_saves(let_mark));
+                self.apply_pending_rw_writeback(code);
+                Err(e)
             }
             // A `when`/`default` clause with nothing closer inside this region
             // to end ends the region, exactly like a bare block: `given 5 { try
@@ -495,6 +533,22 @@ impl Interpreter {
                                 self.env_mut().insert("_".to_string(), v);
                             } else {
                                 self.env_mut().remove("_");
+                            }
+                            if stops_own_errors && !super::vm_try_region::signal_passes_try(&ce) {
+                                return self.dispatch_to_catch_handler(
+                                    code,
+                                    ce,
+                                    catch_begin,
+                                    control_begin,
+                                    end,
+                                    explicit_catch,
+                                    catch_value,
+                                    traps,
+                                    catch_token,
+                                    saved_depth,
+                                    ip,
+                                    compiled_fns,
+                                );
                             }
                             return Err(ce);
                         }
@@ -663,6 +717,19 @@ impl Interpreter {
                 )
             }
         }
+    }
+
+    /// Whether the region at `at` is a `try` whose block says `no fatal`.
+    // Cost: O(1).
+    fn try_keeps_failure(code: &CompiledCode, at: usize) -> bool {
+        matches!(
+            code.ops.get(at),
+            Some(OpCode::TryCatch {
+                traps: true,
+                failure_value: crate::opcode::FailureValue::Kept,
+                ..
+            })
+        )
     }
 
     /// ADR-0072: register a region as an exception-absorbing boundary for its

@@ -49,6 +49,24 @@ impl Interpreter {
         let mro = self.types.class_mro(class_name);
         for parent in mro.iter().skip(1) {
             let registry = self.types.registry();
+            // A role is no parent class, though a core one is listed here.
+            if registry.roles.contains_key(parent.as_str())
+                && !registry.classes.contains_key(parent.as_str())
+            {
+                continue;
+            }
+            // A core parent that does the role implements what the role asks
+            // for (`class C is Promise does Awaitable`).
+            let core_roles = crate::builtin_types::catalog::builtin_type_info(parent.as_str())
+                .map_or(&[][..], |info| info.roles);
+            if core_roles.iter().any(|role| {
+                registry
+                    .roles
+                    .get(*role)
+                    .is_some_and(|role| role.methods.contains_key(method_name))
+            }) {
+                return true;
+            }
             // A built-in parent (the `Attribute` an `$attr does R` mixin type
             // inherits from) implements the method with a native row.
             if !registry.classes.contains_key(parent.as_str())
@@ -145,12 +163,23 @@ impl Interpreter {
         // ADR-0019 F4c-9b: the registry's `method_entries` table is the sole
         // store now, so this function reads/writes it directly instead of an
         // in-flight `ClassDef` parameter.
-        let method_names: Vec<String> = self
+        let mut method_names: Vec<String> = self
             .types.registry()
             .owner_method_names(class_name)
             .iter()
             .map(Symbol::resolve)
             .collect();
+        // Which of several missing methods is reported: a role's own before
+        // those of the roles it composes.
+        method_names.sort_by_cached_key(|name| {
+            self.types
+                .registry()
+                .user_method_overloads(class_name, name)
+                .is_some_and(|defs| {
+                    defs.iter()
+                        .any(|def| def.original_role.is_some() && def.original_role != def.role_origin)
+                })
+        });
         for method_name in method_names {
             self.drop_only_methods_under_proto(class_name, &method_name);
             let Some(all_defs) = self

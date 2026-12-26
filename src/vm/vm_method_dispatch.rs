@@ -2004,13 +2004,7 @@ impl Interpreter {
                     if let Some(err) = pd.and_then(|pd| self.enum_param_mismatch(pd, &val)) {
                         return Err(err);
                     }
-                    return Err(self
-                        .typecheck_binding_parameter_failure(
-                            &crate::runtime::types::param_display_name(pd.unwrap()),
-                            expected,
-                            &val,
-                        )
-                        .with_parameter_object(pd.unwrap(), Some(&*self)));
+                    return Err(self.nominal_param_mismatch_error(pd.unwrap(), expected, &val));
                 }
                 param_values.push_at(
                     idx,

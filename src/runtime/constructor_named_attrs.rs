@@ -141,6 +141,12 @@ impl Interpreter {
                         // through. Native-typed (`int`/`num`/`str`) and
                         // coercion-typed attributes (`Int()`) are exempt: the
                         // final pass converts their provided value.
+                        if seeded.is_none()
+                            && crate::runtime::constructor_assignment::is_type_object(val)
+                            && key_idx.is_some_and(|i| class_attrs[i].where_constraint.is_some())
+                        {
+                            return None;
+                        }
                         if let Some(c) = type_constraints.get(key)
                             && crate::runtime::methods_object::native_scalar_default(c).is_none()
                             && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)

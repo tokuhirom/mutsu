@@ -190,6 +190,7 @@ pub fn param_traits(input: &str) -> PResult<'_, ParamTraits> {
     let mut args = Vec::new();
     loop {
         if let Some(r) = super::super::keyword("is", rest) {
+            crate::parser::stmt::decl::malformed_declarator::require_trait_name(r)?;
             let (r, _) = ws1(r)?;
             let (r, name) = super::super::ident(r)?;
             let (r, arg) = super::super::sub::param_trait_argument(r)?;
