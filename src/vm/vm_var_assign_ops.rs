@@ -943,7 +943,11 @@ pub(crate) fn array_for_target(target: &Value, raw: Value) -> Value {
     let shaped = target
         .with_deref(crate::runtime::utils::shaped_array_shape)
         .is_some();
-    let raw = if shaped { shaped_store_source(raw) } else { raw };
+    let raw = if shaped {
+        shaped_store_source(raw)
+    } else {
+        raw
+    };
     if shaped
         && matches!(
             raw.view(),
