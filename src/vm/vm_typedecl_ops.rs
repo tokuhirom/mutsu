@@ -1087,7 +1087,7 @@ impl Interpreter {
                                 .remove(&storage_name);
                         }
                     })
-                    .map_err(|err| self.composition_error_at_compile_time(err))?;
+                    .map_err(|err| self.composition_error_at_compile_time(err, &storage_name))?;
                 if !shell_methods.is_empty() {
                     self.types
                         .registry_mut()

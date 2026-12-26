@@ -568,6 +568,7 @@ impl Interpreter {
                 if undeclared {
                     self.name_check_time_unit(err)
                 } else {
+                    let err = crate::runtime::type_name_place::place_type_name(err, source);
                     crate::runtime::system_eval_vars::place_undeclared_variable(err, source)
                 }
             })?;
