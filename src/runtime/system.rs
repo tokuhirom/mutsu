@@ -819,7 +819,7 @@ impl Interpreter {
             // An undeclared bareword is an undeclared routine to rakudo (#20060).
             let name = value.to_string_value();
             outcome = Err(crate::runtime::undeclared_routines::undeclared_routines_report(vec![
-                self.types.undeclared_term_entry(&name, 1),
+                self.types.undeclared_term_entry(&name, 1, &Default::default()),
             ]));
         }
         if outcome.is_ok()

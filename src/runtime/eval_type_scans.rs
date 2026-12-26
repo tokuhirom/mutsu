@@ -248,11 +248,9 @@ impl TypeDecls<'_> {
             Stmt::VarDecl {
                 name,
                 custom_traits,
-                constant,
+                constant: Some(crate::ast::ConstantSigil::Term),
                 ..
-            } if constant.is_some()
-                && name.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_lowercase())
-                && !name.starts_with(['$', '@', '%', '&']) =>
+            } if name.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_lowercase()) =>
             {
                 insert_declared_name(&mut out.types, name);
             }

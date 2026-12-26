@@ -34,14 +34,14 @@ throws-like 'elem([1, 2])', X::Undeclared::Symbols,
     'a core routine is still suggested',
     message => /"Did you mean 'elems'"/;
 
-# A variable of the near-miss name must NOT be offered as a routine.
+# A variable of the near-miss name is offered with its sigil, not as a routine.
 my $message = '';
 try {
     EVAL 'my $greeting = 1; greetng()';
     CATCH { default { $message = .message } }
 }
-nok $message.contains('Did you mean'),
-    'a same-named variable is not offered as the routine you meant';
+ok $message.contains(q[Did you mean '$greeting'?]),
+    'a variable is offered as the variable it is';
 
 # The same must hold when the snippet is compiled through EVAL rather than as
 # the mainline: EVAL'd code is a compilation unit like any other, and its own
@@ -63,5 +63,5 @@ ok eval-message('sub greeting() { 1 }; greetng()').contains("Did you mean 'greet
 ok eval-message('multi sub handle(Int) { 1 }; handel(1)').contains("Did you mean 'handle'"),
     "an EVAL'd multi candidate is a suggestion candidate too";
 
-nok eval-message('my $greeting = 1; greetng()').contains('Did you mean'),
-    "an EVAL'd same-named variable is not offered as the routine you meant";
+ok eval-message('my $greeting = 1; greetng()').contains(q[Did you mean '$greeting'?]),
+    "an EVAL'd variable is offered as the variable it is";

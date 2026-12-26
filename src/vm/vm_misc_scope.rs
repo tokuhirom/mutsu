@@ -291,9 +291,10 @@ impl Interpreter {
         {
             self.lexicals
                 .our_table_mark_term(Symbol::intern(&qualified), true);
-        } else if qualified != code.locals[idx] && !code.locals[idx].starts_with(['@', '%', '&']) {
+        } else if !code.locals[idx].starts_with(['@', '%', '&', crate::term_names::TERM_PREFIX]) {
             // A `$` scalar's store key carries no sigil either; record it so
-            // an uppercase-leading `our $Baz` lists as `$Baz` (#17364).
+            // an uppercase-leading `our $Baz` lists as `$Baz` (#17364) and a
+            // file-scope `our $foo` is no term `foo` (#24732).
             self.lexicals
                 .our_table_mark_term(Symbol::intern(&qualified), false);
         }

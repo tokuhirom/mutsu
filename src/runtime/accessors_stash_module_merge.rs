@@ -20,7 +20,7 @@ impl Interpreter {
     /// head package `B` of `class B::C {}` (#21601).
     // Cost: O(s + t), s = GLOBAL stash entries, t as `module_merge_tops`.
     pub(crate) fn bare_global_symbol(&mut self, name: &str) -> Option<Value> {
-        Self::stash_lookup_symbol(&self.package_stash_value("GLOBAL"), name)
+        Self::stash_lookup_term(&self.package_stash_value("GLOBAL"), name)
             .or_else(|| self.module.module_vivified_head_package(name))
     }
 
