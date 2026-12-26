@@ -12,6 +12,36 @@ fn holds_plain_key(target: &Value, index: &Value) -> bool {
         && super::vm_var_index_ops::hash_fast_path_element(target, index).is_some()
 }
 
+/// What `%h<key>:exists` with the adverb of `adverb_bits` answers for one key.
+/// Asked alone, a `:p` or `:kv` leaves out what the `:exists` denies; together
+/// with a `:delete`, a key that was not there.
+// Cost: O(1).
+pub(super) fn single_key_exists(
+    key: Value,
+    exists: bool,
+    negated: bool,
+    adverb_bits: u32,
+    deletes: bool,
+) -> Value {
+    let answer = Value::truth(exists ^ negated);
+    if !matches!(adverb_bits, 1..=4) {
+        return answer;
+    }
+    let keeps_all = matches!(adverb_bits, 2 | 4);
+    let shown = if deletes {
+        exists || keeps_all
+    } else {
+        exists ^ negated
+    };
+    match adverb_bits {
+        _ if !shown => Value::array(Vec::new()),
+        // Rakudo hands out the native comparison itself.
+        _ if keeps_all && !deletes => Value::int(1),
+        1 | 2 => Value::array(vec![key, answer]),
+        _ => Value::value_pair(key, answer),
+    }
+}
+
 impl Interpreter {
     /// Rich :exists adverb handler supporting negation, parameterized arg,
     /// zen slice, and secondary adverbs (:kv, :!kv, :p, :!p, :!v).
@@ -404,6 +434,7 @@ impl Interpreter {
                     effective_negated,
                     adverb_bits,
                     kind,
+                    deletes,
                 )?
             {
                 self.stack.push(result);
@@ -683,30 +714,9 @@ impl Interpreter {
                             idx.to_string_value()
                         };
                         let exists = map.contains_key(&lookup_key);
-                        let result_bool = exists ^ effective_negated;
                         let key = idx.clone();
-                        let result = match adverb_bits {
-                            0 | 5 => Value::truth(result_bool),
-                            // :kv — filter by actual existence, not negated result
-                            1 => {
-                                if exists {
-                                    Value::array(vec![key, Value::truth(result_bool)])
-                                } else {
-                                    Value::array(Vec::new())
-                                }
-                            }
-                            2 => Value::array(vec![key, Value::truth(result_bool)]),
-                            // :p — filter by actual existence, not negated result
-                            3 => {
-                                if exists {
-                                    Value::value_pair(key, Value::truth(result_bool))
-                                } else {
-                                    Value::array(Vec::new())
-                                }
-                            }
-                            4 => Value::value_pair(key, Value::truth(result_bool)),
-                            _ => Value::truth(result_bool),
-                        };
+                        let result =
+                            single_key_exists(key, exists, effective_negated, adverb_bits, deletes);
                         self.stack.push(result);
                         return Ok(());
                     }
@@ -774,6 +784,7 @@ impl Interpreter {
                         effective_negated,
                         adverb_bits,
                         kind,
+                        deletes,
                     )?
                 {
                     self.stack.push(result);
@@ -797,6 +808,7 @@ impl Interpreter {
                     effective_negated,
                     adverb_bits,
                     kind,
+                    deletes,
                 )?
             {
                 self.stack.push(result);
@@ -818,6 +830,7 @@ impl Interpreter {
                     effective_negated,
                     adverb_bits,
                     kind,
+                    deletes,
                 )?
             {
                 self.stack.push(result);

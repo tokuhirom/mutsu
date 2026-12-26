@@ -352,6 +352,22 @@ impl Compiler {
         adverb: &crate::ast::ExistsAdverb,
     ) {
         use crate::ast::ExistsAdverb;
+        if let Expr::Index {
+            target: stash,
+            index,
+            is_positional: false,
+            ..
+        } = target
+            && self.compile_dynamic_key_choice(stash, index, |entry| Expr::Exists {
+                target: Box::new(entry),
+                negated,
+                delete,
+                arg: arg.clone(),
+                adverb: *adverb,
+            })
+        {
+            return;
+        }
         let adverb_bits: u32 = match adverb {
             ExistsAdverb::None => 0,
             ExistsAdverb::Kv => 1,
@@ -818,6 +834,14 @@ impl Compiler {
             },
             _ => target,
         };
+        if !is_positional
+            && !self.scalar_bind_autovivify
+            && (self.compile_dynamic_key_choice(target, index, |entry| entry)
+                || self.compile_declared_lexical_entry(target, index)
+                || self.compile_later_lexical_choice(target, index))
+        {
+            return;
+        }
         // When in scalar bind context (`:=`), emit IndexAutovivifyLazy so that
         // binding alone doesn't autovivify (deferred until assignment).
         let use_autovivify = self.scalar_bind_autovivify;

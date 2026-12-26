@@ -3,8 +3,10 @@
 //!
 //! Rakudo resolves a `DYNAMIC::` key by walking the dynamic scope frame by
 //! frame, the running frame first, and looking the key up exactly as spelled
-//! in each frame's own lexical pad. So `DYNAMIC::<$x>` finds a caller's
-//! ordinary `my $x`, a frame's own `my $*d` shadows a caller's from the
+//! in each frame's own lexical pad. That holds for a name with a `*` and, from
+//! 6.e on, for any name; up to 6.d a plain `$x` is looked up in the scopes
+//! around the code and never gets here (`ast::plain_dynamic_names`,
+//! `compiler/dynamic_key_choice.rs`, #24404). A frame's own `my $*d` shadows a caller's from the
 //! frame's entry on (its pad entry exists before the declaration runs), and a
 //! process-level dynamic such as `$*OUT`, which lives in no pad, is not found.
 //!

@@ -126,29 +126,19 @@ impl Interpreter {
         };
         let mut scope = None;
         if list {
-            // `.list` of a not-yet-run `.map`/`.grep` is a List that reifies
-            // as it is read (#21063): read it whole before walking it.
-            if let ValueView::Seq(body) = value.view()
-                && let Err(e) = self.pull_seq_body(&body)
-            {
-                self.park_regex_code_error(e);
-                return None;
-            }
-            let value = match self.regexes_by_reference(&value) {
-                Some((named, regexes)) => {
-                    scope = Some(regexes);
-                    named
-                }
-                None => value,
-            };
-            let alts = regex_alternation_sources(&value, as_regex);
-            crate::runtime::regex_parser::RegexParser::push_regex_interpolated_alternation(&mut pattern, &alts);
+            let (alternation, regexes) = self.listed_interpolation_source(value, as_regex)?;
+            pattern.push_str(&alternation);
+            scope = regexes;
         } else if let ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) = value.view() {
             // A `Regex` value is matched as a pattern, as `<$re>` does.
             pattern.push_str(&regex_alternation_sources(&value, as_regex)[0]);
             scope = value.regex_closure_scope();
         } else if as_regex {
-            pattern.push_str(&value.to_string_value());
+            let text = value.to_string_value();
+            if !self.admits_regex_source(&text) {
+                return None;
+            }
+            pattern.push_str(&text);
         } else {
             // An empty string matches the empty string (`/x $("")/` is `x`),
             // not a null pattern: spell it as the empty quoted literal.
@@ -159,6 +149,36 @@ impl Interpreter {
                 pattern.push_str(&crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&text));
             }
         }
+        Some((pattern, scope))
+    }
+
+    /// The alternation the elements of the list `value` match as, and the scope
+    /// of the regexes among them. Under `as_regex` a string is regex source,
+    /// which has to be free of code ([`Self::admits_regex_sources`]).
+    // Cost: O(k + r), k = the elements, r = their rendered length.
+    pub(super) fn listed_interpolation_source(
+        &mut self,
+        value: Value,
+        as_regex: bool,
+    ) -> Option<InterpolatedSource> {
+        // `.list` of a not-yet-run `.map`/`.grep` is a List that reifies
+        // as it is read (#21063): read it whole before walking it.
+        if let ValueView::Seq(body) = value.view()
+            && let Err(e) = self.pull_seq_body(&body)
+        {
+            self.park_regex_code_error(e);
+            return None;
+        }
+        let (value, scope) = match self.regexes_by_reference(&value) {
+            Some((named, regexes)) => (named, Some(regexes)),
+            None => (value, None),
+        };
+        if as_regex && !self.admits_regex_sources(&value) {
+            return None;
+        }
+        let alts = regex_alternation_sources(&value, as_regex);
+        let mut pattern = String::new();
+        crate::runtime::regex_parser::RegexParser::push_regex_interpolated_alternation(&mut pattern, &alts);
         Some((pattern, scope))
     }
 
@@ -303,7 +323,8 @@ impl Interpreter {
 /// `Regex` element as its own source, anything else as an escaped
 /// literal (or, under `as_regex`, as its own text, which the assertion
 /// forms `<@x>` / `<$x>` parse as regex source). A non-list value is a
-/// one-element list.
+/// one-element list. A source of a list is a group, so that a `||` or an
+/// adverb in it stays its own.
 ///
 /// Cost: O(k + r), k = the elements, r = their rendered length.
 pub(in crate::runtime) fn regex_alternation_sources(value: &Value, as_regex: bool) -> Vec<String> {
@@ -313,10 +334,15 @@ pub(in crate::runtime) fn regex_alternation_sources(value: &Value, as_regex: boo
         _ if as_regex => elt.to_string_value(),
         _ => crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&elt.to_string_value()),
     };
+    let listed = |elt: &Value| match elt.view() {
+        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => render(elt),
+        _ if as_regex => format!("[{}]", render(elt)),
+        _ => render(elt),
+    };
     match value.view() {
-        ValueView::Array(arr, _) => arr.iter().map(render).collect(),
-        ValueView::Seq(items) => items.iter().map(render).collect(),
-        ValueView::Slip(items) => items.iter().map(render).collect(),
+        ValueView::Array(arr, _) => arr.iter().map(listed).collect(),
+        ValueView::Seq(items) => items.iter().map(listed).collect(),
+        ValueView::Slip(items) => items.iter().map(listed).collect(),
         _ => vec![render(value)],
     }
 }
