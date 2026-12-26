@@ -959,6 +959,24 @@ impl Interpreter {
                         .insert(name, cell);
                 }
             }
+            // A variable the sub rebinds with `:=` shares a binding cell with
+            // this frame, whatever its type and whoever runs this block: the
+            // rebind seats the new binding in it, and the frame reads it.
+            if !is_hoisted_pass && *scope != crate::ast::SubScope::Our {
+                let bodies = primary_compiled
+                    .into_iter()
+                    .chain((0..signature_alternates.len()).filter_map(|i| plan_compiled(i + 1)));
+                for compiled in bodies {
+                    for sym in &compiled.get().code.free_var_rebinds {
+                        if let Some((_, slot)) = free_var_decl_slots.iter().find(|(s, _)| s == sym)
+                            && (own_scope_decl_slots.contains(slot)
+                                || !code.multi_scope_slots.contains(slot))
+                        {
+                            self.seat_rebound_slot(code, *slot as usize, *sym);
+                        }
+                    }
+                }
+            }
             // ADR-0024: a mainline named sub whose body reads a free variable
             // resolves it LEXICALLY (against the binding visible at the sub's
             // declaration site) instead of dynamically (against whatever the
@@ -1037,7 +1055,12 @@ impl Interpreter {
                     // scope pushes a block ROUTINE FRAME and leaves the depth
                     // counter at 0; the counter tracks a different, narrower
                     // notion of nesting.)
-                    && self.routine_stack().iter().all(|f| f.is_block)
+                    //
+                    // A block written outside any routine and run by one
+                    // (`subtest { my $v; my sub b { $v } }`) is still that
+                    // block: where it is written decides, not who calls it.
+                    && (self.routine_stack().iter().all(|f| f.is_block)
+                        || !(code.lexically_in_routine || code.is_routine))
                 {
                     // The site tells a nested block's same-named sub from
                     // this one: with the name alone, the inner declaration
@@ -1229,7 +1252,9 @@ impl Interpreter {
                             }
                         }
                     };
-                    if self.type_constrained_unboxable_at(code, slot_idx, &name) {
+                    if Self::binding_cell_of(&self.locals[slot_idx]).is_none()
+                        && self.type_constrained_unboxable_at(code, slot_idx, &name)
+                    {
                         continue;
                     }
                     // The hoisted pass runs before a declaration in the sub's
