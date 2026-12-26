@@ -559,6 +559,9 @@ impl Interpreter {
         {
             return Ok(Self::lazy_flat_gather(seq));
         }
+        if let Some(seq) = self.flat_around_streams(args)? {
+            return Ok(seq);
+        }
         for arg in args {
             // The sole operand is un-itemized before it is flattened (see
             // below), so a `$`-held Seq is read too.
@@ -591,6 +594,30 @@ impl Interpreter {
         let mut result = Vec::new();
         crate::builtins::flat_val(&list, &mut result, true);
         Ok(Value::seq(result))
+    }
+
+    /// `flat(1, gather {...})`: a `Seq` of the flattened arguments that reads
+    /// each gather among them as it is read itself, so one without an end is
+    /// no obstacle. `None` when no argument is a streamed gather.
+    // Cost: O(n), n = elements the other arguments flatten to.
+    fn flat_around_streams(&mut self, args: &[Value]) -> Result<Option<Value>, RuntimeError> {
+        let stream_of = |arg: &Value| match arg.view() {
+            ValueView::LazyList(list) => list.seq_stream_source(),
+            _ => None,
+        };
+        if !args.iter().any(|arg| stream_of(arg).is_some()) {
+            return Ok(None);
+        }
+        let mut parts = Vec::new();
+        for run in args.chunk_by(|a, b| stream_of(a).is_none() && stream_of(b).is_none()) {
+            parts.push(match stream_of(&run[0]) {
+                Some(seq) => self.gather_stream(Self::lazy_flat_gather(seq)),
+                None => self.builtin_flat(&[Value::array(run.to_vec())])?,
+            });
+        }
+        Ok(Some(Value::seq_deferred(crate::value::SeqSource::Gather(
+            Self::lazy_concat_pipe(parts),
+        ))))
     }
 
     pub(super) fn builtin_slip(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

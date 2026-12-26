@@ -348,6 +348,13 @@ impl Interpreter {
     /// iterates the whole Seq too. A no-op for every other value.
     // Cost: runs the gather body to completion.
     pub(crate) fn reify_gather_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        // The topic of `for $seq { print $_ }` is the variable's container.
+        if value.is_container_ref() {
+            return self.reify_gather_seq(&value.deref_container());
+        }
+        if let ValueView::Scalar(inner) = value.view() {
+            return self.reify_gather_seq(inner);
+        }
         if !value.is_seq_value() {
             return Ok(());
         }
@@ -555,12 +562,12 @@ fn builtin_gather_read(name: &str) -> GatherRead {
         // `cache` returns a List that pulls the gather as it is read.
         // `slip` slips a gather as a lazy tail (`Interpreter::gather_slip`).
         "list" | "item" | "defined" | "push" | "unshift" | "cache" | "slip" => GatherRead::Pass,
-        "first" | "zip" | "roundrobin" | "flat" | "map" | "grep"
+        "first" | "zip" | "cross" | "roundrobin" | "flat" | "map" | "grep"
         // `map`, `grep` or `first` over one scalar.
         | "__mutsu_scalar_source_callback" => GatherRead::Stream,
         "sum" | "min" | "max" | "minmax" | "unique" | "repeated" | "squish" | "pick" | "roll"
         | "classify" | "categorize" | "produce" | "reduce" | "keys" | "values" | "kv" | "pairs"
-        | "permutations" | "combinations" | "cross" | "append" | "prepend" => GatherRead::Consume,
+        | "permutations" | "combinations" | "append" | "prepend" => GatherRead::Consume,
         _ => GatherRead::Cache,
     }
 }

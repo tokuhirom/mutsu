@@ -101,7 +101,7 @@ impl LazyListLazyPipeCtorsExt for LazyList {
             }
             // Nor is a stage over a closure sequence with an end.
             ValueView::LazyList(ll) => {
-                (ll.draws_on_open_gather() || ll.has_finite_closure_endpoint())
+                (ll.draws_on_open_source() || ll.has_finite_closure_endpoint())
                     && !ll.is_genuinely_lazy()
             }
             _ => false,
