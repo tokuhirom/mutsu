@@ -5099,6 +5099,11 @@ impl Compiler {
                 let idx = self
                     .code
                     .add_token_decl_plan(stmt, self.last_source_line, captures);
+                if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt
+                    && self.is_scope_rule(*name)
+                {
+                    self.code.mark_scoped_token_decl();
+                }
                 self.code.emit(OpCode::RegisterDecl(idx));
             }
             Stmt::ProtoDecl { .. } => {
