@@ -227,6 +227,12 @@ impl Compiler {
         }
         let registered = match lexical_id {
             Some(None) if in_global => Some(spelled.clone()),
+            // A `my role P::R` is registered as it is spelled.
+            Some(Some(_))
+                if in_global && matches!(stmt, Stmt::RoleDecl { .. }) && spelled.contains("::") =>
+            {
+                Some(spelled.clone())
+            }
             Some(Some(id)) if in_global && id != 0 => Some(format!("{spelled}\u{0}{id}")),
             // A `my class` of a package or of a routine in it is stored under
             // the package's name. A type of a role body belongs to a
