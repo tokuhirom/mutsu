@@ -68,16 +68,18 @@ impl Interpreter {
             })
             .unwrap_or_else(|| "Any".to_string());
         let name = declared.resolve().to_string();
-        self.register_subset_decl(
-            &name,
-            &base,
-            None,
-            Some(refinement.clone()),
-            Some(refinement),
-            "",
-            false,
-            0,
-        );
+        self.register_minted_subset(&name, &base, Some(refinement));
+    }
+
+    /// Register the subset a metaclass's `new_type` makes. Its name is the
+    /// whole name, whatever package the `new_type` override that asked for it
+    /// was written in, so it is registered from `GLOBAL`.
+    // Cost: O(1) beyond the registration.
+    fn register_minted_subset(&mut self, name: &str, base: &str, refinement: Option<Value>) {
+        let package = self.current_package_sym();
+        self.set_current_package_sym(crate::sym!("GLOBAL"));
+        self.register_subset_decl(name, base, None, refinement.clone(), refinement, "", false, 0);
+        self.set_current_package_sym(package);
     }
 
     /// The native `new_type` metamethod: mint a type object named by the
@@ -171,7 +173,7 @@ impl Interpreter {
             let refinement = named("refinement")
                 .map(Value::into_deref)
                 .filter(|v| !v.is_nil());
-            self.register_subset_decl(&name, &base, None, refinement.clone(), refinement, "", false, 0);
+            self.register_minted_subset(&name, &base, refinement);
         }
         // A role metaclass mints a ROLE: its methods, added with `.^add_method`,
         // must reach whatever composes it (`.^mixin`, `does`, `but`), and
