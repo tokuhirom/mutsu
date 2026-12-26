@@ -98,7 +98,8 @@ pub fn scan_angle_assertion_body(rest: &[char], honor_quotes: bool) -> AngleBody
         // The quoted value of a colon pair in the rule's name (`x:sym«>»`,
         // `x:sym<(>`) has no nesting.
         if matches!(ch, '<' | '\u{ab}')
-            && let Some(len) = name_colonpair_value_len(&name, &rest[idx - 1..])
+            && let Some(len) =
+                crate::regex_named_lookup::name_colonpair_value_len(&name, &rest[idx - 1..])
         {
             name.extend(&rest[idx - 1..idx - 1 + len]);
             idx += len - 1;
@@ -181,30 +182,6 @@ pub fn scan_angle_assertion_body(rest: &[char], honor_quotes: bool) -> AngleBody
         consumed: idx,
         closed: false,
     }
-}
-
-/// The length of the quoted value at the start of `rest`, quotes included, when
-/// `name` before it is a rule's name that ends in `:key`.
-// Cost: O(n), n = length of the name and of the value.
-fn name_colonpair_value_len(name: &str, rest: &[char]) -> Option<usize> {
-    let (head, key) = name.rsplit_once(':')?;
-    let named = key.starts_with(|c: char| c.is_alphabetic() || c == '_')
-        && head.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '>' | '\u{bb}'))
-        && !name.contains(|c: char| c.is_whitespace() || "()[]{}+\"$@".contains(c))
-        && key
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''));
-    if !named {
-        return None;
-    }
-    let close: &[char] = match rest {
-        ['<', '<', ..] => &['>', '>'],
-        ['<', ..] => &['>'],
-        _ => &['\u{bb}'],
-    };
-    let from = close.len();
-    let at = rest[from..].windows(from).position(|text| text == close)?;
-    Some(from + at + from)
 }
 
 /// Return the number of characters consumed after an opening `<` while

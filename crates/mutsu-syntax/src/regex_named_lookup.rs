@@ -240,20 +240,6 @@ pub fn colon_extends_name(text: &str, i: usize) -> bool {
     prev_is_name_char && tail_is_bare_colonpairs
 }
 
-/// The byte offset of the first `:` that extends a plain subrule name with a
-/// bare colonpair (`statement:if`, `s:a:b`), or `None` when `name` is not
-/// such a name: an identifier followed by one or more `:ident` parts.
-// Cost: O(n), n = length of the name.
-pub fn name_colonpair_start(name: &str) -> Option<usize> {
-    let ident = |part: &str| {
-        let mut chars = part.chars();
-        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
-            && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
-    };
-    let colon = name.find(':')?;
-    (ident(&name[..colon]) && name[colon + 1..].split(':').all(ident)).then_some(colon)
-}
-
 pub fn find_top_level_call_colon(text: &str) -> Option<usize> {
     let mut paren_depth = 0usize;
     let mut bracket_depth = 0usize;
@@ -464,6 +450,92 @@ pub fn split_long_name(text: &str) -> Option<(String, &str)> {
         key = word;
         rest = after;
     }
+}
+
+/// A rule's name with its colon pairs taken apart: `statement:if` and
+/// `x:sym<a>:b<2>`, the latter as [`sym_long_name`] spells it. `None` for a
+/// name without one.
+// Cost: O(n), n = length of the name.
+pub fn split_name_colonpairs(name: &str) -> Option<(&str, Vec<NameColonpair<'_>>)> {
+    let single = |at: &usize| !name[..*at].ends_with(':') && !name[at + 1..].starts_with(':');
+    let colon = name
+        .match_indices(':')
+        .map(|(at, _)| at)
+        .find(single)
+        .filter(|at| *at > 0)?;
+    let mut pairs = Vec::new();
+    let mut rest = &name[colon..];
+    while !rest.is_empty() {
+        let pair = rest.strip_prefix(':')?;
+        let end = pair
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'')))
+            .unwrap_or(pair.len());
+        let (key, after) = pair.split_at(end);
+        let quoted = [('<', '>'), ('\u{ab}', '\u{bb}')]
+            .into_iter()
+            .find_map(|(open, close)| after.strip_prefix(open)?.split_once(close));
+        if key.is_empty() && quoted.is_none() {
+            return None;
+        }
+        pairs.push(NameColonpair {
+            key,
+            value: quoted.map(|(value, _)| value),
+        });
+        rest = quoted.map_or(after, |(_, rest)| rest);
+    }
+    Some((&name[..colon], pairs))
+}
+
+/// One colon pair of a rule's name.
+pub struct NameColonpair<'a> {
+    pub key: &'a str,
+    /// The text in the quotes, `None` for a bare `:key`.
+    pub value: Option<&'a str>,
+}
+
+impl NameColonpair<'_> {
+    /// Whether this is a `:sym<word>`, which a regex tree keeps as the argument
+    /// `sym<word>` of the call when it is the only pair of the name.
+    // Cost: O(n), n = length of the value.
+    pub fn is_sym_word(&self) -> bool {
+        self.key == "sym"
+            && self.value.is_some_and(|value| {
+                !value.is_empty()
+                    && !value.contains(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
+            })
+    }
+}
+
+/// Whether `name` is a rule's name that ends in `:key`, so that a quote after
+/// it opens the value of a colon pair.
+// Cost: O(n), n = length of the name.
+pub fn ends_in_colonpair_key(name: &str) -> bool {
+    let Some((head, key)) = name.rsplit_once(':') else {
+        return false;
+    };
+    key.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && head.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '>' | '\u{bb}'))
+        && !name.contains(|c: char| c.is_whitespace() || "()[]{}+\"$@".contains(c))
+        && key
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+}
+
+/// The length of the quoted value at the start of `rest`, quotes included, when
+/// `name` before it is a rule's name that ends in `:key`.
+// Cost: O(n), n = length of the name and of the value.
+pub fn name_colonpair_value_len(name: &str, rest: &[char]) -> Option<usize> {
+    if !ends_in_colonpair_key(name) {
+        return None;
+    }
+    let close: &[char] = match rest {
+        ['<', '<', ..] => &['>', '>'],
+        ['<', ..] => &['>'],
+        _ => &['\u{bb}'],
+    };
+    let from = close.len();
+    let at = rest[from..].windows(from).position(|text| text == close)?;
+    Some(from + at + from)
 }
 
 /// The quoted value of the colon pair `key` at the start of `text`, and what

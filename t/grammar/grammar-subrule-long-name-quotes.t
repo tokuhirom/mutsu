@@ -4,7 +4,7 @@ use Test;
 # A rule with a colon pair in its name is called by that name, however the value
 # of the pair is quoted, and takes arguments (#24708).
 
-plan 24;
+plan 28;
 
 grammar G {
     proto token x {*}
@@ -12,6 +12,7 @@ grammar G {
     token x:sym<c d> { c }
     token x:sym«>»   { '>' }
     token x:sym<(>   { '(' }
+    token x:sym<[>   { '[' }
     token t:foo<b>($n) { $n }
 
     token guillemets { <x:sym«b»> }
@@ -21,6 +22,7 @@ grammar G {
     token words      { <x:sym["c", "d"]> }
     token closer     { <x:sym«>»> }
     token opener     { <x:sym<(>> }
+    token bracket    { <x:sym<[>> }
     token silent     { <.x:sym('b')> }
     token alias      { <y=.x:sym('b')> }
     token both       { <y=x:sym<b>> }
@@ -35,6 +37,7 @@ for <guillemets angles parens brackets> -> $rule {
 is G.parse('c', :rule<words>).hash.keys, 'x:sym<c d>', 'two words in brackets';
 is ~G.parse('>', :rule<closer>), '>', 'a value with an angle bracket';
 is ~G.parse('(', :rule<opener>), '(', 'a value with a parenthesis';
+is ~G.parse('[', :rule<bracket>), '[', 'a value with a square bracket';
 is G.parse('b', :rule<silent>).hash.elems, 0, 'a silent call captures nothing';
 is G.parse('b', :rule<alias>).hash.keys, 'y', 'an alias for a silent call';
 is G.parse('b', :rule<both>).hash.keys.sort, ('x:sym<b>', 'y'), 'an alias next to the name';
@@ -61,3 +64,10 @@ module M:ver«1.8» { }
 is M.^ver, v1.8, 'a module';
 class D:ver« 1.9 » { }
 is D.^ver, v1.9, 'spaces in the quotes';
+
+# The tree of the regex keeps the pairs on the name of the rule.
+my $source = Q[grammar T { token x:foo<b>($n) { $n }; token y { <x:foo<b>("b")> }; token z { <x:a<1>:b<2 3>> } }];
+my $raku = $source.AST.raku;
+ok $raku.contains('RakuAST::Regex::Assertion::Named::Args'), 'a call with arguments in the tree';
+ok $raku ~~ / 'colonpairs' .*? '"foo"' .*? '"b"' /, '... with its colon pair on the name';
+ok $raku ~~ / '"a"' .*? '"1"' .*? '"b"' .*? '"2 3"' /, 'two colon pairs';

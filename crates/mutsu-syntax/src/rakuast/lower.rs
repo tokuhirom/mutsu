@@ -3889,8 +3889,8 @@ pub(super) fn lower_regex_subrule_name(node: &RakuAstNode) -> Result<String, Par
     if node.class != RakuAstClass::Name {
         return Err(unsupported(node));
     }
-    // `<statement:if>`: the bare colonpairs are part of the rule's name.
-    if let Some(suffix) = super::regex_sym::true_colonpair_suffix(node)? {
+    // `<statement:if>`: the colonpairs are part of the rule's name.
+    if let Some(suffix) = super::regex_sym::colonpair_suffix(node)? {
         let mut base = node.clone();
         base.fields.retain(|field| field.name != Some("colonpairs"));
         return Ok(lower_regex_subrule_name(&base)? + &suffix);

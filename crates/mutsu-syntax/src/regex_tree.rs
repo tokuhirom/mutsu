@@ -1896,6 +1896,17 @@ impl Parser {
                 self.pos += 1;
                 continue;
             }
+            // The quoted value of a colon pair in the name (`x:sym«>»`).
+            if matches!(*ch, '<' | '\u{ab}') && angle_depth == 0 {
+                let name: String = self.chars[start..self.pos].iter().collect();
+                if let Some(len) = crate::regex_named_lookup::name_colonpair_value_len(
+                    &name,
+                    &self.chars[self.pos..],
+                ) {
+                    self.pos += len;
+                    continue;
+                }
+            }
             match *ch {
                 // `with'hyphen`: an apostrophe between identifier characters
                 // joins a name's parts, it opens no quote.
@@ -2013,7 +2024,9 @@ impl Parser {
         if let Some(node) = symbolic::parse(name, capturing) {
             return Some(node);
         }
-        if let Some(split) = name.find(char::is_whitespace) {
+        // `<x:sym<a b>>` has the whitespace in its name.
+        let long_name = crate::regex_named_lookup::split_long_name(name).is_some();
+        if let Some(split) = name.find(char::is_whitespace).filter(|_| !long_name) {
             let target = name[..split].trim();
             let arg = name[split..].trim();
             // `<.r a>` builds the same node as `<r a>` (#22962).
@@ -2535,10 +2548,9 @@ fn is_simple_subrule_name(name: &str) -> bool {
 /// Keep the alias side restricted to `is_simple_subrule_name`: Rakudo rejects
 /// a long name on the alias side, while the called rule may be qualified.
 fn is_subrule_name(name: &str) -> bool {
-    // `<statement:if>`: a name extended by bare `:ident` colonpairs.
-    if crate::regex_named_lookup::name_colonpair_start(name).is_some() {
-        return true;
-    }
+    // `<statement:if>`, `<x:foo<b>("c")>`: a name extended by colonpairs.
+    let name =
+        crate::regex_named_lookup::split_name_colonpairs(name).map_or(name, |(base, _)| base);
     // `<::alpha>`: a name with an empty leading part (#22962).
     let name = name.strip_prefix("::").unwrap_or(name);
     !name.is_empty()
@@ -2582,12 +2594,19 @@ pub fn subrule_alias_inner_source(
 pub fn parse_subrule_target(source: &str) -> Option<(String, Option<Box<SubruleArgs>>)> {
     let source = source.trim();
     // `<x:sym«a»>` names what `<x:sym<a>>` does.
-    if let Some((name, rest)) = crate::regex_named_lookup::split_long_name(source) {
-        if rest.is_empty() {
-            return Some((name, None));
+    let long_name = crate::regex_named_lookup::split_long_name(source);
+    let source = match &long_name {
+        Some((name, "")) => name.as_str(),
+        _ => source,
+    };
+    if let Some((name, rest)) = long_name.as_ref() {
+        let only_sym = crate::regex_named_lookup::split_name_colonpairs(name)
+            .is_some_and(|(_, pairs)| matches!(pairs.as_slice(), [pair] if pair.is_sym_word()));
+        if rest.is_empty() && !only_sym {
+            return Some((name.clone(), None));
         }
         if let Some(args_source) = crate::regex_named_lookup::long_name_args(rest) {
-            return subrule_with_args(&name, args_source.trim());
+            return subrule_with_args(name, args_source.trim());
         }
     }
     let colon = source.char_indices().find_map(|(index, ch)| {
