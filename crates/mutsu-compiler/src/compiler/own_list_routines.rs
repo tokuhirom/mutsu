@@ -1,0 +1,117 @@
+//! `sort(@a)`, `slip(|@a)`, ... where the program has a routine of its own by
+//! that name (#24347).
+//!
+//! [`list_item_cells`](super::list_item_cells) rewrites a list so that it hands
+//! out its elements' containers, and knows what the core list routines answer.
+//! It reads the AST alone, in which a call is only a name, so it is asked here:
+//! a call of a routine the program declares, binds or imports is first marked
+//! as one, and stays the call it is.
+
+use super::*;
+use crate::ast_visit::{VisitMut, walk_expr_mut};
+
+/// The routines `list_item_cells` rewrites a call of.
+// Cost: O(1).
+fn is_core_list_routine(name: &str) -> bool {
+    matches!(
+        name,
+        "values"
+            | "pairs"
+            | "kv"
+            | "list"
+            | "reverse"
+            | "sort"
+            | "unique"
+            | "squish"
+            | "slip"
+            | "map"
+    )
+}
+
+/// Marks the calls of the program's own list routines.
+struct MarkOwnCalls<'a> {
+    compiler: &'a Compiler,
+    marked: bool,
+}
+
+impl VisitMut for MarkOwnCalls<'_> {
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        walk_expr_mut(self, expr);
+        if let Expr::Call { name, args, listop } = expr
+            && name.with_str(is_core_list_routine)
+            && self.compiler.routine_name_taken(*name, name.as_str())
+        {
+            *expr = Expr::UserRoutineCall {
+                name: *name,
+                args: std::mem::take(args),
+                listop: *listop,
+            };
+            self.marked = true;
+        }
+    }
+}
+
+impl Compiler {
+    /// The routines declared around code compiled here.
+    // Cost: O(1); O(d) to run through, d = routines the enclosing scopes
+    // declare.
+    fn routines_around(&self) -> impl Iterator<Item = Symbol> {
+        self.inherited_scope_routine_decls
+            .iter()
+            .chain(self.scope_routine_decls.iter())
+            .map(|&(_, decl)| decl)
+            .chain(self.type_body_routine_names.iter().copied())
+            .chain(self.outer_routine_names.iter().copied())
+    }
+
+    /// [`Self::routines_around`] for a method or a declaration chunk compiled
+    /// here (`outer_routine_names`).
+    // Cost: O(d), d = routines the enclosing scopes declare.
+    pub(super) fn routine_names_here(&self) -> Vec<Symbol> {
+        self.routines_around().collect()
+    }
+
+    /// Those of them named like a core routine a call of which is rewritten
+    /// (`CompiledCode::own_rewritten_routines`).
+    // Cost: O(d), d = routines the enclosing scopes declare.
+    pub(super) fn own_rewritten_routines(&self) -> Vec<Symbol> {
+        self.routines_around()
+            .filter(|name| {
+                name.with_str(|n| is_core_list_routine(n) || super::mop_macro_call::is_rewritten(n))
+            })
+            .collect()
+    }
+
+    /// Whether a routine the program declares, a `&name` binding or an import
+    /// gives `name` (spelled `text`) a meaning of its own here.
+    // Cost: O(d), d = routines the enclosing scopes declare.
+    pub(super) fn routine_name_taken(&self, name: Symbol, text: &str) -> bool {
+        self.routines_around().any(|decl| decl == name)
+            || !matches!(self.amp_binding_state(text), AmpBinding::None)
+            || self.enclosing_local_names.contains(&format!("&{text}"))
+            || super::compile_inputs::is_imported_function(text)
+    }
+
+    /// `rewrite` (an entry of `list_item_cells`) of `list`, in which only the
+    /// calls that reach a core routine count as one.
+    // Cost: that of `rewrite`; when it answers a list, also O(n * d),
+    // n = AST nodes of `list`, d = routines the enclosing scopes declare.
+    pub(super) fn core_list_cells(
+        &self,
+        list: &Expr,
+        rewrite: impl Fn(&Expr) -> Option<Expr>,
+    ) -> Option<Expr> {
+        let cells = rewrite(list)?;
+        let mut own = list.clone();
+        let mut mark = MarkOwnCalls {
+            compiler: self,
+            marked: false,
+        };
+        mark.visit_expr_mut(&mut own);
+        if mark.marked {
+            rewrite(&own)
+        } else {
+            Some(cells)
+        }
+    }
+}

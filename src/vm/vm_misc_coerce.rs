@@ -97,6 +97,10 @@ impl Interpreter {
         // `Sub`/`Block`/`Method`/... has no `.Numeric` candidate at all
         // (#9791).
         crate::runtime::require_numeric_candidate(&val)?;
+        if let Some(failure) = super::vm_arith_ops::text_enum_failure(&val) {
+            self.stack.push(failure);
+            return Ok(());
+        }
         if let Some(err) = self.failure_to_runtime_error_if_unhandled(&val) {
             return Err(err);
         }
@@ -651,7 +655,20 @@ impl Interpreter {
     // Cost: O(s), s = string endpoint length, plus the operand's FETCH or coercion.
     pub(super) fn exec_upto_range_op(&mut self) -> Result<(), RuntimeError> {
         let bound = self.stack.pop().unwrap();
-        let range = self.build_upto_range(bound)?;
+        let range = match super::vm_call_autothread::unwrap_junction_value(&bound) {
+            Some((kind, bounds)) => {
+                let ranges: Result<Vec<Value>, RuntimeError> = bounds
+                    .iter()
+                    .map(|bound| {
+                        self.stack.push(bound.clone());
+                        self.exec_upto_range_op()?;
+                        Ok(self.stack.pop().unwrap_or(Value::NIL))
+                    })
+                    .collect();
+                Value::junction(kind, ranges?)
+            }
+            None => self.build_upto_range(bound)?,
+        };
         self.stack.push(range);
         Ok(())
     }

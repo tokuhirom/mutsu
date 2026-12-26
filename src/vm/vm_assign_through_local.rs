@@ -67,7 +67,7 @@ impl Interpreter {
     /// take them from that very Array (`@.xs .= map(...)`), so it is read
     /// first. A `target` that is no aggregate leaves the value as it is.
     // Cost: O(1) for a value that is no unread list, else O(n), n = its elements.
-    pub(super) fn read_before_aggregate_store(
+    pub(crate) fn read_before_aggregate_store(
         &mut self,
         target: &Value,
         value: Value,

@@ -119,7 +119,13 @@ impl Interpreter {
     /// none, or none that resolves here.
     // Cost: O(p + capture), p = `code`'s routine declarations.
     fn declared_lexsub_binding(&mut self, code: &CompiledCode, name: Symbol) -> Option<Value> {
-        if let Some(plan) = code.sub_decl_plans_named(name).next() {
+        // Sibling blocks can each declare the name, one as a frame lexical and
+        // another in the registry (#24332). A registered routine is there only
+        // while its own scope runs, so it is the one meant.
+        let registered = code.sub_decl_plans_named(name).find(|plan| {
+            plan.frame_lexical.is_none() && self.activation_routine_value(plan).is_some()
+        });
+        if let Some(plan) = registered.or_else(|| code.sub_decl_plans_named(name).next()) {
             // The unit's own routine can still be deferred here (a cache-served
             // module's `token` that mentions it is declared first).
             self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(

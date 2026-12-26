@@ -68,6 +68,117 @@ impl Compiler {
         });
     }
 
+    /// Whether `rhs` writes the topic that `andthen` gives it, which is the
+    /// container of the left-hand side: a write to `$_`, or a block with a
+    /// writable parameter.
+    // Cost: O(n), n = nodes of `rhs`.
+    fn writes_andthen_topic(rhs: &Expr) -> bool {
+        if !Self::andthen_rhs_is_block_literal(rhs) {
+            return super::body_scans::writes_topic(&[Stmt::Expr(rhs.clone())]);
+        }
+        match rhs.peel_parens() {
+            Expr::AnonSub { body, .. } => super::body_scans::writes_topic(body),
+            Expr::AnonSubParams { param_defs, .. } => param_defs.first().is_some_and(|param| {
+                param
+                    .traits
+                    .iter()
+                    .any(|name| matches!(name.as_str(), "rw" | "raw"))
+            }),
+            _ => false,
+        }
+    }
+
+    /// `left OP right` when `right` writes its topic: the left-hand side is
+    /// bound to a temporary, whose container the topic is. `false`, with
+    /// nothing emitted, for any other operands.
+    // Cost: O(n), n = nodes of the operands.
+    pub(super) fn compile_topic_writing_andthen(
+        &mut self,
+        left: &Expr,
+        op: &TokenKind,
+        right: &Expr,
+    ) -> bool {
+        if !Self::writes_andthen_topic(right) {
+            return false;
+        }
+        // `a andthen b andthen c` is `a andthen (b andthen c)`: `c` runs with
+        // the topic `b` either way.
+        let (mut first, mut rest) = (left, right.clone());
+        while let Expr::Binary {
+            left,
+            op: inner,
+            right,
+            form,
+        } = first
+            && inner == op
+            && !Self::andthen_rhs_is_block_literal(right)
+        {
+            rest = Expr::Binary {
+                left: right.clone(),
+                op: inner.clone(),
+                right: Box::new(rest),
+                form: *form,
+            };
+            first = left;
+        }
+        let (decl, held) = crate::ast::call_result::bind_call_result(first.clone());
+        self.compile_stmt(&decl);
+        self.compile_expr(&held);
+        if matches!(op, TokenKind::OrElse) {
+            self.code.emit(OpCode::Dup);
+        }
+        self.code.emit(OpCode::CallDefined);
+        let undefined = self.code.emit(OpCode::JumpIfFalse(0));
+        if matches!(op, TokenKind::AndThen) {
+            self.compile_on_topic(held, &rest);
+            let end = self.code.emit(OpCode::Jump(0));
+            self.code.patch_jump(undefined);
+            self.emit_empty_slip();
+            self.code.patch_jump(end);
+            return true;
+        }
+        if matches!(op, TokenKind::NotAndThen) {
+            self.emit_empty_slip();
+        }
+        let end = self.code.emit(OpCode::Jump(0));
+        self.code.patch_jump(undefined);
+        if matches!(op, TokenKind::OrElse) {
+            self.code.emit(OpCode::Pop);
+        }
+        self.compile_on_topic(held, &rest);
+        self.code.patch_jump(end);
+        true
+    }
+
+    /// `rhs` with the container of the variable `topic` as its topic. A block
+    /// literal is called with it.
+    // Cost: O(n), n = nodes of `rhs`.
+    fn compile_on_topic(&mut self, topic: Expr, rhs: &Expr) {
+        if Self::andthen_rhs_is_block_literal(rhs) {
+            self.compile_expr(&Expr::CallOn {
+                target: Box::new(rhs.clone()),
+                args: vec![topic],
+            });
+            return;
+        }
+        self.in_topic_scope_if(true, |c| {
+            c.compile_stmt(&Stmt::Assign {
+                name: "_".to_string(),
+                expr: topic,
+                op: AssignOp::Bind,
+                target_is_sigilless: false,
+            });
+            c.compile_expr(rhs);
+        });
+    }
+
+    /// `Empty`, an empty Slip, vanishes in a list.
+    // Cost: O(1) plus the constant's lookup.
+    fn emit_empty_slip(&mut self) {
+        let empty = self.code.add_constant(Value::slip(vec![]));
+        self.code.emit(OpCode::LoadConst(empty));
+    }
+
     /// `a notandthen b notandthen c`: the first defined operand ends the whole
     /// chain with `Empty`; an undefined one is the topic of the next, and the
     /// last is the answer. Parentheses around `a notandthen b` keep it a value

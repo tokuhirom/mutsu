@@ -292,7 +292,7 @@ fn find_unescaped(text: &str, delim: &str) -> Option<usize> {
 /// Find the `>` that closes a stash subscript whose body may contain a nested
 /// angle-bracket construct, such as `CORE::<&infix:<+>>`. The first `>` closes
 /// the inner `infix:<...>` name; it is not the end of the stash subscript.
-fn find_angle_subscript_end(input: &str) -> Option<usize> {
+pub(super) fn find_angle_subscript_end(input: &str) -> Option<usize> {
     let mut nested = 0;
     for (index, ch) in input.char_indices() {
         match ch {
@@ -3287,7 +3287,7 @@ fn pseudo_stash_member(name: &str) -> Option<Expr> {
 /// The index expression for `MY::<...>`-style angle subscripts: several
 /// whitespace-separated words form a slice (`MY::<$x $y>`), a single word (or
 /// text containing a nested `<`, e.g. `&infix:<+>`) stays one literal key.
-fn stash_angle_index(symbol: &str) -> Expr {
+pub(super) fn stash_angle_index(symbol: &str) -> Expr {
     let words: Vec<&str> = symbol.split_whitespace().collect();
     if words.len() > 1 && !symbol.contains('<') {
         Expr::ArrayLiteral(

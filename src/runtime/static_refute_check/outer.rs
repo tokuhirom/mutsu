@@ -1,5 +1,6 @@
 //! The routine outside an EVAL'd unit that one of its calls reaches (#24135).
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::ast::ParamDef;
@@ -28,9 +29,8 @@ impl OuterCallee {
         self.signatures
             .iter()
             .map(|(params, return_type)| Declared {
-                params,
+                params: Cow::Borrowed(params.as_slice()),
                 return_type: return_type.as_deref(),
-                body: None,
             })
             .collect()
     }
@@ -45,7 +45,7 @@ impl Outer {
             callee
                 .declared()
                 .iter()
-                .map(|d| Interpreter::build_signature_string(d.params, d.return_type, None))
+                .map(|d| Interpreter::build_signature_string(&d.params, d.return_type, None))
                 .collect()
         };
         match (self, other) {
@@ -97,11 +97,17 @@ impl Interpreter {
         let ValueView::Sub(data) = value.view() else {
             return None;
         };
-        let signature = |routine: &Value| match routine.view() {
-            ValueView::Sub(data) => Some((
-                data.param_defs.clone(),
-                self.callable_return_type(routine),
-            )),
+        let signature = |routine: &Value, of_proto: bool| match routine.view() {
+            ValueView::Sub(data) => {
+                let params = match (data.param_defs.is_empty(), data.params.is_empty()) {
+                    (false, _) => data.param_defs.clone(),
+                    (true, false) => Arc::new(crate::ast::placeholder_params(&data.params, false)),
+                    // A `sub` may read `@_`, which nothing here shows.
+                    (true, true) if !of_proto => return None,
+                    (true, true) => Arc::default(),
+                };
+                Some((params, self.callable_return_type(routine)))
+            }
             _ => None,
         };
         let judged = |rules, signatures: Option<Vec<_>>| {
@@ -111,7 +117,7 @@ impl Interpreter {
         };
         if let Some(candidates) = data.env.get_sym(wk::multi_dispatch_candidates()) {
             if let Some(proto) = data.env.get_sym(wk::multi_dispatch_declared_proto()) {
-                return judged(Rules::Proto, signature(proto).map(|one| vec![one]));
+                return judged(Rules::Proto, signature(proto, true).map(|one| vec![one]));
             }
             // The body of the proto takes the call, whatever the candidates.
             if data.env.contains_key_sym(wk::multi_dispatch_proto()) {
@@ -120,12 +126,12 @@ impl Interpreter {
             let ValueView::Array(candidates, _) = candidates.view() else {
                 return Some(Outer::Unjudged);
             };
-            return judged(Rules::Multi, candidates.iter().map(signature).collect());
+            return judged(Rules::Multi, candidates.iter().map(|one| signature(one, false)).collect());
         }
         let named = data.name.with_str(|n| n == name);
         let routine = !data.is_bare_block && data.compiled_routine.is_some();
         (named && routine)
-            .then(|| judged(Rules::Only, signature(value).map(|one| vec![one])))
+            .then(|| judged(Rules::Only, signature(value, false).map(|one| vec![one])))
             .flatten()
     }
 }
