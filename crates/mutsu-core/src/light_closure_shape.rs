@@ -145,13 +145,24 @@ fn plain_routine_name(name: &str) -> bool {
                 || mutsu_syntax::core_routine_names::is_core_routine(name)))
 }
 
+/// Whether `name` is a `state` variable of `cc`.
+// Cost: O(s), s = `state` variables of `cc`.
+fn names_state(cc: &CompiledCode, name: Symbol) -> bool {
+    cc.state_locals
+        .iter()
+        .any(|(slot, _)| cc.local_sym(*slot) == Some(name))
+}
+
 /// The slot of the `state` variable `key` names, when the frame reads and
-/// writes it by that slot alone.
+/// writes it by that slot alone. A `$x` that is mirrored by name may be written
+/// there (`s///`); the ops the shape admits on an `@x` or `%x` all name its slot.
 // Cost: O(s), s = `state` variables of `cc`.
 fn state_slot(cc: &CompiledCode, key: Symbol) -> Option<u32> {
     let (slot, _) = cc.state_locals.iter().find(|(_, k)| *k == key)?;
-    let by_slot = !cc.needs_env_sync.get(*slot).copied().unwrap_or(false);
-    (by_slot && *slot < cc.locals.len()).then_some(*slot as u32)
+    let name = cc.locals.get(*slot)?;
+    let by_slot =
+        name.starts_with(['@', '%']) || !cc.needs_env_sync.get(*slot).copied().unwrap_or(false);
+    by_slot.then_some(*slot as u32)
 }
 
 /// The slot the op at `ip` stores into, or names on the way to a store by the
@@ -371,10 +382,7 @@ impl LightClosureShape {
                     bind_declaration: false,
                     shadows_by_name: false,
                     reset: DeclReset::Keep,
-                } if cc
-                    .state_locals
-                    .iter()
-                    .any(|(slot, _)| cc.local_sym(*slot) == Some(cc.const_sym(*name_idx))) => {}
+                } if names_state(cc, cc.const_sym(*name_idx)) => {}
                 // `state $x`: the call loads the slot from the store at entry
                 // and hands it back at exit, both by the slot.
                 OpCode::StateVarInitGuard(key, init) => {
@@ -387,7 +395,7 @@ impl LightClosureShape {
                 }
                 OpCode::StateVarInit(slot, _) if slot_in(declared, *slot) => {}
                 // An empty `state @x` or `state %x`.
-                OpCode::MarkShapedDeclContext | OpCode::MakeHash(0)
+                OpCode::MarkShapedDeclContext
                     if matches!(cc.ops.get(ip + 1), Some(OpCode::StateVarInit(..))) => {}
                 // Element stores and pushes into one, or into the container an
                 // `@x` or `%x` parameter shares.
@@ -829,11 +837,12 @@ impl LightClosureShape {
         {
             return None;
         }
-        // Every store to an enclosing variable is one of those above.
+        // Every store to an enclosing variable is one of those above. The
+        // compiler counts an element store into a `state` variable as one.
         if cc
             .free_var_container_writes
             .iter()
-            .any(|s| !captured_receivers.contains(s))
+            .any(|s| !(captured_receivers.contains(s) || names_state(cc, *s)))
             || cc
                 .free_var_writes
                 .iter()
