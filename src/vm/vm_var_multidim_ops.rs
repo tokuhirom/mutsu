@@ -1913,6 +1913,7 @@ impl Interpreter {
                 if is_positional {
                     dim = self.complex_subscript(dim)?;
                     dim = self.object_subscript(dim)?;
+                    dim = self.undefined_dimension_as_int(dim)?;
                 }
                 // One index, but the subscript is still a slice.
                 Ok(if itemized {

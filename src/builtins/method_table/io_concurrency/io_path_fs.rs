@@ -28,14 +28,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         "spurt",
         0,
         spurt_row,
-        RowFlags::NONE,
+        RowFlags::NONE.or(RowFlags::DEFINITE),
         &["append", "createonly", "enc"]
     ),
     row!(
         "spurt",
         1,
         spurt_row,
-        RowFlags::ANY_ARGS,
+        RowFlags::ANY_ARGS.or(RowFlags::DEFINITE),
         &["append", "createonly", "enc"]
     ),
     row!(
@@ -181,6 +181,15 @@ fn chown_row(
     Some(interp.io_path_chown(&ctx.attributes, named.pairs()))
 }
 
+/// `args` of a method that takes the path it writes to first, with that one
+/// coerced as an `IO()` parameter is.
+// Cost: as `coerced_path_arguments`.
+fn destination_args(interp: &mut Interpreter, args: &[Value]) -> Result<Vec<Value>, RuntimeError> {
+    let coerced =
+        interp.coerced_path_arguments(crate::runtime::coerced_paths::DESTINATION, args)?;
+    Ok(coerced.unwrap_or_else(|| args.to_vec()))
+}
+
 /// `IO::Path.copy($dest, :createonly)`.
 // Cost: O(p + d + b), p, d = path lengths, b = the file's size in bytes.
 fn copy_row(
@@ -190,7 +199,10 @@ fn copy_row(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(interp.io_path_copy_or_move(&ctx.attributes, "copy", &joined_args(args, named.pairs())))
+    Some(
+        destination_args(interp, &joined_args(args, named.pairs()))
+            .and_then(|args| interp.io_path_copy_or_move(&ctx.attributes, "copy", &args)),
+    )
 }
 
 /// `IO::Path.rename($dest, :createonly)`.
@@ -202,7 +214,10 @@ fn rename_row(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(interp.io_path_copy_or_move(&ctx.attributes, "rename", &joined_args(args, named.pairs())))
+    Some(
+        destination_args(interp, &joined_args(args, named.pairs()))
+            .and_then(|args| interp.io_path_copy_or_move(&ctx.attributes, "rename", &args)),
+    )
 }
 
 /// `IO::Path.move($dest, :createonly)`.
@@ -215,7 +230,10 @@ fn move_row(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(interp.io_path_copy_or_move(&ctx.attributes, "move", &joined_args(args, named.pairs())))
+    Some(
+        destination_args(interp, &joined_args(args, named.pairs()))
+            .and_then(|args| interp.io_path_copy_or_move(&ctx.attributes, "move", &args)),
+    )
 }
 
 /// `IO::Path.symlink($name, :absolute)`.
@@ -227,7 +245,10 @@ fn symlink_row(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(interp.io_path_symlink(&ctx.attributes, &joined_args(args, named.pairs())))
+    Some(
+        destination_args(interp, &joined_args(args, named.pairs()))
+            .and_then(|args| interp.io_path_symlink(&ctx.attributes, &args)),
+    )
 }
 
 /// `IO::Path.link($name)`.
@@ -239,7 +260,9 @@ fn link_row(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(interp.io_path_link(&ctx.attributes, args))
+    Some(
+        destination_args(interp, args).and_then(|args| interp.io_path_link(&ctx.attributes, &args)),
+    )
 }
 
 /// `IO::Path.readlink($CWD?)`.

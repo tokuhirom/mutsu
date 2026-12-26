@@ -889,7 +889,7 @@ impl Interpreter {
                     if kind == SubscriptKind::Positional
                         && crate::vm::vm_var_ops::is_type_object_index(&idx)
                     {
-                        return Err(crate::vm::vm_var_ops::type_object_index_error());
+                        return Err(self.type_object_index_error(&idx, Some(&target), None));
                     }
                     // A bare type object key coerces to "" (warning / user .Str)
                     // before lookup, matching the store/read paths.
