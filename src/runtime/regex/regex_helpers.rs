@@ -76,21 +76,6 @@ thread_local! {
     pub(crate) static INLINE_CAPTURE_SCOPE: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
 }
 
-/// The declarative-prefix length a bounded `** m..n` quantifier reports for
-/// LTM ranking, given its real `max`. Used only by the LTM NFA builder
-/// (`regex_ltm_nfa_build.rs`), which exists solely to measure, so this needs
-/// no `LTM_DECLARATIVE_MODE` gate the way a real-matching engine would.
-///
-/// Rakudo's `QRegex::NFA.quant` unrolls a bounded `** m..n` fully, but the
-/// declarative-prefix length it reports for LTM ranking never exceeds
-/// `min(m+1, n)`: past `m+1` repeats every further one lands on an NFA state
-/// the ranking has already scored, so it cannot lengthen the measured prefix
-/// ([#9637](https://github.com/tokuhirom/mutsu/issues/9637)).
-#[inline]
-pub(crate) fn bounded_declarative_max(min: usize, max: usize) -> usize {
-    max.min(min.saturating_add(1))
-}
-
 /// Marker for one live grammar-rule dynamic-variable frame.
 pub(crate) struct GrammarDynvarScopeGuard;
 
@@ -1106,7 +1091,9 @@ fn atom_name_mult(
 /// `ambient_list` alone: the alias binds once per THIS token's own match —
 /// its own quantifier collapses into that one binding, it does not repeat
 /// the alias (`$<n>=[\w]+` is a single Match, not a list, unless something
-/// OUTSIDE it repeats the whole aliased unit). Names nested inside the
+/// OUTSIDE it repeats the whole aliased unit). An alias on a capture group or
+/// on a subrule call is the exception: it names each iteration's own Match
+/// (`$<n>=(c)+`, `<alpha>+`). Names nested inside the
 /// atom instead contribute by `token_is_list` (ambient OR this token's own
 /// quantifier): a bare rule call like `<e>` really is invoked, and so
 /// captured, once per iteration of `<e>+` / `[ <e> ]+`. Sequential tokens
@@ -1156,6 +1143,18 @@ fn pattern_name_mult_uncached(pat: &RegexPattern) -> HashMap<crate::symbol::Symb
                 | RegexQuant::RepeatCode(_)
         ) || token.separator.is_some();
         let mut token_map: HashMap<crate::symbol::Symbol, NameMult> = HashMap::default();
+        // `<alpha>+` and `$<n>=(c)+` file one Match per iteration.
+        let per_iteration = token.subrule_call_capture
+            || token.force_list_capture
+            || matches!(
+                token.atom,
+                RegexAtom::CaptureGroup(_) | RegexAtom::Named(_)
+            );
+        let alias_mult = if token_is_list && per_iteration {
+            NameMult::Many
+        } else {
+            NameMult::One
+        };
         for alias in [
             token.named_capture.as_deref(),
             token.secondary_named_capture.as_deref(),
@@ -1166,7 +1165,7 @@ fn pattern_name_mult_uncached(pat: &RegexPattern) -> HashMap<crate::symbol::Symb
             if !alias.is_empty() {
                 let sym = crate::symbol::Symbol::intern(alias);
                 let entry = token_map.entry(sym).or_insert(NameMult::None);
-                *entry = (*entry).seq(NameMult::One);
+                *entry = (*entry).seq(alias_mult);
             }
         }
         for (name, m) in atom_name_mult(&token.atom, token_is_list) {

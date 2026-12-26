@@ -858,7 +858,7 @@ impl Interpreter {
                 let nth = a.nth.clone().unwrap_or(Value::NIL);
                 let text = self.regex_match_text(left);
                 let start = self.multi_match_scan_start(a, &text);
-                self.smart_match_nth(a, &nth, &text, start)
+                self.smart_match_nth(a, &nth, (left, &text), start)
             }
             // :c/:continue -- search from $/.to (or 0) onwards (non-anchored)
             (_, ValueView::RegexWithAdverbs(a))
@@ -875,7 +875,7 @@ impl Interpreter {
                     .unwrap_or_else(|| self.get_match_to_position());
                 if let Some(captures) = self.regex_match_with_captures_from(&pat, &text, start_pos)
                 {
-                    self.apply_single_regex_captures(&captures);
+                    self.file_single_match(captures, left, &text);
                     return true;
                 }
                 self.clear_match_state();
@@ -894,7 +894,7 @@ impl Interpreter {
                     .map(|n| crate::value::match_helpers::grapheme_to_cp_index(&text, n))
                     .unwrap_or_else(|| self.get_match_to_position());
                 if let Some(captures) = self.regex_match_with_captures_at(&pat, &text, start_pos) {
-                    self.apply_single_regex_captures(&captures);
+                    self.file_single_match(captures, left, &text);
                     return true;
                 }
                 self.clear_match_state();
