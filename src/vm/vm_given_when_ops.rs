@@ -136,6 +136,19 @@ impl Interpreter {
                         .unwrap_or(crate::ast::ReadonlyKind::Alias)
                 })
         });
+        // A sigilless name bound to a value (`-> \v` over a list's items) has no
+        // container to alias: the topic is that value (#24544).
+        let source_readonly_kind = source_readonly_kind.map(|kind| {
+            let is_value = kind == crate::ast::ReadonlyKind::Alias
+                && sigilless_source
+                && container_source_slot
+                    .is_some_and(|slot| self.term_slot_has_no_container(code, slot));
+            if is_value {
+                crate::ast::ReadonlyKind::Immutable
+            } else {
+                kind
+            }
+        });
         let source_readonly = source_readonly_kind.is_some();
         let topic_readonly =
             source_readonly || (topic_readonly && !(sigilless_source && alias_cell.is_some()));
