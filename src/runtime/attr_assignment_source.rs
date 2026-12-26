@@ -58,6 +58,15 @@ impl Interpreter {
         self.converted_attr_contents(owner, attr, sigil, &constraint, value)
     }
 
+    /// The shape the attribute `@!attr` of `class` is declared with.
+    // Cost: O(a), a = attributes of the class.
+    pub(crate) fn attr_declared_shape(&mut self, class: &str, attr: &str) -> Option<Vec<usize>> {
+        self.class_attributes_shared(class)
+            .iter()
+            .find(|a| a.sigil == '@' && a.name == attr)
+            .and_then(|a| a.declared_shape.clone())
+    }
+
     /// The items of [`Self::attr_assignment_source`], before the declared type
     /// converts them.
     // Cost: O(e), e = items of `value`; O(d) more when there is a `Nil`, d =
@@ -71,9 +80,24 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // An `is Type` container stores what it is given its own way.
         if sigil == '%'
-            && is_one_odd_item(&value)
+            && (is_one_odd_item(&value) || is_plain_object(&value))
             && self.types.attribute_is_type_in_mro(class, attr).is_none()
         {
+            if crate::builtins::map_hash_coerce::is_code_or_regex(&value) {
+                let what = match self.get_attr_type_constraint(class, attr) {
+                    Some(constraint) => {
+                        match crate::runtime::types::split_object_hash_constraint(&constraint) {
+                            (element, Some(key)) => format!("Hash[{element},{key}]"),
+                            (element, None) => format!("Hash[{element}]"),
+                        }
+                    }
+                    None => "Hash".to_string(),
+                };
+                return Err(crate::builtins::map_hash_coerce::code_only_error(&what));
+            }
+            if is_plain_object(&value) {
+                return self.coerce_object_to_hash(value);
+            }
             return crate::runtime::utils::build_hash_from_items(vec![value]);
         }
         if sigil == '%'
@@ -90,15 +114,14 @@ impl Interpreter {
                 value.deref_container(),
             ));
         }
+        // An attribute with a declared shape keeps it.
+        if sigil == '@' {
+            if let Some(dims) = self.attr_declared_shape(class, attr) {
+                return self.shaped_attr_value(class, attr, &dims, Some(&value));
+            }
+        }
         // A shaped array gives its elements to an attribute without a shape.
         if sigil == '@' && is_shaped(&value) {
-            let has_shape = self
-                .class_attributes_shared(class)
-                .iter()
-                .any(|a| a.sigil == sigil && a.name == attr && a.declared_shape.is_some());
-            if has_shape {
-                return Ok(value);
-            }
             return Ok(match self.assign_from_shaped(None, &value)? {
                 Some(elements) => elements,
                 None => Value::real_array(crate::runtime::value_to_list(&value)),
@@ -504,7 +527,18 @@ fn is_one_odd_item(value: &Value) -> bool {
             | ValueView::Rat(..)
             | ValueView::FatRat(..)
             | ValueView::BigRat(..)
-    )
+            | ValueView::Package(_)
+            | ValueView::Version { .. }
+    ) || crate::builtins::map_hash_coerce::is_code_or_regex(&bare)
+}
+
+/// Whether `value` is an object that is no `Match`: what a hash takes from it
+/// is up to its class ([`Interpreter::coerce_object_to_hash`]).
+// Cost: O(1).
+fn is_plain_object(value: &Value) -> bool {
+    value.with_deref(|value| {
+        matches!(value.view(), ValueView::Instance { .. }) && !value.is_match_instance()
+    })
 }
 
 /// Whether assigning `value` to a container of `sigil` stores a `Nil`.
