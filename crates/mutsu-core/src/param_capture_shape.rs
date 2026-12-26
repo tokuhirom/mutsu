@@ -60,7 +60,7 @@ pub(crate) fn computes_with_elements(cc: &CompiledCode, slot: u32) -> bool {
 
 /// The operators that answer a value computed from their operands' values.
 // Cost: O(1).
-fn is_operator(op: &OpCode) -> bool {
+pub(crate) fn is_operator(op: &OpCode) -> bool {
     matches!(
         op,
         OpCode::Add
@@ -95,5 +95,11 @@ fn is_operator(op: &OpCode) -> bool {
             | OpCode::Spaceship
             | OpCode::Cmp
             | OpCode::Leg
+            | OpCode::Gcd
+            | OpCode::Lcm
+            | OpCode::Before
+            | OpCode::After
+            | OpCode::Eqv
+            | OpCode::StringRepeat
     )
 }

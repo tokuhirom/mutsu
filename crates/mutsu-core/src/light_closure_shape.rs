@@ -503,7 +503,7 @@ impl LightClosureShape {
                     slot: u32::MAX,
                     upvalue,
                 } if *upvalue != u32::MAX
-                    && ip + 2 == cc.ops.len()
+                    && ends_body(cc, ip + 2)
                     && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell))
                     && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
                 {
@@ -863,44 +863,15 @@ impl LightClosureShape {
     /// touching no variable, frame or control flow outside the body.
     // Cost: O(1).
     pub(crate) fn op_is_pure(op: &OpCode) -> bool {
-        matches!(
-            op,
-            OpCode::LoadConst(_)
+        crate::param_capture_shape::is_operator(op)
+            || matches!(
+                op,
+                OpCode::LoadConst(_)
                 | OpCode::LoadNil
                 | OpCode::LoadTrue
                 | OpCode::LoadFalse
-                | OpCode::Add
-                | OpCode::Sub
-                | OpCode::Mul
-                | OpCode::Div
-                | OpCode::Mod
-                | OpCode::Pow
-                | OpCode::Negate
-                | OpCode::IntDiv
-                | OpCode::IntMod
                 | OpCode::InfixMin { .. }
                 | OpCode::InfixMax { .. }
-                | OpCode::Not
-                | OpCode::BoolCoerce
-                | OpCode::NumCoerce
-                | OpCode::StrCoerce
-                | OpCode::Concat
-                | OpCode::StringConcat(_)
-                | OpCode::NumEq
-                | OpCode::NumNe
-                | OpCode::NumLt
-                | OpCode::NumLe
-                | OpCode::NumGt
-                | OpCode::NumGe
-                | OpCode::StrEq
-                | OpCode::StrNe
-                | OpCode::StrLt
-                | OpCode::StrGt
-                | OpCode::StrLe
-                | OpCode::StrGe
-                | OpCode::Spaceship
-                | OpCode::Cmp
-                | OpCode::Leg
                 | OpCode::StrictEq
                 | OpCode::StrictNe
                 | OpCode::BitAnd
@@ -934,13 +905,25 @@ impl LightClosureShape {
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
                 // Value constructors over stack operands.
                 | OpCode::MakeRange
+                | OpCode::MakeRangeExcl
+                | OpCode::MakeRangeExclStart
+                | OpCode::MakeRangeExclBoth
+                | OpCode::JunctionAny
+                | OpCode::JunctionAll
+                | OpCode::JunctionOne
+                | OpCode::JunctionAnyN(_)
+                | OpCode::JunctionAllN(_)
+                | OpCode::JunctionOneN(_)
+                | OpCode::ListRepeat { fresh: false }
+                | OpCode::SetElem
+                | OpCode::SetCont
                 | OpCode::MakeSlip
                 | OpCode::MakeListSlip(0)
                 | OpCode::MakeArray(_)
                 | OpCode::MakeArrayOfRefs(_)
                 | OpCode::ContainerizePair
                 | OpCode::DeitemizeZen
-        )
+            )
     }
 }
 
@@ -961,6 +944,14 @@ fn gated_callee(op: &OpCode) -> Option<&RwArgCallee> {
 // Cost: O(1), a short name compare.
 fn joins_values(op: &str) -> bool {
     matches!(op, "" | "," | "=>" | "~" | "+" | "-" | "*" | "/")
+}
+
+/// Whether what is on the stack before op `at` is the body's value: `at` is
+/// the end, or the jump there of a branch (`$c ?? $x !! 0`).
+// Cost: O(1).
+fn ends_body(cc: &CompiledCode, at: usize) -> bool {
+    let end = cc.ops.len();
+    at == end || matches!(cc.ops.get(at), Some(OpCode::Jump(target)) if *target as usize == end)
 }
 
 /// The storage name of an ordinary `$` variable: no sigil, twigil, package or
