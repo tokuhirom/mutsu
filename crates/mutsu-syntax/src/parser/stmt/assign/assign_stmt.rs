@@ -707,7 +707,9 @@ pub(in crate::parser) fn is_list_infix_source(source: &Expr) -> bool {
             matches!(meta.as_str(), "X" | "Z" | "S")
                 && !crate::rakuast::function_meta::is_assignment_op(op)
         }
-        Expr::InfixFunc { name, .. } => name == "minmax",
+        Expr::InfixFunc { name, .. } => {
+            name == "minmax" || matches!(name.trim_matches('^'), "..." | "…")
+        }
         // `1 ^... 5` is the sequence without its first element.
         // Any other call around one is a statement prefix (`lazy 1 ... 5`).
         Expr::MethodCall { target, name, .. } => name.as_str() == "skip" && is_sequence(target),

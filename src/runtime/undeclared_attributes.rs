@@ -9,7 +9,7 @@
 use super::registration_class::AttrValidationCtx;
 use super::registration_class_attr::undeclared_attr_symbol_error;
 use super::*;
-use crate::ast::{ParamDef, PhaserKind, attr_twigils};
+use crate::ast::{PackageKind, ParamDef, PhaserKind, RoutineDeclarator, attr_twigils};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
 
 /// The setting's roles that declare no attribute. Others do: `Enumeration` has
@@ -78,6 +78,8 @@ impl<'ast> Visit<'ast> for DeclaredAttributes {
 #[derive(Default)]
 struct UnitAttributes {
     by_type: HashMap<String, DeclaredAttributes>,
+    /// The unit has a method, in a type or not.
+    has_method: bool,
 }
 
 impl UnitAttributes {
@@ -168,10 +170,28 @@ impl<'ast> Visit<'ast> for UnitAttributes {
                     does_roles.iter().map(|role| role.resolve().to_string()).collect();
                 self.add(name.as_str(), body, &composes);
             }
+            Stmt::MethodDecl { .. } => self.has_method = true,
             _ => {}
         }
         walk_stmt(self, stmt);
     }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        self.has_method |= is_method_literal(expr);
+        walk_expr(self, expr);
+    }
+}
+
+/// Whether `expr` is `method { }` or `submethod { }`.
+// Cost: O(1).
+fn is_method_literal(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::AnonSubParams {
+            declarator: RoutineDeclarator::Method | RoutineDeclarator::Submethod,
+            ..
+        }
+    )
 }
 
 /// Whether `stmt` holds an attribute declaration of the class it stands in.
@@ -196,6 +216,13 @@ struct UndeclaredAttributes {
     enclosing: Option<Enclosing>,
     /// The full names of the packages the walk is in.
     packages: Vec<String>,
+    /// The kind of the innermost package that is no type.
+    package_kind: PackageKind,
+    /// The walk is in a method that stands in no type, where no attribute is.
+    /// Without a method there is no `self`, which is another error.
+    in_typeless_method: bool,
+    /// Whether such a method is judged.
+    judges_methods: bool,
     line: i64,
     found: Option<RuntimeError>,
 }
@@ -217,6 +244,10 @@ impl UndeclaredAttributes {
         let Some(bare) = name.strip_prefix('!').filter(|bare| !bare.is_empty()) else {
             return;
         };
+        if self.judges_methods && self.enclosing.is_none() && self.in_typeless_method {
+            self.report(no_attributes_error(self.package_kind, format!("{sigil}!{bare}")));
+            return;
+        }
         let Some(Enclosing {
             attributes: Some(attributes),
             name,
@@ -308,10 +339,19 @@ impl<'ast> Visit<'ast> for UndeclaredAttributes {
                 self.enter(name.resolve().to_string(), "class", stmt, body);
                 return;
             }
-            Stmt::Package { name, is_unit: false, .. } => {
+            Stmt::Package { name, is_unit: false, kind, .. } => {
                 self.packages.push(self.full_name(name, false));
+                let outer = std::mem::replace(&mut self.package_kind, *kind);
                 walk_stmt(self, stmt);
+                self.package_kind = outer;
                 self.packages.pop();
+                return;
+            }
+            Stmt::Package { kind, .. } => self.package_kind = *kind,
+            Stmt::MethodDecl { .. } => {
+                let outer = std::mem::replace(&mut self.in_typeless_method, true);
+                walk_stmt(self, stmt);
+                self.in_typeless_method = outer;
                 return;
             }
             Stmt::SetLine(line, _) => self.line = *line,
@@ -322,7 +362,10 @@ impl<'ast> Visit<'ast> for UndeclaredAttributes {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if self.found.is_none() {
+            let outer = self.in_typeless_method;
+            self.in_typeless_method |= is_method_literal(expr);
             walk_expr(self, expr);
+            self.in_typeless_method = outer;
         }
     }
 
@@ -355,18 +398,40 @@ impl UndeclaredAttributes {
     }
 }
 
-/// Refuses a unit whose classes use attributes they do not declare.
+/// The error for the attribute `name` used in a method of a `module` or a
+/// `package`, the mainline's included.
+// Cost: O(n), n = the length of `name`.
+fn no_attributes_error(kind: PackageKind, name: String) -> RuntimeError {
+    let kind = kind.as_str();
+    let message = format!("A {kind} cannot have attributes, but you tried to declare '{name}'");
+    let mut attrs = ValueMap::default();
+    attrs.insert("message".to_string(), Value::str(message));
+    attrs.insert("name".to_string(), Value::str(name));
+    attrs.insert("package-kind".to_string(), Value::str(kind.to_string()));
+    RuntimeError::typed("X::Attribute::Package", attrs)
+}
+
+/// Refuses a unit whose classes use attributes they do not declare, or whose
+/// methods use one where no class is. `in_object` tells that the unit is run
+/// where a `self` is, so that its attributes may be meant.
 // Cost: O(n), n = size of the unit's AST.
-pub(crate) fn check_undeclared_attributes(stmts: &[Stmt]) -> Result<(), RuntimeError> {
+pub(crate) fn check_undeclared_attributes(
+    stmts: &[Stmt],
+    in_object: bool,
+) -> Result<(), RuntimeError> {
     let mut unit = UnitAttributes::default();
     walk_stmts(&mut unit, stmts);
-    if unit.by_type.is_empty() {
+    let judges_methods = unit.has_method && !in_object;
+    if unit.by_type.is_empty() && !judges_methods {
         return Ok(());
     }
     let mut checker = UndeclaredAttributes {
         unit,
         enclosing: None,
         packages: Vec::new(),
+        package_kind: PackageKind::Package,
+        in_typeless_method: false,
+        judges_methods,
         line: 0,
         found: None,
     };

@@ -20,7 +20,9 @@ impl Interpreter {
                     // args = [seed, waypoint1, waypoint2, ..., endpoint]
                     // Each waypoint can be a list: first element is endpoint for
                     // previous segment, whole list is seed for next segment.
-                    self.eval_chained_sequence(args, exclude_end)?
+                    // `^...^` leaves out the last value of a lone segment
+                    // only: a chain keeps every endpoint, as in Rakudo.
+                    self.eval_chained_sequence(args, false)?
                 } else {
                     let left = args[0].clone();
                     let right = args.last().cloned().unwrap_or(Value::NIL);
@@ -48,6 +50,12 @@ impl Interpreter {
                     if let Some(new_result) = new_result {
                         result = new_result;
                     }
+                }
+                // A sequence is a `Seq`, as `a ... b` written out is.
+                if let ValueView::Array(items, kind) = result.view()
+                    && !kind.is_itemized()
+                {
+                    result = Value::seq(items.iter().cloned().collect());
                 }
                 return Ok(Some(result));
             }

@@ -91,6 +91,23 @@ fn header_expr<'a>(
     crate::parser::expr::precedence::brace_goal::ending_at_brace(|| parse(input))
 }
 
+/// Parse the header of a control statement whose block follows it.
+// Cost: as `parse`, plus O(w), w = white space after the header.
+fn block_header<'a>(
+    input: &'a str,
+    parse: impl FnOnce(&'a str) -> PResult<'a, Expr>,
+) -> PResult<'a, Expr> {
+    let (rest, header) = header_expr(input, parse)?;
+    missing_block::require_block(input, &header, rest)?;
+    Ok((rest, header))
+}
+
+/// The condition of a control statement whose block follows it.
+// Cost: as `block_header`.
+fn block_condition(input: &str) -> PResult<'_, Expr> {
+    block_header(input, condition_expr_inner)
+}
+
 fn condition_expr_inner(input: &str) -> PResult<'_, Expr> {
     match expression(input) {
         Ok((rest, cond)) => {
@@ -162,6 +179,7 @@ pub use for_params::{FOR_UNPACK, FOR_UNPACK_ARRAY, indexed_unpack_name};
 mod given_when;
 mod labeled_loop;
 mod loop_repeat;
+mod missing_block;
 pub mod parsed_block;
 pub use parsed_block::{finish, parsed_block};
 mod pointy_param;

@@ -69,3 +69,34 @@ pub(super) fn read_file_record(
         }
     }
 }
+
+impl super::IoHandleState {
+    /// Move past a UTF-8 byte order mark at the very start of a regular file
+    /// read as UTF-8 text, and say whether there was one.
+    // Cost: O(1); up to four system calls at the start of the file, one after.
+    pub(super) fn skip_leading_bom(&mut self) -> Result<bool, RuntimeError> {
+        const BOM: &[u8] = b"\xEF\xBB\xBF";
+        let utf8 = matches!(self.encoding.to_lowercase().as_str(), "" | "utf-8" | "utf8");
+        let Some(file) = self.file.as_mut().filter(|_| utf8 && !self.bin) else {
+            return Ok(false);
+        };
+        // A pipe or a device has no position to go back to.
+        if !matches!(file.stream_position(), Ok(0))
+            || !file.metadata().is_ok_and(|meta| meta.is_file())
+        {
+            return Ok(false);
+        }
+        let failed =
+            |err| super::exit_aware_read::read_error(err, "Reading from filehandle failed");
+        let mut start = Vec::with_capacity(BOM.len());
+        Read::by_ref(file)
+            .take(BOM.len() as u64)
+            .read_to_end(&mut start)
+            .map_err(failed)?;
+        let found = start == BOM;
+        if !found {
+            file.seek(std::io::SeekFrom::Start(0)).map_err(failed)?;
+        }
+        Ok(found)
+    }
+}

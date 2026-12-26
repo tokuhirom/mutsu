@@ -214,6 +214,12 @@ impl Interpreter {
             }
             RowCombine::SmartMatch => Ok(row.into_iter().next().unwrap_or(Value::NIL)),
             RowCombine::Infix(op) => {
+                // Rakudo hands `infix:<...>` the row as its one argument, so
+                // `1 Z... 3` is `(1 3)` and `1 X^... 3` leaves out the 1.
+                if Self::is_sequence_infix(op.as_str()) {
+                    let name = Self::normalize_unicode_infix(op.as_str());
+                    return self.call_infix_routine(name, &[Value::array(row)]);
+                }
                 let shape = crate::compiled_operator::InfixShape::lower(op.as_str());
                 if row.len() > 2 {
                     return self.combine_long_row(op.as_str(), shape.as_ref(), row);
