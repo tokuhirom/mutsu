@@ -9,6 +9,7 @@
 
 use crate::ast::ParamDef;
 use crate::regex_tree::RegexTree;
+use crate::symbol::Symbol;
 use std::sync::Arc;
 
 /// Source-level adverb spellings retained on a regex literal, for its
@@ -33,6 +34,9 @@ pub struct RegexLitData {
     /// The verbatim declaration text of a grammar `token`/`rule`/`regex` or
     /// an anonymous declarator term (`Regex.gist`).
     pub declared_source: Option<Arc<str>>,
+    /// The name a declarator term was written with (`anon token x { }`).
+    #[serde(default)]
+    pub name: Option<Symbol>,
     pub kind: RegexLitKind,
 }
 
@@ -84,6 +88,7 @@ impl RegexLit {
             pattern: Arc::new(pattern),
             source_tree: None,
             declared_source: None,
+            name: None,
             kind: RegexLitKind::Plain,
         }))
     }
@@ -95,6 +100,7 @@ impl RegexLit {
             pattern: Arc::new(pattern),
             source_tree: None,
             declared_source: None,
+            name: None,
             kind: RegexLitKind::Adverbs(Box::new(adverbs)),
         }))
     }
@@ -106,6 +112,7 @@ impl RegexLit {
             pattern: Arc::new(pattern),
             source_tree: None,
             declared_source: None,
+            name: None,
             kind: RegexLitKind::Code {
                 signature: signature.map(Arc::new),
             },
@@ -119,6 +126,7 @@ impl RegexLit {
             pattern: Arc::clone(&self.0.pattern),
             source_tree: Some(Arc::new(tree)),
             declared_source: self.0.declared_source.clone(),
+            name: self.0.name,
             kind: self.0.kind.clone(),
         }))
     }
@@ -128,6 +136,36 @@ impl RegexLit {
     pub fn with_declared_source(mut self, source: &str) -> Self {
         Arc::make_mut(&mut self.0).declared_source = Some(Arc::from(source));
         self
+    }
+
+    /// This literal as the regex of a declaration with the parameters
+    /// `params`.
+    // Cost: O(p), p = the parameters.
+    pub fn with_params(mut self, params: &[ParamDef]) -> Self {
+        Arc::make_mut(&mut self.0).kind = RegexLitKind::Code {
+            signature: (!params.is_empty()).then(|| Arc::new(params.to_vec())),
+        };
+        self
+    }
+
+    /// This literal with `pattern` as its execution pattern.
+    // Cost: O(1).
+    pub fn with_pattern(mut self, pattern: String) -> Self {
+        Arc::make_mut(&mut self.0).pattern = Arc::new(pattern);
+        self
+    }
+
+    /// This literal with the name it was declared by (`Regex.name`).
+    // Cost: O(1).
+    pub fn with_name(mut self, name: Symbol) -> Self {
+        Arc::make_mut(&mut self.0).name = Some(name);
+        self
+    }
+
+    /// The name of a declarator term.
+    // Cost: O(1).
+    pub fn name(&self) -> Option<Symbol> {
+        self.0.name
     }
 
     /// The declaration text, for a declared or declarator-term regex.

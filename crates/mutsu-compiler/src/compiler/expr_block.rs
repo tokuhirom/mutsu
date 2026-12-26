@@ -1,5 +1,15 @@
 use super::*;
 
+/// The regex a `token`/`rule`/`regex` declaration with the body `body`
+/// declares.
+// Cost: O(1).
+fn declared_regex(body: &[Stmt]) -> Option<&crate::ast::regex_lit::RegexLit> {
+    match body {
+        [Stmt::Expr(Expr::Literal(literal))] => literal.as_regex(),
+        _ => None,
+    }
+}
+
 impl Compiler {
     /// The type a variable declared with a `::NAME` type (`tc`) gets.
     ///
@@ -1870,6 +1880,31 @@ impl Compiler {
                 }
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.code.emit(OpCode::GetCodeVar(name_idx));
+            }
+            // `my $r = token a { a }`: a class takes the method `a`, and the
+            // value is the regex itself, which no `&a` names (#24688).
+            Stmt::TokenDecl {
+                name,
+                body,
+                param_defs,
+                is_my: false,
+                is_our: false,
+                ..
+            }
+            | Stmt::RuleDecl {
+                name,
+                body,
+                param_defs,
+                is_my: false,
+                is_our: false,
+                ..
+            } if declared_regex(body).is_some() => {
+                self.compile_stmt(stmt);
+                if let Some(regex) = declared_regex(body) {
+                    let regex = regex.clone().with_name(*name);
+                    let regex = regex.with_params(param_defs);
+                    self.compile_expr(&Expr::Literal(crate::ast::Literal::regex_lit(regex)));
+                }
             }
             // `my $r = my token a { a }`: the declaration evaluates to the
             // Regex it declares, read back through its `&a` (#22962).

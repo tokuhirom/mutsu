@@ -2,8 +2,7 @@
 //! `module` or `package`. rakudo worries about each (#24685).
 
 use super::Ctx;
-use crate::ast::regex_lit::RegexLit;
-use crate::ast::{Literal, PackageKind, SrcSpan, Stmt};
+use crate::ast::{PackageKind, SrcSpan, Stmt};
 use crate::parser::primary::span_text;
 
 /// Where the methods declared at a point of the walk go.
@@ -106,27 +105,6 @@ impl Ctx {
             line: self.line,
             at,
         });
-    }
-
-    /// [`Self::check_useless_method`] for a `token x { }` that is a term.
-    // Cost: O(1), and for a named regex O(s + w), s = length of the statement,
-    // w = worries so far.
-    pub(super) fn check_useless_regex(&mut self, literal: &Literal) {
-        if self.method_home == MethodHome::Class {
-            return;
-        }
-        let Some(source) = literal.as_regex().and_then(RegexLit::declared_source) else {
-            return;
-        };
-        let name = RULE_DECLARATORS
-            .iter()
-            .find_map(|word| source.strip_prefix(word))
-            .and_then(|rest| rest.split(|c: char| matches!(c, '{' | '(')).next())
-            .and_then(|rest| rest.split_whitespace().next());
-        if let Some(name) = name {
-            let name = name.to_string();
-            self.check_useless_method(&name, None);
-        }
     }
 
     /// Where the statement at hand writes `name` after `token`, `rule` or

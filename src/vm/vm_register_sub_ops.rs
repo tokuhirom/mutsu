@@ -1602,6 +1602,12 @@ impl Interpreter {
         plan_idx: u32,
     ) -> Result<(), RuntimeError> {
         let plan = &code.token_decl_plans[plan_idx as usize];
+        // Outside every class a has-scoped rule goes nowhere: neither `<name>`
+        // nor `&name` finds it (#24688).
+        let has_scoped = !(plan.is_my || plan.is_our || plan.is_export);
+        if has_scoped && !self.in_class_package() {
+            return Ok(());
+        }
         let name = plan.name.resolve();
         // A `my regex` in a routine or block closes over its frame (#17872).
         // Boxed before the body's regex value snapshots its closure below, so

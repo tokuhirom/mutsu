@@ -619,10 +619,6 @@ impl VisitMut for Ctx {
                 self.note_placeholder('$', n);
                 self.reference_var('$', n);
             }
-            Expr::Literal(literal) => {
-                self.check_useless_regex(literal);
-                walk_expr_mut(self, expr);
-            }
             // The body binds where the heredoc starts, here; whether it means
             // the same where it is written is settled once the walk gets there.
             Expr::HeredocInterpolation(content, closes) => self.start_heredoc(content, *closes),

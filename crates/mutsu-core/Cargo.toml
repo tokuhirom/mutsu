@@ -23,6 +23,7 @@ mutsu-syntax = { path = "../mutsu-syntax", version = "=2.0.0" }
 num-bigint = { version = "0.5", features = ["serde"] }
 num-traits = "0.2"
 num-integer = "0.1"
+memchr = "2.8"
 unicode-normalization = "0.1"
 wasm-bindgen = { version = "0.2", optional = true }
 rustc-hash = "2.1.1"

@@ -1,4 +1,4 @@
-use super::anon_regex::{anon_regex_value, parse_anon_regex_signature};
+use super::anon_regex::{anon_regex_term, named_regex_term};
 use crate::ast::{Expr, RoutineDeclarator, Stmt, make_anon_sub, spelled::Spelling};
 use crate::parser::expr::{
     expression, expression_no_sequence, parse_fat_arrow_value, should_wrap_whatevercode, term_expr,
@@ -31,7 +31,6 @@ use crate::parser::primary::misc::{
     anon_role_expr_scoped, mark_anon_package_decl, parse_block_body, parse_block_body_routine,
     parse_tracked_block_body,
 };
-use crate::parser::stmt::class::token_body::parse_raw_braced_regex_body;
 use crate::parser::stmt::keyword;
 
 /// Read a `method` / `submethod` declarator keyword, returning what follows it
@@ -1336,6 +1335,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 .iter()
                 .any(|kw| keyword(kw, r_ws).is_some())
             {
+                let (after, word) = crate::parser::stmt::ident_pub(r_ws)?;
+                if let Some(term) = anon_regex_term(r_ws, &word, after)? {
+                    return Ok(term);
+                }
                 return identifier_or_call(r_ws);
             }
             // `anon subset NAME of T where ...`: the subset's type object,
@@ -1617,45 +1620,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             }
         }
         "token" | "regex" | "rule" => {
-            // Anonymous declarator term: `token { ... }`, and — since rakudo's
-            // `regex_def` is `<deflongname>? <signature>? '{' <p6regex> '}'`,
-            // with the name and the signature independently optional —
-            // `token ( $x ) { ... }` too. The signature rides on the produced
-            // Regex value (there is no named `token_defs` entry to hang it on),
-            // so a `<&$re('a')>` subrule reference can bind it.
-            let kind = match name.as_str() {
-                "rule" => crate::regex_tree::RegexDeclKind::Rule,
-                "regex" => crate::regex_tree::RegexDeclKind::Regex,
-                _ => crate::regex_tree::RegexDeclKind::Token,
-            };
-            let (r, _) = ws(rest)?;
-            // `token :: { a }` / `token enum { a }` (from `anon token a { }`):
-            // a name before the body names no installed routine (#22962).
-            // TODO: keep the name on the Regex value (`.name`).
-            let r = match r
-                .strip_prefix("::")
-                .or_else(|| {
-                    crate::parser::stmt::ident_pub(r)
-                        .ok()
-                        .map(|(after, _)| after)
-                })
-                .map(ws)
-            {
-                Some(Ok((after, _))) if after.starts_with('{') => after,
-                _ => r,
-            };
-            if r.starts_with('{') {
-                let (r_body, pat) = parse_raw_braced_regex_body(r)?;
-                let value = anon_regex_value(input, r, r_body, &pat, kind, None)?;
-                return Ok((r_body, Expr::Literal(crate::ast::Literal::regex_lit(value))));
+            if let Some(term) = named_regex_term(input, rest)? {
+                return Ok(term);
             }
-            if r.starts_with('(')
-                && let Ok((r, param_defs)) = parse_anon_regex_signature(r)
-                && r.starts_with('{')
-            {
-                let (r_body, pat) = parse_raw_braced_regex_body(r)?;
-                let value = anon_regex_value(input, r, r_body, &pat, kind, Some(param_defs))?;
-                return Ok((r_body, Expr::Literal(crate::ast::Literal::regex_lit(value))));
+            if let Some(term) = anon_regex_term(input, &name, rest)? {
+                return Ok(term);
             }
         }
         "gather" if !rest.starts_with('(') => {

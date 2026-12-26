@@ -77,6 +77,14 @@ pub fn sym_adverb_inner(inner: &str) -> &str {
     if trimmed.is_empty() { inner } else { trimmed }
 }
 
+/// Whether a rule named `name` may use `<sym>` in its body.
+// Cost: O(n), n = length of the name.
+pub fn names_sym(name: &str) -> bool {
+    [":sym<", ":sym«", ":<"]
+        .iter()
+        .any(|sym| name.contains(sym))
+}
+
 pub fn parse_token_like_name(input: &str) -> PResult<'_, String> {
     let (mut rest, mut name) = ident(input)?;
     loop {
