@@ -43,6 +43,9 @@ thread_local! {
     /// env a rule's parameters and a pattern's hoisted scalars are bound in.
     static ENCLOSING_REGEX_MY_VARS: RefCell<std::collections::HashSet<String>> =
         RefCell::new(std::collections::HashSet::new());
+    /// The `:my multi …` and `:my proto …` clauses of the regex parse(s) in
+    /// flight, in order, for [`with_multi_candidates`].
+    static ENCLOSING_REGEX_MULTIS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Restores [`ENCLOSING_REGEX_VARS`] to its entry state, so a sub-pattern's own
@@ -50,6 +53,7 @@ thread_local! {
 pub struct EnclosingRegexVarsGuard(
     std::collections::HashSet<String>,
     std::collections::HashSet<String>,
+    usize,
 );
 
 impl EnclosingRegexVarsGuard {
@@ -58,7 +62,8 @@ impl EnclosingRegexVarsGuard {
     pub fn enter() -> (Self, std::collections::HashSet<String>) {
         let snapshot = ENCLOSING_REGEX_VARS.with(|s| s.borrow().clone());
         let my_snapshot = ENCLOSING_REGEX_MY_VARS.with(|s| s.borrow().clone());
-        (Self(snapshot.clone(), my_snapshot), snapshot)
+        let multis = ENCLOSING_REGEX_MULTIS.with(|s| s.borrow().len());
+        (Self(snapshot.clone(), my_snapshot, multis), snapshot)
     }
 }
 
@@ -66,6 +71,7 @@ impl Drop for EnclosingRegexVarsGuard {
     fn drop(&mut self) {
         ENCLOSING_REGEX_VARS.with(|s| *s.borrow_mut() = std::mem::take(&mut self.0));
         ENCLOSING_REGEX_MY_VARS.with(|s| *s.borrow_mut() = std::mem::take(&mut self.1));
+        ENCLOSING_REGEX_MULTIS.with(|s| s.borrow_mut().truncate(self.2));
     }
 }
 
@@ -90,6 +96,26 @@ pub fn declare_enclosing_regex_my_var(name: &str) {
     ENCLOSING_REGEX_MY_VARS.with(|s| {
         s.borrow_mut().insert(name.to_string());
     });
+}
+
+/// The code a `:my` clause runs. A `multi` or `proto` runs together with the
+/// ones the pattern declared before it: a candidate is only callable through
+/// a dispatcher that knows them all, and nothing keeps them registered between
+/// two clauses.
+// Cost: O(m), m = length of the pattern's `multi` and `proto` clauses.
+pub fn with_multi_candidates(clause: String) -> String {
+    let is_multi = clause
+        .split_whitespace()
+        .nth(1)
+        .is_some_and(|word| matches!(word, "multi" | "proto"));
+    if !is_multi {
+        return clause;
+    }
+    ENCLOSING_REGEX_MULTIS.with(|s| {
+        let mut multis = s.borrow_mut();
+        multis.push(clause);
+        multis.join(";\n")
+    })
 }
 
 /// Is `name` a scalar an in-regex `:my`/`:let` of a pattern still being

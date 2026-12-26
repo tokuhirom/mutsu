@@ -163,14 +163,35 @@ impl Interpreter {
 
     /// Call an assignment-form replacement thunk for one match, which it
     /// binds as its own `$/` (see `Compiler::compile_subst_replacement_thunk`).
-    // Cost: O(1) plus the thunk's own run.
+    ///
+    /// The variables the pattern declares are the thunk's further parameters:
+    /// each gets the value it had when the match ended.
+    // Cost: O(p) plus the thunk's own run, p = the thunk's parameters.
     pub(super) fn call_subst_thunk(
         &mut self,
         thunk: &Value,
         match_obj: Value,
+        caps: &SubstMatchCaps,
     ) -> Result<String, RuntimeError> {
         let saved_topic = self.env().get("_").cloned();
-        let result = self.call_value(thunk.clone(), vec![match_obj]);
+        let mut args = vec![match_obj];
+        if let ValueView::Sub(data) = thunk.view() {
+            args.extend(data.params.iter().skip(1).map(|name| {
+                let vars = caps
+                    .spans
+                    .as_ref()
+                    .map(crate::runtime::RegexCaptures::regex_vars);
+                // A constant is kept under its spelling.
+                vars.and_then(|vars| {
+                    vars.get(name).or_else(|| {
+                        crate::term_names::term_spelling(name).and_then(|term| vars.get(term))
+                    })
+                })
+                .cloned()
+                .unwrap_or_else(|| Value::package(crate::sym!("Any")))
+            }));
+        }
+        let result = self.call_value(thunk.clone(), args);
         if let Some(topic) = saved_topic {
             self.env_mut().insert("_".to_string(), topic);
         }

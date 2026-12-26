@@ -526,6 +526,23 @@ impl Interpreter {
         )
     }
 
+    /// [`Interpreter::eval_block_value_cached_reporting_writes`] for a body
+    /// that has no cache id.
+    pub(crate) fn eval_block_value_reporting_writes(
+        &mut self,
+        body: &[Stmt],
+        free_var_writes_out: &mut Vec<String>,
+    ) -> Result<Value, RuntimeError> {
+        self.eval_block_value_inner(
+            body,
+            CarrierBody::Unowned,
+            false,
+            None,
+            Some(free_var_writes_out),
+            None,
+        )
+    }
+
     /// Run a chunk the compiler built from a signature expression (ADR-0133)
     /// with `eval_block_value`'s carrier semantics — topic restore, block
     /// scope, lexical registry/code-env undo, `let` restore — and without
@@ -805,7 +822,14 @@ impl Interpreter {
             // cell: give it one here, so the closure's write reaches this env
             // through it (ADR-12529 §3, slice 46), and report the name so the
             // caller carries the value out like a direct write.
-            for sym in &code.needs_cell_free_vars {
+            // So does a routine it declares (`:my sub f { $calls++ }`); one of
+            // an `EVAL` unit writes the variable by name.
+            let by_routines: &[Symbol] = if is_eval_unit {
+                &[]
+            } else {
+                &code.needs_cell_named_sub_free
+            };
+            for sym in code.needs_cell_free_vars.iter().chain(by_routines) {
                 if sym.with_str(|s| s.starts_with(['@', '%', '&'])) {
                     continue;
                 }
