@@ -7,3 +7,5 @@
 - `\qq[…]`, `\q[…]` and `\qw[…]` work in `q/ /`, `Q:q/ /` and `‘ ’`, with whitespace before the delimiter too. As in rakudo, `\qq(…)` with nothing in between is no quote.
 - `‘ ’` strings know the escapes of `q`: `\\` and `\’`.
 - More method calls interpolate: `"$x.&{ … }()"`, `"$x.&(&f)()"`, `"$x.Str::uc()"`, `"$x.*uc()"` and the private `"$self!name()"`.
+
+A compile error inside the condition of an `if`, `unless`, `elsif` or `when` (`if "\d" { }`, `if $x ~~ /a{2}/ { }`) is reported as itself; it used to come out as "Confused" at the keyword.

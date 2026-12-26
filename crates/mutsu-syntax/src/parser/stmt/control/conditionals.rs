@@ -21,7 +21,7 @@ fn conditional_expr_inner(input: &str) -> PResult<'_, Expr> {
             }
             Ok((rest, cond))
         }
-        Err(_) => condition_expr_inner(input),
+        Err(error) => more_specific(error, condition_expr_inner(input)),
     }
 }
 

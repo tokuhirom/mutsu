@@ -610,7 +610,8 @@ fn parse_inline_quote<'a>(
     let Some(first) = input.chars().next() else {
         return Ok(None);
     };
-    if first.is_alphanumeric() {
+    // A colon starts an adverb, and is no delimiter.
+    if first.is_alphanumeric() || first == ':' {
         return Ok(None);
     }
     let mut flags = flags.clone();
