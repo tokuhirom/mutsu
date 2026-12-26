@@ -1724,6 +1724,10 @@ pub struct Compiler {
     /// Native storage and arithmetic need the target (`int64`), while runtime
     /// diagnostics retain the source alias (`time`).
     pub type_aliases: HashMap<String, String>,
+    /// While a scope's routines are hoisted: the types the scope declares
+    /// ahead of the routine at hand, spelled and registered
+    /// ([`Compiler::hoist_subs_in_order`]).
+    hoist_types_seen: Vec<(String, Option<String>)>,
     /// Type aliases visible from an enclosing compiler (routine/closure body).
     pub outer_type_aliases: HashMap<String, String>,
     /// When `Some`, every `my`/`state` variable declaration compiled while the
@@ -2805,6 +2809,7 @@ impl Compiler {
             static_class: None,
             static_class_hidden: false,
             type_aliases: HashMap::new(),
+            hoist_types_seen: Vec::new(),
             outer_type_aliases: HashMap::new(),
             block_decl_tracker: Vec::new(),
             decl_scope_depth: 0,
@@ -3707,10 +3712,10 @@ impl Compiler {
     ///
     /// Cost: O(s + r), s = scope frames, r = active routine declarations.
     pub fn amp_binding_state(&self, name: &str) -> AmpBinding {
-        if name.contains("::") {
+        let sym = Symbol::intern(name);
+        if crate::qualified::is_qualified(sym) {
             return AmpBinding::None;
         }
-        let sym = Symbol::intern(name);
         let key = crate::symbol::amp_sym(sym).as_str();
         // The innermost local scope frame binding `&name` (its depth, frame
         // index + 1); an enclosing compiler's frame is below every local one.

@@ -717,7 +717,7 @@ impl Compiler {
     }
 
     fn is_start_call(expr: &Expr) -> bool {
-        matches!(expr, Expr::Call { name, .. } if name.resolve() == "start")
+        matches!(expr, Expr::Call { name, .. } if name.as_str() == "start")
     }
 
     pub(super) fn compile_stmt(&mut self, stmt: &Stmt) {
@@ -2346,17 +2346,7 @@ impl Compiler {
                         if marks.shaped {
                             self.code.emit(OpCode::MarkShapedDeclContext);
                         }
-                        // For % variables with QuantHash `is` traits, skip hash coercion
-                        // so the trait handler gets the raw array/list value.
-                        let has_quant_hash_trait = name.starts_with('%')
-                            && custom_traits.iter().any(|(t, _)| {
-                                let base = t.split('[').next().unwrap_or(t);
-                                matches!(
-                                    base,
-                                    "BagHash" | "SetHash" | "MixHash" | "Bag" | "Set" | "Mix"
-                                )
-                            });
-                        if has_quant_hash_trait {
+                        if Self::declares_quant_hash(name, custom_traits) {
                             self.code.emit(OpCode::MarkBindContext);
                         }
                         if scalar_bind_decont {
@@ -3156,7 +3146,7 @@ impl Compiler {
                 // values %r` writes through). Normalize it to the method form so
                 // it reuses the values-alias write-back path.
                 if let Expr::Call { name, args, .. } = iterable
-                    && name.resolve() == "values"
+                    && name.as_str() == "values"
                     && args.len() == 1
                     && matches!(args[0], Expr::HashVar(_) | Expr::ArrayVar(_))
                     && !self.routine_name_taken(*name, "values")
@@ -5447,6 +5437,7 @@ impl Compiler {
                 if *is_my && !name.as_str().is_empty() {
                     self.code.my_declared_sym.insert(*name);
                     self.code.my_declared_enum_sym.insert(*name);
+                    self.record_scope_type_decl(stmt);
                     // A unit-level routine called from the block keeps
                     // resolving the spelling to the unit's type (#23541).
                     // A closure reads the block's type (#17711).
