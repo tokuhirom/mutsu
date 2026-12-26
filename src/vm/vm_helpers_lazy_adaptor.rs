@@ -55,12 +55,12 @@ pub(super) fn is_item_seq(v: &Value) -> bool {
         && matches!(v.view(), ValueView::Seq(body) if matches!(body.view(), crate::value::SeqView::ItemSeq))
 }
 
-/// Whether `v` is an operand a cross product cannot finish: an infinite Range
-/// or a genuinely lazy list. A finite lazy list (a gather, a closure sequence
-/// with an endpoint) is reified instead.
+/// Whether `v` is an operand a cross product may not finish: an infinite
+/// Range, a genuinely lazy list, or one whose source is still open (a gather,
+/// a closure sequence that has not met its end).
 pub(crate) fn is_infinite_operand(v: &Value) -> bool {
     match v.view() {
-        ValueView::LazyList(ll) => ll.is_genuinely_lazy(),
+        ValueView::LazyList(ll) => ll.is_genuinely_lazy() || ll.draws_on_open_source(),
         ValueView::Array(..) | ValueView::Seq(_) => lazy_segments(v).is_some(),
         _ => is_unbounded_operand(v),
     }

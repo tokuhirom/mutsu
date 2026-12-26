@@ -40,6 +40,7 @@ pub(super) use method_decl::{
     method_decl_body_my, submethod_decl,
 };
 pub(super) use param_inner::parse_single_param;
+pub(super) use param_inner::reserved_shape;
 pub use param_inner::{param_spans, reject_shape_in_parens};
 pub(in crate::parser) use type_constraint::check_invalid_type_smiley;
 pub(super) use type_constraint::smiley_after_type_arguments;
@@ -48,7 +49,9 @@ pub(super) use type_constraint::{
     strip_type_capture,
 };
 pub(super) use where_constraint::parse_optional_where;
-pub(super) use where_constraint::{reject_placeholder_or_twigil_param, reserved_twigil};
+pub(super) use where_constraint::{
+    reject_numeric_param, reject_placeholder_or_twigil_param, reserved_twigil,
+};
 
 /// This module's per-unit thread-locals, for [`crate::parser::unit_state::suspend`].
 // Cost: O(1).

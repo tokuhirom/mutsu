@@ -145,3 +145,39 @@ pub fn check_parts<'a>(name: &Symbol, args: &'a [Expr]) -> Option<(&'a Expr, &'a
     };
     Some((value, sig, count(min)?, count(max)?))
 }
+
+/// The calls `(value, "name")` that read one named argument of a value's
+/// Capture and ask whether it is there; `OpCode::UnpackNamed`.
+const UNPACK_NAMED: &str = "__mutsu_unpack_named";
+const UNPACK_HAS_NAMED: &str = "__mutsu_unpack_has_named";
+
+/// The named argument `key` of the Capture of `target_name`'s value, or
+/// whether it has one.
+// Cost: O(|key|).
+pub fn named_part_expr(target_name: &str, key: &str, exists: bool) -> Expr {
+    Expr::Call {
+        name: Symbol::intern(if exists {
+            UNPACK_HAS_NAMED
+        } else {
+            UNPACK_NAMED
+        }),
+        args: vec![
+            Expr::Var(target_name.to_string()),
+            Expr::Literal(Literal::str(key.to_string())),
+        ],
+        listop: false,
+    }
+}
+
+/// The value, the key and the `exists` of a [`named_part_expr`] call.
+// Cost: O(1).
+pub fn named_part_call<'a>(name: &Symbol, args: &'a [Expr]) -> Option<(&'a Expr, &'a str, bool)> {
+    let exists = *name == crate::sym!(UNPACK_HAS_NAMED);
+    if !exists && *name != crate::sym!(UNPACK_NAMED) {
+        return None;
+    }
+    let [value, Expr::Literal(key)] = args else {
+        return None;
+    };
+    Some((value, key.as_str()?, exists))
+}

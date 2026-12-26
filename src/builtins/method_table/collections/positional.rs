@@ -39,7 +39,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "AT-POS",
         arity: 1,
         handler: Handler::Interp(at_pos_interp),
-        flags: RowFlags::NONE,
+        flags: RowFlags::ANY_ARGS,
         named: &[],
     },
     MethodRow {
@@ -47,7 +47,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "AT-POS",
         arity: 1,
         handler: Handler::Interp(at_pos_interp),
-        flags: RowFlags::NONE,
+        flags: RowFlags::ANY_ARGS,
         named: &[],
     },
     MethodRow {

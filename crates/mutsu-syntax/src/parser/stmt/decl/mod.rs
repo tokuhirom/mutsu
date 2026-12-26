@@ -21,6 +21,8 @@ mod my_decl_assign;
 mod my_decl_dispatch;
 mod my_decl_helpers;
 mod pragma_args;
+mod refused_variable;
+pub(in crate::parser::stmt) use refused_variable::refusal;
 mod type_arg_decl;
 mod use_decl;
 mod use_experimental;

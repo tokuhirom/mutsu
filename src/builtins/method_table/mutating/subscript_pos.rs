@@ -17,7 +17,7 @@
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, ReceiverPlace, RowFlags};
 use crate::runtime::Interpreter;
-use crate::runtime::methods::make_not_enough_dimensions_error;
+use crate::runtime::methods::{make_not_enough_dimensions_error, pos_index};
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
@@ -38,18 +38,6 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Array", "DELETE-POS", 1, delete_pos),
     row!("List", "ASSIGN-POS", 2, assign_pos),
 ];
-
-/// A non-negative index, or `None` for anything else.
-// Cost: O(1).
-fn index_of(idx: &Value) -> Option<usize> {
-    match idx.view() {
-        ValueView::Int(i) if i >= 0 => Some(i as usize),
-        ValueView::Num(f) if f >= 0.0 => Some(f as usize),
-        // An allomorph (`IntStr`) indexes by its numeric part.
-        ValueView::Mixin(inner, _) => index_of(inner),
-        _ => None,
-    }
-}
 
 /// `Array.ASSIGN-POS($index, $value)`: store `$value` at `$index`, growing the
 /// array (the gap stays a hole). Answers what it stored.
@@ -82,7 +70,7 @@ pub(super) fn assign_pos(
             shape.len(),
         )));
     }
-    let Some(index) = index_of(idx) else {
+    let Some(index) = pos_index(idx) else {
         // `@a[-1] = $v` refuses the same way.
         return Some(Err(RuntimeError::new(format!(
             "Index out of range. Is: {}, should be in 0..^Inf",
@@ -241,7 +229,7 @@ fn delete_pos(
             "Cannot delete from a natively typed array",
         )));
     }
-    let Some(index) = index_of(&args[0]) else {
+    let Some(index) = pos_index(&args[0]) else {
         return Some(Err(RuntimeError::new(
             "Cannot DELETE-POS with a negative index",
         )));

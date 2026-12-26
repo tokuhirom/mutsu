@@ -289,6 +289,8 @@ impl Interpreter {
         // iterable arg, iterate it to get the list of streams.
         let effective_args: Vec<Value> = if args.len() == 1 {
             match args[0].view() {
+                // The numbers of a `Range` are columns of one row (`zip(1..4)`).
+                _ if args[0].is_range() => crate::runtime::utils::value_to_list(&args[0]),
                 ValueView::Array(_items, kind) if kind.is_itemized() => args.to_vec(),
                 ValueView::Array(items, _) => items.iter().cloned().collect(),
                 ValueView::Seq(items) => items.iter().cloned().collect(),

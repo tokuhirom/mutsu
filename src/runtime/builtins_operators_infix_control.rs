@@ -30,6 +30,7 @@ impl Interpreter {
                 };
 
                 if exclude_start {
+                    result = self.gather_stream(result);
                     // Remove the first element
                     let new_result = match result.view() {
                         ValueView::Array(items, kind) if !items.is_empty() => {

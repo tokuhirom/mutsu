@@ -266,6 +266,8 @@ impl OpCode {
             | OpCode::SlipArgCells(..)
             | OpCode::DeSlip
             | OpCode::UnpackCheck { .. }
+            | OpCode::UnpackFits { .. }
+            | OpCode::UnpackNamed { .. }
             | OpCode::Decont
             | OpCode::DecontListElems
             | OpCode::DeitemizeForBind

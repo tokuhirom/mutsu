@@ -3,7 +3,6 @@ use super::super::helpers::{ws, ws1};
 use super::super::parse_result::{MISSING_BLOCK, PError, PResult, opt_char, parse_char};
 
 use crate::ast::{Expr, ParamDef, Stmt, collect_placeholders_shallow};
-use crate::symbol::Symbol;
 
 use super::decl::parse_array_shape_suffix;
 use super::sub;
@@ -199,7 +198,7 @@ pub(super) use for_loops::{
 pub(super) use for_params::parse_for_params;
 pub(super) use given_when::{default_stmt, given_stmt, when_stmt};
 pub(super) use labeled_loop::labeled_loop_stmt;
-pub(super) use loop_repeat::{loop_stmt, repeat_stmt};
+pub(super) use loop_repeat::{bracketed_content, loop_stmt, repeat_stmt};
 pub(super) use pointy_param::parse_pointy_param;
 pub use react::whenever_stmt;
 pub use react::{react_block, react_stmt};
