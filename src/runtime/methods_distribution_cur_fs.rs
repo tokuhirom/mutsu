@@ -191,7 +191,7 @@ impl Interpreter {
                 }
                 let unit_name = self.unit_name_for_source(&short_name_str, &source_path);
                 self.note_need_only(&unit_name);
-                let loaded = self.load_module_from_repo(&unit_name, source_path, repo_root);
+                let loaded = self.load_needed_unit(&unit_name, source_path, repo_root);
                 self.module.precomp_enabled = saved_precomp;
                 let precompiled = loaded?;
                 crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())

@@ -60,7 +60,8 @@ impl Interpreter {
         {
             // The declaring module's own code means its lexical package, also
             // beside a global package of the spelling.
-            if let Some(own) = self.lexical_package_key(name.as_str()) {
+            let is_own_code = self.unit_is_running(unit);
+            if is_own_code && let Some(own) = self.lexical_package_key(name.as_str()) {
                 return self
                     .lexicals
                     .our_table()
@@ -69,7 +70,7 @@ impl Interpreter {
             }
             // Any other code means the global package, when there is one: the
             // lexical one's variables are stored apart from it.
-            if self.unit_is_running(unit) || self.types.is_known_package(top.as_str()) {
+            if is_own_code || self.types.is_known_package(top.as_str()) {
                 return None;
             }
             let split = split_qualified_var(name)?;

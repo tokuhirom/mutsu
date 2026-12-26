@@ -711,7 +711,10 @@ impl Interpreter {
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, true);
         let func_keys_before: HashSet<Symbol> = self.types.routines().functions.keys_materialized().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.types.routines().proto_functions);
+        // The module its exports belong to, as for a `need` statement.
+        self.module.module_load_stack.push(module.to_string());
         let result = self.load_module_inner(module, Some((source_path, None, repo_root)));
+        self.module.module_load_stack.pop();
         self.settle_infix_decls();
         self.module.suppress_exports = saved_suppress;
         self.module.loading_without_import = saved_no_import;
@@ -1302,6 +1305,7 @@ impl Interpreter {
             // with -- or silently overwrite -- a same-named one the loading
             // scope already declared.
             let hidden_toplevel = self.hide_toplevel_global_routines();
+            let hidden_first_unit = self.hide_first_unit_routines(module);
             let functions_before_body = std::sync::Arc::clone(&self.types.routines().functions);
             // The importer's hoisted `multi`s are already registered; they are
             // lexical to it and must not take part in this module's dispatch
@@ -1955,6 +1959,7 @@ impl Interpreter {
             // ran to completion -- a partial/aborted load must not leave them
             // hidden.
             self.restore_toplevel_global_routines(hidden_toplevel);
+            self.restore_first_unit_routines(hidden_first_unit);
             // Invalidate name-keyed resolution caches.
             self.invalidate_fn_resolution_since(&fn_keys_before_epilogue);
             // The export below (`sub EXPORT`, hidden export routines coming
