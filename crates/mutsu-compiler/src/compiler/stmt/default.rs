@@ -14,6 +14,23 @@ impl Compiler {
             .is_some_and(|c| c.is_ascii_uppercase())
     }
 
+    /// Whether a declaration makes a `%` variable a QuantHash (`is SetHash`):
+    /// its store then skips the hash coercion, so that the trait is handed the
+    /// initializer as written.
+    // Cost: O(t), t = the declaration's traits.
+    pub(in crate::compiler) fn declares_quant_hash(
+        name: &str,
+        traits: &[(String, Option<Expr>)],
+    ) -> bool {
+        name.starts_with('%')
+            && traits.iter().any(|(t, _)| {
+                matches!(
+                    t.split('[').next().unwrap_or(t),
+                    "BagHash" | "SetHash" | "MixHash" | "Bag" | "Set" | "Mix"
+                )
+            })
+    }
+
     /// The constant naming the first type-named trait of a declaration
     /// (`OpCode::StashVarDeclInit`).
     // Cost: O(t), t = the declaration's traits.

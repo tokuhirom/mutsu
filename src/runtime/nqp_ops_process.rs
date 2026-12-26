@@ -131,7 +131,7 @@ impl Interpreter {
                 if let Some(list) = args.get(1)
                     && let ValueView::Array(items, _) = list.view()
                     && let Some(joined) =
-                        crate::builtins::str_prim::join_str_values(items.as_slice(), &sep)
+                        crate::builtins::str_prim::join_plain_values(items.as_slice(), &sep)
                 {
                     return Some(Ok(Value::str(joined)));
                 }

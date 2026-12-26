@@ -41,7 +41,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for AttrRefScan {
                     self.may_read = true;
                 }
             }
-            Expr::Call { name, .. } if matches!(name.resolve().as_str(), "EVAL" | "EVALFILE") => {
+            Expr::Call { name, .. } if matches!(name.as_str(), "EVAL" | "EVALFILE") => {
                 self.may_read = true;
             }
             // A CORE term keyword (`Nil`, `False`) in a compunit that imported

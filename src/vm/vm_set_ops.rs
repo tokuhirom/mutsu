@@ -177,7 +177,7 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         refuse_lazy_sets(&left, &right)?;
         self.run_unread_set_operands(&left, &right)?;
-        let (left, right) = self.walk_set_operands(left, right)?;
+        let (left, right) = self.walk_set_operands(None, left, right)?;
         crate::runtime::apply_set_equality(&left, &right)
     }
 
@@ -212,16 +212,45 @@ impl Interpreter {
     }
 
     /// [`Self::pop_set_operands_unwalked`]'s operands
-    /// read as the element lists the built-in operator walks.
+    /// read as the element lists the built-in operator walks: `op` folds them,
+    /// a comparison has none.
     // Cost: O(e) for a list or a user `Iterable` instance, e = its elements; O(1) otherwise.
     pub(super) fn walk_set_operands(
         &mut self,
+        op: Option<runtime::SetOp>,
         left: Value,
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
         Self::unhandled_failure_error(&left)?;
         Self::unhandled_failure_error(&right)?;
-        Ok((self.walk_set_operand(left)?, self.walk_set_operand(right)?))
+        let left = self.walk_set_operand(left)?;
+        let right = self.walk_set_operand(right)?;
+        if op.is_some_and(|op| adds_lists_whole(op, &left, &right)) {
+            return Ok((left, right));
+        }
+        Ok((self.flat_set_operand(left)?, self.flat_set_operand(right)?))
+    }
+
+    /// The elements a set operator folds of the list `operand`: a list inside
+    /// it contributes its own (`(1, (2, 3))` has three), except where it is in
+    /// a Scalar, as every element of an `Array` is. Any other operand is
+    /// itself.
+    // Cost: O(e), e = elements, those of nested lists included; O(l), l = the
+    // operand's own elements, when none is a list.
+    pub(crate) fn flat_set_operand(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        let nested = match operand.view() {
+            ValueView::Array(_, kind) if kind.is_real_array() || kind.is_lazy() => false,
+            ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) => operand
+                .as_list_items()
+                .is_some_and(|items| items.iter().any(may_be_list)),
+            _ => false,
+        };
+        if !nested {
+            return Ok(operand);
+        }
+        let flat = self.builtin_flat(std::slice::from_ref(&operand))?;
+        let items = flat.as_list_items().map(|items| items.to_vec());
+        Ok(items.map_or(operand, Value::array))
     }
 
     /// One operand of [`Self::walk_set_operands`]; `(elem)` and `(cont)` read
@@ -321,7 +350,7 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
-        let (left, right) = self.walk_set_operands(left, right)?;
+        let (left, right) = self.walk_set_operands(Some(op), left, right)?;
         let result = runtime::set_op_values(op, &left, &right)?;
         let result = self.keep_set_element_type(op, &left, result)?;
         self.stack.push(result);
@@ -361,6 +390,34 @@ impl Interpreter {
         self.apply_quanthash_element_param(&of, elements)?;
         Ok(self.tag_quanthash_type(result, &name, &base, &of))
     }
+}
+
+/// Whether `op` is `(+)` over two lists, which counts their elements as they
+/// are: `(1, (2, 3)) (+) (9,)` has three. Beside anything else each list is
+/// coerced to a Bag or a Mix, which flattens it.
+// Cost: O(1).
+pub(crate) fn adds_lists_whole(op: runtime::SetOp, left: &Value, right: &Value) -> bool {
+    let is_list = |value: &Value| {
+        matches!(
+            value.view(),
+            ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Hash(_)
+        ) || value.is_range()
+    };
+    op == runtime::SetOp::Addition && is_list(left) && is_list(right)
+}
+
+/// Whether `flat` could descend into the list element `item`.
+// Cost: O(1).
+fn may_be_list(item: &Value) -> bool {
+    !item.is_scalar_leaf()
+        && !matches!(
+            item.view(),
+            ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
+        )
 }
 
 /// Whether `needle` is one of the elements a range counts through: its start

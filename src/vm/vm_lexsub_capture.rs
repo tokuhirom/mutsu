@@ -605,7 +605,7 @@ impl Interpreter {
     /// The shared cell behind local `slot` (`name`) of the running frame,
     /// boxing the local in place when it holds a plain value. `None` for a
     /// local whose storage is elsewhere (`state`, `our`), one not yet
-    /// initialized, or one a type constraint keeps unboxed.
+    /// initialized (a parameter is, also to Nil).
     fn box_local_for_lexsub_capture(
         &mut self,
         code: &CompiledCode,
@@ -641,7 +641,7 @@ impl Interpreter {
             }
             return Some(cur);
         }
-        if cur.is_nil() || self.type_constrained_unboxable(name) {
+        if cur.is_nil() && !code.param_locals.contains(&code.locals_sym[slot]) {
             return None;
         }
         let boxed = cur.into_container_ref();
@@ -767,7 +767,7 @@ impl Interpreter {
             }
             return Some(cur);
         }
-        if cur.is_nil() || sym.with_str(|name| self.type_constrained_unboxable(name)) {
+        if cur.is_nil() && !code.param_locals.contains(&sym) {
             return None;
         }
         let boxed = cur.into_container_ref();
