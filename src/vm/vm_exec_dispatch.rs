@@ -968,7 +968,10 @@ impl Interpreter {
                 }
                 // A qualified variable of a package not merged here stores
                 // into its own, autovivified store (#13942).
-                if let Some(key) = self.unmerged_package_var_key(code.const_sym(*name_idx)) {
+                if let Some(key) = self
+                    .unmerged_package_var_key(code.const_sym(*name_idx))
+                    .or_else(|| self.nested_package_var_key(code.const_sym(*name_idx)))
+                {
                     name = key.as_str().to_string();
                 }
                 // Outer-lexical write fallback (symmetric with the GetGlobal read

@@ -48,13 +48,25 @@ impl EndWalker<'_> {
 
     pub(super) fn stmts(&mut self, stmts: &[Stmt]) {
         let mark = self.lexicals.len();
+        let outer_path = self.package_path.len();
         self.depth += 1;
         for s in stmts {
             // Walk first, then record: a `my $x` is visible to what FOLLOWS it,
             // which is the only place an `END` could legally mention it.
             self.visit_stmt(s);
             self.declare(s);
+            // `unit module Foo;` holds what follows it: its packages' `our`
+            // symbols are `Foo::In::v`, not `In::v` (#24694).
+            if let Stmt::Package {
+                name,
+                is_unit: true,
+                ..
+            } = s
+            {
+                self.package_path.push(name.as_str().to_string());
+            }
         }
+        self.package_path.truncate(outer_path);
         self.depth -= 1;
         self.lexicals.truncate(mark);
     }

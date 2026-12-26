@@ -34,22 +34,42 @@ pub(crate) fn written_package_name(name: &str) -> std::borrow::Cow<'_, str> {
 impl Interpreter {
     /// `key` (`tmp::Foo`, `$X::v`, `@X::a`) with its head replaced by the
     /// storage name of the lexical package the head is bound to here
-    /// (`tmp\0<id>::Foo`); `None` when the key is not qualified or its head is
-    /// not a lexical package in scope.
-    // Cost: O(s) amortized, s = segments of the key (memoized splits, one env
-    // probe for the head).
+    /// (`tmp\0<id>::Foo`), or by the full name of a package nested in the
+    /// running one (`$In::v` is `$Foo::In::v` in `module Foo`, #24694); `None`
+    /// when the key is not qualified or its head is no such package.
+    // Cost: O(s + d) amortized, s = segments of the key (memoized splits, one
+    // env probe for the head), d = depth of the running package.
     pub(crate) fn lexical_package_key(&self, key: &str) -> Option<Symbol> {
         let key_sym = Symbol::intern(key);
         let var = crate::qualified::split_qualified_var(key_sym)?;
         let qualifier = Symbol::intern(var.pkg);
         let segments = crate::qualified::segments(qualifier);
         let (&head, rest) = segments.split_first()?;
-        let storage = self.lexical_package_storage(head)?;
+        let storage = self
+            .lexical_package_storage(head)
+            .or_else(|| self.nested_package(head))?;
         let package = rest.iter().fold(storage, |pkg, &segment| {
             crate::qualified::qualified(pkg, segment)
         });
         let member = Symbol::intern(&format!("{}{}", var.sigil, var.bare));
         Some(crate::qualified::qualified_var(package, member))
+    }
+
+    /// The full name of the variable a store to `name` means, when `name`
+    /// starts with a package nested in the running one and the store holds the
+    /// variable: `Foo::In::v` for `In::v` in `module Foo` (#24694). Stored as
+    /// spelled, it would stay behind for another unit's `In`.
+    // Cost: O(1) for an unqualified name, in `GLOBAL`, and for a name the store
+    // holds as spelled; else as `lexical_package_key`.
+    pub(crate) fn nested_package_var_key(&self, name: Symbol) -> Option<Symbol> {
+        if !crate::qualified::is_qualified(name)
+            || crate::qualified::is_global_package(self.current_package_sym())
+            || self.lexicals.our_table().contains_key(name.as_str())
+        {
+            return None;
+        }
+        self.lexical_package_key(name.as_str())
+            .filter(|key| *key != name && self.lexicals.our_table().contains_key(key.as_str()))
     }
 
     /// The storage name (`tmp\0<id>`) of the lexical package `head` is bound
@@ -120,6 +140,13 @@ impl Interpreter {
         {
             return Some(Symbol::intern(&nested));
         }
+        self.nested_package(head)
+    }
+
+    /// The package `head` that the running package, or one around it, declares
+    /// inside itself: `Foo::In` for `In` in `module Foo { module In { } }`.
+    // Cost: O(d), d = depth of the running package (two probes for each).
+    fn nested_package(&self, head: Symbol) -> Option<Symbol> {
         crate::qualified::package_ancestors(self.current_package_sym())
             .filter(|pkg| !crate::qualified::is_global_package(*pkg))
             .map(|pkg| crate::qualified::qualified(pkg, head))
