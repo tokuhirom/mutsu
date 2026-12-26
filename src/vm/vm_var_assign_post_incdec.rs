@@ -519,6 +519,14 @@ impl Interpreter {
             self.stack.push(if return_new { new_val } else { old });
             return Ok(());
         }
+        let idx_val = if is_positional {
+            idx_val
+        } else {
+            match container.as_ref() {
+                Some(target) => self.hash_key_through_str(target, idx_val)?,
+                None => idx_val,
+            }
+        };
         // Resolve a WhateverCode / Whatever index (`@a[*-1]++`, `@a[*-2]--`)
         // against the container's length before using it as the key — otherwise
         // the raw closure stringifies to a bogus key and the increment is lost.

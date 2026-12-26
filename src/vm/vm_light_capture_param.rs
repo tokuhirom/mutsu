@@ -15,7 +15,7 @@ impl Interpreter {
     /// How `arg` becomes an element of a `|c` Capture, or `None` when it needs
     /// the general binder (`capture_container_impl`).
     // Cost: O(1) env probes; O(n) for an Array argument, n = its elements.
-    fn light_capture_element_bind(
+    pub(super) fn light_capture_element_bind(
         &self,
         arg: &Value,
         caller_code: Option<&CompiledCode>,

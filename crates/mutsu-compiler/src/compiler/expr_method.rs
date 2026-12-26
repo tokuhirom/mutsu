@@ -911,6 +911,7 @@ impl Compiler {
                 let slot = self.local_map.get(&var_name).copied();
                 let name_idx = self.code.add_constant(Value::str(var_name));
                 self.emit_lex_import_subscript(*delete_positional);
+                self.note_subscript_key(delete_index, *delete_positional);
                 self.code.emit(OpCode::DeleteIndexNamed(
                     name_idx,
                     slot,
@@ -1112,6 +1113,7 @@ impl Compiler {
             {
                 self.compile_vivifying_receiver_base(index_target);
                 self.compile_subscript_index(index);
+                self.note_subscript_key(index, *is_positional);
                 self.code.emit(OpCode::Index {
                     is_positional: *is_positional,
                 });
@@ -1429,6 +1431,7 @@ impl Compiler {
         {
             self.compile_vivifying_receiver_base(index_target);
             self.compile_subscript_index(index);
+            self.note_subscript_key(index, *is_positional);
             self.code.emit(OpCode::Index {
                 is_positional: *is_positional,
             });
