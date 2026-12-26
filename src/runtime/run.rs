@@ -754,6 +754,7 @@ impl Interpreter {
         // So are the types its declarations name.
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
+            .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)))
             .and(unknown_traits)
             .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts))
             .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
@@ -862,7 +863,8 @@ impl Interpreter {
         // behind the types of the prologue, which may type them.
         crate::ast::prefix_phaser_decls::enter_first(&mut body_main, prologue_len);
         self.update_raku_version_from_parser();
-        self.check_eval_param_type_constraints(&body_main)?;
+        self.check_eval_param_type_constraints(&body_main)
+            .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)))?;
         self.check_type_capture_inheritance(&body_main)
             .map_err(crate::error_render::untyped_compile_error)?;
         self.preregister_top_level_subs(&body_main)?;
