@@ -21,7 +21,10 @@
 //! variables stay, and so do those of a package body, whose statements run
 //! apart from its routines, and the unit's own top-level list.
 
+use std::slice;
+
 use crate::ast::bind_decl::BindKind;
+use crate::ast::scope_members;
 use crate::ast::var_marks::TermMark;
 use crate::ast::{AssignOp, ConstantSigil, Expr, Literal, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr, walk_stmt, walk_stmts};
@@ -235,31 +238,23 @@ fn declare_list(body: &mut Vec<Stmt>, params: &[String], outer: &[String]) {
 /// Add the variables that `stmt`, a statement of a list, declares there.
 // Cost: O(s), s = declarations `stmt` was lowered to.
 fn add_declared(stmt: &Stmt, names: &mut Vec<String>) {
-    match stmt {
-        crate::ast::sequence!(inner) => inner.iter().for_each(|stmt| add_declared(stmt, names)),
-        _ => names.extend(declared_key(stmt)),
-    }
+    names.extend(scope_members(slice::from_ref(stmt)).filter_map(declared_key));
 }
 
 /// Whether `stmt`, a statement of a list, declares `name` in the list's scope.
 // Cost: O(s), s = declarations `stmt` was lowered to.
 fn declares(stmt: &Stmt, name: &str) -> bool {
-    match stmt {
-        crate::ast::sequence!(inner) => inner.iter().any(|stmt| declares(stmt, name)),
-        _ => declared_key(stmt).is_some_and(|key| key == name),
-    }
+    scope_members(slice::from_ref(stmt))
+        .any(|stmt| declared_key(stmt).is_some_and(|key| key == name))
 }
 
 /// The variables that `stmt` declares and that can be declared earlier.
 // Cost: O(s), s = declarations `stmt` was lowered to.
 fn declared_names(stmt: &Stmt) -> Vec<String> {
-    match stmt {
-        Stmt::VarDecl { .. } if can_move(stmt) || moves_as_term(stmt) => {
-            declared_key(stmt).into_iter().collect()
-        }
-        crate::ast::sequence!(inner) => inner.iter().flat_map(declared_names).collect(),
-        _ => Vec::new(),
-    }
+    scope_members(slice::from_ref(stmt))
+        .filter(|stmt| can_move(stmt) || moves_as_term(stmt))
+        .filter_map(declared_key)
+        .collect()
 }
 
 /// Whether the declaration can stand ahead of what is written before it.
@@ -361,6 +356,7 @@ fn split_term(decl: &mut Stmt) -> Option<Stmt> {
 
 /// Take the declaration of `name` out of `stmt`, leaving what it stores.
 // Cost: O(s), s = declarations `stmt` was lowered to.
+// ast-walkers: allow -- enters only the groups one declaration was lowered to
 fn split_declaration(stmt: &mut Stmt, name: &str) -> Option<Stmt> {
     // The value of a group is the list of its variables.
     let is_group = matches!(stmt, Stmt::GroupDecl(_));
