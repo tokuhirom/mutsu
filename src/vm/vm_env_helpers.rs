@@ -585,6 +585,14 @@ impl Interpreter {
         {
             return Some(value);
         }
+        // `$OUR::x` is the running package's own `$x`.
+        if let Some(own) = name.strip_prefix("$OUR::") {
+            let key = crate::qualified::qualified_text(self.current_package_sym().as_str(), own);
+            return self
+                .get_our_var(key.as_str())
+                .or_else(|| self.get_env_with_main_alias(key.as_str()))
+                .or_else(|| self.get_env_with_main_alias(own));
+        }
         if crate::qualified::is_qualified(name_sym) {
             return None;
         }

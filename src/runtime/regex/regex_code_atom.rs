@@ -385,6 +385,7 @@ impl Interpreter {
                 let Stmt::VarDecl {
                     name,
                     expr,
+                    type_constraint,
                     is_our,
                     has_initializer,
                     ..
@@ -425,8 +426,17 @@ impl Interpreter {
                     let run = std::slice::from_ref(stmt);
                     self.regex_declaration_value(run, Some(name), current_caps, &mut new_caps)
                 } else {
-                    let run = [Stmt::Expr(expr.clone())];
+                    let unset_scalar = !*has_initializer && !name.starts_with(['@', '%', '&']);
+                    let run = if unset_scalar && type_constraint.is_some() {
+                        // The value is the type's: read it off the variable.
+                        vec![stmt.clone(), Stmt::Expr(Expr::Var(name.clone()))]
+                    } else {
+                        vec![Stmt::Expr(expr.clone())]
+                    };
                     let v = self.regex_declaration_value(&run, None, current_caps, &mut new_caps);
+                    if unset_scalar && type_constraint.is_none() && v.is_nil() {
+                        Value::package(crate::sym!("Any"))
+                    } else
                     // An unset `&x` is the type its values have, which an
                     // assignment replaces.
                     if !*has_initializer && name.starts_with('&') {
