@@ -192,14 +192,26 @@ pub(crate) fn unwrap_contained_pair(v: &Value) -> Value {
 }
 
 /// [`unwrap_contained_pair`] of an item the caller owns, which is handed back
-/// as it is when nothing contains it.
+/// as it is when nothing contains it. An object of an `is Pair` class is the
+/// pair it holds.
 // Cost: O(1).
 pub(crate) fn into_contained_pair(v: Value) -> Value {
-    if matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_)) {
+    let v = if matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_)) {
         unwrap_contained_pair(&v)
     } else {
         v
+    };
+    if v.plain_instance_class().is_none() {
+        return v;
     }
+    match v.view() {
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .get(crate::symbol::wk::pair_payload())
+            .cloned(),
+        _ => None,
+    }
+    .unwrap_or(v)
 }
 
 /// A Pair's value as the element of a freshly built Hash: read out of the

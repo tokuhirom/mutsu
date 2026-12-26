@@ -283,6 +283,16 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                 parts, plus, minus, ..
             },
         ) => Some(Interpreter::version_smart_match(left, parts, plus, minus)),
+        // An object of an `is Version` class is matched as the version it holds.
+        (ValueView::Instance { attributes, .. }, ValueView::Version { .. })
+            if attributes.contains_key(crate::symbol::wk::version_payload()) =>
+        {
+            let held = attributes
+                .as_map()
+                .get(crate::symbol::wk::version_payload())
+                .cloned()?;
+            pure_smart_match(&held, right)
+        }
 
         // When RHS is NaN, check if LHS is also NaN
         (_, ValueView::Num(b)) if b.is_nan() && !needs_interpreter_lhs(left) => {

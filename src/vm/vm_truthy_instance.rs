@@ -36,6 +36,17 @@ impl Interpreter {
         // `None`: skip it, as the type-object arm does.
         let bool_sym = crate::symbol::wk::bool_method();
         if !self.class_may_declare_method(class_name, bool_sym) {
+            // An object of an `is Seq` class is as true as the sequence it
+            // carries, which may have to be pulled for that.
+            if let ValueView::Instance { attributes, .. } = val.view()
+                && attributes.contains_key(crate::symbol::wk::seq_payload())
+            {
+                let seq = attributes
+                    .as_map()
+                    .get(crate::symbol::wk::seq_payload())
+                    .cloned();
+                return seq.is_none_or(|seq| self.eval_truthy(&seq));
+            }
             return val.truthy();
         }
         // A user `Bool` the class resolves to a compiled method runs as the

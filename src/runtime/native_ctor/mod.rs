@@ -16,6 +16,7 @@ use crate::runtime::*;
 use crate::symbol::Symbol;
 
 mod arguments;
+pub(super) use arguments::cannot_new;
 mod basic;
 mod collections;
 mod concurrency;

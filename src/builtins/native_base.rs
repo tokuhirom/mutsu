@@ -94,6 +94,7 @@ fn returns_the_instance(payload: &Value, method: &str) -> bool {
         // `Str.Str` and `Str.Stringy` are `self`: `S.new(value => "x").Str` is
         // the `S` (ADR-11276 §9.183).
         ValueView::Str(_) => matches!(method, "Str" | "Stringy"),
+        ValueView::Version { .. } => method == "Version",
         _ => false,
     }
 }

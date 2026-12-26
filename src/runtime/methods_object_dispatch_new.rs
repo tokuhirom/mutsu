@@ -981,12 +981,13 @@ impl Interpreter {
             // then merge custom attributes via the generic constructor.
             let is_date_subclass = cn_resolved != "Date"
                 && self.types.class_mro(class_key).iter().any(|name| *name == crate::sym!("Date"));
-            // Only delegate if the args don't already contain Date attrs
-            // (prevents infinite recursion on second call)
-            let has_date_named_args = args.iter().any(|a| {
-                matches!(a.view(), ValueView::Pair(k, _) if k == "year" || k == "month" || k == "day")
+            // The second call, below, brings the parts of a date `Date.new` has
+            // checked, and its mark.
+            let has_date_parts = args.iter().any(|a| {
+                matches!(a.view(), ValueView::Pair(k, _)
+                    if k == crate::value::temporal_core::DATE_MARK)
             });
-            if is_date_subclass && !has_date_named_args && !self.has_user_method(class_key, "new") {
+            if is_date_subclass && !has_date_parts && !self.has_user_method(class_key, "new") {
                 // Build Date first to extract year/month/day/formatter
                 let date =
                     self.dispatch_new(Value::package(crate::sym!("Date")), args.clone())?;
@@ -994,10 +995,7 @@ impl Interpreter {
                     // Now build the subclass instance with all Date attrs plus any custom named attrs
                     let mut new_args = Vec::new();
                     for (k, v) in attributes.as_map().iter() {
-                        // The construction of the subclass marks it itself.
-                        if k.as_str() != crate::value::temporal_core::DATE_MARK {
-                            new_args.push(Value::pair(k.resolve(), v.clone()));
-                        }
+                        new_args.push(Value::pair(k.resolve(), v.clone()));
                     }
                     // Add any non-Date named args from the original call
                     for arg in &args {
@@ -1091,13 +1089,12 @@ impl Interpreter {
                 && cn_resolved != "Version"
                 && !self.has_user_method(class_key, "new")
             {
-                let arg = args.first().cloned().unwrap_or(Value::NIL);
-                let mut attrs = HashMap::new();
-                attrs.insert(
-                    "__mutsu_version_value".to_string(),
-                    Self::version_from_value(arg),
-                );
-                return Ok(Value::make_instance(*class_name, attrs));
+                // `Version.new()` answers the one empty Version.
+                let Some(arg) = args.iter().find(|arg| !arg.is_string_pair_value()) else {
+                    return Ok(Self::version_from_value(Value::NIL));
+                };
+                let version = Self::version_from_value(arg.clone());
+                return Ok(self.box_payload(*class_name, "__mutsu_version_value", version));
             }
             // A user subclass of Pair (`class ValuePair is Pair`, also reached
             // through `self.Pair::new(...)` from its own `new`) is a tagged
@@ -1109,12 +1106,9 @@ impl Interpreter {
                     .iter()
                     .any(|name| *name == crate::sym!("Pair"));
             if is_pair_subclass && (skip_user_new || !self.has_user_method(class_key, "new")) {
-                let mut attrs = HashMap::new();
-                attrs.insert(
-                    "__mutsu_pair_value".to_string(),
-                    crate::runtime::methods_object_native_ctors_buf_num::build_native_pair_value(&args)?,
-                );
-                return Ok(Value::make_instance(*class_name, attrs));
+                let pair =
+                    crate::runtime::methods_object_native_ctors_buf_num::build_native_pair_value(&args)?;
+                return Ok(self.box_payload(*class_name, "__mutsu_pair_value", pair));
             }
             // A user subclass of Range (`class Q is Range {}`, #14015) is the
             // same: `Range.new($min, $max, :excludes-min, :excludes-max)`
@@ -1126,12 +1120,8 @@ impl Interpreter {
                     .iter()
                     .any(|name| *name == crate::sym!("Range"));
             if is_range_subclass && (skip_user_new || !self.has_user_method(class_key, "new")) {
-                let mut attrs = HashMap::new();
-                attrs.insert(
-                    crate::builtins::native_base::RANGE_PAYLOAD.to_string(),
-                    self.range_new_late(&args)?,
-                );
-                return Ok(Value::make_instance(*class_name, attrs));
+                let range = self.range_new_late(&args)?;
+                return Ok(self.box_payload(*class_name, crate::builtins::native_base::RANGE_PAYLOAD, range));
             }
             // A user subclass of Seq (`unit class Gauge is Seq`) carries the
             // Seq `Seq.new($iterator)` builds under `__mutsu_seq_value`, as a
@@ -1140,12 +1130,27 @@ impl Interpreter {
                 && self.types.class_mro(class_key).iter().any(|name| *name == crate::sym!("Seq"));
             if is_seq_subclass && (skip_user_new || !self.has_user_method(class_key, "new")) {
                 let seq = self.dispatch_new(Value::package(crate::sym!("Seq")), args)?;
-                let mut attrs = HashMap::new();
-                attrs.insert(
-                    crate::builtins::native_base::SEQ_PAYLOAD.to_string(),
-                    seq,
-                );
-                return Ok(Value::make_instance(*class_name, attrs));
+                return Ok(self.box_payload(*class_name, crate::builtins::native_base::SEQ_PAYLOAD, seq));
+            }
+            // An `Instant` is made by its class methods only.
+            if (skip_user_new || !self.has_user_method(class_key, "new"))
+                && self.types.user_declared_classes.contains(&cn_resolved)
+                && self
+                    .types
+                    .class_mro(class_key)
+                    .contains(&crate::sym!("Instant"))
+            {
+                return Err(super::native_ctor::cannot_new(*class_name));
+            }
+            // `Duration.new` and `Junction.new` make an object of the built-in
+            // type itself, whatever class they are called on.
+            if (skip_user_new || !self.has_user_method(class_key, "new"))
+                && self.types.user_declared_classes.contains(&cn_resolved)
+                && let Some(base) = self.types.class_mro(class_key).iter().copied().find(|c| {
+                    c.as_str() != cn_resolved && crate::sym_in!(*c, "Duration" | "Junction")
+                })
+            {
+                return self.dispatch_new(Value::package(base), args);
             }
             if let Some(result) = self.try_native_objat_subclass_construct(*class_name, &args) {
                 return result;
@@ -1528,6 +1533,12 @@ impl Interpreter {
                     };
                     return dispatched.map(|(result, _updated)| result);
                 }
+                let declared = Symbol::intern(class_key);
+                if let Some(base) = self.native_ctor_plan(declared).boxing_base {
+                    return self.box_builtin_value(
+                        *class_name, declared, base, type_args.as_deref(), &args,
+                    );
+                }
                 // Laid out like every other construction path (ADR-0121 D2):
                 // the slots also record which attributes hold only their seed
                 // (`nqp::attrinited`, D4).
@@ -1576,8 +1587,7 @@ impl Interpreter {
                 // (`class_has_method`), but the plan counts it (#20484).
                 let has_build = class_attrs_info.iter().any(|attr| attr.is_required.is_some())
                     && (self.types.class_has_method(class_key, "BUILD") || {
-                        let plan = self.native_ctor_plan(Symbol::intern(class_key));
-                        plan.has_build && !plan.new_skips_phases
+                        self.native_ctor_plan(Symbol::intern(class_key)).has_build
                     });
                 for attr in &class_attrs_info {
                     if let Some(reason) = &attr.is_required
@@ -1622,7 +1632,7 @@ impl Interpreter {
                 let class_mro = self.types.class_mro(class_key);
                 // When BUILD is defined, it controls attribute initialization,
                 // so we skip automatic named-arg-to-attribute mapping.
-                let any_build = !ctor_plan.new_skips_phases && class_mro.iter().map(|s| s.as_str()).any(|cn| {
+                let any_build = class_mro.iter().map(|s| s.as_str()).any(|cn| {
                     cn != "Any"
                         && cn != "Mu"
                         && self.types.registry().user_method_overloads(cn, "BUILD").is_some()
@@ -1634,7 +1644,7 @@ impl Interpreter {
                 // (re-ordering every role's submethods per construction was
                 // most of a `.new`, #12917).
                 let has_build_phase =
-                    any_build || (ctor_plan.defers_initializers() && !ctor_plan.new_skips_phases);
+                    any_build || ctor_plan.defers_initializers();
                 // A custom BUILD takes over named-arg → attribute mapping only
                 // for the attributes of the MRO layer declaring it; other
                 // layers still auto-assign (see `build_owning_attr_names`).
@@ -1726,14 +1736,6 @@ impl Interpreter {
                     if !default_new_accepts_positionals(&class_mro) {
                         return Err(constructor_positional_error(class_name.as_str()));
                     }
-                    // A number's subclass takes what the number's `new` takes.
-                    for base in ["Rat", "FatRat", "Complex"] {
-                        if class_mro.contains(&crate::symbol::Symbol::intern(base))
-                            && let Some(refused) = self.native_ctor_refusal(base, &args)
-                        {
-                            return Err(refused);
-                        }
-                    }
                 }
                 // A `|@x` slip (or a `Seq`) passed to an `@`-sigiled attribute
                 // (`:backends(|@x)`) arrives as a `Slip`/`Seq`. Assigning a list to a
@@ -1778,38 +1780,11 @@ impl Interpreter {
                 }
                 self.enforce_attribute_where_constraints(class_key, &class_attrs_info, &attrs)?;
                 self.enforce_attribute_smiley_constraints(class_key, &attrs, None)?;
-                // A type object cannot seed a numeric base's payload; an
-                // `is Array` / `is List` element can be any value (`Any`).
-                if matches!(
-                    positional_ctor_args.first().map(Value::view),
-                    Some(ValueView::Package(_))
-                ) && !class_mro.iter().any(|n| *n == crate::sym!("Array") || *n == crate::sym!("List"))
-                {
-                    return Err(RuntimeError::new("Cannot convert type object to Int"));
-                }
-                if class_mro.iter().any(|n| *n == crate::sym!("Array") || *n == crate::sym!("List"))
-                    && !attrs.contains_key(crate::symbol::wk::array_storage())
-                    && !positional_ctor_args.is_empty()
-                {
-                    let mut elems = positional_ctor_args.clone();
-                    // `Array.new($seq)` iterates its one Seq, which consumes it.
-                    if let [only] = elems.as_mut_slice()
-                        && !only.is_item_seq()
-                        && class_mro.iter().any(|n| *n == crate::sym!("Array"))
-                    {
-                        *only = self.own_seq_for_store(only.clone(), '@')?;
-                    }
-                    let elems = self.types.positional_new_onearg_spread(class_key, elems);
-                    let storage = self.positional_subclass_storage(class_key, elems)?;
-                    attrs.insert("__mutsu_array_storage".to_string(), storage);
-                }
-                let mut payload_args = positional_ctor_args.clone();
-                self.int_payload_argument(&class_mro, &mut payload_args)?;
                 super::seed_native_subclass_payloads(
                     &mut attrs,
                     &class_mro,
                     &args,
-                    &payload_args,
+                    &positional_ctor_args,
                 );
                 self.seed_iteration_buffer_storage(class_key, &mut attrs, &class_mro);
                 self.seed_concurrency_payload(&mut attrs, &class_mro, &args);
@@ -2096,11 +2071,18 @@ impl Interpreter {
                     &inv,
                     &deferred_defaults,
                 );
-                let build_result = if ctor_plan.new_skips_phases {
-                    Ok(Ok(()))
-                } else {
-                    self.run_build_phase(*class_name, &inv, &args)
-                };
+                // `Mu.new` hands `bless` its named arguments; what a built-in
+                // parent's `new` took by position does not reach the phases.
+                let phase_args: Vec<Value> = args
+                    .iter()
+                    .filter(|arg| {
+                        arg.is_string_pair_value()
+                            && !matches!(arg.view(), ValueView::Pair(k, _)
+                                if k == crate::value::temporal_core::DATE_MARK)
+                    })
+                    .cloned()
+                    .collect();
+                let build_result = self.run_build_phase(*class_name, &inv, &phase_args);
                 let build_writes = self.types.pop_build_write_frame();
                 match build_result? {
                     Ok(()) => {}
@@ -2143,9 +2125,9 @@ impl Interpreter {
                 }
                 // A class or role-composed TWEAK anywhere in the MRO, from the
                 // class shape (see `has_build_phase`).
-                if ctor_plan.has_tweak && !ctor_plan.new_skips_phases {
+                if ctor_plan.has_tweak {
                     // `fail` inside TWEAK yields a Failure `.new` returns.
-                    if let Err(failure) = self.run_tweak_phase(*class_name, &inv, &args)? {
+                    if let Err(failure) = self.run_tweak_phase(*class_name, &inv, &phase_args)? {
                         return Ok(failure);
                     }
                     // Re-check `where` after the TWEAK phase (formerly checked
@@ -2322,70 +2304,6 @@ impl Interpreter {
                         attrs.insert(qualified_key, Self::itemize_attr_store_value(sigil, val));
                     }
                 }
-                // If the class inherits from Array or List, add backing storage
-                if self
-                    .types.class_mro(class_key)
-                    .iter()
-                    .any(|n| *n == crate::sym!("Array") || *n == crate::sym!("List"))
-                    && !attrs.contains_key(crate::symbol::wk::array_storage())
-                {
-                    let storage = self.positional_subclass_storage(class_key, Vec::new())?;
-                    attrs.insert("__mutsu_array_storage".to_string(), storage);
-                }
-                // If the class inherits from Hash or Map, add backing storage
-                // populated from constructor args that do not name a declared
-                // attribute (mirrors the Array/List block above). Positional
-                // args are Hash.new-style alternating key/value entries; when
-                // positional args are present, call-site named Pairs are not
-                // part of the slurpy hash data.
-                // Raku's `Hash.new(a => 1, b => 2)` populates the hash's own
-                // key/value storage, not generic "attributes" — but the named-arg
-                // loop above (shared with every other class, including the
-                // attribute-bag classes like `X::AdHoc`) already stored every
-                // such Pair as a generic attribute since Bar/`class Bar is Hash {}`
-                // declares no attributes of its own, so those bogus entries are
-                // removed here in favor of real storage.
-                if self
-                    .types.class_mro(class_key)
-                    .iter()
-                    .any(|n| *n == crate::sym!("Hash") || *n == crate::sym!("Map"))
-                    && !attrs.contains_key(crate::symbol::wk::hash_storage())
-                {
-                    let has_positional = args.iter().any(|a| !a.is_string_pair_value());
-                    let hash_args: Vec<Value> = args
-                        .iter()
-                        .filter(|a| match a.view() {
-                            ValueView::Pair(..) => !has_positional,
-                            _ => true,
-                        })
-                        .cloned()
-                        .collect();
-                    // `Hash.new(*%)` stores every pair as an entry and never
-                    // initializes an attribute from it, even one the subclass
-                    // declares (#13182).
-                    for pair in &hash_args {
-                        let ValueView::Pair(k, _) = pair.view() else {
-                            continue;
-                        };
-                        // A declared attribute keeps its uninitialized seed
-                        // (no default runs: `Hash.new` does not `bless`).
-                        if let Some(attr) = class_attrs_info.iter().find(|a| a.name == k.as_str()) {
-                            let key =
-                                super::attribute_storage_key(&class_attrs_info, &attr.name, attr.sigil);
-                            let seed = self.seed_attr_value(
-                                class_key,
-                                &attr.name,
-                                attr.sigil,
-                                &attr_type_constraints,
-                            );
-                            attrs.insert_seed(key, seed);
-                        } else {
-                            attrs.remove(k.as_str());
-                        }
-                    }
-                    let storage = self.associative_subclass_storage(class_key, hash_args)?;
-                    attrs.insert("__mutsu_hash_storage".to_string(), storage);
-                }
                 // Tag typed `@`/`%` attributes (`has Int @.nums`) with
                 // element-type metadata and type-check their elements (the
                 // variable path `my Int @a` does the same). The element type
@@ -2459,37 +2377,7 @@ impl Interpreter {
                 // keys, Array backing storage, container tagging, mixins) into
                 // the live cell and return the SAME instance BUILD/TWEAK saw.
                 inv_cell.commit_attrs(attrs);
-                let mut instance = inv;
-                if let Some(type_args) = type_args.as_ref() {
-                    if self.types.class_mro(class_key).iter().any(|n| *n == crate::sym!("Array")) {
-                        let value_type = type_args
-                            .first()
-                            .cloned()
-                            .unwrap_or_else(|| "Any".to_string());
-                        instance = self.tag_container_metadata(
-                            instance,
-                            crate::runtime::ContainerTypeInfo {
-                                value_type,
-                                key_type: None,
-                                declared_type: Some(class_name.resolve()),
-                            },
-                        );
-                    } else if self.types.class_mro(class_key).iter().any(|n| *n == crate::sym!("Hash")) {
-                        let value_type = type_args
-                            .first()
-                            .cloned()
-                            .unwrap_or_else(|| "Any".to_string());
-                        let key_type = type_args.get(1).cloned();
-                        instance = self.tag_container_metadata(
-                            instance,
-                            crate::runtime::ContainerTypeInfo {
-                                value_type,
-                                key_type,
-                                declared_type: Some(class_name.resolve()),
-                            },
-                        );
-                    }
-                }
+                let instance = inv;
                 // A user BUILDALL/POPULATE (typically installed through a
                 // custom HOW's `add_method` — OO::Monitors seeds the monitor
                 // lock there) runs after the native build; its `callsame`

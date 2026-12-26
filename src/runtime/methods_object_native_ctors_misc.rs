@@ -108,6 +108,14 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // The message is made of the positional arguments; a named one is for
+        // an attribute of a subclass, or for nothing.
+        let positional: Vec<Value> = args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+            .cloned()
+            .collect();
+        let args = positional.as_slice();
         if args.len() >= 2 {
             let exception = self.dispatch_adhoc_from_slurpy(args)?;
             return Ok(self.failure_wrapping(exception));

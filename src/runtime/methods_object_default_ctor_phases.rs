@@ -22,12 +22,12 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let cn_resolved = class_name.as_str();
         let class_attrs = &*plan.class_attrs;
-        let has_build = plan.defers_initializers() && !plan.new_skips_phases;
+        let has_build = plan.defers_initializers();
         // The gate (`is_native_default_constructible`) allows BUILD/TWEAK-only
         // classes; the instance is assembled (defaults first, initializers of a
         // BUILD class deferred) at this point, so running BUILD then TWEAK here
         // matches the full `.new` path.
-        let has_tweak = plan.has_tweak && !plan.new_skips_phases;
+        let has_tweak = plan.has_tweak;
         // Enforce `where` constraints at attribute-assignment time, i.e. *before*
         // BUILD/TWEAK run (matches the interpreter's pre-BUILD enforcement): a
         // provided/defaulted value that fails its `where` is rejected here, and a

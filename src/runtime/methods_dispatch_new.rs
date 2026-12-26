@@ -1320,6 +1320,25 @@ impl Interpreter {
         for attr in class_attrs {
             let attr_name = attr.name;
             let type_constraint = self.get_attr_type_constraint(class_name, &attr_name);
+            // `has %.h is SetHash` holds the type until something builds it.
+            let is_type = self
+                .types
+                .registry()
+                .class_attribute_is_types
+                .get(&(class_name.to_string(), attr_name.clone()))
+                .cloned();
+            if let Some(is_type) = is_type {
+                attributes.insert(attr_name, Value::package(Symbol::intern(&is_type)));
+                continue;
+            }
+            // `is default(4)` belongs to the container, not to an initializer.
+            if attr.default_is_trait
+                && attr.sigil == '$'
+                && let Some(value) = attr.default.as_ref().and_then(|default| default.literal())
+            {
+                attributes.insert(attr_name, value.into_owned());
+                continue;
+            }
             // A `@`/`%` attribute is an empty container, never its element
             // type's default (`has int @!a` must not seed `0`).
             if attr.sigil == '@' {

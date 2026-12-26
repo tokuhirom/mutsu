@@ -1122,6 +1122,16 @@ impl Value {
                     .map(Value::to_string_value)
                     .unwrap_or_default()
             }
+            // ... and one of `Pair` as its pair: the key, a tab and the value.
+            ValueView::Instance { attributes, .. }
+                if attributes.contains_key(crate::symbol::wk::pair_payload()) =>
+            {
+                attributes
+                    .as_map()
+                    .get(crate::symbol::wk::pair_payload())
+                    .map(Value::to_string_value)
+                    .unwrap_or_default()
+            }
             // A `Failure` gists as its wrapped exception's message (safe even
             // when unhandled -- `.gist` never triggers the "used a Failure"
             // fault), prefixed once it has been marked handled. This is the

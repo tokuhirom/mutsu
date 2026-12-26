@@ -122,6 +122,29 @@ impl Interpreter {
         if let Some(payload) = crate::builtins::native_base::numeric_subclass_payload(&value) {
             return Ok(payload);
         }
+        // An object of a class derived from `Array` or `Hash` is what its own
+        // `elems` counts, else the count of its elements, unless its class says
+        // what number it is.
+        if let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = value.view()
+            && !self.has_user_method(class_name.as_str(), "Numeric")
+        {
+            if let Some(count) = self.container_subclass_own_count(&value, "Numeric") {
+                return count;
+            }
+            let map = attributes.as_map();
+            let storage = map
+                .get(crate::symbol::wk::array_storage())
+                .or_else(|| map.get(crate::symbol::wk::hash_storage()))
+                .cloned();
+            drop(map);
+            if let Some(storage) = storage {
+                return self.coerce_infix_operand_numeric(storage);
+            }
+        }
         // Coerce when the type is known Real/Numeric OR the class defines a
         // user `Numeric` method (e.g. `class Blue { method Numeric { 3 } }`).
         let known_numeric =

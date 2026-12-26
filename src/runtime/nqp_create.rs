@@ -99,6 +99,9 @@ pub(crate) struct CreateShape {
     /// The template's real `@` / `%` attributes, which each instance gets a
     /// fresh container for (computed once per shape, not per create).
     containers: Arc<[Symbol]>,
+    /// Whether one of those containers has an `is default(…)` for its
+    /// elements, which every fresh copy gets.
+    element_defaults: bool,
 }
 
 impl CreateShape {
@@ -386,6 +389,7 @@ impl Interpreter {
                     associative,
                     positional,
                     iteration_buffer,
+                    element_defaults: self.native_ctor_plan(class).has_container_defaults,
                 };
                 // Building the plan or the MRO may cache into the registry;
                 // an answer computed across that write is not recorded.
@@ -418,6 +422,9 @@ impl Interpreter {
             };
             // A fresh copy of the seed is still the seed.
             attributes.rewrite(key, fresh);
+        }
+        if shape.element_defaults {
+            self.apply_container_attribute_defaults(class, &mut attributes);
         }
         if shape.associative {
             // An `is Hash`/`is Map` subclass stores its entries in a reserved

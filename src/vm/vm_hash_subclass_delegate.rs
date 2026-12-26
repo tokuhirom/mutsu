@@ -123,6 +123,14 @@ impl Interpreter {
             .get(crate::symbol::wk::hash_storage())
             .cloned()
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
+        if hash_subclass_is_its_own(&storage, method, args) {
+            return Some(Ok(target.clone().deitemize_for_sigil_bind()));
+        }
+        if args.is_empty()
+            && let Some(count) = self.container_subclass_own_count(target, method)
+        {
+            return Some(count);
+        }
         let read = match self.storage_key_args(&storage, method, args) {
             Ok(read) => read,
             Err(err) => return Some(Err(err)),
@@ -404,6 +412,14 @@ impl Interpreter {
             .get(crate::symbol::wk::hash_storage())
             .cloned()
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
+        if hash_subclass_is_its_own(&storage, method, args) {
+            return Some(Ok(target.clone().deitemize_for_sigil_bind()));
+        }
+        if args.is_empty()
+            && let Some(count) = self.container_subclass_own_count(target, method)
+        {
+            return Some(count);
+        }
         let read = match self.storage_key_args(&storage, method, args) {
             Ok(read) => read,
             Err(err) => return Some(Err(err)),
@@ -528,5 +544,25 @@ fn is_hash_storage_method(method: &str) -> bool {
             | "any"
             | "none"
             | "one"
+            | "Capture"
+            | "Set"
+            | "SetHash"
+            | "Bag"
+            | "BagHash"
+            | "Mix"
+            | "MixHash"
     )
+}
+
+/// The coercions an `is Hash` / `is Map` instance answers with itself:
+/// `.hash`, and the one to the built-in type it derives from.
+// Cost: O(1).
+fn hash_subclass_is_its_own(storage: &Value, method: &str, args: &[Value]) -> bool {
+    args.is_empty()
+        && match method {
+            "hash" => true,
+            "Hash" => !storage.is_immutable_map(),
+            "Map" => storage.is_immutable_map(),
+            _ => false,
+        }
 }
