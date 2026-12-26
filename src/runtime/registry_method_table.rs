@@ -111,6 +111,15 @@ impl Registry {
         names
     }
 
+    /// Whether composing `owner` gave it the `POPULATE` submethod: it is a
+    /// composed class of a declaration that writes none of its own.
+    // Cost: O(1) expected.
+    pub(crate) fn has_composed_populate(&self, owner: &str) -> bool {
+        self.composed_classes.contains(owner)
+            && !self.minted_types.contains(owner)
+            && self.user_method_overloads(owner, "POPULATE").is_none()
+    }
+
     /// Full-table consistency check between [`Self::owner_method_names`](Registry::
     /// owner_method_names) and the `user_candidates` half of `method_entries`:
     /// every indexed name must have a live row and every row with a

@@ -25,15 +25,7 @@ use super::*;
 fn lane_method(method: &str) -> bool {
     matches!(
         method,
-        "name"
-            | "package"
-            | "type"
-            | "has_accessor"
-            | "rw"
-            | "readonly"
-            | "required"
-            | "container"
-            | "get_value"
+        "name" | "package" | "type" | "has_accessor" | "rw" | "readonly" | "required" | "get_value"
     )
 }
 

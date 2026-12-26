@@ -212,12 +212,14 @@ impl Interpreter {
         let [key, val] = stack.top(2)? else {
             return None;
         };
-        // An itemized Array is what an element holds of an `[...]`.
-        let array = || val.as_array().is_some_and(|(_, kind)| kind.is_itemized());
-        if !self.spec_element_store_ok() || !(storable(val) || array()) {
+        let node = container_node_addr(hash)?;
+        if !self.spec_element_store_ok()
+            || !storable(val)
+            || super::vm_var_assign_element_lean::stores_itself(val, node)
+        {
             return None;
         }
-        let guard = LaneGuard::node(container_node_addr(hash)?)?;
+        let guard = LaneGuard::node(node)?;
         let map = plain_hash_node(hash)?;
         let result = {
             let key = key.view();
@@ -278,6 +280,30 @@ impl Interpreter {
         stack.set_top(val)
     }
 
+    /// `%!h{key} = v` (key, value on the stack) into the receiver's own `%`
+    /// attribute behind local slot `idx`, leaving the stored value: an
+    /// effect, made after the buffered stores.
+    // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
+    pub(super) fn spec_attr_hash_store(
+        &mut self,
+        run: &SpecRun<'_>,
+        idx: u32,
+        stack: &mut SpecStack,
+        (stores, effected): (&mut SpecStores, &mut bool),
+    ) -> Option<()> {
+        // A store the frame has to make is left to it before anything is
+        // committed.
+        if !self.spec_element_store_ok() || !storable(stack.peek(0)?) {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        let hash = self.spec_attr_read(run, idx as usize)?;
+        self.spec_hash_store(stack, &hash)
+    }
+
     /// `@!a[$i] = v` (index, value on the stack) into an existing element of
     /// the receiver's own `@` attribute behind local slot `idx`, leaving the
     /// stored value: an effect, as [`Self::spec_hash_row_store`].
@@ -322,6 +348,9 @@ impl Interpreter {
         // Other threads stay out of the node while it is looked at, and again
         // for the write: committing the stores in between takes other locks.
         let node = container_node_addr(row)?;
+        if super::vm_var_assign_element_lean::stores_itself(&val, node) {
+            return None;
+        }
         let look = LaneGuard::node(node)?;
         let items = match row.view() {
             ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray)
@@ -386,7 +415,9 @@ fn is_cell(e: &Value) -> bool {
 // Cost: O(1).
 fn storable(v: &Value) -> bool {
     use super::vm_var_assign_element_lean as lean;
-    lean::lean_store_value_is_plain(v) || lean::lean_store_value_is_object(v)
+    lean::lean_store_value_is_plain(v)
+        || lean::lean_store_value_is_object(v)
+        || lean::lean_store_value_is_aggregate(v)
 }
 
 /// The node of an ordinary untyped Hash.

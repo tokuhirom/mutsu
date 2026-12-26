@@ -3512,7 +3512,10 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1) (plus a copy of the type name).
-            OpCode::WrapTypedContainer(type_idx) => {
+            OpCode::WrapTypedContainer {
+                type_idx,
+                default_of,
+            } => {
                 // Wrap a typed anonymous scalar (`my T $`) in a ContainerRef cell
                 // and record its `of`-type, so the constraint travels with the
                 // value (e.g. into a Pair value) and is enforced on assignment.
@@ -3525,6 +3528,10 @@ impl Interpreter {
                 }
                 let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(val));
                 crate::value::register_container_constraint(&cell, &type_name);
+                if let Some(name) = default_of {
+                    let name = crate::vm::vm_value_helpers::const_str(code, *name);
+                    self.register_container_cell_default_for_name(&cell, name);
+                }
                 self.stack.push(Value::container_ref(cell));
                 *ip += 1;
             }

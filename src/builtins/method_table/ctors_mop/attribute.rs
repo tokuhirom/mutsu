@@ -14,7 +14,6 @@ use super::super::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{InstanceAttrs, RuntimeError, Value, ValueView};
-use std::collections::HashMap;
 
 type Answer = Option<Result<Value, RuntimeError>>;
 
@@ -47,7 +46,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("package", 0, Handler::Narrow(package)),
     row!("gist", 0, Handler::Narrow(gist)),
     row!("Str", 0, Handler::Narrow(str_row)),
-    row!("container", 0, Handler::Narrow(container)),
+    row!("container", 0, Handler::Interp(container)),
     row!("auto_viv_container", 0, Handler::Interp(auto_viv_container)),
     row!("DEPRECATED", 0, Handler::Narrow(deprecated)),
     row!("set_rw", 0, Handler::Interp(set_rw)),
@@ -193,37 +192,31 @@ fn str_row(target: &Value, _args: &[Value]) -> Answer {
     })
 }
 
-/// `Attribute.container`: a per-attribute container descriptor tagged with
-/// the owning class and attribute name, so that a custom `trait_mod:<is>` can
-/// mix a role into it via `$a.container.VAR does Role(...)`. The recorded
-/// mixin is applied to each instance's attribute value at construction (see
-/// `apply_attribute_does_role_mixins`).
-// Cost: O(1).
-fn container(target: &Value, _args: &[Value]) -> Answer {
-    with_meta(target, |meta| {
-        let map = meta.as_map();
-        let sigil = fact_str(meta, "sigil").unwrap_or_else(|| "$".to_string());
-        let owner = fact_str(meta, "__mutsu_attr_owner").unwrap_or_default();
-        let attr_name = map
-            .get("__mutsu_attr_name")
-            .or_else(|| map.get("name"))
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
-        let mut cmeta = HashMap::new();
-        cmeta.insert(
-            "__mutsu_attr_container_owner".to_string(),
-            Value::str(owner),
-        );
-        cmeta.insert(
-            "__mutsu_attr_container_name".to_string(),
-            Value::str(attr_name),
-        );
-        cmeta.insert(
-            "__mutsu_attr_container_sigil".to_string(),
-            Value::str(sigil),
-        );
-        Ok(Value::make_instance(crate::sym!("Scalar"), cmeta))
-    })
+/// `Attribute.container`: the container every instance's attribute starts as a
+/// copy of, holding the `is default` value or the type object. It is one
+/// container per attribute, so `$a.container =:= $a.container`, and a role a
+/// custom `trait_mod:<is>` mixes into its `.VAR` is recorded against the
+/// attribute (`TypeState::attribute_container_descriptor`).
+// Cost: as `auto_viv_container` on the first call for an attribute; O(1) after.
+fn container(i: &mut Interpreter, target: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    let (owner, name) = with_meta(target, |meta| {
+        (
+            fact_str(meta, "__mutsu_attr_owner").unwrap_or_default(),
+            fact_str(meta, "__mutsu_attr_name")
+                .or_else(|| fact_str(meta, "name"))
+                .unwrap_or_default(),
+        )
+    })?;
+    if let Some(container) = i.types.attribute_container(&owner, &name) {
+        return Some(Ok(container));
+    }
+    let container = match auto_viv_container(i, target, args, named)? {
+        Ok(container) => container,
+        Err(error) => return Some(Err(error)),
+    };
+    i.types
+        .remember_attribute_container(owner, name, container.clone());
+    Some(Ok(container))
 }
 
 /// `Attribute.auto_viv_container`: a fresh container of the attribute's
@@ -259,16 +252,21 @@ fn auto_viv_container(
                     _ if sigil == "&" => Value::package(crate::sym!("Callable")),
                     _ => Value::package(crate::sym!("Any")),
                 };
-                let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(default));
-                // The container carries the attribute's type, so a store into
-                // it (`$!val = $value`) type-checks like `$obj.attr = $value`.
-                // The attribute's `where` clause rides on the cell as well
-                // (Rakudo's descriptor carries the whole constraint).
                 let owner = fact_str(meta, "__mutsu_attr_owner").unwrap_or_default();
                 let bare = fact_str(meta, "name")
                     .unwrap_or_default()
                     .trim_start_matches(['$', '@', '%', '&', '!', '.'])
                     .to_string();
+                // `is default(...)` is what the container starts with; a
+                // definedness smiley is no part of the type object.
+                let default = i
+                    .class_attribute_default_with_role_fallback(&owner, &bare)
+                    .unwrap_or_else(|| without_smiley(default));
+                let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(default));
+                // The container carries the attribute's type, so a store into
+                // it (`$!val = $value`) type-checks like `$obj.attr = $value`.
+                // The attribute's `where` clause rides on the cell as well
+                // (Rakudo's descriptor carries the whole constraint).
                 let of = match meta.as_map().get(crate::sym!("type")).map(Value::view) {
                     Some(ValueView::Package(name)) if !crate::sym_in!(name, "Mu" | "Any") => {
                         Some(name.as_str().to_string())
@@ -300,6 +298,19 @@ fn auto_viv_container(
             }
         })
     })
+}
+
+/// The type object `Str` for `Str:D`; any other value as it is.
+// Cost: O(n), n = length of the type's name.
+fn without_smiley(value: Value) -> Value {
+    if let ValueView::Package(name) = value.view()
+        && let Some(base) = [":D", ":U", ":_"]
+            .iter()
+            .find_map(|smiley| name.as_str().strip_suffix(smiley))
+    {
+        return Value::package(crate::symbol::Symbol::intern(base));
+    }
+    value
 }
 
 /// `Attribute.set_rw`: marks the attribute read-write. The generated accessor
