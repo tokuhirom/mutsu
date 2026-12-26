@@ -1,8 +1,9 @@
+use super::is_clause::TypeHeader;
 use super::*;
 use crate::parser::primary::regex::stray_closer::declaration_error;
 
 use crate::ast::regex_lit::RegexLit;
-use crate::ast::routine_trait::{self, ParentKind, RoutineTrait};
+use crate::ast::routine_trait::{self, ParentKind};
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
 
@@ -237,16 +238,10 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     let (rest, name_adverbs) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
     let mut r = rest;
-    let mut parents = Vec::new();
-    let mut parent_args: Vec<(String, Vec<Expr>)> = Vec::new();
-    let mut export_tags: Vec<String> = Vec::new();
-    let mut custom_traits = Vec::new();
-    let mut is_export = false;
-    // The header traits as written, for a parse that keeps spellings.
-    let mut written: Vec<RoutineTrait> = Vec::new();
-    let mut is_hidden = false;
-    let mut is_rw = false;
-    let mut repr = None;
+    let mut head = TypeHeader {
+        is_grammar: true,
+        ..Default::default()
+    };
     let mut hidden_parents: Vec<String> = Vec::new();
     let mut does_parents = Vec::new();
     // The clauses in any order.
@@ -258,8 +253,8 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         if let Some(r2) = super::super::will_complain::header_clause(
             r,
             "a grammar",
-            &mut written,
-            Some(&mut custom_traits),
+            &mut head.written,
+            Some(&mut head.custom_traits),
         )? {
             r = r2;
             continue;
@@ -276,12 +271,12 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
             let full_name = format!("{}{}", parent_name, bracket_suffix);
             if let Some(exprs) = crate::parser::stmt::class::parse_bracket_arg_exprs(bracket_suffix)
             {
-                parent_args.push((full_name.clone(), exprs));
+                head.parent_args.push((full_name.clone(), exprs));
             }
-            super::class_decl::note_parent(&mut written, kind, &full_name, &parent_args);
+            super::class_decl::note_parent(&mut head.written, kind, &full_name, &head.parent_args);
             if kind == ParentKind::Hides {
                 hidden_parents.push(full_name.clone());
-                parents.push(full_name);
+                head.parents.push(full_name);
             } else {
                 does_parents.push(full_name);
             }
@@ -291,70 +286,20 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         let Some(r2) = keyword("is", r) else {
             break;
         };
-        let (r2, _) = ws1(r2)?;
-        let (r2, parent_name) = qualified_ident(r2)?;
-        if matches!(parent_name.as_str(), "hidden" | "rw") {
-            is_hidden |= parent_name == "hidden";
-            is_rw |= parent_name == "rw";
-            super::class_decl::note_is(&mut written, &parent_name, None);
-            r = super::class_decl::skip_trait_value(r2)?;
-            continue;
-        }
-        if parent_name == "DEPRECATED" {
-            r = super::class_decl::skip_deprecation(r2)?;
-            continue;
-        }
-        if parent_name == "repr" {
-            let (r2, name) = super::class_decl::repr_name(r2)?;
-            repr = name;
-            r = r2;
-            continue;
-        }
-        // A built-in trait (`export`, `rw`, ...) or a name with an argument
-        // (`is mytrait(42)`) is a trait, NOT a parent grammar. Any other name
-        // may be a parent, as in the class-decl loop: `grammar G is _Parent`
-        // (US-ASCII's `is _US-ASCII`, #21410), resolved at registration, which
-        // hands an unknown one to a user `trait_mod:<is>`.
-        if parent_name.starts_with(|c: char| c.is_ascii_uppercase())
-            || parent_name.starts_with("::")
-            || (!super::class_decl::is_builtin_is_trait(&parent_name)
-                && !r2.starts_with(['<', '('])
-                && !(r2.starts_with('{') && super::class_decl::circumfix_argument(r2).is_some()))
-        {
-            let (r2, bracket_suffix) =
-                crate::parser::stmt::class::parse_optional_bracket_suffix(r2)?;
-            let full_name = format!("{}{}", parent_name, bracket_suffix);
-            if let Some(exprs) = crate::parser::stmt::class::parse_bracket_arg_exprs(bracket_suffix)
-            {
-                parent_args.push((full_name.clone(), exprs));
-            }
-            super::class_decl::note_parent(&mut written, ParentKind::Is, &full_name, &parent_args);
-            parents.push(full_name);
-            let (r2, _) = ws(r2)?;
-            r = r2;
-        } else {
-            // `grammar G is export` / `is export(:TAG)`: record the export the
-            // same way a class declaration does, so `use`/`import` binds the
-            // grammar's bare name in the importer.
-            if parent_name == "export" {
-                is_export = true;
-                super::class_decl::push_export_tags(r2, &mut export_tags)?;
-            }
-            let r2 = if parent_name == "export" {
-                crate::parser::helpers::skip_balanced_parens(r2)
-            } else {
-                super::class_decl::parse_custom_is_trait(
-                    r2,
-                    &parent_name,
-                    &mut written,
-                    &mut custom_traits,
-                )?
-                .0
-            };
-            let (r2, _) = ws(r2)?;
-            r = r2;
-        }
+        r = head.is_clause(r2, &name, name_start)?;
     }
+    let TypeHeader {
+        mut parents,
+        mut parent_args,
+        mut custom_traits,
+        mut is_rw,
+        mut is_hidden,
+        repr,
+        is_export,
+        export_tags,
+        mut written,
+        ..
+    } = head;
     // Default parent is Grammar if no `is` clause. A module-local
     // `grammar Grammar` (qualified to `Mod::Grammar`) must still inherit the
     // built-in Grammar; only a genuine top-level `grammar Grammar` that IS the

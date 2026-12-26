@@ -352,7 +352,7 @@ fn irreducible_infix(op: &str) -> Option<&'static str> {
         ".." | "..^" | "^.." | "^..^" | "but" | "does" => {
             Some("structural operators are diffy and not chaining")
         }
-        ":=" => Some("list assignment operators are fiddly"),
+        ":=" => Some(ASSIGNS_A_LIST),
         _ => None,
     }
 }
@@ -378,19 +378,71 @@ fn reduction_operator(inner: &str) -> (String, Option<Expr>) {
 }
 
 /// The reduction of `expr` with the operator [`reduction_operator`] read.
-// Cost: O(1).
-fn reduction_node(op: String, routine: Option<Expr>, expr: Expr) -> Expr {
-    let (op, expr) = match routine {
+// Cost: O(n), n = size of the list of an assignment; else O(1).
+fn reduction_node(op: String, routine: Option<Expr>, expr: Expr) -> Result<Expr, PError> {
+    match routine {
         Some(routine) => {
             let (name, expr) = crate::rakuast::function_meta::named_routine(routine, expr);
-            (op + &name, expr)
+            Ok(Expr::Reduction {
+                op: op + &name,
+                expr: Box::new(expr),
+            })
         }
-        None => (op, expr),
-    };
-    Expr::Reduction {
-        op,
-        expr: Box::new(expr),
+        None => crate::rakuast::assign_reduction::build(&op, expr),
     }
+}
+
+/// The operator of `[op]` where `op` is an assignment (`+=`, `R-=`, `min=`,
+/// `\+=`), its infix named as the compound assignment names it. An assignment
+/// that takes a list on its right (`,=`, `or=`, `Z+=`) has no reduction, which
+/// is an error; `None` when `op` is no assignment.
+// Cost: O(n), n = length of `op`, plus the user's infixes in scope.
+fn assign_operator(op: &str, input: &str) -> Result<Option<String>, PError> {
+    use crate::parser::stmt::assign;
+    if !op.ends_with('=') {
+        return Ok(None);
+    }
+    let (scan, infix) = match op.strip_prefix('\\') {
+        Some(infix) => ("\\", infix),
+        None => ("", op),
+    };
+    let (reverse, infix) = match infix.strip_prefix('R') {
+        Some(infix) => ("R", infix),
+        None => ("", infix),
+    };
+    // `[[+]=]`: the brackets around the infix change nothing.
+    let unbracketed = infix
+        .strip_suffix('=')
+        .filter(|base| base.starts_with('[') && base.ends_with(']'))
+        .map(|base| format!("{}=", flatten_bracket_op(base)));
+    let infix = unbracketed.as_deref().unwrap_or(infix);
+    let base = if let Some(("", compound)) = assign::parse_compound_assign_op(infix) {
+        compound.symbol().trim_end_matches('=').to_string()
+    } else if let Some(("", set)) = assign::parse_set_compound_assign_op(infix) {
+        set.to_string()
+    } else if let Some(("", name)) = assign::parse_custom_compound_assign_op(infix) {
+        name
+    } else if let Some(("", ..)) = assign::parse_meta_compound_assign_op(infix) {
+        return Err(cannot_reduce("=", ASSIGNS_A_LIST, input));
+    } else {
+        return Ok(None);
+    };
+    if crate::parser::expr::precedence_meta_ops::is_looser_than_assignment(&base) {
+        return Err(cannot_reduce("=", ASSIGNS_A_LIST, input));
+    }
+    Ok(Some(format!("{scan}{reverse}{base}=")))
+}
+
+/// Why rakudo reduces with no list assignment.
+const ASSIGNS_A_LIST: &str = "list assignment operators are fiddly";
+
+/// `X::Syntax::CannotMeta` for the reduction at `input`.
+// Cost: O(1).
+fn cannot_reduce(op: &str, reason: &str, input: &str) -> PError {
+    PError::fatal_at(
+        format!("X::Syntax::CannotMeta: Cannot reduce {op} because {reason}"),
+        input,
+    )
 }
 
 /// Parse a reduction operator: `[+]`, `[*]`, `[~]`, `[min]`, `[[+]]`, `[R[+]]`, etc.
@@ -405,7 +457,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     if inner.is_empty() {
         return Err(PError::expected("operator in reduction"));
     }
-    let (op, routine) = reduction_operator(inner);
+    let (mut op, routine) = reduction_operator(inner);
     // A `&callable` reduction operator requires the double-bracket form
     // `[[&foo]]` (the inner `[&foo]` is itself the bracketed infix). A single
     // `[&foo]` is an array literal containing the sub, NOT a reduction — in
@@ -426,14 +478,12 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         ));
     }
     if let Some(reason) = irreducible_infix(op.strip_prefix('\\').unwrap_or(op.as_str())) {
-        return Err(PError::fatal(format!(
-            "X::Syntax::CannotMeta: Cannot reduce {} because {reason}",
-            op.trim_start_matches('\\')
-        )));
+        return Err(cannot_reduce(op.trim_start_matches('\\'), reason, input));
     }
     // Only accept known operators (after flattening) to avoid confusion with array literals.
     if routine.is_none() && !is_valid_reduction_op(&op) {
-        return Err(PError::expected("known reduction operator"));
+        op = assign_operator(&op, input)?
+            .ok_or_else(|| PError::expected("known reduction operator"))?;
     }
     // Non-associative "structural" infix operators cannot be used in reduction form.
     // They return Order, not Bool, and are diffy (not chaining).
@@ -443,9 +493,11 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         .filter(|s| !s.is_empty())
         .unwrap_or(base_for_check);
     if matches!(base_for_check, "leg" | "<=>" | "cmp" | "coll" | "unicmp") {
-        return Err(PError::fatal(format!(
-            "X::Syntax::CannotMeta: Cannot reduce {base_for_check} because structural operators are diffy and not chaining"
-        )));
+        return Err(cannot_reduce(
+            base_for_check,
+            "structural operators are diffy and not chaining",
+            input,
+        ));
     }
     let r = &input[end + 1..];
     let call_style_operand = r.starts_with('(');
@@ -481,7 +533,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
             } else {
                 r_term
             },
-            reduction_node(op, routine, Expr::ArrayLiteral(vec![])),
+            reduction_node(op, routine, Expr::ArrayLiteral(vec![]))?,
         ));
     }
     // Call-style: [op](args) — use parse_call_arg_list to handle semicolons
@@ -496,7 +548,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         } else {
             Expr::ArrayLiteral(args)
         };
-        return Ok((r, reduction_node(op, routine, expr)));
+        return Ok((r, reduction_node(op, routine, expr)?));
     }
     // Listop-style reduction (`[+] @a`) requires whitespace between `]`
     // and the operand for symbolic operators. `[+]@a` would be two terms
@@ -555,7 +607,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     } else {
         Expr::ArrayLiteral(items)
     };
-    Ok((rest, reduction_node(op, routine, expr)))
+    Ok((rest, reduction_node(op, routine, expr)?))
 }
 
 /// One argument of a listop reduction (`[+] 1, 2`), which ends before the loose
@@ -644,9 +696,10 @@ pub fn reduction_call_style_expr(input: &str) -> PResult<'_, Expr> {
     if inner.is_empty() {
         return Err(PError::expected("operator in reduction"));
     }
-    let (op, routine) = reduction_operator(inner);
+    let (mut op, routine) = reduction_operator(inner);
     if routine.is_none() && !is_valid_reduction_op(&op) {
-        return Err(PError::expected("known reduction operator"));
+        op = assign_operator(&op, input)?
+            .ok_or_else(|| PError::expected("known reduction operator"))?;
     }
     let r = &input[end + 1..];
     // Call-style reduction requires `(` immediately after `]` (no whitespace).
@@ -677,5 +730,5 @@ pub fn reduction_call_style_expr(input: &str) -> PResult<'_, Expr> {
     } else {
         Expr::ArrayLiteral(args)
     };
-    Ok((rest_after_operand, reduction_node(op, routine, inner_expr)))
+    Ok((rest_after_operand, reduction_node(op, routine, inner_expr)?))
 }

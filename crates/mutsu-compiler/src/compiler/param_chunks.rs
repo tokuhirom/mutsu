@@ -133,7 +133,11 @@ impl Compiler {
     /// that declares the routine.
     // Cost: O(s), s = scope frames.
     pub(super) fn written_return_type(&self, return_type: Option<&String>) -> Option<String> {
-        self.written_param_type(return_type?).map(str::to_string)
+        let spec = return_type?;
+        if spec.contains('[') {
+            return self.written_type_text(spec, true);
+        }
+        self.written_param_type(spec).map(str::to_string)
     }
 
     /// Declare, in the unit's root scope, the types a declaration composed

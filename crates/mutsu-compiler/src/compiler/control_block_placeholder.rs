@@ -164,7 +164,7 @@ impl Compiler {
     /// statement, and return true (#23519).
     // Cost: that of `mainline_attr_twigil`.
     pub(super) fn emit_mainline_attribute_die(&mut self, stmts: &[Stmt]) -> bool {
-        let Some(variable) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
+        let Some((variable, _)) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
             return false;
         };
         let mut attrs = std::collections::HashMap::new();
