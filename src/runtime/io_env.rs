@@ -652,7 +652,7 @@ impl Interpreter {
     /// `type_name` answers: the warning about the undefined value, resumed
     /// with `zero`. `Bool` declares `Numeric` and `Int` for its values only,
     /// and an enum of numbers coerces through `self.new`, which it has not:
-    /// both die (#23062).
+    /// both die (#23062). So do the types whose number is counted.
     // Cost: one warning, plus the user code a `CONTROL` handler runs.
     pub(crate) fn numify_type_object(
         &mut self,
@@ -660,6 +660,9 @@ impl Interpreter {
         method: &str,
         zero: Value,
     ) -> Result<Value, RuntimeError> {
+        if let Some(refusal) = super::undefined_numeric::uncounted_type_refusal(type_name) {
+            return Err(refusal);
+        }
         if type_name == "Bool" && matches!(method, "Numeric" | "Int") {
             return Err(crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
                 method,

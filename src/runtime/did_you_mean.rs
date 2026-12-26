@@ -70,12 +70,12 @@ type CandidateMemo = std::collections::HashMap<usize, std::sync::Arc<[&'static s
 
 /// Every public method name a built-in `type_name` answers to: what Rakudo
 /// declares on each class of its MRO and on the roles those classes compose
-/// (its `.^methods(:all)`). A type the catalog does not list (a user class)
-/// is offered the `Any`/`Mu` names.
+/// (its `.^methods(:all)`). A built-in the catalog does not list (`Supply`)
+/// is offered its own names and the `Any`/`Mu` ones, a user class the latter.
 ///
-/// The answer depends only on the catalog MRO the name selects, a `'static`
-/// slice, so it is built once per MRO: every type the catalog does not list
-/// shares the `Any`/`Mu` one. A program that probes a missing method of a user
+/// The answer depends only on the catalog MRO the name selects, or on the
+/// type's own row of the snapshot, both `'static` slices, so it is built once
+/// per slice: every user class shares the `Any`/`Mu` one. A program that probes a missing method of a user
 /// class with `.?name` builds a `X::Method::NotFound` per probe, and this
 /// table was rebuilt for each (~126k instructions, #17693).
 // Cost: O(1) expected after the first call for the MRO; the first call is
@@ -85,39 +85,52 @@ pub(crate) fn candidate_names(type_name: &str) -> std::sync::Arc<[&'static str]>
     // A type the catalog does not list (a user class, `Any`, `Mu`) answers to
     // what every object does: the `Any` and `Mu` methods.
     static ANY_MU: [&str; 2] = ["Any", "Mu"];
-    let mro: &'static [&'static str] = builtin_type_mro_strs(type_name).unwrap_or(&ANY_MU);
+    let catalogued = builtin_type_mro_strs(type_name);
+    let own: &'static [&'static str] = match catalogued {
+        Some(_) => &[],
+        None if ANY_MU.contains(&type_name) => &[],
+        None => crate::builtins::method_introspection::snapshot_declared_base(type_name),
+    };
+    let mro: &'static [&'static str] = catalogued.unwrap_or(&ANY_MU);
     static MEMO: std::sync::OnceLock<std::sync::Mutex<CandidateMemo>> = std::sync::OnceLock::new();
     let memo = MEMO.get_or_init(Default::default);
     // The catalog's slices are distinct statics, so the address names the MRO.
-    let key = mro.as_ptr() as usize;
+    let key = if own.is_empty() { mro } else { own }.as_ptr() as usize;
     if let Some(names) = memo.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return names.clone();
     }
-    let names: std::sync::Arc<[&'static str]> = collect_candidate_names(mro).into();
+    let names: std::sync::Arc<[&'static str]> = collect_candidate_names(own, mro).into();
     memo.lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(key, names.clone());
     names
 }
 
-/// [`candidate_names`]' table for one catalog MRO.
+/// [`candidate_names`]' table for one catalog MRO, after the names `own` of a
+/// built-in the catalog does not list.
 ///
 /// Each owner's names come from the snapshot's per-owner index, so a first
 /// miss parses only the lines of the owners in the MRO, not the whole
 /// snapshot: a `.?close` on `Any` in `Test`'s `END` block paid ~4.2M
 /// instructions for the whole-file table in every `use Test` program (#19821).
 // Cost: O(m + n), m = MRO levels and composed roles, n = names collected.
-fn collect_candidate_names(mro: &'static [&'static str]) -> Vec<&'static str> {
+fn collect_candidate_names(
+    own: &'static [&'static str],
+    mro: &'static [&'static str],
+) -> Vec<&'static str> {
     use crate::builtin_types::catalog::builtin_type_roles_strs;
     let mut names: Vec<&'static str> = Vec::new();
     let mut seen: rustc_hash::FxHashSet<&'static str> = rustc_hash::FxHashSet::default();
-    let mut push_owner = |owner: &str| {
-        for &name in crate::builtins::method_introspection::snapshot_declared_base(owner) {
+    let mut push_names = |list: &'static [&'static str]| {
+        for &name in list {
             if !name.starts_with('!') && seen.insert(name) {
                 names.push(name);
             }
         }
     };
+    push_names(own);
+    let mut push_owner =
+        |owner: &str| push_names(crate::builtins::method_introspection::snapshot_declared_base(owner));
     for class in mro {
         push_owner(class);
         for role in builtin_type_roles_strs(class) {
@@ -493,6 +506,7 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&a, &b), "unlisted types share the Any/Mu table");
         assert!(a.contains(&"say"));
         assert_eq!(&*candidate_names("Int"), &*collect_candidate_names(
+            &[],
             crate::builtin_types::catalog::builtin_type_mro_strs("Int").unwrap()
         ));
     }

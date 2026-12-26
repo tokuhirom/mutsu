@@ -175,7 +175,9 @@ fn gist(target: &Value, _args: &[Value]) -> Answer {
             .as_map()
             .get(crate::sym!("type"))
             .map(|v| match v.view() {
-                ValueView::Package(name) => name.resolve(),
+                ValueView::Package(name) => {
+                    crate::value::user_facing_type_name(name.as_str()).into_owned()
+                }
                 _ => v.to_string_value(),
             })
             .unwrap_or_else(|| "Mu".to_string());
