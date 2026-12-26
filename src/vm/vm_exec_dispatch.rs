@@ -4509,8 +4509,7 @@ impl Interpreter {
             // produced (then copied once more into the Seq).
             OpCode::Sequence { exclude_end } => {
                 self.sync_source_line(code, *ip);
-                let right = self.stack.pop().unwrap();
-                let left = self.stack.pop().unwrap();
+                let (left, right) = self.pop_fetched_operands()?;
                 let out = loan_env!(self, eval_sequence_values(left, right, *exclude_end))?;
                 self.stack.push(out);
                 *ip += 1;
@@ -5102,8 +5101,12 @@ impl Interpreter {
             }
             // Cost: O(n + k), n = operands, k = elements spliced in from Slips; a
             // `$var` element boxes its slot as MakeArray does.
-            OpCode::MakeCapture { count, slips } => {
-                self.exec_make_capture_op(code, *count, *slips);
+            OpCode::MakeCapture {
+                count,
+                slips,
+                readonly,
+            } => {
+                self.exec_make_capture_op(code, *count, *slips, *readonly);
                 *ip += 1;
             }
 

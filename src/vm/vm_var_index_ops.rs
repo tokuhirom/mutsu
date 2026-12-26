@@ -448,7 +448,7 @@ impl Interpreter {
             return Ok(());
         }
         // A `Buf` or a mutable QuantHash has no element cells (#23213). A Pair's
-        // value and a named argument (`raw_list_elem` unset) read the value.
+        // value and a named argument (`raw_list_elem` unset) hold no Proxy.
         if terminal
             && raw_list_elem
             && let Some(reference) = self.take_element_reference(is_positional)
@@ -456,8 +456,34 @@ impl Interpreter {
             self.stack.push(reference);
             return Ok(());
         }
+        // They get a container of its own that writes the weight through.
+        if terminal
+            && !raw_list_elem
+            && !is_positional
+            && let [.., target, index] = self.stack.as_slice()
+            && let Some(cell) = super::vm_quanthash_weight_source::weight_cell_of(target, index)
+        {
+            let n = self.stack.len();
+            self.stack.truncate(n - 2);
+            self.stack.push(cell);
+            return Ok(());
+        }
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
+        // `for @a.head(2)[0, 1]`: a slice of the Seq holds the containers the
+        // Seq does, as a slice of a List does.
+        let target = match target.view() {
+            ValueView::Seq(body)
+                if terminal
+                    && raw_list_elem
+                    && is_positional
+                    && super::vm_subscript_invocant_ref::selects_a_slice(&index)
+                    && (body.has_unread_pure_source() || body.holds_eager_elements()) =>
+            {
+                Value::array(body.to_vec())
+            }
+            _ => target,
+        };
         // A Failure key is read here as on the plain subscript: a block's
         // tail `{ %h{$f} }` and a `:=` of `%h{$f}` throw too (#21140).
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
