@@ -1890,9 +1890,10 @@ impl Compiler {
                         // immutable, so `my $x := p; $x = 1` died with "Cannot assign
                         // to an immutable value" even though `p` aliases a writable
                         // caller container. Restricted to names the compiler knows
-                        // are sigilless variables, so an ordinary bareword (a type
+                        // are sigilless variables, of this frame or of one around
+                        // it, so an ordinary bareword (a type
                         // name, a constant, a listop call) is untouched.
-                        || matches!(expr, Expr::BareWord(n) if self.sigilless_locals.contains(n.as_str())))
+                        || matches!(expr, Expr::BareWord(n) if self.names_sigilless_binding(n)))
                 {
                     // A scalar `:=` bind to a *whole* container variable
                     // (`my $ref := @a` / `my $ref := %h`) must alias the same

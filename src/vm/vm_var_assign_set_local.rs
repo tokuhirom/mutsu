@@ -1110,6 +1110,16 @@ impl Interpreter {
         let Some(binding) = seat_in_binding_cell(new, cell, scalar, source_kind) else {
             return;
         };
+        // A sigilless term is never bound again: this was its declaration,
+        // which code moved ahead of it captured. Hand that code the container
+        // itself, as a sub declared after the term gets it.
+        let binding = if name.starts_with('\\') {
+            let container = innermost_container(binding.clone());
+            self.replace_captured_cell(&name, &binding, &container);
+            container
+        } else {
+            binding
+        };
         self.locals[idx] = binding.clone();
         self.env_mut().insert(name, binding);
     }
@@ -1236,6 +1246,23 @@ impl Interpreter {
         let marks = self.mark_ctx.consume_for_store();
         let is_bind = marks.bind() || bind_source.is_some();
         let is_rebind = marks.rebind();
+        // `$a := $ = 4` binds the anonymous container itself: its name means
+        // nothing in another frame that captures `$a`.
+        if let Some(source) = bind_source
+            .as_deref()
+            .filter(|source| source.starts_with("__ANON_STATE"))
+        {
+            raw_popped = match bind_source_slot.and_then(|s| self.locals.get_mut(s as usize)) {
+                Some(held) => {
+                    if !held.is_container_ref() {
+                        *held = std::mem::replace(held, Value::NIL).into_container_ref();
+                    }
+                    held.clone()
+                }
+                None => self.anon_state_cell(source, raw_popped),
+            };
+            bind_source = None;
+        }
         // `my $x := $_` in a `.map` block binds the element's container.
         if marks.bind()
             && bind_source.as_deref() == Some("_")
