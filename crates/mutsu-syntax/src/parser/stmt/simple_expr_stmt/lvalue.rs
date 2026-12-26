@@ -30,6 +30,16 @@ pub(super) fn bind_source_name(expr: &Expr) -> Option<String> {
             Stmt::VarDecl { name, .. } => Some(name.clone()),
             _ => None,
         },
+        // `@a[0] := $ = 4` and `@a[0] := ($x = 4)`: the assignment answers the
+        // variable.
+        Expr::AssignExpr {
+            name,
+            is_bind: false,
+            ..
+        } if !name.starts_with(['@', '%', '&']) => Some(name.clone()),
+        Expr::Grouped(inner) if matches!(**inner, Expr::AssignExpr { .. }) => {
+            bind_source_name(inner)
+        }
         _ => None,
     }
 }

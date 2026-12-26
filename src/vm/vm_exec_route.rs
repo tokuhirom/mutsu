@@ -69,6 +69,7 @@ impl Interpreter {
             | OpCode::ItemizeArg
             | OpCode::ItemizeVar { .. }
             | OpCode::ListInfixItem { .. }
+            | OpCode::ForReboundSource { .. }
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
             | OpCode::MakeListSlip(..)

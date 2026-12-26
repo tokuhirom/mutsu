@@ -3418,6 +3418,29 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1) (one slot read or one env probe).
+            OpCode::ForReboundSource {
+                name_idx,
+                tag_idx,
+                slot,
+            } => {
+                if self.variable_has_no_container(code, *name_idx, *slot)
+                    && let Some(ValueView::Array(items, _)) = self.stack.last().map(Value::view)
+                    && let [item] = items.items()
+                {
+                    let held = item.deref_container().deitemize_element();
+                    self.stack.pop();
+                    if held.is_array_view_value() {
+                        self.topic_state.container_ref_var = Some((
+                            code.const_sym(*tag_idx),
+                            *slot,
+                            crate::vm::vm_run_loop::resume_code_fp(code),
+                        ));
+                    }
+                    self.stack.push(held);
+                }
+                *ip += 1;
+            }
+            // Cost: O(1) (one slot read or one env probe).
             OpCode::ListInfixItem { variable, slot } => {
                 let list = self.stack.pop().unwrap_or(Value::NIL);
                 let operand = self.list_infix_item(code, *variable, *slot, list);

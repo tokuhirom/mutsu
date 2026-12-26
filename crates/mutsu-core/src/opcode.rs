@@ -2381,6 +2381,15 @@ pub enum OpCode {
         variable: Option<u32>,
         slot: Option<u32>,
     },
+    /// The source of `for $x`, on top of the stack as a list of one item: what
+    /// `$x` holds when it was rebound to something that has no container
+    /// (`my $x; $x := [1, 2]`), whose elements the loop then writes (`tag_idx`
+    /// is the source's tag), else that list.
+    ForReboundSource {
+        name_idx: u32,
+        tag_idx: u32,
+        slot: Option<u32>,
+    },
     /// Wrap the top-of-stack value in a Scalar container.
     /// Used for `my $ = expr` (anonymous scalar) in argument position,
     /// so the anonymous container is preserved in immutable List contexts.
