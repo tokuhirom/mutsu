@@ -5062,7 +5062,7 @@ impl Compiler {
                 let below_any = pd
                     .type_constraint
                     .as_deref()
-                    .is_some_and(|tc| !matches!(tc.split(':').next(), Some("Any" | "Mu")));
+                    .is_some_and(|tc| !matches!(tc.split(':').next(), Some("Any" | "Mu" | "Cool")));
                 if below_any
                     && !pd.traits.iter().any(|t| t == "copy")
                     && let Some(&slot) = self.local_map.get(name.as_ref() as &str)
