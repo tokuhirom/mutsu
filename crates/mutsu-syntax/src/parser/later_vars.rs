@@ -14,7 +14,8 @@
 //! (or binding) of its initializer, the shape
 //! [`super::forward_code_vars`] gives a `my &f`. A use in the list itself,
 //! outside a nested block, is an error that is reported before
-//! ([`super::outer_redecl`]), and so is a name that nothing declares yet.
+//! ([`super::outer_redecl`]), and so is a name that nothing declares yet. The
+//! same goes for a variable of a sub that is called ahead of the declaration.
 //!
 //! Only a declaration that evaluates nothing itself moves: a core type or
 //! none, no traits but a literal `is default`, no `where`. `state` and `our`
@@ -29,6 +30,7 @@ use crate::ast::var_marks::TermMark;
 use crate::ast::{AssignOp, ConstantSigil, Expr, Literal, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr, walk_stmt, walk_stmts};
 use crate::ast_visit::{walk_expr_mut, walk_param_mut, walk_stmt_mut};
+use crate::symbol::Symbol;
 
 /// Rewrite every statement list nested in `stmts` (not `stmts` itself, the
 /// unit's top level).
@@ -208,8 +210,7 @@ fn declare_list(body: &mut Vec<Stmt>, params: &[String], outer: &[String]) {
     let mut early: Vec<(usize, String)> = Vec::new();
     for (i, stmt) in body.iter().enumerate().skip(1) {
         for name in declared_names(stmt) {
-            if !declared_outside(outer, &name)
-                || params.contains(&name)
+            if params.contains(&name)
                 || early.iter().any(|(_, known)| *known == name)
                 || body[..i]
                     .iter()
@@ -217,11 +218,14 @@ fn declare_list(body: &mut Vec<Stmt>, params: &[String], outer: &[String]) {
             {
                 continue;
             }
-            let mut scan = Uses::new(&name);
-            for earlier in &body[..i] {
-                scan.visit_stmt(earlier);
-            }
-            if scan.found {
+            let used = declared_outside(outer, &name) && {
+                let mut scan = Uses::new(&name);
+                for earlier in &body[..i] {
+                    scan.visit_stmt(earlier);
+                }
+                scan.found
+            };
+            if used || routine_runs_ahead(body, i, &name) {
                 early.push((i, name));
             }
         }
@@ -232,6 +236,57 @@ fn declare_list(body: &mut Vec<Stmt>, params: &[String], outer: &[String]) {
     }
     if !decls.is_empty() {
         body.splice(0..0, decls);
+    }
+}
+
+/// Whether a statement ahead of `body[at]`, which declares `name`, calls a sub
+/// of the list that uses the variable: the sub is known from the scope's entry
+/// (`{ f(); my $v; sub f { $v++ } }`).
+// Cost: O(r * s), r = the subs of the list, s = size of the statements.
+fn routine_runs_ahead(body: &[Stmt], at: usize, name: &str) -> bool {
+    body.iter()
+        .flat_map(|stmt| scope_members(slice::from_ref(stmt)))
+        .any(|stmt| {
+            let Stmt::SubDecl { name: routine, .. } = stmt else {
+                return false;
+            };
+            let mut calls = Calls {
+                routine: *routine,
+                found: false,
+            };
+            for earlier in &body[..at] {
+                calls.visit_stmt(earlier);
+            }
+            let mut uses = Uses::new(name);
+            if calls.found {
+                uses.visit_stmt(stmt);
+            }
+            uses.found
+        })
+}
+
+/// Whether the visited statements name the sub `routine`.
+struct Calls {
+    routine: Symbol,
+    found: bool,
+}
+
+impl Visit<'_> for Calls {
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        self.found |= matches!(
+            kind,
+            NameKind::Call | NameKind::UserRoutineCall | NameKind::CodeVar
+        ) && self.routine.as_str() == name;
+    }
+
+    fn visit_expr(&mut self, expr: &Expr) {
+        // `f` without arguments ahead of the declaration is a word.
+        if let Expr::BareWord(name) = expr {
+            self.found |= self.routine.as_str() == name.as_str();
+        }
+        if !self.found {
+            walk_expr(self, expr);
+        }
     }
 }
 
