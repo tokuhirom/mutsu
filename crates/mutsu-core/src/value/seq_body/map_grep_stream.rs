@@ -21,6 +21,21 @@
 use super::{SeqBody, SeqSource};
 use crate::value::{RuntimeError, Value};
 
+/// [`SeqBody::map_grep_callbacks_all`] from `source` up its chain.
+// Cost: O(c), c = chained stages, plus `test` for each.
+fn callbacks_all(source: &SeqSource, test: &dyn Fn(&Value) -> bool) -> bool {
+    let SeqSource::MapGrep { items, func, .. } = source else {
+        return false;
+    };
+    func.as_ref().is_some_and(test)
+        && match items {
+            crate::value::MapGrepItems::Chain(chain) => {
+                chain.with_source(|upstream| callbacks_all(upstream, test))
+            }
+            _ => true,
+        }
+}
+
 impl SeqBody {
     /// `.iterator`'s steal of a not-yet-finished `.map`/`.grep` source:
     /// returns the elements a prefix pull (boolification, a subscript)
@@ -52,6 +67,14 @@ impl SeqBody {
     /// touch retained the body, and for every other source.
     // Cost: O(1).
     pub fn take_map_grep_as_list(&self) -> Option<std::sync::Arc<SeqBody>> {
+        self.take_map_grep_as_seq()
+            .map(|fresh| fresh.as_list_view())
+    }
+
+    /// The same steal for a stage that pulls the source an element at a time
+    /// (`$seq.unique`, `$seq.kv`; #24307): the fresh cached body itself.
+    // Cost: O(1).
+    pub fn take_map_grep_as_seq(&self) -> Option<std::sync::Arc<SeqBody>> {
         let source = {
             let mut state = self.lock_state();
             if state.cache_requested
@@ -69,7 +92,16 @@ impl SeqBody {
             self.core.bare_values,
         );
         fresh.mark_cache_requested();
-        Some(fresh.as_list_view())
+        Some(fresh)
+    }
+
+    /// Whether `test` holds for the callback of this unread `.map`/`.grep` and
+    /// of every `.map`/`.grep` it is chained onto. A stage without a callback
+    /// (`.flat` of a List) fails. `test` runs under the body's lock, so it must
+    /// not run user code.
+    // Cost: O(c), c = chained stages, plus `test` for each.
+    pub fn map_grep_callbacks_all(&self, test: &dyn Fn(&Value) -> bool) -> bool {
+        callbacks_all(&self.lock_state().source, test)
     }
 
     /// Whether this is a cached, not-yet-finished `.map`/`.grep` List (see

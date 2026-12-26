@@ -47,6 +47,7 @@ impl Compiler {
             self.emit_repeat_first_pass_mu_seed(&loop_body);
         }
         // Layout: [RepeatLoop] [body..] [cond..]
+        let routine_scope = self.open_routine_scope(&loop_body);
         let loop_idx = self.code.emit(OpCode::RepeatLoop {
             cond_end: 0,
             body_end: 0,
@@ -138,6 +139,7 @@ impl Compiler {
             self.code.emit(OpCode::Pop);
         }
         self.code.patch_loop_end(loop_idx);
+        self.close_routine_scope(routine_scope);
         if let Some(outer) = outer_args {
             self.end_own_args(outer);
         }

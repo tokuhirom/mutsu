@@ -30,7 +30,7 @@ sub measure(Str:D $doc --> Numeric:D) {
 my $small-time = measure($small);
 my $large-time = measure($large);
 my $size-ratio = $large.chars / $small.chars;
-my $time-ratio = $large-time / $small-time.max(0.000001);
+my $time-ratio = $large-time / max($small-time, 0.000001);
 ok $time-ratio < $size-ratio * 3,
     "ignoremark scaling stays near-linear (size {$size-ratio.round(0.1)}x, time {$time-ratio.round(0.1)}x)";
 

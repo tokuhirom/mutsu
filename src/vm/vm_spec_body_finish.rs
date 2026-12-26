@@ -8,6 +8,36 @@ use super::vm_spec_body_shape::{SpecReturn, nominal_return_spec};
 use super::vm_spec_ops::IndexFrom;
 use super::*;
 
+/// The body ops a compiled body covers, and the frame's variables it names.
+#[derive(Debug, Clone)]
+pub(super) struct SpecRegion {
+    /// A loop of a frame that runs already (`vm_spec_osr`); else a routine's
+    /// whole body, which names no variable of a frame.
+    pub(super) running: bool,
+    /// The first op (the loop's), and the op after the last.
+    pub(super) at: usize,
+    pub(super) end: usize,
+    /// The slots of the frame's scalars, which are the body's first locals,
+    /// and whether the loop may store into each.
+    pub(super) held: Vec<(u32, bool)>,
+    /// The slots of the variables that live in cells: its upvalues.
+    pub(super) cells: Vec<u32>,
+}
+
+impl SpecRegion {
+    /// The ops `at..end`, with no variable of the frame yet.
+    // Cost: O(1).
+    pub(super) fn new(running: bool, (at, end): (usize, usize)) -> Self {
+        Self {
+            running,
+            at,
+            end,
+            held: Vec::new(),
+            cells: Vec::new(),
+        }
+    }
+}
+
 impl SpecBody {
     /// The compiled body of the routine `target` (compiled as `cc`) whose
     /// frame runs `body`, specialized for the
@@ -23,14 +53,31 @@ impl SpecBody {
         args: &[Value],
     ) -> Option<Self> {
         let mut skip: Vec<usize> = Vec::new();
+        let whole = SpecRegion::new(false, (0, body.ops.len()));
         loop {
             let mut in_loop = None;
-            let compiled = Self::compile_once(target, (cc, body), args, (&skip, &mut in_loop));
+            let skips = (&skip[..], &mut in_loop);
+            let compiled = Self::compile_once(target, (cc, body), args, skips, &whole);
             match in_loop {
                 Some(at) if compiled.is_none() && skip.len() < MAX_SPEC_LOOPS => skip.push(at),
                 _ => return compiled,
             }
         }
+    }
+}
+
+#[cfg(feature = "jit")]
+impl SpecBody {
+    /// The compiled body of the loop `region` of code `code`.
+    // Cost: O(n), n = the loop's ops.
+    pub(super) fn compile_region(
+        target: super::vm_spec_target::SpecTarget<'_>,
+        code: &CompiledCode,
+        region: &SpecRegion,
+    ) -> Option<Self> {
+        let mut in_loop = None;
+        let skips = (&[][..], &mut in_loop);
+        Self::compile_once(target, (code, code), &[], skips, region)
     }
 }
 

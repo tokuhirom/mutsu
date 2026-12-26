@@ -733,6 +733,21 @@ impl Interpreter {
             return result;
         }
 
+        // A term an `EXPORT` hook handed over that holds a type object:
+        // `T(3.5)` coerces to the type and `T()` names the coercion.
+        if let Some(term) = self.imported_term(name).or_else(|| self.imported_type_term(name)) {
+            match term.view() {
+                ValueView::Nil if args.is_empty() => {
+                    return Ok(Value::package(crate::sym!("Nil(Any)")));
+                }
+                ValueView::Nil => return Ok(Value::NIL),
+                ValueView::Package(of) if of.as_str() != name => {
+                    return self.call_function(of.as_str(), args.to_vec());
+                }
+                _ => {}
+            }
+        }
+
         // A CORE term constant called as a routine is `X::Undeclared` naming
         // `&name`, not the undeclared-routine class -- see CORE_TERM_CONSTANTS.
         if crate::runtime::undeclared_routines::CORE_TERM_CONSTANTS.contains(&name) {

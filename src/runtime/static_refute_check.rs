@@ -345,6 +345,8 @@ impl Interpreter {
         let typed_vars = typed_vars(&survey);
         let mut errors: Vec<RuntimeError> = Vec::new();
         let mut conditions: Vec<Vec<(String, Vec<crate::ast::ParamDef>)>> = Vec::new();
+        // What each name reaches outside the unit, resolved once per name.
+        let mut outers: Vec<(&str, Option<outer::Outer>)> = Vec::new();
         for (index, site) in survey.sites.iter().enumerate() {
             if survey.code_vars.contains(site.name) {
                 continue;
@@ -367,12 +369,20 @@ impl Interpreter {
                 continue;
             }
             let unit_proto = survey.unit_proto(site);
-            let outer = (nested
+            let outer = if nested
                 && unit_proto.is_none()
                 && !survey.imports
-                && survey.only_adds_candidates(site.name))
-            .then(|| self.outer_callee(site.name))
-            .flatten();
+                && survey.only_adds_candidates(site.name)
+            {
+                let known = outers.iter().position(|(name, _)| *name == site.name);
+                let at = known.unwrap_or_else(|| {
+                    outers.push((site.name, self.outer_callee(site.name)));
+                    outers.len() - 1
+                });
+                outers[at].1.as_ref()
+            } else {
+                None
+            };
             let by_proto: callees::Callee<'_>;
             let inner: callees::Callee<'_>;
             let core: callees::Callee<'_>;
@@ -390,7 +400,7 @@ impl Interpreter {
                 }
                 // A proto with a body takes every call its signature does.
                 _ if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => continue,
-                _ if let Some(outer) = &outer => match outer {
+                _ if let Some(outer) = outer => match outer {
                     // The unit's own candidates join the family, which is
                     // more than either lists.
                     outer::Outer::Judged(outer)
