@@ -450,7 +450,7 @@ impl Interpreter {
         functions.extend(self.published_routines_not_local(candidates.as_deref()));
         // A loaded module's own routines are its importers' lexicals, never
         // `GLOBAL` members (#13802).
-        let module_units = (pkg_is_global && !module_merges).then(|| self.module.loaded_module_units());
+        let module_units = (pkg_is_global && !module_merges).then(|| self.module.unpublished_module_units());
         // Likewise the unit's own `EXPORT` stash (`EXPORT::DEFAULT::`): a
         // package-less module's exports land in the same table, but they are
         // that module's, except to the module's own code (its `sub EXPORT`
@@ -504,10 +504,14 @@ impl Interpreter {
                 });
             } else {
                 let qualified = crate::qualified::qualified(def.package, def.name);
-                symbols.insert(
-                    format!("&{base}"),
-                    self.resolve_code_var(qualified.as_str()),
-                );
+                let mut code = self.resolve_code_var(qualified.as_str());
+                // The routine of a unit whose symbols are merged nowhere here
+                // (`$*REPO.need`) has no name to resolve: only its stash
+                // reaches it.
+                if code.is_nil() {
+                    code = self.sub_value_from_function_def((**def).clone());
+                }
+                symbols.insert(format!("&{base}"), code);
             }
         }
 
@@ -564,14 +568,17 @@ impl Interpreter {
         // `(&bar EXPORT)` in Rakudo). Without it, walking a name one component
         // at a time — which is what `::('Foo::EXPORT::ALL')` does — stopped at
         // `EXPORT` even though `Foo::EXPORT::ALL` resolves when spelled whole.
-        if self
-            .module
-            .world.exported_subs.read()
-            .contains_key(package_name.as_str())
-            || self
+        // The program's own `EXPORT` is a lexical of its unit, and `GLOBAL`
+        // lists none.
+        if !pkg_is_global
+            && (self
                 .module
-                .world.exported_vars.read()
+                .world.exported_subs.read()
                 .contains_key(package_name.as_str())
+                || self
+                    .module
+                    .world.exported_vars.read()
+                    .contains_key(package_name.as_str()))
         {
             symbols.entry("EXPORT".to_string()).or_insert_with(|| {
                 Value::package(Symbol::intern(&format!("{package_name}::EXPORT")))
@@ -736,11 +743,15 @@ impl Interpreter {
             });
         }
 
+        self.add_subset_members(&package_name, &mut symbols);
+
         // A qualified `package`/`module` a module's mainline declared is not
         // bound in the frame env (ADR-0084 §7.6), so the env scan above misses
         // it; its kind record is the persistent one.
         for package_decl in self.types.registry().package_kinds.keys() {
-            if !crate::qualified::is_qualified_str(package_decl) {
+            if !crate::qualified::is_qualified_str(package_decl)
+                && !(pkg_is_global && self.module.is_module_declared_package(package_decl))
+            {
                 continue;
             }
             let decl_short = crate::qualified::last_segment(Symbol::intern(package_decl)).as_str();
@@ -770,17 +781,6 @@ impl Interpreter {
                 Value::package(Symbol::intern(&Self::qualify_stash_name(
                     &package_name,
                     head,
-                )))
-            });
-        }
-
-        if self.module.world.exported_subs.read().contains_key(&package_name)
-            || self.module.world.exported_vars.read().contains_key(&package_name)
-        {
-            symbols.entry("EXPORT".to_string()).or_insert_with(|| {
-                Value::package(Symbol::intern(&Self::qualify_stash_name(
-                    &package_name,
-                    "EXPORT",
                 )))
             });
         }

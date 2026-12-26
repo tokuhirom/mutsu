@@ -89,6 +89,9 @@ pub(crate) struct ModuleVisibility {
     /// body declared. A name the program or a module had published before
     /// is never attributed, so only a module's own GLOBAL merge is gated.
     pub(crate) module_name_providers: std::sync::Arc<rustc_hash::FxHashMap<Symbol, Symbol>>,
+    /// The modules whose symbols a `merge-symbols` outside every module load
+    /// put into the program's `GLOBAL`, whose stash lists them from then on.
+    pub(crate) globalish_published: std::sync::Arc<rustc_hash::FxHashSet<Symbol>>,
     /// ADR-11136: the module whose load published each package-less
     /// `our sub` (`GLOBAL::name`), by bare name.
     pub(crate) module_routine_providers: std::sync::Arc<rustc_hash::FxHashMap<Symbol, Symbol>>,
@@ -307,6 +310,47 @@ impl Interpreter {
         self.merge_globalish_reexports(importer, module);
     }
 
+    /// What a repository's `need` of `module` makes visible to `importer`.
+    ///
+    /// The unit it loads keeps its symbols in its own `GLOBALish` until
+    /// something merges them (`merge-symbols`, a `use`, a `require`). A
+    /// package it shares with `importer` is the exception: when both merged
+    /// the module that declares `PluginLoad`, there is one `PluginLoad`, and
+    /// the `class PluginLoad::Plugin` the unit adds to it is a member for
+    /// both.
+    // Cost: O(u * d + g), u = modules `module` merged, d as
+    // `module_merged_here`, g = packages the module granted.
+    pub(crate) fn merge_needed_module(
+        &mut self,
+        importer: Symbol,
+        unit: Symbol,
+        module: &str,
+        granted: &HashSet<String>,
+    ) {
+        let used: Vec<Symbol> = {
+            let visibility = self.module.world.module_visibility.read();
+            visibility
+                .unit_merged_modules
+                .get(&unit)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|used| {
+                    used.with_str(|name| visibility.module_granted_packages.get(name))
+                        .is_some_and(|packages| {
+                            packages.iter().any(|package| {
+                                !crate::qualified::is_qualified_str(package)
+                                    && granted.contains(package)
+                            })
+                        })
+                })
+                .collect()
+        };
+        if used.into_iter().any(|used| self.module_merged_here(used)) {
+            self.merge_module_into_importer(importer, module, granted);
+        }
+    }
+
     /// Merge into `importer` the modules whose GLOBAL `module` merged into
     /// its own (`globalish_reexports`), each with the packages its first load
     /// granted, transitively.
@@ -362,6 +406,10 @@ impl Interpreter {
                     .cloned()
                     .unwrap_or_default();
                 grant.insert(source.to_string());
+                crate::runtime::cow_table_mut(
+                    &mut self.module.world.module_visibility.write_guard().globalish_published,
+                )
+                .insert(Symbol::intern(source));
                 let importer = self.executing_unit_sym_for_module_load();
                 self.merge_module_into_importer(importer, source, &grant);
             }
