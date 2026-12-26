@@ -236,7 +236,6 @@ impl Compiler {
             Some(None) if !self.in_role_body => Some(self.declared_type_name(&spelled, false)),
             // As the registration of a `my subset` stores it.
             None if !self.in_role_body
-                && !self.current_package.contains("::&")
                 && let Stmt::SubsetDecl {
                     is_my: true,
                     decl_id: id @ 1..,
