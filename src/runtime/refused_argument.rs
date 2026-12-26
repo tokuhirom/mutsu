@@ -23,15 +23,27 @@ enum Takes {
     PropertyName,
     /// A test: something to call or to look an element up in.
     Test,
+    /// As [`Takes::Test`], for a method that adds to its hash.
+    Lookup,
     /// A list of time units.
     TimeUnits,
-    /// Anything but a `Whatever`, which none of its candidates takes.
-    NoWhatever,
-    /// As [`Takes::NoWhatever`], in this method of the invocant's `Str`.
-    NoWhateverAsText(&'static str, &'static str),
-    /// Anything it can call this method of; a `Whatever` has none.
+    /// Anything but what has no text (see [`has_no_text`]), which none of its
+    /// candidates takes.
+    Text,
+    /// As [`Takes::Text`], in this method of the invocant's `Str`, which gets
+    /// this named argument too.
+    TextOf(&'static str, &'static str),
+    /// The closures of `tree`, one for each level of the list.
+    Closures,
+    /// Numbers, read by this method, or lists of them.
+    Numbers(&'static str),
+    /// Two values of `Int`, not coerced.
+    Modulus,
+    /// A radix, which only an `Int`'s candidates tell from other values.
+    Radix,
+    /// Anything it can call this method of, which what has no text lacks.
     Coerced(&'static str),
-    /// As a `Numeric` invocant's [`Takes::NoWhatever`], and any other's
+    /// As a `Numeric` invocant's [`Takes::Text`], and any other's
     /// [`Takes::Coerced`] with `Numeric`.
     Operand,
     /// No positional argument at all.
@@ -40,8 +52,6 @@ enum Takes {
     NativeText,
     /// A `Real`, once the invocant is a `Numeric`.
     Angle,
-    /// Indices, each a number.
-    Indices,
     /// What becomes a `Real`.
     Scale,
     /// What the parameter of this name and type binds.
@@ -61,9 +71,9 @@ fn takes(method: Symbol) -> Option<Takes> {
     } else if crate::sym_in!(
         method,
         "contains" | "starts-with" | "ends-with" | "index" | "rindex" | "indices" | "fmt" | "chomp"
-            | "samecase" | "samemark" | "samespace"
+            | "samecase" | "samemark" | "samespace" | "comb"
     ) {
-        Some(NoWhatever)
+        Some(Text)
     } else if crate::sym_in!(method, "uniprop" | "uniprops" | "unimatch") {
         Some(PropertyName)
     } else if crate::sym_in!(method, "classify" | "categorize") {
@@ -73,17 +83,27 @@ fn takes(method: Symbol) -> Option<Takes> {
     } else if crate::sym_in!(method, "batch") {
         Some(Integer)
     } else if crate::sym_in!(method, "match") {
-        Some(NoWhateverAsText("match", "Whatever:D"))
+        Some(TextOf("match", ""))
     } else if crate::sym_in!(method, "split") {
-        Some(NoWhateverAsText("split", "Whatever:D"))
+        Some(TextOf("split", ""))
     } else if crate::sym_in!(method, "subst") {
-        Some(NoWhateverAsText("match", "Whatever:D, :g(Any)"))
-    } else if crate::sym_in!(method, "chop" | "substr" | "combinations") {
-        Some(Coerced("Int"))
-    } else if crate::sym_in!(method, "exp") {
-        Some(Coerced("Numeric"))
+        Some(TextOf("match", ", :g(Any)"))
+    } else if crate::sym_in!(method, "tree") {
+        Some(Closures)
+    } else if crate::sym_in!(method, "rotor") {
+        Some(Numbers("Real"))
     } else if crate::sym_in!(method, "slice") {
-        Some(Indices)
+        Some(Numbers("Numeric"))
+    } else if crate::sym_in!(method, "classify-list" | "categorize-list") {
+        Some(Lookup)
+    } else if crate::sym_in!(method, "chop" | "substr" | "combinations" | "indent" | "skip") {
+        Some(Coerced("Int"))
+    } else if crate::sym_in!(method, "exp" | "tail" | "pick" | "roll") {
+        Some(Coerced("Numeric"))
+    } else if crate::sym_in!(method, "expmod") {
+        Some(Modulus)
+    } else if crate::sym_in!(method, "base") {
+        Some(Radix)
     } else if crate::sym_in!(method, "clone") {
         Some(Nothing)
     } else if crate::sym_in!(method, "unpolar") {
@@ -93,7 +113,7 @@ fn takes(method: Symbol) -> Option<Takes> {
         "can" | "yyyy-mm-dd" | "mm-dd-yyyy" | "dd-mm-yyyy" | "mm-dd" | "yyyy-mm"
     ) {
         Some(NativeText)
-    } else if crate::sym_in!(method, "polymod") {
+    } else if crate::sym_in!(method, "polymod" | "head") {
         Some(Coerced("Real"))
     } else if crate::sym_in!(method, "log" | "atan2") {
         Some(Operand)
@@ -108,6 +128,30 @@ fn takes(method: Symbol) -> Option<Takes> {
     } else {
         None
     }
+}
+
+/// How many positional arguments the built-in method `method` takes at most;
+/// `None` when its rows count them, or it takes any number.
+// Cost: O(1).
+fn most_positionals(method: Symbol) -> Option<usize> {
+    if crate::sym_in!(
+        method,
+        "tail" | "first" | "grep" | "max" | "min" | "minmax" | "batch" | "join" | "log" | "roots" | "combinations" | "chomp" | "chop" | "exp"
+            | "indent" | "samecase" | "samemark" | "samespace"
+    ) {
+        Some(1)
+    } else if crate::sym_in!(method, "unique" | "repeated") {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// Whether `args` hold more than `most` positional ones.
+// Cost: O(1) unless there are more than `most` arguments; then O(a), a =
+// arguments.
+fn has_extra(args: &[Value], most: usize) -> bool {
+    args.len() > most && positional(args, most).is_some()
 }
 
 /// The coercion a built-in applies to a list among its arguments, where its
@@ -130,7 +174,7 @@ fn list_reader(method: Symbol) -> Option<&'static str> {
 
 /// Whether `value` is a collection, whose number is that of its elements.
 // Cost: O(1).
-fn is_list(value: &Value) -> bool {
+pub(crate) fn is_list(value: &Value) -> bool {
     matches!(
         value.view(),
         ValueView::Array(..)
@@ -143,6 +187,34 @@ fn is_list(value: &Value) -> bool {
             | ValueView::RangeExclBoth(..)
             | ValueView::GenericRange { .. }
     ) || is_quant_hash(value)
+}
+
+/// Whether `value` is no `Cool`, so that no candidate reads it as a text: a
+/// `Whatever`, a pair, a block or a routine. A `Regex` is what the text
+/// methods look for.
+// Cost: O(1).
+pub(super) fn has_no_text(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Whatever | ValueView::ValuePair(..) => true,
+        // A named regex is a routine here too.
+        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => {
+            !Interpreter::is_regex_like_value(value)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the `Whatever` or the code `value` is one the built-in method
+/// `method` reads: `$text.indent(*)`, `$text.substr(*-2)`.
+// Cost: O(1).
+fn reads_as_such(method: Symbol, value: &Value) -> bool {
+    match value.view() {
+        ValueView::Whatever => {
+            crate::sym_in!(method, "indent" | "head" | "tail" | "skip" | "pick" | "roll")
+        }
+        ValueView::ValuePair(..) => false,
+        _ => crate::sym_in!(method, "substr" | "head" | "tail" | "skip" | "pick"),
+    }
 }
 
 /// Whether `value` is a `Set`, a `Bag` or a `Mix`, mutable or not.
@@ -205,6 +277,8 @@ mod name_bits {
     pub(super) const SECOND: u16 = 1 << 3;
     /// Its argument is a scale, which every value without a number fails.
     pub(super) const SCALE: u16 = 1 << 4;
+    /// [`super::most_positionals`] knows the method.
+    pub(super) const COUNTED: u16 = 1 << 5;
 }
 
 // Cost: O(1) after the first call for a name.
@@ -220,11 +294,14 @@ fn name_bits_of(method: Symbol) -> u16 {
                     | Takes::Integer
                     | Takes::PropertyName
                     | Takes::Test
+                    | Takes::Lookup
+                    | Takes::Closures
+                    | Takes::Numbers(_)
+                    | Takes::Modulus
                     | Takes::TimeUnits
                     | Takes::Nothing
                     | Takes::NativeText
                     | Takes::Angle
-                    | Takes::Indices
             )
         );
         let mut bits = 0;
@@ -233,6 +310,7 @@ fn name_bits_of(method: Symbol) -> u16 {
             (strict, name_bits::STRICT),
             (list_reader(method).is_some(), name_bits::LIST),
             (matches!(takes, Some(Takes::Scale)), name_bits::SCALE),
+            (most_positionals(method).is_some(), name_bits::COUNTED),
             (
                 has_position(method) || method == crate::sym!("substr"),
                 name_bits::SECOND,
@@ -262,6 +340,11 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     if bits == 0 {
         return false;
     }
+    if bits & name_bits::COUNTED != 0
+        && most_positionals(method).is_some_and(|most| has_extra(args, most))
+    {
+        return true;
+    }
     let Some(first) = positional(args, 0) else {
         return false;
     };
@@ -273,18 +356,21 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
         return true;
     }
     if bits & name_bits::STRICT == 0 {
-        return bits & name_bits::TAKES != 0 && matches!(first.view(), ValueView::Whatever)
+        return bits & name_bits::TAKES != 0 && has_no_text(&first)
             || bits & name_bits::LIST != 0 && is_list(&first)
             || bits & name_bits::SCALE != 0 && crate::runtime::utils::has_no_number(&first);
     }
     match takes(method) {
-        Some(Takes::Code | Takes::Test | Takes::TimeUnits) => !may_be_callable(&first),
-        Some(Takes::Integer) => !matches!(first.view(), ValueView::Int(_)),
-        Some(Takes::PropertyName | Takes::NativeText) => !first.is_str_value(),
-        Some(Takes::Angle) => !matches!(first.view(), ValueView::Int(_) | ValueView::Num(_)),
-        Some(Takes::Indices) => {
-            first.is_str_value() || matches!(first.view(), ValueView::Whatever)
+        Some(Takes::Code | Takes::Test | Takes::Lookup | Takes::TimeUnits) => {
+            !may_be_callable(&first)
         }
+        Some(Takes::Numbers(_)) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
+        Some(Takes::Modulus) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
+        Some(Takes::Integer) => !matches!(first.view(), ValueView::Int(_)),
+        Some(Takes::PropertyName | Takes::NativeText) => {
+            !first.is_str_value() || has_extra(args, 1)
+        }
+        Some(Takes::Angle) => !matches!(first.view(), ValueView::Int(_) | ValueView::Num(_)),
         _ => true,
     }
 }
@@ -299,18 +385,47 @@ impl Interpreter {
         method: Symbol,
         args: &[Value],
     ) -> Option<RuntimeError> {
-        let takes = takes(method)?;
         let first = positional(args, 0)?.into_owned();
         if matches!(first.view(), ValueView::Junction { .. }) {
             return None;
         }
-        let whatever = matches!(first.view(), ValueView::Whatever);
+        // `Bag.roll(* div 2)` calls the code with the total.
+        if crate::sym_in!(method, "roll")
+            && is_quant_hash(target)
+            && may_be_callable(&first)
+        {
+            return None;
+        }
+        let unreadable = has_no_text(&first) && !reads_as_such(method, &first);
         let target = target.deref_container();
         let target = target.descalarize();
-        // A type object, `Nil` and a `Junction` answer in their own way.
+        if matches!(target.view(), ValueView::Nil | ValueView::Junction { .. }) {
+            return None;
+        }
+        if most_positionals(method).is_some_and(|most| has_extra(args, most))
+            && !self.type_matches_value("Supply", target)
+        {
+            use crate::runtime::types::arity_message::too_many_positionals;
+            let name = method.as_str();
+            return super::methods_signature_errors::builtin_multi_arity_mismatch(
+                target, name, args,
+            )
+            .or_else(|| {
+                // `Range.first` is no multi.
+                (target.is_range() && name == "first").then(|| {
+                    let got = args.iter().filter(|arg| !arg.is_string_pair_value()).count() + 1;
+                    RuntimeError::new(too_many_positionals(2, 2, got))
+                })
+            });
+        }
+        let takes = takes(method)?;
+        if takes == Takes::Closures {
+            return self.tree_refusal(target, args);
+        }
+        // A type object answers in its own way.
         if matches!(
             target.view(),
-            ValueView::Package(_) | ValueView::Nil | ValueView::Junction { .. }
+            ValueView::Package(_)
         ) {
             return None;
         }
@@ -354,9 +469,65 @@ impl Interpreter {
                     crate::value::what_type_name(&first)
                 ))
             }),
-            Takes::PropertyName => (matches!(first.view(), ValueView::Package(_))
-                || !self.type_matches_value("Str", &first))
+            Takes::PropertyName => {
+                let second = positional(args, 1).filter(|_| crate::sym_in!(method, "unimatch"));
+                std::iter::once(&first)
+                    .chain(second.as_deref())
+                    .any(|name| {
+                        matches!(name.view(), ValueView::Package(_))
+                            || !self.type_matches_value("Str", name)
+                    })
+                    .then(no_candidate)
+            }
+            // Nothing can be added to an immutable one, whatever the test.
+            Takes::Lookup
+                if matches!(
+                    target.view(),
+                    ValueView::Bag(_, false) | ValueView::Mix(_, false)
+                ) =>
+            {
+                None
+            }
+            Takes::Lookup => (!["Callable", "Associative", "Iterable"]
+                .iter()
+                .any(|kind| self.type_matches_value(kind, &first)))
             .then(no_candidate),
+            Takes::Closures => None,
+            Takes::Numbers(reader) => {
+                // `rotor` takes a `*`, and a pair of a length and a gap.
+                let lengths = reader == "Real";
+                let mut numbers = args
+                    .iter()
+                    .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                    .map(|arg| arg.deref_container().descalarize().clone());
+                // The indices are read one by one, up to the first past the end.
+                let elems = match target.view() {
+                    ValueView::Array(items, _) => items.len(),
+                    ValueView::Hash(items) => items.len(),
+                    _ if self.type_matches_value("Iterable", target) => usize::MAX,
+                    _ => 1,
+                };
+                let past_end = std::cell::Cell::new(false);
+                let mut read = numbers.by_ref().take_while(|_| !past_end.get());
+                read.find_map(|number| match number.view() {
+                    ValueView::Int(index) if !lengths => {
+                        past_end.set(usize::try_from(index).is_ok_and(|index| index >= elems));
+                        None
+                    }
+                    ValueView::Whatever | ValueView::ValuePair(..) if lengths => None,
+                    ValueView::Str(_) if !lengths => {
+                        crate::runtime::utils::check_str_numeric(&number).err()
+                    }
+                    _ => has_no_text(&number)
+                        .then(|| builtin_method_no_match(&number, reader, &[])),
+                })
+            }
+            Takes::Modulus if !self.type_matches_value("Int", target) => None,
+            Takes::Modulus => ["base", "mod"].iter().enumerate().find_map(|(at, name)| {
+                let number = positional(args, at)?.into_owned();
+                (!self.type_matches_value("Int", &number))
+                    .then(|| self.typecheck_binding_parameter_failure(name, "Int", &number))
+            }),
             Takes::Test => {
                 let plain = matches!(
                     first.view(),
@@ -382,23 +553,45 @@ impl Interpreter {
                 (!self.type_matches_value("Real", &first))
                     .then(|| self.typecheck_binding_parameter_failure("$angle", "Real", &first))
             }
-            Takes::Indices if !whatever => crate::runtime::utils::check_str_numeric(&first).err(),
             // `Real.round(Real(Any) $scale)`.
             Takes::Scale
-                if !whatever
+                if !unreadable
                     && crate::runtime::utils::has_no_number(&first)
                     && self.type_matches_value("Numeric", target) =>
             {
                 Some(types::coerce_impossible_error("Real", &first))
             }
-            _ if !whatever => None,
-            Takes::Angle | Takes::Indices => Some(no_coercion("Numeric")),
-            Takes::NoWhatever => Some(no_candidate()),
-            Takes::NoWhateverAsText(inner, profile) => Some(make_multi_no_match_error_detailed(
-                inner, "Str", true, profile, &[],
-            )),
+            _ if !unreadable => None,
+            Takes::Angle => Some(no_coercion("Numeric")),
+            Takes::Text => Some(no_candidate()),
+            // An `IO::Path` reads its file first.
+            Takes::TextOf(..) if self.type_matches_value("IO::Path", target) => None,
+            Takes::TextOf(inner, "") => {
+                let text = Value::str_from("");
+                let is_text = self.type_matches_value("Str", target);
+                let target = if is_text { target } else { &text };
+                Some(builtin_method_no_match(target, inner, args))
+            }
+            Takes::TextOf(inner, named) => {
+                let given = crate::value::what_type_name(&first);
+                let profile = format!("{given}:D{named}");
+                Some(make_multi_no_match_error_detailed(inner, "Str", true, &profile, &[]))
+            }
             // The invocant is read first (`"abc".polymod(*)`).
-            Takes::Coerced("Real") if target.is_str_value() => None,
+            Takes::Coerced("Real")
+                if crate::sym_in!(method, "polymod") && target.is_str_value() =>
+            {
+                None
+            }
+            Takes::Radix if self.type_matches_value("Int", target) => Some(no_candidate()),
+            Takes::Radix if !self.type_matches_value("Numeric", target) => None,
+            Takes::Radix => Some(self.typecheck_binding_parameter_failure("$base", "Int", &first)),
+            Takes::Coerced("Real")
+                if crate::sym_in!(method, "polymod")
+                    && !self.type_matches_value("Int", target) =>
+            {
+                Some(no_coercion("Numeric"))
+            }
             Takes::Scale
                 if !self.type_matches_value("Numeric", target)
                     && !self.type_matches_value("Iterable", target) =>
@@ -419,6 +612,45 @@ impl Interpreter {
             Takes::Parameter(name, wanted) => {
                 Some(self.typecheck_binding_parameter_failure(name, wanted, &first))
             }
+        }
+    }
+
+    /// The error of `$target.tree(|args)`: a closure is called with each
+    /// level of the list, and what follows it goes to the `tree` of the
+    /// elements, which takes no other two arguments.
+    // Cost: O(a) type checks and the first element, a = arguments.
+    fn tree_refusal(&mut self, target: &Value, args: &[Value]) -> Option<RuntimeError> {
+        let args: Vec<Value> = args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+            .map(|arg| arg.deref_container().descalarize().clone())
+            .collect();
+        let mut target = target.clone();
+        let mut left = args.as_slice();
+        loop {
+            let refused = match left {
+                [] => false,
+                _ if matches!(target.view(), ValueView::Package(_)) => true,
+                [level] => matches!(level.view(), ValueView::ValuePair(..)),
+                [level, ..] => !self.type_matches_value("Callable", level),
+            };
+            if refused {
+                return Some(builtin_method_no_match(&target, "tree", left));
+            }
+            if left.len() < 2 {
+                return None;
+            }
+            target = match target.view() {
+                ValueView::Array(items, _) => items.first()?.deref_container().descalarize().clone(),
+                ValueView::Hash(_) => crate::runtime::utils::value_to_list(&target)
+                    .into_iter()
+                    .next()?,
+                _ if target.is_range() => crate::runtime::utils::value_to_list(&target)
+                    .into_iter()
+                    .next()?,
+                _ => return None,
+            };
+            left = &left[1..];
         }
     }
 

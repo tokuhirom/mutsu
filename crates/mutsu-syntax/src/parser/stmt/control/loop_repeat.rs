@@ -440,6 +440,13 @@ pub fn repeat_stmt(input: &str) -> PResult<'_, Stmt> {
             let (r, _) = ws1(r)?;
             let (r, cond) = condition_expr(r)?;
             let (r, _) = ws(r)?;
+            // The condition ends the statement: no pointy block takes it.
+            if r.starts_with("->") || r.starts_with("<->") {
+                return Err(PError::fatal_at(
+                    "Unexpected block in infix position (missing statement control word before the expression? Or did you forget a semi-colon?)".to_string(),
+                    r,
+                ));
+            }
             let (r, _) = opt_char(r, ';');
             let stmt = finish_loop(kind, None, Some(cond), None, block)?;
             return Ok((r, stmt));

@@ -15,7 +15,7 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             build_self_initializer_error(&symbol, line)
         }
         ScopeDiagnostic::Rebind(symbol, why, line) => build_rebind_error(&symbol, why, line),
-        ScopeDiagnostic::BindAfterRoutine(line) => build_bind_after_routine_error(line),
+        ScopeDiagnostic::BindAfterRoutine(line) => infix_after_routine_error(":=", line),
         ScopeDiagnostic::NoBindTarget(line) => {
             build_bind_error("X::Bind", NO_BIND_TARGET.to_string(), None, line)
         }
@@ -232,14 +232,14 @@ pub fn core_term_rebind(input: &str) -> Option<ParseFailure> {
     Some(build_rebind_error(name, why, 0))
 }
 
-/// The `X::Syntax::InfixInTermPosition` of a `:=` after the bare name of a
-/// routine, which is a call rakudo looks for an argument of.
+/// The `X::Syntax::InfixInTermPosition` of an `infix` (`:=`, `=`) after the
+/// bare name of a routine, which is a call rakudo looks for an argument of.
 // Cost: O(1).
-fn build_bind_after_routine_error(line: i64) -> ParseFailure {
+pub fn infix_after_routine_error(infix: &str, line: i64) -> ParseFailure {
     use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
-    let message = "Preceding context expects a term, but found infix := instead.".to_string();
+    let message = format!("Preceding context expects a term, but found infix {infix} instead.");
     let mut attrs = ErrAttrs::new();
-    attrs.insert("infix", ErrAttr::str_from(":="));
+    attrs.insert("infix", ErrAttr::str_from(infix));
     attrs.insert("message", ErrAttr::str(message.clone()));
     let mut err = ParseFailure::new(message);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));

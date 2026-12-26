@@ -868,6 +868,7 @@ impl Interpreter {
             let mut frame = std::mem::take(self.env_mut());
             self.name_light_params(&mut frame, cc, shape);
             *self.env_mut() = frame;
+            self.mark_light_params_readonly(data, cc, shape);
         } else if uses_capture_env {
             self.lexicals
                 .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);

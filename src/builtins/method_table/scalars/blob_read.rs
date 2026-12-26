@@ -25,10 +25,11 @@ enum Reads {
 }
 
 /// An argument bound to a native `int` parameter, as Rakudo unboxes it: an
-/// `Int` (a `Bool` or an `Int`-valued enum is one), and an error for a type
-/// object, a big integer and anything else.
+/// `Int` (a `Bool`, an `Int`-valued enum, an `IntStr` and an object of a
+/// subclass are ones), and an error for a type object, a big integer and
+/// anything else.
 // Cost: O(1).
-fn native_int(arg: &Value) -> Result<i64, RuntimeError> {
+pub(crate) fn native_int(arg: &Value) -> Result<i64, RuntimeError> {
     match arg.view() {
         ValueView::Int(i) => Ok(i),
         ValueView::Bool(b) => Ok(i64::from(b)),
@@ -37,6 +38,18 @@ fn native_int(arg: &Value) -> Result<i64, RuntimeError> {
             ..
         } => Ok(*i),
         ValueView::BigInt(n) => Err(RuntimeError::cannot_unbox_bigint(n.bits())),
+        ValueView::Mixin(inner, _) if matches!(inner.as_ref().view(), ValueView::Int(_)) => {
+            native_int(inner.as_ref())
+        }
+        ValueView::Instance { .. }
+            if let Some(number) = crate::value::numeric_payload::numeric_subclass_payload(arg)
+                && matches!(number.view(), ValueView::Int(_) | ValueView::BigInt(_)) =>
+        {
+            native_int(&number)
+        }
+        ValueView::Nil => Err(RuntimeError::new(
+            "Cannot unbox a type object (Nil) to int.".to_string(),
+        )),
         ValueView::Package(name) => Err(RuntimeError::new(format!(
             "Cannot unbox a type object ({}) to int.",
             crate::value::user_facing_type_name(name.as_str())
@@ -52,7 +65,7 @@ fn native_int(arg: &Value) -> Result<i64, RuntimeError> {
 /// $endian`: an `Endian` enum value, and a type-check failure for anything
 /// else (an `Int` too).
 // Cost: O(1).
-fn endian_of(arg: &Value) -> Result<i64, RuntimeError> {
+pub(crate) fn endian_of(arg: &Value) -> Result<i64, RuntimeError> {
     if let ValueView::Enum {
         enum_type, value, ..
     } = arg.view()
@@ -270,6 +283,15 @@ fn subbuf_rw(
     let buf = target.descalarize();
     if !matches!(buf.view(), ValueView::Instance { .. }) {
         return None;
+    }
+    // Its end is `subbuf`'s, whose candidates take a number or a `Callable`.
+    if args.get(1).is_some_and(|end| {
+        end.is_str_value() || crate::runtime::refused_argument::is_list(end.descalarize())
+    }) {
+        return crate::runtime::methods_signature_errors::builtin_multi_arity_mismatch(
+            buf, "subbuf", args,
+        )
+        .map(Err);
     }
     Some(interp.make_subbuf_rw_proxy(buf.clone(), args, "Numeric"))
 }

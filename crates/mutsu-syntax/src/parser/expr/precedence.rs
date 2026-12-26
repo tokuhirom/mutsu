@@ -17,7 +17,7 @@ use super::precedence_meta_ops::{
     cannot_meta_loose_bracket_assign_error, cannot_meta_ternary_error, concat_expr,
     infix_term_call, multiplicative_expr, op_str_to_token_kind, parse_bracket_hyper_op,
     parse_bracket_infix_op, parse_infix_term_op, parse_meta_op, power_expr, set_relation_tail,
-    strip_sequence_op, structural_expr,
+    strip_sequence_op,
 };
 
 mod assign;
@@ -36,10 +36,10 @@ mod logic_worry;
 mod loose_list;
 mod operands;
 mod sequential_comma;
+mod structural;
 mod ternary;
 
 // ---- Re-exports preserving each public function's original visibility ----
-pub(super) use chain_cmp::range_expr;
 pub(super) use custom_infix::{
     declared_membership_glyph, is_declared_custom_infix_word, parse_custom_infix_word,
     redeclared_core_infix, try_custom_infix_word, undeclared_spelling,
@@ -86,8 +86,9 @@ pub use list_infix::{attach_trailing_adverbs, sequence_only_expr};
 pub use list_infix_loop::{parse_list_infix_loop, parse_list_infix_loop_with_operand};
 pub use list_infix_top::{item_expr, list_infix_after, list_infix_top};
 pub use logic::{assign_not_expr_mode, word_logical_after_pair, word_logical_tail};
-pub use logic2::{is_loose_not_or_so_prefix, junctive_expr_mode, not_expr_mode, or_or_expr_mode};
-pub use ternary::{comparison_nonassoc_key, structural_comparison_expr_mode};
+pub use logic2::{is_loose_not_or_so_prefix, junctive_expr, not_expr_mode, or_or_expr_mode};
+pub use structural::{reject_structural_after, structural_comparison_expr_mode, structural_expr};
+pub use ternary::comparison_nonassoc_key;
 
 #[cfg(test)]
 mod tests {

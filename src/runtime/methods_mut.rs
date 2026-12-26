@@ -24,18 +24,6 @@ impl Interpreter {
             .collect()
     }
 
-
-
-
-    pub(crate) fn value_to_non_negative_i64(value: &Value) -> Option<i64> {
-        match value.view() {
-            ValueView::Int(i) => Some(i),
-            ValueView::Num(f) => Some(f as i64),
-            ValueView::BigInt(i) => num_traits::ToPrimitive::to_i64(i.as_ref()),
-            _ => None,
-        }
-    }
-
     /// The name of an env variable bound to the array node `needle`, for an
     /// error message that reports the variable (a failed element type check);
     /// empty when no binding holds it. Only error paths call this. A binding
