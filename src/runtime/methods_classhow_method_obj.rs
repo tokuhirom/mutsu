@@ -77,7 +77,7 @@ impl Interpreter {
         }
         result.append(&mut delegated);
         if registry.has_composed_populate(class_name) {
-            result.push(self.make_native_method_object("POPULATE", "Any"));
+            result.push(self.composed_populate_object(class_name));
         }
         for method_name in &names[declared..] {
             self.push_class_method(class_name, *method_name, include_private, result);
@@ -144,7 +144,7 @@ impl Interpreter {
             }
         }
         if registry.has_composed_populate(class_name) {
-            result.push(self.make_native_method_object("POPULATE", "Any"));
+            result.push(self.composed_populate_object(class_name));
         }
     }
 
@@ -332,6 +332,31 @@ impl Interpreter {
         ))
     }
 
+    /// The `POPULATE` that composing `class_name` adds: a submethod of the
+    /// class itself, which `$method ~~ Method` tells from its methods.
+    // Cost: O(1) lookups; the first call per class parses the signature.
+    pub(super) fn composed_populate_object(&self, class_name: &str) -> Value {
+        use crate::value::signature;
+        let method =
+            self.make_native_method_object_loc("POPULATE", class_name, None, None);
+        if let ValueView::Instance { attributes, .. } = method.view()
+            && let Some((params, returns)) =
+                super::builtin_method_sigs::signature_params("(Any:D $:: *%_)")
+        {
+            let mut params = params;
+            if let Some(invocant) = params.first_mut() {
+                invocant.type_constraint = Some(format!("{class_name}:D"));
+            }
+            let info = signature::param_defs_to_sig_info(&params, returns, signature::SigHome::Routine);
+            attributes.insert("signature", signature::make_signature_value(info, Some(self)));
+        }
+        super::methods_classhow_private_methods::stable_method_object(
+            method,
+            &format!("native:{class_name}"),
+            "POPULATE",
+        )
+    }
+
     /// What the table of built-in methods knows of `owner`'s `name`, written to
     /// its method object.
     // Cost: O(1) lookups; the first call per signature parses it.
@@ -468,9 +493,16 @@ impl Interpreter {
             "__mutsu_method_callable".to_string(),
             Value::routine_parts(Symbol::intern(owner), Symbol::intern(name), false),
         );
+        let class_name = if name == "POPULATE" && !crate::sym_in!(Symbol::intern(owner), "Mu" | "Any")
+        {
+            // The one that composing a class adds is its submethod.
+            crate::sym!("Submethod")
+        } else {
+            crate::sym!("Method")
+        };
         // Like a user's single method, a native one is its own sole candidate
         // (`.candidates` is what a signature-checking caller walks).
-        let method_obj = Value::make_instance(crate::sym!("Method"), attrs);
+        let method_obj = Value::make_instance(class_name, attrs);
         if let ValueView::Instance { attributes, .. } = method_obj.view() {
             attributes.insert("candidates", Value::array(vec![method_obj.clone()]));
         }
@@ -1013,6 +1045,7 @@ impl Interpreter {
                     }
                 }
             }
+            self.methods_of_mixed_in_class(target, method_name, &mut results);
             self.mixin_of_can_entry(target, method_name, &mut results);
             return results;
         }

@@ -62,7 +62,9 @@ use idents::{
 };
 
 // Re-export the block/statement-list parsers moved to `stmtlist`.
+pub(in crate::parser) use control::missing_block_error;
 pub(in crate::parser) use stmtlist::block;
+pub(in crate::parser) use stmtlist::close_block;
 pub(in crate::parser) use stmtlist::package_body_block;
 pub(super) use stmtlist::{block_inner, stmt_list_partial};
 use stmtlist::{method_block, package_body_block_with_captures, routine_block};

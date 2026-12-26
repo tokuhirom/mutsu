@@ -1000,6 +1000,19 @@ pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDe
         if where_clauses(required) != where_clauses(candidate) {
             return false;
         }
+        // An optional parameter takes calls that a required one does not:
+        // `multi method m(Int $x)` of a class leaves the role's
+        // `multi method m(Int $x = 1)`.
+        let optionals = |def: &MethodDef| -> Vec<bool> {
+            def.param_defs
+                .iter()
+                .filter(|pd| !(pd.named || pd.slurpy || pd.is_invocant))
+                .map(|pd| pd.optional_marker || pd.default.is_some())
+                .collect()
+        };
+        if optionals(required) != optionals(candidate) {
+            return false;
+        }
         // So is `is item`, which tells the arguments apart.
         let item_traits = |def: &MethodDef| -> Vec<bool> {
             def.param_defs

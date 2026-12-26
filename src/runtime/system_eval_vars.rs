@@ -257,6 +257,7 @@ pub(crate) fn place_undeclared_variable(
         return err;
     };
     let line = 1 + source[..at].matches('\n').count();
+    let at = super::undeclared_place::shown(source, at);
     let pos = source[..at].chars().count();
     let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
     attributes.store_through_container("line", Value::int(line as i64));
@@ -267,7 +268,13 @@ pub(crate) fn place_undeclared_variable(
     err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
     err.set_line(Some(line));
     let line_start = source[..at].rfind('\n').map_or(0, |nl| nl + 1);
-    err.set_column(Some(source[line_start..at].chars().count() + 1));
+    let column = source[line_start..at].chars().count() + 1;
+    err.set_column(Some(column));
+    // The end of the line before: `say 1,` and the variable on the next one.
+    let shown = 1 + source[..at].matches('\n').count();
+    if shown != line {
+        err.set_echo_position(shown, column);
+    }
     err.set_parse_pos(pos);
     err
 }

@@ -720,7 +720,8 @@ impl Interpreter {
             //    see #8815) -- `self!name` from the consuming class's own
             //    method body must reach it.
             // 3. Every other (public, non-construction-phase) submethod
-            //    composes at 6.c/6.d but NOT at 6.e+ (`either_side_is_6e_plus`).
+            //    composes at 6.c/6.d but NOT at 6.e+ (`either_side_is_6e_plus`),
+            //    unless it is a `multi`, whose candidates always compose.
             const CONSTRUCTION_PHASE_SUBMETHODS: [&str; 3] = ["BUILD", "TWEAK", "DESTROY"];
             let non_my_overloads: Vec<&MethodDef> = overloads
                 .iter()
@@ -732,12 +733,14 @@ impl Interpreter {
                         return false;
                     }
                     if CONSTRUCTION_PHASE_SUBMETHODS.contains(&mname.as_str()) {
-                        return compose_submethods;
+                        // The candidates of a `multi` BUILD/TWEAK are one
+                        // dispatch, which reads them here (`ctor_phase_plan`).
+                        return compose_submethods || md.is_multi && mname != "DESTROY";
                     }
                     if md.is_private {
                         return true;
                     }
-                    !either_side_is_6e_plus
+                    !either_side_is_6e_plus || md.is_multi
                 })
                 .collect();
             if non_my_overloads.is_empty() {

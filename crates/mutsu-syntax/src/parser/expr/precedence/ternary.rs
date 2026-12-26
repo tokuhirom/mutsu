@@ -159,6 +159,15 @@ fn missing_second_part(residual: &str, err: PError, remaining_len: usize) -> PEr
             residual,
         );
     }
+    if next.starts_with("::") {
+        return conditional_second_part_invalid_error("::").softened(residual);
+    }
+    if next.starts_with(':')
+        && let Ok((rest, _)) = colonpair_expr(next)
+    {
+        let spelled = &next[..next.len() - rest.len()];
+        return conditional_precedence_too_loose_error(spelled).softened(residual);
+    }
     if next.starts_with(':') {
         return conditional_second_part_invalid_error(":").softened(residual);
     }
@@ -575,7 +584,7 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             ternary_bang(input)
                 .map_err(|err| ternary_missing_bang_bang_error(input, err, input.len()))?
         } else {
-            ternary_bang(input)?
+            ternary_bang(input).map_err(|err| missing_second_part(input, err, input.len()))?
         };
         let (input, _) = ws(input)?;
         // Parse the else-expr WITHOUT absorbing a trailing assignment: `?? !!`

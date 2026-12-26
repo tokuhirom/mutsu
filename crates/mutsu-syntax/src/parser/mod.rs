@@ -46,6 +46,7 @@ pub use primary::{
     mark_anon_package_stmt, next_anon_class_name, next_anon_grammar_name, next_anon_role_name,
     prepend_does_header,
 };
+pub use second_term::end_of_text_before;
 pub(crate) use stmt::class::nested_type_names;
 pub use stmt::class::push_also_is_parent;
 pub use stmt::class::{
@@ -1395,7 +1396,10 @@ fn dangling_assignment(text: &str) -> Option<usize> {
 fn source_ends_with_infix(before: &str) -> bool {
     const SYMBOLS: &[&str] = &[
         "&&", "||", "^^", "//", ":=", "=>", "!!", ".=", "..", "...^", "^...", "...", "R-", "R+",
-        "R*", "=",
+        "R*", "=", "==", "!=", "<=", ">=", "<", ">", "~~", "!~~", "===", "!==", "=:=", "<=>",
+    ];
+    const COMPARISONS: &[&str] = &[
+        "==", "!=", "<=", ">=", "<", ">", "~~", "!~~", "===", "!==", "=:=", "<=>",
     ];
     const WORDS: &[&str] = &[
         "and",
@@ -1410,6 +1414,17 @@ fn source_ends_with_infix(before: &str) -> bool {
         "does",
         "ff",
         "fff",
+        "eq",
+        "ne",
+        "lt",
+        "gt",
+        "le",
+        "ge",
+        "leg",
+        "cmp",
+        "eqv",
+        "before",
+        "after",
     ];
     let before = before.trim_end();
     let word_start_ok = |at: usize| {
@@ -1430,6 +1445,14 @@ fn source_ends_with_infix(before: &str) -> bool {
         // and friends assign.
         if *op == "=" && head.ends_with(['+', '-', '*', '/', '%', '&', '|', '^', '~']) {
             return true;
+        }
+        // A space in front of `==` and friends tells them from the end of a
+        // term (`%h<a>`, `$x=`).
+        if COMPARISONS.contains(op) {
+            if head.ends_with(char::is_whitespace) {
+                return true;
+            }
+            continue;
         }
         if *op == "=" && head.ends_with(['=', '<', '>', '!', '?', ':', '.', 'x']) {
             continue;
@@ -1516,7 +1539,8 @@ fn symbol_after_term(source: &str, at: usize) -> Option<&'static str> {
 fn place_of_missing_block(error: &PError, source: &str, at: usize) -> Option<(usize, usize)> {
     let message = error.messages.first()?;
     let block = message.ends_with("Missing block")
-        || message.contains("Unable to parse ") && message.ends_with(" definition");
+        || message.contains("Unable to parse ") && message.ends_with(" definition")
+        || message.ends_with("Malformed parameter") && !source[at..].starts_with(',');
     // A modifier where the block belongs is what is wrong: `if True \u{23cf}if { }`.
     if !block || stmt::is_stmt_modifier_keyword(&source[at..]) {
         return None;
@@ -1550,6 +1574,52 @@ fn place_after_term(error: &PError, source: &str, at: usize) -> usize {
         return at;
     }
     source[..at].trim_end_matches([' ', '\t']).len()
+}
+
+/// Where rakudo shows the typed failure `message` found at byte `at` of
+/// `source`: a conditional without its `!!` at the `??`, a second comma behind it.
+// Cost: O(n), n = the length of the conditional, for that failure.
+fn place_of_typed(message: &str, source: &str, at: usize) -> usize {
+    let (before, tail) = source.split_at(at);
+    if message.contains("?? but no !!")
+        || message.contains("to use inside ?? !!")
+        || message.contains("Please use !! rather than")
+    {
+        return question_before(before).unwrap_or(at);
+    }
+    if message.ends_with("Malformed parameter") && !tail.starts_with(',') {
+        return before.trim_end().len();
+    }
+    if message.ends_with("but found infix , instead.") {
+        return if tail.starts_with(',') {
+            at + 1
+        } else {
+            before.trim_end().len()
+        };
+    }
+    at
+}
+
+/// The `??` at the end of `before` that has no `!!` behind it.
+// Cost: O(n), n = length of the text from the `??` on.
+fn question_before(before: &str) -> Option<usize> {
+    let mut end = before.len();
+    let mut answered = 0usize;
+    loop {
+        let here = &before[..end];
+        let question = here.rfind("??").max(here.rfind('\u{2047}'));
+        let bang = here.rfind("!!").max(here.rfind('\u{203c}'));
+        let question = question?;
+        if bang.is_some_and(|bang| bang > question) {
+            answered += 1;
+            end = bang?;
+        } else if answered > 0 {
+            answered -= 1;
+            end = question;
+        } else {
+            return Some(question);
+        }
+    }
 }
 
 /// Render one parser failure into the `ParseFailure` every consumer sees: its
@@ -1611,6 +1681,7 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
                 Some(second) => (second.excerpt, second.reported),
                 None => place_of_missing_block(&e, source, consumed).unwrap_or_else(|| {
                     let place = place_after_term(&e, source, consumed);
+                    let place = place_of_typed(&err.message, source, place);
                     (place, place)
                 }),
             };
@@ -1731,12 +1802,24 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             e.typed_convention_message()
         };
         if let Some(typed) = typed_message {
+            let shown =
+                if missing_term_after_infix && source[consumed..].trim_start().starts_with(';') {
+                    source[..consumed].trim_end().len()
+                } else {
+                    place_of_typed(typed, source, consumed)
+                };
+            let echo = (shown != consumed).then(|| line_col_at_offset(source, shown));
+            let consumed = shown;
+            let col_num = echo.map_or(col_num, |(_, column)| column);
             let mut err = ParseFailure::with_location(
                 typed.to_string(),
                 RuntimeErrorCode::ParseExpected,
                 line_num,
                 col_num,
             );
+            if let Some((line, column)) = echo {
+                err.set_echo_position(line, column);
+            }
             // A SOFT diagnosis may still carry a structured exception —
             // the message convention preserves only the class, and some
             // sites also need the attributes rakudo's exception has

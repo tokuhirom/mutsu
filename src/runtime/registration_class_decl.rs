@@ -547,6 +547,7 @@ impl Interpreter {
             &snapshot,
             is_hoisted_shell.is_shell(),
         )?;
+        self.types.registry_mut().order_composed_multis(name);
         // Construction-time attribute defaults and BUILD parameter defaults
         // execute after this declaration, often from another compunit. Keep
         // the declaring unit so those evaluations can still see this file's

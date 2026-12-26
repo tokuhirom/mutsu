@@ -2757,6 +2757,12 @@ impl Interpreter {
                     return true;
                 }
             }
+            if self
+                .classes_from_mixed_in_roles(value)
+                .contains(&Symbol::intern(effective_constraint))
+            {
+                return true;
+            }
         }
         // A RakuAST node or type object answers from rakudo's measured
         // hierarchy (`src/rakuast/hierarchy.tsv`): its MRO and the roles it

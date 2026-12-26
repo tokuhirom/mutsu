@@ -1,0 +1,6 @@
+- `m:c(1)/…/`, `m:p(1)/…/` and `m:nth(2)/…/` keep the captures of a plain match: repeated groups, groups inside groups, the captures of a called token, and the value `make` left. Unused capture groups at the end are no longer listed under `:c`, `:g`, `:ex`, `:x` and `.comb(:match)`.
+- `<ident>` no longer gives characters back, so `/<ident> b/` does not match `aab`.
+- A frugal quantifier in a `token` or under `:r` can re-enter its group: `token { [a | ab]+? b }` matches `ab`.
+- A repeated capture of an alternative that was not taken is an empty list, not `Nil`: `for $<arg>` runs zero times.
+- `**` with a range counts up to its maximum when alternatives are compared: `/ a | a ** 0..5 b /` finds `aab` in `aab`, as rakudo 2026.11 does.
+- `for $0 { … }` runs once per repeat when the group is repeated, as in `(a)+`; `@a = $0`, `flat $0, 1` and `my $x := $0` see its elements too.
