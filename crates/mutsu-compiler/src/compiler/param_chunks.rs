@@ -159,7 +159,12 @@ impl Compiler {
     fn written_qualified_type(&self, name: &str) -> Option<String> {
         let (head, _) = name.split_once("::")?;
         let nested = !self.enclosing_scopes.is_empty() || !self.declaring_scopes.is_empty();
+        // The `::` of `term:<Foo::Bar>` qualifies nothing.
+        let identifiers = name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ':' | '_' | '-' | '\''));
         if !nested
+            || !identifiers
             || head.is_empty()
             || self.runtime_current_package() != "GLOBAL"
             || self.in_unit_package
