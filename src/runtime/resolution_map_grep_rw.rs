@@ -120,10 +120,16 @@ impl Interpreter {
                     .flatten()
                     .filter(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"));
                 let chunk_at = |items: &[Value], i: usize| items[i..(i + arity).min(items.len())].to_vec();
+                let mut i = 0usize;
+                if crate::vm::signature_block_runs_light(&data) {
+                    match self.light_map_front(&data, arity, src, slot, out, None)? {
+                        Some(at) => i = at,
+                        None => return Ok(()),
+                    }
+                }
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(src.has(1));
-                let mut i = 0usize;
                 let mut by_last = false;
                 while !src.satisfied(&out.produced, produced_base) && src.has(i + 1) {
                     src.has(i + arity);
