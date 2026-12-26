@@ -13,7 +13,7 @@
 //! new mutation of `params`, `param_defs[..].name` or `source_file` on an
 //! existing def must build a fresh `MethodDefSyms::default()` alongside it.
 
-pub(crate) use crate::opcode::named_fast::{NamedFast, named_fast_fill};
+pub(crate) use crate::opcode::named_fast::{AttributiveFill, NamedFast, named_fast_fill};
 use crate::symbol::Symbol;
 use std::sync::OnceLock;
 
@@ -30,6 +30,8 @@ pub(crate) struct MethodDefSyms {
     param_nominals: OnceLock<Box<[Option<Symbol>]>>,
     source_file: OnceLock<Option<Symbol>>,
     named_fast: OnceLock<Box<[Option<NamedFast>]>>,
+    /// Memo of [`super::MethodDef::attributive_fill`].
+    attributive_fills: OnceLock<Box<[Option<AttributiveFill>]>>,
     /// Each parameter's attribute base name, interned, for an attributive
     /// parameter (`:$!x` -> `x`); `None` for any other.
     attr_bases: OnceLock<Box<[Option<Symbol>]>>,
@@ -258,6 +260,18 @@ impl super::MethodDef {
                     })
                     .collect()
             })
+            .get(i)
+            .and_then(Option::as_ref)
+    }
+
+    /// What the attributive `param_defs[i]` stores when omitted, when its
+    /// default is a constant.
+    // Cost: O(1) after the first call; O(p) once, p = number of parameters.
+    #[inline]
+    pub(crate) fn attributive_fill(&self, i: usize) -> Option<&AttributiveFill> {
+        self.syms
+            .attributive_fills
+            .get_or_init(|| self.param_defs.iter().map(AttributiveFill::of_param).collect())
             .get(i)
             .and_then(Option::as_ref)
     }

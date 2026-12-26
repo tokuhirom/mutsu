@@ -526,8 +526,10 @@ impl Interpreter {
             let map = map.clone();
             let mut result = crate::value::user_key_map::with_capacity(map.len());
             for (key, value) in map.iter() {
-                let v = self.hyper_op_pair(op, value, right, dwim_left, dwim_right)?;
-                result.insert(key.clone(), v);
+                self.note_element_operands(op, [value, right], [left, right], [0, 0]);
+                let v = self.hyper_op_pair(op, value, right, dwim_left, dwim_right);
+                self.io.element_operand_names = None;
+                result.insert(key.clone(), v?);
             }
             let mut data = crate::value::HashData::new(result);
             data.key_type = map.key_type.clone();
@@ -545,8 +547,10 @@ impl Interpreter {
             let map = map.clone();
             let mut result = crate::value::user_key_map::with_capacity(map.len());
             for (key, value) in map.iter() {
-                let v = self.hyper_op_pair(op, left, value, dwim_left, dwim_right)?;
-                result.insert(key.clone(), v);
+                self.note_element_operands(op, [left, value], [left, right], [0, 0]);
+                let v = self.hyper_op_pair(op, left, value, dwim_left, dwim_right);
+                self.io.element_operand_names = None;
+                result.insert(key.clone(), v?);
             }
             let mut data = crate::value::HashData::new(result);
             data.key_type = map.key_type.clone();
@@ -632,7 +636,10 @@ impl Interpreter {
             for i in 0..result_len {
                 let l = &left_list[l_index(i)];
                 let r = &right_list[r_index(i)];
-                results.push(self.hyper_op_pair(op, l, r, dwim_left, dwim_right)?);
+                self.note_element_operands(op, [l, r], [left, right], [l_index(i), r_index(i)]);
+                let result = self.hyper_op_pair(op, l, r, dwim_left, dwim_right);
+                self.io.element_operand_names = None;
+                results.push(result?);
             }
             return Ok(self.hyper_list_result(left, right, results));
         }

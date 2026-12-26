@@ -268,12 +268,18 @@ impl Interpreter {
     // Cost: O(w), w = such words of the chunk, plus hashed probes.
     fn package_type_of_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Symbol> {
         let own = code.package_type_word(name_idx)?;
-        if !self.has_type_direct(own) {
+        let (base, smiley) = crate::runtime::types::strip_type_smiley(own);
+        if !self.has_type_direct(base) {
             return None;
         }
-        let own = Symbol::intern(own);
-        self.env_leaves_type_name_as(code.const_sym(name_idx), own)
-            .then_some(own)
+        let name = code.const_sym(name_idx);
+        // `C:D` is that of whatever `C` means here.
+        let word = match smiley {
+            Some(_) => Symbol::intern(crate::runtime::types::strip_type_smiley(name.as_str()).0),
+            None => name,
+        };
+        self.env_leaves_type_name_as(word, Symbol::intern(base))
+            .then(|| Symbol::intern(own))
     }
 
     /// For a type-smiley spelling (`Str:D`), whether `env` leaves its base

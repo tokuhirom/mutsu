@@ -30,7 +30,8 @@ impl Interpreter {
     /// Classify a chained `:=` whose indices are `indices` (innermost first),
     /// rooted at `root`, binding the marker `bind` (see
     /// [`crate::vm::vm_var_assign_ops::bind_index_marker`]).
-    // Cost: O(d + k), d = subscript levels, k = keys of the last-level slice.
+    // Cost: O(d + k), d = subscript levels, k = keys of the last-level slice
+    // or range.
     pub(super) fn classify_chained_slice_bind(
         &mut self,
         root: Option<Value>,
@@ -63,10 +64,13 @@ impl Interpreter {
         }) {
             return Ok(ChainedSliceBind::Refused);
         }
-        let ValueView::Array(keys, ..) = last.view() else {
+        let positional = positional_flags.get(inner.len()).copied().unwrap_or(true);
+        let range = positional
+            .then(|| crate::vm::vm_var_assign_index_named::finite_int_range_as_list(last))
+            .flatten();
+        let ValueView::Array(keys, ..) = range.as_ref().unwrap_or(last).view() else {
             return Ok(ChainedSliceBind::NotASlice);
         };
-        let positional = positional_flags.get(inner.len()).copied().unwrap_or(true);
         let takes_bind =
             container.is_some_and(|c| match c.deref_container().descalarize().view() {
                 ValueView::Array(_, kind) => {

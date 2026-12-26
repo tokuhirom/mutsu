@@ -344,6 +344,26 @@ impl Interpreter {
         self.eval_infix_shape(op, &args[0], &args[1])
     }
 
+    /// [`Self::reduction_step_with_args`] for a left fold's accumulator and next
+    /// element, which are at `at` in `source`, a variable's array, while the
+    /// accumulator is still the first element.
+    // Cost: O(1) over the step.
+    pub(super) fn reduction_fold_step(
+        &mut self,
+        op: crate::compiled_operator::InfixRef<'_>,
+        callable: Option<&Value>,
+        args: Vec<Value>,
+        source: Option<&Value>,
+        at: [usize; 2],
+    ) -> Result<Value, RuntimeError> {
+        if let (Some(source), None, [left, right]) = (source, callable, args.as_slice()) {
+            self.note_element_operands(op, [left, right], [source, source], at);
+        }
+        let result = self.reduction_step_with_args(op, callable, args);
+        self.io.element_operand_names = None;
+        result
+    }
+
     /// One pairwise step of a chain reduction (`[<] ...`, `[⊆] ...`): the
     /// routine an enclosing block's `use` bound for the operator when there
     /// is one (`OpCode::LexImportMeta`, ADR-8751 stage 2), else the operator.
