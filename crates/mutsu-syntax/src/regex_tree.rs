@@ -45,6 +45,10 @@ pub struct RegexTree {
     /// execution lowerer.
     #[serde(default)]
     pub declaration_kind: Option<RegexDeclKind>,
+    /// The name of that declaration as written, when its own name spells it
+    /// differently (`x:sym«a»` for `x:sym<a>`).
+    #[serde(default)]
+    pub name_written: Option<Box<str>>,
 }
 
 #[derive(
@@ -1055,6 +1059,7 @@ impl Parser {
             match_immediately: false,
             adverbs: Vec::new(),
             declaration_kind: None,
+            name_written: None,
         })
     }
 
@@ -2575,7 +2580,9 @@ pub fn subrule_alias_inner_source(
 /// retain the same expression list here so RakuAST can expose the argument
 /// tree without changing that execution path.
 pub fn parse_subrule_target(source: &str) -> Option<(String, Option<Box<SubruleArgs>>)> {
-    let source = source.trim();
+    // `<x:sym«a»>` names what `<x:sym<a>>` does.
+    let long_name = crate::regex_named_lookup::sym_long_name(source.trim());
+    let source = long_name.as_deref().unwrap_or(source).trim();
     let colon = source.char_indices().find_map(|(index, ch)| {
         if ch != ':' || index > 0 && source[..index].ends_with(':') {
             return None;

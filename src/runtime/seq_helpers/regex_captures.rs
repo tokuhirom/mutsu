@@ -444,7 +444,7 @@ impl Interpreter {
     /// The value may carry the declaration's source tree alongside its
     /// compatibility spelling.
     pub(in crate::runtime) fn extract_token_regex_value(&self, name: &str) -> Option<Value> {
-        let defs = self.resolve_token_defs(name)?;
+        let defs = self.code_variable_token_defs(name)?;
         let def = defs.first()?;
         let effective: Vec<_> = def
             .body

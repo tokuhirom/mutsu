@@ -25,8 +25,12 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if matches!(target.view(), ValueView::Routine { is_regex: true, .. })
             && let Some(source) = self
-                .resolve_token_defs(name)
-                .and_then(|defs| super::methods_classhow_method_obj::token_def_source(defs.first()?, name))
+                .types
+                .token_declaration_source(package, name)
+                .or_else(|| {
+                    let defs = self.resolve_token_defs(name)?;
+                    super::methods_classhow_method_obj::token_def_source(defs.first()?, name)
+                })
         {
             return Some(Ok(Value::str(source)));
         }
@@ -132,8 +136,7 @@ impl Interpreter {
 
     /// `.raku` of a method object (`.^lookup`, `.^methods`): its declarator,
     /// name and signature, `method m (C $:: $a, *%_) { #`(Method|1) ... }`. A
-    /// dispatcher and a built-in method are spelled as their proto, a grammar's
-    /// `token` as its declaration.
+    /// dispatcher and a built-in method are spelled as their proto.
     // Cost: O(1), the signature's text is built with the object.
     pub(super) fn method_object_raku(
         class_name: Symbol,
@@ -142,9 +145,6 @@ impl Interpreter {
         id: u64,
     ) -> String {
         let attrs = attributes.as_map();
-        if let Some(source) = attrs.get("__mutsu_regex_source") {
-            return source.to_string_value();
-        }
         let name = attrs.get("name").map(Value::to_string_value).unwrap_or_default();
         let signature = attrs.get("signature").map(signature_text).unwrap_or_default();
         let flag = |key: &str| attrs.get(key).is_some_and(Value::truthy);

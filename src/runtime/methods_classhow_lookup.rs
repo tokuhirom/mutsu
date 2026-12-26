@@ -424,43 +424,9 @@ impl Interpreter {
         // it correctly -- a pre-existing MRO gap in `.^lookup` alone, not in
         // token dispatch.
         for owner_sym in mro.iter() {
-            let owner_str = owner_sym.as_str();
-            let token_key = crate::qualified::qualified_text(owner_str, method_name)
-                .as_str()
-                .to_string();
-            if let Some(defs) = self.types.routines().token_defs.get(&Symbol::intern(&token_key))
-                && let Some(first) = defs.first()
-            {
-                // `Code.line`/`Code.file`: report the first-declared
-                // candidate's location, mirroring how a multi `sub`/`method`
-                // dispatcher reports its first candidate's line (there is no
-                // separate dispatcher-level declaration site to point at
-                // instead). `owner_str` (the DECLARING grammar), not
-                // `class_name_str` (the receiver), both for this and for the
-                // reported `.package` -- matching a method's own "declaring
-                // class wins" rule, and required for the returned callable
-                // to actually resolve back to `Registry::token_defs`.
-                return Some(self.make_native_method_object_ex_loc(
-                    method_name,
-                    owner_str,
-                    true,
-                    first.source_line,
-                    first.source_file.clone(),
-                    Some(&first.param_defs),
-                ));
-            }
-            // A `proto token p {*}` has no `token_defs` entry of its own (only
-            // its `:sym<..>` candidates do), but it is still a method of the
-            // grammar that `.wrap` can target.
-            if self.types.routines().proto_tokens.contains(&token_key) {
-                return Some(self.make_native_method_object_ex_loc(
-                    method_name,
-                    owner_str,
-                    true,
-                    None,
-                    None,
-                    None,
-                ));
+            // The object belongs to the DECLARING grammar.
+            if let Some(rule) = self.declared_rule(*owner_sym, method_name) {
+                return Some(rule);
             }
         }
         // Check built-in type methods — return a native Method Instance
@@ -572,7 +538,7 @@ impl Interpreter {
     /// A Method `Instance` for an auto-generated attribute accessor
     /// (`has $.x`, `my $.x`). There is no `MethodDef` for these (the accessor
     /// is synthesized, not declared), so this is the native-method shape
-    /// (`make_native_method_object_ex_loc`): its `__mutsu_method_callable` is
+    /// (`make_native_method_object_loc`): its `__mutsu_method_callable` is
     /// the `Routine` carrier that dispatches the accessor on the invocant when
     /// the object is invoked (`D.^lookup('x')($d)`), exactly like the object
     /// `.^methods` hands out. An empty-bodied `Sub` stood here before and
@@ -602,13 +568,11 @@ impl Interpreter {
         source_file: Option<&str>,
         wrap_identity: bool,
     ) -> Value {
-        let obj = self.make_native_method_object_ex_loc(
+        let obj = self.make_native_method_object_loc(
             name,
             owner,
-            false,
             source_line,
             source_file.map(str::to_string),
-            None,
         );
         let ValueView::Instance {
             class_name,

@@ -42,7 +42,7 @@ pub(super) use param_validate::{
 };
 pub use param_validate::{validate_pointy_params, validate_signature_params};
 pub use routine_spans::{
-    mark_only, note_written_name, note_written_spans, package_spans, routine_spans,
+    mark_only, name_as_written, note_written_name, note_written_spans, package_spans, routine_spans,
 };
 pub use sub_name::unescape_operator_symbol;
 

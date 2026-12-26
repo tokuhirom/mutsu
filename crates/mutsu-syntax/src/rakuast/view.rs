@@ -170,6 +170,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 param_defs,
                 super::regex_declaration::is_traits(names, custom_traits, *is_export, export_tags)?,
             )?;
+            super::name_parts::apply_rule_name(names, &mut declaration, &name.resolve(), tree);
             super::regex_declaration::retain_source(&mut declaration, body);
             Ok(Some(statement_expression(declaration)))
         }
@@ -234,6 +235,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 param_defs,
                 super::regex_declaration::is_traits(names, custom_traits, *is_export, export_tags)?,
             )?;
+            super::name_parts::apply_rule_name(names, &mut declaration, &name.resolve(), tree);
             super::regex_declaration::retain_source(&mut declaration, body);
             Ok(Some(statement_expression(declaration)))
         }

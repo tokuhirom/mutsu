@@ -269,7 +269,7 @@ impl Interpreter {
             }
             table.insert(
                 rest.to_string(),
-                self.make_native_method_object_ex(rest, class_name, true),
+                self.rule_object(class_name, rest),
             );
         }
         table
@@ -323,7 +323,7 @@ impl Interpreter {
     pub(super) fn make_native_method_object(&self, name: &str, owner: &str) -> Value {
         // One object per declaration, so `Array.^find_method('pick') ===
         // List.^find_method('pick')` and `.WHERE` agree.
-        let method = self.make_native_method_object_ex(name, owner, false);
+        let method = self.make_native_method_object_loc(name, owner, None, None);
         self.add_built_in_facts(&method, name, owner);
         self.method_with_mixed_in_roles(super::methods_classhow_private_methods::stable_method_object(
             method,
@@ -358,7 +358,7 @@ impl Interpreter {
     /// a `.wrap` of one does not reach the other enums.
     // Cost: O(1) registry and cache lookups.
     pub(super) fn native_enum_method_object(&self, name: &str, enum_name: &str) -> Value {
-        let method = self.make_native_method_object_ex(name, "Enumeration", false);
+        let method = self.make_native_method_object_loc(name, "Enumeration", None, None);
         if let ValueView::Instance { attributes, .. } = method.view() {
             attributes.insert("__mutsu_lookup_class", Value::str(enum_name.to_string()));
         }
@@ -407,71 +407,33 @@ impl Interpreter {
         self.accessor_method_object(name, owner, is_rw, None, None, true)
     }
 
-    /// `is_regex`: the method is a grammar `token`/`rule`/`regex` -- its
-    /// `__mutsu_method_callable` payload must carry that flag so invoking the
-    /// returned Method `Instance` (`CALL-ME`) runs it against a `Cursor` like
-    /// `call_sub_value`'s own `ValueView::Routine { is_regex, .. }` branch
-    /// already does for a bare token value.
-    pub(super) fn make_native_method_object_ex(
+    /// A Method `Instance` for a method implemented in Rust, with an explicit
+    /// `Code.line`/`Code.file`. A grammar's rule is a
+    /// [`Self::rule_object`] instead.
+    // Cost: O(1), plus the synthesized signature.
+    pub(super) fn make_native_method_object_loc(
         &self,
         name: &str,
         owner: &str,
-        is_regex: bool,
-    ) -> Value {
-        self.make_native_method_object_ex_loc(name, owner, is_regex, None, None, None)
-    }
-
-    /// [`Self::make_native_method_object_ex`] plus an explicit `Code.line`/
-    /// `Code.file` and the declared parameters -- used for a grammar
-    /// `token`/`rule`/`regex`, whose declaration site and signature both live
-    /// on its `FunctionDef` (`Registry::token_defs`), not on a compiled body
-    /// the way a `Sub`/`Method` carries them (ADR-0009: a token/rule has no
-    /// compiled body at all).
-    pub(super) fn make_native_method_object_ex_loc(
-        &self,
-        name: &str,
-        owner: &str,
-        is_regex: bool,
         line: Option<i64>,
         file: Option<String>,
-        declared_params: Option<&[crate::ast::ParamDef]>,
     ) -> Value {
         let mut attrs = std::collections::HashMap::new();
-        // A body's `my regex g` is filed as `&g`; its routine is named `g`.
-        let routine_name = if is_regex {
-            name.strip_prefix('&').unwrap_or(name)
-        } else {
-            name
-        };
-        attrs.insert("name".to_string(), Value::str(routine_name.to_string()));
+        attrs.insert("name".to_string(), Value::str(name.to_string()));
         attrs.insert("is_dispatcher".to_string(), Value::FALSE);
         attrs.insert("multi".to_string(), Value::FALSE);
-        // A native method (or a grammar token) has a body, not a `...` stub.
+        // A native method has a body, not a `...` stub.
         attrs.insert("yada".to_string(), Value::FALSE);
         attrs.insert("rw".to_string(), Value::FALSE);
         attrs.insert("readonly".to_string(), Value::TRUE);
         attrs.insert("package".to_string(), Value::package(Symbol::intern(owner)));
-        // A grammar `token`/`rule`/`regex` has a real, declared signature --
-        // build the `Routine` shape a `Regex` answers (`Mu`-slot invocant
-        // replaced by the declaring grammar, plus the implicit `*%_`) rather
-        // than the raw-capture placeholder every genuinely-native method
-        // falls back to. Without this, `G.^lookup('foo').signature` answered
-        // `:(G $:: |)` where rakudo answers `:(G $:: $x, *%_)` (#8318).
-        let signature = match declared_params {
-            Some(params) => crate::value::signature::make_signature_value(
-                crate::runtime::methods_regex_routine::regex_routine_sig_info(params),
-                Some(self),
-            ),
-            None => crate::value::signature::native_signature_value(owner, self),
-        };
+        let signature = crate::value::signature::native_signature_value(owner, self);
         attrs.insert("signature".to_string(), signature);
         attrs.insert("returns".to_string(), Value::package(crate::sym!("Mu")));
         attrs.insert("of".to_string(), Value::package(crate::sym!("Mu")));
         // `Code.line`/`Code.file`: a native method implemented in Rust has no
-        // Raku declaration to point at, so it answers `Nil` for both (`line`/
-        // `file` stay `None` from every caller but the grammar token/rule
-        // lookup, which passes its `FunctionDef`'s recorded location). Never a
-        // fabricated location.
+        // Raku declaration to point at, so it answers `Nil` for both; an
+        // accessor passes its attribute's location. Never a fabricated one.
         attrs.insert(
             "line".to_string(),
             line.map(Value::int).unwrap_or(Value::NIL),
@@ -504,29 +466,30 @@ impl Interpreter {
         attrs.insert("__mutsu_lookup_candidate_idx".to_string(), Value::int(0));
         attrs.insert(
             "__mutsu_method_callable".to_string(),
-            Value::routine_parts(Symbol::intern(owner), Symbol::intern(name), is_regex),
+            Value::routine_parts(Symbol::intern(owner), Symbol::intern(name), false),
         );
-        // Real Raku: a grammar `token`/`rule`/`regex`'s `.^lookup`/`.^name` is
-        // `Regex`, not `Method` (`raku -e 'grammar G { regex X {} }; say
-        // G.^lookup("X").^name'` -> `Regex`) -- verified for all three
-        // declarators, which are otherwise indistinguishable at this point.
-        let class_name = if is_regex { "Regex" } else { "Method" };
-        if is_regex && let Some(src) = self.types.token_declaration_source(owner, name) {
-            attrs.insert("__mutsu_regex_source".to_string(), Value::str(src));
-        }
         // Like a user's single method, a native one is its own sole candidate
         // (`.candidates` is what a signature-checking caller walks).
-        let method_obj = Value::make_instance(Symbol::intern(class_name), attrs);
+        let method_obj = Value::make_instance(crate::sym!("Method"), attrs);
         if let ValueView::Instance { attributes, .. } = method_obj.view() {
             attributes.insert("candidates", Value::array(vec![method_obj.clone()]));
         }
-        if is_regex {
-            self.regex_with_declared_roles(method_obj)
-        } else {
-            method_obj
-        }
+        method_obj
     }
 
+    /// The object of a grammar's `token`/`rule`/`regex` `name` that `owner`
+    /// declares: the same by-name regex code object `&name` is, so it matches,
+    /// renders and introspects as one. A body's `my regex g` is filed as `&g`;
+    /// its routine is named `g`.
+    // Cost: O(1), plus `regex_with_declared_roles`.
+    pub(super) fn rule_object(&self, owner: &str, name: &str) -> Value {
+        let name = name.strip_prefix('&').unwrap_or(name);
+        self.regex_with_declared_roles(Value::routine_parts(
+            Symbol::intern(owner),
+            Symbol::intern(name),
+            true,
+        ))
+    }
 
     /// Records the owning class/role so a `.wrap` on the returned Method
     /// object (e.g. from `.^methods(:local)` in a custom metaclass `compose`,
@@ -1333,6 +1296,10 @@ impl Interpreter {
                 .into_iter()
                 .map(|cn| self.make_native_method_object(method_name, cn)),
         );
+        // A grammar's rules are methods too, one per class that declares one.
+        if results.is_empty() {
+            results.extend(mro.iter().filter_map(|owner| self.declared_rule(Symbol::intern(owner), method_name)));
+        }
         // Also check for native/builtin methods if no user-defined methods found.
         // For built-in types, consult the native-method-row catalog to see if
         // the method exists.
@@ -1455,7 +1422,7 @@ impl crate::runtime::type_state::TypeState {
     /// declarator, its name and the braced body, e.g. `token love { '<3' | love }`
     /// (Rakudo prints the declaration source). The body is re-rendered from the
     /// source-level regex tree, so its spacing is normalized rather than verbatim.
-    fn token_declaration_source(&self, owner: &str, name: &str) -> Option<String> {
+    pub(super) fn token_declaration_source(&self, owner: &str, name: &str) -> Option<String> {
         let registry = self.routines();
         let key =
             crate::qualified::qualified(Symbol::intern(owner), Symbol::intern(name)).resolve();

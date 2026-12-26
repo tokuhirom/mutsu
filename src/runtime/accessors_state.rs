@@ -12,10 +12,14 @@ impl Interpreter {
             // `SubData` shares these behind an `Arc` (see `SubData::params`);
             // this accessor hands back an owned, caller-mutable pair.
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
-            ValueView::Routine { name, is_regex: true, .. }
+            ValueView::Routine { package, name, is_regex: true, .. }
                 if let Some(declared) = self
-                    .resolve_token_defs(name.as_str())
-                    .and_then(|defs| defs.first().map(|def| def.param_defs.clone())) =>
+                    .types
+                    .regex_routine_defs(package, name)
+                    .or_else(|| self.resolve_token_defs(name.as_str()))
+                    .and_then(|defs| defs.first().map(|def| def.param_defs.clone()))
+                    // A `proto token` declares no parameters of its own here.
+                    .or_else(|| Some(Vec::new().into())) =>
             {
                 let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs(&declared);
                 (defs.iter().map(|def| def.name.clone()).collect(), defs)

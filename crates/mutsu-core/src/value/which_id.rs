@@ -35,6 +35,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, Weak};
 
+use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
 
 impl crate::value::ContainerCell {
@@ -155,6 +156,19 @@ pub fn shown(id: u64) -> u64 {
 
 /// Source of the ids. Starts at 1 so `0` can mean "not yet minted".
 static NEXT_WHICH_ID: AtomicU64 = AtomicU64::new(1);
+
+/// The id of the routine that a by-name handle (`&sin`, a grammar's rule)
+/// stands for: one per declaration, however often the handle is made.
+// Cost: O(1) (one lock and one table probe).
+pub fn routine_id(package: Symbol, name: Symbol, is_regex: bool) -> u64 {
+    static IDS: OnceLock<Mutex<HashMap<(Symbol, Symbol, bool), u64>>> = OnceLock::new();
+    let mut ids = IDS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *ids.entry((package, name, is_regex))
+        .or_insert_with(|| NEXT_WHICH_ID.fetch_add(1, Ordering::Relaxed))
+}
 
 /// An id not minted yet, of a container a program made exist
 /// ([`WhichId::note_vivified`]).

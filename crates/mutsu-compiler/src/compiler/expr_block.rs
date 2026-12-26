@@ -1881,24 +1881,23 @@ impl Compiler {
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.code.emit(OpCode::GetCodeVar(name_idx));
             }
-            // `my $r = token a { a }`: a class takes the method `a`, and the
-            // value is the regex itself, which no `&a` names (#24688).
+            // `my $r = token a { a }` and `my $r = my token a { a }`: a class
+            // takes the method `a`, a block the lexical `&a`, and the value is
+            // a regex of its own that is not `=== &a` (#24688, #24695).
             Stmt::TokenDecl {
                 name,
                 body,
                 param_defs,
-                is_my: false,
-                is_our: false,
+                custom_traits,
                 ..
             }
             | Stmt::RuleDecl {
                 name,
                 body,
                 param_defs,
-                is_my: false,
-                is_our: false,
+                custom_traits,
                 ..
-            } if declared_regex(body).is_some() => {
+            } if custom_traits.is_empty() && declared_regex(body).is_some() => {
                 self.compile_stmt(stmt);
                 if let Some(regex) = declared_regex(body) {
                     let regex = regex.clone().with_name(*name);
@@ -1906,8 +1905,8 @@ impl Compiler {
                     self.compile_expr(&Expr::Literal(crate::ast::Literal::regex_lit(regex)));
                 }
             }
-            // `my $r = my token a { a }`: the declaration evaluates to the
-            // Regex it declares, read back through its `&a` (#22962).
+            // `my $r = my token a is t { a }`, a proto: the Regex that was
+            // declared, with its traits, read back through its `&a` (#22962).
             Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. }
                 if !name.resolve().is_empty() =>
             {

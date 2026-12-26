@@ -1654,7 +1654,21 @@ impl Interpreter {
         if !plan.multi {
             self.drop_wrappers_of_redeclared_regex(&name);
         }
-        self.register_token_decl(
+        // A `my token` or `our token` that a class body runs, in a block or as
+        // a term, is the body's lexical, not a method of the class (#24695).
+        let lexical = !has_scoped && {
+            let package = self.current_package_sym();
+            let registry = self.types.registry();
+            registry.classes.contains_key(package.as_str())
+                || registry.roles.contains_key(package.as_str())
+        };
+        let register = if lexical {
+            Self::register_lexical_token_decl
+        } else {
+            Self::register_token_decl
+        };
+        register(
+            self,
             &name,
             &plan.params,
             &plan.param_defs,
@@ -1670,7 +1684,6 @@ impl Interpreter {
         }
         self.apply_regex_is_traits(crate::runtime::regex_traits::TraitedRegex {
             name: &name,
-            param_defs: &plan.param_defs,
             body: &plan.raw_body,
             source_line: plan.source_line,
             traits: &plan.custom_traits,
