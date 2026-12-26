@@ -88,6 +88,7 @@ impl Compiler {
                     .copied()
                     .or_else(|| self.private_aggregate_attr_slot(&name));
                 let name_idx = self.code.add_constant(Value::str(name));
+                self.note_subscript_key(index, *is_positional);
                 self.code.emit(OpCode::PostIncrementIndex(
                     name_idx,
                     target_slot,
@@ -204,6 +205,7 @@ impl Compiler {
                     .copied()
                     .or_else(|| self.private_aggregate_attr_slot(&name));
                 let name_idx = self.code.add_constant(Value::str(name));
+                self.note_subscript_key(index, *is_positional);
                 self.code.emit(OpCode::PostDecrementIndex(
                     name_idx,
                     target_slot,

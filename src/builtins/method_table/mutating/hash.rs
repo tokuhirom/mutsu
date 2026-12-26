@@ -66,7 +66,10 @@ fn collect_pairs(
     is_push: bool,
 ) -> Result<Vec<(String, Value)>, RuntimeError> {
     let mut trailing = false;
-    let pairs = Interpreter::hash_push_collect_pairs(args.to_vec(), &mut trailing);
+    let pairs = Interpreter::hash_push_collect_pairs_kv(args.to_vec(), &mut trailing)
+        .into_iter()
+        .map(|(key, value)| Ok((interp.plain_hash_key(&key)?, value)))
+        .collect::<Result<Vec<_>, RuntimeError>>()?;
     if trailing {
         warn_trailing_item(interp, "Hash", is_push)?;
     }
@@ -316,7 +319,7 @@ fn typed_push(
         }
     }
     if let Some(vc) = &value_constraint
-        && vc.ends_with(')')
+        && interp.types.coercion_of(vc).is_some()
     {
         for (_, v) in &mut kv_pairs {
             *v = interp.coerced_element(vc, v.clone())?;

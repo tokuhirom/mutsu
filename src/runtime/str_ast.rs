@@ -33,8 +33,10 @@ impl Interpreter {
         let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
         crate::unit_source_text::mark_ast_source_unit();
         let parsing = crate::unit_source_text::UnitParseGuard::enter(false);
+        let experimental = crate::runtime::experimental_pragma::traits_enabled(self.executing_source_file_sym());
         let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {
+                crate::parser::set_eval_experimental(experimental);
                 crate::rakuast::str_dot_ast_checked(&scope, source, &str_ast_unit_check)
             })
         });
@@ -115,8 +117,10 @@ impl Interpreter {
         let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
         crate::unit_source_text::mark_ast_source_unit();
         let parsing = crate::unit_source_text::UnitParseGuard::enter(false);
+        let experimental = crate::runtime::experimental_pragma::traits_enabled(self.executing_source_file_sym());
         let result = self.parse_ast_unit_with_loader(|| {
             crate::runtime::compile_time_use::parsing_for_ast(|| {
+                crate::parser::set_eval_experimental(experimental);
                 crate::rakuast::str_dot_ast_with_slang(
                     &scope,
                     source,
@@ -239,7 +243,13 @@ impl Interpreter {
                 let imports_unseen = nested.found
                     || crate::runtime::undeclared_routines::imports_follow_use_lib(&stmts)
                         || crate::unit_source_file::recompiling_unit_declaration();
-                self.check_eval_all(&self.types.with_unit_preludes(&stmts), imports_unseen)
+                let judged = self.types.with_unit_preludes(&stmts);
+                self.check_eval_all(&judged, imports_unseen).and_then(|()| {
+                    if imports_unseen {
+                        return Ok(());
+                    }
+                    self.check_eval_unknown_traits(&judged)
+                })
             }
             Err(_) => Ok(()),
         };

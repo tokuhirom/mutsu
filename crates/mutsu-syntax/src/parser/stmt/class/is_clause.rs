@@ -11,7 +11,8 @@
 
 use super::class_decl::{
     circumfix_argument, note_is, note_parent, parent_smiley, parse_bracket_arg_exprs,
-    parse_custom_is_trait, push_export_tags, repr_name, skip_deprecation, skip_trait_value,
+    parse_custom_is_trait, push_export_tags, refuse_repr, repr_name, skip_deprecation,
+    skip_trait_value,
 };
 use super::parse_optional_bracket_suffix;
 use crate::ast::Expr;
@@ -73,13 +74,22 @@ impl TypeHeader {
             }
             // Like `is ctype<...>`, a NativeHOW trait and no parent
             // (`native ulong is Int is unsigned { }`).
-            "unsigned" => {
+            "unsigned" | "ctype" | "nativesize"
+                if name == "unsigned"
+                    || !(rest.starts_with(['<', '('])
+                        || crate::parser::stmt::simple::is_user_declared_type(&name)) =>
+            {
                 note_is(&mut self.written, &name, None);
                 self.custom_traits.push((name, None));
                 return Ok(ws(rest)?.0);
             }
             "repr" => {
-                let (rest, repr) = repr_name(rest)?;
+                let (after, repr) = repr_name(rest)?;
+                let written = rest[..rest.len() - after.len()].trim();
+                if let Some(name) = &repr {
+                    refuse_repr(written, name, rest)?;
+                }
+                let rest = after;
                 self.repr = repr.or(self.repr.take());
                 return Ok(rest);
             }

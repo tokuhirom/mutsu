@@ -18,13 +18,14 @@ pub(super) struct IndexAssignFlags {
 
 impl Compiler {
     /// Emit the element store into `name_idx`, held in `target_slot` when the
-    /// compiler resolved the name to a local.
+    /// compiler resolved the name to a local. `key` is the subscript.
     // Cost: O(1).
     pub(super) fn emit_index_assign_named(
         &mut self,
         name_idx: u32,
         target_slot: Option<u32>,
         flags: IndexAssignFlags,
+        key: &Expr,
     ) {
         let IndexAssignFlags {
             is_positional,
@@ -35,6 +36,7 @@ impl Compiler {
         // A user `postcircumfix` candidate a block's `use` imported decides
         // which element the store addresses (`remap_index_through_user_postcircumfix`).
         self.emit_lex_import_subscript(is_positional);
+        self.note_subscript_key(key, is_positional);
         self.code.emit(match target_slot {
             Some(slot) => OpCode::IndexAssignLocal {
                 slot,

@@ -180,6 +180,50 @@ impl Interpreter {
         self.at_operand_site(code, ip, body)
     }
 
+    /// Run the element op `body` at `ip`, whose key is the operand `below` the
+    /// top of the stack. A type object as the key warns when the hash reads it
+    /// as a `Str`: the op is noted as the site that warning names, at its own
+    /// line.
+    // Cost: O(1) over `body`.
+    #[inline]
+    pub(super) fn with_key_site<T>(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        below: usize,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if !self.stack.iter().rev().nth(below).is_some_and(|key| {
+            key.is_package_value()
+                || key.is_container_ref() && key.deref_container().is_package_value()
+        }) {
+            return body(self);
+        }
+        self.sync_source_line(code, ip);
+        self.reuse_asked_key(code, ip);
+        self.at_operand_site(code, ip, body)
+    }
+
+    /// The value of a closure's last statement `%h{$key} = v` is the element,
+    /// read again with the key the store has asked for its `.Str`
+    /// (`hold_stash_key`): that read warns no more.
+    // Cost: O(1), plus the MRO walk for a class's own `Str`.
+    #[cold]
+    fn reuse_asked_key(&mut self, code: &CompiledCode, ip: usize) {
+        let reads_again = matches!(
+            code.ops[ip],
+            OpCode::IndexTailElem { .. } | OpCode::IndexInvocantRef { vivify: false, .. }
+        ) && matches!(
+            ip.checked_sub(1).map(|before| &code.ops[before]),
+            Some(OpCode::GetLocal(slot)) if code.locals.get(*slot as usize).is_some_and(|name| {
+                name.starts_with(crate::opcode::STASH_KEY_SLOT)
+            })
+        );
+        if reads_again {
+            self.undefined_key_on_top_as_text();
+        }
+    }
+
     /// Run `body` with the op at `ip` noted as the site a warning names.
     // Cost: O(1) over `body`.
     pub(super) fn at_operand_site<T>(

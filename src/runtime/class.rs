@@ -241,7 +241,7 @@ impl Interpreter {
     /// silently resolved here.
     pub(super) fn prune_role_parent_shadowed_multis(
         &self,
-        methods: &mut HashMap<String, Vec<MethodDef>>,
+        methods: &mut super::declared_map::DeclaredMap<Vec<MethodDef>>,
     ) {
         for defs in methods.values_mut() {
             if defs.len() < 2 {

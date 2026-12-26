@@ -351,7 +351,7 @@ impl Interpreter {
         if !skip_native
             && !matches!(target.view(), ValueView::Mixin(..))
             && let Some(native_result) =
-                self.try_native_method(target, Symbol::intern(method), args)
+                self.try_wrapped_or_native_method(target, Symbol::intern(method), args)
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodallfallback", "native");
             let result = native_result?;
@@ -890,6 +890,20 @@ pub(super) fn bound_proxy(arg: &Value) -> Option<Value> {
         }
     }
     None
+}
+
+/// The `literal_native_args` mask of a call whose native arguments are noted
+/// with its argument sources (`&name(...)`).
+// Cost: O(n), n = native arguments of the call.
+pub(super) fn native_args_mask(code: &CompiledCode, arg_sources_idx: Option<u32>) -> u32 {
+    let Some(decode) = arg_sources_idx.and_then(|idx| decoded_arg_sources(code, idx)) else {
+        return 0;
+    };
+    // A `|EXPR` argument moves the positions of the ones after it.
+    if decode.has_slip {
+        return 0;
+    }
+    crate::runtime::call_site::native_sources_mask(&decode.names)
 }
 
 /// The site's decoded argument-source list, decoded once per constant.

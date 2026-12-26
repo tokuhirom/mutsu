@@ -165,7 +165,7 @@ impl Interpreter {
             // 6.e does not compose a role's public submethods.
             let composes_submethods = !self.types.type_decl_is_6e(&entry.base_role)
                 && !crate::parser::current_language_version().starts_with("6.e");
-            for (name, defs) in &role.methods {
+            for (name, defs) in role.methods.iter() {
                 // The role's own `proto` hides the `only` method of a role it
                 // composes (see `drop_only_methods_under_proto`).
                 let has_proto = defs.len() > 1 && role.declares_proto_method(name);

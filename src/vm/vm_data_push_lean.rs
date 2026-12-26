@@ -46,7 +46,10 @@ impl Interpreter {
         name_idx: u32,
     ) -> bool {
         let slot = slot as usize;
-        if slot >= self.locals.len() || !code.lean_element_store_slot(slot) {
+        if slot >= self.locals.len()
+            || !code.lean_element_store_slot(slot)
+            || self.types.has_any_wrap_chains()
+        {
             return false;
         }
         match self.stack.last() {

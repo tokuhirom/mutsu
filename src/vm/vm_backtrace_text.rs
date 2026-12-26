@@ -98,26 +98,39 @@ pub(super) fn described(frame: &RoutineFrame) -> String {
 
 /// The line an `EVAL`'s mainline hands on to the frame that called `EVAL`:
 /// that mainline is no routine, so rakudo's `Backtrace.nice` shows its caller
-/// in its place, at the line the mainline was on.
+/// in its place, at the line the mainline was on. The line of a bare block goes
+/// on to the code around it the same way.
 #[derive(Default)]
-struct EvalLine(Option<Option<u32>>);
+struct EvalLine {
+    line: Option<Option<u32>>,
+    /// The line is an `EVAL`'s mainline's, not only a bare block's.
+    of_eval: bool,
+}
 
 impl EvalLine {
     /// Whether the mainline of an `EVAL`, at `line`, is shown by the next frame
     /// instead.
     // Cost: O(1).
     fn takes(&mut self, line: Option<u32>) -> bool {
-        if self.0.is_some() {
+        if self.of_eval {
             return false;
         }
-        self.0 = Some(line);
+        self.of_eval = true;
+        self.line.get_or_insert(line);
         true
+    }
+
+    /// Hand on the line a bare block was at.
+    // Cost: O(1).
+    fn takes_of_block(&mut self, line: Option<u32>) {
+        self.line.get_or_insert(line);
     }
 
     /// The line to show a frame at that itself is at `line`.
     // Cost: O(1).
     fn shown(&mut self, line: Option<u32>) -> Option<u32> {
-        self.0.take().unwrap_or(line)
+        self.of_eval = false;
+        self.line.take().unwrap_or(line)
     }
 }
 
@@ -141,6 +154,11 @@ impl ShownFrames {
         line: Option<u32>,
     ) -> Option<String> {
         let shown = self.shown[i];
+        // A bare block runs in place: what it was at is where the code around
+        // it was.
+        if shown == Shown::Nothing && stack[i].is_inlined_block {
+            self.eval_line.takes_of_block(line);
+        }
         if shown == Shown::Nothing
             || shown == Shown::Itself && is_eval_unit(&stack[i]) && self.eval_line.takes(line)
         {

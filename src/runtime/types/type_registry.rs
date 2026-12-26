@@ -1839,6 +1839,24 @@ impl crate::runtime::type_state::TypeState {
         false
     }
 
+    /// The coercion a store into a container declared `ty` runs: `ty` itself
+    /// when it is a coercion type (`Int()`), or the one a subset is made of
+    /// (`subset C of Int()`). `None` for a type that converts nothing.
+    // Cost: O(1) for a coercion type and while no `subset` is declared; else
+    // O(d) lookups, d = subsets in the chain.
+    #[inline]
+    pub(crate) fn coercion_of<'a>(&self, ty: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+        if ty.ends_with(')') {
+            return Some(std::borrow::Cow::Borrowed(ty));
+        }
+        let (name, _) = strip_type_smiley(ty);
+        if !self.is_subset_type_name(name) {
+            return None;
+        }
+        let base = self.resolve_subset_base_type(name);
+        is_coercion_constraint(&base).then_some(std::borrow::Cow::Owned(base))
+    }
+
     /// Resolve the ultimate base type of a constraint, following subset chains.
     /// Returns the constraint itself if it is not a subset type.
     pub(crate) fn resolve_subset_base_type(&self, constraint: &str) -> String {

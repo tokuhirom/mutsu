@@ -135,6 +135,15 @@ impl Interpreter {
             let val = self.fetch_proxy_for_store(val)?;
             self.stack.push(val);
         }
+        if self.types.has_any_wrap_chains()
+            && let Some(value) = self.stack.last().cloned()
+            && let Some(result) =
+                self.try_builtin_value_method_wrap(&dispatch_target, crate::sym!("push"), &[value])
+        {
+            let _ = self.stack.pop();
+            self.stack.push(result?);
+            return Ok(());
+        }
         // An `Array` with a lazy tail (ADR-19760) cannot be pushed to: there
         // is no end to append after. raku throws `X::Cannot::Lazy` ("Cannot
         // push to a lazy list onto a Array").
@@ -528,7 +537,7 @@ impl Interpreter {
                 return Err(self.type_check_element_failure(target_name, &type_name, item));
             }
         }
-        if !type_name.ends_with(')') {
+        if self.types.coercion_of(&type_name).is_none() {
             return Ok(val);
         }
         match slip_items {

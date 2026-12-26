@@ -1292,6 +1292,12 @@ impl Interpreter {
         {
             return result;
         }
+        if !call_has_named
+            && !call_has_slip
+            && let Some(result) = self.try_core_sub_over_wrapped_method(code, name_idx, arity)
+        {
+            return result;
+        }
         // A built-in routine this site already reached through the whole
         // ladder below (#18028).
         if !skip_name_caches
@@ -2192,7 +2198,7 @@ impl Interpreter {
                 name_idx,
                 arity,
                 arg_sources_idx,
-                0,
+                crate::vm::vm_call_helpers::native_args_mask(code, arg_sources_idx),
                 static_arg_types,
                 compiled_fns,
             );

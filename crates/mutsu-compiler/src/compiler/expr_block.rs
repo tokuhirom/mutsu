@@ -359,11 +359,13 @@ impl Compiler {
                         pointy_rw,
                     })
                 };
+                let topic_native = self.native_item_type(topic);
                 let topic_scope = self.enter_topic_slot_scope(
                     topic_slot,
                     topic_readonly,
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
+                let outer_native = self.enter_native_topic(topic_native);
                 let is_statement_modifier = *is_statement_modifier;
                 // The `given` op itself is where a clause of the body ends.
                 self.with_value_let_frame(body, |c| {
@@ -373,6 +375,7 @@ impl Compiler {
                         c.compile_block_inline(body)
                     }
                 });
+                self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
                     self.code.emit(OpCode::GivenLeave);
@@ -1417,52 +1420,6 @@ impl Compiler {
                         tc_idx: svt_tc_idx,
                     });
                 }
-                // `my $ = expr` (anonymous scalar without type constraint) returns
-                // a Scalar container so the caller can store it in an immutable
-                // List and later mutate the element via index assignment.
-                // Typed anonymous scalars (`my num $`, `my int $`, etc.) must NOT
-                // be wrapped -- their value must be used directly for numeric ops.
-                // An anonymous `constant $ = expr` shares this synthetic name but
-                // must ALSO stay unwrapped: a Raku constant has no Scalar
-                // container at all (see `is_constant_decl` above), so wrapping it
-                // here undid the unitemized `SetGlobalRaw` store just above and
-                // turned a flattening consumer (e.g. a `Z` zip, or binding into a
-                // typed positional parameter) into a one-item read of the whole
-                // aggregate.
-                if anonymous_scalar
-                    && type_constraint.is_none()
-                    && !is_constant_decl
-                    && std::mem::take(&mut self.anon_scalar_as_cell)
-                {
-                    // The value of a Pair (`k => my $ = v`): the container
-                    // itself, writable (see `Compiler::anon_scalar_as_cell`).
-                    let tc_idx = self.code.add_constant(Value::str("Mu".to_string()));
-                    self.code.emit(OpCode::Itemize);
-                    self.code.emit(OpCode::WrapTypedContainer(tc_idx));
-                } else if anonymous_scalar && type_constraint.is_none() && !is_constant_decl {
-                    // See `Compiler::anon_scalar_arg`.
-                    if self.anon_scalar_arg == std::ptr::from_ref(expr) as usize {
-                        self.code.emit(OpCode::Itemize);
-                    } else {
-                        self.code.emit(OpCode::WrapScalar);
-                    }
-                } else if anonymous_scalar
-                    && !is_constant_decl
-                    && let Some(tc) = type_constraint
-                    && !matches!(tc.as_str(), "Any" | "Mu" | "")
-                    && !crate::native_types::is_native_array_element_type(
-                        &self.resolve_type_alias_constraint(tc),
-                    )
-                {
-                    // A typed anonymous scalar (`my Int $`) used as a value: wrap
-                    // it in a typed ContainerRef so the `of`-type constraint
-                    // travels with the value (e.g. into a Pair value) and is
-                    // enforced on assignment. Native types stay unwrapped (their
-                    // raw value is needed for numeric ops).
-                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
-                    self.code.emit(OpCode::Itemize);
-                    self.code.emit(OpCode::WrapTypedContainer(tc_idx));
-                }
                 // Apply custom traits (e.g. `is default(...)`) that were
                 // captured by `..` in the original pattern. Without this,
                 // chained declarations like `my $b = my $d is default(42) = "foo"`
@@ -1525,7 +1482,7 @@ impl Compiler {
                 // sigil and where it excludes the anonymous bare `@`/`%`.
                 let scalar_default = has_default_trait && !sigil_container;
                 let container_trait = has_named_trait && sigil_container && name.len() > 1;
-                if !anonymous_scalar && (scalar_default || container_trait) {
+                if scalar_default || container_trait {
                     self.code.emit(OpCode::Pop);
                     self.emit_get_named_var(name);
                     if check_after_default && let Some(tc) = type_constraint {
@@ -1541,6 +1498,62 @@ impl Compiler {
                             false,
                         ));
                     }
+                }
+                // `my $ = expr` (anonymous scalar without type constraint) returns
+                // a Scalar container so the caller can store it in an immutable
+                // List and later mutate the element via index assignment.
+                // Typed anonymous scalars (`my num $`, `my int $`, etc.) must NOT
+                // be wrapped -- their value must be used directly for numeric ops.
+                // An anonymous `constant $ = expr` shares this synthetic name but
+                // must ALSO stay unwrapped: a Raku constant has no Scalar
+                // container at all (see `is_constant_decl` above), so wrapping it
+                // here undid the unitemized `SetGlobalRaw` store just above and
+                // turned a flattening consumer (e.g. a `Z` zip, or binding into a
+                // typed positional parameter) into a one-item read of the whole
+                // aggregate.
+                let untyped = type_constraint
+                    .as_deref()
+                    .is_none_or(|tc| matches!(tc, "Any" | "Mu" | ""));
+                let default_of = (anonymous_scalar && scalar_default)
+                    .then(|| self.code.add_constant(Value::str(name.clone())));
+                if anonymous_scalar
+                    && untyped
+                    && !is_constant_decl
+                    && (std::mem::take(&mut self.anon_scalar_as_cell) || default_of.is_some())
+                {
+                    // The value of a Pair (`k => my $ = v`): the container
+                    // itself, writable (see `Compiler::anon_scalar_as_cell`).
+                    self.code.emit(OpCode::Itemize);
+                    let tc_idx = self.code.add_constant(Value::str("Mu".to_string()));
+                    self.code.emit(OpCode::WrapTypedContainer {
+                        type_idx: tc_idx,
+                        default_of,
+                    });
+                } else if anonymous_scalar && untyped && !is_constant_decl {
+                    // See `Compiler::anon_scalar_arg`.
+                    if self.anon_scalar_arg == std::ptr::from_ref(expr) as usize {
+                        self.code.emit(OpCode::Itemize);
+                    } else {
+                        self.code.emit(OpCode::WrapScalar);
+                    }
+                } else if anonymous_scalar
+                    && !is_constant_decl
+                    && let Some(tc) = type_constraint
+                    && !crate::native_types::is_native_array_element_type(
+                        &self.resolve_type_alias_constraint(tc),
+                    )
+                {
+                    // A typed anonymous scalar (`my Int $`) used as a value: wrap
+                    // it in a typed ContainerRef so the `of`-type constraint
+                    // travels with the value (e.g. into a Pair value) and is
+                    // enforced on assignment. Native types stay unwrapped (their
+                    // raw value is needed for numeric ops).
+                    self.code.emit(OpCode::Itemize);
+                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                    self.code.emit(OpCode::WrapTypedContainer {
+                        type_idx: tc_idx,
+                        default_of,
+                    });
                 }
             }
             Stmt::Expr(inner_expr) => {
@@ -1991,7 +2004,10 @@ impl Compiler {
         }
         if let Expr::CodeVar(name) = target {
             self.fold_lexical_sub_free_vars_for_code_var(name);
-            let arg_sources_idx = self.add_arg_sources_constant(&source_args);
+            // A block's own multi ranks a native argument as one; the call of
+            // another code value keeps its sources plain, which the closure
+            // kernels ask for.
+            let arg_sources_idx = self.add_arg_sources(&source_args, by_name);
             // ADR-0067's argument producer: `&g($c.v)` has no callee on the
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
