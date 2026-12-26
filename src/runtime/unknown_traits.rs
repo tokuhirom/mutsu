@@ -48,6 +48,20 @@ const ENUM_AND_SUBSET_TRAITS: &[&str] = &[
     "implementation-detail",
 ];
 
+/// The `is` traits rakudo's setting takes on a class, grammar, role, module or
+/// package, or refuses for another reason than being unknown.
+const PACKAGE_TRAITS: &[&str] = &[
+    "rw",
+    "hidden",
+    "export",
+    "DEPRECATED",
+    "implementation-detail",
+    "repr",
+    "ctype",
+    "unsigned",
+    "nativesize",
+];
+
 /// The `is` traits NativeCall takes on a routine.
 const NATIVE_TRAITS: &[&str] = &["native", "symbol", "nativeconv", "encoded", "mangled"];
 
@@ -206,6 +220,19 @@ impl UnknownTraits<'_> {
             && !(name.starts_with(char::is_uppercase) && self.interp.may_name_declaration_type(name))
     }
 
+    /// An unknown trait of a type is taken for a parent.
+    // Cost: O(t), t = the type's traits.
+    fn check_type(&mut self, name: Symbol, traits: &[(String, Option<Expr>)], core: &[&str]) {
+        for (parent, _) in traits {
+            if !core.contains(&parent.as_str())
+                && !crate::ast::will_complain::is_entry(parent)
+                && self.is_unknown(parent)
+            {
+                self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
+            }
+        }
+    }
+
     fn check_routine<'n>(&mut self, traits: impl IntoIterator<Item = &'n String>, declaring: &str) {
         for name in traits {
             let core = ROUTINE_TRAITS.contains(&name.as_str())
@@ -270,26 +297,28 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                     }
                 }
             }
-            // An unknown trait of a type is taken for a parent.
             Stmt::EnumDecl {
                 name, custom_traits, ..
             }
             | Stmt::SubsetDecl {
                 name, custom_traits, ..
             } => {
-                for (parent, _) in custom_traits {
-                    if !ENUM_AND_SUBSET_TRAITS.contains(&parent.as_str()) && self.is_unknown(parent)
-                    {
-                        self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
-                    }
-                }
+                self.check_type(*name, custom_traits, ENUM_AND_SUBSET_TRAITS);
             }
+            Stmt::RoleDecl {
+                name, custom_traits, ..
+            }
+            | Stmt::Package {
+                name, custom_traits, ..
+            } => self.check_type(*name, custom_traits, PACKAGE_TRAITS),
             Stmt::ClassDecl {
                 name,
                 parents,
                 does_parents,
+                custom_traits,
                 ..
             } => {
+                self.check_type(*name, custom_traits, PACKAGE_TRAITS);
                 let mut seen = HashSet::new();
                 for parent in parents {
                     // A trait whose handler comes later names a parent here.
