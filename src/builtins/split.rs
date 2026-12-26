@@ -10,6 +10,8 @@ pub(crate) struct SplitOpts {
     pub p: bool,
     pub skip_empty: bool,
     pub limit: Option<usize>,
+    /// Whether the call passed a limit, `*` included.
+    pub limited: bool,
 }
 
 impl SplitOpts {
@@ -40,6 +42,22 @@ impl SplitOpts {
             }
         }
         (positional, opts)
+    }
+
+    /// The answer of a split by the one string `separator` with a limit, when
+    /// there is nothing to cut: a single piece is asked for or the text is
+    /// empty. It is a `List`, made before any adverb is read.
+    // Cost: O(1).
+    pub(crate) fn uncut(&self, separator: &Value, base: &Arc<StrBody>) -> Option<Value> {
+        if !self.limited || self.limit == Some(0) || !(base.is_empty() || self.limit == Some(1)) {
+            return None;
+        }
+        let nothing = base.is_empty() && separator.to_string_value().is_empty();
+        Some(Value::array(if nothing {
+            Vec::new()
+        } else {
+            vec![Value::str_from_body(StrBody::slice_of(base, 0, base.len()))]
+        }))
     }
 
     /// Whether the result reports each separator itself (`:v`/`:kv`/`:p`), so a
@@ -201,26 +219,19 @@ pub(crate) fn split_by_string(
     }
 
     if sep.is_empty() {
-        // Only the empty separator walks graphemes; a non-empty one searches
-        // the UTF-8 directly, so it must not pay for their vector (#19201).
-        let units = crate::builtins::string_pos::grapheme_units(text);
-        let max_splits = limit.map(|l| if l > 0 { l - 1 } else { 0 });
+        let max_splits = limit.map(|l| l.saturating_sub(1));
+        let starts = crate::builtins::grapheme_index::Units::from(text, 0).map(|(at, _)| at);
         let mut seg_start = 0;
-
-        for (splits_done, match_pos) in (0..=units.len()).enumerate() {
-            if let Some(max) = max_splits
-                && splits_done >= max
-            {
-                let remaining = Piece::Owned(units[seg_start..].concat());
-                result.push((remaining, None));
+        for (splits_done, cut) in starts.chain([text.len()]).enumerate() {
+            if max_splits.is_some_and(|max| splits_done >= max) {
+                result.push((Piece::Range(seg_start, text.len()), None));
                 return result;
             }
-            let segment = Piece::Owned(units[seg_start..match_pos].concat());
             result.push((
-                segment,
+                Piece::Range(seg_start, cut),
                 Some(SplitMatch {
-                    from: match_pos,
-                    to: match_pos,
+                    from: cut,
+                    to: cut,
                     // A non-regex zero-width match reports no separator.
                     matched: Value::NIL,
                     splitter_index: 0,
@@ -228,7 +239,7 @@ pub(crate) fn split_by_string(
                     match_obj: None,
                 }),
             ));
-            seg_start = match_pos;
+            seg_start = cut;
         }
         result.push((Piece::Range(0, 0), None));
         return result;
@@ -610,6 +621,7 @@ pub(crate) fn native_split_function(args: &[Value]) -> Option<Result<Value, Runt
     let splitter = positional[0];
     let target = positional[1];
     if positional.len() > 2 {
+        opts.limited = true;
         opts.limit = match parse_split_limit(positional[2]) {
             Ok(limit) => limit,
             Err(err) => return Some(Err(err)),
@@ -619,6 +631,11 @@ pub(crate) fn native_split_function(args: &[Value]) -> Option<Result<Value, Runt
     let splitters = get_string_splitters(splitter)?;
     let base = crate::value::str_iter::shared_text(target);
     let text: &str = &base;
+    if !matches!(splitter.view(), ValueView::Array(..))
+        && let Some(uncut) = opts.uncut(splitter, &base)
+    {
+        return Some(Ok(uncut));
+    }
 
     let parts = if splitters.len() == 1 {
         split_by_string(text, &splitters[0], opts.limit)

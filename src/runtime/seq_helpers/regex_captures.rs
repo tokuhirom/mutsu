@@ -362,7 +362,7 @@ impl Interpreter {
     /// The value may carry the declaration's source tree alongside its
     /// compatibility spelling.
     pub(in crate::runtime) fn extract_token_regex_value(&self, name: &str) -> Option<Value> {
-        let defs = self.resolve_token_defs(name)?;
+        let defs = self.code_variable_token_defs(name)?;
         let def = defs.first()?;
         let effective: Vec<_> = def
             .body
@@ -375,9 +375,11 @@ impl Interpreter {
         {
             // A lexical rule of the declaring body that the pattern calls is
             // out of reach where the value is matched: name it by its body.
+            // Its `<sym>` is what the declaration's name says.
             let value = match lit.view() {
                 ValueView::Regex(pattern) => {
-                    crate::runtime::lexical_tokens::bind_lexical_subrule_refs(def, &pattern)
+                    let bound = Self::instantiate_token_pattern(def, &pattern);
+                    (bound != pattern.as_str()).then_some(bound)
                 }
                 _ => None,
             }

@@ -174,6 +174,13 @@ impl Interpreter {
         {
             return false;
         }
+        // Nor is a type spelled like a native one (`my subset int8 of Int`):
+        // a declaration resolves it by name as well (#24726).
+        if matches!(value.view(), ValueView::Package(_))
+            && crate::runtime::native_types::is_core_native_type_name(key)
+        {
+            return false;
+        }
         // A CORE term keyword the hook shadows (`True`, `Nil`, ...) is read
         // through `OpCode::GetShadowableTerm`, which asks the env (#9047).
         if matches!(key, "True" | "False" | "Nil" | "Empty" | "Any") {

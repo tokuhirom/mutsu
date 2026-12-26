@@ -10,13 +10,17 @@
 
 use super::regex_prefilter::Prefilter;
 use super::regex_prefilter_ascii::AsciiScan;
+use super::regex_helpers::is_grapheme_boundary;
 use super::regex_prefilter_find::find_literal;
 use std::sync::Arc;
 
 /// Iterator returned by [`super::regex_prefilter::regex_scan_positions`]. See
 /// that function's doc comment for why this is an iterator rather than a `Vec`.
 pub(crate) enum ScanPositions<'c> {
-    Range(std::ops::RangeInclusive<usize>),
+    /// Every position a grapheme starts at. The other variants need no such
+    /// check: they only offer starts of a pattern that consumes a character,
+    /// and an atom refuses the middle of a grapheme itself.
+    Range(std::ops::RangeInclusive<usize>, &'c [char]),
     /// Positions where the pattern's required literal prefix occurs.
     Literal {
         chars: &'c [char],
@@ -90,7 +94,7 @@ impl ScanPositions<'_> {
     /// No candidate at all — the subject is shorter than any match could be.
     pub(super) fn empty() -> Self {
         #[expect(clippy::reversed_empty_ranges, reason = "an empty RangeInclusive")]
-        ScanPositions::Range(1..=0)
+        ScanPositions::Range(1..=0, &[])
     }
 }
 
@@ -102,7 +106,7 @@ impl ScanPositions<'_> {
     // position on the next pull).
     pub(crate) fn advance_to(&mut self, target: usize) {
         match self {
-            ScanPositions::Range(r) => {
+            ScanPositions::Range(r, _) => {
                 if target > *r.start() {
                     *r = target..=*r.end();
                 }
@@ -121,7 +125,7 @@ impl Iterator for ScanPositions<'_> {
 
     fn next(&mut self) -> Option<usize> {
         match self {
-            ScanPositions::Range(r) => r.next(),
+            ScanPositions::Range(r, chars) => r.find(|&at| is_grapheme_boundary(chars, at)),
             ScanPositions::Literal {
                 chars,
                 prefilter,

@@ -286,7 +286,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         // One identity with the object-hash key (`value_which_key`):
         // the code object's payload id, not the pattern text's address
         // (which every evaluation of a literal shares).
-        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
+        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) | ValueView::Routine { .. } => {
             runtime::utils::value_which_key(target)
         }
         ValueView::Instance { class_name, .. } if holds_identity_payload(target) => {

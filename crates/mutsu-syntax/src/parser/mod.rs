@@ -63,7 +63,7 @@ pub use stmt::simple::superseded_declarator;
 pub use stmt::simple::{
     CanonicalScans, ExportedVar, TEST_EXPORTS, canonical_export_scans, exports_unlisted_vars,
     scanned_exported_types, scanned_exported_vars, scanned_exported_vars_complete,
-    scanned_hook_reexport_type_keys, scanned_hook_type_keys,
+    scanned_hook_native_named_types, scanned_hook_reexport_type_keys, scanned_hook_type_keys,
 };
 pub use stmt::sub::placeholder_signature_exception;
 pub use stmt::sub::{DEFERRED_NAME_MARK, resolve_deferred_name};
@@ -184,6 +184,13 @@ pub use stmt::simple::{
     visible_user_infix_subs,
 };
 pub use stmt::simple_expr_stmt::predicates::index_bind_target_is_immutable;
+
+/// The compile-time value of a colon pair in a name, `("b")` or `["b"]`, as the
+/// name spells it, after what follows it.
+// Cost: O(n) besides a compile-time run of the value, n = the value's length.
+pub(crate) fn name_colonpair_value(input: &str) -> Option<(&str, String)> {
+    stmt::sub::parse_colonpair_paren_value(input)
+}
 
 /// Parse a regex callable's argument list without exposing the parser's
 /// private diagnostic type to the source-level regex tree.
@@ -713,6 +720,8 @@ thread_local! {
         const { std::cell::Cell::new(ExperimentalTraits::NONE) };
     /// Set by [`set_eval_outside_classes`] and consumed by the next parse.
     static EVAL_OUTSIDE_CLASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Set by [`set_eval_takes_no_methods`] and consumed by the next parse.
+    static EVAL_TAKES_NO_METHODS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// When set, the next `parse_program` call skips the sink-context warning
     /// pass entirely. Armed by [`parse_fragment`] for a run-time re-parse of an
     /// expression *fragment* (a role type argument, ...): such a fragment is
@@ -758,6 +767,13 @@ pub fn set_eval_value_tail() {
 // Cost: O(1).
 pub fn set_eval_outside_classes() {
     EVAL_OUTSIDE_CLASSES.with(|f| f.set(true));
+}
+
+/// Say that a method the next parse's `EVAL` declares goes to no class: the
+/// `EVAL` is not in the body of one.
+// Cost: O(1).
+pub fn set_eval_takes_no_methods() {
+    EVAL_TAKES_NO_METHODS.with(|f| f.set(true));
 }
 
 /// The experimental traits a unit may use without a `use experimental` of its
@@ -864,6 +880,7 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take(&VCS_CONFLICT_MARKERS, Vec::new());
     unit.take_cell(&EVAL_VALUE_TAIL, false);
     unit.take_cell(&EVAL_OUTSIDE_CLASSES, false);
+    unit.take_cell(&EVAL_TAKES_NO_METHODS, false);
     unit.take_cell(&EVAL_EXPERIMENTAL, ExperimentalTraits::NONE);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
@@ -1995,6 +2012,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // program triggers (module loads, ...) uses plain mainline semantics.
     let eval_value_tail = take_eval_value_tail();
     let outside_classes = EVAL_OUTSIDE_CLASSES.with(|f| f.replace(false)) || !eval_value_tail;
+    let takes_no_methods = EVAL_TAKES_NO_METHODS.with(|f| f.replace(false)) || !eval_value_tail;
     let experimental = EVAL_EXPERIMENTAL.with(|f| f.replace(ExperimentalTraits::NONE));
     let suppress_sink = take_suppress_sink_warnings();
     let memo_enabled = parse_memo_enabled();
@@ -2031,7 +2049,8 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
             // bindings are known; the unit's passes then run statement by
             // statement (`unit_passes`, ADR-15760 slice 2d).
             stmt::simple::settle_core_type_fold();
-            let mut passes = unit_passes::UnitPasses::new(eval_value_tail, suppress_sink);
+            let mut passes =
+                unit_passes::UnitPasses::new(eval_value_tail, suppress_sink, takes_no_methods);
             passes.commit_all(&mut stmts);
             // The unit's statement attempts are no longer needed.
             primary::take_statement_numbering();

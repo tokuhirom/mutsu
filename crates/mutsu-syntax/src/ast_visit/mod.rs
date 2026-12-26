@@ -302,6 +302,7 @@ pub fn walk_regex_tree<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, tree: &'ast Reg
         match_immediately: _,
         adverbs,
         declaration_kind: _,
+        name_written: _,
     } = tree;
     v.visit_regex_node(body);
     for adverb in adverbs {

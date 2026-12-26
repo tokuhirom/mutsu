@@ -240,20 +240,6 @@ pub fn colon_extends_name(text: &str, i: usize) -> bool {
     prev_is_name_char && tail_is_bare_colonpairs
 }
 
-/// The byte offset of the first `:` that extends a plain subrule name with a
-/// bare colonpair (`statement:if`, `s:a:b`), or `None` when `name` is not
-/// such a name: an identifier followed by one or more `:ident` parts.
-// Cost: O(n), n = length of the name.
-pub fn name_colonpair_start(name: &str) -> Option<usize> {
-    let ident = |part: &str| {
-        let mut chars = part.chars();
-        chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
-            && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
-    };
-    let colon = name.find(':')?;
-    (ident(&name[..colon]) && name[colon + 1..].split(':').all(ident)).then_some(colon)
-}
-
 pub fn find_top_level_call_colon(text: &str) -> Option<usize> {
     let mut paren_depth = 0usize;
     let mut bracket_depth = 0usize;
@@ -294,6 +280,17 @@ pub fn find_top_level_call_colon(text: &str) -> Option<usize> {
 
 pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
     let trimmed = text.trim();
+    // `<value:sym<number>>` names one candidate of a proto rule: the
+    // `:sym<…>` is part of the rule's long name, not a `<name: args>`
+    // argument colon.
+    if let Some((name, rest)) = split_long_name(trimmed) {
+        if rest.is_empty() {
+            return (name, Vec::new());
+        }
+        if let Some(args) = long_name_args(rest) {
+            return (name, split_regex_arg_list(args));
+        }
+    }
     if let Some(open) = trimmed.find('(')
         && trimmed.ends_with(')')
         && open < trimmed.len() - 1
@@ -306,12 +303,6 @@ pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
     // the rule's one argument (`<r a>` is `<r(/a/)>`; #22991).
     if let Some((name, arg)) = regex_arg_call(trimmed) {
         return (name.to_string(), vec![arg]);
-    }
-    // `<value:sym<number>>` names one candidate of a proto rule: the
-    // `:sym<…>` is part of the rule's long name, not a `<name: args>`
-    // argument colon.
-    if is_sym_long_name(trimmed) {
-        return (trimmed.to_string(), Vec::new());
     }
     if let Some(colon_idx) = find_top_level_call_colon(trimmed) {
         // Don't split on colon that's part of a Unicode property prefix
@@ -327,6 +318,15 @@ pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
         }
     }
     (trimmed.to_string(), Vec::new())
+}
+
+/// The source of the arguments behind a long name: `("a")` and `: "a"`.
+// Cost: O(1).
+pub fn long_name_args(rest: &str) -> Option<&str> {
+    match rest.strip_prefix(':') {
+        Some(args) => args.starts_with(char::is_whitespace).then_some(args.trim()),
+        None => rest.strip_prefix('(')?.strip_suffix(')'),
+    }
 }
 
 /// `name regex` (`<r a>`): the rule's name and its argument as `rx`
@@ -379,16 +379,180 @@ pub fn contextualizer_alias_code(rhs: &str) -> Option<String> {
     })
 }
 
-pub fn is_sym_long_name(text: &str) -> bool {
-    let Some((head, adverb)) = text.split_once(':') else {
+/// The content of a `:sym<...>` (or `«...»` / `<<...>>`) adverb is word-quoted,
+/// so surrounding whitespace is insignificant: `:sym<foo >` names the same
+/// candidate as `:sym<foo>`. Trim it so a grammar token candidate whose sym
+/// carries stray whitespace still matches its action method's `:sym<foo>`
+/// (e.g. POFile's `token comment:sym<format-directive >` vs
+/// `method comment:sym<format-directive>`). A whitespace-only symbol is left
+/// verbatim so null-operator detection (`infix:< >`) still sees the spacing.
+pub fn sym_adverb_inner(inner: &str) -> &str {
+    let trimmed = inner.trim();
+    if trimmed.is_empty() { inner } else { trimmed }
+}
+
+/// The value of a colon pair in a name, in its quotes. All three ways to quote
+/// it give one name, as in rakudo: `x:sym«a»` and `x:sym<<a>>` name `x:sym<a>`,
+/// and only a value with an angle bracket in it is written `«>»` (#24695).
+// Cost: O(n), n = length of the value.
+pub fn quoted_sym_adverb(inner: &str) -> String {
+    let value = sym_adverb_inner(inner);
+    if value.contains(['<', '>']) {
+        format!("\u{ab}{value}\u{bb}")
+    } else {
+        format!("<{value}>")
+    }
+}
+
+/// The name of the proto candidate that `text` calls (`value:sym<number>`,
+/// `value:sym«number»`, `value:<number>`), as its declaration spells it; `None`
+/// when `text` is no such name.
+// Cost: O(n), n = length of the text.
+pub fn sym_long_name(text: &str) -> Option<String> {
+    let (name, rest) = split_long_name(text)?;
+    rest.is_empty().then_some(name)
+}
+
+/// The name with a quoted colon pair (`value:sym<number>`) that `text` starts
+/// with, as its declaration spells it, and what follows the name: nothing, or
+/// the arguments of the call (`value:sym<number>("a")`).
+// Cost: O(n), n = length of the text, besides the parse of a value in
+// parentheses or brackets.
+pub fn split_long_name(text: &str) -> Option<(String, &str)> {
+    let word_end = |text: &str, colons: bool| {
+        text.find(|c: char| {
+            !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'') || (colons && c == ':'))
+        })
+        .unwrap_or(text.len())
+    };
+    // The head may be qualified (`G::value`) or hold a bare colon pair itself.
+    let (head, mut rest) = text.split_at(word_end(text, true));
+    let (first, key) = head.rsplit_once(':')?;
+    if first.is_empty() || first.ends_with(':') {
+        return None;
+    }
+    let mut name = head.to_string();
+    let mut key = key;
+    loop {
+        let (value, after) = split_colonpair_value(rest, key)?;
+        name.push_str(&quoted_sym_adverb(&value));
+        rest = after;
+        // `x:a<1>:b<2>`: one more colon pair with a value.
+        let Some(next) = rest.strip_prefix(':') else {
+            return Some((name, rest));
+        };
+        let (word, after) = next.split_at(word_end(next, false));
+        if word.is_empty() || split_colonpair_value(after, word).is_none() {
+            return Some((name, rest));
+        }
+        name.push(':');
+        name.push_str(word);
+        key = word;
+        rest = after;
+    }
+}
+
+/// A rule's name with its colon pairs taken apart: `statement:if` and
+/// `x:sym<a>:b<2>`, the latter as [`sym_long_name`] spells it. `None` for a
+/// name without one.
+// Cost: O(n), n = length of the name.
+pub fn split_name_colonpairs(name: &str) -> Option<(&str, Vec<NameColonpair<'_>>)> {
+    let single = |at: &usize| !name[..*at].ends_with(':') && !name[at + 1..].starts_with(':');
+    let colon = name
+        .match_indices(':')
+        .map(|(at, _)| at)
+        .find(single)
+        .filter(|at| *at > 0)?;
+    let mut pairs = Vec::new();
+    let mut rest = &name[colon..];
+    while !rest.is_empty() {
+        let pair = rest.strip_prefix(':')?;
+        let end = pair
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'')))
+            .unwrap_or(pair.len());
+        let (key, after) = pair.split_at(end);
+        let quoted = [('<', '>'), ('\u{ab}', '\u{bb}')]
+            .into_iter()
+            .find_map(|(open, close)| after.strip_prefix(open)?.split_once(close));
+        if key.is_empty() && quoted.is_none() {
+            return None;
+        }
+        pairs.push(NameColonpair {
+            key,
+            value: quoted.map(|(value, _)| value),
+        });
+        rest = quoted.map_or(after, |(_, rest)| rest);
+    }
+    Some((&name[..colon], pairs))
+}
+
+/// One colon pair of a rule's name.
+pub struct NameColonpair<'a> {
+    pub key: &'a str,
+    /// The text in the quotes, `None` for a bare `:key`.
+    pub value: Option<&'a str>,
+}
+
+impl NameColonpair<'_> {
+    /// Whether this is a `:sym<word>`, which a regex tree keeps as the argument
+    /// `sym<word>` of the call when it is the only pair of the name.
+    // Cost: O(n), n = length of the value.
+    pub fn is_sym_word(&self) -> bool {
+        self.key == "sym"
+            && self.value.is_some_and(|value| {
+                !value.is_empty()
+                    && !value.contains(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
+            })
+    }
+}
+
+/// Whether `name` is a rule's name that ends in `:key`, so that a quote after
+/// it opens the value of a colon pair.
+// Cost: O(n), n = length of the name.
+pub fn ends_in_colonpair_key(name: &str) -> bool {
+    let Some((head, key)) = name.rsplit_once(':') else {
         return false;
     };
-    !head.is_empty()
-        && head
+    key.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && head.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '>' | '\u{bb}'))
+        && !name.contains(|c: char| c.is_whitespace() || "()[]{}+\"$@".contains(c))
+        && key
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
-        && ((adverb.starts_with("sym<") && adverb.ends_with('>'))
-            || (adverb.starts_with("sym«") && adverb.ends_with('»')))
+}
+
+/// The length of the quoted value at the start of `rest`, quotes included, when
+/// `name` before it is a rule's name that ends in `:key`.
+// Cost: O(n), n = length of the name and of the value.
+pub fn name_colonpair_value_len(name: &str, rest: &[char]) -> Option<usize> {
+    if !ends_in_colonpair_key(name) {
+        return None;
+    }
+    let close: &[char] = match rest {
+        ['<', '<', ..] => &['>', '>'],
+        ['<', ..] => &['>'],
+        _ => &['\u{bb}'],
+    };
+    let from = close.len();
+    let at = rest[from..].windows(from).position(|text| text == close)?;
+    Some(from + at + from)
+}
+
+/// The quoted value of the colon pair `key` at the start of `text`, and what
+/// follows it.
+// Cost: O(n), n = length of the value, besides the parse of a value in
+// parentheses or brackets.
+fn split_colonpair_value<'a>(text: &'a str, key: &str) -> Option<(String, &'a str)> {
+    for (open, close) in [("<<", ">>"), ("<", ">"), ("\u{ab}", "\u{bb}")] {
+        if let Some(inner) = text.strip_prefix(open) {
+            let (value, rest) = inner.split_once(close)?;
+            return Some((value.to_string(), rest));
+        }
+    }
+    if key.is_empty() || !text.starts_with(['(', '[']) {
+        return None;
+    }
+    crate::parser::name_colonpair_value(text).map(|(rest, value)| (value, rest))
 }
 
 fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
@@ -557,6 +721,12 @@ mod tests {
 
         let long = parse_named_regex_lookup_spec("value:sym<number>");
         assert_eq!(long.lookup_name, "value:sym<number>");
+        for text in ["value:sym\u{ab}number\u{bb}", "value:sym<<number>>"] {
+            assert_eq!(
+                parse_named_regex_lookup_spec(text).lookup_name,
+                "value:sym<number>"
+            );
+        }
         assert!(long.arg_exprs.is_empty());
     }
 

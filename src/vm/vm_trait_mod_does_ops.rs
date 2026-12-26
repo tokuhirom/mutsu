@@ -27,6 +27,28 @@
 use super::*;
 
 impl Interpreter {
+    /// The native primitives the CORE.setting preludes (`runtime::run`) call by
+    /// a `__mutsu_` name. `None` for any other function name. Every way to call
+    /// a routine by name ends here: the VM's own call and
+    /// `call_function_arms`, which a body run as TRIR calls through.
+    // Cost: O(1), besides the primitive's own.
+    pub(crate) fn try_prelude_primitive(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        match name {
+            "__mutsu_trait_mod_does_apply" => self.try_trait_mod_does_apply(name, args),
+            "__mutsu_attribute_set_default" => self.try_trait_mod_set_default(name, args),
+            "__mutsu_routine_export" => self.try_routine_export(name, args),
+            "__mutsu_routine_set_returns" => self.try_routine_set_returns(name, args),
+            "__mutsu_comp_lang" | "__mutsu_compiler_eval" => {
+                self.try_repl_compiler_builtin(name, args)
+            }
+            _ => None,
+        }
+    }
+
     /// `__mutsu_trait_mod_does_apply($doee, $role)` — the Rust half of every
     /// `trait_mod:<does>` prelude candidate. `None` for any other function
     /// name, so the caller falls through to its remaining dispatch (matching

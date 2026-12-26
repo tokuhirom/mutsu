@@ -1,0 +1,7 @@
+- `.match`, `.subst` and `s///` count the positions of `:p` and `:c` in characters, as `.from` does: `"a\r\nb".match(/b/, :p(2))` matches.
+- An empty match never stands inside a character: `"\r\nx".split("")`, `.split(/<?>/)`, `m:g/<?>/` and `s:g/<?>/-/` keep `\r\n` and letters with several marks whole. A list of splitters with a regex that matches nothing (`.split((/x*/, "b"))`) no longer ends in an internal error.
+- `.words` and `.lines` take code as their limit: `"a b c".words(* - 1)`.
+- `.split` with a list reports the text of each separator under `:v`, `:kv` and `:p`, also of one a regex found; `.split($string, 1)` answers a `List`.
+- `.trans` with a regex in a list of keys takes code among the replacements (`.trans([/a/, /b/] => ["1", { .uc }])`), repeats the last replacement for the rest, and uses a plain string for every key.
+- `.starts-with`, `.ends-with` and `.indices` refuse a regex.
+- `.subst("a", "b", :g, :p(1))` anchors only the first match; of an adverb passed twice (`:nth(1), :nth(2)`) the last counts.

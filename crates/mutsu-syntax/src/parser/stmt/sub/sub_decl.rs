@@ -366,6 +366,7 @@ fn sub_decl_body_parsed(
     supersede: bool,
     allow_main_semicolon_decl: bool,
 ) -> PResult<'_, Stmt> {
+    let input = super::sub_name::after_leading_name_colons(input);
     let name_start = input;
     let (rest, name, name_expr) = if input.starts_with("::") {
         let (rest, (name, expr)) = parse_indirect_decl_name(input)?;

@@ -79,9 +79,14 @@ impl Interpreter {
                 && !v.is_immutable_element()
                 && !self.name_is_readonly_binding(&name)
         }) {
+            let held = cell.deref_container();
+            // A Slip is spliced into the list even from inside a container.
+            if matches!(held.view(), ValueView::Slip(_)) {
+                return held;
+            }
             // A capture boxes the binding of `my \x = @a` too: that cell is no
             // Scalar of the program, and its aggregate is not itemized.
-            if !is_aggregate(&cell.deref_container()) || is_item(&value) {
+            if !is_aggregate(&held) || is_item(&value) {
                 return Value::array(vec![cell]);
             }
         }

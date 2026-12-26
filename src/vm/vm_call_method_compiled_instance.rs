@@ -36,6 +36,9 @@ impl Interpreter {
                 .iter()
                 .any(|n| Self::is_positional_base(n))
         {
+            if let Some(number) = self.number_by_own_elems(target, class, method, args) {
+                return Some(number);
+            }
             let storage = attributes
                 .as_map()
                 .get(crate::symbol::wk::array_storage())

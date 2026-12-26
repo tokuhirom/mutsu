@@ -1901,6 +1901,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
         match_immediately: false,
         adverbs: Vec::new(),
         declaration_kind: Some(declaration_kind),
+        name_written: crate::regex_tree::no_written_name(),
     };
     let source = tree.to_source();
     let execution_pattern = match node.class {
@@ -3888,8 +3889,8 @@ pub(super) fn lower_regex_subrule_name(node: &RakuAstNode) -> Result<String, Par
     if node.class != RakuAstClass::Name {
         return Err(unsupported(node));
     }
-    // `<statement:if>`: the bare colonpairs are part of the rule's name.
-    if let Some(suffix) = super::regex_sym::true_colonpair_suffix(node)? {
+    // `<statement:if>`: the colonpairs are part of the rule's name.
+    if let Some(suffix) = super::regex_sym::colonpair_suffix(node)? {
         let mut base = node.clone();
         base.fields.retain(|field| field.name != Some("colonpairs"));
         return Ok(lower_regex_subrule_name(&base)? + &suffix);
@@ -4680,6 +4681,7 @@ fn lower_anon_regex_declaration(
         match_immediately: false,
         adverbs: Vec::new(),
         declaration_kind: Some(kind),
+        name_written: crate::regex_tree::no_written_name(),
     };
     let pattern = crate::parser::finalize_anon_declarator_pattern(&tree.to_source(), kind);
     let params = node
@@ -4813,6 +4815,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 match_immediately,
                 adverbs: lowered_adverbs.adverbs,
                 declaration_kind: None,
+                name_written: crate::regex_tree::no_written_name(),
             };
             let value = if is_rx_literal {
                 crate::parser::rx_execution_value(tree.to_source(), &tree.adverbs)
