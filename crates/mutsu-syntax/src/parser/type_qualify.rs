@@ -44,7 +44,7 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
         pinned: Vec::new(),
         routine_depth: 0,
     };
-    let later = later_core_types(stmts, true);
+    let later = core_named_types(stmts, true);
     pass.in_scope(stmts, |pass, stmts| {
         for (stmt, later) in stmts.iter_mut().zip(later) {
             pass.note_unit_package_classes(stmt);
@@ -62,8 +62,8 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
 pub struct UnitQualify {
     declared: HashSet<String>,
     local_names: HashSet<String>,
-    /// Per top-level statement, the core-named `my` types a later one declares.
-    later: Vec<HashSet<String>>,
+    /// Per top-level statement, the core-named `my` types of the unit.
+    core_named: Vec<CoreNamed>,
     /// The `my` classes and roles of the statements so far
     /// ([`Qualify::lexical_classes`]).
     lexical_classes: HashMap<String, String>,
@@ -82,7 +82,7 @@ impl UnitQualify {
         UnitQualify {
             declared: HashSet::new(),
             local_names: HashSet::new(),
-            later: later_core_types(top, true),
+            core_named: core_named_types(top, true),
             lexical_classes: HashMap::new(),
             package_classes: HashMap::new(),
             open_units: Vec::new(),
@@ -100,7 +100,7 @@ impl UnitQualify {
         decls.visit_stmt(stmt);
         self.declared.extend(decls.declared);
         self.local_names.extend(decls.local_names);
-        let pinned = self.later.get(index).cloned().unwrap_or_default();
+        let pinned = self.core_named.get(index).cloned().unwrap_or_default();
         if self.open_units.is_empty() {
             // A stub's site names the class its definition completes.
             for (name, storage) in lexical_classes(std::slice::from_ref(stmt)) {
@@ -113,7 +113,7 @@ impl UnitQualify {
             && !decls.shadows_core
             && !decls.lexical_class
             && self.lexical_classes.is_empty()
-            && pinned.is_empty()
+            && pinned.later.is_empty()
         {
             return;
         }
@@ -297,30 +297,50 @@ fn note_package_classes(
     }
 }
 
+/// The core-named types a statement list binds, as one of its statements sees
+/// them.
+#[derive(Default, Clone)]
+struct CoreNamed {
+    /// Those this statement or an earlier one declares.
+    declared: HashSet<String>,
+    /// Those only a later statement declares.
+    later: HashSet<String>,
+}
+
 /// For each statement of `body`, the names of core types that a `my` type
-/// declared at a later statement of `body` takes over.
-// Cost: O(n), n = statements of `body`.
-fn later_core_types(body: &[Stmt], global: bool) -> Vec<HashSet<String>> {
-    let mut later = vec![HashSet::new(); body.len()];
-    let mut seen_after: HashSet<String> = HashSet::new();
-    for (i, stmt) in body.iter().enumerate().rev() {
-        later[i] = seen_after.clone();
+/// declared in `body` takes over.
+// Cost: O(n * t), n = statements of `body`, t = such types.
+fn core_named_types(body: &[Stmt], global: bool) -> Vec<CoreNamed> {
+    let mut seen: Vec<CoreNamed> = Vec::with_capacity(body.len());
+    let mut declared: HashSet<String> = HashSet::new();
+    for stmt in body {
         // A traited declaration is wrapped with its metadata.
         let mut pending = vec![stmt];
         while let Some(stmt) = pending.pop() {
             match stmt {
                 crate::ast::sequence!(inner) => pending.extend(inner.iter()),
                 _ => {
-                    if let Some(name) = lexical_type(stmt, global)
+                    // A package binds the types it declares in its scope too.
+                    let ours = || {
+                        declared_type(stmt, global).filter(|name| !global && !name.contains("::"))
+                    };
+                    if let Some(name) = lexical_type(stmt, global).or_else(ours)
                         && is_core_type(name)
                     {
-                        seen_after.insert(name.to_string());
+                        declared.insert(name.to_string());
                     }
                 }
             }
         }
+        seen.push(CoreNamed {
+            declared: declared.clone(),
+            later: HashSet::new(),
+        });
     }
-    later
+    for statement in &mut seen {
+        statement.later = declared.difference(&statement.declared).cloned().collect();
+    }
+    seen
 }
 
 /// Whether the bare `name` is a CORE setting type. The type catalog holds
@@ -439,11 +459,10 @@ struct Qualify<'d> {
     /// scope of the caller, where another `my class Foo` may be the nearer one
     /// (#23595).
     lexical_classes: Vec<HashMap<String, String>>,
-    /// Per open statement list, the core-named `my` types declared at a
-    /// LATER statement than the one being visited. A type position names the
-    /// scope as it stands where it is written, so it keeps the core type and
-    /// is spelled `CORE::Name` (the `my class` is not yet in scope there).
-    pinned: Vec<HashSet<String>>,
+    /// Per open statement list, the core-named `my` types it declares. A name
+    /// means what the scope holds where it is written, so ahead of the
+    /// declaration it keeps the core type and is spelled `CORE::Name`.
+    pinned: Vec<CoreNamed>,
     /// Routine bodies being walked.
     routine_depth: usize,
 }
@@ -529,7 +548,7 @@ impl Qualify<'_> {
     /// packages outwards.
     // Cost: O(d * |name|), d = package nesting depth.
     fn resolve(&self, name: &str) -> Option<String> {
-        if self.pinned.iter().any(|later| later.contains(name)) && !self.package_declares(name) {
+        if self.keeps_core_type(name) {
             return Some(format!("CORE::{name}"));
         }
         if let Some(full) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
@@ -571,6 +590,21 @@ impl Qualify<'_> {
             .rev()
             .find_map(|scope| scope.get(name))
             .cloned()
+    }
+
+    /// Whether `name` is written ahead of the `my` type that takes a core
+    /// type's name, with no such declaration behind it in the lists around it.
+    // Cost: O(s + d * |name|), s = open statement lists, d = package nesting
+    // depth.
+    fn keeps_core_type(&self, name: &str) -> bool {
+        let mut ahead = false;
+        for list in self.pinned.iter().rev() {
+            if list.declared.contains(name) {
+                return false;
+            }
+            ahead |= list.later.contains(name);
+        }
+        ahead
     }
 
     /// Whether an open package declares `name` as a package type: a stub
@@ -693,7 +727,7 @@ impl Qualify<'_> {
 
 impl VisitMut for Qualify<'_> {
     fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
-        let later = later_core_types(body, self.packages.is_empty());
+        let later = core_named_types(body, self.packages.is_empty());
         self.in_scope(body, |pass, body| {
             for (stmt, later) in body.iter_mut().zip(later) {
                 pass.note_block_use(stmt);
@@ -771,6 +805,11 @@ impl VisitMut for Qualify<'_> {
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         if let Expr::AnonSubParams { return_type, .. } = expr {
             self.qualify_opt(return_type);
+        }
+        if let Expr::BareWord(name) = expr
+            && self.keeps_core_type(name)
+        {
+            *name = format!("CORE::{name}");
         }
         let in_routine = matches!(expr, Expr::AnonSub { .. } | Expr::AnonSubParams { .. });
         self.routine_depth += usize::from(in_routine);

@@ -885,6 +885,11 @@ impl Interpreter {
         if constraint == "Any" && self.instance_matches_core_any(value) {
             return true;
         }
+        // Inside a pinned check the name means another type than the one the
+        // memos below are keyed by.
+        if self.types.core_pin_depth > 0 {
+            return self.type_matches_value_why_uncached(constraint, value, why);
+        }
         // An instance of a user class against a nominal user type: answered
         // per (class, type) while the registry is unchanged (#17331).
         if let Some(key) = self.type_matches_memo_key(value, constraint) {
@@ -934,7 +939,8 @@ impl Interpreter {
         // the core type may still satisfy it through the import alias (#16497,
         // #16579). Tried only after the core meaning failed, so `42 ~~ Any`
         // and friends never reach the alias.
-        if crate::runtime::utils::is_known_type_constraint(constraint)
+        if self.types.core_pin_depth == 0
+            && crate::runtime::utils::is_known_type_constraint(constraint)
             && !constraint.contains(['[', ':'])
             && let Some(bound_val) = self.type_name_binding(constraint)
             && let ValueView::Package(bound) = bound_val.view()
@@ -1809,9 +1815,10 @@ impl Interpreter {
             }
             // A package-scoped enum lives under its qualified key (`Foo::E`)
             // while the constraint spells the short name the source wrote.
-            if self
-                .resolve_enum_type_key(constraint)
-                .is_some_and(|key| key.as_str() == &*enum_name)
+            if self.types.core_pin_depth == 0
+                && self
+                    .resolve_enum_type_key(constraint)
+                    .is_some_and(|key| key.as_str() == &*enum_name)
             {
                 return true;
             }
@@ -1835,6 +1842,7 @@ impl Interpreter {
         // The type object of a package-scoped enum (`Foo::E`) against the
         // short spelling the constraint wrote (`E`).
         if let ValueView::Package(package_name) = value.view()
+            && self.types.core_pin_depth == 0
             && self.types.registry().enum_types.contains_key(package_name.as_str())
             && self
                 .resolve_enum_type_key(constraint)
@@ -2553,7 +2561,12 @@ impl Interpreter {
                 && (self.types.user_declared_classes.contains(cn)
                     || self.types.user_declared_classes.contains(shown.as_ref()));
             if shadows_builtin {
-                if constraint == cn || constraint == shown.as_ref() || constraint == "Mu" {
+                // A name pinned to the core type is not the class that took
+                // it over (#24407).
+                if constraint == cn
+                    || (constraint == shown.as_ref() && self.types.core_pin_depth == 0)
+                    || constraint == "Mu"
+                {
                     return true;
                 }
             } else if Self::type_matches(constraint, cn)
@@ -2608,7 +2621,11 @@ impl Interpreter {
             // Check MRO (handles built-in type hierarchies like Match -> Capture -> Cool)
             let mro = self.types.class_mro(cn);
             if mro.iter().any(|parent| {
-                !(shadows_builtin && (parent.as_str() == cn || parent.as_str() == shown.as_ref()))
+                // A class may be a subclass of the very type it hides
+                // (`my class DateTime is DateTime`).
+                !(shadows_builtin
+                    && (parent.as_str() == cn
+                        || (parent.as_str() == shown.as_ref() && cn == shown.as_ref())))
                     && Self::type_matches(constraint, parent.as_str())
             })
             {
