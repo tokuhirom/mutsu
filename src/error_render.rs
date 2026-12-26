@@ -204,17 +204,12 @@ fn push_positioned(out: &mut String, err: &RuntimeError, source: &str, program_n
         let echo_line = err.echo_line().unwrap_or(line);
         let source_lines: Vec<&str> = source.lines().collect();
         if echo_line >= 1 && echo_line <= source_lines.len() {
-            let src_line = source_lines[echo_line - 1];
             let col = err.echo_column().or(err.column()).unwrap_or(1);
-            // `col` is a 1-based character column, so split the line by
-            // character position (not byte offset) to avoid slicing inside a
-            // multi-byte UTF-8 character.
-            let col_idx = col.saturating_sub(1).min(src_line.chars().count());
-            let before: String = src_line.chars().take(col_idx).collect();
-            let after: String = src_line.chars().skip(col_idx).collect();
-            out.push_str(&format!("------>{}{}\n", before, after));
-            let padding = " ".repeat(7 + col_idx);
-            out.push_str(&format!("{}^", padding));
+            let (pre, post) = crate::source_excerpt::prepost_of_pos(
+                source_lines[echo_line - 1],
+                col.saturating_sub(1),
+            );
+            out.push_str(&format!("------> {pre}<HERE>{post}"));
         } else if echo_line == source_lines.len() + 1 {
             // The end of the source, after its last newline.
             out.push_str("------> <BOL><HERE><EOL>");

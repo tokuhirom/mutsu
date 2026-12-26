@@ -12,16 +12,23 @@ impl Interpreter {
     /// user family instead, so a builtin name goes to
     /// `call_function_fallback`, which ranks user candidates ahead of the
     /// native table, exactly as a direct `reverse(...)` call does.
-    // Cost: O(1) beyond the dispatched routine's own cost.
+    // Cost: O(n) beyond the dispatched routine's own cost, n = native arguments.
     pub(crate) fn call_user_family_by_name(
         &mut self,
         name: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let site = crate::runtime::call_site::CallSite::with_static(crate::runtime::StaticCallSite {
+        use crate::runtime::call_site::{CallSite, native_sources_mask};
+        let mut site = CallSite::with_static(crate::runtime::StaticCallSite {
             bare_args: std::mem::take(&mut self.dispatch.value_call_bare_args),
             ..Default::default()
         });
+        // A native argument picks another candidate than a boxed one, so the
+        // caches this call consults have to see it.
+        site.literal_native_args = self
+            .dispatch
+            .pending_call_arg_sources_handle()
+            .map_or(0, |sources| native_sources_mask(&sources));
         if let Some(threaded) = self.autothread_family_call_by_name(name, &args)? {
             return Ok(threaded);
         }

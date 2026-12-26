@@ -910,17 +910,22 @@ fn stmt_list_inner(
                     stmt_list_inner(r_ws, false, false, true)?;
                     return Err(PError::fatal_at(
                         "Confused. Two terms in a row".to_string(),
-                        r_ws,
+                        crate::parser::second_term::start_of(r_ws),
                     ));
                 }
                 // The same, across a line break: only a `;` or a closing `}` ends
                 // a statement, so `say 5` newline `say 6` is not two of them
                 // (#16975, #23712).
                 if super::statement_boundary::runs_into_next_line(consumed, r_ws) {
+                    let at_block = crate::parser::second_term::start_of(r_ws);
                     return Err(PError::fatal_at(
                         "X::Syntax::Confused: Two terms in a row across lines (missing semicolon or comma?)"
                             .to_string(),
-                        &input_before_stmt[consumed.len()..],
+                        if at_block == r_ws {
+                            &input_before_stmt[consumed.len()..]
+                        } else {
+                            at_block
+                        },
                     ));
                 }
                 if matches!(

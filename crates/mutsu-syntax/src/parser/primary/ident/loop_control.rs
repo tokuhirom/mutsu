@@ -53,7 +53,8 @@ pub(super) fn loop_control_call_form<'a>(name: &str, input: &'a str) -> PResult<
             && v6e_loop_values())
     {
         let (rest, arg) = expression(after_ws)?;
-        let expr = loop_control_with_args(name, vec![arg], after_ws)?;
+        let expr = loop_control_with_args(name, vec![arg], input)
+            .map_err(|error| error.starting_earlier(name.len()))?;
         return Ok((rest, Some(expr)));
     }
     let Some(after_paren) = after_ws.strip_prefix('(') else {
@@ -66,7 +67,8 @@ pub(super) fn loop_control_call_form<'a>(name: &str, input: &'a str) -> PResult<
     let (rest, args) = crate::parser::primary::parse_call_arg_list(args_start)?;
     let (rest, _) = ws(rest)?;
     let (rest, _) = parse_char(rest, ')')?;
-    let expr = loop_control_with_args(name, args, after_ws)?;
+    let expr = loop_control_with_args(name, args, input)
+        .map_err(|error| error.starting_earlier(name.len()))?;
     Ok((rest, Some(expr)))
 }
 
