@@ -465,13 +465,14 @@ pub(crate) fn check_undeclared_routines_without_interpreter(
 /// nothing else (the ordinary check reports the rest), and gives up exactly
 /// where that check does.
 ///
-/// `known` answers for the names that a loaded module brings in.
+/// `known` answers for the names that a loaded module brings in; a unit that
+/// loads none is not asked, for its own enum keys may be registered by now.
 // Cost: O(n + c), n = size of the unit's AST, c = bareword calls.
 pub(crate) fn check_terms_in_source_order(
     stmts: &[Stmt],
     known: impl Fn(&str) -> bool,
 ) -> Result<(), RuntimeError> {
-    match premature_term_use(stmts, known) {
+    match premature_term_use(stmts, |name, loads_modules| loads_modules && known(name)) {
         Some(found) => Err(found.into_error()),
         None => Ok(()),
     }
@@ -499,8 +500,12 @@ fn is_core_package(name: &str) -> bool {
     name == "X" || name == "CompUnit" || crate::ast::core_named_type::is_core_type_name(name)
 }
 
+/// `known` is told whether the unit loads modules.
 // Cost: O(n + c), as `check_terms_in_source_order`.
-fn premature_term_use(stmts: &[Stmt], known: impl Fn(&str) -> bool) -> Option<PrematureTerm> {
+fn premature_term_use(
+    stmts: &[Stmt],
+    known: impl Fn(&str, bool) -> bool,
+) -> Option<PrematureTerm> {
     let scan = scan_unit_ordered(stmts, ScanMode::Mainline, true);
     if scan.bail || scan.all_terms.is_empty() || !scan.conditional_uses.is_empty() {
         return None;
@@ -514,7 +519,7 @@ fn premature_term_use(stmts: &[Stmt], known: impl Fn(&str) -> bool) -> Option<Pr
             && !Interpreter::is_builtin_enum_variant(name)
             // `say X if my \X = 5` reads the core's `X`.
             && !is_core_package(name)
-            && !known(name)
+            && !known(name, !scan.loaded_uses.is_empty())
     })?;
     Some(PrematureTerm {
         name: name.clone(),
@@ -617,7 +622,7 @@ impl Interpreter {
                 || self.env().contains_key(&format!("&{name}"))
         };
         let term_known = |name: &str| self.enum_bare_value(name).is_some() || caller_has(name);
-        if let Some(found) = premature_term_use(stmts, term_known) {
+        if let Some(found) = premature_term_use(stmts, |name, _| term_known(name)) {
             return Err(found.into_error());
         }
         early_begin_time_use(stmts, caller_has).map_or(Ok(()), |early| Err(early.error()))
