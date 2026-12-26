@@ -201,6 +201,17 @@ impl Interpreter {
             .split_once('[')
             .map(|(b, _)| b)
             .unwrap_or(role_name_str.as_str());
+        // A class is no role (`role R does Cool { }`).
+        if !op.from_is
+            && !cx.parent_ops.iter().any(|other| other.hides && other.name == op.name)
+            && !cx.type_params.iter().any(|tp| tp == base_role_name)
+            && self.types.names_a_class(base_role_name)
+        {
+            return Err(super::registration_class_parents::not_composable_error(
+                base_role_name,
+                &crate::value::user_facing_type_name(name),
+            ));
+        }
         if op.from_is
             && base_role_name == role_name_str
             && !cx.type_params.iter().any(|tp| tp == base_role_name)
