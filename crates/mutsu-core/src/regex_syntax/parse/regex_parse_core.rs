@@ -640,7 +640,19 @@ impl RegexParser<'_> {
             let pat_str = match elt.view() {
                 ValueView::Regex(pat) => pat.to_string(),
                 ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
-                _ => elt.to_string_value(),
+                _ => {
+                    let text = elt.to_string_value();
+                    // Regex source from data has to be free of code.
+                    if Self::contains_dangerous_regex_code(&text)
+                        && self.rt().is_some_and(|rt| !rt.monkey_see_no_eval())
+                    {
+                        PENDING_REGEX_ERROR.with(|e| {
+                            *e.borrow_mut() = Some(Self::make_security_policy_error());
+                        });
+                        return RegexAtom::Named("!".into());
+                    }
+                    text
+                }
             };
             if let Some(parsed) = self.parse_regex_with_mode(&pat_str, mode) {
                 // Same capture isolation as `<$var>` (see

@@ -218,8 +218,8 @@ impl Interpreter {
                 Some(format!("[ {} ]", alts.join(" | ")))
             }
             _ => {
-                let s = val.to_string_value();
-                Some(s)
+                let text = val.to_string_value();
+                self.admits_regex_source(&text).then_some(text)
             }
         };
         Some((source?, val.regex_closure_scope()))

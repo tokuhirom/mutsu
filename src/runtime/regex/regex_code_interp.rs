@@ -137,6 +137,9 @@ impl Interpreter {
                 }
                 None => value,
             };
+            if as_regex && !self.admits_regex_sources(&value) {
+                return None;
+            }
             let alts = regex_alternation_sources(&value, as_regex);
             crate::runtime::regex_parser::RegexParser::push_regex_interpolated_alternation(&mut pattern, &alts);
         } else if let ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) = value.view() {
@@ -144,7 +147,11 @@ impl Interpreter {
             pattern.push_str(&regex_alternation_sources(&value, as_regex)[0]);
             scope = value.regex_closure_scope();
         } else if as_regex {
-            pattern.push_str(&value.to_string_value());
+            let text = value.to_string_value();
+            if !self.admits_regex_source(&text) {
+                return None;
+            }
+            pattern.push_str(&text);
         } else {
             // An empty string matches the empty string (`/x $("")/` is `x`),
             // not a null pattern: spell it as the empty quoted literal.
