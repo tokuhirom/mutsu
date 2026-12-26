@@ -115,11 +115,17 @@ impl Interpreter {
         };
         // Only a plain `$` scalar variable (`$a` is recorded as `a`): `@`/`%`
         // sources are reference types whose mutations are already shared, and
-        // `self`, twigil and dynamic spellings are not caller lexicals a cell
-        // may replace.
+        // `self` and the other twigils are not caller lexicals a cell may
+        // replace.
         // A sigilless source is named by its term key (`\c`, ADR-12441).
+        // A dynamic one (`*d`) is found by its name, like any by-name variable.
+        let dynamic = source.strip_prefix('*');
+        if dynamic.is_some() && self.env.get(&source).is_none() {
+            return value;
+        }
         let plain_scalar = source != "self"
-            && crate::runtime::term_names::term_spelling(&source)
+            && dynamic
+                .or_else(|| crate::runtime::term_names::term_spelling(&source))
                 .unwrap_or(&source)
                 .as_bytes()
                 .first()
@@ -153,14 +159,18 @@ impl Interpreter {
         // (a light-path frame keeps an `is rw` parameter's shared cell in
         // its slot only, and the callee's env no longer sees the caller's
         // names): that cell is the caller's container (#13921).
-        if let Some(cell) = self.caller_slot_cell(&source, origin.slot) {
+        if dynamic.is_none()
+            && let Some(cell) = self.caller_slot_cell(&source, origin.slot)
+        {
             return cell;
         }
         // A caller local the call-frame record names is promoted to a cell in
         // place, and the capture element is that cell: nothing is installed
         // under the caller's name or written back at exit (ADR-19693 D1,
         // stage 4). A sigilless term owns no Scalar, so it is never promoted.
-        if let Some(cell) = self.caller_slot_rw_cell(&source, raw_arg, origin.slot) {
+        if dynamic.is_none()
+            && let Some(cell) = self.caller_slot_rw_cell(&source, raw_arg, origin.slot)
+        {
             return cell;
         }
         // A by-name caller lexical (`wrap :deps(my $d), { ... $d ... }`, a
