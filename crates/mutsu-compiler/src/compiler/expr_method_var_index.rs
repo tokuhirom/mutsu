@@ -63,6 +63,28 @@ impl Compiler {
         self.index_assign_target_name(index_target)
     }
 
+    /// Whether `target` is a type written as one or a compile-time variable
+    /// (`::?CLASS`): it has no container, and its `.VAR` is itself. A bareword
+    /// that is no known type may be a sigilless name of the scopes around.
+    // Cost: O(d), d = nesting depth of the coercion types it is made of.
+    pub(super) fn is_term_without_container(&self, target: &Expr) -> bool {
+        let word = match target {
+            Expr::Var(name) => return name.starts_with('?'),
+            Expr::Index { target, .. } => target.as_ref(),
+            written => written,
+        };
+        let known = match word {
+            Expr::BareWord(name) => {
+                crate::known_types::is_known_type_constraint(name)
+                    || super::compile_inputs::is_user_declared_type(name)
+                    || self.type_capture_locals.contains(name)
+                    || self.enclosing_type_captures.contains(name)
+            }
+            _ => true,
+        };
+        known && self.names_a_type(target)
+    }
+
     /// Does this `.VAR` target take the element-descriptor path at all?
     ///
     /// A NAMED container's subscript always does (`var_on_index_source_name`).
