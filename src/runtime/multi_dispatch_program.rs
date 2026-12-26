@@ -419,8 +419,18 @@ impl Interpreter {
             {
                 continue;
             }
+            let captures = match step
+                .checks
+                .iter()
+                .any(|check| matches!(check, ValueCheck::Where { .. }))
+            {
+                true => self.candidate_where_captures(&step.def),
+                false => Vec::new(),
+            };
             let ok = self.with_candidate_scope(&step.def, |this| {
-                this.run_value_checks(args, &step.def.param_defs, &step.checks)
+                this.with_candidate_captures(captures, |this| {
+                    this.run_value_checks(args, &step.def.param_defs, &step.checks)
+                })
             })?;
             if !ok {
                 continue;

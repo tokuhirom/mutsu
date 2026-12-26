@@ -171,9 +171,17 @@ impl Interpreter {
         // A deferral chain matches a candidate whose `where` runs user code
         // only when it reaches it (#20064, #20076); a probe that dies before
         // the winner is known still must not reach an outer `CATCH`.
+        let captures = self.candidate_where_captures(def);
         self.with_catch_marker(|this| {
             this.with_candidate_scope(def, |this| {
-                this.args_match_param_types_inner(args, &def.param_defs, Some(site), Some(package))
+                this.with_candidate_captures(captures, |this| {
+                    this.args_match_param_types_inner(
+                        args,
+                        &def.param_defs,
+                        Some(site),
+                        Some(package),
+                    )
+                })
             })
         })
     }

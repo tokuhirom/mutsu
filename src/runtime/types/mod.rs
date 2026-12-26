@@ -15,6 +15,7 @@ mod builtin_shadow;
 mod binding_signature;
 mod checked_param_copy;
 mod caller_slot_promote;
+mod candidate_captures;
 mod capture_param_containers;
 pub(in crate::runtime) use capture_param_containers::CaptureSource;
 pub(crate) use capture_param_containers::BARE_NAMED_SOURCE;
