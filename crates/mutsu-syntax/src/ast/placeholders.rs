@@ -151,6 +151,10 @@ pub fn walk_stmt_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stm
                 }
             }
         }
+        // `my ($a, @_)` has no block.
+        Stmt::Ast(node) if matches!(**node, super::parsed::ParsedStmt::SignatureDecl(_)) => {
+            walk_stmt(v, stmt);
+        }
         s if has_block_body(s) => {
             if placeholder_body_kind(s) == PlaceholderBodyKind::Transparent {
                 walk_stmt(v, s);
@@ -483,10 +487,26 @@ pub fn collect_where_assign_placeholders(stmts: &[Stmt]) -> Vec<String> {
 
 /// Collects placeholders used where no signature can capture them; see
 /// [`collect_unattached_placeholders`].
+#[derive(Default)]
 struct UnattachedCollector {
     out: Vec<String>,
     /// See `PlaceholderCollector::bound`.
     bound: Vec<String>,
+    /// The `@_` / `%_` a `my` has declared so far.
+    declared: Vec<String>,
+    /// Those of `out` that were declared ahead of their first mention.
+    owned: Vec<String>,
+}
+
+impl UnattachedCollector {
+    /// Records the implicit slurpy `name`.
+    // Cost: O(m), m = placeholders so far.
+    fn slurpy(&mut self, name: String) {
+        if self.declared.contains(&name) && !self.out.contains(&name) {
+            self.owned.push(name.clone());
+        }
+        push_unique(name, &mut self.out);
+    }
 }
 
 impl<'ast> Visit<'ast> for UnattachedCollector {
@@ -550,16 +570,20 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
             NameKind::HashVar => '%',
             // A write names the variable with its sigil.
             NameKind::AssignTarget | NameKind::TempTarget if matches!(name, "@_" | "%_") => {
-                push_unique(name.to_string(), &mut self.out);
+                self.slurpy(name.to_string());
                 return;
+            }
+            NameKind::VarDecl if matches!(name, "@_" | "%_") => {
+                return push_unique(name.to_string(), &mut self.declared);
             }
             NameKind::VarDecl if is_bound_placeholder(name) => {
                 return push_unique(placeholder_display_name(name.to_string()), &mut self.bound);
             }
             _ => return,
         };
-        let implicit_slurpy = name == "_" && matches!(sigil, '@' | '%');
-        if name.starts_with('^') || name.starts_with(':') || implicit_slurpy {
+        if name == "_" && matches!(sigil, '@' | '%') {
+            self.slurpy(format!("{sigil}_"));
+        } else if name.starts_with('^') || name.starts_with(':') {
             push_unique(format!("{sigil}{name}"), &mut self.out);
         }
     }
@@ -576,17 +600,30 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
 /// genuinely used where no signature can capture it.
 // Cost: O(n), n = size of the current scope's own part of `stmts`.
 pub fn collect_unattached_placeholders(stmts: &[Stmt]) -> Vec<String> {
-    let mut c = UnattachedCollector {
-        out: Vec::new(),
-        bound: Vec::new(),
-    };
+    let UnattachedCollector { mut out, bound, .. } = collect_unattached(stmts);
+    if !bound.is_empty() {
+        out.retain(|name| !bound.contains(name));
+    }
+    out
+}
+
+/// [`collect_unattached_placeholders`] without an `@_` or `%_` the scope
+/// declares before it names it (`my @_ = 1; say @_`).
+// Cost: O(n), n = size of the current scope's own part of `stmts`.
+pub fn collect_undeclared_placeholders(stmts: &[Stmt]) -> Vec<String> {
+    let mut c = collect_unattached(stmts);
+    c.out
+        .retain(|name| !c.bound.contains(name) && !c.owned.contains(name));
+    c.out
+}
+
+// Cost: O(n), n = size of the current scope's own part of `stmts`.
+fn collect_unattached(stmts: &[Stmt]) -> UnattachedCollector {
+    let mut c = UnattachedCollector::default();
     for stmt in stmts {
         c.visit_stmt(stmt);
     }
-    if !c.bound.is_empty() {
-        c.out.retain(|name| !c.bound.contains(name));
-    }
-    c.out
+    c
 }
 
 #[cfg(test)]

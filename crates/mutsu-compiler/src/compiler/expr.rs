@@ -230,6 +230,10 @@ impl Compiler {
             Expr::Host(v) => self.compile_constant_value(v.value()),
             // Grouped (parenthesized) expression — transparent wrapper
             Expr::Grouped(inner) => {
+                // `my $l = (@a[0, 1] = 3, 4)`: a List of the elements.
+                if self.compile_assigned_slice(inner) {
+                    return;
+                }
                 self.compile_expr(inner);
                 if !self.suppress_list_var_alias {
                     self.mark_trailing_slip_as_cells(inner);
@@ -1112,6 +1116,19 @@ impl Compiler {
                     Self::lower_infix_assign_call(name.as_str(), args[0].clone(), args[1].clone());
                 self.compile_expr(&lowered);
             }
+            Expr::Call { name, args, listop }
+                if self.unit_writes.pair_values
+                    && matches!(name.as_str(), "sort" | "reverse")
+                    && let [list @ Expr::HashVar(_)] = args.as_slice()
+                    && let Some(pairs) =
+                        super::list_item_cells::pairs_source(list, name.as_str()) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args: vec![pairs],
+                    listop: *listop,
+                });
+            }
             Expr::Call { name, args, .. }
                 if let Some(call) = self.assign_operator_call(name.as_str(), args) =>
             {
@@ -1238,6 +1255,7 @@ impl Compiler {
                 if args.first().is_some_and(|target| {
                     matches!(target.peel_parens(), Expr::CompoundAssign { .. })
                         || Self::assigns_to_element(target)
+                        || Self::assigns_through_accessor(target)
                 }) && let Some(source) = self.symbolic_container_source(expr) =>
             {
                 self.compile_expr(&source);
@@ -1298,6 +1316,27 @@ impl Compiler {
                 && let Some(body) = protect_region::in_place_body(args) =>
             {
                 self.compile_protect_region(expr, target, &args[0], body);
+            }
+            // `.value++ for %h.sort`: the Pairs share the values' containers.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar,
+            } if self.unit_writes.pair_values
+                && let Some(pairs) =
+                    super::list_item_cells::pairs_source(target, name.as_str()) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(pairs),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
             }
             Expr::MethodCall {
                 target,

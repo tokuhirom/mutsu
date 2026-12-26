@@ -163,6 +163,20 @@ pub fn qualified_ident(input: &str) -> PResult<'_, String> {
     Ok((rest, full))
 }
 
+/// The variable at the start of `input` that a list of variables or a
+/// signature takes though no code can name it: `my ($a, @!)`, `sub f(%/) { }`.
+/// Answers what follows it and the name of an anonymous one of its sigil.
+// Cost: O(1).
+pub fn unnameable_variable(input: &str) -> Option<(&str, &'static str)> {
+    let name = match input.as_bytes().first()? {
+        b'@' => "__ANON_ARRAY__",
+        b'%' => "__ANON_HASH__",
+        _ => return None,
+    };
+    let after = input[1..].strip_prefix(['!', '/'])?;
+    (!after.starts_with(is_raku_identifier_start)).then_some((after, name))
+}
+
 /// [`var_name`] with the reserved-`$self` rename applied (ADR-0061): a scalar
 /// spelled `$self` yields [`crate::env_key_names::LEX_SELF`] instead of the plain key
 /// `self`, which belongs to a method's invocant.

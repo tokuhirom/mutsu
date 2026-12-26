@@ -1461,6 +1461,8 @@ pub enum HeldCells {
     List,
     /// The same, with a `Buf` left as it is.
     ArrayList,
+    /// The Pairs of a Hash, which share the containers of its values.
+    Pairs,
     /// A Seq of the element cells of an Array, a List or a Seq; any other
     /// value itself.
     ListedSeq,

@@ -69,7 +69,7 @@ impl Interpreter {
             err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
             return Err(err);
         }
-        if let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
+        if let Some(ph) = crate::ast::collect_undeclared_placeholders(stmts)
             .into_iter()
             .next()
         {
