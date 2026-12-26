@@ -359,11 +359,13 @@ impl Compiler {
                         pointy_rw,
                     })
                 };
+                let topic_native = self.native_item_type(topic);
                 let topic_scope = self.enter_topic_slot_scope(
                     topic_slot,
                     topic_readonly,
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
+                let outer_native = self.enter_native_topic(topic_native);
                 let is_statement_modifier = *is_statement_modifier;
                 // The `given` op itself is where a clause of the body ends.
                 self.with_value_let_frame(body, |c| {
@@ -373,6 +375,7 @@ impl Compiler {
                         c.compile_block_inline(body)
                     }
                 });
+                self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
                     self.code.emit(OpCode::GivenLeave);
@@ -2001,7 +2004,10 @@ impl Compiler {
         }
         if let Expr::CodeVar(name) = target {
             self.fold_lexical_sub_free_vars_for_code_var(name);
-            let arg_sources_idx = self.add_arg_sources_constant(&source_args);
+            // A block's own multi ranks a native argument as one; the call of
+            // another code value keeps its sources plain, which the closure
+            // kernels ask for.
+            let arg_sources_idx = self.add_arg_sources(&source_args, by_name);
             // ADR-0067's argument producer: `&g($c.v)` has no callee on the
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.

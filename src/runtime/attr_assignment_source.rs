@@ -28,7 +28,7 @@ impl Interpreter {
         }
         let converting = self
             .get_attr_type_constraint(class, attr)
-            .filter(|constraint| converts_contents(constraint, sigil))
+            .filter(|constraint| self.types.converts_contents(constraint, sigil))
             .filter(|_| self.types.attribute_is_type_in_mro(class, attr).is_none());
         // The keys of a plain Hash are strings, whatever built it.
         let value = match converting {
@@ -147,8 +147,10 @@ impl Interpreter {
         if let Some(stored) = self.types.native_store_value(constraint, &value) {
             return stored;
         }
-        if !value.is_nil() && crate::runtime::types::is_coercion_constraint(constraint) {
-            return self.try_coerce_value_for_constraint(constraint, value);
+        if !value.is_nil()
+            && let Some(coercion) = self.types.coercion_of(constraint)
+        {
+            return self.try_coerce_value_for_constraint(&coercion, value);
         }
         Ok(value)
     }
@@ -179,9 +181,9 @@ impl Interpreter {
         {
             return stored;
         }
-        if crate::runtime::types::is_coercion_constraint(constraint) {
+        if let Some(coercion) = self.types.coercion_of(constraint) {
             return match sigil {
-                '$' => self.try_coerce_value_for_constraint(constraint, value),
+                '$' => self.try_coerce_value_for_constraint(&coercion, value),
                 _ => Ok(value),
             };
         }
@@ -264,7 +266,7 @@ impl Interpreter {
         constraint: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        if !converts_contents(constraint, sigil) {
+        if !self.types.converts_contents(constraint, sigil) {
             return Ok(value);
         }
         let (elem_type, key_type) = match sigil {
@@ -337,7 +339,11 @@ impl Interpreter {
         elem_type: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        let Some((target, _)) = crate::runtime::types::parse_coercion_type(elem_type) else {
+        let coercion = self.types.coercion_of(elem_type);
+        let Some((target, _)) = coercion
+            .as_deref()
+            .and_then(crate::runtime::types::parse_coercion_type)
+        else {
             // Native elements are stored in their width.
             return match value.view() {
                 ValueView::Array(items, kind)
@@ -362,7 +368,8 @@ impl Interpreter {
                 return Ok(item.clone());
             }
             let bare = item.deref_container().into_descalarized();
-            let converted = interp.try_coerce_value_for_constraint(elem_type, bare)?;
+            let converted = interp
+                .try_coerce_value_for_constraint(coercion.as_deref().unwrap_or(elem_type), bare)?;
             if interp.attr_elem_type_matches(owner, attr, target, &converted, &mut memo)? {
                 return Ok(converted);
             }
@@ -394,17 +401,19 @@ impl Interpreter {
     }
 }
 
-/// Whether a container declared `constraint` converts its elements or
-/// constrains its keys: `Str()`, `Any{Int}`, `Int(){Str()}`.
-// Cost: O(n), n = length of the constraint.
-pub(crate) fn converts_contents(constraint: &str, sigil: char) -> bool {
-    let (elem_type, key_type) = match sigil {
-        '%' => crate::runtime::types::split_object_hash_constraint(constraint),
-        _ => (constraint, None),
-    };
-    crate::runtime::types::is_coercion_constraint(elem_type)
-        || sigil == '@' && crate::runtime::native_types::is_native_int_type(elem_type)
-        || key_type.is_some_and(|key| !matches!(key, "Any" | "Mu"))
+impl crate::runtime::type_state::TypeState {
+    /// Whether a container declared `constraint` converts its elements or
+    /// constrains its keys: `Str()`, `Any{Int}`, `Int(){Str()}`.
+    // Cost: O(n), n = length of the constraint, plus `coercion_of`.
+    pub(crate) fn converts_contents(&self, constraint: &str, sigil: char) -> bool {
+        let (elem_type, key_type) = match sigil {
+            '%' => crate::runtime::types::split_object_hash_constraint(constraint),
+            _ => (constraint, None),
+        };
+        self.coercion_of(elem_type).is_some()
+            || sigil == '@' && crate::runtime::native_types::is_native_int_type(elem_type)
+            || key_type.is_some_and(|key| !matches!(key, "Any" | "Mu"))
+    }
 }
 
 /// The key object of the entry `map` stores under `stored`: the one recorded
