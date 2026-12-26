@@ -66,7 +66,7 @@ impl Interpreter {
             attrs.insert(text.to_string(), Value::str(message));
             return Err(RuntimeError::typed(class, attrs));
         }
-        if let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
+        if let Some(ph) = crate::ast::collect_undeclared_placeholders(stmts)
             .into_iter()
             .next()
         {

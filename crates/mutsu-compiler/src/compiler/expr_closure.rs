@@ -18,7 +18,7 @@ impl Compiler {
         // connect-or-skip` calls `DBIish.connect($driver-name, |%_)` inside a
         // `try {}`, which regressed without this exemption). `@_` is NOT
         // exempted -- only a METHOD gets an implicit `*%_`, never `*@_`.
-        if let Some(ph) = crate::ast::collect_unattached_placeholders(body)
+        if let Some(ph) = crate::ast::collect_undeclared_placeholders(body)
             .into_iter()
             .find(|ph| !self.placeholder_is_outer_slurpy(ph))
         {

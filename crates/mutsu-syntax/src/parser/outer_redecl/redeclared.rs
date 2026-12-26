@@ -59,6 +59,11 @@ fn symbol(name: &str, sigilless: bool) -> Option<String> {
     })
 }
 
+// Cost: O(1).
+fn is_slurpy(symbol: &str) -> bool {
+    matches!(symbol, "@_" | "%_")
+}
+
 impl Ctx {
     /// Records that `symbol` is declared here, and answers what its scope had
     /// under that name. A declaration in the header of a `loop` is the
@@ -71,6 +76,17 @@ impl Ctx {
             .rev()
             .find(|s| s.kind != super::ScopeKind::Header)?;
         scope.symbols.insert(symbol.into(), now)
+    }
+
+    /// Whether `symbol` is the `@_` or `%_` of code outside a routine, which
+    /// has none before it is named: `my ($a, @_)` repeats nothing.
+    // Cost: O(1).
+    fn is_unread_slurpy(&self, symbol: &str, earlier: Option<Declared>) -> bool {
+        let routine = self
+            .scopes
+            .last()
+            .is_some_and(|scope| scope.kind == super::ScopeKind::Sub);
+        !routine && earlier == Some(Declared::Implied) && is_slurpy(symbol)
     }
 
     // Cost: O(n), n = the names.
@@ -208,11 +224,14 @@ impl Ctx {
         {
             self.found = Some(ScopeDiagnostic::RedeclaredSymbol(term.to_string(), line));
         }
-        let Some(earlier) = self.declare_symbol(symbol.clone(), now) else {
+        // A routine or a block has an `@_` and a `%_` as soon as they are named.
+        let implied = (!fatal && is_slurpy(&symbol)).then_some(Declared::Implied);
+        let Some(earlier) = self.declare_symbol(symbol.clone(), now).or(implied) else {
             return;
         };
         let same_declaration = site.is_some() && earlier == now;
-        if !written || same_declaration || generated {
+        let free = marks.signature_element && self.is_unread_slurpy(&symbol, Some(earlier));
+        if !written || same_declaration || generated || free {
             return;
         }
         let family = matches!(earlier, Declared::Routine { family: true, .. });
@@ -255,7 +274,8 @@ impl Ctx {
             let repeated =
                 group.declared_at.is_some() && !seen.contains(&symbol) && earlier == Some(now);
             seen.insert(symbol.clone());
-            if earlier.is_some() && !repeated && self.found.is_none() {
+            let free = self.is_unread_slurpy(&symbol, earlier);
+            if earlier.is_some() && !free && !repeated && self.found.is_none() {
                 let symbol = symbol.trim_start_matches('\\').to_string();
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, self.line));
             }

@@ -4270,8 +4270,8 @@ pub use placeholder_kind::{PlaceholderBodyKind, placeholder_body_kind_expr};
 pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
-    collect_where_assign_placeholders, implicit_placeholder_signature, implicit_slurpy_params,
-    placeholder_params,
+    collect_undeclared_placeholders, collect_where_assign_placeholders,
+    implicit_placeholder_signature, implicit_slurpy_params, placeholder_params,
 };
 pub use replayable_default::default_is_replayable;
 pub use scope_members::{scope_members, scope_members_mut};

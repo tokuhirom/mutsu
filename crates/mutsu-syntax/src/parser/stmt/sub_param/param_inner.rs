@@ -1394,6 +1394,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 "X::Syntax::Malformed",
                 "parameter",
             ));
+        } else if let Some((after, name)) = super::super::unnameable_variable(rest) {
+            (after, name.to_string())
         } else {
             let (after, name) = super::super::var_name(rest)?;
             // rakudo keeps the backslash of `&infix:<\<>` in the name of a
