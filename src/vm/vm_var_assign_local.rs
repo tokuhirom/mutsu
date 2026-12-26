@@ -367,7 +367,7 @@ impl Interpreter {
                 && name.starts_with(['!', '.'])
                 && self
                     .self_attr_bound_cell_constraint(name)
-                    .is_some_and(|tc| self.is_definite_constraint(&tc)))
+                    .is_some_and(|tc| self.constraint_refuses_nil(&tc)))
             && let Some(def) = crate::vm::vm_helpers::container_cell_default(&self.locals[idx])
         {
             // An alias of another container: its default, carried on the cell,
@@ -389,7 +389,7 @@ impl Interpreter {
         let attr_constraint = self
             .scalar_attr_type_constraint(name)
             .or_else(|| self.self_attr_bound_cell_constraint(name))
-            .filter(|tc| !val.is_nil() || self.is_definite_constraint(tc));
+            .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
         if let Some(constraint) = self
             .slot_type_constraint(code, idx, name, code.local_sym(idx))
             .or(attr_constraint)
@@ -397,21 +397,18 @@ impl Interpreter {
             && !name.starts_with('@')
         {
             if val.is_nil() {
-                if constraint != "Mu" {
-                    // Assigning Nil to a typed variable resets it to the type object
-                    let nominal =
-                        loan_env!(self, nominal_type_object_name_for_constraint(&constraint));
-                    let reset_value = Value::package(Symbol::intern(&nominal));
-                    // ... which a `:D` constraint cannot hold.
-                    if self.is_definite_constraint(&constraint) {
-                        return Err(self.type_check_assignment_failure(
-                            name,
-                            &constraint,
-                            &reset_value,
-                        ));
-                    }
-                    val = reset_value;
+                // Assigning Nil to a typed variable resets it to the type object
+                let nominal = loan_env!(self, nominal_type_object_name_for_constraint(&constraint));
+                let reset_value = Value::package(Symbol::intern(&nominal));
+                // ... which a `:D` constraint cannot hold.
+                if self.constraint_refuses_nil(&constraint) {
+                    return Err(self.type_check_assignment_failure(
+                        name,
+                        &constraint,
+                        &reset_value,
+                    ));
                 }
+                val = reset_value;
             } else if !self.declared_type_accepts(&constraint, &val)? {
                 return Err(self.type_check_assignment_failure(name, &constraint, &val));
             }

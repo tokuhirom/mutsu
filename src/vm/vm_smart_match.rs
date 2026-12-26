@@ -222,6 +222,21 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
             Some(**matcher == left.to_string_value())
         }
 
+        // Two members of one enum match when they are the same member, whatever
+        // their values are.
+        (
+            ValueView::Enum {
+                enum_type: left_type,
+                index: left_index,
+                ..
+            },
+            ValueView::Enum {
+                enum_type: right_type,
+                index: right_index,
+                ..
+            },
+        ) if left_type == right_type => Some(left_index == right_index),
+
         // The remaining enum comparisons use the underlying value, as in
         // Raku's `Enumeration.ACCEPTS` — even a
         // plain `Int ~~ SomeEnumConstant` matches when the numbers agree, and

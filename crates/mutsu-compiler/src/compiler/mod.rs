@@ -1189,6 +1189,7 @@ mod str_eq_local_const;
 mod type_beside_scalar;
 mod with_defined;
 mod with_topic_alias;
+mod written_packages;
 pub use helpers_method_body::method_body_key;
 pub use mutsu_syntax::op_names as helpers_ops;
 mod helpers_phaser_try;
@@ -4297,6 +4298,7 @@ impl Compiler {
     // Cost: O(f), f = the code's free variables.
     pub fn record_routine_scoped_free(&mut self) {
         self.record_my_over_our();
+        self.code.written_packages = self.written_packages(&self.code);
         self.record_writable_free_scalars();
         if self.routine_scoped_names.is_empty() {
             return;
@@ -7399,6 +7401,7 @@ impl Compiler {
         // routines.
         self.trir_forward_finish();
         self.code.compute_needs_env_sync();
+        self.code.written_packages = self.written_packages(&self.code);
         // The statement after this one is another chunk: it reads the body's
         // variable from the env.
         if self.body_statement_unit {

@@ -825,6 +825,8 @@ impl Compiler {
                     && self.runtime_current_package() == "GLOBAL"
                     && !self.in_unit_package)
                     .then(|| format!("{name}\u{0}{decl_id}"));
+                let full = (!*is_my && !self.current_package.contains("::&"))
+                    .then(|| self.declared_type_name(name.as_str(), false));
                 let frame = match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame,
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
@@ -833,6 +835,9 @@ impl Compiler {
                     frame.note_type_ahead(name.as_str(), None);
                     if let Some(storage) = storage {
                         frame.note_lexical_package(name.as_str(), storage);
+                    }
+                    if let Some(full) = full {
+                        frame.note_open_package(name.as_str(), full);
                     }
                 }
             }

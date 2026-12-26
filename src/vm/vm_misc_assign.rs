@@ -749,7 +749,7 @@ impl Interpreter {
                     .then(|| self.self_attr_bound_cell_constraint(&name))
                     .flatten()
             })
-            .filter(|tc| !val.is_nil() || self.is_definite_constraint(tc));
+            .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
         // A Proxy's STORE gets an assigned `Nil` as written (see the Proxy arm
         // below); the Nil resets that follow are for containers.
         let assigned_nil = val.is_nil();

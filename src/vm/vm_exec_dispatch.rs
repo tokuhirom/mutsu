@@ -968,7 +968,10 @@ impl Interpreter {
                 }
                 // A qualified variable of a package not merged here stores
                 // into its own, autovivified store (#13942).
-                if let Some(key) = self.unmerged_package_var_key(code.const_sym(*name_idx)) {
+                if let Some(key) = self
+                    .unmerged_package_var_key(code.const_sym(*name_idx))
+                    .or_else(|| self.nested_package_var_key(code.const_sym(*name_idx)))
+                {
                     name = key.as_str().to_string();
                 }
                 // Outer-lexical write fallback (symmetric with the GetGlobal read
@@ -1864,7 +1867,7 @@ impl Interpreter {
                         && constraint != "Nil"
                         && self.var_default(&name).is_none()
                     {
-                        if !self.vardecl_context().get() && self.is_definite_constraint(&constraint)
+                        if !self.vardecl_context().get() && self.constraint_refuses_nil(&constraint)
                         {
                             let nominal = loan_env!(
                                 self,
@@ -7232,6 +7235,11 @@ impl Interpreter {
             // Cost: O(m), m = package name bytes.
             OpCode::RegisterPackage { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                self.types.note_declaring_package(
+                    &name,
+                    Symbol::intern(&name),
+                    self.current_package_sym(),
+                );
                 self.types.shadow_suppressed_type_with_package(&name);
                 let pkg_val = Value::package(Symbol::intern(&name));
                 if !self.qualified_identity_binding_is_redundant(&name, &name) {
