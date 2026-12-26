@@ -1036,6 +1036,7 @@ impl Compiler {
                             || Self::rw_tail_attribute_name(name).is_some()
                     }
                     Expr::MethodCall { .. } => true,
+                    target if self.sigilless_local_container_name(target).is_some() => true,
                     _ => Self::assigns_to_variable_element(expr),
                 },
                 // `{ ($_) }` is `{ $_ }`.

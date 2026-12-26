@@ -68,7 +68,18 @@ impl Interpreter {
     /// ([`Self::map_grep_is_silent`]).
     // Cost: O(b), b = bytecode of the callback.
     pub(crate) fn map_grep_stream(&self, body: &crate::value::SeqBody) -> Option<Value> {
-        if !body.has_map_grep_stream_source() || self.map_grep_is_silent(body) {
+        if self.map_grep_is_silent(body) {
+            return None;
+        }
+        Self::map_grep_pipe(body)
+    }
+
+    /// [`Self::map_grep_stream`] whatever the callback does: `.lazy` asks for
+    /// the elements to be read late, so a silent callback, too, sees what is
+    /// written to its source before each pull (#23277).
+    // Cost: O(1).
+    pub(crate) fn map_grep_pipe(body: &crate::value::SeqBody) -> Option<Value> {
+        if !body.has_map_grep_stream_source() {
             return None;
         }
         let fresh = Value::seq_body(body.take_map_grep_as_seq()?);
