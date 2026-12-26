@@ -14,8 +14,8 @@ pub use type_qualify::{UnitQualify, qualify_program as qualify_type_names};
 pub use expr::lower_composition;
 pub use expr::precedence_meta_ops::infix_spelling_to_token;
 pub use expr::{
-    contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever, is_whatever,
-    operator_call_operands, should_wrap_whatevercode,
+    compound_source_primes, contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever,
+    is_whatever, operator_call_operands, should_wrap_whatevercode,
 };
 pub use stmt::assign::normalize_comma_list_items;
 pub use stmt::simple::{

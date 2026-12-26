@@ -4,25 +4,6 @@ use super::*;
 use std::sync::Arc;
 
 impl Interpreter {
-    /// `"x" x Int` / `1 xx Int` warn that the repeat count is an uninitialized
-    /// type object. The warning is resumable, so it has to reach a `CONTROL {
-    /// when CX::Warn { … .resume } }` handler up the stack instead of going
-    /// straight to stderr — that is what `Test::Util`'s `warns-like` installs.
-    /// A raise from a plain opcode has no call boundary of its own, so it also
-    /// has to run the caller-writeback drain a call would have run; otherwise
-    /// the handler's `$did-warn = True` never reaches the installing frame's
-    /// slots (`roast/S03-operators/repeat.t` test 56).
-    pub(crate) fn warn_uninitialized_repeat_count(
-        &mut self,
-        type_name: &str,
-    ) -> Result<(), RuntimeError> {
-        let caller_code = self.current_code;
-        let message = format!("Use of uninitialized value of type {type_name} in numeric context");
-        self.raise_resumable_warning(&message, Value::NIL)?;
-        self.reconcile_caller_after_internal_dispatch(caller_code);
-        Ok(())
-    }
-
     /// Fast path for `@var.shift xx N` and `@var.pop xx N`.
     /// Drains N elements in bulk instead of running a thunk N times.
     fn try_bulk_shift_pop(
@@ -333,8 +314,7 @@ impl Interpreter {
         is_min: bool,
         chained: bool,
     ) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let (left, right) = self.pop_fetched_operands()?;
         let result = match self.min_max_of_junction(is_min, &left, &right)? {
             Some(chosen) => chosen,
             None => self.min_max_values(is_min, chained, left, right)?,
@@ -362,12 +342,7 @@ impl Interpreter {
         }
         let (left, right) = (left.into_deref(), right.into_deref());
 
-        // Warn on uninitialized type object used as repeat count
-        if let ValueView::Package(name) = right.view()
-            && name == crate::sym!("Int")
-        {
-            self.warn_uninitialized_repeat_count(name.as_str())?;
-        }
+        let right = self.undefined_repeat_count("x", &left, right)?;
 
         // Whatever on RHS produces a WhateverCode closure
         if matches!(right.view(), ValueView::Whatever) {
@@ -425,6 +400,7 @@ impl Interpreter {
             return Ok(());
         }
         let right = self.stack.pop().unwrap();
+        let right = self.fetch_operand_proxy(right)?;
         let left = self.stack.pop().unwrap();
 
         // Fast path for xx-reeval thunks (compiler-generated repeat blocks)
@@ -433,7 +409,7 @@ impl Interpreter {
             ValueView::WeakSub(weak) => weak.upgrade(),
             _ => None,
         };
-        let (count, right) = self.repeat_count(&right)?;
+        let (count, right) = self.repeat_count(&left, &right)?;
         if thunk
             && let Some(data) = &code
             && let Some(n) = count

@@ -493,6 +493,7 @@ fn my_decl_hoisting<'a>(
     // more, even when it is spelled like an anonymous binding's placeholder.
     let anonymous = declaration_name_input.len() - rest.len() == 1;
     let declared_at = declared_site(declaration_name_input, rest);
+    let name_end = rest;
     let written_colonpairs = crate::parser::written_name_colonpairs(
         &declaration_name_input[..declaration_name_input.len() - rest.len()],
     );
@@ -550,6 +551,11 @@ fn my_decl_hoisting<'a>(
     )?;
     state.anonymous = anonymous;
     state.marks.declared_at = declared_at;
+    // Rakudo places a worry about the declaration behind its shape and traits.
+    let suffix = name_end[..name_end.len() - rest.len()].trim_end();
+    if !suffix.trim_start().is_empty() && !suffix.trim_start().starts_with('#') {
+        state.marks.declared_at = declared_site(declaration_name_input, &name_end[suffix.len()..]);
+    }
     if let Some(written) = written_colonpairs {
         state.marks.name_colonpairs = Some(written.into());
     }

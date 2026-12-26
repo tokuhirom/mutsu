@@ -778,6 +778,17 @@ impl Hoist {
             }
             return;
         }
+        if !self.enter_only {
+            match stmt {
+                Stmt::ClassDecl { body, .. } | Stmt::AugmentClass { body, .. } => {
+                    super::attribute_refinement::refine_members(body, &[]);
+                }
+                Stmt::RoleDecl {
+                    body, type_params, ..
+                } => super::attribute_refinement::refine_members(body, type_params),
+                _ => {}
+            }
+        }
         self.visit_scope_stmt_parts(stmt);
         // The body of a phaser or a package is a block of its own, which its
         // `ENTER` phasers open.

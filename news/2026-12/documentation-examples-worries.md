@@ -13,3 +13,11 @@
   it is `False` for an undefined topic as well.
 - `s///` and `S///` on a topic that was never set warn about an uninitialized
   value.
+- `no fatal` works in a `try` block: `try { no fatal; +"a" }` answers the
+  Failure. The pragma had no effect there.
+- A method argument that a `subset` rejects (`method f(UInt $n)` with `-2`) is a
+  failed *constraint* type check, as for a sub. Calls with a coercion parameter
+  or a capture sub-signature are left to the binder, whose message names the
+  routine where rakudo's does.
+- The worry "Redeclaration of symbol" points behind the traits and the shape of
+  the second declaration, and is given for `my $x .= new` too.
