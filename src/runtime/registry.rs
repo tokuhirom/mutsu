@@ -875,6 +875,11 @@ pub(crate) struct Registry {
         CowTable<HashMap<(String, String), super::registration_class_body_attr_shell::ShellAttrTraits>>,
     /// Bound role type parameters per class: class -> (param name -> value).
     pub(crate) class_role_param_bindings: Sharded<String, HashMap<String, Value>>,
+    /// The arguments of the roles a class or role composes with a value among
+    /// them (`does R[3]`), by the composed role's registered name: that name
+    /// alone (`R[3]`) does not give the value back
+    /// (`runtime::composed_role_values`).
+    pub(crate) composed_role_values: Sharded<String, Vec<(String, Vec<Value>)>>,
     /// Anonymous type-object identity cache for a role-mixed value's `.WHAT`
     /// (ADR-0060): composition key
     /// (`crate::value::types::mixin_composition_key`) -> the shared

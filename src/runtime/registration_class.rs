@@ -419,7 +419,11 @@ pub(super) fn looks_like_type_arg_expr(input: &str) -> bool {
     })
 }
 
-pub(super) fn should_treat_role_arg_as_type_expr(input: &str) -> bool {
+/// Whether the role argument `input` is spelled like a type: `P::T`,
+/// `Str:D(Numeric)`. A call (`f(3)`) or a constant (`P::K`) may be spelled the
+/// same way: [`Interpreter::role_arg_names_type`] tells them apart.
+// Cost: O(|input|).
+pub(super) fn is_spelled_like_type(input: &str) -> bool {
     let trimmed = input.trim();
     // Colonpair syntax like `:a(1)` or `:foo(42)` is a named argument, not a type.
     if trimmed.starts_with(':')
@@ -435,7 +439,9 @@ pub(super) fn should_treat_role_arg_as_type_expr(input: &str) -> bool {
     if is_site_keyed_type_name(trimmed) {
         return true;
     }
-    looks_like_type_arg_expr(trimmed)
+    // `(1,2)`, `[1,2]` and `3` begin no type.
+    trimmed.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == ':')
+        && looks_like_type_arg_expr(trimmed)
         && (trimmed.contains(':')
             || trimmed.contains('(')
             || crate::qualified::is_qualified_str(trimmed))
