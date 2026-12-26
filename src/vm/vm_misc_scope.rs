@@ -573,7 +573,7 @@ impl Interpreter {
             } else if name.starts_with('%') {
                 named_state_container(
                     name,
-                    self.state_hash_initial(init_val, key_type.clone(), value_type.clone()),
+                    self.state_hash_initial(init_val, key_type.clone(), value_type.clone())?,
                 )
             } else {
                 Self::itemize_scalar_store(
@@ -642,7 +642,7 @@ impl Interpreter {
             } else if name.starts_with('%') {
                 named_state_container(
                     name,
-                    self.state_hash_initial(init_val, key_type.clone(), value_type.clone()),
+                    self.state_hash_initial(init_val, key_type.clone(), value_type.clone())?,
                 )
             } else if matches!(init_val.view(), ValueView::Nil)
                 && let Some(tc) = &scalar_type_constraint

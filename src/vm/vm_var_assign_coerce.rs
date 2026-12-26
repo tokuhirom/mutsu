@@ -707,7 +707,7 @@ impl Interpreter {
                     Some(list) => {
                         build_items(self, runtime::utils::value_to_list(&list), nil_value)?
                     }
-                    None => self.coerce_object_to_hash(value),
+                    None => self.coerce_object_to_hash(value)?,
                 }
             }
             // A `Nil` in the one Pair is what the target makes of it.
@@ -719,7 +719,7 @@ impl Interpreter {
             {
                 build_items(self, vec![value], nil_value)?
             }
-            _ => self.coerce_object_to_hash(value),
+            _ => self.coerce_object_to_hash(value)?,
         };
         self.decont_filled_hash(hash_val)
     }

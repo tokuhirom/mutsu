@@ -485,13 +485,13 @@ impl Interpreter {
                 };
                 let coerced = match key_type {
                     Some(key_type) => {
-                        let built = self.coerce_object_to_hash(value.clone());
+                        let built = self.coerce_object_to_hash(value.clone())?;
                         let tagged = crate::runtime::object_hash_assign::retag_assigned_object_hash(
                             built, &value, &key_type,
                         );
                         self.checked_attr_hash_keys(None, "", &key_type, tagged)?
                     }
-                    None => self.coerce_object_to_hash(value),
+                    None => self.coerce_object_to_hash(value)?,
                 };
                 if let ValueView::Hash(map) = coerced.view() {
                     let values: Vec<Value> = map.values().cloned().collect();
