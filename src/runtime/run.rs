@@ -754,12 +754,13 @@ impl Interpreter {
         // So are the types its declarations name.
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
-            .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)))
             .and(unknown_traits)
             .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts, false))
             .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
             .and(crate::runtime::static_default_check::check_static_defaults(&stmts))
-            .and(crate::runtime::role_our_scope_check::check_roles_declare_no_our(&stmts));
+            .and(crate::runtime::role_our_scope_check::check_roles_declare_no_our(&stmts))
+            .and(crate::runtime::undeclared_labels::check_undeclared_labels(&stmts))
+            .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees

@@ -241,7 +241,7 @@ fn reads_map_grep(list: &crate::value::LazyList) -> bool {
 /// such values. Anything else (a Seq, an object with an `iterator`) is
 /// flattened by the stage, as it is pulled.
 // Cost: O(n), n = nested elements.
-fn flattens_plainly(value: &Value) -> bool {
+pub(super) fn flattens_plainly(value: &Value) -> bool {
     let value = value.deref_container();
     match value.view() {
         ValueView::Int(_)

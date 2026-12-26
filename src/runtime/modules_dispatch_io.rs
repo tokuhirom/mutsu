@@ -50,6 +50,7 @@ mod eval_var_scan;
 mod role_our_scope_check;
 mod static_default_check;
 mod undeclared_attributes;
+mod undeclared_labels;
 mod objectless_self;
 mod unresolved_packages;
 pub(crate) mod type_name_place;

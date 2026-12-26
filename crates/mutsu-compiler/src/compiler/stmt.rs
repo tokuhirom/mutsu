@@ -232,24 +232,18 @@ impl Compiler {
         // The RHS value is stored into the target, so a closure literal here
         // escapes the creating frame (escape analysis): force a shared cell for
         // the captured-and-mutated locals it closes over.
-        self.with_escape(true, |c| c.compile_expr(expr));
+        //
         // A `$` variable assigned an Array slice (`my $s = @a[0..1]`) holds
         // the `List` of the selected elements' own containers, as rakudo's
         // slice is a `List` of the Array's Scalars: `$s.map({ $_ = 8 })` then
         // writes the Array (#17401). Only a subscript written as a list or a
         // range, never a single index, which stays a plain element read.
-        if !name.starts_with(['@', '%', '&', '\\'])
-            && let Expr::Index {
-                is_positional,
-                target,
-                index,
-                ..
-            } = expr
-            && match crate::ast::subscript_adverb::subscript_what(target, index) {
-                "slice" => *is_positional,
-                what => matches!(what, "whatever slice" | "{} slice"),
-            }
-        {
+        let keeps_slice = !name.starts_with(['@', '%', '&', '\\']);
+        let kept = keeps_slice
+            .then(|| list_item_cells::answering_kept_slices(expr))
+            .flatten();
+        self.with_escape(true, |c| c.compile_expr(kept.as_ref().unwrap_or(expr)));
+        if keeps_slice && list_item_cells::is_slice(expr) {
             self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
         }
         self.emit_array_target_itemize(name, expr);
@@ -3398,6 +3392,7 @@ impl Compiler {
                 // A returned closure escapes the routine frame (escape analysis).
                 self.with_escape(true, |c| c.compile_expr(expr));
                 self.value_only_expr = value_only;
+                self.keep_returned_slice(expr);
                 // `return |EXPR` flattens the return value before it reaches
                 // the caller. Keep this distinct from returning a first-class
                 // `.Slip`/`slip(...)` value, which must remain a Slip.
@@ -3439,6 +3434,7 @@ impl Compiler {
                     {
                         self.mark_owed_return_site(ip);
                     }
+                    self.return_value_of(expr);
                     self.code.emit(OpCode::Return);
                 } else {
                     self.code.emit(OpCode::ReturnFromNonRoutine(
@@ -5770,6 +5766,7 @@ impl Compiler {
             Stmt::Expr(expr) => {
                 // Tail expression escapes the frame (implicit result).
                 self.with_escape(true, |c| c.with_stmt_root(|c| c.compile_expr(expr)));
+                self.keep_returned_slice(expr);
             }
             Stmt::Call { name, args, .. } => {
                 self.compile_tail_stmt_call_value(*name, args);

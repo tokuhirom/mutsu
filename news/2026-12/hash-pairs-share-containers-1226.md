@@ -1,0 +1,1 @@
+- The Pairs that `.sort`, `.reverse`, `.first`, `.head`, `.min` and the other list methods hand out of a hash share the containers of its values, so `.value++ for %h.sort` and `%h.first.value = 1` write the hash; they died with "Cannot modify an immutable Int" (#24549).

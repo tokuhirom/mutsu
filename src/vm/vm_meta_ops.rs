@@ -149,6 +149,17 @@ impl Interpreter {
                                 }
                             }
                             Value::seq(results)
+                        } else if op == "=>" {
+                            // A Junction is the key or the value of one Pair.
+                            let mut results =
+                                Vec::with_capacity(left_list.len() * right_list.len());
+                            for l in left_list {
+                                let key = self.pair_key_fetching_proxy(l)?;
+                                for r in &right_list {
+                                    results.push(Value::value_pair(key.clone(), r.clone()));
+                                }
+                            }
+                            Value::seq(results)
                         } else {
                             let mut results =
                                 Vec::with_capacity(left_list.len() * right_list.len());

@@ -413,7 +413,7 @@ impl Compiler {
             // legal when explicitly declared as parameters (`-> @_ { … @_ }`).
             let declared: std::collections::HashSet<&str> =
                 params.iter().map(String::as_str).collect();
-            let body_placeholders: Vec<String> = crate::ast::collect_unattached_placeholders(body)
+            let body_placeholders: Vec<String> = crate::ast::collect_undeclared_placeholders(body)
                 .into_iter()
                 .filter(|ph| !declared.contains(ph.as_str()))
                 .filter(|ph| !self.implicit_slurpy_is_outer_lexical(ph))

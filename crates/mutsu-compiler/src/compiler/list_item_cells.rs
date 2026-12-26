@@ -42,7 +42,9 @@ const HELD_BUF: &str = "__mutsu_held_buf_cells";
 const HELD_SEQ: &str = "__mutsu_held_cells";
 const HELD_ARRAY: &str = "__mutsu_held_array_cells";
 const HELD_LIST: &str = "__mutsu_held_cell_list";
+const KEPT_SLICE: &str = "__mutsu_kept_slice";
 const HELD_ARRAY_LIST: &str = "__mutsu_held_array_cell_list";
+const HELD_PAIRS: &str = "__mutsu_held_pairs";
 
 /// The hyper method a subscript operator `op` becomes when its results are
 /// written: `@a»[0]»++` steps the elements the subscripts name.
@@ -307,6 +309,11 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             }
             Some(Expr::DoStmt(stmt))
         }
+        // `for do { @a[0, 1] } { ... }`
+        Expr::DoBlock {
+            origin: crate::ast::DoBlockOrigin::SourceBlock,
+            ..
+        } => answering_kept_slices(iterable),
         _ => None,
     }
 }
@@ -347,7 +354,20 @@ fn held_source(
         _ if link.kept => return None,
         _ => HeldCells::Buf,
     };
-    let held = below.unwrap_or_else(|| cells_of(target.peel_parens(), cells));
+    let held = below.unwrap_or_else(|| {
+        let held = target.peel_parens();
+        match cells_of(held, cells) {
+            Expr::Call {
+                name,
+                mut args,
+                listop,
+            } if is_variable_list(call) => {
+                args.push(Expr::Literal(crate::ast::Literal::TRUE));
+                Expr::Call { name, args, listop }
+            }
+            cells => cells,
+        }
+    });
     let mut call = call.clone();
     if let Expr::MethodCall {
         target,
@@ -377,10 +397,181 @@ fn cells_of(held: &Expr, cells: HeldCells) -> Expr {
         HeldCells::ArraySeq => HELD_ARRAY,
         HeldCells::List => HELD_LIST,
         HeldCells::ArrayList => HELD_ARRAY_LIST,
+        HeldCells::Pairs => HELD_PAIRS,
         HeldCells::ListedSeq => CELLS,
         HeldCells::ListedList => CELL_LIST,
     };
     call_helper(name, held.clone())
+}
+
+/// `list`, the invocant or the operand of `method`, read as the Pairs that
+/// share the values' containers when it is a Hash at run time: `%h.sort` for
+/// `.value++ for %h.sort`. `None` when `method` hands out no item of its list,
+/// or `list` is no variable or element.
+// Cost: O(1), plus a copy of `list`.
+pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
+    let hands_out_items = matches!(
+        method,
+        "sort"
+            | "reverse"
+            | "first"
+            | "head"
+            | "tail"
+            | "skip"
+            | "min"
+            | "max"
+            | "rotate"
+            | "rotor"
+            | "batch"
+            | "pick"
+            | "roll"
+            | "unique"
+            | "squish"
+            | "map"
+            | "flatmap"
+            | "List"
+            | "Seq"
+            | "Slip"
+            | "flat"
+            | "Array"
+            | "classify"
+            | "categorize"
+    );
+    let list = list.peel_parens();
+    // What `containers_source` made of `$h`, which leaves a Hash as it is.
+    let held = match held_cells_call(list) {
+        Some((held, HeldCells::Seq | HeldCells::ArraySeq | HeldCells::Buf)) => held.peel_parens(),
+        _ => list,
+    };
+    (hands_out_items && matches!(held, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. }))
+        .then(|| cells_of(list, HeldCells::Pairs))
+}
+
+/// `target`, or the variable or element [`pairs_source`] made it of.
+// Cost: O(1).
+pub(super) fn behind_pairs(target: &Expr) -> &Expr {
+    match held_cells_call(target) {
+        Some((held, HeldCells::Pairs)) => held_cells_call(held).map_or(held, |(held, _)| held),
+        _ => target,
+    }
+}
+
+/// The `[ ]` or `{ }` subscript `expr`, when it picks a list of elements.
+// Cost: O(d), d = dimensions of the subscript.
+pub(super) fn is_slice(expr: &Expr) -> bool {
+    let Expr::Index {
+        target,
+        index,
+        is_positional,
+        ..
+    } = expr
+    else {
+        return false;
+    };
+    match crate::ast::subscript_adverb::subscript_what(target, index) {
+        "slice" => *is_positional,
+        what => matches!(what, "whatever slice" | "{} slice"),
+    }
+}
+
+/// `expr` with the slices it may answer read as Lists of the elements'
+/// containers: `(@a[0, 1])`, `$c ?? @a[0, 1] !! 0`, `do if $c { @a[0, 1] }`.
+/// `None` when it answers none, or is itself a slice.
+// Cost: O(n), n = AST nodes of `expr`.
+// ast-walkers: allow -- a rewrite of the places whose value is that of `expr`
+pub(super) fn answering_kept_slices(expr: &Expr) -> Option<Expr> {
+    let answer = |expr: &Expr| {
+        if is_slice(expr) {
+            Some(call_helper(KEPT_SLICE, expr.clone()))
+        } else {
+            answering_kept_slices(expr)
+        }
+    };
+    let either = |first: &Expr, second: &Expr| {
+        let (new_first, new_second) = (answer(first), answer(second));
+        (new_first.is_some() || new_second.is_some()).then(|| {
+            (
+                Box::new(new_first.unwrap_or_else(|| first.clone())),
+                Box::new(new_second.unwrap_or_else(|| second.clone())),
+            )
+        })
+    };
+    match expr {
+        Expr::Grouped(inner) => Some(Expr::Grouped(Box::new(answer(inner)?))),
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            let (then_expr, else_expr) = either(then_expr, else_expr)?;
+            Some(Expr::Ternary {
+                cond: cond.clone(),
+                then_expr,
+                else_expr,
+            })
+        }
+        Expr::DoBlock {
+            body,
+            label,
+            origin,
+        } => Some(Expr::DoBlock {
+            body: body_answering_kept_slices(body)?,
+            label: label.clone(),
+            origin: *origin,
+        }),
+        Expr::DoStmt(stmt) => {
+            let mut stmt = stmt.clone();
+            match stmt.as_mut() {
+                Stmt::If {
+                    then_branch,
+                    else_branch,
+                    ..
+                } => {
+                    let then_kept = body_answering_kept_slices(then_branch);
+                    let else_kept = body_answering_kept_slices(else_branch);
+                    if then_kept.is_none() && else_kept.is_none() {
+                        return None;
+                    }
+                    if let Some(body) = then_kept {
+                        *then_branch = body;
+                    }
+                    if let Some(body) = else_kept {
+                        *else_branch = body;
+                    }
+                }
+                Stmt::Given { body, .. } => *body = body_answering_kept_slices(body)?,
+                _ => return None,
+            }
+            Some(Expr::DoStmt(stmt))
+        }
+        _ => None,
+    }
+}
+
+/// `body` with [`answering_kept_slices`] applied to its last statement.
+// Cost: O(n), n = AST nodes of `body`.
+// ast-walkers: allow -- the last statement of a body
+fn body_answering_kept_slices(body: &[Stmt]) -> Option<Vec<Stmt>> {
+    let (Stmt::Expr(last), rest) = body.split_last()? else {
+        return None;
+    };
+    let last = if is_slice(last) {
+        call_helper(KEPT_SLICE, last.clone())
+    } else {
+        answering_kept_slices(last)?
+    };
+    let mut body = rest.to_vec();
+    body.push(Stmt::Expr(last));
+    Some(body)
+}
+
+/// The slice of a call [`answering_kept_slices`] built.
+// Cost: O(1).
+pub(super) fn kept_slice(expr: &Expr) -> Option<&Expr> {
+    match expr {
+        Expr::Call { name, args, .. } if name.as_str() == KEPT_SLICE => args.first(),
+        _ => None,
+    }
 }
 
 /// The value `held_cells_call` is compiled for, when `expr` is one of the calls
@@ -396,9 +587,42 @@ pub(super) fn held_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
         HELD_ARRAY => HeldCells::ArraySeq,
         HELD_LIST => HeldCells::List,
         HELD_ARRAY_LIST => HeldCells::ArrayList,
+        HELD_PAIRS => HeldCells::Pairs,
         _ => return None,
     };
     args.first().map(|held| (held, cells))
+}
+
+/// Whether `call` is `$x.list`, which lists the container `$x` when that holds
+/// one plain value. `@$x` and `@($x)` list its value.
+// Cost: O(1).
+fn is_variable_list(call: &Expr) -> bool {
+    matches!(
+        call,
+        Expr::MethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        } if *name == crate::sym!("list")
+            && args.is_empty()
+            && matches!(target.peel_parens(), Expr::Var(_))
+    )
+}
+
+/// The variable of [`is_variable_list`], when `expr` is a call [`held_source`]
+/// built for one.
+// Cost: O(1).
+pub(super) fn held_variable_list(expr: &Expr) -> Option<&str> {
+    let Expr::Call { args, .. } = expr else {
+        return None;
+    };
+    match args.as_slice() {
+        [Expr::Var(name), _] => Some(name),
+        _ => None,
+    }
 }
 
 /// The list `expr` reads the element containers of, when it is one of the calls
@@ -589,6 +813,10 @@ fn check_root(expr: &Expr) -> Option<()> {
             [list] => check_root(slip_operand(list).unwrap_or(list)),
             _ => None,
         },
+        Expr::DoBlock {
+            origin: crate::ast::DoBlockOrigin::SourceBlock,
+            ..
+        } => Some(()),
         _ => held_list(expr).map(|_| ()),
     }
 }

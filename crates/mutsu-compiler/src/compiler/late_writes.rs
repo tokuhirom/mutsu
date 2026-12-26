@@ -32,6 +32,8 @@ struct WriteScan {
     aliased: HashSet<String>,
     /// Every scalar declared with a `:=`, whatever it is bound to.
     bound: HashSet<String>,
+    /// Whether the tree writes the `.value` of something that may be a Pair.
+    pair_values: bool,
     /// Collects what the callables of the tree write to variables of their
     /// surroundings, not what the tree itself writes.
     captured_only: bool,
@@ -48,8 +50,10 @@ impl WriteScan {
             declared,
             aliased,
             bound,
+            pair_values,
             ..
         } = inner;
+        self.pair_values |= pair_values;
         self.aliased.extend(aliased);
         self.bound.extend(bound);
         self.written
@@ -70,6 +74,7 @@ impl WriteScan {
     }
 
     fn write(&mut self, target: &Expr) {
+        self.pair_values |= is_pair_value(target);
         if self.captured_only {
             return;
         }
@@ -81,6 +86,15 @@ impl WriteScan {
             self.written.insert(key);
         }
     }
+}
+
+/// Whether `expr` is `X.value`, for an X other than `self`.
+// Cost: O(1), plus the parentheses around `expr`.
+fn is_pair_value(expr: &Expr) -> bool {
+    matches!(expr.peel_parens(), Expr::MethodCall { target, name, args, .. }
+        if args.is_empty()
+            && *name == crate::sym!("value")
+            && !matches!(target.as_ref(), Expr::BareWord(word) if word == "self"))
 }
 
 /// Whether the routine `name` is an atomic operation that writes the variable
@@ -136,6 +150,11 @@ fn operand_key(expr: &Expr) -> Option<String> {
 
 impl<'ast> Visit<'ast> for WriteScan {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        // `$_++ for %h.sort>>.value`
+        if let Stmt::For { iterable, .. } = stmt {
+            self.pair_values |= matches!(iterable.peel_parens(),
+                Expr::HyperMethodCall { name, .. } if *name == crate::sym!("value"));
+        }
         match stmt {
             Stmt::SubDecl { .. } | Stmt::MethodDecl { .. } => {
                 self.callable(|inner| walk_stmt(inner, stmt));
@@ -204,12 +223,16 @@ impl<'ast> Visit<'ast> for WriteScan {
                 }
             }
             // `$c.v = 7`
-            Expr::LvalueCall { form, args } if !self.captured_only => {
+            Expr::LvalueCall { form, args } => {
                 if let Some(LvalueCall::AssignMethod(call)) = classify(form.name(), args)
                     && let Expr::Literal(method) = call.method
                     && let Some(method) = method.as_str()
                 {
-                    self.written.insert(format!(".{method}()"));
+                    self.pair_values |= method == "value"
+                        && !matches!(call.invocant, Expr::BareWord(word) if word == "self");
+                    if !self.captured_only {
+                        self.written.insert(format!(".{method}()"));
+                    }
                 }
             }
             Expr::AssignExpr {
@@ -224,6 +247,10 @@ impl<'ast> Visit<'ast> for WriteScan {
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
         self.declared.insert(param.name.clone());
+        // `-> (:$key, :$value! is raw) { $value = 1 }`
+        self.pair_values |= param.named
+            && param.name == "value"
+            && param.traits.iter().any(|t| t == "rw" || t == "raw");
         walk_param(self, param);
     }
 
@@ -263,6 +290,29 @@ fn writes_directly(key: &str, exprs: &[&Expr]) -> bool {
     scan.written.contains(key)
 }
 
+/// Whether the callable `body` writes the variable, element or attribute that
+/// `read` names. For the topic itself, which stands for any of them, whether it
+/// writes one at all.
+// Cost: O(n), n = size of `body`.
+pub(super) fn writes_container_of(read: &Expr, body: &Expr) -> bool {
+    let mut read = read.peel_parens();
+    while let Expr::Index { target, .. } = read {
+        read = target.peel_parens();
+    }
+    let Some(key) = operand_key(read).or_else(|| accessor_key(read)) else {
+        return false;
+    };
+    if Compiler::cannot_write_variables(body) {
+        return false;
+    }
+    let mut scan = WriteScan::default();
+    scan.visit_expr(body);
+    match key.as_str() {
+        "_" => !scan.written.is_empty(),
+        key => scan.written.contains(key),
+    }
+}
+
 /// Whether an operand of `operands` reads a scalar that the text of a later
 /// one writes. TRIR reads each operand where it stands, so it leaves such a
 /// body to the bytecode compiler.
@@ -294,6 +344,8 @@ pub(super) struct UnitWrites {
     pub(super) captured: HashSet<String>,
     /// The scalars declared with a `:=`: one may stand for an Array or a Hash.
     pub(super) bound: HashSet<String>,
+    /// Whether the unit writes the `.value` of a Pair somewhere.
+    pub(super) pair_values: bool,
 }
 
 /// The [`UnitWrites`] of `body`.
@@ -310,6 +362,7 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
     UnitWrites {
         captured: scan.written,
         bound: scan.bound,
+        pair_values: scan.pair_values,
     }
 }
 
@@ -753,6 +806,14 @@ impl Compiler {
             }
         }
         true
+    }
+
+    /// Whether a routine or a block of the unit writes the array or the hash
+    /// `expr` names, which it does not declare itself.
+    // Cost: O(|name|).
+    pub(super) fn is_written_by_callable(&self, expr: &Expr) -> bool {
+        matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+            && operand_key(expr).is_some_and(|key| self.unit_writes.captured.contains(&key))
     }
 
     /// Whether evaluating `later` can write the variable `key`.

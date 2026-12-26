@@ -81,12 +81,12 @@ fn assigned_accessor(expr: &Expr) -> Option<(Expr, String)> {
         let method = name.strip_prefix('.').filter(|name| is_method_name(name))?;
         return Some((Expr::BareWord("self".to_string()), method.to_string()));
     }
-    let Expr::LvalueCall { form, args } = expr else {
-        return None;
+    let assign = match expr {
+        Expr::LvalueCall { form, args } => crate::lvalue_call::classify(form.name(), args),
+        Expr::Call { name, args, .. } => name.with_str(|n| crate::lvalue_call::classify(n, args)),
+        _ => None,
     };
-    let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
-        crate::lvalue_call::classify(form.name(), args)
-    else {
+    let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) = assign else {
         return None;
     };
     let (Expr::Literal(name), Expr::ArrayLiteral(method_args)) = (call.method, call.method_args)
@@ -101,6 +101,95 @@ fn assigned_accessor(expr: &Expr) -> Option<(Expr, String)> {
         _ => false,
     };
     (method_args.is_empty() && reads_twice).then(|| (call.invocant.clone(), name.to_string()))
+}
+
+/// Whether the slice subscript `index` selects the same elements before and
+/// after a store: a list in it may be lazy, and then ends at the length the
+/// array has.
+// Cost: O(k), k = the keys written.
+fn names_same_elements_again(index: &Expr) -> bool {
+    let Expr::ArrayLiteral(keys) = index else {
+        return true;
+    };
+    keys.iter().all(|key| {
+        matches!(
+            key,
+            Expr::Literal(_)
+                | Expr::Var(_)
+                | Expr::BareWord(_)
+                | Expr::Binary { .. }
+                | Expr::Unary { .. }
+                | Expr::PostfixOp { .. }
+                | Expr::Index { .. }
+                | Expr::Whatever
+                | Expr::WhateverCurry(..)
+        )
+    })
+}
+
+/// Whether the value of `expr` may be a container that a call or the
+/// subscript of an object answered.
+// Cost: O(n), n = the expressions `expr` chooses from.
+// ast-walkers: allow -- it follows the operands that are the value of `expr`
+fn may_answer_container(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call { .. }
+        | Expr::UserRoutineCall { .. }
+        | Expr::CallOn { .. }
+        | Expr::MethodCall { .. } => true,
+        Expr::Index { target, .. } => {
+            !matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+        }
+        Expr::Grouped(inner) => may_answer_container(inner),
+        Expr::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => may_answer_container(then_expr) || may_answer_container(else_expr),
+        Expr::Binary {
+            left,
+            op:
+                TokenKind::OrOr
+                | TokenKind::SlashSlash
+                | TokenKind::AndAnd
+                | TokenKind::OrWord
+                | TokenKind::AndWord,
+            right,
+            ..
+        } => may_answer_container(left) || may_answer_container(right),
+        Expr::DoBlock { body, .. } | Expr::Try { body, .. } => body_may_answer_container(body),
+        Expr::DoStmt(stmt) => stmt_may_answer_container(stmt),
+        _ => false,
+    }
+}
+
+/// [`may_answer_container`] of the last statement of `body`.
+// Cost: O(n), n = the statements and expressions the value is chosen from.
+fn body_may_answer_container(body: &[Stmt]) -> bool {
+    crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers)
+        .is_some_and(stmt_may_answer_container)
+}
+
+/// [`may_answer_container`] of the value of `stmt`.
+// Cost: O(n), n = the statements and expressions the value is chosen from.
+// ast-walkers: allow -- the places a statement takes its value from
+fn stmt_may_answer_container(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Expr(expr) => may_answer_container(expr),
+        Stmt::Call { .. } => true,
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => body_may_answer_container(then_branch) || body_may_answer_container(else_branch),
+        Stmt::Given { body, .. }
+        | Stmt::When { body, .. }
+        | Stmt::Default(body)
+        | Stmt::Block(body)
+        | crate::ast::sequence!(body) => body.iter().any(stmt_may_answer_container),
+        Stmt::Label { stmt, .. } => stmt_may_answer_container(stmt),
+        _ => false,
+    }
 }
 
 /// Whether `name` is the name of a public method, without a sigil.
@@ -220,6 +309,153 @@ impl Compiler {
         Some(Expr::Var(name.clone()))
     }
 
+    /// Run `$o.a = v`, and answer `$o.a`. `None`, with nothing emitted, for any
+    /// other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn assigned_accessor_source(&mut self, expr: &Expr) -> Option<Expr> {
+        let expr = expr.peel_parens();
+        let (invocant, method) = assigned_accessor(expr)?;
+        self.outside_container_position(|c| c.compile_expr(expr));
+        self.code.emit(OpCode::Pop);
+        Some(Expr::MethodCall {
+            target: Box::new(invocant),
+            name: crate::symbol::Symbol::intern(&method),
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        })
+    }
+
+    /// The value of a routine or block just compiled is `expr`: a slice of a
+    /// variable from outside of it is the List of the elements' containers.
+    /// Nothing else sees the containers of a variable of its own.
+    // Cost: O(1), plus the parentheses around `expr`.
+    pub(super) fn keep_returned_slice(&mut self, expr: &Expr) {
+        let expr = expr.peel_parens();
+        if let Expr::Index { target, index, .. } = expr
+            && let Some(name) = match target.as_ref() {
+                Expr::ArrayVar(name) => Some(format!("@{name}")),
+                Expr::HashVar(name) => Some(format!("%{name}")),
+                _ => None,
+            }
+            && !self.local_map.contains_key(name.as_str())
+            && Self::for_index_is_slice(index.peel_parens())
+        {
+            self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
+        }
+    }
+
+    /// The body of a routine just compiled: one that is neither `is rw` nor
+    /// `is raw` hands back the value of a container that its last statement
+    /// answers (#24580). An expression statement did so by itself
+    /// (`compile_routine_tail_expr`).
+    // Cost: O(n), n = the statements and expressions the value is chosen from.
+    pub(super) fn finish_routine_value(&mut self, body: &[Stmt]) {
+        if self.is_routine
+            && !self.rw_tail
+            && let Some(last) = crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers)
+            && !matches!(last, Stmt::Expr(_))
+            && stmt_may_answer_container(last)
+        {
+            self.code.emit(OpCode::DerefContainer);
+        }
+    }
+
+    /// Read the container the value on the stack, of `expr`, may be.
+    // Cost: O(n), n = the expressions `expr` chooses from.
+    pub(super) fn return_value_of(&mut self, expr: &Expr) {
+        if may_answer_container(expr) {
+            self.code.emit(OpCode::DerefContainer);
+        }
+    }
+
+    /// The argument just compiled is `arg`: a slice of a variable a routine or
+    /// block of the unit writes is the List of the elements' containers, so
+    /// that the callee sees such a write.
+    // Cost: O(1), plus the parentheses around `arg`.
+    pub(super) fn keep_passed_slice(&mut self, arg: &Expr) {
+        let arg = arg.peel_parens();
+        if let Expr::Index { target, index, .. } = arg
+            && Self::for_index_is_slice(index.peel_parens())
+            && self.is_written_by_callable(target)
+        {
+            self.mark_trailing_index_as_invocant_ref(arg, false, true, false);
+        }
+    }
+
+    /// Whether `expr` is `$o.a = v` for an invocant that can be read again.
+    // Cost: O(1), plus the parentheses around `expr`.
+    pub(super) fn assigns_through_accessor(expr: &Expr) -> bool {
+        assigned_accessor(expr.peel_parens()).is_some()
+    }
+
+    /// Run the assignment `expr` to a slice of an `@` or `%` variable, and
+    /// answer the slice: rakudo's assignment answers the elements' containers,
+    /// the store the values it was given. `None`, with nothing emitted, for any
+    /// other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn assigned_slice_source(&mut self, expr: &Expr) -> Option<Expr> {
+        let Expr::IndexAssign {
+            target,
+            index,
+            value,
+            is_positional,
+            spelling,
+        } = expr.peel_parens()
+        else {
+            return None;
+        };
+        if self.suppress_list_var_alias
+            || matches!(value.as_ref(), Expr::IndexBindValue(_))
+            || !matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+            || !Self::for_index_is_slice(index.peel_parens())
+            || !names_same_elements_again(index.peel_parens())
+        {
+            return None;
+        }
+        self.outside_container_position(|c| {
+            let index = Box::new(match index.peel_parens() {
+                Expr::Whatever => (**index).clone(),
+                Expr::ArrayLiteral(keys) => Expr::ArrayLiteral(
+                    keys.iter()
+                        .map(|key| match key {
+                            Expr::Whatever => key.clone(),
+                            key => c.held_subscript(key),
+                        })
+                        .collect(),
+                ),
+                other => c.held_subscript(other),
+            });
+            c.compile_expr(&Expr::IndexAssign {
+                target: target.clone(),
+                index: index.clone(),
+                value: value.clone(),
+                is_positional: *is_positional,
+                spelling: *spelling,
+            });
+            c.code.emit(OpCode::Pop);
+            Some(Expr::Index {
+                target: target.clone(),
+                index,
+                is_positional: *is_positional,
+                spelling: *spelling,
+            })
+        })
+    }
+
+    /// [`Self::assigned_slice_source`], and the slice as a List of containers.
+    /// `false`, with nothing emitted, for any other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn compile_assigned_slice(&mut self, expr: &Expr) -> bool {
+        let Some(slice) = self.assigned_slice_source(expr) else {
+            return false;
+        };
+        self.outside_container_position(|c| c.compile_expr(&slice));
+        self.mark_trailing_index_as_invocant_ref(&slice, false, true, false);
+        true
+    }
+
     /// Compile `$o.a = v` so that it leaves the container of the attribute.
     /// The assignment runs as it is written, with its own checks; for a method
     /// the class wrote it leaves the value. `false`, with nothing emitted, for
@@ -268,7 +504,7 @@ impl Compiler {
         op: &str,
         rhs: &Expr,
     ) -> bool {
-        if !Self::assigns_to_element(target) {
+        if !Self::assigns_to_element(target) && !Self::assigns_through_accessor(target) {
             return false;
         }
         enum Change {
@@ -321,13 +557,14 @@ impl Compiler {
         true
     }
 
-    /// Run the element assignment `expr` and answer the expression that names
-    /// the element; each subscript, and a call at the root, is evaluated once.
+    /// Run the assignment `expr` to an element or an attribute (`$o.a = v`) and
+    /// answer the expression that names what was assigned to; each subscript,
+    /// and a call at the root, is evaluated once.
     /// `None`, with nothing emitted, for any other expression.
     // Cost: O(n), n = nodes of `expr`.
     pub(super) fn run_element_assign(&mut self, expr: &Expr) -> Option<Expr> {
         if !Self::assigns_to_element(expr) {
-            return None;
+            return self.assigned_accessor_source(expr);
         }
         self.outside_container_position(|c| {
             let (assign, element, _) = c.held_element_assign(expr)?;
