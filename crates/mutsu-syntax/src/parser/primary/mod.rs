@@ -989,6 +989,17 @@ pub(in crate::parser) fn is_within_original_source(input: &str) -> bool {
     })
 }
 
+/// Whether `rest` is the end of the source being parsed, not of a part of it
+/// that is parsed on its own (the code in a string).
+// Cost: O(1).
+pub(in crate::parser) fn at_end_of_source(rest: &str) -> bool {
+    rest.is_empty()
+        && ORIGINAL_SOURCE.with(|s| {
+            let origin = s.borrow();
+            origin.ptr != 0 && rest.as_ptr() as usize == origin.ptr + origin.len
+        })
+}
+
 /// Whether `rest` lies entirely within a registered heredoc leaked region — a
 /// buffer `Box::leak`ed once by `parse_to_heredoc_with_flags` and never
 /// freed, so every byte in it stays valid for the rest of the process.

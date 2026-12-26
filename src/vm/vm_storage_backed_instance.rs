@@ -164,8 +164,10 @@ fn storage_element_type(attributes: &crate::value::InstanceAttrs) -> Option<Stri
 impl Interpreter {
     /// The Array / Hash that a `:=` or `:delete` on an element of `target`
     /// works on, when `target` is an `is Array` / `is Hash` instance whose
-    /// class leaves the subscript method `protocol` (`AT-POS`, ...) alone.
-    // Cost: O(1), see `storage_backed_write_target`.
+    /// class leaves the subscript method `protocol` (`AT-POS`, ...) alone, or
+    /// an Array / Hash with roles mixed in that leave it alone.
+    // Cost: O(1), see `storage_backed_write_target`; O(r) for a mixin, r = its
+    // roles.
     pub(super) fn storage_behind_subscript(
         &mut self,
         target: &Value,
@@ -174,6 +176,16 @@ impl Interpreter {
     ) -> Option<Value> {
         let target = target.deref_container();
         let target = target.descalarize();
+        if let ValueView::Mixin(inner, _) = target.view() {
+            if self.types.mixin_composes_method(target, protocol) {
+                return None;
+            }
+            return match inner.view() {
+                ValueView::Array(..) if positional => Some(inner.as_ref().clone()),
+                ValueView::Hash(_) if !positional => Some(inner.as_ref().clone()),
+                _ => None,
+            };
+        }
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };

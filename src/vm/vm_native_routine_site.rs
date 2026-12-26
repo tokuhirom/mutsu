@@ -103,7 +103,7 @@ impl Interpreter {
             return None;
         }
         let start = self.stack.len().checked_sub(arity as usize)?;
-        let args = self.plain_call_args(name_sym, &self.stack[start..]);
+        let args = self.plain_call_args(code, name_sym, self.stack[start..].to_vec());
         if args.iter().any(|arg| {
             arg.is_any_pair_value()
                 || arg.is_proxy_value()

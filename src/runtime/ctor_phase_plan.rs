@@ -7,13 +7,11 @@ use crate::value::AttrMap;
 pub(crate) type PhaseResult = Result<Result<(), Value>, RuntimeError>;
 
 /// Which construction phase a run of steps belongs to, and with it how a
-/// `fail` raised inside a step reaches the caller (the modes keep the
-/// historically asymmetric behavior of the separate phase loops).
+/// `fail` raised inside a step reaches the caller.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConstructionPhase {
-    /// BUILD of `.new`: a role step's `fail` propagates as an error, a class
-    /// step's becomes an X::AdHoc `Failure` (without the pending-failure
-    /// registration).
+    /// BUILD of `.new`: a `fail` becomes an X::AdHoc `Failure` (without the
+    /// pending-failure registration).
     Build,
     /// BUILD of `bless`: every `fail` propagates.
     BlessBuild,
@@ -39,13 +37,13 @@ impl ConstructionPhase {
         }
     }
 
-    /// The modes of a role step and of a class step.
+    /// What becomes of a step's `fail`.
     // Cost: O(1).
-    fn fail_modes(self) -> (PhaseFail, PhaseFail) {
+    fn fail_mode(self) -> PhaseFail {
         match self {
-            Self::Build => (PhaseFail::Propagate, PhaseFail::BuildFailure),
-            Self::BlessBuild => (PhaseFail::Propagate, PhaseFail::Propagate),
-            Self::Tweak => (PhaseFail::TweakFailure, PhaseFail::TweakFailure),
+            Self::Build => PhaseFail::BuildFailure,
+            Self::BlessBuild => PhaseFail::Propagate,
+            Self::Tweak => PhaseFail::TweakFailure,
         }
     }
 }
@@ -108,7 +106,19 @@ impl Interpreter {
             // - In 6.c: if the class has its own submethod, skip same-revision
             //   (6.c) role submethods, but still call 6.e+ ones
             // - In 6.e+: always call all role submethods
-            let role_order = self.ordered_role_submethods_for_class(mro_class, method_name);
+            let mut role_order = self.ordered_role_submethods_for_class(mro_class, method_name);
+            // `multi` ones are candidates of ONE dispatch beside the class's
+            // own: composition put them in the class's table, the nearest role
+            // first. (An `only` beside a `multi` is refused at composition.)
+            let has_role_multis = role_order.iter().any(|(_, def)| def.is_multi);
+            if has_role_multis {
+                role_order.clear();
+            }
+            let dispatches_role_multis = has_role_multis
+                && self
+                    .types.registry()
+                    .user_method_overloads(mro_class, method_name)
+                    .is_some_and(|overloads| !overloads.is_empty());
             for (role_name, mut method_def) in role_order {
                 let role_base = role_name
                     .split_once('[')
@@ -129,23 +139,9 @@ impl Interpreter {
                 if method_def.role_origin.is_none() {
                     method_def.role_origin = Some(role_base.to_string());
                 }
-                // The candidates of one role's `multi submethod` form a single
-                // step that dispatches among them, not one step per candidate.
-                if method_def.is_multi
-                    && let Some(ConstructionPhaseStep::Role {
-                        role_name: prev_role,
-                        defs,
-                        ..
-                    }) = steps.last_mut()
-                    && *prev_role == role_name
-                    && defs.first().is_some_and(|d| d.is_multi)
-                {
-                    defs.push(method_def);
-                    continue;
-                }
                 steps.push(ConstructionPhaseStep::Role {
                     role_name,
-                    defs: vec![method_def],
+                    def: Box::new(method_def),
                     owner: Symbol::intern(mro_class),
                 });
             }
@@ -167,7 +163,7 @@ impl Interpreter {
             let inherits_method = !has_non_submethod
                 && matches!(method_name, "TWEAK" | "BUILD")
                 && self.types.inherits_phase_method(&mro, mro_class, method_name);
-            if has_non_submethod || inherits_method {
+            if has_non_submethod || inherits_method || dispatches_role_multis {
                 let pinned = self.try_pin_phase_candidate(mro_class, method_name);
                 let bind_only = pinned
                     .as_ref()
@@ -277,7 +273,7 @@ impl Interpreter {
         };
         let plan = self.native_ctor_plan(class_name);
         let (method_name, method_sym) = phase.method();
-        let (role_fail, class_fail) = phase.fail_modes();
+        let fail_mode = phase.fail_mode();
         crate::alloc_scope_named!(_sc_steps, "phase-steps:clone-steps");
         let steps = if phase == ConstructionPhase::Tweak {
             plan.tweak_steps.clone()
@@ -300,8 +296,8 @@ impl Interpreter {
                 self.apply_staged_ancestor_attr_defaults(inv, &cell, before)?;
             }
             let probe: &AttrMap = &plan.probe_skeleton;
-            let (outcome, fail_mode) = match step {
-                ConstructionPhaseStep::Role { role_name, defs, .. } => {
+            let outcome = match step {
+                ConstructionPhaseStep::Role { role_name, def, .. } => {
                     // A role's submethod closes over the role body's run for
                     // this class (`my %lookup = ::?CLASS.^attributes` in the
                     // body), whose `my` statics are recorded under the class,
@@ -311,31 +307,15 @@ impl Interpreter {
                     } else {
                         Symbol::intern(role_name)
                     };
-                    let outcome = match &defs[..] {
-                        [def] => self.run_resolved_method_celled(
-                            cn,
-                            role_sym,
-                            method_sym,
-                            def,
-                            probe,
-                            args.to_vec(),
-                            Some(inv.clone()),
-                        ),
-                        _ => self
-                            .pick_role_phase_candidate(cn, role_sym, method_name, defs, args, inv)
-                            .and_then(|def| {
-                                self.run_resolved_method_celled(
-                                    cn,
-                                    role_sym,
-                                    method_sym,
-                                    &def,
-                                    probe,
-                                    args.to_vec(),
-                                    Some(inv.clone()),
-                                )
-                            }),
-                    };
-                    (outcome, &role_fail)
+                    self.run_resolved_method_celled(
+                        cn,
+                        role_sym,
+                        method_sym,
+                        def,
+                        probe,
+                        args.to_vec(),
+                        Some(inv.clone()),
+                    )
                 }
                 ConstructionPhaseStep::Class {
                     mro_class,
@@ -409,7 +389,7 @@ impl Interpreter {
                         }
                         _ => None,
                     };
-                    let r = if let Some(r) = lean_result {
+                    if let Some(r) = lean_result {
                         r
                     } else if let Some(def) = pinned
                         && !self.types.phase_method_wrapped(*mro_sym, method_name)
@@ -442,8 +422,7 @@ impl Interpreter {
                             args.to_vec(),
                             Some(inv.clone()),
                         )
-                    };
-                    (r, &class_fail)
+                    }
                 }
             };
             match outcome {

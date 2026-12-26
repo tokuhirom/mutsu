@@ -630,6 +630,7 @@ impl Interpreter {
         let cn = class_name.resolve();
         self.has_user_method(&cn, "Stringy")
             || self.has_user_method(&cn, "Str")
+            || self.types.value_is_exception_instance(v)
             || self.is_iterator_sequence_instance(v)
     }
 

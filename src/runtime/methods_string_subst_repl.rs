@@ -197,7 +197,7 @@ impl Interpreter {
                 return Ok(cased(replacement_str.to_string()));
             };
             let match_value = if let Some(captures) = captures {
-                Value::make_match_object_full(
+                Value::make_match_object_full_visible(
                     captures.from as i64,
                     captures.to as i64,
                     &captures.positional,
@@ -434,7 +434,7 @@ fn subst_match_context(
         let match_val = Value::str(matched_text.to_string());
         return (match_val.clone(), vec![(match_sym, match_val)]);
     };
-    let match_obj = Value::make_match_object_full(
+    let match_obj = Value::make_match_object_full_visible(
         captures.from as i64,
         captures.to as i64,
         &captures.positional,
