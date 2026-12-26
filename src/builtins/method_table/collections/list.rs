@@ -666,11 +666,11 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
 // level per step), t = total chars of the result.
 pub(crate) fn join(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let sep = args.first().map(Value::to_string_value).unwrap_or_default();
-    // Every element a plain `Str` (the common `.split(...).join(...)` shape):
+    // Every element a plain `Str` or `Int` (`.split(...).join(...)`):
     // none can be a Proxy, a zero-denominator Rational or need a user `Str`,
     // so the receiver-wide walks below have nothing to find.
     if let Some(items) = target.as_list_items()
-        && let Some(joined) = crate::builtins::str_prim::join_str_values(items, &sep)
+        && let Some(joined) = crate::builtins::str_prim::join_plain_values(items, &sep)
     {
         return Some(Ok(Value::str(joined)));
     }
@@ -708,8 +708,8 @@ pub(crate) fn join_source_items(target: &Value) -> Option<std::borrow::Cow<'_, [
 /// run. The one implementation the `List.join` row and the cascade arms share.
 // Cost: O(e + t), e = elements, t = total chars of the result.
 pub(crate) fn join_items(items: &[Value], sep: &str) -> Option<Value> {
-    // All plain `Str`: read each in place, with no per-element probe or copy.
-    if let Some(joined) = crate::builtins::str_prim::join_str_values(items, sep) {
+    // All plain `Str` or `Int`: read each in place, with no per-element probe or copy.
+    if let Some(joined) = crate::builtins::str_prim::join_plain_values(items, sep) {
         return Some(Value::str(joined));
     }
     if items.iter().any(|v| {

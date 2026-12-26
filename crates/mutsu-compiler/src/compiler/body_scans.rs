@@ -77,9 +77,9 @@ impl<'ast> Visit<'ast> for LetScan {
             // assignment, so the block needs the save frame.
             Expr::Call { name, args, .. }
                 if !self.real_only
-                    && name.resolve() == "undefine"
+                    && name.as_str() == "undefine"
                     && args.len() == 1
-                    && matches!(&args[0], Expr::Call { name: inner, .. } if inner.resolve() == "temp") =>
+                    && matches!(&args[0], Expr::Call { name: inner, .. } if inner.as_str() == "temp") =>
             {
                 self.found = true
             }

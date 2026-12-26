@@ -497,7 +497,7 @@ impl Interpreter {
         // against the container's length before using it as the key — otherwise
         // the raw closure stringifies to a bogus key and the increment is lost.
         let idx_val = if matches!(idx_val.view(), ValueView::Sub(_) | ValueView::Whatever) {
-            self.resolve_whatever_index_for_target(idx_val, container.as_ref())
+            self.resolve_store_index(idx_val, container.as_ref(), is_positional)
         } else {
             idx_val
         };

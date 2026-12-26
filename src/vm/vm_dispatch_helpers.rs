@@ -799,7 +799,7 @@ impl Interpreter {
             return Ok(val.truthy());
         }
         let _ = self.reify_map_grep_seq(val);
-        if Self::is_regex_like_value(val) {
+        if val.is_regex_shape() {
             if val.regex_captured_topic().is_some() {
                 self.regex_bool(val, true)
             } else {
@@ -822,7 +822,8 @@ impl Interpreter {
         pred: &Value,
         item: &Value,
     ) -> Result<bool, RuntimeError> {
-        if Self::is_regex_like_value(pred) && pred.regex_captured_topic().is_none() {
+        // One with a role mixed in has no topic, and is false.
+        if pred.is_regex_shape() && pred.regex_captured_topic().is_none() {
             if self.implicit_topic_is_undefined(item) {
                 return Ok(false);
             }

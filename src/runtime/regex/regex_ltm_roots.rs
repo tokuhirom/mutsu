@@ -86,7 +86,9 @@ impl Interpreter {
     /// (`order`, the caller's scratch): `ltm_branch_rank_key` of each branch,
     /// from one run of the NFA of all of them, which `slots` (the `|`'s own)
     /// keeps. Ties keep declaration order, as `drive_alternation_candidates`
-    /// sorts them; a branch that cannot match here is ranked, not left out.
+    /// sorts them; a branch that cannot match here is ranked, not left out,
+    /// unless some routine is wrapped: a wrapper is not called for a branch
+    /// that rakudo's NFA drops.
     // Cost: O(n * t + b log b) for one run of the branches' NFA (as
     // `ltm_measure`, over the paths of all the branches), b = the branches;
     // plus one build per (package, generation).
@@ -109,6 +111,15 @@ impl Interpreter {
                 nfa
             }
         };
+        if self.types.has_any_wrap_chains() {
+            self.ltm_measure_roots(&nfa, chars, pos, |idx, measured| {
+                if measured.len.is_some() || measured.stopped {
+                    order.push((idx, measured.branch_rank()));
+                }
+            });
+            order.sort_by_key(|(_, rank)| Reverse(*rank));
+            return;
+        }
         // The character in front of the ranking decides it on its own when
         // at most one branch can begin with it (`LtmNfa::gated_ranking`).
         if let Some(winner) = nfa.gated_ranking(chars, pos) {

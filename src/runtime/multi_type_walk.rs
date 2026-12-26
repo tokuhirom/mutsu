@@ -514,7 +514,16 @@ impl Interpreter {
         if crate::runtime::utils::is_known_type_constraint(base) || self.has_type_direct(base) {
             return base.to_string();
         }
-        let by_owner = self.resolve_type_name_for_owner(package.as_str(), base.to_string());
+        let mut by_owner = self.resolve_type_name_for_owner(package.as_str(), base.to_string());
+        // A `multi` of a role body lives in the scope the role gets in each
+        // composing class (`K::&role:R`), whose chain leads to the class. The
+        // types the body declares are the role's (`R::W`), as they are for
+        // the call's own type check (XML::Class's `ElementX`, #24413).
+        if by_owner == base
+            && let Some(role) = super::registration_role_composition_scope::role_of_composition_scope(package)
+        {
+            by_owner = self.resolve_type_name_for_owner(role.as_str(), by_owner);
+        }
         // A lexical type (`my class VL`) the candidate's module imported is
         // stored as `VL\u{0}<decl-id>` and the caller's scope may not name it
         // at all (#12710). Applicability already resolves the bare spelling

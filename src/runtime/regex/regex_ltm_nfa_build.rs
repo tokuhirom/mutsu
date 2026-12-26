@@ -469,8 +469,20 @@ impl<'a> NfaBuilder<'a> {
         // grammar by name: Rakudo's NFA puts a fate there (verified against
         // `raku`: `/ [ 'ab' | <&three> ] /` with `my regex three { 'abc' }`
         // matches "ab" of "abcd").
-        if crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex(&spec) {
+        if crate::runtime::regex::regex_lexical_ref::may_name_lexical_regex(&spec)
+            && !spec.lookup_name.starts_with(super::regex_code_interp::LISTED_REGEX)
+        {
             return self.fate();
+        }
+        // A regex of an interpolated list is measured by its own prefix. Its
+        // name stands for another regex at each interpolation.
+        if spec.lookup_name.starts_with(super::regex_code_interp::LISTED_REGEX) {
+            return self.push(NfaNode::DynCall {
+                atom: Box::new(atom.clone()),
+                pkg,
+                ic,
+                next,
+            });
         }
         // A body whose parse depends on runtime values is re-parsed per call,
         // so it is resolved when the measurement reaches it.

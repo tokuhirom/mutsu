@@ -52,6 +52,9 @@ pub trait RegexParseHost {
     fn regex_value_var(&self, var_name: &str) -> Option<Value>;
     /// A named regex routine as a regex value; anything else as it is.
     fn regex_routine_as_regex_value(&self, value: Value) -> Value;
+    /// [`Self::regex_routine_as_regex_value`] of an element of an interpolated
+    /// array.
+    fn listed_regex_value(&self, value: Value) -> Value;
     /// Whether `use MONKEY-SEE-NO-EVAL` is in effect.
     fn monkey_see_no_eval(&self) -> bool;
     /// The error a `<$var>` assertion over an undefined `value` dies with
