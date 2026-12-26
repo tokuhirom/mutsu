@@ -55,16 +55,6 @@ impl EndWalker<'_> {
             // which is the only place an `END` could legally mention it.
             self.visit_stmt(s);
             self.declare(s);
-            // `unit module Foo;` holds what follows it: its packages' `our`
-            // symbols are `Foo::In::v`, not `In::v` (#24694).
-            if let Stmt::Package {
-                name,
-                is_unit: true,
-                ..
-            } = s
-            {
-                self.package_path.push(name.as_str().to_string());
-            }
         }
         self.package_path.truncate(outer_path);
         self.depth -= 1;
@@ -427,6 +417,14 @@ impl<'ast> Visit<'ast> for EndWalker<'_> {
             } if *decl_id != 0 && !crate::qualified::is_qualified(*name) => {
                 self.in_package(&format!("{}\u{0}{decl_id}", name.resolve()), body)
             }
+            // `unit module Foo;` holds what follows it in its statement list
+            // (`EndWalker::stmts` ends it): its packages' `our` symbols are
+            // `Foo::In::v`, not `In::v` (#24694).
+            Stmt::Package {
+                name,
+                is_unit: true,
+                ..
+            } => self.package_path.push(name.as_str().to_string()),
             Stmt::Package { name, body, .. }
             | Stmt::ClassDecl { name, body, .. }
             | Stmt::RoleDecl { name, body, .. }
