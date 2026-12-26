@@ -30,33 +30,13 @@ impl Interpreter {
                 }
             }
             SOp::NoRwBind(at) => {
-                // The frame's gate (`rw_arg_callee_binds_container`): behind
-                // the per-name filter, the callee's candidates along its
-                // invocant's MRO. One that binds the caller's container needs
-                // the frame's container request.
+                // A callee that binds the caller's container needs the frame's
+                // container request.
                 let OpCode::MarkRwArgRefContextCallee(mark) = body.ops.get(usize::from(at))? else {
                     return None;
                 };
-                let crate::opcode::RwArgCallee::Method { name_idx } = mark.callee else {
+                if self.spec_method_binds_arg(body, mark, 0, stack)? {
                     return None;
-                };
-                let name = body.const_sym(name_idx);
-                let may_bind = self
-                    .types
-                    .registry()
-                    .container_binding_method_names
-                    .contains(&name);
-                if may_bind {
-                    let invocant = stack
-                        .peek(usize::try_from(mark.stack_offset).ok()? + 1)?
-                        .clone();
-                    if self.method_binds_container_at(
-                        &invocant,
-                        name,
-                        usize::try_from(mark.positional).ok()?,
-                    ) {
-                        return None;
-                    }
                 }
             }
             // The request a `NoRwBind` guard upstream would have refused;
@@ -315,6 +295,39 @@ impl Interpreter {
             return Some(Step::Drain);
         }
         Some(Step::Next)
+    }
+
+    /// The frame's gate (`rw_arg_callee_binds_container`) for an argument of
+    /// a method call: behind the per-name filter, whether a candidate along
+    /// the invocant's MRO binds the argument `mark` describes to its caller's
+    /// container. `above` counts the stack values the running op has over the
+    /// one the frame's gate expects on top. `None` when `mark` names no method
+    /// or the stack holds no invocant.
+    // Cost: O(1) for a name no container-binding method has; one MRO walk
+    // otherwise.
+    pub(super) fn spec_method_binds_arg(
+        &mut self,
+        body: &CompiledCode,
+        mark: &crate::opcode::RwArgCalleeMark,
+        above: usize,
+        stack: &SpecStack,
+    ) -> Option<bool> {
+        let crate::opcode::RwArgCallee::Method { name_idx } = mark.callee else {
+            return None;
+        };
+        let name = body.const_sym(name_idx);
+        if !self
+            .types
+            .registry()
+            .container_binding_method_names
+            .contains(&name)
+        {
+            return Some(false);
+        }
+        let under = usize::try_from(mark.stack_offset).ok()? + 1 + above;
+        let invocant = stack.peek(under)?.clone();
+        let positional = usize::try_from(mark.positional).ok()?;
+        Some(self.method_binds_container_at(&invocant, name, positional))
     }
 }
 
