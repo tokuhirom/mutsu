@@ -114,7 +114,7 @@ impl Interpreter {
         if !is_supply {
             return Ok(None);
         }
-        let list = self.call_method_with_values(object.clone(), "list", Vec::new())?;
+        let list = self.try_compiled_method_or_interpret(object.clone(), "list", Vec::new())?;
         let items = match list.view() {
             ValueView::LazyList(pulled) => self.force_lazy_list_bridge(&pulled)?,
             _ => crate::runtime::utils::value_to_list(&list),
