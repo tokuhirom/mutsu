@@ -32,7 +32,7 @@ impl Compiler {
         let own = format!("{sigil}{bare}");
         // No scope lists a `for` loop's parameter where it hides a variable
         // around the loop.
-        let loop_param = self.for_param_names.iter().any(|param| *param == own);
+        let loop_param = self.for_param_names.contains(&own);
         Some(if loop_param || self.block_declares(&own) {
             OwnPadWrite::Declared(own)
         } else {

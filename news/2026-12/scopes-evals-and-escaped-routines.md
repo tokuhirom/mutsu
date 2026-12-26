@@ -22,3 +22,5 @@ More laws of the RakuLaws suite that hold on Rakudo now hold on mutsu (#24491):
   The report said only `X::AdHoc`.
 - `%h<k>:!delete:exists:!kv`, and `:exists` with any other `:kv` or `:p` next to
   a false `:delete`, answers for one key as it does next to a `:delete`.
+- There is one `CompUnit::Repository::FileSystem` for a directory, wherever
+  `.new` is called, and its relative `:prefix` goes by `$*CWD`.
