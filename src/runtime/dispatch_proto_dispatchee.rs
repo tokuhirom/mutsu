@@ -434,6 +434,8 @@ impl Interpreter {
         // env answers those.
         if name.with_str(str::is_empty)
             || cf.package_is_routine_scoped()
+            || cf.code.declared_in_routine
+            || cf.code.declared_in_block
             || data.env.get(crate::meta_ns::CORE_ROUTINE_KEY).is_some()
             || *cf
                 .names_self_or_closes_cache

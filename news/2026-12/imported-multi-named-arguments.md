@@ -11,3 +11,6 @@ b-spline-basis($d, $i, $x, knots => @knots);
 
 Imported candidates whose body calls other routines of their module take that
 path too, with or without named arguments.
+
+A `multi` declared in a method and called after the method returned now sees the
+attributes of its object; `%!v<a>` in such a body read as `Nil`.
