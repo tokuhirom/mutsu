@@ -52,6 +52,11 @@ impl Interpreter {
                 if matches!(held.view(), ValueView::HashEntryRef { .. }) {
                     return self.assign_lvalue_container(&held, value);
                 }
+                // A bare value in an element slot (`*@x` of `f(3)`): there is
+                // nothing to assign into, so the error names the value.
+                if container.is_immutable_element() {
+                    return Some(Err(self.assignment_ro_error_for(held)));
+                }
                 // A promoted typed element carries its constraint on the cell
                 // (`array_slot_ref` / `hash_slot_ref`), so `tel() = "nope"` on
                 // a `my Int @typed` element is rejected here, as `@typed[0] =

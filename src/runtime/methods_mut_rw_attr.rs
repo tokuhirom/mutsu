@@ -369,46 +369,6 @@ impl Interpreter {
         Value::package(Symbol::intern(&type_name))
     }
 
-    /// Detect an `is rw` method whose body returns an *indexed* attribute
-    /// element — `@!attr[$param]` or `%!attr{$param}` — where the index/key is
-    /// a single positional parameter. Returns `(attr_name, param_name,
-    /// is_positional)`. Such a method exposes the element as a writable lvalue,
-    /// so `$obj.at($i) = v` assigns into the attribute container's element.
-    /// (The simpler `{ $!attr }` form is handled by
-    /// `rw_method_attribute_target`.)
-    pub(crate) fn rw_method_indexed_attr_target(body: &[Stmt]) -> Option<(String, String, bool)> {
-        let first = body.iter().find(|s| !s.is_marker())?;
-        let expr = match first {
-            Stmt::Expr(e) | Stmt::Return(e) => e,
-            _ => return None,
-        };
-        // Unwrap `return-rw EXPR`.
-        let expr = match expr {
-            Expr::Call { name, args, .. } if *name == crate::sym!("return-rw") && args.len() == 1 => &args[0],
-            other => other,
-        };
-        if let Expr::Index {
-            target,
-            index,
-            is_positional, ..
-        } = expr
-            && let Expr::Var(param) = index.as_ref()
-        {
-            // `@!attr[...]` parses as `ArrayVar("!attr")`, `%!attr{...}` as
-            // `HashVar("!attr")`.
-            let attr = match target.as_ref() {
-                Expr::ArrayVar(a) | Expr::HashVar(a) if a.starts_with('!') && a.len() > 1 => {
-                    &a[1..]
-                }
-                _ => return None,
-            };
-            return Some((attr.to_string(), param.clone(), *is_positional));
-        }
-        None
-    }
-
-
-
     /// Assign `value` into element `index_value` of the array/hash attribute
     /// `attr_name` on the instance, then write the updated instance back through
     /// `target_var`. Backs `$obj.rw-method(idx) = value` where the method

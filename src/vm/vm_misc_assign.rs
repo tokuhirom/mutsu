@@ -394,6 +394,14 @@ impl Interpreter {
             self.reify_map_grep_seq(&top)?;
             self.reify_gather_seq(&top)?;
         }
+        // `(@GLOBAL::u = 1, 2)` on a slot no `our` declared is an item
+        // assignment, as `SetGlobal` decides (#24462).
+        if self.package_container_item_assign(code, code.const_sym(name_idx)) {
+            let key = self.package_container_store_name(code.const_sym(name_idx));
+            let stored = self.get_our_var(&key).unwrap_or(Value::NIL);
+            self.stack.push(stored);
+            return Ok(());
+        }
         // A name bound to a List, a Range or a Blob is stored into, as
         // `SetGlobal` decides (`vm_bound_list_store`).
         if let Some(holder) =
