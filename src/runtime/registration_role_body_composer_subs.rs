@@ -65,6 +65,13 @@ impl Interpreter {
             .contains(&package)
     }
 
+    /// Whether `current` is a composition scope of the role `role`.
+    // Cost: O(1) outside a composition scope; in one O(n), n = its length.
+    pub(crate) fn runs_in_composition_of(&self, role: Symbol, current: Symbol) -> bool {
+        use crate::runtime::registration_role_composition_scope::role_of_composition_scope;
+        self.is_composition_scope(current) && role_of_composition_scope(current) == Some(role)
+    }
+
     /// The composition scope (`role_composition_scope`) that the routine `cf`,
     /// called for its declaration in `package`, runs in; `None` when it is not
     /// written in a role's body or the role has no such scope there.
