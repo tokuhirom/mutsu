@@ -244,6 +244,8 @@ pub(crate) struct TypeState {
     /// sees them, as in Rakudo), and the caller removes it once the hook
     /// call returns, whether it succeeded or not.
     pub(crate) classes_composing_accessors: HashSet<String>,
+    /// The containers `Attribute.container` answered, one per attribute.
+    pub(crate) attribute_containers: super::attribute_containers::AttributeContainers,
     /// Metamodel method fallbacks registered via `.^add_fallback(cond, calc)`:
     /// class_name -> list of (condition, calculator) code pairs. When a method
     /// is not found on a value of that class, each condition is called with
@@ -440,6 +442,7 @@ impl TypeState {
             pending_declare_new_type: None,
             classes_adding_declared_methods: Vec::new(),
             classes_composing_accessors: std::collections::HashSet::new(),
+            attribute_containers: Default::default(),
             method_fallbacks: Default::default(),
             suppressed_names: Default::default(),
             class_scoped_short_names: Default::default(),
@@ -550,6 +553,7 @@ impl TypeState {
             pending_declare_new_type: None,
             classes_adding_declared_methods: Vec::new(),
             classes_composing_accessors: std::collections::HashSet::new(),
+            attribute_containers: Default::default(),
             method_fallbacks: self.method_fallbacks.clone(),
             suppressed_names: self.suppressed_names.clone(),
             class_scoped_short_names: self.class_scoped_short_names.clone(),

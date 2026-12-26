@@ -132,6 +132,14 @@ impl Interpreter {
         val: &Value,
     ) -> RuntimeError {
         let val = &utils::decont_for_repr(val);
+        let value_type = self.declared_value_constraint(expected);
+        let expected = match &value_type {
+            Some((wanted, nominal)) if self.type_matches_value(nominal, val) => {
+                return utils::type_check_assignment_value_error(var_name, wanted, val);
+            }
+            Some((_, nominal)) => nominal.as_str(),
+            None => expected,
+        };
         let kind = self.expected_container_kind(expected);
         let hint = self.container_binding_hint(expected, kind, val);
         // As for a binding, a value an Associative expectation refuses is
@@ -416,6 +424,18 @@ impl Interpreter {
         val: &Value,
         symbol: Option<&str>,
     ) -> RuntimeError {
+        let value_type = self.declared_value_constraint(expected);
+        let expected = match &value_type {
+            Some((wanted, nominal)) if self.type_matches_value(nominal, val) => {
+                return utils::type_check_assignment_value_error(
+                    symbol.unwrap_or_default(),
+                    wanted,
+                    val,
+                );
+            }
+            Some((_, nominal)) => nominal.as_str(),
+            None => expected,
+        };
         let repr = self.type_check_got_repr(val);
         let err = RuntimeError::typecheck_assignment_with_repr(expected, val, symbol, &repr);
         self.with_complaint(err)

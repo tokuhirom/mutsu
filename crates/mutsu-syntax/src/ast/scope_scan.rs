@@ -23,7 +23,7 @@ pub fn is_code_object(e: &Expr) -> bool {
 }
 
 /// An expression whose body runs in a block of its own: a code object (see
-/// [`is_code_object`]), `do {}`, `try {}`, `gather {}`, `once {}` or a phaser
+/// [`is_code_object`]), `do {}`, `try {}`, `gather {}`, `once {}`, `supply {}` or a phaser
 /// used as a value.
 // Cost: O(1).
 pub fn opens_own_scope(e: &Expr) -> bool {
@@ -36,6 +36,7 @@ pub fn opens_own_scope(e: &Expr) -> bool {
                 | Expr::Once { .. }
                 | Expr::PhaserExpr { .. }
         )
+        || matches!(e, Expr::Ast(node) if matches!(**node, super::parsed::ParsedExpr::Supply(_)))
 }
 
 /// A declaration whose body is a routine or package scope of its own.

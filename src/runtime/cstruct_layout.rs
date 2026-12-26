@@ -1109,7 +1109,7 @@ impl crate::runtime::Interpreter {
             Some("NativeCall")
         } else if reg.cstr_classes.contains(name) {
             Some("CStr")
-        } else if let Some(repr) = reg.async_repr_classes.get(name) {
+        } else if let Some(repr) = reg.named_repr_classes.get(name) {
             Some(*repr)
         } else {
             drop(reg);
