@@ -1973,7 +1973,19 @@ impl Interpreter {
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
                     let mut seen = std::collections::HashSet::new();
-                    while seen.insert(resolved_source.clone()) {
+                    // A source slot that holds a cell is bound by that cell. The
+                    // alias record names the variable it was bound FROM, which may
+                    // have been rebound since: `my $old := $x; $x := 5; $x := $old`
+                    // would bind `$x` to itself (#24704).
+                    let source_slot_holds_cell =
+                        crate::vm::vm_local_cell_adoption::bind_source_local_slot(
+                            code,
+                            bind_source_slot,
+                            source_name,
+                        )
+                        .and_then(|idx| self.locals.get(idx))
+                        .is_some_and(Value::is_container_ref);
+                    while !source_slot_holds_cell && seen.insert(resolved_source.clone()) {
                         let key = crate::runtime::sigilless_alias_key(&resolved_source);
                         let Some(ValueView::Str(next)) = self.env().get_sym(key).map(Value::view)
                         else {
