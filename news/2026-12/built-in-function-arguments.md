@@ -16,3 +16,5 @@ candidates before the function runs, and refused with Rakudo's error (#24441).
   `atan2(5, "b")` and `is-prime("b")`.
 - `uc`, `chars`, `flip` and the other text functions refuse a `Whatever`, a
   `Pair`, a code object, a `Set` and a `Date`, which are no `Cool`.
+- `1.5.round({;})` names the coercion that failed instead of a missing method,
+  and an object of a class declared `is Real` is a `Numeric`.

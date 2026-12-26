@@ -203,6 +203,8 @@ mod name_bits {
     pub(super) const LIST: u16 = 1 << 2;
     /// Its second argument matters too.
     pub(super) const SECOND: u16 = 1 << 3;
+    /// Its argument is a scale, which every value without a number fails.
+    pub(super) const SCALE: u16 = 1 << 4;
 }
 
 // Cost: O(1) after the first call for a name.
@@ -230,6 +232,7 @@ fn name_bits_of(method: Symbol) -> u16 {
             (takes.is_some(), name_bits::TAKES),
             (strict, name_bits::STRICT),
             (list_reader(method).is_some(), name_bits::LIST),
+            (matches!(takes, Some(Takes::Scale)), name_bits::SCALE),
             (
                 has_position(method) || method == crate::sym!("substr"),
                 name_bits::SECOND,
@@ -271,7 +274,8 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     }
     if bits & name_bits::STRICT == 0 {
         return bits & name_bits::TAKES != 0 && matches!(first.view(), ValueView::Whatever)
-            || bits & name_bits::LIST != 0 && is_list(&first);
+            || bits & name_bits::LIST != 0 && is_list(&first)
+            || bits & name_bits::SCALE != 0 && crate::runtime::utils::has_no_number(&first);
     }
     match takes(method) {
         Some(Takes::Code | Takes::Test | Takes::TimeUnits) => !may_be_callable(&first),
@@ -379,6 +383,14 @@ impl Interpreter {
                     .then(|| self.typecheck_binding_parameter_failure("$angle", "Real", &first))
             }
             Takes::Indices if !whatever => crate::runtime::utils::check_str_numeric(&first).err(),
+            // `Real.round(Real(Any) $scale)`.
+            Takes::Scale
+                if !whatever
+                    && crate::runtime::utils::has_no_number(&first)
+                    && self.type_matches_value("Numeric", target) =>
+            {
+                Some(types::coerce_impossible_error("Real", &first))
+            }
             _ if !whatever => None,
             Takes::Angle | Takes::Indices => Some(no_coercion("Numeric")),
             Takes::NoWhatever => Some(no_candidate()),

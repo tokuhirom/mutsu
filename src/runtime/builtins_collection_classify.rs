@@ -2,10 +2,18 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    /// The error of `classify` or `categorize` (`name`) with a test that can
-    /// neither be called nor looked up in.
+    /// The error of the function `classify` or `categorize` (`name`) with a
+    /// test that can neither be called nor looked up in. The method takes a
+    /// `Whatever` too, and words its own refusals.
     // Cost: O(1) type checks.
-    fn classify_test_refusal(&mut self, name: &str, test: &Value) -> Option<RuntimeError> {
+    pub(super) fn classify_test_refusal(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<RuntimeError> {
+        let test = args
+            .iter()
+            .find(|arg| !matches!(arg.view(), ValueView::Pair(..)))?;
         let test = test.deref_container().descalarize().clone();
         let undefined = matches!(test.view(), ValueView::Package(_) | ValueView::Nil);
         if matches!(test.view(), ValueView::Junction { .. })
@@ -209,10 +217,6 @@ impl Interpreter {
         let Some(mapper) = mapper else {
             return Ok(into_target.unwrap_or_else(|| Value::hash(ValueMap::default())));
         };
-
-        if let Some(refused) = self.classify_test_refusal(name, &mapper) {
-            return Err(refused);
-        }
 
         // A list element that is a named-marker `Pair` is data here, not a
         // call-site named argument — decay it to a positional `ValuePair` so

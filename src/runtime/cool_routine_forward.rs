@@ -77,12 +77,13 @@ fn method_judges(name: &str, args: &[Value]) -> bool {
             unfit(&first) || args.get(1).is_some_and(|arg| unfit(&bare(arg)))
         }
         "floor" | "ceiling" => {
-            no_cool(&first) || matches!(first.view(), ValueView::Bool(_) | ValueView::Complex(..))
+            matches!(first.view(), ValueView::Bool(_) | ValueView::Complex(..))
         }
         "is-prime" => first.is_range() || matches!(first.view(), ValueView::Array(..) | ValueView::Hash(_)),
         "round" => {
             matches!(first.view(), ValueView::Bool(_) | ValueView::Complex(..))
                 || args.len() == 2
+                    && !no_cool(&first)
                 && args.iter().map(bare).any(|arg| {
                     !matches!(
                         arg.view(),

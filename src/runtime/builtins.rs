@@ -825,7 +825,10 @@ impl Interpreter {
                 };
                 self.call_method_with_values(shown, "gist", Vec::new())
             }
-            "classify" | "categorize" => self.builtin_classify(name, &args),
+            "classify" | "categorize" => match self.classify_test_refusal(name, &args) {
+                Some(refused) => Err(refused),
+                None => self.builtin_classify(name, &args),
+            },
             // String functions
             "index" => {
                 if args.is_empty() {

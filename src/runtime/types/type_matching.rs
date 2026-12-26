@@ -2625,6 +2625,14 @@ impl Interpreter {
                 // re-entered the registry for a second String-keyed lookup on
                 // every call (#7696).
                 let mut role_stack = self.types.registry().composed_roles_seed(&mro);
+                // A role the class inherits from (`class C is Real`) stands in
+                // the MRO as a class, and does its own parents all the same.
+                for parent in mro.iter() {
+                    let roles = crate::runtime::Registry::builtin_role_parents(parent.as_str());
+                    if !roles.is_empty() && !(shadows_builtin && parent.as_str() == shown.as_ref()) {
+                        role_stack.extend(roles.iter().map(|role| Symbol::intern(role)));
+                    }
+                }
                 let mut seen_roles = HashSet::new();
                 while let Some(role_name) = role_stack.pop() {
                     if !seen_roles.insert(role_name) {

@@ -175,7 +175,8 @@ pub(crate) fn core_sub_signatures(name: &str) -> impl Iterator<Item = &'static s
             .strip_prefix("sub\t")
             .and_then(|rest| rest.split('\t').next())
             .is_some_and(|row| row < name);
-        if before {
+        // The comment lines at the top come before every row.
+        if before || line.starts_with('#') {
             from = (start + line.len() + 1).min(bytes.len());
         } else {
             to = start;

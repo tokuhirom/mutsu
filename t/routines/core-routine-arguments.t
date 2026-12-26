@@ -2,7 +2,7 @@ use Test;
 
 # The arguments a built-in function has a candidate for (#24441).
 
-plan 8;
+plan 9;
 
 my ($five, $two) = 5, 2;
 my $list = (1, 2);
@@ -75,6 +75,17 @@ subtest 'only the argument before the list' => {
     is-deeply grep($five).List, (), 'grep';
     is gist($five, $two), '(5 2)', 'gist of several values';
     is gist((1..4)), '1..4', 'gist of one value';
+}
+
+subtest 'an argument without a number' => {
+    plan 4;
+    my $pair = (a => 1);
+    throws-like { round($five, $pair) }, X::Coerce::Impossible, 'the scale of round';
+    throws-like { 1.5.round({;}) }, X::Coerce::Impossible, 'and of the method';
+    my class Four is Real { method Bridge { 4e0 } }
+    ok Four.new ~~ Numeric, 'an object of a class that is Real is Numeric';
+    my class Real { }
+    nok Real.new ~~ Numeric, 'one of a class of that name is not';
 }
 
 subtest 'undefined values and type objects' => {

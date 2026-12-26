@@ -308,6 +308,20 @@ fn kinds_fit(plan: &Plan, args: &[Value]) -> bool {
         })
 }
 
+/// The error of coercing `value` to `target`, given that of its method
+/// `target`: a value without such a method has no coercion.
+// Cost: O(m), m = length of the message.
+fn coercion_error(error: RuntimeError, target: &str, value: &Value) -> RuntimeError {
+    let absent = [
+        format!("Cannot resolve caller {target}("),
+        format!("No such method '{target}' for"),
+    ];
+    if absent.iter().any(|start| error.message.starts_with(start.as_str())) {
+        return crate::runtime::types::coerce_impossible_error(target, value);
+    }
+    error
+}
+
 impl Interpreter {
     /// `args` as a candidate of the built-in function `name` binds them, a
     /// value given for an `Int(Any)` or a `Numeric(Any)` coerced; `None` when
@@ -379,7 +393,9 @@ impl Interpreter {
                 continue;
             };
             if !self.type_matches_value(target, value) {
-                let read = self.call_reader(value, target)?;
+                let read = self
+                    .call_reader(value, target)
+                    .map_err(|error| coercion_error(error, target, value))?;
                 Self::unhandled_failure_error(&read)?;
                 bound.get_or_insert_with(|| args.to_vec())[at] = read;
             }
