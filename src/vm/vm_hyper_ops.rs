@@ -527,7 +527,7 @@ impl Interpreter {
             let mut result = crate::value::user_key_map::with_capacity(map.len());
             for (key, value) in map.iter() {
                 let v = self.hyper_op_pair(op, value, right, dwim_left, dwim_right)?;
-                result.insert(key.clone(), v);
+                result.insert(key.clone(), Self::itemize_value_for_element_store(v));
             }
             let mut data = crate::value::HashData::new(result);
             data.key_type = map.key_type.clone();
@@ -546,7 +546,7 @@ impl Interpreter {
             let mut result = crate::value::user_key_map::with_capacity(map.len());
             for (key, value) in map.iter() {
                 let v = self.hyper_op_pair(op, left, value, dwim_left, dwim_right)?;
-                result.insert(key.clone(), v);
+                result.insert(key.clone(), Self::itemize_value_for_element_store(v));
             }
             let mut data = crate::value::HashData::new(result);
             data.key_type = map.key_type.clone();
@@ -628,11 +628,26 @@ impl Interpreter {
                     i % right_len
                 }
             };
+            // The elements of an Array are in containers of their own.
+            let right_holds_items =
+                matches!(right.view(), ValueView::Array(_, k) if k.is_real_array());
             let mut results = Vec::with_capacity(result_len);
             for i in 0..result_len {
                 let l = &left_list[l_index(i)];
                 let r = &right_list[r_index(i)];
-                results.push(self.hyper_op_pair(op, l, r, dwim_left, dwim_right)?);
+                let result = self.hyper_op_pair(op, l, r, dwim_left, dwim_right)?;
+                // A list an operand held as one item stays one: the left one
+                // decides, the right one beside a scalar.
+                let is_item = is_itemized_operand(l)
+                    || ((right_holds_items || is_itemized_operand(r))
+                        && !r.is_scalar_leaf()
+                        && !is_listy(l)
+                        && is_listy(&deitemize_hyper_operand(r)));
+                results.push(if is_item {
+                    Self::itemize_value(result)
+                } else {
+                    result
+                });
             }
             return Ok(self.hyper_list_result(left, right, results));
         }
@@ -733,7 +748,7 @@ impl Interpreter {
             {
                 original_keys.insert(key.clone(), ok.clone());
             }
-            result.insert(key, v);
+            result.insert(key, Self::itemize_value_for_element_store(v));
         }
         // Inherit object-hash / typed-value identity from whichever
         // operand carries it (`%a{Any} >>op<< %b` and `%a >>op<< %b{Any}`
@@ -840,8 +855,12 @@ pub(crate) fn hyperop_nondwim_error(
             false,
         ),
     );
+    let routine = match op.contains(['<', '>']) {
+        true => format!("infix:«{op}»"),
+        false => format!("infix:<{op}>"),
+    };
     let msg = format!(
-        "Lists on either side of non-dwimmy hyperop of infix:<{op}> are not of the same \
+        "Lists on either side of non-dwimmy hyperop of {routine} are not of the same \
          length while recursing\nleft: {left_elems} elements, right: {right_elems} elements"
     );
     attrs.insert("recursing".to_string(), Value::TRUE);
@@ -889,10 +908,14 @@ pub(super) fn deitemize_hyper_operand(v: &Value) -> Value {
     }
 }
 
-/// Is this operand an itemized Array/List (Scalar-held container)?
+/// Is this operand an itemized Array, List or Hash (Scalar-held container)?
 pub(super) fn is_itemized_operand(v: &Value) -> bool {
-    matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
-        || matches!(v.view(), ValueView::Scalar(_))
+    match v.view() {
+        ValueView::Array(_, kind) => kind.is_itemized(),
+        ValueView::Hash(_) => v.hash_is_itemized(),
+        ValueView::Scalar(_) => true,
+        _ => false,
+    }
 }
 
 /// A Pair's (key, value) regardless of flavour, as a `(Value, Value)`

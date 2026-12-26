@@ -26,44 +26,13 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         Self::unhandled_failure_error(left)?;
         Self::unhandled_failure_error(right)?;
-        let left_is_buf = Self::is_buf_value(left);
-        let right_is_buf = Self::is_buf_value(right);
-        let any_buf = left_is_buf || right_is_buf;
-        if any_buf {
-            // For Buf values, operate on bytes
-            let lb = if left_is_buf {
-                Self::extract_buf_bytes(left)
-            } else {
-                crate::runtime::utils::coerce_to_str(left)
-                    .as_bytes()
-                    .to_vec()
-            };
-            let rb = if right_is_buf {
-                Self::extract_buf_bytes(right)
-            } else {
-                crate::runtime::utils::coerce_to_str(right)
-                    .as_bytes()
-                    .to_vec()
-            };
-            // Buf bitwise ops always extend to the longer operand,
-            // padding the shorter one with zeros (even for ~&).
-            let len = lb.len().max(rb.len());
-            let mut out = Vec::with_capacity(len);
-            for i in 0..len {
-                let a = lb.get(i).copied().unwrap_or(0) as u32;
-                let b = rb.get(i).copied().unwrap_or(0) as u32;
-                out.push(op(a, b) as u8);
-            }
-            let byte_vals: Vec<Value> = out.into_iter().map(|b| Value::int(b as i64)).collect();
-            let result_type = match (Self::buf_class_name(left), Self::buf_class_name(right)) {
-                (Some(l), Some(r)) if l == r => l,
-                _ => "Buf".to_string(),
-            };
-            Ok(crate::value::value_buf::make_buf(
-                crate::symbol::Symbol::intern(&result_type),
-                byte_vals,
-            ))
-        } else {
+        if Self::is_buf_value(left) && Self::is_buf_value(right) {
+            return Ok(Self::buf_bitwise_op(left, right, op));
+        }
+        // Beside anything but another Blob, a Blob is asked for its text.
+        if let Some(buf) = [left, right].into_iter().find(|v| Self::is_buf_value(v)) {
+            return Err(Self::buf_as_str_error(buf, "Stringy"));
+        }
             // For strings, operate on Unicode codepoints (ordinal values)
             let ls = crate::runtime::utils::coerce_to_str(left);
             let rs = crate::runtime::utils::coerce_to_str(right);
@@ -86,6 +55,39 @@ impl Interpreter {
             // Apply NFC normalization to the result
             use unicode_normalization::UnicodeNormalization;
             Ok(Value::str(out.nfc().collect::<String>()))
-        }
+    }
+
+    /// A string-bitwise operator over two Blobs: `op` of their elements, the
+    /// shorter one extended with zeros, in a Blob of the left operand's type.
+    // Cost: O(n1 + n2), n = elements of each operand.
+    fn buf_bitwise_op(left: &Value, right: &Value, op: fn(u32, u32) -> u32) -> Value {
+        use crate::value::value_buf;
+        let elements = |v: &Value| -> Vec<i64> {
+            let ValueView::Instance { attributes, .. } = v.view() else {
+                return Vec::new();
+            };
+            value_buf::buf_elems_or_empty(&attributes)
+                .iter()
+                .map(crate::runtime::utils::to_int)
+                .collect()
+        };
+        let (l, r) = (elements(left), elements(right));
+        // `op` works bit by bit, so on the two halves of an element apart.
+        let wide = |a: i64, b: i64| {
+            let half = |shift: u32| {
+                u64::from(op((a as u64 >> shift) as u32, (b as u64 >> shift) as u32)) << shift
+            };
+            Value::int((half(0) | half(32)) as i64)
+        };
+        let items = (0..l.len().max(r.len()))
+            .map(|i| {
+                wide(
+                    l.get(i).copied().unwrap_or(0),
+                    r.get(i).copied().unwrap_or(0),
+                )
+            })
+            .collect();
+        let class_name = Self::buf_class_name(left).unwrap_or_else(|| "Buf".to_string());
+        value_buf::make_buf(crate::symbol::Symbol::intern(&class_name), items)
     }
 }
