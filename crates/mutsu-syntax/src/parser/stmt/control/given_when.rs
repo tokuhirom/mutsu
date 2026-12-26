@@ -4,7 +4,7 @@ use super::*;
 pub fn given_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("given", input).ok_or_else(|| PError::expected("given statement"))?;
     let (rest, _) = ws1(rest)?;
-    let (rest, topic) = header_expr(rest, parse_comma_or_expr)?;
+    let (rest, topic) = block_header(rest, parse_comma_or_expr)?;
     let (rest, _) = ws(rest)?;
     // Check for pointy block: given EXPR -> $param { ... }
     let start = rest;

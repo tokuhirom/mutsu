@@ -1656,6 +1656,16 @@ impl Compiler {
                 // `DoBlockOrigin::SourceBlock` instead (GH-7635).
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
             }
+            // A term that hides an outer one gets its slot in the enclosing
+            // scope, as a variable does (the first `BindGroup` arm below).
+            Stmt::TermDeclGroup(inner) | Stmt::BindGroup(inner)
+                if let [Stmt::VarDecl { name, marks, .. }] = inner.as_slice()
+                    && marks.sigilless_decl
+                    && self.shadows_outer_local(&crate::term_names::term_key(name)) =>
+            {
+                self.compile_stmt(stmt);
+                self.compile_expr(&Expr::BareWord(name.clone()));
+            }
             Stmt::TermDeclGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
             }

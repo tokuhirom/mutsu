@@ -6,7 +6,7 @@ use crate::ast::parsed::{
 };
 
 pub(super) fn conditional_expr(input: &str) -> PResult<'_, Expr> {
-    header_expr(input, conditional_expr_inner)
+    block_header(input, conditional_expr_inner)
 }
 
 fn conditional_expr_inner(input: &str) -> PResult<'_, Expr> {
@@ -21,7 +21,7 @@ fn conditional_expr_inner(input: &str) -> PResult<'_, Expr> {
             }
             Ok((rest, cond))
         }
-        Err(_) => condition_expr(input),
+        Err(_) => condition_expr_inner(input),
     }
 }
 
@@ -119,7 +119,7 @@ pub fn parse_elsif_chain(
         }
         if let Some(r) = keyword("orwith", rest) {
             let (r, _) = ws1(r)?;
-            let (r, condition) = condition_expr(r)?;
+            let (r, condition) = block_condition(r)?;
             let (r, _) = ws(r)?;
             let (r, then) = topic_clause_block(r)?;
             last_block_end = Some(r);
@@ -195,7 +195,7 @@ pub fn topic_clause_block(input: &str) -> PResult<'_, ParsedBlock> {
 pub fn unless_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("unless", input).ok_or_else(|| PError::expected("unless statement"))?;
     let (rest, _) = ws1(rest)?;
-    let (rest, condition) = condition_expr(rest)?;
+    let (rest, condition) = block_condition(rest)?;
     let (rest, _) = ws(rest)?;
     let (rest, then) = if_clause_block(rest)?;
     // `unless` cannot have else/elsif/orwith. rakudo rejects this at COMPILE

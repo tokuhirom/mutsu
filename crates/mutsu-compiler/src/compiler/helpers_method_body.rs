@@ -109,6 +109,9 @@ impl Compiler {
         method_compiler.eval_caller_vars = self.eval_caller_vars.clone();
         method_compiler.lexically_in_method = true;
         method_compiler.wraps_method_body = true;
+        // A `sub` nested in a role's method runs in the composition scope of the
+        // method that declares it (`composition_scope_of`).
+        method_compiler.in_role_code = self.in_role_code;
         // A method declared in a fatal scope fatalizes its call results, and
         // so does one whose own body holds `use fatal` anywhere (#19910).
         method_compiler.fatalize_calls = self.fatalize_active();

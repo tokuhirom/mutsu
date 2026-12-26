@@ -143,6 +143,14 @@ impl Interpreter {
             };
             match decision {
                 Some(FreeVarBinding::Readonly(kind, bound)) => {
+                    // A sigilless name of a bare element is the value itself.
+                    let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+                    let kind =
+                        if kind == crate::ast::ReadonlyKind::Immutable && name.starts_with('\\') {
+                            crate::ast::ReadonlyKind::ImmutableValue
+                        } else {
+                            kind
+                        };
                     // A sigilless name bound to a mutable Array/Hash assigns
                     // into it (see `vm_sigilless_aggregate_store`).
                     if kind == crate::ast::ReadonlyKind::ImmutableValue
@@ -209,7 +217,9 @@ impl Interpreter {
                     && let Some(value) = self.locals.get(*slot as usize)
                     && !value.is_nil()
                 {
-                    return Err(RuntimeError::assignment_ro_value(value.deref_container()));
+                    return Err(RuntimeError::assignment_to_bound_value(
+                        value.deref_container(),
+                    ));
                 }
                 return Err(self.immutable_value_error(name));
             }
@@ -464,7 +474,7 @@ impl Interpreter {
     ) -> RuntimeError {
         match code.local_slots_of(name_sym) {
             [slot] => match self.locals.get(*slot as usize) {
-                Some(value) => RuntimeError::assignment_ro_value(value.deref_container()),
+                Some(value) => RuntimeError::assignment_to_bound_value(value.deref_container()),
                 None => self.immutable_value_error(name),
             },
             _ => self.immutable_value_error(name),
@@ -633,7 +643,7 @@ pub(super) fn readonly_binding_error(
     match kind {
         ReadonlyKind::Alias => RuntimeError::readonly_variable(),
         ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep => RuntimeError::immutable_value(),
-        ReadonlyKind::ImmutableValue => RuntimeError::assignment_ro_value(bound.clone()),
+        ReadonlyKind::ImmutableValue => RuntimeError::assignment_to_bound_value(bound.clone()),
         ReadonlyKind::TypeObject => {
             // A closure that captured the variable holds it in a cell.
             let type_name = match bound.deref_container().view() {

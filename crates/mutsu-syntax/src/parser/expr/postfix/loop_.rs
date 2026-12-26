@@ -556,7 +556,9 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     // statement-prefix branches below run ahead of it, so they need the same
     // guard — without it those four words were the only ones in the language
     // that could not name a pair outside a `{ ... }` hash composer.
-    let names_a_pair_key = next_is_bareword_fat_arrow_pair(input);
+    // The same goes for `eager use M`: `identifier_call` reads the statement.
+    let names_a_pair_key = next_is_bareword_fat_arrow_pair(input)
+        || crate::parser::primary::ident::predicates::prefixes_scope_statement(input);
     // lazy prefix: wrap inner expression with .lazy method call
     // `lazy` is a statement prefix — it wraps the full following expression
     // (including infix operators like `..`), not just the next prefix term.

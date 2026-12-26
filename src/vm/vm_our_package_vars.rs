@@ -419,7 +419,10 @@ impl Interpreter {
         // which keeps only the keys it held on entry, drops it again -- as it
         // would any local. `SetGlobal` persists the same write in `our_vars`
         // for that reason; do the same here, so `++`/`--` agree with `=`.
-        if crate::qualified::is_qualified(name_sym.unwrap_or_else(|| Symbol::intern(name))) {
+        // (`$OUR::n` was written into the running package just above.)
+        if crate::qualified::is_qualified(name_sym.unwrap_or_else(|| Symbol::intern(name)))
+            && self.our_pseudo_var_key(name).is_none()
+        {
             self.set_our_var(name.to_string(), val.clone());
         }
         // A compound assign / inc-dec to a package-scope free variable (`our $X`

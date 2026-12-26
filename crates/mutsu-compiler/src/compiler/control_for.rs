@@ -173,6 +173,17 @@ impl Compiler {
         self.code.emit(OpCode::ForElementSource(name));
     }
 
+    /// The storage key of the sigilless binding a loop iterates (`for x`).
+    // Cost: O(p + l), p = parentheses around `iterable`, l = its name's length.
+    fn sigilless_loop_source_name(&self, iterable: &Expr) -> Option<String> {
+        match iterable.peel_parens() {
+            Expr::BareWord(name) if self.names_sigilless_binding(name) => {
+                Some(crate::term_names::term_key(name))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether a multi-dimensional subscript's dimension is written as a slice
     /// (`*`, an index list, a range).
     // Cost: O(1).
@@ -627,6 +638,18 @@ impl Compiler {
         {
             // `for @a[0] { $_++ }` binds the element's own container.
             self.compile_element_loop_source(&normalized_iterable);
+        } else if (has_raw
+            || has_rw && !has_copy
+            || param.is_none()
+                && params.is_empty()
+                && !super::for_topic_alias::topic_alias_unobservable(body))
+            && let Some(name) = self.sigilless_loop_source_name(iterable)
+        {
+            // `my \x = $s; for x { $_ = 5 }`: the container `x` is bound to
+            // (#24488).
+            self.compile_expr(iterable.peel_parens());
+            self.emit_wrap_var_ref(&name);
+            self.code.emit(OpCode::ForElementSource(None));
         } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
             && Self::is_choice_topic(iterable)
         {
@@ -1185,7 +1208,9 @@ impl Compiler {
                 single_array_source_local: self
                     .for_single_array_source_local(&Self::for_single_array_source(iterable)),
                 body_declares_routines: Self::stmts_declare_routines(&loop_body),
-                source_items_are_bare: self.receiver_provably_yields_bare_items(iterable)
+                // The one item of `for $s` is the Scalar, whatever it holds.
+                source_items_are_bare: !synthetic_scalar_wrap
+                    && self.receiver_provably_yields_bare_items(iterable)
                     || self.is_readonly_scalar_iterable(iterable),
                 source_has_bare_items: Self::list_literal_has_bare_items(iterable)
                     || has_rw && !has_copy && Self::choice_has_bare_operand(iterable)

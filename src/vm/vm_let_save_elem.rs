@@ -99,7 +99,10 @@ fn element_value_for_save(container: &Value, key: &Value) -> Value {
     let found = match container.view() {
         ValueView::Array(items, _) => crate::vm::vm_var_multidim_helpers::index_to_usize(key)
             .and_then(|i| items.items().get(i).cloned()),
-        ValueView::Hash(map) => map.map.get(&Value::hash_key_encode(key)).cloned(),
+        ValueView::Hash(map) => map
+            .map
+            .get(&Interpreter::hash_store_key(&map, key).0)
+            .cloned(),
         _ => None,
     };
     match found {

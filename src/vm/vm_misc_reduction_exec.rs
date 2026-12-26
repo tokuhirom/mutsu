@@ -276,7 +276,7 @@ impl Interpreter {
             let mut sequence = |items: &[Value]| -> Result<Value, RuntimeError> {
                 match items {
                     [_] if skip_first => Ok(Value::seq(Vec::new())),
-                    [_] if exclusive => Err(RuntimeError::new(
+                    [_] if exclusive && !skip_first => Err(RuntimeError::new(
                         "Too few positionals passed; expected 2 arguments but got 1",
                     )),
                     [only] => Ok(Value::seq(runtime::value_to_list(only))),
@@ -287,14 +287,7 @@ impl Interpreter {
                             (true, false) => "^...",
                             (true, true) => "^...^",
                         };
-                        let value = self.call_infix_routine(op, items)?;
-                        // A sequence is a `Seq`, as `a ... b` written out is.
-                        Ok(match value.view() {
-                            ValueView::Array(elems, kind) if !kind.is_itemized() => {
-                                Value::seq(elems.iter().cloned().collect())
-                            }
-                            _ => value,
-                        })
+                        self.call_infix_routine(op, items)
                     }
                 }
             };

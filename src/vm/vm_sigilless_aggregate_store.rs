@@ -89,6 +89,14 @@ impl Interpreter {
         } else {
             self.locals.get(slot as usize).cloned()
         };
+        // A bare element (`my \e = f(1)`, where `f` answers `@x[0]` of its
+        // `*@x`) is the value itself.
+        if let Some(element) = bound.as_ref().filter(|v| v.is_immutable_element()) {
+            let held = element.deref_container();
+            if !matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+                return Err(self.assignment_ro_error_for(held));
+            }
+        }
         if let Some(list) = bound.as_ref().map(Value::deref_container)
             && matches!(
                 list.view(),

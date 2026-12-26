@@ -202,10 +202,23 @@ impl Interpreter {
             "\u{00D7}" => "*",
             "\u{00F7}" => "/",
             "\u{2218}" => "o",
+            "\u{2026}" => "...",
+            "\u{2026}^" => "...^",
+            "^\u{2026}" => "^...",
+            "^\u{2026}^" => "^...^",
             other => other,
         }
     }
 
+
+    /// Whether `op` is a sequence operator, in either spelling.
+    // Cost: O(1), a string match.
+    pub(crate) fn is_sequence_infix(op: &str) -> bool {
+        matches!(
+            Self::normalize_unicode_infix(op),
+            "..." | "...^" | "^..." | "^...^"
+        )
+    }
 
     /// Apply a hyper meta-operator elementwise. `inner` is the inner operator
     /// (e.g. `+`), and `dwim_left`/`dwim_right` indicate which side may be

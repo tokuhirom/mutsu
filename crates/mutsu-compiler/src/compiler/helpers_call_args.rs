@@ -1420,6 +1420,10 @@ impl Compiler {
         arg: &Expr,
         escaping: bool,
     ) {
+        if let Some(first) = self.begin_late_hoist(arg) {
+            self.compile_named_callee_arg(callee, positional, &first, escaping);
+            return;
+        }
         if self.compile_late_cell(arg) {
             return;
         }
