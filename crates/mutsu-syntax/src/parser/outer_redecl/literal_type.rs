@@ -193,6 +193,19 @@ impl Number {
     }
 }
 
+/// The `.raku` of a number written as `literal`.
+// Cost: O(log n), n = the number.
+pub(super) fn written_raku(literal: &Literal) -> Option<String> {
+    let expr = Expr::Literal(literal.clone());
+    Number::written(&expr).map(|(number, _)| number.raku())
+}
+
+/// The type of the number `expr` is written as.
+// Cost: O(1).
+pub(super) fn written_type(expr: &Expr) -> Option<&'static str> {
+    Number::written(expr).map(|(number, _)| number.type_name())
+}
+
 /// The `.raku` of a non-negative `Rat`: a decimal when it has one.
 // Cost: O(log d).
 fn rat_raku(n: i64, d: i64) -> String {
@@ -224,6 +237,8 @@ pub struct MistypedLiteral {
     pub value: crate::ast::Literal,
     pub message: String,
     pub line: i64,
+    /// Where the variable stands in the unit.
+    pub at: Option<u32>,
 }
 
 impl Ctx {
@@ -232,9 +247,15 @@ impl Ctx {
     // Cost: O(d), d = lexical scope depth.
     fn numeric_type(&self, name: &str) -> Option<NumericType> {
         let numeric = NumericType::named(name)?;
+        (!self.is_redeclared_term(name)).then_some(numeric)
+    }
+
+    /// Whether the program declares a type, a constant or a type capture
+    /// `name` in a scope around this place.
+    // Cost: O(d), d = lexical scope depth.
+    pub(super) fn is_redeclared_term(&self, name: &str) -> bool {
         let key = format!("\\{name}");
-        let shadowed = self.scopes.iter().any(|s| s.rebinds.contains_key(&key));
-        (!shadowed).then_some(numeric)
+        self.scopes.iter().any(|s| s.rebinds.contains_key(&key))
     }
 
     /// Judges the literal `expr` stored in the variable `varname`, whose
@@ -270,6 +291,7 @@ impl Ctx {
             message.push_str(&respelled);
         }
         message.push('.');
+        let at = self.place_in_statement(varname);
         self.found = Some(ScopeDiagnostic::LiteralType(Box::new(MistypedLiteral {
             varname: varname.to_string(),
             vartype: conversion,
@@ -277,7 +299,8 @@ impl Ctx {
             suggestiontype,
             value: literal.clone(),
             message: crate::word_wrap::naive_word_wrap(&message, 72),
-            line: self.line,
+            line: self.line_of(at),
+            at,
         })));
     }
 

@@ -8476,6 +8476,10 @@ pub struct CompiledCode {
     /// re-parsed out of a pooled string on every execution — see
     /// [`crate::compiled_operator`].
     pub reduction_specs: Vec<crate::compiled_operator::ReductionSpec>,
+    /// The arguments a method call site knows to be native values, by the
+    /// constant of its method name, which such a site shares with no other
+    /// ([`Self::native_method_args`]).
+    pub native_method_args: Vec<(u32, NativeArgs)>,
     pub locals: Vec<String>,
     /// Pre-interned Symbol for each local name. Avoids Symbol::intern()
     /// on every env sync in hot paths.
@@ -10148,6 +10152,84 @@ pub fn empty_signature_param_syms() -> SharedParamSyms {
 pub type SharedParamSyms =
     std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::value::ParamNameSyms>>>;
 
+/// The source variable of each argument of a call, where it has one, and
+/// which arguments the call site knows to be native values.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArgSourceNames {
+    names: Vec<Option<String>>,
+    /// Argument position and native type of `my int $i`, `@ints[0]` or
+    /// `$i + 1` (method calls only, #23866).
+    natives: NativeArgs,
+}
+
+/// The arguments of a call known to be native values: position and native
+/// type.
+pub type NativeArgs = Vec<(u32, Symbol)>;
+
+impl ArgSourceNames {
+    /// `names` as a call path shares them, with no native argument known.
+    // Cost: O(1).
+    pub fn shared(names: Vec<Option<String>>) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(names.into())
+    }
+
+    // Cost: O(1).
+    pub fn with_natives(names: Vec<Option<String>>, natives: Vec<(u32, Symbol)>) -> Self {
+        Self { names, natives }
+    }
+
+    /// These sources for a call that passes its invocant first, which has no
+    /// source.
+    // Cost: O(a), a = arguments.
+    pub fn with_invocant(&self) -> Self {
+        let mut names = Vec::with_capacity(self.names.len() + 1);
+        names.push(None);
+        names.extend(self.names.iter().cloned());
+        let natives = self.natives.iter().map(|&(at, ty)| (at + 1, ty)).collect();
+        Self::with_natives(names, natives)
+    }
+
+    /// The native type of the argument at `position`, if the call site knows
+    /// it to be a native value.
+    // Cost: O(n), n = native arguments of the call.
+    pub fn native_type(&self, position: usize) -> Option<Symbol> {
+        self.natives
+            .iter()
+            .find(|(at, _)| *at as usize == position)
+            .map(|&(_, native)| native)
+    }
+
+    // Cost: O(1).
+    pub fn natives(&self) -> &[(u32, Symbol)] {
+        &self.natives
+    }
+
+    // Cost: O(1).
+    pub fn into_names(self) -> Vec<Option<String>> {
+        self.names
+    }
+}
+
+impl From<Vec<Option<String>>> for ArgSourceNames {
+    fn from(names: Vec<Option<String>>) -> Self {
+        Self::with_natives(names, Vec::new())
+    }
+}
+
+impl std::ops::Deref for ArgSourceNames {
+    type Target = Vec<Option<String>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.names
+    }
+}
+
+impl std::ops::DerefMut for ArgSourceNames {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.names
+    }
+}
+
 /// The per-`stmt_pool`-slot shared signature table of a chunk; see
 /// [`CompiledCode::closure_signature`].
 /// One call site's decoded argument-source descriptor: the caller-visible
@@ -10155,7 +10237,7 @@ pub type SharedParamSyms =
 /// local slots of the sources that have one.
 #[derive(Debug, Clone)]
 pub struct ArgSourceDecode {
-    pub names: std::sync::Arc<Vec<Option<String>>>,
+    pub names: std::sync::Arc<ArgSourceNames>,
     pub slots: Vec<(Symbol, u32)>,
     /// Whether any argument is written `|EXPR` (then the arguments spread).
     pub has_slip: bool,
@@ -10168,7 +10250,7 @@ pub struct ArgSourceDecode {
     /// `names` with every entry that names one of `slots` dropped: the list a
     /// call passes when all its slotted sources are readonly bindings (the
     /// usual `$o.m($_)` in a `for` loop), built once instead of per call.
-    pub names_without_slotted: std::sync::OnceLock<std::sync::Arc<Vec<Option<String>>>>,
+    pub names_without_slotted: std::sync::OnceLock<std::sync::Arc<ArgSourceNames>>,
 }
 
 /// [`CompiledCode::arg_source_decodes`]: one lazily-filled slot per constant.
@@ -10824,6 +10906,7 @@ impl CompiledCode {
             decl_plans: Vec::new(),
             trir_call_sites: Vec::new(),
             reduction_specs: Vec::new(),
+            native_method_args: Vec::new(),
             locals: Vec::new(),
             locals_sym: Vec::new(),
             binding_descs: Vec::new(),
@@ -16836,6 +16919,23 @@ impl CompiledCode {
         self.push_const_sym(&value);
         self.constants.push(value);
         idx
+    }
+
+    /// The arguments the method call named by the constant `name_idx` knows to
+    /// be native values.
+    // Cost: O(log s), s = call sites with such an argument; O(1) for none.
+    #[inline]
+    pub fn native_method_args(&self, name_idx: u32) -> &[(u32, Symbol)] {
+        if self.native_method_args.is_empty() {
+            return &[];
+        }
+        match self
+            .native_method_args
+            .binary_search_by_key(&name_idx, |(idx, _)| *idx)
+        {
+            Ok(at) => &self.native_method_args[at].1,
+            Err(_) => &[],
+        }
     }
 
     /// The constant of the bare word `name` that names the package's type

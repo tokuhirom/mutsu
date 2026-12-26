@@ -73,6 +73,16 @@ pub fn arg_source_entry_slip_source(item: &Value) -> Option<&Value> {
     (items.first()?.as_bool() == Some(true)).then(|| items.get(1))?
 }
 
+/// The native type of an argument the call site knows to be a native value,
+/// `[TYPE, source]`.
+// Cost: O(1), one intern.
+pub fn arg_source_native_type(item: &Value) -> Option<crate::symbol::Symbol> {
+    match item.as_array_data()?.first()?.view() {
+        ValueView::Str(native) => Some(crate::symbol::Symbol::intern(native.as_str())),
+        _ => None,
+    }
+}
+
 /// The variable the entry's argument is, which an `is rw`/`is raw` parameter
 /// can write: `f $y`, and `f :p($y)` alike. `None` for any other argument,
 /// and for a slipped variable, which is read and never written through its
@@ -121,9 +131,9 @@ fn arg_source_entry_names_source(item: &Value) -> bool {
     match item.view() {
         ValueView::Str(_) | ValueView::Pair(..) => true,
         ValueView::Array(items, ..)
-            if items
-                .first()
-                .is_some_and(|marker| matches!(marker.view(), ValueView::Bool(false))) =>
+            if items.first().is_some_and(|marker| {
+                matches!(marker.view(), ValueView::Bool(false) | ValueView::Str(_))
+            }) =>
         {
             items.get(1).is_some_and(arg_source_entry_names_source)
         }

@@ -61,7 +61,10 @@ fn if_clause_block(input: &str) -> PResult<'_, ParsedBlock> {
     let (rest, binding_params) = parse_if_binding_params(input)?;
     let (rest, _) = ws(rest)?;
     let params = match binding_params {
-        Some(defs) => BlockParams::List(defs),
+        Some(defs) => {
+            crate::parser::stmt::sub::validate_pointy_params(&defs)?;
+            BlockParams::List(defs)
+        }
         None => BlockParams::None,
     };
     super::parsed_block::parsed_block(start, rest, params)

@@ -284,7 +284,7 @@ impl Interpreter {
                         &cf.params,
                         &args,
                         crate::runtime::types::CalleeArgsUsage {
-                            reads: Some((true, cf.code.reads_args_hash)),
+                            reads: Some((cf.code.reads_args_array, cf.code.reads_args_hash)),
                             is_block: false,
                             caller_topic_readonly,
                             skip_constraint_recheck: site.skip_constraint_recheck,
@@ -307,12 +307,16 @@ impl Interpreter {
                     self.stack.truncate(saved_stack_depth);
                     let frame = self.pop_call_frame();
                     *self.env_mut() = frame.saved_env;
+                    // What the message shows of a routine without a written
+                    // signature: its placeholders.
+                    let of_placeholders = (cf.param_defs.is_empty() && !cf.params.is_empty())
+                        .then(|| crate::ast::placeholder_params(&cf.params, false));
                     return Err(self.enhance_binding_error_at_site(
                         e,
                         site,
                         cf.package_sym(),
                         fn_name,
-                        &cf.param_defs,
+                        of_placeholders.as_deref().unwrap_or(&cf.param_defs),
                         &args,
                     ));
                 }

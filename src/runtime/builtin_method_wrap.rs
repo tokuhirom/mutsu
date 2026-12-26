@@ -43,9 +43,59 @@ impl Interpreter {
         method_sym: Symbol,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let (class_name, chain) = self.builtin_value_wrap_chain(target, method_sym)?;
+        let Some((class_name, chain)) = self.builtin_value_wrap_chain(target, method_sym) else {
+            // The gist of a list holds the ones of its elements, which the
+            // pure renderer reads without a call.
+            return (method_sym == crate::symbol::wk::gist()
+                && args.is_empty()
+                && self.gist_is_wrapped())
+            .then(|| self.collection_gist_with_dispatch(target))
+            .flatten();
+        };
         let method = method_sym.resolve();
         Some(self.run_builtin_method_wrap(&class_name, target, &method, args, &chain))
+    }
+
+    /// Whether any `gist` of the program was ever wrapped, so that a renderer
+    /// has to ask for the one of each value.
+    // Cost: O(1).
+    pub(crate) fn gist_is_wrapped(&self) -> bool {
+        self.types.registry().method_name_ever_wrapped("gist")
+    }
+
+    /// What the wrapped built-in `method` (`gist`, `Str`) answers for `value`,
+    /// for the routines that print it. `None` when it is not wrapped.
+    // Cost: O(1) while no method of the name is wrapped; otherwise as
+    // [`Self::try_builtin_value_method_wrap`].
+    pub(crate) fn wrapped_rendering(
+        &mut self,
+        value: &Value,
+        method_sym: Symbol,
+    ) -> Option<Result<String, RuntimeError>> {
+        if !self
+            .types
+            .registry()
+            .method_name_ever_wrapped(method_sym.as_str())
+        {
+            return None;
+        }
+        let answer = self.try_builtin_value_method_wrap(value, method_sym, &[])?;
+        Some(answer.map(|text| text.to_string_value()))
+    }
+
+    /// What a wrapped built-in `gist` answers for an element of a list whose
+    /// gist is being rendered. `None` when the element's is not wrapped.
+    // Cost: O(1) while no `gist` is wrapped; otherwise one wrapper lookup, plus
+    // the wrappers' own calls.
+    pub(crate) fn wrapped_element_gist(
+        &mut self,
+        element: &Value,
+    ) -> Option<Result<String, RuntimeError>> {
+        let gist = crate::symbol::wk::gist();
+        let element = element.deref_container();
+        let (class_name, chain) = self.builtin_value_wrap_chain(&element, gist)?;
+        let answer = self.run_builtin_method_wrap(&class_name, &element, "gist", &[], &chain);
+        Some(answer.map(|text| text.to_string_value()))
     }
 
     /// The class and `.wrap` chain [`Self::try_builtin_value_method_wrap`]
@@ -68,6 +118,7 @@ impl Interpreter {
             // A class method called on the type object (`DateTime.now`,
             // `Date.today`) is wrapped under the type's own name (#13626).
             ValueView::Package(name) => name.resolve(),
+            ValueView::Enum { enum_type, .. } => enum_type.resolve(),
             _ => crate::runtime::utils::value_type_name(target).to_string(),
         };
         // User methods and generated accessors are wrapped at their own
@@ -139,7 +190,21 @@ impl Interpreter {
             .or_else(|| {
                 self.types.builtin_method_ancestors(class_name)
                     .iter()
+                    .filter(|owner| {
+                        !crate::runtime::registry_method_wraps::has_own_gist(
+                            class_name, owner, method,
+                        )
+                    })
                     .find_map(|owner| registry.method_wrap_chain(owner, method, 0))
+            })
+            .or_else(|| {
+                // An enum has a copy of its own of the methods of the role
+                // `Enumeration` (`native_enum_method_object`).
+                registry
+                    .enum_types
+                    .contains_key(class_name)
+                    .then(|| registry.method_wrap_chain(class_name, method, 0))
+                    .flatten()
             })
     }
 

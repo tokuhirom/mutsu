@@ -247,7 +247,7 @@ impl Interpreter {
     /// with a parameter typed `Junction`/`Mu` on a Junction operand's side,
     /// i.e. it takes the Junction as a whole instead of autothreading it.
     // Cost: O(c), c = candidates of the operator.
-    fn user_infix_accepts_junction(
+    pub(super) fn user_infix_accepts_junction(
         &mut self,
         infix_name: &str,
         left: &Value,

@@ -1538,8 +1538,7 @@ impl Interpreter {
         site: &CallSite,
     ) -> bool {
         let base = crate::runtime::dispatch::constraint_base_name(constraint);
-        let family = crate::runtime::native_types::native_family(base);
-        if family.is_none() {
+        if crate::runtime::native_types::native_family(base).is_none() {
             return true;
         }
         // rakudo 2026.09 dispatches a two-argument call that holds a native
@@ -1549,6 +1548,33 @@ impl Interpreter {
         if args.len() == 2
             && arg_idx.is_some_and(|idx| idx < 2 && self.native_source_arg(args, Some(1 - idx), site))
         {
+            return true;
+        }
+        self.native_arg_fits(constraint, args, arg_idx, site)
+    }
+
+    /// Whether the call site passed a native value of no variable
+    /// (`$u + 1`) at `position`.
+    // Cost: O(n), n = native arguments of the call.
+    pub(crate) fn arg_is_native_value(&self, position: usize) -> bool {
+        self.dispatch.call_arg_sources.as_ref().is_some_and(|sources| {
+            sources.native_type(position).is_some()
+                && sources.get(position).is_some_and(Option::is_none)
+        })
+    }
+
+    /// Whether the argument at `arg_idx` is a native value that fits a
+    /// parameter of the type `constraint`; true for a type that is not native.
+    // Cost: O(1) plus the source variable's constraint lookup.
+    pub(crate) fn native_arg_fits(
+        &self,
+        constraint: &str,
+        args: &[Value],
+        arg_idx: Option<usize>,
+        site: &CallSite,
+    ) -> bool {
+        let family = crate::runtime::native_types::native_family(crate::runtime::dispatch::constraint_base_name(constraint));
+        if family.is_none() {
             return true;
         }
         // The families do not mix: a `my int` argument fits neither a `uint`
@@ -1585,6 +1611,15 @@ impl Interpreter {
             .and_then(|arg| arg.native_container_type())
         {
             return Some(native);
+        }
+
+        if let Some(native) = arg_idx.and_then(|idx| {
+            self.dispatch
+                .call_arg_sources
+                .as_ref()
+                .and_then(|sources| sources.native_type(idx))
+        }) {
+            return Some(native.as_str().to_string());
         }
 
         let source_name = arg_idx

@@ -131,6 +131,7 @@ pub(super) fn make_proc_instance_bin(
     attrs.insert("signal".to_string(), Value::int(signal));
     attrs.insert("pid".to_string(), Value::int(pid));
     attrs.insert("command".to_string(), command);
+    attrs.insert("os-error".to_string(), Value::package(crate::sym!("Str")));
     if bin {
         attrs.insert("bin".to_string(), Value::TRUE);
     }

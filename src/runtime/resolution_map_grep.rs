@@ -356,6 +356,8 @@ fn call_arg_to_expr(arg: &crate::ast::CallArg) -> crate::ast::Expr {
 pub(crate) struct FirstSource {
     /// The items are the values of a collection with no element containers.
     pub(crate) bare_values: bool,
+    /// The source is one plain value (`MapGrepPlanSlot::one_value_source`).
+    pub(crate) one_value: bool,
     /// The name of the array they are elements of (`array_topic_owner`).
     pub(crate) owner: Option<std::sync::Arc<str>>,
 }
@@ -1578,7 +1580,10 @@ impl Interpreter {
         let plan = self.inline_loop_plan(
             &data,
             InlineLoopKind::First,
-            &mut MapGrepPlanSlot::for_source(source.bare_values),
+            &mut MapGrepPlanSlot {
+                one_value_source: source.one_value,
+                ..MapGrepPlanSlot::for_source(source.bare_values)
+            },
         );
         let (code, compiled_fns) = (&plan.code, &plan.fns);
         let declares_routines = crate::compiler::Compiler::stmts_declare_routines(&data.body);

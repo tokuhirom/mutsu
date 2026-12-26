@@ -238,7 +238,7 @@ pub(crate) struct DispatchState {
     /// method, closure, builtin and re-dispatch paths that no `CallSite`
     /// carries (ADR-21711 Amendment 2). The named-sub path hands them in
     /// its `CallSite` instead.
-    pub(crate) call_arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+    pub(crate) call_arg_sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
     /// Companion to [`Self::call_arg_sources`]: the compiler-baked
     /// `arg-source name -> caller local slot` for the current call, decoded
     /// from the `Pair(name, Int(slot))` arg-source entries. Set alongside the
