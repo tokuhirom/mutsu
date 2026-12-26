@@ -165,12 +165,8 @@ impl Interpreter {
         fresh: bool,
     ) -> Result<Value, RuntimeError> {
         const EAGER_LIMIT: usize = Interpreter::REPEAT_EAGER_LIMIT;
-        // Warn on uninitialized type object used as repeat count
-        if let ValueView::Package(name) = right.view()
-            && name == crate::sym!("Int")
-        {
-            self.warn_uninitialized_repeat_count(name.as_str())?;
-        }
+        let defined = self.undefined_repeat_count("xx", left, right.clone())?;
+        let right = &defined;
         self.read_unread_seq(right)?;
         // The count of an object is its `.Num`, which a class without a
         // number does not have.
@@ -344,16 +340,12 @@ impl Interpreter {
         for rhs in &args[1..] {
             match op {
                 "x" => {
-                    if let ValueView::Package(name) = rhs.view()
-                        && name == crate::sym!("Int")
-                    {
-                        self.warn_uninitialized_repeat_count(name.as_str())?;
-                    }
                     if matches!(rhs.view(), ValueView::Whatever) {
                         acc = self.make_x_whatevercode(acc);
                         continue;
                     }
-                    let rhs = self.repeat_count_operand(rhs.clone())?;
+                    let rhs = self.undefined_repeat_count("x", &acc, rhs.clone())?;
+                    let rhs = self.repeat_count_operand(rhs)?;
                     let Some(n_raw) = Self::parse_repeat_count(&rhs)? else {
                         // `'a' x Inf` is a Failure, not an exception (a lazy
                         // `Cat` would be needed to repeat without bound).
