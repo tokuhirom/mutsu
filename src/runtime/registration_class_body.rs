@@ -130,6 +130,31 @@ pub(super) struct ClassBodyLeavePhaser {
     pub(super) chunk: Option<crate::opcode::CompiledDeclExpr>,
 }
 
+impl ClassBodyCx<'_> {
+    /// Whether running `op`, the next one of the walk, cannot change the class
+    /// definition the walk builds: a line marker, or a method whose
+    /// declaration delegates nothing (`handles`) and runs no user trait. The
+    /// method itself goes into the registry's method table directly.
+    // Cost: O(t), t = traits of the method.
+    fn op_leaves_class_def(&self, op: &crate::opcode::ClassBodyOp) -> bool {
+        match op {
+            crate::opcode::ClassBodyOp::Other {
+                raw: Stmt::SetLine(..),
+                ..
+            } => true,
+            crate::opcode::ClassBodyOp::Method => self
+                .method_decls
+                .get(self.method_name_chunk_idx)
+                .is_some_and(|decl| {
+                    decl.name_expr.is_none()
+                        && decl.handles.is_empty()
+                        && decl.custom_traits.iter().all(|(name, _)| name.starts_with("__"))
+                }),
+            _ => false,
+        }
+    }
+}
+
 impl Interpreter {
     /// Execute the class body: make the class package current, walk every
     /// op in `body_plan` through the per-statement arms, then fire LEAVE
@@ -290,6 +315,9 @@ impl Interpreter {
         self.lexicals
             .nested_capture_owners
             .push(Symbol::intern(name));
+        // Whether the registry lacks something the walk put in `class_def`: the
+        // table is published again only then, not after every op.
+        let mut unpublished = true;
         let walk_result: Result<(), RuntimeError> = (|| {
             for op in body_plan {
                 if cx.per_entry
@@ -302,6 +330,7 @@ impl Interpreter {
                 {
                     continue;
                 }
+                let leaves_class_def = cx.op_leaves_class_def(op);
                 match op {
                     crate::opcode::ClassBodyOp::LeavePhaser { chunk, raw } => {
                         let Stmt::Phaser { body, .. } = raw else {
@@ -318,6 +347,7 @@ impl Interpreter {
                             self.class_body_has_decl(&mut cx, *name, *sigil)?,
                             ClassBodyFlow::SkipTail
                         ) {
+                            unpublished = true;
                             continue;
                         }
                     }
@@ -332,6 +362,7 @@ impl Interpreter {
                             self.class_body_does_decl(&mut cx, *role_name, args.as_deref())?,
                             ClassBodyFlow::SkipTail
                         ) {
+                            unpublished = true;
                             continue;
                         }
                     }
@@ -401,6 +432,18 @@ impl Interpreter {
                             )
                         })?;
                     }
+                    // A line marker declares nothing: it only says where the
+                    // next statement is.
+                    crate::opcode::ClassBodyOp::Other {
+                        chunk,
+                        raw: raw @ Stmt::SetLine(..),
+                        ..
+                    } => {
+                        self.run_class_body_chunk_or_raw(
+                            chunk.as_ref(),
+                            std::slice::from_ref(raw),
+                        )?;
+                    }
                     crate::opcode::ClassBodyOp::ClassSub {
                         chunk,
                         raw,
@@ -421,8 +464,9 @@ impl Interpreter {
                         )?;
                     }
                 }
-                if !cx.per_entry {
+                if !cx.per_entry && (unpublished || !leaves_class_def) {
                     self.publish_class_body_op(&cx, op, &saved_functions_keys);
+                    unpublished = false;
                 }
             }
             // Rakudo specializes a role (running a user `specialize` mixed into
