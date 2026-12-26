@@ -179,10 +179,10 @@ impl Interpreter {
             if !v.is_failure_handled()
                 && let Some(ex) = attributes.as_map().get(crate::sym!("exception")).cloned()
             {
-                let ex = Self::as_exception_value(ex);
                 if super::exception_control::is_hand_built_control(&ex) {
                     return Err(super::exception_control::no_control_handler());
                 }
+                let ex = Self::as_exception_value(ex);
                 let mut err = RuntimeError::new(ex.to_string_value());
                 // Keep the Failure's origin separate from its unthrown exception.
                 if let Some(orig) = attach_failure_origin_on_throw(

@@ -2158,8 +2158,12 @@ impl Interpreter {
                     .is_some_and(|(name, receiver)| {
                         name.as_str() == method && receiver.same_binding(&target)
                     })
-                    // Rakudo has no suggestion for a `module` or a `package`.
+                    // Rakudo has no suggestion for a `module`, a `package` or a
+                    // type that is `my` or has no name.
                     || self.is_plain_package(&type_name)
+                    || self.types.is_my_scoped_type_name(&type_name)
+                    || crate::value::is_internal_anon_type_name(&type_name)
+                    || self.types.is_my_scoped_package_item(&type_name)
                 {
                     return Err(super::methods_signature_errors::make_method_not_found_error_quiet(
                         method,
