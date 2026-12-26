@@ -12,9 +12,9 @@ plan 7;
 
 sub f($v) { my $x = $v; our sub g { "g $x" } }
 f(5);
-is g(), 'g 5', 'an `our` sub sees the declaring activation';
+is OUR::<&g>(), 'g 5', 'an `our` sub sees the declaring activation';
 f(7);
-is g(), 'g 7', 'and the latest activation after a second call';
+is OUR::<&g>(), 'g 7', 'and the latest activation after a second call';
 
 sub reg-maker {
     my %seen;

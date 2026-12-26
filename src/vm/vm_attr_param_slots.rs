@@ -170,6 +170,10 @@ impl Interpreter {
             {
                 return false;
             }
+            // Nor do they know a declared shape (`has @.a[2]`).
+            if sigil == '@' && self.attr_declared_shape(owner.as_str(), bare).is_some() {
+                return false;
+            }
             let supplied = crate::vm::vm_call_eligibility::named_arg_value(pd, args);
             let omitted = supplied.is_none();
             let mut type_default = false;

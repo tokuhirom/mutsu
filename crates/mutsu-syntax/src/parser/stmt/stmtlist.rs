@@ -457,15 +457,7 @@ fn stmt_list_inner(
             && let Ok((after_multi, _)) = ws1(after_multi)
             && sub::top_level_main_semicolon_decl(after_multi).is_ok()
         {
-            return Err(PError::raw_with_what(
-                "X::UnitScope::Invalid: A unit-scoped sub definition is not allowed except on a MAIN sub; \
-                 Please use the block form. If you did not mean to declare a unit-scoped sub, \
-                 perhaps you accidentally placed a semicolon after routine's definition?"
-                    .to_string(),
-                Some(r.len()),
-                "X::UnitScope::Invalid",
-                "sub",
-            ));
+            return Err(sub::unit_scoped_sub(r));
         }
         // `unit class`/`unit role`/`unit grammar` (semicolon form): the rest of
         // the compilation unit is the body of the declared type — capture it

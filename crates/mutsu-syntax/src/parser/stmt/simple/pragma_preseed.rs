@@ -337,6 +337,13 @@ pub(in crate::parser) fn note_package_declared(stmt: &Stmt) {
     }
 }
 
+/// [`note_package_declared`] for a declaration that is a term, such as
+/// `my $c = class { }`.
+// Cost: O(1).
+pub(in crate::parser) fn note_anonymous_package() {
+    PACKAGE_DECLARED.with(|d| *d.borrow_mut() = true);
+}
+
 /// Whether the unit being parsed has declared a package-like type yet.
 // Cost: O(1).
 pub(in crate::parser) fn package_declared() -> bool {

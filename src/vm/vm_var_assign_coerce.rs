@@ -333,14 +333,26 @@ impl Interpreter {
         name: &str,
         coerced: Value,
         attr_site: Option<&GlobalAttrSite<'_>>,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         // Through the capture cell, like the caller: the existing QuantHash
         // whose backing node the new contents are written into may be held
         // inside a shared `ContainerCell`.
-        let existing = self.hash_var_current_value(name, None, attr_site);
-        existing
-            .and_then(|old| old.store_quanthash_in_place(&coerced))
-            .unwrap_or(coerced)
+        let Some(existing) = self.hash_var_current_value(name, None, attr_site) else {
+            return Ok(coerced);
+        };
+        // `%b = <a b>` on a `BagHash[Int]` checks the elements first.
+        let coerced = match self.quanthash_key_type(&existing) {
+            Some(of) => {
+                let declared = format!("BagHash[{of}]");
+                let entries = Value::array(crate::runtime::value_to_list(&coerced));
+                self.typed_quanthash_store(&coerced, &[entries], &declared)?
+                    .unwrap_or(coerced)
+            }
+            None => coerced,
+        };
+        Ok(existing
+            .store_quanthash_in_place(&coerced)
+            .unwrap_or(coerced))
     }
 
     /// True when a `%` variable stores plain `Str` keys — no object-hash key
@@ -501,7 +513,7 @@ impl Interpreter {
             if is_quanthash_container {
                 crate::runtime::quanthash_store::refuse_undefined_store(current.as_ref(), &value)?;
                 let coerced = self.try_compiled_method_or_interpret(value, trait_name, vec![])?;
-                return Ok(self.quanthash_store_preserving_identity(name, coerced, attr_site));
+                return self.quanthash_store_preserving_identity(name, coerced, attr_site);
             }
         }
         if self.check_readonly_for_modify(name).is_err()
@@ -551,7 +563,7 @@ impl Interpreter {
         } {
             crate::runtime::quanthash_store::refuse_undefined_store(current.as_ref(), &value)?;
             let coerced = self.try_compiled_method_or_interpret(value, coercer, vec![])?;
-            return Ok(self.quanthash_store_preserving_identity(name, coerced, attr_site));
+            return self.quanthash_store_preserving_identity(name, coerced, attr_site);
         }
         // A bare type-object key stringifies to "" with a warning only for a
         // plain (`Str`-keyed) hash. An object hash (`%h{Any}`, `%h{Int}`, ...)
@@ -707,7 +719,7 @@ impl Interpreter {
                     Some(list) => {
                         build_items(self, runtime::utils::value_to_list(&list), nil_value)?
                     }
-                    None => self.coerce_object_to_hash(value),
+                    None => self.coerce_object_to_hash(value)?,
                 }
             }
             // A `Nil` in the one Pair is what the target makes of it.
@@ -719,7 +731,7 @@ impl Interpreter {
             {
                 build_items(self, vec![value], nil_value)?
             }
-            _ => self.coerce_object_to_hash(value),
+            _ => self.coerce_object_to_hash(value)?,
         };
         self.decont_filled_hash(hash_val)
     }

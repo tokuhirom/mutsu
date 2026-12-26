@@ -101,6 +101,10 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     let custom_traits = traits.custom_traits;
 
     let (rest, _) = ws(rest)?;
+    if !rest.starts_with('{') {
+        let word = &input[..input.len() - name_start.len()];
+        return Err(PError::malformed(word.trim_end(), name_start));
+    }
     let body_region = rest;
     let (rest, mut pattern) = parse_raw_braced_regex_body(rest)?;
     // Rakudo's `regex_def` ends its body with `<?ENDSTMT>`: a declaration's
@@ -271,6 +275,9 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         if let Some((r2, kind)) =
             composed.or_else(|| keyword("hides", r).map(|r2| (r2, ParentKind::Hides)))
         {
+            if kind == ParentKind::Does {
+                crate::parser::stmt::decl::malformed_declarator::require_role_name(r2)?;
+            }
             let (r2, _) = ws1(r2)?;
             let (r2, parent_name) = qualified_ident(r2)?;
             let (r2, _) = ws(r2)?;
