@@ -80,7 +80,13 @@ fn at_key_checked(
     args: &[Value],
     _: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    let key = match interp.prepare_hash_key_arg(target, args[0].clone()) {
+    // A `Hash` asks an undefined key for its text again to make the entry.
+    let key = if target.is_immutable_map() {
+        Ok(args[0].clone())
+    } else {
+        interp.hash_key_through_str(target, args[0].clone())
+    };
+    let key = match key.and_then(|key| interp.prepare_hash_key_arg(target, key)) {
         Ok(key) => key,
         Err(error) => return Some(Err(error)),
     };
