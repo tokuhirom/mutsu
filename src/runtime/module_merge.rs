@@ -633,7 +633,7 @@ impl Interpreter {
             // `GLOBAL::<Name> := Name` publishes the type to every scope.
             // Last: it builds GLOBAL's stash.
             // `name` is sigil-less: only a type or term entry answers.
-            && Self::stash_lookup_symbol(&self.package_stash_value_ref_for_type("GLOBAL"), name)
+            && Self::stash_lookup_term(&self.package_stash_value_ref_for_type("GLOBAL"), name)
                 .is_none()
     }
 
