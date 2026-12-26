@@ -482,7 +482,7 @@ pub(super) fn is_slice(expr: &Expr) -> bool {
     if let Expr::MultiDimIndex { dimensions, .. } = expr {
         return dimensions
             .iter()
-            .any(|dim| super::Compiler::multidim_dim_is_slice_syntax(dim));
+            .any(super::Compiler::multidim_dim_is_slice_syntax);
     }
     let Expr::Index {
         target,
