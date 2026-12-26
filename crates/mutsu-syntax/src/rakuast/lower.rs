@@ -54,6 +54,7 @@ fn lower_normalized(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, 
     // A closure that names a code variable its block declares later sees it,
     // as after a parse (#18248).
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
+    crate::parser::later_vars::declare_early(&mut stmts);
     crate::rakuast::inline_block_var::lower_program(&mut stmts);
     // The frame-reading `nqp::p6*` ops are placed on the tree, as after a parse.
     crate::parser::p6_frame_state::lower_program(&mut stmts);

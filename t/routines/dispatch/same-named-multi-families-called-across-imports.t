@@ -4,7 +4,7 @@ use lib 't/lib';
 
 # Calls that see two multi families of one name (#23099).
 
-plan 11;
+plan 17;
 
 {
     use SameNamedFamily::First;
@@ -35,4 +35,21 @@ plan 11;
     multi sub fampick(Rat:D $a) { "script $a" }
     is fampick(1.5), 'script 1.5', "a block's own candidate joins the imported family";
     is first-calls(1.5), 'script 1.5', "... for the module's calls too";
+    is first-frame-calls(1.5), 'script 1.5', "... and for a call of the module that uses callframe";
+    is first-frame-calls(1), 'first 1', "... which still reaches the module's own candidate";
+}
+
+{
+    multi sub unit-family(Int $a) { 'int' }
+    is unit-family(1), 'int', 'a family of one block';
+}
+
+multi sub of-unit(Int $a) { 'int' }
+sub calls-unit($x) { of-unit($x) }
+sub calls-unit-frame($x) { my $frame = callframe; of-unit($x) }
+{
+    multi sub of-unit(Rat $a) { 'rat' }
+    is of-unit(1.5), 'rat', "a block's candidate joins the unit's family for the block";
+    dies-ok { calls-unit(1.5) }, "... and not for a routine outside the block";
+    dies-ok { calls-unit-frame(1.5) }, "... nor for one that uses callframe";
 }

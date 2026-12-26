@@ -167,7 +167,7 @@ impl Interpreter {
     /// and declares a `multi` of the name itself, which joins the imported
     /// family: those units see the script's family while the block's import
     /// scope is open (see [`Self::scope_main_family`], #23099).
-    // Cost: O(d), d = `defs`.
+    // Cost: O(d * j), d = `defs`, j = the families joined so far.
     pub(super) fn share_block_family_with(&mut self, name: Symbol, defs: &[Arc<FunctionDef>]) {
         let main = crate::runtime::main_unit();
         let units: HashSet<Symbol> = defs
@@ -175,6 +175,12 @@ impl Interpreter {
             .map(|def| self.io.unit_of_source(def.source_file.as_deref()))
             .filter(|unit| *unit != main)
             .collect();
+        for &unit in &units {
+            let joined = &mut self.lexicals.block_joined_families;
+            if !joined.contains(&(name, unit)) {
+                joined.push((name, unit));
+            }
+        }
         let granted: Vec<Symbol> = {
             let sharing = crate::runtime::cow_table_mut(&mut self.module.operator_import_units)
                 .entry(name)
