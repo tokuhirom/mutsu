@@ -1,0 +1,167 @@
+//! The names through which a native variable or element is read.
+//!
+//! `my $m := $n` over a `my int $n`, `my \m = $n`, the `$_` of `given $n`, and
+//! the topic or raw parameter of a loop or `.map` over a `my int @n` are the
+//! native container under another name, so `multi b(int)` takes them as it takes
+//! `$n` (#23866). A parameter that copies its argument holds a boxed value.
+
+use super::*;
+
+/// The key of the sigilless term `name`; a `$name` beside it is another variable.
+// Cost: O(n), n = bytes of the name.
+fn term_key(name: &str) -> String {
+    format!("\\{}", name.trim_start_matches('\\'))
+}
+
+impl Compiler {
+    /// The declared type of the variable `name`, or the native type of what it
+    /// is an alias of.
+    // Cost: O(1).
+    pub(super) fn declared_or_viewed_type(&self, name: &str) -> Option<&String> {
+        self.local_types
+            .get(name)
+            .or_else(|| self.native_attributes.get(name))
+            .or_else(|| self.native_views.get(name))
+    }
+
+    /// The native type of the sigilless term `name`.
+    // Cost: O(1).
+    pub(super) fn native_term_type(&self, name: &str) -> Option<&str> {
+        if self.native_views.is_empty() {
+            return None;
+        }
+        self.native_views.get(&term_key(name)).map(String::as_str)
+    }
+
+    /// Note that the scalar `name` is declared or bound here: to `source`, or
+    /// to a container of its own.
+    // Cost: O(d), d = dimensions of a subscript in `source`.
+    pub(super) fn note_native_view(&mut self, name: &str, term: bool, source: Option<&Expr>) {
+        let native = source.and_then(|source| self.viewed_native_type(source));
+        if native.is_none() && self.native_views.is_empty() {
+            return;
+        }
+        let key = if term {
+            term_key(name)
+        } else {
+            name.to_string()
+        };
+        match native {
+            Some(native) => self.native_views.insert(key, native),
+            None => self.native_views.remove(&key),
+        };
+    }
+
+    /// The native type of the container `source` names.
+    // Cost: O(d), d = dimensions of a subscript.
+    fn viewed_native_type(&self, source: &Expr) -> Option<String> {
+        match source.peel_parens() {
+            source @ (Expr::Var(_)
+            | Expr::BareWord(_)
+            | Expr::Index { .. }
+            | Expr::MultiDimIndex { .. }) => {
+                self.declared_native_arg_type(source).map(str::to_string)
+            }
+            _ => None,
+        }
+    }
+
+    /// The native type of the items a loop over `iterable` hands its body.
+    // Cost: O(1).
+    pub(super) fn native_item_type(&self, iterable: &Expr) -> Option<String> {
+        let Expr::ArrayVar(name) = iterable.peel_parens() else {
+            // `for $n { ... }`.
+            return match iterable.peel_parens() {
+                scalar @ Expr::Var(_) => self.viewed_native_type(scalar),
+                _ => None,
+            };
+        };
+        self.declared_or_viewed_type(&format!("@{name}"))
+            .filter(|element| crate::native_types::is_native_array_element_type(element))
+            .cloned()
+    }
+
+    /// Enter a body whose `$_` is an item of the native type `native`, or of
+    /// none. Returns what [`Self::leave_native_topic`] takes.
+    // Cost: O(1).
+    pub(super) fn enter_native_topic(&mut self, native: Option<String>) -> Option<String> {
+        match native {
+            Some(native) => self.native_views.insert("_".to_string(), native),
+            None => self.native_views.remove("_"),
+        }
+    }
+
+    // Cost: O(1).
+    pub(super) fn leave_native_topic(&mut self, outer: Option<String>) {
+        self.enter_native_topic(outer);
+    }
+
+    /// Note the parameters of a block whose items are of the native type
+    /// `native`: a raw or `is rw` one is the item, another a copy.
+    // Cost: O(p), p = parameters.
+    pub(super) fn note_native_params<'p>(
+        &mut self,
+        param_defs: impl IntoIterator<Item = &'p crate::ast::ParamDef>,
+        native: Option<&String>,
+    ) {
+        for def in param_defs {
+            let holds_item = def.sigilless || def.traits.iter().any(|t| t == "rw" || t == "raw");
+            let native = native.filter(|_| {
+                holds_item
+                    && !def.is_variadic()
+                    && !def.named
+                    && def.type_constraint.is_none()
+                    && !def.name.starts_with(['@', '%', '&'])
+            });
+            let key = if def.sigilless {
+                term_key(&def.name)
+            } else {
+                def.name.clone()
+            };
+            match native {
+                Some(native) => self.native_views.insert(key, native.clone()),
+                None => self.native_views.remove(&key),
+            };
+        }
+    }
+
+    /// Give the block `callee` compiles the native names around it.
+    // Cost: O(v), v = typed variables in scope.
+    pub(super) fn pass_native_views(
+        &mut self,
+        callee: &mut Compiler,
+        params: &[String],
+        param_defs: &[crate::ast::ParamDef],
+    ) {
+        let native = self.pending_callback_native.take();
+        if self.native_views.is_empty() && native.is_none() && self.local_types.is_empty() {
+            return;
+        }
+        callee.native_views = self.native_views.clone();
+        for name in params {
+            callee.native_views.remove(name);
+        }
+        callee.note_native_params(param_defs, native.as_ref());
+        callee.enter_native_topic(native.filter(|_| params.is_empty() && param_defs.is_empty()));
+        let mut natives: Vec<(Symbol, Symbol)> = callee
+            .local_types
+            .iter()
+            .filter(|(_, tc)| crate::native_types::is_native_array_element_type(tc))
+            .chain(callee.native_views.iter())
+            .map(|(name, tc)| (Symbol::intern(name), Symbol::intern(tc)))
+            .collect();
+        natives.sort_by_key(|(name, _)| name.as_str());
+        natives.dedup_by_key(|(name, _)| *name);
+        callee.code.visible_natives = natives;
+    }
+
+    /// Compile a body that was compiled as `origin` before, on its own.
+    // Cost: O(v), v = native names visible in the body.
+    pub fn seed_native_views_from(&mut self, origin: &CompiledCode) {
+        self.native_views = origin
+            .visible_natives
+            .iter()
+            .map(|(name, tc)| (name.as_str().to_string(), tc.as_str().to_string()))
+            .collect();
+    }
+}

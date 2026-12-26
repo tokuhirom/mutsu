@@ -1709,6 +1709,7 @@ impl Compiler {
             {
                 sub_compiler.local_types.remove(name);
             }
+            self.pass_native_views(&mut sub_compiler, params, param_defs);
         }
         sub_compiler.seed_native_int_param_types(param_defs);
         sub_compiler.seed_param_decl_types(param_defs);

@@ -404,6 +404,7 @@ impl Compiler {
                 && (Self::is_closure_literal_arg(Self::unwrap_named_arg_value(arg))
                     || matches!(mname.as_str(), "then" | "tap" | "act" | "start"));
             self.pending_immutable_topic_block = immutable_topic_cb && Self::is_bare_block_arg(arg);
+            self.pending_callback_native = self.callback_native_type(target, &mname, arg);
             self.pending_topic_site_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
@@ -413,6 +414,7 @@ impl Compiler {
             self.lazy_named_arg_value = 0;
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
+            self.pending_callback_native = None;
             self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
             });
@@ -697,6 +699,20 @@ impl Compiler {
         matches!(mname, "map" | "grep" | "first")
             && self
                 .receiver_provably_yields_bare_items(super::list_item_cells::behind_pairs(target))
+    }
+
+    /// The native type of the items `target.name` calls its block `arg` with.
+    // Cost: O(1).
+    fn callback_native_type(&self, target: &Expr, name: &str, arg: &Expr) -> Option<String> {
+        (matches!(name, "map" | "grep" | "first")
+            && matches!(
+                arg,
+                Expr::AnonSub { is_block: true, .. }
+                    | Expr::AnonSubParams { .. }
+                    | Expr::Lambda { .. }
+            ))
+        .then(|| self.native_item_type(target))
+        .flatten()
     }
 
     /// A receiver whose syntax says nothing about whether its elements are
@@ -1163,6 +1179,7 @@ impl Compiler {
                 && (Self::is_closure_literal_arg(Self::unwrap_named_arg_value(arg))
                     || matches!(mname.as_str(), "then" | "tap" | "act" | "start"));
             self.pending_immutable_topic_block = immutable_topic_cb && Self::is_bare_block_arg(arg);
+            self.pending_callback_native = self.callback_native_type(target, &mname, arg);
             self.pending_topic_site_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
@@ -1173,6 +1190,7 @@ impl Compiler {
             }
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
+            self.pending_callback_native = None;
             self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
             });

@@ -359,11 +359,13 @@ impl Compiler {
                         pointy_rw,
                     })
                 };
+                let topic_native = self.native_item_type(topic);
                 let topic_scope = self.enter_topic_slot_scope(
                     topic_slot,
                     topic_readonly,
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
+                let outer_native = self.enter_native_topic(topic_native);
                 let is_statement_modifier = *is_statement_modifier;
                 // The `given` op itself is where a clause of the body ends.
                 self.with_value_let_frame(body, |c| {
@@ -373,6 +375,7 @@ impl Compiler {
                         c.compile_block_inline(body)
                     }
                 });
+                self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
                     self.code.emit(OpCode::GivenLeave);

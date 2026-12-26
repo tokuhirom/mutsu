@@ -117,10 +117,7 @@ impl Compiler {
             return None;
         };
         let array = format!("@{name}");
-        let element = self
-            .local_types
-            .get(&array)
-            .or_else(|| self.native_attributes.get(&array))?;
+        let element = self.declared_or_viewed_type(&array)?;
         (crate::native_types::is_native_array_element_type(element)
             && assigned_element::is_single_subscript(index))
         .then_some(element.as_str())
@@ -221,10 +218,6 @@ impl Compiler {
     /// The native kind of the scalar `name`.
     // Cost: O(1).
     fn native_kind_of_variable(&self, name: &str) -> Option<NativeKind> {
-        NativeKind::of(
-            self.local_types
-                .get(name)
-                .or_else(|| self.native_attributes.get(name))?,
-        )
+        NativeKind::of(self.declared_or_viewed_type(name)?)
     }
 }

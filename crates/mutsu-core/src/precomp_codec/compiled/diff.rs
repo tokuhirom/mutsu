@@ -136,6 +136,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         pointy_alias_param,
         immutable_topic,
         topic_site_decided,
+        visible_natives,
         writes_topic,
         declared_in_routine,
         declared_in_role,

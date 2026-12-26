@@ -690,6 +690,7 @@ impl Compiler {
                             // As for a non-final declaration (#21120).
                             self.local_types.remove(name.as_str());
                         }
+                        self.note_native_view(name, marks.sigilless_decl, None);
                         if marks.bound && (name.starts_with('@') || name.starts_with('%')) {
                             // Bind context for @/% variables (e.g. `my %h := :{ }`):
                             // use SetLocal with MarkBindContext and MarkVarDeclContext
