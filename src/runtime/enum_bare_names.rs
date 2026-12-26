@@ -364,22 +364,7 @@ impl crate::runtime::type_state::TypeState {
         let Some(pkg_name) = self.is_poisoned_enum_alias(name) else {
             return Ok(());
         };
-        // A `my` enum's key carries its declaration site: name it as written.
-        let pkg_name = crate::value::type_arg_display_name(pkg_name).into_owned();
-        let message = format!(
-            "Cannot directly use poisoned alias '{name}' because it was declared by \
-             several enums. Please access it via explicit package name like: \
-             '{pkg_name}::{name}'"
-        );
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message.clone()));
-        attrs.insert("alias".to_string(), Value::str(name.to_string()));
-        attrs.insert("package-name".to_string(), Value::str(pkg_name));
-        attrs.insert("package-type".to_string(), Value::str("enum".to_string()));
-        let ex = Value::make_instance(crate::sym!("X::PoisonedAlias"), attrs);
-        let mut err = crate::value::RuntimeError::new(message);
-        err.exception = Some(Box::new(ex));
-        Err(err)
+        Err(crate::value::RuntimeError::poisoned_enum_alias(name, pkg_name))
     }
 }
 

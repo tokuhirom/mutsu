@@ -346,6 +346,7 @@ impl Compiler {
             // are stored into the hash -> a closure value escapes the frame.
             if let Some(val_expr) = val_opt {
                 self.with_escape(true, |c| c.compile_expr(val_expr));
+                self.keep_slice_containers(val_expr);
             } else {
                 self.code.emit(OpCode::LoadTrue);
             }

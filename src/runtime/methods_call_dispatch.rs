@@ -561,7 +561,9 @@ impl Interpreter {
             let storage = self
                 .types.positional_subclass_list_source(class_name.as_str(), &storage, method)
                 .unwrap_or(storage);
-            return self.call_method_with_values(storage, method, args);
+            return self
+                .call_method_with_values(storage, method, args)
+                .map_err(|err| self.name_list_subclass(err, class_name.as_str(), method));
         }
         // Scalar-native-backed instance delegation, the interpreter-entry
         // twin of the one in `vm_call_method_ops.rs` -- see

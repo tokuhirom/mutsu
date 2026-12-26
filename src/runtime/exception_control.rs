@@ -20,7 +20,7 @@ pub(super) fn is_control_class(class: &str) -> bool {
 /// Whether `target` is a control exception the program built with `.new`: one
 /// a construct raised carries the backtrace of where that happened.
 // Cost: O(1).
-fn is_hand_built_control(target: &Value) -> bool {
+pub(crate) fn is_hand_built_control(target: &Value) -> bool {
     matches!(target.view(), ValueView::Instance { class_name, attributes, .. }
         if is_control_class(class_name.as_str())
             && !attributes.as_map().contains_key(crate::sym!("backtrace"))
@@ -34,6 +34,12 @@ fn is_raised_control(target: &Value) -> bool {
     matches!(target.view(), ValueView::Instance { class_name, attributes, .. }
         if is_control_class(class_name.as_str())
             && attributes.as_map().contains_key(crate::sym!("backtrace")))
+}
+
+/// The error for a control exception that no `CONTROL` block is there to take.
+// Cost: O(1).
+pub(crate) fn no_control_handler() -> RuntimeError {
+    RuntimeError::typed_msg("X::ControlFlow", "control exception without handler")
 }
 
 /// The control signal a built-in `CX::*` class stands for, when the signal
@@ -261,7 +267,81 @@ impl Interpreter {
         &mut self,
         value: &Value,
     ) -> Option<Result<Value, RuntimeError>> {
-        is_hand_built_control(value).then(|| self.exception_control(value, "throw"))
+        self.throws_as_control(value)
+            .then(|| self.exception_control(value, "throw"))
+    }
+
+    /// Whether throwing `value` offers it to the CONTROL handlers: a control
+    /// exception the program built, or an instance of a class of its own that
+    /// does `X::Control`. A subclass of `CX::Warn` is a warning.
+    // Cost: O(1) for a value that is no instance of a user class; O(d)
+    // otherwise, d = its MRO.
+    pub(crate) fn throws_as_control(&mut self, value: &Value) -> bool {
+        if is_hand_built_control(value) {
+            return true;
+        }
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return false;
+        };
+        let class = class_name.as_str();
+        if !self.types.registry().classes.contains_key(class) {
+            return false;
+        }
+        let warn = crate::sym!("CX::Warn");
+        self.class_does_role(class, "X::Control") && !self.types.class_mro(class).contains(&warn)
+    }
+
+    /// `self!throw` of the Failure `value` when it carries a control exception,
+    /// which is offered to the CONTROL handlers first. `Ok` when one of them
+    /// resumed it; `None` for any other value. A handled Failure counts only
+    /// with `include_handled`.
+    // Cost: O(1) unless `value` is such a Failure; then as
+    // [`Self::exception_control`].
+    pub(crate) fn throw_failed_control(
+        &mut self,
+        value: &Value,
+        include_handled: bool,
+    ) -> Option<Result<(), RuntimeError>> {
+        let held = value.deref_container();
+        if !crate::value::failure_class::is_failure_value(&held)
+            || (!include_handled && held.is_failure_handled())
+        {
+            return None;
+        }
+        let ValueView::Instance { attributes, .. } = held.view() else {
+            return None;
+        };
+        let exception = attributes
+            .as_map()
+            .get(crate::sym!("exception"))
+            .cloned()?;
+        if !self.throws_as_control(&exception) {
+            return None;
+        }
+        held.mark_failure_handled();
+        Some(self.exception_control(&exception, "throw").map(drop))
+    }
+
+    /// `.resume` of `target`. Only the exception a running handler was given
+    /// resumes, and never one that leaves a loop or a routine.
+    // Cost: O(1).
+    fn resume_exception(&self, target: &Value) -> RuntimeError {
+        let has_backtrace = matches!(target.view(), ValueView::Instance { attributes, .. }
+            if attributes.as_map().contains_key(crate::sym!("backtrace")));
+        if self.control.handled_exceptions.is_empty() {
+            return RuntimeError::new(if has_backtrace {
+                "Too late to resume this exception"
+            } else {
+                "Can only resume an exception object"
+            });
+        }
+        let leaves = matches!(target.view(), ValueView::Instance { class_name, .. }
+            if matches!(class_name.as_str(), "CX::Next" | "CX::Last" | "CX::Redo" | "CX::Return"));
+        // One the program built and threw goes on after its `.throw`.
+        if leaves && Interpreter::has_empty_backtrace(target) {
+            return RuntimeError::new("This exception is not resumable");
+        }
+        RuntimeError::resume_signal()
     }
 
     /// [`Self::exception_control`], with `restamp` saying whether a backtrace
@@ -275,11 +355,21 @@ impl Interpreter {
         restamp: bool,
     ) -> Result<Value, RuntimeError> {
         if method == "resume" {
-            return Err(RuntimeError::resume_signal());
+            return Err(self.resume_exception(target));
         }
         // `$exc.fail` is `fail $exc`: a Failure carrying the exception, which
         // throws only when sunk or used unhandled.
         if method == "fail" {
+            // `try self.throw` gives the Failure its exception: for a control
+            // exception that no handler takes, the error saying so.
+            if self.throws_as_control(target) {
+                return match self.exception_control(target, "throw") {
+                    Err(err) if err.control.is_none() && err.exception.is_some() => {
+                        self.builtin_fail(&[err.exception_value()])
+                    }
+                    other => other,
+                };
+            }
             return self.builtin_fail(std::slice::from_ref(target));
         }
         // `.throw` and `.die` of the exception a CONTROL block was given throw
@@ -325,10 +415,7 @@ impl Interpreter {
         // `CONTROL` block takes it, or nothing does (#23645).
         if hand_built {
             if self.control.control_handlers.is_empty() {
-                return Err(RuntimeError::typed_msg(
-                    "X::ControlFlow",
-                    "control exception without handler",
-                ));
+                return Err(no_control_handler());
             }
             let mut err = RuntimeError::new(msg);
             err.control = Some(crate::value::Control::Done);
@@ -372,10 +459,18 @@ impl Interpreter {
         } else {
             crate::runtime::exception_message::stamp_thrown_exception_message(&target, &err.message)
         }));
+        let warn_subclass = cn != "CX::Warn" && self.types.class_mro(&cn).iter().any(|p| *p == crate::sym!("CX::Warn"));
+        if does_x_control
+            && !warn_subclass
+            && method == "throw"
+            && self.control.control_handlers.is_empty()
+            && self.types.registry().classes.contains_key(&cn)
+        {
+            return Err(no_control_handler());
+        }
         // A control exception of a user-declared class runs the active CONTROL
         // handlers at the throw site, so a handler's `.resume` continues after
         // the `.throw` (the built-in `CX::*` signals unwind as before).
-        let warn_subclass = cn != "CX::Warn" && self.types.class_mro(&cn).iter().any(|p| *p == crate::sym!("CX::Warn"));
         if does_x_control
             && method == "throw"
             && !self.control.control_handlers.is_empty()

@@ -3,10 +3,12 @@
 //! or a declaration can spell `<name>` too (`{ say $<name> }`, `'<name>'`,
 //! `:my $x = %h<name>;`), and `$<name>` in the pattern is a capture.
 
-/// One plain rule call.
+/// One plain rule call, `<name>`, `<::name>` or `<alias=name>`.
 struct RuleCall {
     /// Byte range of the rule's name.
     name: std::ops::Range<usize>,
+    /// Where the callee starts: at the name, or at the `::` of `<::name>`.
+    from: usize,
     /// `<?name>` or `<!name>`, which captures nothing.
     assertion: bool,
 }
@@ -37,7 +39,7 @@ pub fn bind_rule_calls(
         let Some(target) = target(name) else {
             continue;
         };
-        out.push_str(&pattern[copied..call.name.start]);
+        out.push_str(&pattern[copied..call.from]);
         if !call.assertion {
             out.push_str(name);
             out.push_str("=.");
@@ -92,6 +94,21 @@ fn plain_rule_calls(pattern: &str) -> Vec<RuleCall> {
                 j += usize::from(assertion);
                 let dotted = matches!(chars.get(j), Some('.' | '&'));
                 j += usize::from(dotted);
+                // `<alias=name>` calls `name`.
+                while !dotted
+                    && let end = name_end(&chars, j)
+                    && end > j
+                    && chars.get(end) == Some(&'=')
+                    && chars
+                        .get(end + 1)
+                        .is_some_and(|c| c.is_alphabetic() || matches!(c, '_' | ':'))
+                {
+                    j = end + 1;
+                }
+                let from = j;
+                if !dotted && chars.get(j) == Some(&':') && chars.get(j + 1) == Some(&':') {
+                    j += 2;
+                }
                 let end = name_end(&chars, j);
                 if end == j {
                     i += 1;
@@ -109,6 +126,7 @@ fn plain_rule_calls(pattern: &str) -> Vec<RuleCall> {
                 if plain && !dotted {
                     calls.push(RuleCall {
                         name: byte(j)..byte(end),
+                        from: byte(from),
                         assertion,
                     });
                 }
@@ -234,6 +252,8 @@ mod tests {
         assert_eq!(bound("<c(1)><c: 2>"), "<c=.P::&c(1)><c=.P::&c: 2>");
         assert_eq!(bound("$<x>=<c>"), "$<x>=<c=.P::&c>");
         assert_eq!(bound("# it's\n<c>"), "# it's\n<c=.P::&c>");
+        assert_eq!(bound("<x=c>"), "<x=c=.P::&c>");
+        assert_eq!(bound("<::c><x=::c>"), "<c=.P::&c><x=c=.P::&c>");
         assert_eq!(bound("é<c>"), "é<c=.P::&c>");
     }
 
@@ -242,7 +262,8 @@ mod tests {
         for pattern in [
             "<.c>",
             "<&c>",
-            "<x=c>",
+            "<x=.c>",
+            "<x=&c>",
             "<c=.P::&c>",
             "<cc>",
             "<c-d>",
