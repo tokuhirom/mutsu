@@ -852,6 +852,21 @@ impl Interpreter {
                 .get(crate::symbol::wk::hash_storage())
                 .cloned()
                 .unwrap_or_else(|| Value::hash(ValueMap::default()));
+            // An `is Hash[V, K]` instance files its entries by key object.
+            let key_type = match storage.view() {
+                ValueView::Hash(map) => map.key_type.clone(),
+                _ => None,
+            };
+            let object_key = match key_type {
+                Some(key_type) => {
+                    let key = idx_val.deref_container();
+                    Some(loan_env!(self, prepare_object_hash_key(&key_type, key))?)
+                }
+                None => None,
+            };
+            let key = object_key
+                .as_ref()
+                .map_or(key, crate::runtime::utils::value_which_key);
             let old = match storage.view() {
                 ValueView::Hash(map) => map
                     .get(&key)
@@ -874,11 +889,20 @@ impl Interpreter {
                 self.decrement_value_smart(&effective)?
             };
             let new_val = wrap_element_result(new_val);
-            attributes.with_attr_mut("__mutsu_hash_storage", |st| {
-                st.with_hash_mut(|gc| {
-                    crate::value::gc_data_mut(gc).insert(key.clone(), new_val.clone());
+            if let Some(object_key) = object_key {
+                let args = [object_key, new_val.clone()];
+                if let Some(stored) =
+                    self.try_hash_storage_delegate_mut(&name, &cont, "ASSIGN-KEY", &args)
+                {
+                    stored?;
+                }
+            } else {
+                attributes.with_attr_mut("__mutsu_hash_storage", |st| {
+                    st.with_hash_mut(|gc| {
+                        crate::value::gc_data_mut(gc).insert(key.clone(), new_val.clone());
+                    });
                 });
-            });
+            }
             self.stack
                 .push(if return_new { new_val } else { effective });
             return Ok(());

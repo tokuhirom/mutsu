@@ -133,7 +133,7 @@ fn is_failure(arg: &Value) -> bool {
 /// The `Int` an argument that does `Int` stands for: a `Bool`, an `Int`-valued
 /// enum or an instance of a user subclass of `Int`.
 // Cost: O(1), a tag probe (and an attribute read for an instance).
-fn int_of(arg: &Value) -> Option<Value> {
+pub(crate) fn int_of(arg: &Value) -> Option<Value> {
     match arg.view() {
         ValueView::Bool(b) => Some(Value::int(i64::from(b))),
         ValueView::Enum {
