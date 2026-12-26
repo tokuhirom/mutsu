@@ -98,9 +98,15 @@ pub(crate) fn promise_cause_value(reason: Value) -> Value {
     if is_exception_object(&reason) {
         return reason;
     }
-    let text = reason.to_string_value();
+    adhoc_of(reason)
+}
+
+/// An `X::AdHoc` whose payload is `payload`.
+// Cost: O(n), n = the payload's string length.
+pub(crate) fn adhoc_of(payload: Value) -> Value {
+    let text = payload.to_string_value();
     let mut attrs = HashMap::new();
-    attrs.insert("payload".to_string(), reason);
+    attrs.insert("payload".to_string(), payload);
     attrs.insert("message".to_string(), Value::str(text));
     Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }

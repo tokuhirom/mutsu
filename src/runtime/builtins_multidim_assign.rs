@@ -100,7 +100,11 @@ impl Interpreter {
         let target = call.invocant.deref_container();
         let method = call.method.to_string_value();
         let method_args = Self::sub_call_args_from_value(call.method_args);
-        if let Some(keys) = crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(call.index) {
+        // An endless range among the indices needs the size of the array.
+        if !crate::vm::vm_positional_index_key::names_endless_range(call.index)
+            && let Some(keys) =
+                crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(call.index)
+        {
             return self.index_assign_method_lvalue_slice(args, call.index_pos, keys, positional);
         }
         let index = call.index.clone();
@@ -1222,6 +1226,10 @@ impl Interpreter {
                 // The one `DELETE-POS` routine: the slot becomes a hole (it
                 // reads `(Any)`, `:exists` is False) and trailing holes go.
                 crate::runtime::methods_subscript_protocol::delete_pos_in_array_data(data, idx as usize, shaped)
+            }
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+                crate::runtime::refuse_quanthash_removal(&container)?;
+                Self::delete_from_container(&mut container.clone(), index, "Any")?
             }
             _ => return Ok(absent_default.unwrap_or(Value::NIL)),
         };

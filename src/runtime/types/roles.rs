@@ -1028,18 +1028,18 @@ impl Interpreter {
                             break;
                         }
                     };
-                    let raw = match self.class_attr_assignment_source(
-                        attr.type_constraint.as_deref(),
-                        *sigil,
-                        raw,
-                    ) {
-                        Ok(raw) => raw,
-                        Err(e) => {
-                            refused = Some(e);
-                            break;
+                    let constraint = mixed_in_constraint(attr, Some(&mixins));
+                    if matches!(sigil, '@' | '%') {
+                        match self.role_default_container(role_name, attr, constraint, raw) {
+                            Ok(value) => value,
+                            Err(e) => {
+                                refused = Some(e);
+                                break;
+                            }
                         }
-                    };
-                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(raw, *sigil)
+                    } else {
+                        raw
+                    }
                 } else {
                     // Default value based on sigil: @ -> [], % -> {}, $ -> the
                     // type object. An uninitialised scalar attribute is `Any`

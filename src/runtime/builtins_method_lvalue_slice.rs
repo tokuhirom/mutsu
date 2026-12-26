@@ -28,8 +28,17 @@ impl Interpreter {
     /// `index` resolved against the elements of the Array `container`: `*-1`
     /// is the last one's, `*` and `1..*` are lists of indices. Any other
     /// index, and one into a container that is no Array, passes unchanged.
-    // Cost: O(1), O(n) for `*` or an open Range, n = elements of `container`.
+    /// The indices of a list become one flat list (`(1..2, 4)`, `(0, 2..*)`).
+    // Cost: O(1), O(k) for a list of k indices, O(n) for `*` or an open Range,
+    // n = elements of `container`.
     pub(super) fn length_relative_store_index(&mut self, index: Value, container: &Value) -> Value {
+        if index.is_array_view_value() {
+            return crate::vm::vm_positional_index_key::flat_store_indices(
+                index,
+                Some(container),
+                std::iter::empty(),
+            );
+        }
         let relative = matches!(index.view(), ValueView::Sub(_) | ValueView::Whatever)
             || crate::runtime::utils::subscript_range_end_unbounded(&index);
         if !relative {

@@ -65,24 +65,23 @@ is winner(Q14, "a b c"), 'lit:a b ', 'sigspace whitespace is a fate';
 grammar Q15 { token TOP { <x> | 'ab' }; token x { [ 'a' | 'abc' ]* 'd' } }
 is winner(Q15, "aabcd"), 'x:aabcd', 'every path of a looped alternation is followed';
 
-# #9637: a bounded `** min..max` never measures past `min(min+1, max)`
-# repeats, and (like any quantifier) never contributes to `litlen` either —
-# so a same-or-shorter literal sibling wins the `litlen` tie-break. Checked
-# against `raku` (subject is 'a' x 5 throughout).
+# A bounded `** min..max` measures up to `max` repeats (rakudo 2026.07 stopped
+# at `min + 1`, #9637), and, like any quantifier, adds nothing to `litlen`: a
+# literal sibling of the same length wins the tie-break.
 grammar Q16 { token TOP { <x> | 'aaa' }; token x { 'a' ** 2..4 } }
-is winner(Q16, "aaaaa"), 'lit:aaa', 'a bounded range measures min(min+1,max), not max';
+is winner(Q16, "aaaaa"), 'x:aaaa', 'a bounded range measures up to its max';
 
 grammar Q17 { token TOP { <x> | 'aaa' }; token x { 'a' ** 3 } }
-is winner(Q17, "aaaaa"), 'lit:aaa', 'an exact count never contributes to litlen either';
+is winner(Q17, "aaaaa"), 'lit:aaa', 'an exact count never contributes to litlen';
 
 grammar Q18 { token TOP { <x> | 'aaa' }; token x { 'a' ** 0..4 } }
-is winner(Q18, "aaaaa"), 'lit:aaa', 'a min of 0 caps the measured prefix at 1';
+is winner(Q18, "aaaaa"), 'x:aaaa', 'a min of 0 measures up to the max as well';
 
-grammar Q19 { token TOP { <x> | 'aa' }; token x { 'a' ** 1..4 } }
-is winner(Q19, "aaaaa"), 'lit:aa', 'min(min+1,max) still ties the litlen tie-break';
+grammar Q19 { token TOP { <x> | 'aaaa' }; token x { 'a' ** 1..4 } }
+is winner(Q19, "aaaaa"), 'lit:aaaa', 'a range that ties a literal loses the litlen tie-break';
 
 grammar Q20 { token TOP { <x> | 'aa' }; token x { 'a' ** 2..4 } }
-is winner(Q20, "aaaaa"), 'x:aaaa', 'a genuinely longer measured prefix still wins outright';
+is winner(Q20, "aaaaa"), 'x:aaaa', 'a longer measured prefix wins outright';
 
 # The #9617 shape, as `regex` and as `token`.
 grammar R1 { token TOP { <A> }; regex A { '{' [ <A> | . ]*? '}' } }

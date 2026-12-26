@@ -829,7 +829,7 @@ pub(crate) use self::call_site::CallSite;
 pub(crate) use self::callframe_stack::{LightCallerFrame, LightFrameStub};
 pub(crate) use self::locals::Locals;
 pub(crate) use self::methods_subscript_protocol::{
-    refuse_map_assignment, refuse_map_assignment_of, refuse_map_removal,
+    refuse_map_assignment, refuse_map_assignment_of, refuse_map_removal, refuse_quanthash_removal,
 };
 pub(crate) use self::output_sink::OutputSink;
 pub(crate) use self::regex_types::*;
@@ -1378,14 +1378,12 @@ pub(crate) enum AttrSeed {
 /// One pre-derived step of a construction phase (BUILD or TWEAK) — see
 /// `NativeCtorPlan::{build_steps, tweak_steps}`.
 pub(crate) enum ConstructionPhaseStep {
-    /// A role-composed submethod at this MRO level, with its owning role and
-    /// already-collected candidates (what `ordered_role_submethods_for_class`
-    /// re-derived per construction). One def for a plain submethod; every
-    /// candidate of a `multi submethod`, of which one is dispatched per
-    /// construction (`pick_role_phase_candidate`).
+    /// A role-composed `submethod` at this MRO level, with its owning role
+    /// (what `ordered_role_submethods_for_class` re-derived per construction).
+    /// The candidates of a `multi submethod` are a `Class` step instead.
     Role {
         role_name: String,
-        defs: Vec<MethodDef>,
+        def: Box<MethodDef>,
         /// The MRO class this step composes into.
         owner: crate::symbol::Symbol,
     },

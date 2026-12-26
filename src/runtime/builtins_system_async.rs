@@ -343,7 +343,7 @@ impl Interpreter {
                     Ok(None) => return Err(crate::runtime::methods_promise::channel_receive_closed_error()),
                     Ok(Some(value)) => results.push(value),
                     Err(cause) => {
-                        let ex = Self::as_exception_value(cause);
+                        let ex = crate::runtime::promise_errors::promise_cause_value(cause);
                         let mut err = RuntimeError::new(ex.to_string_value());
                         err.exception = Some(Box::new(ex));
                         return Err(err);

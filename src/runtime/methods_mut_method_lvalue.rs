@@ -606,6 +606,29 @@ impl Interpreter {
             )));
         }
 
+        // `@a.push(3) = 5` assigns to the Array the call answers: `@a` itself
+        // here, the removed elements for `@a.splice(1, 2) = 5`.
+        let receiver = target.clone().into_deref();
+        if let Some(current) = Self::composed_current_view(&receiver) {
+            return self.assign_method_lvalue_with_values(
+                target_var,
+                current,
+                method,
+                method_args,
+                value,
+                preserve_hash_entries,
+            );
+        }
+        let is_aggregate = |held: &Value| match held.view() {
+            ValueView::Hash(_) => true,
+            ValueView::Array(_, kind) => kind.is_real_array(),
+            _ => false,
+        };
+        if is_aggregate(&receiver) && !matches!(method, "AT-KEY" | "AT-POS") {
+            return self.assign_to_aggregate_answer(target_var, receiver, method, method_args, value);
+        }
+        let mixed_aggregate =
+            matches!(receiver.view(), ValueView::Mixin(inner, _) if is_aggregate(inner));
         // Preserve existing accessor/setter assignment behavior for concrete
         // variables. `AT-KEY`/`AT-POS` are element accessors, never setters:
         // `$obj.AT-KEY($k) = $v` means "set element $k", so skip this setter
@@ -618,6 +641,7 @@ impl Interpreter {
         // (`I.in(%h, "a") = 1` called `in(1)`), so it must not be hijacked here.
         if let Some(var_name) = target_var
             && !method_args.is_empty()
+            && !mixed_aggregate
             && !matches!(method, "AT-KEY" | "AT-POS")
             && !self.setter_convention_would_preempt_lvalue_return(&target, method, &method_args)?
         {
@@ -841,23 +865,19 @@ impl Interpreter {
                 {
                     return assigned;
                 }
-                let was_lvalue = self.in_lvalue_assignment;
-                self.in_lvalue_assignment = true;
-                let saved_sources = self.dispatch.take_pending_call_arg_sources();
-                let result = self.call_method_with_values(target.clone(), method, method_args);
-                self.dispatch.set_pending_call_arg_sources(saved_sources);
-                self.in_lvalue_assignment = was_lvalue;
-                let result = result?;
+                let result = self.call_lvalue_method(target.clone(), method, method_args)?;
                 if let Some(assigned) = self.assign_lvalue_container(&result, value.clone()) {
                     return assigned;
                 }
-                if let Some(stored) = self.store_into_aggregate_lvalue(&result, value)? {
+                // `@a.push(3) = 5` answers `@a` with its roles.
+                let result = match result.view() {
+                    ValueView::Mixin(inner, _) if is_aggregate(inner) => inner.as_ref().clone(),
+                    _ => result,
+                };
+                if let Some(stored) = self.store_into_returned_aggregate(&result, value)? {
                     return Ok(stored);
                 }
-                return Err(RuntimeError::new(format!(
-                    "X::Assignment::RO: cannot assign through .{} on non-instance",
-                    method
-                )));
+                return Err(self.assignment_ro_error_for(result));
             }
             // `$a.AT-POS(0) = v` on a plain scalar value: a non-positional
             // invocant is its own 0th element (`Any.AT-POS`), and the call
@@ -1728,6 +1748,51 @@ impl Interpreter {
 
         // The method body doesn't directly expose an attribute.
         self.store_into_method_answer(&target, method, method_args, target_var, value)
+    }
+
+    /// Call `method` on the left of an assignment, so that it answers the
+    /// container it names.
+    // Cost: the method's dispatch and body.
+    fn call_lvalue_method(
+        &mut self,
+        receiver: Value,
+        method: &str,
+        method_args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let was_lvalue = std::mem::replace(&mut self.in_lvalue_assignment, true);
+        // They describe the assignment's operands, not this call's arguments.
+        let saved_sources = self.dispatch.take_pending_call_arg_sources();
+        let answer = self.try_compiled_method_or_interpret(receiver, method, method_args);
+        self.dispatch.set_pending_call_arg_sources(saved_sources);
+        self.in_lvalue_assignment = was_lvalue;
+        answer
+    }
+
+    /// Call `method` on the Array or Hash `receiver` and assign `value` to the
+    /// Array or Hash it answers. Any other answer has no container.
+    // Cost: that of the method called, plus O(n), n = elements stored.
+    fn assign_to_aggregate_answer(
+        &mut self,
+        target_var: Option<&str>,
+        receiver: Value,
+        method: &str,
+        method_args: Vec<Value>,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let owner = self.dispatch_owner_name(&receiver);
+        if self.has_user_method_sym(owner, Symbol::intern(method)) {
+            // `augment class Array { method mid is rw { self[1] } }`.
+            let answer = self.call_lvalue_method(receiver, method, method_args)?;
+            return self.assign_through_rw_result(answer, value);
+        }
+        let answer = match target_var {
+            Some(name) => self.call_method_mut_with_values(name, receiver, method, method_args),
+            None => self.call_method_with_values(receiver, method, method_args),
+        }?;
+        if let Some(stored) = self.store_into_aggregate_lvalue(&answer, value)? {
+            return Ok(stored);
+        }
+        Err(self.assignment_ro_error_for(answer))
     }
 
     /// Run an instance's method and store `value` into the container it answers.

@@ -3427,6 +3427,13 @@ impl Interpreter {
                 self.stack.push(deitemized);
                 *ip += 1;
             }
+            // Cost: O(1) (one slot read or one env probe).
+            OpCode::ListInfixItem { variable, slot } => {
+                let list = self.stack.pop().unwrap_or(Value::NIL);
+                let operand = self.list_infix_item(code, *variable, *slot, list);
+                self.stack.push(operand);
+                *ip += 1;
+            }
             // Cost: O(1) (one slot-tag or env probe; an Instance/Mixin operand adds a method-table probe).
             OpCode::ItemizeVar { name_idx, slot } => {
                 // Itemize a scalar variable's value for `@a = $var`, UNLESS the
@@ -3438,14 +3445,7 @@ impl Interpreter {
                 // unitemized. The tag travels with snapshots and cross-frame
                 // writes, so no second mutable cache can go stale. Other
                 // value kinds and names still use the env marker.
-                let is_bound_decont = self.itemize_var_reads_bound_decont(code, *name_idx, *slot)
-                    || {
-                        // A process-level dynamic bound with `PROCESS::<$X> := v`
-                        // has no container, from whichever frame it is read.
-                        let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
-                        var_name.trim_start_matches('$').starts_with('*')
-                            && self.scalar_name_has_no_container(var_name)
-                    };
+                let is_bound_decont = self.variable_has_no_container(code, *name_idx, *slot);
                 let result = if is_bound_decont {
                     val
                 } else {
@@ -5605,6 +5605,7 @@ impl Interpreter {
                 is_positional,
                 raw_list_elem,
             } => {
+                self.view_composed_aggregate_operand(1);
                 self.with_key_site(code, *ip, 0, |vm| {
                     vm.exec_index_autovivify_lazy_op_raw_list_elem(
                         true,
@@ -5616,6 +5617,7 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices.
             OpCode::IndexTailElem { is_positional } => {
+                self.view_composed_aggregate_operand(1);
                 if *is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }

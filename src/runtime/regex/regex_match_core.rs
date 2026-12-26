@@ -69,7 +69,8 @@ fn collect_named_captures_in_atom(atom: &RegexAtom, out: &mut HashSet<String>) {
                 }
                 return;
             }
-            if !spec.silent {
+            // `<!>` never matches and names no rule.
+            if !spec.silent && spec.lookup_name != "!" {
                 // A non-suppressing alias captures under BOTH names, so both are
                 // quantified here — `[ <tags=tag-directive> ]+` must leave
                 // `$/<tag-directive>` a LIST, not a bare Match (YAMLish reads

@@ -58,7 +58,7 @@ impl Interpreter {
     /// to the classes behind `owner`, as they do in a plain call that reached
     /// `owner`'s method.
     // Cost: as `push_method_dispatch_frame` plus the method's own body.
-    fn run_method_of_mro_level(
+    pub(super) fn run_method_of_mro_level(
         &mut self,
         receiver_class: &str,
         (owner, def): (Symbol, MethodDef),
@@ -72,6 +72,16 @@ impl Interpreter {
         } else {
             receiver_class
         };
+        if def.is_multi
+            && let Some(result) =
+                self.run_proto_from_class(&invocant, deferral_class, method, &args)
+        {
+            let attrs = match invocant.view() {
+                ValueView::Instance { attributes, .. } => attributes.to_map(),
+                _ => attrs,
+            };
+            return result.map(|value| (value, attrs));
+        }
         let pushed = self.push_method_dispatch_frame(
             deferral_class,
             method,
