@@ -824,9 +824,17 @@ impl SpecBody {
                     }
                     // `%!h = e` (`vm_spec_exec_attr_hash`).
                     Some(OpCode::SetGlobal(name_idx, _)) => {
-                        let k = super::vm_spec_exec_attr_hash::attr_hash_name(body, *name_idx)?;
                         i += 1;
-                        SOp::AttrHashAssign(k)
+                        // `@!a = e` (`vm_spec_exec_attr_array`).
+                        if let Some(k) =
+                            super::vm_spec_exec_attr_array::attr_array_name(body, *name_idx)
+                        {
+                            SOp::AttrArrayAssign(k)
+                        } else {
+                            SOp::AttrHashAssign(super::vm_spec_exec_attr_hash::attr_hash_name(
+                                body, *name_idx,
+                            )?)
+                        }
                     }
                     _ => return None,
                 },

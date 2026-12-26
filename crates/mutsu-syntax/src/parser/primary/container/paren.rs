@@ -447,9 +447,10 @@ fn paren_sections_tail(
             if input_rest[..input_rest.len() - input.len()].contains(['\n', '\r'])
                 && crate::parser::stmt::next_line_opens_with_plain_term(input)
             {
-                return Err(PError::fatal(
+                return Err(PError::fatal_at(
                     "X::Syntax::Confused: Two terms in a row across lines (missing semicolon or comma?)"
                         .to_string(),
+                    input_rest,
                 ));
             }
             return Err(PError::expected_at(

@@ -137,6 +137,12 @@ impl crate::runtime::Interpreter {
         if matches!(value.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
             return Ok(value.clone());
         }
+        // A role mixed into a number is not part of its value.
+        if let ValueView::Mixin(inner, _) = value.view()
+            && matches!(inner.view(), ValueView::Int(_) | ValueView::BigInt(_))
+        {
+            return Ok(Value::clone(inner.as_ref()));
+        }
         let int = self.call_method_with_values(value.clone(), "Int", vec![])?;
         Self::sink_failure_to_error(int)
     }
