@@ -45,7 +45,7 @@ pub(super) fn coercion_accepted_constraint(constraint: &str) -> Option<&str> {
 }
 
 impl Interpreter {
-    fn ambiguous_multi_dispatch_error(
+    pub(super) fn ambiguous_multi_dispatch_error(
         &self,
         name: &str,
         args: &[Value],
@@ -309,6 +309,9 @@ impl Interpreter {
         };
         let defs: Vec<Arc<FunctionDef>> = matches.into_iter().map(|(_, d)| d).collect();
         if ambiguous {
+            if let Some(i) = self.only_item_fit(&defs, args) {
+                return Ok(vec![defs[i].clone()]);
+            }
             return Err(self.ambiguous_multi_dispatch_error(name, args, &defs));
         }
         Ok(defs)
@@ -616,6 +619,10 @@ impl Interpreter {
         }
         if matches.len() <= 1 {
             return Ok(matches.into_iter().next());
+        }
+
+        if let Some(settled) = self.settle_by_item_traits(name, args, &mut matches) {
+            return settled;
         }
 
         // `matches` is ALREADY in narrowest-first order — the scan walked the
