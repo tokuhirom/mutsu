@@ -13,6 +13,7 @@ mod methods_mixin_role_deferral;
 mod methods_mixin_what_cache;
 mod mixin_type_object_str;
 mod methods_sub_return_type_what;
+mod code_type_membership;
 mod methods_mut;
 mod methods_mut_accessor_assign;
 mod methods_mut_dispatch;

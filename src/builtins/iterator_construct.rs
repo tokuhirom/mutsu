@@ -177,6 +177,7 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
     }
     if let ValueView::LazyList(ll) = target.view()
         && ll.env.get("__mutsu_lazylist_from_gather").is_some()
+        && !reads_an_array(&ll)
     {
         attrs.insert(
             crate::value::NONDETERMINISTIC_ITERATOR_ATTR.to_string(),
@@ -184,6 +185,19 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
         );
     }
     Value::make_instance(crate::sym!("Iterator"), attrs)
+}
+
+/// Whether `list` is the `.lazy` of an Array, whose elements come out the same
+/// each time.
+// Cost: O(1), one lock.
+fn reads_an_array(list: &crate::value::LazyList) -> bool {
+    list.lazy_pipe.as_ref().is_some_and(|pipe| {
+        let spec = pipe.lock().unwrap_or_else(|e| e.into_inner());
+        matches!(
+            spec.index_transform,
+            Some(crate::value::IndexTransform::Identity)
+        ) && matches!(spec.source.view(), ValueView::Array(..))
+    })
 }
 
 /// Whether the iterator under construction has no cached element and no lazy

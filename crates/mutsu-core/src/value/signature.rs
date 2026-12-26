@@ -1300,10 +1300,14 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         "untyped".to_string(),
         Value::Bool(p.type_constraint.as_deref() == Some("Mu")),
     );
-    attrs.insert("onearg".to_string(), Value::Bool(p.onearg));
-    // TODO: `is item` is not a parameter trait here yet (the declaration is
-    // refused), so no parameter is itemized.
-    attrs.insert("is-item".to_string(), Value::FALSE);
+    attrs.insert(
+        "onearg".to_string(),
+        Value::Bool(p.onearg || p.traits.iter().any(|t| t == "onearg")),
+    );
+    attrs.insert(
+        "is-item".to_string(),
+        Value::Bool(p.traits.iter().any(|t| t == "item")),
+    );
     attrs.insert("type".to_string(), type_val);
     attrs.insert("type_captures".to_string(), Value::array(type_captures));
 

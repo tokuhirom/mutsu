@@ -355,12 +355,14 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
 /// A list-associative chain (`1 op 2 op 3`) of a word the lowering cannot
 /// resolve to a core operator: an infix a `use` in the tree imports, which the
 /// scopes above never saw. The routine takes the whole chain
-/// ([`Expr::InfixFunc`]); folding it left would call it pairwise. `min`, `max`
-/// and `xor` are core list infixes the parser keeps as `Binary` nodes.
+/// ([`Expr::InfixFunc`]); folding it left would call it pairwise. `min`, `max`,
+/// `xor` and the set operators are core list infixes the parser keeps as
+/// `Binary` nodes.
 // Cost: O(n), n = operands.
 fn is_imported_list_chain(node: &RakuAstNode, name: &str) -> bool {
     node.class == RakuAstClass::ApplyListInfix
         && !matches!(name, "min" | "max" | "xor")
+        && super::compound::set::set_op_from_spelling(name).is_none()
         && matches!(
             crate::op_names::op_name_to_token_kind(name),
             Some(crate::token_kind::TokenKind::Ident(_))

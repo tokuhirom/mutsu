@@ -966,15 +966,26 @@ pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDe
         if where_clauses(required) != where_clauses(candidate) {
             return false;
         }
+        // So is `is item`, which tells the arguments apart.
+        let item_traits = |def: &MethodDef| -> Vec<bool> {
+            def.param_defs
+                .iter()
+                .filter(|pd| !(pd.named || (pd.slurpy && pd.name.starts_with('%'))))
+                .map(|pd| pd.prefers_item())
+                .collect()
+        };
+        if item_traits(required) != item_traits(candidate) {
+            return false;
+        }
         // Named parameters are part of a multi's dispatch signature too:
         // a composing class's `multi method set(:$b!)` must not replace
         // the role's `multi method set(:$ip!)` (IP::Addr's handler role).
-        let named_signature = |def: &MethodDef| -> Vec<(String, Option<String>, bool)> {
+        let named_signature = |def: &MethodDef| -> Vec<(String, Option<String>, bool, bool)> {
             let mut named: Vec<_> = def
                 .param_defs
                 .iter()
                 .filter(|pd| pd.named)
-                .map(|pd| (pd.name.clone(), pd.type_constraint.clone(), pd.required))
+                .map(|pd| (pd.name.clone(), pd.type_constraint.clone(), pd.required, pd.prefers_item()))
                 .collect();
             named.sort();
             named

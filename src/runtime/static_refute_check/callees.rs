@@ -142,7 +142,7 @@ pub(super) fn never_binds_array(arg: &Value) -> bool {
 
 /// Core traits, which leave the signature as written.
 const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
-const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
+const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly", "item", "onearg"];
 
 /// Whether the routine trait `name` leaves the signature as written: a core
 /// one, or an internal `__` marker.

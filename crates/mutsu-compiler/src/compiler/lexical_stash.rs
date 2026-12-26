@@ -339,15 +339,20 @@ impl Compiler {
         } else {
             self.lexical_chain_declares(&own)
         };
-        Some(match (declared, sigil) {
-            (true, '@') => Expr::ArrayVar(bare.to_string()),
-            (true, _) => Expr::HashVar(bare.to_string()),
-            (false, _) => Expr::Index {
-                target: Box::new(Expr::PseudoStash(stash.to_string())),
-                index: Box::new(Expr::Literal(crate::ast::Literal::str(own))),
-                is_positional: false,
-                spelling: Default::default(),
-            },
+        // One declared further down is read through its shared cell.
+        if declared {
+            let stored = match stash {
+                "MY::" => None,
+                _ => self.lexical_name_to_store(own.clone()),
+            };
+            let name = stored.as_deref().unwrap_or(&own);
+            return Some(super::pseudo_stash_store::variable_named(name));
+        }
+        Some(Expr::Index {
+            target: Box::new(Expr::PseudoStash(stash.to_string())),
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(own))),
+            is_positional: false,
+            spelling: Default::default(),
         })
     }
 

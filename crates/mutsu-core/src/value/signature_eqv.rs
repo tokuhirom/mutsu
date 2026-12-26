@@ -87,7 +87,7 @@ fn traits(p: &SigParam) -> Vec<&str> {
     p.traits
         .iter()
         .map(String::as_str)
-        .filter(|t| !(implied_raw && *t == "raw"))
+        .filter(|t| !(implied_raw && *t == "raw" || p.onearg && *t == "onearg"))
         .collect()
 }
 
