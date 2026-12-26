@@ -685,6 +685,10 @@ impl Interpreter {
             ValueView::Slip(items) => {
                 build_items(self, items.iter().cloned().collect(), nil_value)?
             }
+            // `my %h = 1..3` has three elements, as `my %h = 1, 2, 3` does.
+            _ if let Some(list) = runtime::utils::finite_range_list(&value) => {
+                build_items(self, runtime::utils::value_to_list(&list), nil_value)?
+            }
             // A single bare scalar, type object or `Nil` assigned to a hash is
             // a one-element (odd) initializer: `my %h = 1` is
             // X::Hash::Store::OddNumber. Hashes, pairs, sets, instances,
@@ -1168,6 +1172,13 @@ impl Interpreter {
                         crate::runtime::utils::value_to_list(&storage)
                     }
                 }
+            }
+            // A hash of any kind gives its Pairs: `@a[0, 1] = %h`.
+            ValueView::Hash(..) => {
+                crate::runtime::utils::value_to_list(&val.clone().with_hash_itemized(false))
+            }
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+                crate::runtime::utils::value_to_list(val)
             }
             _ => vec![val.clone()],
         })

@@ -18,8 +18,8 @@
 //! * the receiver on the stack is the value itself, not a container, and is
 //!   either a plain `List` / `Array` (not itemized, shaped or lazy, no
 //!   element or declared type, so no native array, and no role composed onto
-//!   it with `does`), or a lazy `Match` (asked on its tag, so the test does
-//!   not materialize it);
+//!   it with `does`, and no `IterationBuffer`), or a lazy `Match` (asked on
+//!   its tag, so the test does not materialize it);
 //! * nothing replaces the built-in answer: no `augment` or wrap of the
 //!   built-in row (`native_lever_a_user_override_sym`), no wrap chain, no
 //!   user `^find_method`, the binding is not one several threads share, and
@@ -40,6 +40,38 @@
 use super::*;
 
 impl Interpreter {
+    /// The lane for `EXPR.list` (`CallMethod`), above all the `self.x.list`
+    /// that `@.x` compiles to: in front of the call site's other layers.
+    // Cost: as `try_list_self_lane` for an Array; O(1) to decline.
+    pub(super) fn try_list_self_site_front(&mut self, code: &CompiledCode, ip: usize) -> bool {
+        let OpCode::CallMethod {
+            name_idx,
+            arity: 0,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        } = code.ops[ip]
+        else {
+            return false;
+        };
+        if code.const_sym(name_idx) != crate::sym!("list")
+            || !self
+                .stack
+                .last()
+                .is_some_and(|target| target.is_array_view_value())
+            || !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+        {
+            return false;
+        }
+        let name = code.const_sym(name_idx);
+        let Some(value) = self.try_list_self_lane(name, 0, None, false, "") else {
+            return false;
+        };
+        self.stack.push(value);
+        true
+    }
+
     /// Answer `.list` on a plain `List` / `Array` or a lazy `Match` on the
     /// stack top, popping the receiver. `target_name` is the `CallMethodMut`
     /// site's variable. `None`: the call keeps the dispatch chain, and nothing
@@ -116,5 +148,7 @@ fn is_plain_list_self_receiver(target: &Value) -> bool {
     ) && !items.is_lazy()
         && !items.has_type_meta()
         && !items.composition.is_composed()
+        // (An `IterationBuffer` is one item to `.list`.)
+        && !target.is_iteration_buffer_view()
         && !crate::runtime::utils::is_shaped_array(target)
 }

@@ -329,7 +329,7 @@ fn short_circuit_subscript_assign(
         where_constraint: None,
     });
     let (test, true_means_keep) = short_circuit_test(keep, Expr::Var(tmp_lhs.clone()));
-    let kept = Expr::Var(tmp_lhs);
+    let kept = keep.answer(Expr::Var(tmp_lhs));
     let stored = store(rhs);
     let (then_expr, else_expr) = if true_means_keep {
         (kept, stored)

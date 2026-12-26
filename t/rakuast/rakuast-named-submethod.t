@@ -19,5 +19,5 @@ is EVAL(Q[my submethod round-trip($x) { $x + 1 }; &round-trip(Any, 4)].AST),
     5, 'a my submethod round-trips and remains callable';
 is EVAL(Q[our submethod round-trip($x) { $x + 1 }; &round-trip(Any, 5)].AST),
     6, 'an our submethod round-trips and remains callable';
-is EVAL(Q[submethod round-trip($x) { $x + 1 }; &round-trip(Any, 6)].AST),
-    7, 'an unscoped submethod round-trips and remains callable';
+nok (try EVAL(Q[submethod round-trip($x) { $x + 1 }; &round-trip(Any, 6)].AST)),
+    'an unscoped submethod declares no routine';

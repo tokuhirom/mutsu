@@ -276,6 +276,7 @@ impl OpCode {
             | OpCode::DeitemizeZen
             | OpCode::ItemizeVar { .. }
             | OpCode::ListInfixItem { .. }
+            | OpCode::ForReboundSource { .. }
             | OpCode::WrapScalar
             | OpCode::WrapTypedContainer { .. }
             | OpCode::NotThreaded

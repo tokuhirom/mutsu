@@ -16,50 +16,44 @@ use std::borrow::Cow;
 impl Interpreter {
     /// The actual per-package MRO+registry scan `establish_grammar_dynamic_vars`
     /// memoizes. Pulled out so the cache-hit path never touches it.
-    // Cost: O(t + p), t = the token registry's keys, p = the length of the
-    // grammar's rule patterns (each scanned once for declarations).
+    // Cost: O(t + p), t = the token registry's keys (a memo probe and a set
+    // probe each), p = the length of the grammar's rule patterns (each scanned
+    // once for declarations).
     pub(super) fn compute_grammar_rule_dynvar_decls(
         &self,
         package: &str,
     ) -> crate::runtime::regex_grammar_state::RuleDynvarDecls {
-        let mut packages = vec![package.to_string()];
-        packages.extend(
-            self.types.mro_readonly(package)
-                .into_iter()
-                .filter(|p| p != package),
-        );
-        let prefixes: Vec<String> = packages.iter().map(|p| format!("{p}::")).collect();
-        // Filter on the interned `&'static str`: `Symbol::resolve` is
-        // `as_str().to_owned()`, so spelling this with `resolve()` would build
-        // (and drop) an owned `String` for every key in the registry on every
-        // `.parse` call.
-        let defs: Vec<(String, std::sync::Arc<FunctionDef>)> = self
-            .types.routines()
-            .token_defs
+        let mut packages: rustc_hash::FxHashSet<Symbol> = self
+            .types
+            .mro_readonly(package)
             .iter()
-            .filter(|(k, _)| {
-                let ks = k.as_str();
-                prefixes.iter().any(|pre| ks.starts_with(pre.as_str()))
-            })
-            .flat_map(|(k, v)| {
-                // `Pkg::rule` -> `rule`; `Pkg::rule:sym<x>` / `Pkg::rule:x`
-                // -> `rule:sym<x>`, the candidate's own key.
-                let ks = k.as_str();
-                let name =
-                    crate::qualified::last_segment(crate::qualified::known_symbol(ks)).as_str();
-                let key = grammar_dynvar_rule_key(name).into_owned();
-                v.iter().map(move |d| (key.clone(), d.clone()))
-            })
+            .map(|p| Symbol::intern(p))
             .collect();
+        packages.insert(Symbol::intern(package));
         let mut per_rule = crate::runtime::regex_grammar_state::RuleDynvarDecls::default();
-        for (rule, def) in &defs {
-            let Some(pat) = Self::token_pattern_from_def(def) else {
+        for (key, defs) in self.types.routines().token_defs.iter() {
+            // `Pkg::rule`, `Pkg::rule:sym<x>` or `Pkg::rule:x`. The package is
+            // compared as a symbol: every grammar in the program shares this
+            // registry, and each new `but` composition of one asks again.
+            let Some((pkg, name)) = crate::qualified::split_qualified(*key) else {
                 continue;
             };
-            let mut rule_decls: Vec<String> = Vec::new();
-            crate::runtime::methods_grammar::collect_dynamic_var_decls(&pat, &mut rule_decls);
-            if !rule_decls.is_empty() {
-                per_rule.entry(rule.clone()).or_default().extend(rule_decls);
+            if !packages.contains(&pkg) {
+                continue;
+            }
+            for def in defs.iter() {
+                let Some(pat) = Self::token_pattern_from_def(def) else {
+                    continue;
+                };
+                let mut rule_decls: Vec<String> = Vec::new();
+                crate::runtime::methods_grammar::collect_dynamic_var_decls(&pat, &mut rule_decls);
+                if !rule_decls.is_empty() {
+                    // `rule` or `rule:sym<x>`, the candidate's own key.
+                    per_rule
+                        .entry(grammar_dynvar_rule_key(name.as_str()).into_owned())
+                        .or_default()
+                        .extend(rule_decls);
+                }
             }
         }
         per_rule
