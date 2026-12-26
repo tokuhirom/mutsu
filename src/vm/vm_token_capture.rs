@@ -243,11 +243,22 @@ pub(crate) fn qualified_subrule_heads(pattern: &str) -> Vec<&str> {
 }
 
 /// The env keys of the variables that `pattern` names: `b` for `$b`, `@a` for
-/// `@a`.
+/// `@a`, `\c` for a word `c` of a pattern with code.
 // Cost: O(p), p = the pattern's length.
 fn pattern_variables(pattern: &str) -> Vec<String> {
     let mut names = CompiledCode::regex_closure_var_names(pattern);
     names.extend(CompiledCode::regex_kebab_var_names(pattern));
     names.retain(|name| crate::env::is_plain_user_lexical(name));
+    // A term (`constant c`, `my \c`) that the pattern's code names has no
+    // sigil to know it by: any word may be one.
+    if pattern.contains(['{', '(']) {
+        let words =
+            pattern.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'')));
+        names.extend(
+            words
+                .filter(|word| word.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+                .map(crate::runtime::term_names::term_key),
+        );
+    }
     names
 }
