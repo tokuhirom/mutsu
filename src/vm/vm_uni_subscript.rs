@@ -101,7 +101,7 @@ fn uni_window(uni: &UniData, start: i64, end: i64) -> Value {
 /// The half-open window of places a range subscript names; a range without an
 /// end stops after `len` places. `None` for any other index.
 // Cost: O(1).
-fn range_window(index: &Value, len: usize) -> Option<(i64, i64)> {
+pub(super) fn range_window(index: &Value, len: usize) -> Option<(i64, i64)> {
     use super::vm_var_index_ops::{generic_range_endpoint_as_f64, generic_range_window};
     use super::vm_var_ops::range_end_is_unbounded;
     let len = len as i64;

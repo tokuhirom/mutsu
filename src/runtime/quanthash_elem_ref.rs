@@ -59,9 +59,9 @@ fn parts(proxy: Option<&Value>) -> Result<(Value, Value), RuntimeError> {
     ))
 }
 
-/// The weight `value` reads when it is a weight reference.
-// Cost: O(1) expected.
-pub(crate) fn fetch_quanthash_elem_ref(value: &Value) -> Option<Value> {
+/// The QuantHash and the key `value` addresses when it is a weight reference.
+// Cost: O(1).
+pub(crate) fn referenced_element(value: &Value) -> Option<(Value, Value)> {
     let ValueView::Proxy { fetcher, .. } = value.view() else {
         return None;
     };
@@ -71,13 +71,19 @@ pub(crate) fn fetch_quanthash_elem_ref(value: &Value) -> Option<Value> {
     if name != crate::sym!("__mutsu_quanthash_elemref_fetch") {
         return None;
     }
-    let (target, key) = parts(Some(value)).ok()?;
+    parts(Some(value)).ok()
+}
+
+/// The weight `value` reads when it is a weight reference.
+// Cost: O(1) expected.
+pub(crate) fn fetch_quanthash_elem_ref(value: &Value) -> Option<Value> {
+    let (target, key) = referenced_element(value)?;
     Some(weight_of(&target, &key))
 }
 
 /// The weight of `key` in `target`: `0` or `False` for a missing one.
 // Cost: O(1) expected.
-fn weight_of(target: &Value, key: &Value) -> Value {
+pub(crate) fn weight_of(target: &Value, key: &Value) -> Value {
     let (key, _) = crate::runtime::utils::quanthash_elem_entry(key);
     match target.view() {
         ValueView::Set(set, _) => Value::truth(set.contains(&key)),

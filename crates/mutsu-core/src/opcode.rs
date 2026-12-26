@@ -3493,7 +3493,13 @@ pub enum OpCode {
     /// non-Pair values become positional args. `slips` has bit `i` set when item
     /// `i` is a `|EXPR`, whose Slip is flattened; one past the 32nd item is
     /// flattened whatever it is.
-    MakeCapture { count: u32, slips: u32 },
+    /// Bit `i` of `readonly` marks positional item `i` as a readonly
+    /// parameter: the Capture holds its value in a container that refuses.
+    MakeCapture {
+        count: u32,
+        slips: u32,
+        readonly: u32,
+    },
 
     // -- I/O --
     /// The `say` statement. Stack: `[a1, …, an] → []` (`n` = the operand, the

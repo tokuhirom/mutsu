@@ -169,6 +169,48 @@ impl Interpreter {
     }
 }
 
+/// A container that holds the weight of the single key `index` in the mutable
+/// QuantHash `target` and writes it through: `my $p = (a => $bag<a>)`. `None`
+/// for any other target and for a slice.
+// Cost: O(1) expected.
+pub(super) fn weight_cell_of(target: &Value, index: &Value) -> Option<Value> {
+    let held = target.deref_container();
+    let held = held.descalarize();
+    if !crate::runtime::quanthash_elem_ref::is_mutable_quanthash(held)
+        || matches!(
+            index.view(),
+            ValueView::Junction { .. }
+                | ValueView::Sub(_)
+                | ValueView::Whatever
+                | ValueView::HyperWhatever
+        )
+        || super::vm_subscript_invocant_ref::selects_a_slice(index)
+    {
+        return None;
+    }
+    let weight = crate::runtime::quanthash_elem_ref::weight_of(held, index);
+    // The weight is stored in the QuantHash itself, which a container of our
+    // own shares with the variable.
+    let source = if target.is_container_ref() {
+        target.clone()
+    } else {
+        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+            held.clone(),
+        )))
+    };
+    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(weight));
+    crate::value::register_quanthash_weight_ref(&cell, source, index.clone());
+    Some(Value::container_ref(cell))
+}
+
+/// [`weight_cell_of`] the element a weight reference stands for; `None` for
+/// any other value.
+// Cost: O(1) expected.
+pub(super) fn weight_cell_of_reference(reference: &Value) -> Option<Value> {
+    let (target, key) = crate::runtime::quanthash_elem_ref::referenced_element(reference)?;
+    weight_cell_of(&target, &key)
+}
+
 /// The `.values` weight cell at `index` of the list `container`, if that
 /// element is one: `my @c := $bag.values.List; @c[0]++` steps the weight.
 // Cost: O(1).

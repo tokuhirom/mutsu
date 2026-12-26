@@ -1250,6 +1250,12 @@ impl Interpreter {
             && !crate::with_desugar::is_tmp_name(&source)
             && !source.starts_with(['@', '%', '&', '!', '.', '*', '?'])
             && !crate::qualified::is_qualified_str(&source)
+            // The topic is the source's container already: a closure that
+            // captured it is called from any frame, whose `$x` is another one.
+            && !self
+                .env()
+                .get_sym(sym)
+                .is_some_and(Value::is_container_ref)
         {
             // A writable `given $scalar` topic shares its source's Scalar only
             // when an argument or Pair captures it. Ordinary `when` and
