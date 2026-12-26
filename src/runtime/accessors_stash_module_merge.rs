@@ -175,13 +175,14 @@ impl crate::runtime::module_state::ModuleState {
     }
 
     /// The top-level names of the modules whose symbols a `merge-symbols` put
-    /// into `GLOBAL` (`globalish_published`).
+    /// into `GLOBAL` (`globalish_published`), second units' packages included.
     // Cost: O(1) when nothing was merged so; else O(n + g), n = attributed
     // names, g = packages those modules granted.
     fn published_globalish_tops(&self) -> HashSet<Symbol> {
         let visibility = self.world.module_visibility.read();
+        let replaced = self.world.second_units.read().replaced.clone();
         if visibility.globalish_published.is_empty() {
-            return HashSet::new();
+            return replaced;
         }
         let granted = visibility
             .globalish_published
@@ -195,6 +196,7 @@ impl crate::runtime::module_state::ModuleState {
             .filter(|(_, module)| visibility.globalish_published.contains(module))
             .map(|(name, _)| *name)
             .chain(granted)
+            .chain(replaced)
             .collect()
     }
 
