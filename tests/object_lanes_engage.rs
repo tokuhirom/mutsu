@@ -1,7 +1,9 @@
 //! Short paths for plain objects whose output is the same with or without
 //! them: the store of a plain `is rw` accessor (`vm_accessor_write_lane.rs`),
 //! which until 2026-12 a variable on the right side silently missed, and
-//! `Mu.clone` (`vm_clone_lane.rs`). Only the counters tell that they run.
+//! `Mu.clone` (`vm_clone_lane.rs`), and a whole-array attribute store in a
+//! compiled body (`vm_spec_exec_attr_array.rs`). Only the counters tell that
+//! they run.
 
 use std::process::Command;
 
@@ -42,4 +44,16 @@ for ^50 { $p.clone; f($p); $p.clone(:a(2)) }
 "#;
     let clones = outcome(code, "callmethod:clone-lane");
     assert!(clones >= 190, "only {clones} of 200 clones took the lane");
+}
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_that_assigns_an_array_attribute_runs_its_compiled_body() {
+    let code = r#"
+class V { has @.a; method set(@v) { @!a = @v; 1 } }
+my $v = V.new;
+$v.set([1, 2]) for ^2000;
+"#;
+    let entries = outcome(code, "entries");
+    assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
 }

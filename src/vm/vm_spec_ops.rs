@@ -481,6 +481,9 @@ pub(super) enum SOp {
     /// `%!h = %p` of the top value into the receiver's `%` attribute that
     /// body constant `k` names (an effect).
     AttrHashAssign(u32),
+    /// `@!a = e` of the top value into the receiver's `@` attribute that body
+    /// constant `k` names (an effect; reifying a Seq runs its code).
+    AttrArrayAssign(u32),
     /// `my @x = e` into the body's `my` `k`: a fresh Array of the top value.
     ArrayDecl { k: u8, at: u16 },
     /// `my @x = e.map(-> $v { ... })` or `e.kv.map(-> $k, $v { ... })`, entry

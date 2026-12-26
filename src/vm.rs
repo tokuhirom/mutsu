@@ -908,6 +908,7 @@ mod vm_spec_exec_action;
 mod vm_spec_exec_agg;
 mod vm_spec_exec_arith;
 mod vm_spec_exec_array_decl;
+mod vm_spec_exec_attr_array;
 mod vm_spec_exec_attr_hash;
 mod vm_spec_exec_call;
 mod vm_spec_exec_guard;
