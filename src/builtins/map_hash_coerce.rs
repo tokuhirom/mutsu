@@ -121,6 +121,7 @@ pub(crate) fn odd_number_error(count: usize, last: Option<&Value>) -> RuntimeErr
 // Cost: O(n), n = element count of a list value; O(1) otherwise.
 pub(crate) fn hash_coercion_odd_error(value: &Value) -> Option<RuntimeError> {
     let value = value.clone().into_descalarized();
+    let value = crate::runtime::utils::finite_range_list(&value).unwrap_or(value);
     match value.view() {
         ValueView::Array(items, ..) => list_odd_error(items.as_ref()),
         ValueView::Seq(items) => list_odd_error(&items),
