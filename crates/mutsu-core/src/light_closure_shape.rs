@@ -542,7 +542,9 @@ impl LightClosureShape {
                 }
                 // An element that is a variable (`($x, $y)`) is boxed into a
                 // cell the frame's env then holds under the variable's name.
-                OpCode::MakeArray(_) | OpCode::MakeArrayOfRefs(_) => boxes_slots |= wraps_slot,
+                OpCode::MakeArray(_) | OpCode::MakeArrayOfRefs(_) | OpCode::MakePair => {
+                    boxes_slots |= wraps_slot
+                }
                 OpCode::WrapVarRef { name_idx, slot, .. } if *slot == u32::MAX => {
                     sourced_captures.push(cc.const_sym(*name_idx));
                 }
@@ -932,6 +934,7 @@ impl LightClosureShape {
                 | OpCode::MakeListSlip(0)
                 | OpCode::MakeArray(_)
                 | OpCode::MakeArrayOfRefs(_)
+                | OpCode::MakePair
                 | OpCode::ContainerizePair
                 | OpCode::DeitemizeZen
             )
