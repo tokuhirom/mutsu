@@ -66,6 +66,9 @@ pub struct ScopeFrame {
     /// by spelling, with the names they are stored under. Compile-time only,
     /// like `scalar_types`.
     lexical_packages: HashMap<String, String>,
+    /// The other packages this scope's statement list declares, by spelling,
+    /// with their full names. Compile-time only, like `scalar_types`.
+    open_packages: HashMap<String, String>,
     /// The plain scalars this scope binds with no container of their own: a
     /// `my $x := <value>` or a `my $x := <readonly alias>` that nothing
     /// rebinds (ADR-19693 D2). A call argument naming one is a value.
@@ -143,6 +146,21 @@ impl ScopeFrame {
     // Cost: O(|name|).
     pub fn lexical_package(&self, name: &str) -> Option<&str> {
         self.lexical_packages.get(name).map(String::as_str)
+    }
+
+    /// Note at scope entry that this scope declares the package `name`, no
+    /// lexical one, whose full name is `full`.
+    // Cost: O(|name| + |full|).
+    pub fn note_open_package(&mut self, name: &str, full: String) {
+        self.open_packages.entry(name.to_string()).or_insert(full);
+    }
+
+    /// The full name of the package, lexical or not, that this scope declares
+    /// as `name`.
+    // Cost: O(|name|).
+    pub fn package_named(&self, name: &str) -> Option<&str> {
+        self.lexical_package(name)
+            .or_else(|| self.open_packages.get(name).map(String::as_str))
     }
 
     /// What this scope declares under the type spelling `name`, before or
@@ -297,6 +315,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             types_ahead: HashMap::new(),
             enum_keys: HashMap::new(),
             lexical_packages: HashMap::new(),
+            open_packages: HashMap::new(),
             types: HashMap::new(),
             readonly_scalars: std::collections::HashSet::new(),
             writable_scalars: std::collections::HashSet::new(),

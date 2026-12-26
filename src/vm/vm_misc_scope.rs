@@ -160,7 +160,7 @@ impl Interpreter {
     // Cost: O(1) amortized (one constraint-name probe).
     fn our_scalar_nil_default(&mut self, name: &str) -> Value {
         match loan_env!(self, var_type_constraint(name)) {
-            Some(constraint) if self.is_definite_constraint(&constraint) => Value::NIL,
+            Some(constraint) if self.constraint_refuses_nil(&constraint) => Value::NIL,
             Some(constraint) if constraint != "Nil" => {
                 self.typed_scalar_nil_seed_value(name, &constraint)
             }

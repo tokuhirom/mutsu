@@ -320,6 +320,8 @@ impl Interpreter {
         if self.type_matches_value(name, &coercee) {
             return Ok(coercee);
         }
+        // `subset P of Int:D` coerces as `Int` does.
+        let base = crate::type_smiley::strip_type_smiley(base);
         let (method, coerced) = if self.type_matches_value(base, &coercee) {
             (base.to_string(), coercee.clone())
         } else if base.contains('[') {

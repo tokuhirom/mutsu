@@ -1295,6 +1295,9 @@ fn raku_value_node(v: &Value) -> String {
             {
                 return format!("^{n}");
             }
+            if excl_end && !excl_start && plain.0.as_int() == Some(0) && plain.1.is_big_int() {
+                return format!("^{}", raku_value(end));
+            }
             // So is one up to another kind of `Int`: `^True`, `^Less`.
             if excl_end
                 && !excl_start
