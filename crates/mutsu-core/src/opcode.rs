@@ -2071,6 +2071,11 @@ pub enum OpCode {
     /// other stash is built as `GetPseudoStash` builds it. The read itself is
     /// the ordinary `Index`.
     GetPseudoStashKeyed(u32),
+    /// Before an adverbed subscript of `::` or `LEXICAL::` (the operand names
+    /// which): the stack ends in the stash and the key. Adds to the stash the
+    /// names the key asks for that no pad lists, the packages of the enclosing
+    /// scopes and what the setting declares, and leaves both on the stack.
+    CompletePseudoStash(u32),
     /// Build a lexical pseudo-stash from a compiler-baked scope description.
     /// Unlike `GetPseudoStash`, this names exactly one lexical frame, so an
     /// inner `MY::` cannot accidentally expose captured outer variables.

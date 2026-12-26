@@ -600,6 +600,12 @@ impl Interpreter {
                 self.exec_get_pseudo_stash_keyed_op(code, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(k), k = the names the key asks for; with one to add also O(v), v = the
+            // entries of the stash. Rakudo: O(k).
+            OpCode::CompletePseudoStash(name_idx) => {
+                self.exec_complete_pseudo_stash_op(code, *name_idx);
+                *ip += 1;
+            }
             // Cost: O(s + v + r), s = compiler-selected lexicals, v = env overlay entries
             // (scanned for package aliases), r = registered routines at a unit/routine
             // root (a nested block reads only its own imports). Rakudo's MY:: measured
