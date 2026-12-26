@@ -444,6 +444,14 @@ impl Interpreter {
         for (attr, value) in initializers {
             attributes.insert(attr.as_str(), value);
         }
+        // The attributes of a class the roles inherit from start unset: rakudo
+        // runs no default of theirs on an object that exists already.
+        for attr in self.types.collect_class_attributes(&mixin_class) {
+            if !attributes.contains_key(attr.name.as_str()) {
+                let unset = self.unset_attr_value(attr.sigil, attr.type_constraint.as_deref());
+                attributes.insert(attr.name.as_str(), unset);
+            }
+        }
         self.run_mixin_buildplan(&reblessed, &mixin_class)?;
         // 6.e runs a composed role's BUILD/TWEAK on the object it was mixed into.
         for name in &role_names {
@@ -510,6 +518,22 @@ impl Interpreter {
         // These submethods are added after register_class_decl has compiled the
         // synthesized mixin class, so compile the completed declaration once.
         self.compile_class_methods(class_name);
+    }
+
+    /// What an attribute without a default holds.
+    // Cost: O(1) expected.
+    fn unset_attr_value(&self, sigil: char, constraint: Option<&str>) -> Value {
+        match sigil {
+            '@' => Value::real_array(Vec::new()),
+            '%' => Value::hash_with_data(Value::hash_arc(ValueMap::default())),
+            _ => match constraint {
+                Some(constraint) => {
+                    Value::package(Symbol::intern(&self.attr_type_object_name(constraint)))
+                }
+                None if sigil == '&' => Value::package(crate::sym!("Callable")),
+                None => Value::package(crate::symbol::wk::any()),
+            },
+        }
     }
 
     /// Give each newly composed role attribute its declared default on an
@@ -597,19 +621,23 @@ impl Interpreter {
                             }
                         }
                     }
-                    let value = match default_expr {
-                        Some(arg) => match self.eval_decl_trait_arg(arg) {
-                            Ok(value) => value,
-                            Err(error) => {
-                                refused = Some(error);
-                                break;
-                            }
-                        },
-                        None => match sigil {
-                            '@' => Value::real_array(Vec::new()),
-                            '%' => Value::hash_with_data(Value::hash_arc(ValueMap::default())),
-                            _ => Value::NIL,
-                        },
+                    let constraint = self.get_attr_type_constraint(mixin_class, attr_name);
+                    let given = match default_expr {
+                        Some(arg) => self.eval_decl_trait_arg(arg),
+                        None => Ok(self.unset_attr_value(*sigil, constraint.as_deref())),
+                    };
+                    let value = match given {
+                        Ok(value) if matches!(sigil, '@' | '%') => {
+                            self.role_default_container(role_name, attr, constraint, value)
+                        }
+                        given => given,
+                    };
+                    let value = match value {
+                        Ok(value) => value,
+                        Err(error) => {
+                            refused = Some(error);
+                            break;
+                        }
                     };
                     if !shadowing.is_empty() {
                         let key = format!("{mixin_class}\0{attr_name}");

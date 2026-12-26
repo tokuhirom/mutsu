@@ -25,8 +25,9 @@ impl Interpreter {
                 if crate::value::is_nameless_anon_type_name(&resolved) {
                     return Value::str_from("()");
                 }
+                let shown = crate::value::user_facing_type_name(&resolved);
                 let short =
-                    crate::qualified::last_segment(crate::qualified::known_symbol(&resolved))
+                    crate::qualified::last_segment(crate::qualified::known_symbol(&shown))
                         .as_str();
                 Value::str(format!("({})", short))
             }
@@ -40,7 +41,9 @@ impl Interpreter {
     // n = chars of the rendered string.
     pub(crate) fn mu_raku_late(&mut self, target: &Value) -> Value {
         match target.view() {
-            ValueView::Package(name) => Value::str(name.resolve()),
+            ValueView::Package(name) => {
+                Value::str(crate::value::user_facing_type_name(&name.resolve()).into_owned())
+            }
             ValueView::Junction { kind, values } => {
                 let kind_name = match kind {
                     JunctionKind::Any => "any",
