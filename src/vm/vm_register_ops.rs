@@ -623,6 +623,27 @@ impl Interpreter {
         installed
     }
 
+    /// The `slots` around a class that no variable of its body hides. The body
+    /// of a class the parse composed was split: its plan has no variables, and
+    /// `slots` may name one that the body declares too. `inline_lexicals` are
+    /// variables of the body that live in slots of this frame.
+    // Cost: O(s * (r + i)), s = `slots`, r = what `package_binds` costs, i =
+    // `inline_lexicals`.
+    pub(super) fn slots_around_class_body(
+        &self,
+        class: &str,
+        slots: &[(Symbol, u32)],
+        inline_lexicals: &[Symbol],
+    ) -> Vec<(Symbol, u32)> {
+        slots
+            .iter()
+            .copied()
+            .filter(|(name, _)| {
+                inline_lexicals.contains(name) || !self.package_binds(Some(class), name.as_str())
+            })
+            .collect()
+    }
+
     /// Snapshot the lexical variables a class method closes over at its
     /// declaration site.  Class registration stores a `MethodDef`, rather than
     /// a `SubData`, so it does not otherwise go through `capture_closure_env`.
@@ -1003,10 +1024,7 @@ impl Interpreter {
             capture_syms.retain(|sym| {
                 captured_type_aliases.contains(sym)
                     || captured_lexical_types.iter().any(|(ty, _)| ty == sym)
-                    || (outer_lexical_slots.iter().any(|(outer, _)| outer == sym)
-                        // The hoisted form of a type has no variables, so its
-                        // plan does not say that the body declares one.
-                        && !self.package_binds(Some(owner), sym.as_str()))
+                    || outer_lexical_slots.iter().any(|(outer, _)| outer == sym)
             });
             let lexsubs = self.bind_lexsub_upvalues(code, &method_code, &mut []);
             // The cells of the variables it reaches past a variable of its own,

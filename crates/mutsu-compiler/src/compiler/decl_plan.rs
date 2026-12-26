@@ -47,6 +47,9 @@ impl Compiler {
             .declaring_scopes
             .extend(self.full_scope_chain());
         self.seed_type_body_scopes(&mut chunk_compiler);
+        chunk_compiler
+            .class_body_types
+            .clone_from(&self.class_body_types);
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_role_code = self.in_role_code;
@@ -196,9 +199,9 @@ impl Compiler {
     }
 
     /// Compile parts of the class or role body `body` with `f`, the names the
-    /// body declares known to the `EVAL` calls in them.
+    /// body declares known to the `EVAL` calls in them, and its types known.
     // Cost: O(b), b = the body's top-level statements, plus `f`.
-    fn within_type_body_scope<R>(&mut self, body: &[Stmt], f: impl FnOnce(&Self) -> R) -> R {
+    fn within_type_body_scope<R>(&mut self, body: &[Stmt], f: impl FnOnce(&mut Self) -> R) -> R {
         let mut frame = super::lex_scope::ScopeFrame::new();
         for name in Self::package_body_runtime_lexical_names(body)
             .iter()
@@ -207,7 +210,7 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
-        let result = f(self);
+        let result = self.within_body_types(body, None, f);
         self.declaring_scopes.pop();
         result
     }

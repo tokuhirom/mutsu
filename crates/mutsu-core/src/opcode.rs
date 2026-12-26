@@ -7446,6 +7446,9 @@ pub struct CompiledClassDeclPlan {
     /// Method compilation uses a fresh scope, so this distinguishes genuine
     /// outer lexicals from class-body statics and lexicals declared later.
     pub method_outer_lexical_slots: Vec<(Symbol, u32)>,
+    /// The variables of the body that live in slots of the declaring frame
+    /// (ADR-17639 D2), which `method_outer_lexical_slots` lists too.
+    pub inline_lexicals: Vec<Symbol>,
     /// The declaring frame's local slots a class-body `:=` declaration binds
     /// (`class C { my $w := $z }`, `my \x := $z`) or an attribute's
     /// declaration expressions read (`has $.n = $z`), a subset of
@@ -17419,6 +17422,7 @@ impl CompiledCode {
             method_name_chunks,
             method_decls,
             method_outer_lexical_slots,
+            inline_lexicals: Vec::new(),
             body_bind_source_slots,
             declared_static_names,
             body_names: ClassBodyNames::of_body(body),
