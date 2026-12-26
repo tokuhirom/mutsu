@@ -35,7 +35,9 @@ impl Interpreter {
                 let OpCode::MarkRwArgRefContextCallee(mark) = body.ops.get(usize::from(at))? else {
                     return None;
                 };
-                if self.spec_method_binds_arg(body, mark, 0, stack)? {
+                let positional =
+                    crate::runtime::rw_arg_container::accessor_positional(mark.positional);
+                if self.spec_method_binds_arg(body, mark, (positional, 0), stack)? {
                     return None;
                 }
             }
@@ -300,7 +302,8 @@ impl Interpreter {
     /// The frame's gate (`rw_arg_callee_binds_container`) for an argument of
     /// a method call: behind the per-name filter, whether a candidate along
     /// the invocant's MRO binds the argument `mark` describes to its caller's
-    /// container. `above` counts the stack values the running op has over the
+    /// container. `positional` is the question's operand (an accessor's
+    /// differs from an element's, `accessor_positional`); `above` counts the stack values the running op has over the
     /// one the frame's gate expects on top. `None` when `mark` names no method
     /// or the stack holds no invocant.
     // Cost: O(1) for a name no container-binding method has; one MRO walk
@@ -309,7 +312,7 @@ impl Interpreter {
         &mut self,
         body: &CompiledCode,
         mark: &crate::opcode::RwArgCalleeMark,
-        above: usize,
+        (positional, above): (u32, usize),
         stack: &SpecStack,
     ) -> Option<bool> {
         let crate::opcode::RwArgCallee::Method { name_idx } = mark.callee else {
@@ -326,7 +329,7 @@ impl Interpreter {
         }
         let under = usize::try_from(mark.stack_offset).ok()? + 1 + above;
         let invocant = stack.peek(under)?.clone();
-        let positional = usize::try_from(mark.positional).ok()?;
+        let positional = usize::try_from(positional).ok()?;
         Some(self.method_binds_container_at(&invocant, name, positional))
     }
 }

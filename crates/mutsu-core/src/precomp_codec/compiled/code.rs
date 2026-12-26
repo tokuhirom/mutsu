@@ -193,6 +193,7 @@ impl Encode for CompiledCode {
             uses_dispatcher,
             may_observe_named_slurpy,
             reads_routine_magical,
+            names_enclosing_scope,
             is_supply_block_body,
             eval_context_target_callable_id,
             supply_emitter_sym,
@@ -242,6 +243,7 @@ impl Encode for CompiledCode {
             capture_hidden_set: _,
             capture_probe_keys: _,
             declares_inner_routines_memo: _,
+            takes_positional_args_memo: _,
             plain_decl_ops_memo: _,
             body_name_tokens: _,
             free_enum_bare_keys: _,
@@ -424,6 +426,7 @@ impl Encode for CompiledCode {
         uses_dispatcher.encode(encoder)?;
         may_observe_named_slurpy.encode(encoder)?;
         reads_routine_magical.encode(encoder)?;
+        names_enclosing_scope.encode(encoder)?;
         is_supply_block_body.encode(encoder)?;
         eval_context_target_callable_id.encode(encoder)?;
         supply_emitter_sym.encode(encoder)?;
@@ -628,6 +631,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             uses_dispatcher: Decode::decode(decoder)?,
             may_observe_named_slurpy: Decode::decode(decoder)?,
             reads_routine_magical: Decode::decode(decoder)?,
+            names_enclosing_scope: Decode::decode(decoder)?,
             is_supply_block_body: Decode::decode(decoder)?,
             eval_context_target_callable_id: Decode::decode(decoder)?,
             supply_emitter_sym: Decode::decode(decoder)?,
@@ -684,6 +688,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             capture_hidden_set: Default::default(),
             capture_probe_keys: Default::default(),
             declares_inner_routines_memo: Default::default(),
+            takes_positional_args_memo: Default::default(),
             plain_decl_ops_memo: Default::default(),
             body_name_tokens: Default::default(),
             free_enum_bare_keys: Default::default(),

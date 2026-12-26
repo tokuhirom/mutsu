@@ -86,7 +86,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for UnitDeclaredNames {
                 is_unit,
                 ..
             } => {
-                self.term(&name.resolve());
+                self.term(name.as_str());
                 if *is_unit {
                     crate::ast_visit::walk_stmts(self, body);
                 }
@@ -95,10 +95,10 @@ impl<'ast> crate::ast_visit::Visit<'ast> for UnitDeclaredNames {
                 crate::ast_visit::walk_stmts(self, body);
             }
             Stmt::RoleDecl { name, .. } | Stmt::SubsetDecl { name, .. } => {
-                self.term(&name.resolve());
+                self.term(name.as_str());
             }
             Stmt::EnumDecl { name, variants, .. } => {
-                self.term(&name.resolve());
+                self.term(name.as_str());
                 for (variant, _) in variants {
                     self.term(variant);
                 }

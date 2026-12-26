@@ -1,6 +1,7 @@
 pub(crate) mod atomic_names;
 pub(crate) mod control_state;
 pub(crate) mod declarator_docs;
+pub(crate) mod prepared_fn_defs;
 pub(crate) mod dispatch_state;
 pub(crate) mod wrap_tables;
 pub(crate) mod scope_routine_prototype;

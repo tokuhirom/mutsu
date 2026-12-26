@@ -1,6 +1,20 @@
 use super::*;
 use crate::value::ValueView;
 
+/// The parameter whose variable `pd` binds: `pd` itself, or the innermost one
+/// of a rename (`$own` of `:a(:b($own))`). `None` when it binds no one
+/// variable.
+// Cost: O(d), d = nested renames.
+fn bound_variable_of(mut pd: &ParamDef) -> Option<&ParamDef> {
+    while pd.named_alias {
+        let [inner] = pd.sub_signature.as_deref()? else {
+            return None;
+        };
+        pd = inner;
+    }
+    (!pd.name.is_empty()).then_some(pd)
+}
+
 impl Interpreter {
     /// Whether a named parameter is a plain readonly scalar `$` param eligible
     /// for container sharing (Slice 2d named follow-up). A scalar named param is
@@ -72,11 +86,13 @@ impl Interpreter {
         // Shadow the parameter with its undefined type object so a
         // self-reference in the default resolves to the parameter rather than
         // an outer symbol of the same name.
-        // A named alias (`:d(:$dir)`) names a caller key only, not a body variable,
-        // so there is nothing to shadow -- and `d` may be a sibling positional `$d`.
-        let storage = pd.storage_name();
-        let storage_sym = (!pd.name.is_empty() && !pd.named_alias).then(|| Symbol::intern(&storage));
-        let saved_self = if let Some(storage_sym) = storage_sym {
+        // A named alias (`:d(:$dir)`) names a caller key only, not a body
+        // variable -- `d` may be a sibling positional `$d` -- so the variable
+        // it binds is the one to shadow.
+        let bound = bound_variable_of(pd);
+        let storage = bound.map(ParamDef::storage_name).unwrap_or_default();
+        let storage_sym = (!storage.is_empty()).then(|| Symbol::intern(&storage));
+        let saved_self = if let (Some(pd), Some(storage_sym)) = (bound, storage_sym) {
             let prev = self.env.get_sym(storage_sym).cloned();
             // A parameter starts as what its omission without a default binds:
             // its type object, or an empty `@` / `%` container.

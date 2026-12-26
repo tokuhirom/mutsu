@@ -347,7 +347,7 @@ impl Compiler {
                     {
                         return;
                     }
-                    self.emit_outers_var_access("@_".to_string());
+                    self.emit_enclosing_params_access("@_".to_string());
                     return;
                 }
                 let sigiled = format!("@{}", name);
@@ -372,7 +372,7 @@ impl Compiler {
             }
             Expr::HashVar(name) => {
                 if name == "_" && self.capture_enclosing_method_named_args {
-                    self.emit_outers_var_access("%_".to_string());
+                    self.emit_enclosing_params_access("%_".to_string());
                     return;
                 }
                 // `%.attr` is `self.attr` in *hash* context — call the accessor and
@@ -1067,22 +1067,42 @@ impl Compiler {
                 if let Some((value, sig, min, max)) =
                     mutsu_syntax::unpack_check::check_parts(name, args) =>
             {
+                // The Signature is made only for a value the counts alone do
+                // not settle.
+                let certain = max != mutsu_syntax::unpack_check::BINDER_ONLY;
+                let settled = certain.then(|| {
+                    self.compile_expr(value);
+                    self.code.emit(OpCode::UnpackFits { min, max });
+                    let bind = self.code.emit(OpCode::JumpIfFalse(0));
+                    self.code.emit(OpCode::LoadNil);
+                    let done = self.code.emit(OpCode::Jump(0));
+                    self.code.patch_jump(bind);
+                    done
+                });
                 self.compile_expr(value);
                 self.compile_expr(sig);
                 self.code.emit(OpCode::UnpackCheck { min, max });
+                if let Some(done) = settled {
+                    self.code.patch_jump(done);
+                }
+            }
+            Expr::Call { name, args, .. }
+                if let Some((value, key, exists)) =
+                    mutsu_syntax::unpack_check::named_part_call(name, args) =>
+            {
+                self.compile_expr(value);
+                let name_idx = self.code.add_constant(Value::str(key.to_string()));
+                self.code.emit(OpCode::UnpackNamed { name_idx, exists });
             }
             Expr::Call { name, args, .. }
                 if args.len() == 2 && matches!(name.as_str(), "infix:<=>" | "infix:<:=>") =>
             {
-                let lowered = Self::lower_infix_assign_call(
-                    &name.resolve(),
-                    args[0].clone(),
-                    args[1].clone(),
-                );
+                let lowered =
+                    Self::lower_infix_assign_call(name.as_str(), args[0].clone(), args[1].clone());
                 self.compile_expr(&lowered);
             }
             Expr::Call { name, args, .. }
-                if let Some(call) = self.assign_operator_call(&name.resolve(), args) =>
+                if let Some(call) = self.assign_operator_call(name.as_str(), args) =>
             {
                 self.compile_expr(&call);
             }
@@ -1359,7 +1379,7 @@ impl Compiler {
                 quoted: false,
                 ..
             } if args.is_empty()
-                && let Some(kind) = crate::opcode::MopMacroKind::of_method(&name.resolve()) =>
+                && let Some(kind) = crate::opcode::MopMacroKind::of_method(name.as_str()) =>
             {
                 self.compile_expr(target);
                 self.code.emit(OpCode::MopMacro(kind));
@@ -2393,6 +2413,9 @@ impl Compiler {
                 self.code.emit(OpCode::IndirectCodeLookup(name_idx));
             }
             Expr::SymbolicDeref { sigil, expr } => {
+                if self.compile_declared_symbolic_name(sigil, expr) {
+                    return;
+                }
                 self.note_eval_site_chain();
                 self.compile_expr(expr);
                 let sigil_idx = self.code.add_constant(Value::str(sigil.clone()));

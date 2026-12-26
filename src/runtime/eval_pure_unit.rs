@@ -103,7 +103,7 @@ impl<'ast> Visit<'ast> for OperatorCalls {
         if let Expr::Call { name, .. } = expr
             && !name.with_str(|name| {
                 matches!(
-                    name.split_once(":<").map(|(category, _)| category),
+                    mutsu_syntax::op_names::split_category(name).map(|(category, _)| category),
                     Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
                 )
             })

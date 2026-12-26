@@ -85,6 +85,36 @@ impl Interpreter {
         })
     }
 
+    /// Whether `text`, a string that came from data, may run as regex source:
+    /// not when it holds code, unless `use MONKEY-SEE-NO-EVAL` is in effect. A
+    /// refusal is parked as the error of the match.
+    // Cost: O(r), r = the length of the text.
+    pub(super) fn admits_regex_source(&self, text: &str) -> bool {
+        if self.monkey_see_no_eval()
+            || !crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(text)
+        {
+            return true;
+        }
+        crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| {
+            *e.borrow_mut() =
+                Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error());
+        });
+        false
+    }
+
+    /// [`Self::admits_regex_source`] of every element of the list `value` (or
+    /// of `value` itself) that is no regex.
+    // Cost: O(r), r = the rendered length of the elements.
+    pub(super) fn admits_regex_sources(&self, value: &Value) -> bool {
+        let one = [value.clone()];
+        value.as_list_items().unwrap_or(&one).iter().all(|item| {
+            matches!(
+                item.view(),
+                ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
+            ) || self.admits_regex_source(&item.to_string_value())
+        })
+    }
+
     /// The error `<$var>` raises when `$var` holds an undefined value (Nil
     /// or a type object): rakudo has no `INTERPOLATE_ASSERTION` candidate for
     /// a `:U` argument, so the call dies with `X::Multi::NoMatch` (#13042).

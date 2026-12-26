@@ -1187,6 +1187,16 @@ impl Interpreter {
         if self.marked_readonly_term(code, slot, sym) {
             return;
         }
+        // Nor has a term a loop bound to an item without a container (`for 1, 2
+        // -> \y`), or a constant (`constant T = Int`), #23158.
+        if self.term_slot_has_no_container(code, slot)
+            && !self
+                .locals
+                .get(slot as usize)
+                .is_some_and(|v| matches!(v.view(), ValueView::Array(..) | ValueView::Hash(..)))
+        {
+            return;
+        }
         // Nor when the frame that declared the term boxed its value for a
         // nested routine (`my \c := 5; sub f { c }`, #24058).
         if self.boxed_term_holds_value(slot, sym) {
@@ -1298,20 +1308,18 @@ impl Interpreter {
             && captured.is_container_ref()
         {
             value = captured.clone();
-        } else if (crate::runtime::term_names::term_spelling(sym.as_str()).is_some()
-            || scalar_bind_source
-            || self.scalar_bind_context().get())
-            && let Some(token) = self
-                .locals
-                .get(slot as usize)
-                .filter(|raw| raw.hash_entry_ref_denotes_container())
+        } else if let Some(token) = self
+            .locals
+            .get(slot as usize)
+            .filter(|raw| raw.hash_entry_ref_denotes_container())
         {
             // A sigilless term bound to a not-yet-existing element
             // (`my \y = %h<z>`) holds the deferred vivification token, which
             // `GetLocal` read through: the term denotes that element's
             // container, so a raw callee parameter must receive the token, not
             // the `Any` it reads as (#17656). So does what is bound to a
-            // variable that holds one (`my $t := @a[3]; my $u := $t`).
+            // variable that holds one (`my $t := @a[3]; my $u := $t`), and
+            // so does an `is rw` parameter that takes the variable (#24468).
             value = token.clone();
         }
         // Propagate the compile-time slot resolution verbatim, INCLUDING the

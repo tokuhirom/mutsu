@@ -6,6 +6,38 @@ use crate::meta_ns::MetaNs;
 use crate::value::StmtConstantExt;
 use crate::value::ValueView;
 
+/// A `"..."` atom of a pattern that is lowered to a thunk.
+pub(super) struct QqAtom {
+    body: String,
+    /// The variables the pattern declares that `body` may name: the thunk takes
+    /// their values of the match in progress as parameters.
+    declared: Vec<String>,
+}
+
+/// The atoms of `pattern` that are lowered to thunks.
+// Cost: O(n) plus the parse of the pattern's `:my` clauses, n = its length.
+fn qq_atoms(pattern: &str) -> Vec<QqAtom> {
+    let bodies = crate::regex_qq_atoms::thunk_bodies(pattern);
+    if bodies.is_empty() {
+        return Vec::new();
+    }
+    let mut variables = super::subst_thunk::PatternVariables::default();
+    for clause in crate::regex_qq_atoms::declaration_clauses(pattern) {
+        if let Ok((stmts, _)) = crate::parse_dispatch::parse_fragment(&clause) {
+            variables.add_clause(&stmts);
+        }
+    }
+    bodies
+        .into_iter()
+        .map(|body| {
+            let named =
+                |name: &&String| body.contains(name.trim_start_matches(['@', '%', '&', '\\']));
+            let declared = variables.names.iter().filter(named).cloned().collect();
+            QqAtom { body, declared }
+        })
+        .collect()
+}
+
 impl Compiler {
     /// Load a constant from the AST (an [`Expr::Literal`] or an
     /// [`Expr::Host`]): `Nil` and the two `Bool`s have their own ops, every
@@ -85,28 +117,30 @@ impl Compiler {
         &mut self,
         pattern: &str,
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
-        let captures = self.compile_qq_thunk_bodies(crate::regex_qq_atoms::thunk_bodies(pattern));
+        let captures = self.compile_qq_thunk_bodies(qq_atoms(pattern));
         (!captures.is_empty()).then(|| std::sync::Arc::new(captures))
     }
 
-    fn compile_qq_thunk_bodies(&mut self, bodies: Vec<String>) -> Vec<(Symbol, u32)> {
+    fn compile_qq_thunk_bodies(&mut self, atoms: Vec<QqAtom>) -> Vec<(Symbol, u32)> {
         let mut captures = Vec::new();
-        for body in bodies {
-            let Some(thunk) = Self::regex_qq_thunk_expr(&body) else {
+        for atom in atoms {
+            let Some(thunk) = Self::regex_qq_thunk_expr(&atom) else {
                 continue;
             };
             let name = format!("__mutsu_regex_qq_{}", self.code.locals.len());
             let slot = self.alloc_fresh_local(&name);
             self.compile_expr(&thunk);
             self.code.emit(OpCode::SetLocal(slot));
-            captures.push((MetaNs::RegexQq.key(Symbol::intern(&body)), slot));
+            captures.push((MetaNs::RegexQq.key(Symbol::intern(&atom.body)), slot));
         }
         captures
     }
 
     /// The closure a `"..."` atom's `body` lowers to: the body read as a qq
-    /// string, as a block. `None` when the body interpolates nothing.
-    pub(super) fn regex_qq_thunk_expr(body: &str) -> Option<Expr> {
+    /// string, as a block over the topic, `$/` when it reads a numbered
+    /// capture, and the variables of the pattern it names. `None` when the body interpolates nothing.
+    pub(super) fn regex_qq_thunk_expr(atom: &QqAtom) -> Option<Expr> {
+        let body = atom.body.as_str();
         let mut expr = crate::parse_dispatch::parse_qq_interpolation(body).ok()?;
         if matches!(expr, Expr::Literal(_)) {
             return None;
@@ -115,7 +149,8 @@ impl Compiler {
         // pass has taken the parse marks (a late-classified bareword, `{ Q }`)
         // off it: the compiler accepts none.
         crate::ast::spelled::strip_parse_marks(&mut expr);
-        if !crate::regex_qq_atoms::body_reads_positional_capture(body) {
+        let positional = crate::regex_qq_atoms::body_reads_positional_capture(body);
+        if !positional && atom.declared.is_empty() {
             return Some(Expr::AnonSub {
                 body: vec![Stmt::Expr(expr)],
                 is_rw: false,
@@ -124,11 +159,21 @@ impl Compiler {
                 doc: Default::default(),
             });
         }
-        let params = vec!["_".to_string(), "/".to_string()];
-        let param_defs = params
-            .iter()
-            .map(|name| crate::ast::ParamDef::blank(name.clone()))
-            .collect();
+        let mut params = vec!["_".to_string()];
+        if positional {
+            params.push("/".to_string());
+        }
+        params.extend(atom.declared.iter().cloned());
+        // A parameter without a definition is a container, as the variables of
+        // the pattern are.
+        let param_defs = if atom.declared.is_empty() {
+            params
+                .iter()
+                .map(|name| crate::ast::ParamDef::blank(name.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Some(Expr::AnonSubParams {
             params,
             param_defs,
@@ -174,16 +219,16 @@ impl Compiler {
         }
         Self::token_decl_qq_thunk_bodies(body)
             .into_iter()
-            .filter_map(|body| {
-                let thunk = Self::regex_qq_thunk_expr(&body)?;
-                let key = MetaNs::RegexQq.key(Symbol::intern(&body));
+            .filter_map(|atom| {
+                let thunk = Self::regex_qq_thunk_expr(&atom)?;
+                let key = MetaNs::RegexQq.key(Symbol::intern(&atom.body));
                 Some((key, self.compile_decl_expr(&thunk)))
             })
             .collect()
     }
 
     /// The `"..."` atom bodies of a `token`/`rule` declaration's raw body.
-    pub(super) fn token_decl_qq_thunk_bodies(body: &[Stmt]) -> Vec<String> {
+    pub(super) fn token_decl_qq_thunk_bodies(body: &[Stmt]) -> Vec<QqAtom> {
         body.iter()
             .find_map(|stmt| {
                 stmt.expr_constant()
@@ -194,7 +239,7 @@ impl Compiler {
 
     /// The `"..."` atom bodies of regex literal `v` that
     /// [`Compiler::compile_regex_qq_thunks`] lowers.
-    pub(super) fn regex_qq_thunk_bodies(v: &Value) -> Vec<String> {
+    pub(super) fn regex_qq_thunk_bodies(v: &Value) -> Vec<QqAtom> {
         let pattern = match v.view() {
             ValueView::Regex(p) => p.as_str().to_string(),
             ValueView::RegexWithAdverbs(a) => a.pattern.as_str().to_string(),
@@ -205,6 +250,6 @@ impl Compiler {
         if v.regex_signature().is_some() {
             return Vec::new();
         }
-        crate::regex_qq_atoms::thunk_bodies(&pattern)
+        qq_atoms(&pattern)
     }
 }

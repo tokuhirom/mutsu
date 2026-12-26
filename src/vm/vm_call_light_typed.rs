@@ -647,7 +647,9 @@ impl Interpreter {
             // Extracted named values carry the same resolved VarRef as a
             // positional argument. This light plan excludes rw/raw bindings;
             // bind the supplied value rather than leaking its source cell.
-            let v = deref_arg(v).clone().into_deref();
+            let v = crate::vm::vm_call_light::arg_binding_value(v)
+                .into_owned()
+                .into_deref();
             // An untyped named parameter is implicitly `Any` too (#10878).
             if matches!(
                 cf.param_fast_types.get(i),
@@ -787,9 +789,15 @@ impl Interpreter {
                 .find(|k| !plan.takes_named(k))
                 .map(str::to_string);
             if let Some(key) = unknown {
-                bind_err = Some(RuntimeError::new(format!(
-                    "Unexpected named argument '{key}' passed"
-                )));
+                let err = RuntimeError::new(format!("Unexpected named argument '{key}' passed"));
+                bind_err = Some(self.enhance_binding_error_at_site(
+                    err,
+                    site,
+                    cf.package_sym(),
+                    func_name,
+                    &cf.param_defs,
+                    args,
+                ));
             }
         }
         if let Some(e) = bind_err {

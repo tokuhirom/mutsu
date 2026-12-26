@@ -555,6 +555,13 @@ impl Interpreter {
                     }
                     saved
                 });
+                // As in `compose_role_on_value`: a default reads the lexicals
+                // and types of the role body, kept under the role.
+                let mut saved_statics = Vec::new();
+                if role.attributes.iter().any(|attr| attr.default.is_some()) {
+                    self.inject_class_body_statics_saving(role_name, &mut saved_statics);
+                }
+                let mut refused = None;
                 for attr in &role.attributes {
                     let attr_name = &attr.name;
                     let default_expr = &attr.default;
@@ -591,7 +598,13 @@ impl Interpreter {
                         }
                     }
                     let value = match default_expr {
-                        Some(arg) => self.eval_decl_trait_arg(arg)?,
+                        Some(arg) => match self.eval_decl_trait_arg(arg) {
+                            Ok(value) => value,
+                            Err(error) => {
+                                refused = Some(error);
+                                break;
+                            }
+                        },
                         None => match sigil {
                             '@' => Value::real_array(Vec::new()),
                             '%' => Value::hash_with_data(Value::hash_arc(ValueMap::default())),
@@ -604,8 +617,12 @@ impl Interpreter {
                     }
                     attributes.insert(attr_name.as_str(), value);
                 }
+                self.restore_class_body_statics(saved_statics.into_iter());
                 if let Some(saved) = saved_env {
                     self.env = saved;
+                }
+                if let Some(error) = refused {
+                    return Err(error);
                 }
             }
             Ok(())

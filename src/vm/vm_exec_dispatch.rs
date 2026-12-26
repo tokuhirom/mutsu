@@ -3288,6 +3288,21 @@ impl Interpreter {
                 self.stack.push(Value::NIL);
                 *ip += 1;
             }
+            // Cost: O(e), e = elements of the list taken apart.
+            OpCode::UnpackFits { min, max } => {
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                let fits = crate::runtime::unpack_check::unpack_fits(&value, *min, *max);
+                self.stack.push(Value::truth(fits));
+                *ip += 1;
+            }
+            // Cost: O(1) expected for a Pair or a Hash; else the value's `Capture`.
+            OpCode::UnpackNamed { name_idx, exists } => {
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                let name = code.constants[*name_idx as usize].as_str().unwrap_or("");
+                let part = self.unpack_named_part(&value, name, *exists)?;
+                self.stack.push(part);
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
             OpCode::DeSlip => {
                 // A `.Slip`/`slip(...)` VALUE handed to a `**@`-slurpy consumer
@@ -3730,20 +3745,19 @@ impl Interpreter {
                 // indexed load out of `const_syms` (#7736) -- taking it here
                 // drops both the per-op `String` and the re-intern the
                 // `&str` entry point would do (#7766).
+                let positional =
+                    crate::runtime::rw_arg_container::accessor_positional(*positional) as usize;
                 let callee_sym = code.const_sym(*callee_idx);
                 let callee = crate::vm::vm_value_helpers::const_str(code, *callee_idx).to_string();
                 // A routine declared inside a routine is in no registry
                 // (ADR-0113): the chunk's own routine answers for it.
                 let binds = match self.frame_lexical_call_def(code, *callee_idx) {
                     Some(def) => crate::runtime::rw_arg_container::routine_binds_container_at(
-                        def,
-                        *positional as usize,
+                        def, positional,
                     ),
-                    None => self.named_routine_binds_container_at_sym(
-                        &callee,
-                        callee_sym,
-                        *positional as usize,
-                    ),
+                    None => {
+                        self.named_routine_binds_container_at_sym(&callee, callee_sym, positional)
+                    }
                 };
                 if binds {
                     self.accessor_ref().set(true);
@@ -3763,7 +3777,7 @@ impl Interpreter {
                 // The same producer for a callee with no compile-time name: the
                 // callee itself is on the stack (or is a named code variable),
                 // so the gate asks its real signature. See the opcode's doc.
-                let binds = self.rw_arg_callee_takes_container(code, mark);
+                let binds = self.rw_arg_callee_takes_accessor(code, mark);
                 if binds {
                     self.accessor_ref().set(true);
                 }

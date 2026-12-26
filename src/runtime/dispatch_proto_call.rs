@@ -437,6 +437,12 @@ impl Interpreter {
             if !seen_fps.insert(fp) {
                 continue; // duplicate
             }
+            if candidates
+                .iter()
+                .any(|(_, other)| self.yields_to_default(cand, other, args).unwrap_or(false))
+            {
+                continue;
+            }
             // A probe of the candidates `nextsame` may reach later: rakudo runs
             // their `where` only when the chain gets there, so one that dies
             // here does not fail the call that already has its winner.
@@ -541,15 +547,20 @@ impl Interpreter {
     ///
     /// `name` is the routine as the call named it (`"infix:<cross>"`) and is
     /// what the candidate lines are collected under.
-    pub(crate) fn multi_no_match_error(&self, name: &str, args: &[Value]) -> RuntimeError {
+    pub(crate) fn multi_no_match_error(&mut self, name: &str, args: &[Value]) -> RuntimeError {
         // Rakudo binds the call against the family's proto before any
         // candidate: arguments its arity refuses die with that binding error
         // (#20269).
         if let Some(refusal) = self.named_proto_arity_refusal(name, args) {
             return refusal;
         }
-        let call_profile = multi_call_profile(name, args);
         let sig_lines = self.collect_multi_candidate_signatures(name, args.len());
+        let call_profile = if crate::runtime::call_value_profile::signatures_have_where(&sig_lines) {
+            let name = crate::qualified::last_segment(Symbol::intern(name)).as_str();
+            format!("{name}({})", self.call_values_profile(args))
+        } else {
+            multi_call_profile(name, args)
+        };
         let sig_list = if sig_lines.is_empty() {
             String::new()
         } else {
@@ -671,7 +682,9 @@ impl Interpreter {
                 Some(self),
             );
             let sig_str = format!("    {signature}");
-            if seen_sigs.insert(sig_str.clone()) {
+            // One candidate can stand under several keys; two of one signature
+            // are both listed.
+            if seen_sigs.insert((def.decl_order, sig_str.clone())) {
                 sig_lines.push(sig_str);
             }
         }
@@ -683,8 +696,12 @@ impl Interpreter {
 /// A routine is named without its package (`f` for `M::f`), as rakudo does.
 pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
     let name = crate::qualified::last_segment(Symbol::intern(name)).as_str();
+    // Rakudo lists the positional arguments first.
+    let is_named = |arg: &&Value| matches!(arg.view(), ValueView::Pair(..));
     let arg_types: Vec<String> = args
         .iter()
+        .filter(|arg| !is_named(arg))
+        .chain(args.iter().filter(is_named))
         .map(|a| {
             let arg = match a.view() {
                 ValueView::VarRef { value, .. } => value,

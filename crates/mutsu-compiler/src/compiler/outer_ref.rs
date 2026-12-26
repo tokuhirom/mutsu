@@ -130,6 +130,24 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
             {
                 self.record_symbolic(sigil, expr);
             }
+            // `$::('LEXICAL::x')` reads `LEXICAL::<$x>`.
+            Expr::SymbolicDeref { sigil, expr: name }
+                if matches!(name.as_ref(), Expr::Literal(name)
+                    if name.as_str().is_some_and(|name| name.starts_with("LEXICAL::"))) =>
+            {
+                self.record_symbolic(sigil, name);
+            }
+            // `LEXICAL::{$k}` may read any variable, one declared further down
+            // too.
+            Expr::Index { target, index, .. }
+                if !matches!(index.as_ref(), Expr::Literal(_))
+                    && matches!(target.as_ref(), Expr::PseudoStash(stash)
+                        if stash == "LEXICAL::"
+                            || stash == "DYNAMIC::"
+                                && super::dynamic_key_choice::plain_names_are_lexical()) =>
+            {
+                self.names.entry(ANY_NAME.to_string()).or_default();
+            }
             // An Array/Hash is mutable through every path that reaches it --
             // a method call, an element store -- so any mention of one through
             // `OUTER::` counts as a write (#10857).

@@ -868,7 +868,7 @@ impl Interpreter {
                     return None;
                 };
                 // The invocant lies under the arguments, the target and the index.
-                if self.spec_method_binds_arg(body, &m.mark, 1, stack)? {
+                if self.spec_method_binds_arg(body, &m.mark, (m.mark.positional, 1), stack)? {
                     return None;
                 }
                 let [target, index] = stack.top(2)? else {

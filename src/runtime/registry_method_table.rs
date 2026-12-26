@@ -59,29 +59,22 @@ fn method_positional_params(def: &MethodDef) -> impl Iterator<Item = &crate::ast
 /// uses to decide whether to install the shared cell, so the gate and the
 /// consumer cannot disagree about what "binds a container" means.
 pub(crate) fn method_def_binds_container_at(def: &MethodDef, positional: usize) -> bool {
-    // The items of a `|slip` spread over several parameters.
-    if positional == crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize {
-        return method_def_binds_container_positionally(def);
-    }
-    let (positional, of_slice) =
-        crate::runtime::rw_arg_container::split_slice_positional(positional);
-    method_positional_params(def)
-        .nth(positional)
-        .is_some_and(|p| crate::runtime::rw_arg_container::param_takes_container(p, of_slice))
-}
-
-/// Whether `def` binds *any* positional parameter to the caller's container.
-pub(crate) fn method_def_binds_container_positionally(def: &MethodDef) -> bool {
-    method_positional_params(def).any(|p| p.binds_caller_container() || p.is_does_target())
+    crate::runtime::rw_arg_container::positional_binds_container_at(
+        method_positional_params(def),
+        positional,
+    )
 }
 
 /// Whether `def` takes the container of some positional argument, or those of
-/// a slice argument's elements: the registration-time half of the question,
+/// a slice argument's elements, or shows the containers in a `*@x`: the
+/// registration-time half of the question,
 /// feeding [`Registry::container_binding_method_names`].
 // Cost: O(p), p = parameters.
 fn method_def_takes_some_container(def: &MethodDef) -> bool {
-    method_positional_params(def)
-        .any(|p| crate::runtime::rw_arg_container::param_takes_container(p, true))
+    method_positional_params(def).any(|p| {
+        crate::runtime::rw_arg_container::param_takes_container(p, true)
+            || crate::runtime::rw_arg_container::slurpy_shows_containers(p)
+    })
 }
 
 impl Registry {

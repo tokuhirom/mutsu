@@ -98,6 +98,23 @@ pub fn scalar_names_in_decl(code: &str) -> Vec<String> {
     names
 }
 
+/// The arrays a `:my` clause declares, each with its sigil: the names left of
+/// its `=`.
+// Cost: O(n), n = the length of the clause.
+pub fn array_names_in_decl(code: &str) -> Vec<String> {
+    let names = code.split('=').next().unwrap_or(code);
+    names
+        .split('@')
+        .skip(1)
+        .filter_map(|after| {
+            let len = after
+                .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-')))
+                .unwrap_or(after.len());
+            (len > 0).then(|| format!("@{}", after[..len].trim_end_matches('-')))
+        })
+        .collect()
+}
+
 /// What [`RegexParser::consume_repeat_separator`] found after a repeating
 /// quantifier.
 #[derive(Default)]
@@ -640,7 +657,19 @@ impl RegexParser<'_> {
             let pat_str = match elt.view() {
                 ValueView::Regex(pat) => pat.to_string(),
                 ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
-                _ => elt.to_string_value(),
+                _ => {
+                    let text = elt.to_string_value();
+                    // Regex source from data has to be free of code.
+                    if Self::contains_dangerous_regex_code(&text)
+                        && self.rt().is_some_and(|rt| !rt.monkey_see_no_eval())
+                    {
+                        PENDING_REGEX_ERROR.with(|e| {
+                            *e.borrow_mut() = Some(Self::make_security_policy_error());
+                        });
+                        return RegexAtom::Named("!".into());
+                    }
+                    text
+                }
             };
             if let Some(parsed) = self.parse_regex_with_mode(&pat_str, mode) {
                 // Same capture isolation as `<$var>` (see
@@ -2137,13 +2166,18 @@ impl RegexParser<'_> {
                         // Record each scalar name this declaration introduces so a
                         // later bare `$name` becomes a match-time interpolation of the
                         // regex-local lexical rather than an outer-scope substitution.
-                        for name in scalar_names_in_decl(&decl_code) {
+                        for name in scalar_names_in_decl(&decl_code)
+                            .into_iter()
+                            .chain(array_names_in_decl(&decl_code))
+                        {
                             crate::regex_syntax::parse_state::declare_enclosing_regex_my_var(&name);
                             declared_regex_vars.insert(name);
                         }
                         crate::regex_syntax::parse_state::note_regex_code_lowered();
+                        let code =
+                            crate::regex_syntax::parse_state::with_multi_candidates(decl_code);
                         tokens.push(RegexToken {
-                            atom: RegexAtom::VarDecl { code: decl_code },
+                            atom: RegexAtom::VarDecl { code },
                             quant: RegexQuant::One,
                             named_capture: pending_named_capture.take(),
                             hash_capture: None,
@@ -2838,6 +2872,18 @@ impl RegexParser<'_> {
                         RegexAtom::RightWordBoundary
                     }
                     '<' => {
+                        // No assertion starts with a digit (`<1>`, `:i<1>`) or
+                        // one of `=`, `,` and `)`.
+                        if mode == RegexParseMode::Validate
+                            && chars
+                                .peek()
+                                .is_some_and(|c| matches!(c, '0'..='9' | '=' | ',' | ')'))
+                        {
+                            push_regex_sorrow(unrecognized_metachar_exception('<'));
+                            PENDING_REGEX_ERROR
+                                .with(|e| *e.borrow_mut() = Some(regex_unparseable_error()));
+                            return None;
+                        }
                         // No assertion starts with a quote (`<"b">`, `<?'b'>`).
                         if mode == RegexParseMode::Validate
                             && let Some(refused) = quoted_assertion(&chars)
@@ -3391,12 +3437,27 @@ impl RegexParser<'_> {
                                                 // (`@(…)` is code: it runs at
                                                 // match time, see
                                                 // `contextualizer_alias_code`).
+                                                // unless it reads a variable the
+                                                // pattern declares, which only the
+                                                // running match knows).
                                                 || (rhs.starts_with('@')
-                                                    && !rhs.starts_with("@("));
+                                                    && !rhs.starts_with("@("))
+                                                || code_reads_declared(
+                                                    rhs,
+                                                    &declared_regex_vars,
+                                                );
                                             if lhs_is_ident && rhs_is_class_or_prop {
                                                 pending_named_capture = Some(lhs.to_string());
                                                 pending_named_capture_is_angle_alias = true;
-                                                name = rhs.to_string();
+                                                // `<x={ code }>`: `<@( code )>` with
+                                                // the alias.
+                                                name = match rhs
+                                                    .strip_prefix('{')
+                                                    .and_then(|code| code.strip_suffix('}'))
+                                                {
+                                                    Some(code) => format!("@({code})"),
+                                                    None => rhs.to_string(),
+                                                };
                                             }
                                         }
                                     }
@@ -3430,6 +3491,9 @@ impl RegexParser<'_> {
                                     // with both prefixes; it means exactly `<!x>`
                                     // (CSS::Minifier writes `<?!alpha>`).
                                     let trimmed = if trimmed.starts_with("?!") {
+                                        &trimmed[1..]
+                                    } else if trimmed.starts_with(".@") {
+                                        // `<.@x>`: `<@x>` has no capture to drop.
                                         &trimmed[1..]
                                     } else {
                                         trimmed
@@ -5565,12 +5629,35 @@ fn quote_with_nested_quotes(
     None
 }
 
+/// Whether the assertion body `$x`, `{ code }`, `$( code )` or `@( code )` names
+/// a variable in `declared` (a scalar without its sigil, an array with it).
+// Cost: O(n * d), n = length of the body, d = the declared names.
+fn code_reads_declared(body: &str, declared: &std::collections::HashSet<String>) -> bool {
+    if let Some(name) = body.strip_prefix('$')
+        && declared.contains(name)
+    {
+        return true;
+    }
+    ["{", "$(", "@("].iter().any(|open| body.starts_with(open))
+        && declared.iter().any(|name| {
+            let spelled = match name.strip_prefix('@') {
+                Some(_) => name.clone(),
+                None => format!("${name}"),
+            };
+            body.match_indices(&spelled).any(|(at, _)| {
+                !body[at + spelled.len()..]
+                    .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-'))
+            })
+        })
+}
+
 /// What a `?` / `!` assertion body looks ahead for when that is a routine, a
-/// scalar or a computed name (`?&foo`, `!$r`, `?::($name)`).
+/// scalar, a computed name or a list of code (`?&foo`, `!$r`, `?::($name)`,
+/// `?@( code )`).
 // Cost: O(1).
 fn value_lookahead(body: &str) -> Option<&str> {
     let assertion = body.strip_prefix(['?', '!'])?;
-    ["&", "$", "::("]
+    ["&", "$", "::(", "@("]
         .iter()
         .any(|start| assertion.starts_with(start))
         .then_some(assertion)

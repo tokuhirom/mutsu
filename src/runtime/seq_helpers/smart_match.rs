@@ -527,7 +527,7 @@ impl Interpreter {
         if let ValueView::Package(_) = left.view() {
             // A `class M is Mu` type object is no `Any`: the type check
             // itself consults the MRO (#18804).
-            let own = self.package_type_spelling(base_type);
+            let own = self.type_object_spelling(base_type);
             if !self.type_matches_value_why(own.as_deref().unwrap_or(base_type), left, why) {
                 return false;
             }
@@ -552,7 +552,7 @@ impl Interpreter {
         // The type object `C` is the package's class, and `Array[C]` holds the
         // class its argument named where it was written: neither is a running
         // scope's `my class C` (#23149, #23445).
-        if let Some(own) = self.package_type_spelling(&type_name_resolved)
+        if let Some(own) = self.type_object_spelling(&type_name_resolved)
         {
             return self.type_matches_value_why(&own, left, why);
         }
@@ -1867,6 +1867,28 @@ impl Interpreter {
                     _ => false,
                 }
             }
+            // An enum value matches as the value it stands for, also a topic of
+            // another enum: `1 ~~ External` in a parameter's `where` and in
+            // `.grep(External)`, as the `~~` operator has it.
+            (_, ValueView::Enum { value, .. }) => {
+                let matcher = value.to_value();
+                let topic = match left.view() {
+                    ValueView::Enum { value, .. } => value.to_value(),
+                    _ => left.clone(),
+                };
+                crate::vm::vm_smart_match::pure_smart_match(&topic, &matcher)
+                    .unwrap_or_else(|| self.smart_match_inner(&topic, &matcher, err))
+            }
+            (
+                ValueView::Enum { value, .. },
+                ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::BigRat(..)
+                | ValueView::Complex(..),
+            ) => self.smart_match_inner(&value.to_value(), right, err),
             (ValueView::Int(a), ValueView::Int(b)) => a == b,
             // A `Bool` is an `Int` (0/1), and `Numeric.ACCEPTS` compares
             // numerically: `True ~~ 1`, `False ~~ 0.0` (#21468).

@@ -832,14 +832,15 @@ impl Interpreter {
                     if suppress_bind_enhance {
                         return Err(self.binder_error_in_closure(e, data, cc));
                     }
-                    return Err(self.enhance_binding_error_at_site(
+                    let e = self.enhance_binding_error_at_site(
                         e,
                         &crate::runtime::call_site::CallSite::none(),
                         data.package,
                         data.name.as_str(),
                         &data.param_defs,
                         &args,
-                    ));
+                    );
+                    return Err(self.binder_error_in_closure(e, data, cc));
                 }
             }
         };
@@ -896,8 +897,8 @@ impl Interpreter {
         // which already runs this same `auto_signature_uses` scan. Without
         // this, `{ say "@_[]" }.(1,2,3)` bound `$_` to the first arg even
         // though the body never reads `$_`.
-        let body_uses_positional = data.params.is_empty()
-            && crate::method_signature_shared::auto_signature_uses(&data.body).0;
+        let body_uses_positional =
+            data.params.is_empty() && cc.body_takes_positional_args(&data.body);
         // An explicitly declared coercive `$_` (`sub f(Str:D() $_)`) holds the
         // coerced value the binder stored; the raw implicit-topic binding
         // below would put the argument back over it.

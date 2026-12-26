@@ -925,10 +925,29 @@ impl Interpreter {
     /// filled BOTH keys) and pad with `Nil` on the positional side, which is
     /// not even the hole value its own arrays render (`my @a; @a[2] = 1` is
     /// `[Any, Any, 1]`).
-    pub(crate) fn slice_pad_value(&mut self, decl: StoreDecl<'_>, var_name: &str) -> Value {
-        match self.decl_type_constraint(decl, var_name) {
-            Some(constraint) => self.typed_scalar_nil_seed_value(var_name, &constraint),
-            None => Value::package(crate::symbol::wk::any()),
+    ///
+    /// The container may know its element type or default without the variable
+    /// being declared with one (`my $h = Hash[Int].new; $h<a b> = 1`).
+    // Cost: O(1) plus the container-metadata lookups.
+    pub(super) fn slice_pad_value(
+        &mut self,
+        decl: StoreDecl<'_>,
+        place: super::vm_store_place::StorePlace,
+        var_name: &str,
+        var_sym: Symbol,
+    ) -> Value {
+        let held = self
+            .place_get_sym(place, var_name, var_sym)
+            .map(Value::into_deref);
+        if let Some(default) = held.as_ref().and_then(|held| self.container_default(held)) {
+            return default;
+        }
+        match (self.decl_type_constraint(decl, var_name), held) {
+            (Some(constraint), _) => self.typed_scalar_nil_seed_value(var_name, &constraint),
+            (None, Some(held)) => self
+                .assign_store_nil_default(decl, var_name, &held)
+                .unwrap_or_else(|native| native.zero()),
+            (None, None) => Value::package(crate::symbol::wk::any()),
         }
     }
 

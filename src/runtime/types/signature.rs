@@ -659,6 +659,17 @@ fn unpack_target_capture(
     Ok(value)
 }
 
+/// The named argument `name` of `value`'s Capture, as a sub-signature takes it.
+// Cost: that of the value's `Capture`.
+pub(in crate::runtime) fn named_part_of_capture(
+    interpreter: &mut Interpreter,
+    value: &Value,
+    name: &str,
+) -> Result<Option<Value>, RuntimeError> {
+    let capture = unpack_target_capture(interpreter, value)?;
+    Ok(named_values_from_unpack_target(&capture).get(name).cloned())
+}
+
 /// `Pair.Capture`: the key and the value, by name.
 // Cost: O(1).
 fn pair_capture(key: Value, value: Value) -> Value {
@@ -1244,8 +1255,14 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
         // A named `@`/`%` part binds the value a Hash's container holds, not
         // the container: once `.pairs` has handed out a Hash's value
         // containers, `%h<props>` reads as one, and `:@props` bound to it
-        // iterated as a single item (#22180).
-        if sub_pd.named && (sub_pd.name.starts_with('@') || sub_pd.name.starts_with('%')) {
+        // iterated as a single item (#22180). So does a `$` part that is no
+        // alias: `(k => $v)` gives `:$value` what `$v` holds at the bind.
+        let aliases = |pd: &ParamDef| pd.traits.iter().any(|t| t == "rw" || t == "raw");
+        if sub_pd.named
+            && (sub_pd.name.starts_with(['@', '%'])
+                || !(aliases(sub_pd)
+                    || sub_pd.sub_signature.iter().flatten().any(aliases)))
+        {
             candidate = candidate.deref_container();
         }
         // Sigil-based type check for a non-slurpy positional sub-param: a `@`
