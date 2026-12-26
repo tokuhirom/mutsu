@@ -246,6 +246,34 @@ pub fn compare_as_text(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
     })
 }
 
+/// `a` and `b` with a hash replaced by the list of its pairs, when one is a hash
+/// and the other a hash or a list: `cmp` compares those element by element.
+/// Beside anything else a hash is its string.
+// Cost: O(1) when neither is a hash, else O(e), e = entries.
+pub fn hashes_as_lists(a: &Value, b: &Value) -> Option<(Value, Value)> {
+    fn listed(v: &Value) -> Option<Value> {
+        match v.descalarize().view() {
+            ValueView::Hash(entries) => Some(Value::array(
+                entries
+                    .iter()
+                    .map(|(key, value)| entries.typed_pair(key, value.clone()))
+                    .collect(),
+            )),
+            _ => None,
+        }
+    }
+    let is_list = |v: &Value| v.as_list_items().is_some();
+    if !a.is_hash_view_value() && !b.is_hash_view_value() {
+        return None;
+    }
+    match (listed(a), listed(b)) {
+        (Some(a), Some(b)) => Some((a, b)),
+        (Some(a), None) if is_list(b) => Some((a, b.clone())),
+        (None, Some(b)) if is_list(a) => Some((a.clone(), b)),
+        _ => None,
+    }
+}
+
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
     fn compare_infinite_num_against_nonnumeric_str(num: f64, s: &str) -> Option<i32> {
         if !num.is_infinite() || s.trim().parse::<f64>().is_ok() {
@@ -268,6 +296,9 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     // Moments and durations are ordered by their seconds, not by their text.
     if let Some(order) = compare_temporal(a, b) {
         return order;
+    }
+    if let Some((a, b)) = hashes_as_lists(a, b) {
+        return compare_values(&a, &b);
     }
     if let Some(order) = compare_as_text(a, b) {
         return order as i32;
