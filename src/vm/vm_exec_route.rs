@@ -435,7 +435,7 @@ impl Interpreter {
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
             | OpCode::PopScalarBesideType { .. }
-            | OpCode::PreloadModule(..)
+            | OpCode::PreloadModule { .. }
             | OpCode::ProtectRegion { .. }
             | OpCode::PushScalarBesideType(..)
             | OpCode::RegisterDecl(..)
