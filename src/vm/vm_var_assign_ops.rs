@@ -144,7 +144,7 @@ impl Interpreter {
         }
         let current = current.deref_container();
         self.reify_unread_lists(assigned)?;
-        let mut items = crate::runtime::value_to_list(assigned);
+        let mut items = shaped_source_items(assigned);
         if let Some(info) = self.types.container_type_metadata(&current) {
             for item in &items {
                 if !item.is_nil() && !self.declared_type_accepts(&info.value_type, item)? {
@@ -916,6 +916,32 @@ fn autoviv_alloc_error(new_len: usize) -> RuntimeError {
     RuntimeError::new(format!(
         "Cannot autovivify array to {new_len} elements: memory allocation failed"
     ))
+}
+
+/// The Array that `=` makes of `raw` for the array `target` holds: a quant hash
+/// is one element of a shaped one (see [`shaped_source_items`]).
+// Cost: O(n), n = elements of `raw`.
+pub(crate) fn array_for_target(target: &Value, raw: Value) -> Value {
+    if matches!(
+        raw.view(),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+    ) && target
+        .with_deref(crate::runtime::utils::shaped_array_shape)
+        .is_some()
+    {
+        return Value::real_array(vec![raw]);
+    }
+    crate::runtime::coerce_to_array(raw)
+}
+
+/// The items a one-dimensional shaped array takes from the assigned value: a
+/// quant hash is one item, not its Pairs.
+// Cost: O(n), n = elements of `assigned`.
+pub(crate) fn shaped_source_items(assigned: &Value) -> Vec<Value> {
+    match assigned.view() {
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => vec![assigned.clone()],
+        _ => crate::runtime::value_to_list(assigned),
+    }
 }
 
 /// The items a whole-array assignment gives a one-dimensional shaped array

@@ -576,7 +576,8 @@ impl Interpreter {
             } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
                 decomposed
             } else {
-                runtime::coerce_to_array(raw_val)
+                let current = self.env().get(&name).cloned().unwrap_or(Value::NIL);
+                crate::vm::vm_var_assign_ops::array_for_target(&current, raw_val)
             };
             // Check for shaped array on current value, and preserve on re-assignment.
             // The local slot and the env copy of a variable can diverge (the
@@ -623,7 +624,7 @@ impl Interpreter {
             if let Some(ref shape) = current_shape {
                 // For 1D shaped arrays, rebuild with the same shape
                 if shape.len() == 1 && !assigned_has_own_shape {
-                    let items = runtime::value_to_list(&assigned);
+                    let items = crate::vm::vm_var_assign_ops::shaped_source_items(&assigned);
                     let item_count = items.len();
                     let mut shaped_items: Vec<Value> =
                         crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;

@@ -1443,8 +1443,8 @@ impl Interpreter {
                 // array reified, an undefined one vivified, a user method of the
                 // same name on an instance already answered.
                 if modifier.is_none() {
-                    let topic = self.topic_to_vivify(code, target_slot, target_name, method);
-                    let mut place = match &topic {
+                    let holder = self.receiver_to_vivify(code, target_slot, target_name, method);
+                    let mut place = match &holder {
                         Some(cell) => {
                             crate::builtins::method_table::ReceiverPlace::cell(cell, &target)
                         }
@@ -1466,6 +1466,10 @@ impl Interpreter {
                             "callmethodmut",
                             "native",
                         );
+                        self.stack.push(result?);
+                        return Ok(());
+                    }
+                    if let Some(result) = self.assign_to_one_item(&place, method, &args) {
                         self.stack.push(result?);
                         return Ok(());
                     }

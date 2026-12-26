@@ -1360,7 +1360,9 @@ impl Interpreter {
                     let mut place = match &receiver_cell {
                         Some(cell)
                             if undefined_element
-                                || crate::builtins::method_table::writes_receiver_value(method) =>
+                                || crate::builtins::method_table::writes_receiver_value(method)
+                                || method == "ASSIGN-POS"
+                                    && detached.is_one_element_under_positional_subscript() =>
                         {
                             crate::builtins::method_table::ReceiverPlace::cell(cell, &detached)
                         }
@@ -1373,6 +1375,20 @@ impl Interpreter {
                             "callmethod",
                             "mut-row",
                         );
+                        self.stack.push(result?);
+                        return Ok(());
+                    }
+                }
+                // An object or a hash is its own only element.
+                if method == "ASSIGN-POS" && modifier.is_none() {
+                    let mut held = target.descalarize().clone();
+                    let place = match &receiver_cell {
+                        Some(cell) => {
+                            crate::builtins::method_table::ReceiverPlace::cell(cell, &held)
+                        }
+                        None => crate::builtins::method_table::ReceiverPlace::detached(&mut held),
+                    };
+                    if let Some(result) = self.assign_to_one_item(&place, method, &args) {
                         self.stack.push(result?);
                         return Ok(());
                     }

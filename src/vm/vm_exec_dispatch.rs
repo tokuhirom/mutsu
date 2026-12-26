@@ -5603,20 +5603,33 @@ impl Interpreter {
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    let below = self.stack.len().saturating_sub(1);
+                    let count = self
+                        .stack
+                        .last()
+                        .and_then(super::vm_one_item_subscript::slice_length);
+                    let deleted = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
                             vm.with_key_site(code, *ip, 0, |vm| {
                                 vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
                             })
                         })
-                    })?;
+                    });
+                    self.answer_refused_removal(deleted, below, count)?;
                     self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 }
                 *ip += 1;
             }
             // Cost: O(1) amortized for a single index/key; O(k) for a slice, k = indices.
             OpCode::DeleteIndexExpr(kind) => {
-                self.with_key_site(code, *ip, 0, |vm| vm.exec_delete_index_expr_op(*kind))?;
+                let below = self.stack.len().saturating_sub(2);
+                let count = self
+                    .stack
+                    .last()
+                    .and_then(super::vm_one_item_subscript::slice_length);
+                let deleted =
+                    self.with_key_site(code, *ip, 0, |vm| vm.exec_delete_index_expr_op(*kind));
+                self.answer_refused_removal(deleted, below, count)?;
                 *ip += 1;
             }
             // Cost: O(d), d = indices (a shaped array's shape lookup is O(d) too, see array_depth).

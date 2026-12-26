@@ -238,7 +238,7 @@ impl Interpreter {
             } else if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name) {
                 runtime::utils::coerce_to_staging_array(raw_val)
             } else {
-                runtime::coerce_to_array(raw_val)
+                crate::vm::vm_var_assign_ops::array_for_target(&self.locals[idx], raw_val)
             };
             // An `@` (list-)assignment resets Nil elements to the target
             // container's own default (ADR-0049 slice 3: see the SetLocal
@@ -316,7 +316,7 @@ impl Interpreter {
                 && !assigned_has_own_shape
             {
                 let lhs_current = self.locals[idx].deref_container();
-                let items = runtime::value_to_list(&assigned);
+                let items = crate::vm::vm_var_assign_ops::shaped_source_items(&assigned);
                 let item_count = items.len();
                 let mut shaped_items: Vec<Value> =
                     crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;
