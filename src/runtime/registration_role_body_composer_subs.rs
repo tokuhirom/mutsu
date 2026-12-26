@@ -56,6 +56,22 @@ impl Interpreter {
             .collect()
     }
 
+    /// Whether `package` is the composition scope of a role body.
+    // Cost: O(1).
+    pub(crate) fn is_composition_scope(&self, package: Symbol) -> bool {
+        self.types
+            .registry()
+            .role_composition_scopes
+            .contains(&package)
+    }
+
+    /// Whether `current` is a composition scope of the role `role`.
+    // Cost: O(1) outside a composition scope; in one O(n), n = its length.
+    pub(crate) fn runs_in_composition_of(&self, role: Symbol, current: Symbol) -> bool {
+        use crate::runtime::registration_role_composition_scope::role_of_composition_scope;
+        self.is_composition_scope(current) && role_of_composition_scope(current) == Some(role)
+    }
+
     /// The composition scope (`role_composition_scope`) that the routine `cf`,
     /// called for its declaration in `package`, runs in; `None` when it is not
     /// written in a role's body or the role has no such scope there.
@@ -64,7 +80,8 @@ impl Interpreter {
     /// in, and each composition declares its `sub`s again in its own scope
     /// (#24437). A `sub` nested in one of them is declared as it runs, so the
     /// scope is the running package then.
-    // Cost: O(1).
+    // Cost: O(1); O(n), n = the length of the scopes' names, when `package` and
+    // the running package are two scopes.
     pub(crate) fn composition_scope_of(
         &self,
         cf: &crate::opcode::CompiledFunction,
@@ -73,10 +90,24 @@ impl Interpreter {
         if !cf.code.declared_in_role {
             return None;
         }
-        let registry = self.types.registry();
-        [package, self.current_package_sym()]
-            .into_iter()
-            .find(|scope| registry.role_composition_scopes.contains(scope))
+        let is_scope = |scope: &Symbol| self.is_composition_scope(*scope);
+        // The composition's own declaration of a body `sub`.
+        if is_scope(&cf.package_sym()) {
+            return Some(cf.package_sym());
+        }
+        let current = Some(self.current_package_sym()).filter(is_scope);
+        let Some(package) = Some(package).filter(is_scope) else {
+            return current;
+        };
+        // A nested `sub` belongs to the run that declares it. `package` can come
+        // from a call cache that another class's run filled.
+        use crate::runtime::registration_role_composition_scope::role_of_composition_scope;
+        current
+            .filter(|current| {
+                *current != package
+                    && role_of_composition_scope(*current) == role_of_composition_scope(package)
+            })
+            .or(Some(package))
     }
 
     /// Declare `role`'s (named `role_name`) plain body `sub`s again in the
