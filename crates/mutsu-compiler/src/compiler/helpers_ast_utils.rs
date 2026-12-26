@@ -2,6 +2,26 @@ use super::*;
 use crate::ast::LvaluePeel;
 use crate::ast_visit::Visit;
 
+/// Whether `stmt` declares an ordinary `my regex` / `my token` / `my rule`,
+/// which ends with the scope it is written in, as a `sub` does.
+// Cost: O(1).
+pub(super) fn is_lexical_rule_decl(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::TokenDecl {
+            multi: false,
+            is_my: true,
+            is_export: false,
+            ..
+        } | Stmt::RuleDecl {
+            multi: false,
+            is_my: true,
+            is_export: false,
+            ..
+        }
+    )
+}
+
 #[derive(Default)]
 struct SigillessPredecls<'a> {
     names: Vec<&'a str>,
@@ -585,7 +605,7 @@ impl Compiler {
             matches!(
                 s,
                 Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. } | Stmt::Use { .. }
-            )
+            ) || is_lexical_rule_decl(s)
         })
     }
 

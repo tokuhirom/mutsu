@@ -1428,6 +1428,9 @@ pub struct Compiler {
     /// name in this closure body reaches through its binding, not by name
     /// (`block_lexsubs.rs`). Empty outside closure bodies.
     enclosing_lexsubs: Vec<Symbol>,
+    /// The rules (`my regex g`) this routine or closure body and the ones
+    /// around it declare, which a regex literal calls as `<g>` (`regex_rule_captures`).
+    enclosing_rules: Vec<Symbol>,
     /// The routines of this routine body its closures read as bindings
     /// though they are registered (`note_registered_lexsubs`).
     registered_lexsubs: Vec<Symbol>,
@@ -2758,6 +2761,7 @@ impl Compiler {
             unit_block_lexical_types: Default::default(),
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
+            enclosing_rules: Vec::new(),
             registered_lexsubs: Vec::new(),
             type_body_routine_names: Vec::new(),
             outer_routine_names: Vec::new(),

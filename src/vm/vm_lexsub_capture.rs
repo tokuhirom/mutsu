@@ -207,13 +207,14 @@ impl Interpreter {
         let mentions = |name: &str| {
             patterns
                 .iter()
-                .any(|p| p.contains(['{', '(']) && crate::ast_visit::contains_word(p, name))
+                .any(|p| p.contains(['{', '(', '<']) && crate::ast_visit::contains_word(p, name))
         };
         let mut names: Vec<Symbol> = Vec::new();
         for name in code
             .sub_decl_plans
             .iter()
             .map(|p| p.name)
+            .chain(code.lexical_rule_names())
             .chain(code.lexsub_refs.iter().copied())
         {
             if !names.contains(&name) && name.with_str(mentions) {
@@ -556,6 +557,15 @@ impl Interpreter {
                 && let Some(binding) = self.enclosing_lexsub_binding(code, name)
             {
                 siblings.push((name, binding));
+            }
+        }
+        // The rules of `code` that the sub's regex literals call.
+        for name in code.lexical_rule_names() {
+            if cf.code.regex_calls_lexsub(name)
+                && !siblings.iter().any(|(s, _)| *s == name)
+                && let Some(rule) = self.declared_lexsub_binding(code, name)
+            {
+                siblings.push((name, rule));
             }
         }
         let back_edge = building[own_entry].value.take();
