@@ -526,6 +526,22 @@ impl Interpreter {
             .then(|| self.subscripted_elems(target))
     }
 
+    /// [`Self::resolve_whatever_index_for_target`] for a store. A code object
+    /// between braces is the key itself (`%h{$block} = 1`): only `[...]`
+    /// calls it (#24405).
+    // Cost: O(k), k = the listed keys; else as `resolve_whatever_index_for_target`.
+    pub(crate) fn resolve_store_index(
+        &mut self,
+        idx: Value,
+        target: Option<&Value>,
+        is_positional: bool,
+    ) -> Value {
+        if !is_positional && index_has_code(&idx) {
+            return idx;
+        }
+        self.resolve_whatever_index_for_target(idx, target)
+    }
+
     pub(crate) fn resolve_whatever_index_for_target(
         &mut self,
         idx: Value,

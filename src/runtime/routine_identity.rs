@@ -9,6 +9,7 @@
 
 use crate::value::{FunctionDefHostExt};
 use super::*;
+use crate::runtime::registry::DISPATCHER_WRAP_IDX;
 use crate::value::RoutineCell;
 
 impl Interpreter {
@@ -31,6 +32,32 @@ impl Interpreter {
         view_through_cell(&inner, &layers, &cell).unwrap_or(candidate)
     }
 
+    /// The routine `value` with the roles composed into it, for a question about
+    /// its type; `None` when `value` is no routine, has none, or shows them
+    /// already. Unlike [`Self::routine_current_view`] this also answers for a
+    /// method object and for a named regex.
+    // Cost: O(1) while no routine of the program has a role, and for a value
+    // that is no routine; else as [`Self::declaration_cell_of`].
+    pub(crate) fn composed_routine_view(&self, value: &Value) -> Option<Value> {
+        if !RoutineCell::any_composed() {
+            return None;
+        }
+        match value.view() {
+            ValueView::Sub(_) => Self::routine_current_view(value),
+            ValueView::Routine { is_regex: true, .. }
+            | ValueView::Regex(_)
+            | ValueView::RegexWithAdverbs(_) => {
+                self.declaration_cell_of(value)?.composed_view(value.clone())
+            }
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod" | "Regex") =>
+            {
+                self.declaration_cell_of(value)?.composed_view(value.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// The composition cell of the declaration a method object or a named regex
     /// (`&r`) stands for: neither value holds the cell itself.
     // Cost: as `TypeState::method_object_cell`; a regex costs one table probe
@@ -38,6 +65,12 @@ impl Interpreter {
     pub(crate) fn declaration_cell_of(&self, value: &Value) -> Option<RoutineCell> {
         self.types.method_object_cell(value).or_else(|| {
             let inner = crate::value::peel_mixins(value).0;
+            // A regex literal's, once it was wrapped.
+            if let Some((package, name)) =
+                crate::runtime::regex::regex_wrapped_match::regex_literal_wrap_key(&inner)
+            {
+                return self.types.registry().method_entry_wrap_cell(package, &name, 0);
+            }
             let ValueView::Routine {
                 package,
                 name,
@@ -54,6 +87,42 @@ impl Interpreter {
                     defs.first().map(|def| def.routine_cell().clone())
                 })
         })
+    }
+
+    /// [`Self::declaration_cell_of`] for a `does` on `value`, which has to
+    /// land in a cell for a later lookup of the method to see it.
+    // Cost: as `declaration_cell_of`.
+    pub(crate) fn declaration_cell_for_mixin(&self, value: &Value) -> Option<RoutineCell> {
+        self.declaration_cell_of(value)
+            .or_else(|| self.types.method_object_cell_for_mixin(value))
+    }
+
+    /// The composition of the sub `value`, which a `does` is about to extend.
+    // Cost: O(l), l = composition layers.
+    pub(crate) fn composition_before_mixin(
+        &self,
+        value: &Value,
+    ) -> Option<crate::gc::Gc<crate::value::MixinOverrides>> {
+        let cell = routine_cell_of(value)?;
+        self.note_run_time_mixin(&cell);
+        cell.get()
+    }
+
+    /// Note on `cell` that its routine is mixed into, unless a `BEGIN` or a
+    /// trait of the declaration does it.
+    // Cost: as `RoutineCell::note_run_time_mixin`.
+    fn note_run_time_mixin(&self, cell: &RoutineCell) {
+        if !self.control.in_begin_time() {
+            cell.note_run_time_mixin();
+        }
+    }
+
+    /// `method`, the object just built for an accessor or a method of a
+    /// built-in class, with the roles the program mixed into the method.
+    // Cost: O(1) while no routine of the program has a role; else as
+    // `TypeState::method_object_cell`.
+    pub(crate) fn method_with_mixed_in_roles(&self, method: Value) -> Value {
+        self.composed_routine_view(&method).unwrap_or(method)
     }
 
     /// `regex`, just built for a named regex, with the roles its declaration
@@ -79,6 +148,7 @@ impl Interpreter {
         left: Value,
         compose: impl FnOnce(&mut Self, Value) -> Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
+        self.note_run_time_mixin(cell);
         let inner = crate::value::peel_mixins(&left).0;
         let earlier = cell.get();
         let view = cell
@@ -302,18 +372,63 @@ impl crate::runtime::type_state::TypeState {
         let name = map.get("__mutsu_lookup_method")?.to_string_value();
         // A `proto`'s dispatcher object composes onto the proto's own cell,
         // the one its lookups read back (`method_object_with_routine_mixins`).
-        if map.get("is_dispatcher").is_some_and(|v| v.truthy())
-            && let Some(proto) = self.registry().method_entry_proto(&owner, &name)
-        {
-            return Some(proto.routine_cell().clone());
+        let idx = crate::runtime::dispatcher_wrap::method_object_wrap_slot(&map).unwrap_or(0);
+        if idx == DISPATCHER_WRAP_IDX {
+            return self.dispatcher_cell(&owner, &name);
         }
-        let idx = match map.get("__mutsu_lookup_candidate_idx").map(|v| v.view()) {
-            Some(ValueView::Int(i)) => i as usize,
-            _ => 0,
+        // A `.clone` of a method object is a routine of its own.
+        if let Some(own) = crate::runtime::dispatcher_wrap::method_object_cell(&map)
+            && own.method_owner().is_some()
+        {
+            return Some(own);
+        }
+        let registry = self.registry();
+        match registry.user_method_overloads(&owner, &name) {
+            Some(defs) => defs.get(idx).map(|def| def.routine_cell.clone()),
+            // An accessor, or a method of a built-in class.
+            None => registry.method_entry_wrap_cell(&owner, &name, idx),
+        }
+    }
+
+    /// The composition cell of the dispatcher of the multi method `name` of
+    /// `owner`: its proto's, or for a generated one that of its method entry,
+    /// once something was recorded on it.
+    // Cost: O(1) expected.
+    pub(crate) fn dispatcher_cell(&self, owner: &str, name: &str) -> Option<RoutineCell> {
+        let registry = self.registry();
+        match registry.method_entry_proto(owner, name) {
+            Some(proto) => Some(proto.routine_cell().clone()),
+            None => registry.method_entry_wrap_cell(owner, name, DISPATCHER_WRAP_IDX),
+        }
+    }
+
+    /// [`Self::method_object_cell`] for a `does` on `value`: a method object
+    /// with no declaration (a generated dispatcher, an accessor, a method of a
+    /// built-in class) gets the cell of its method entry.
+    // Cost: as `method_object_cell`.
+    pub(crate) fn method_object_cell_for_mixin(&self, value: &Value) -> Option<RoutineCell> {
+        if let Some(cell) = self.method_object_cell(value) {
+            return Some(cell);
+        }
+        let inner = crate::value::peel_mixins(value).0;
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = inner.view()
+        else {
+            return None;
         };
-        self.registry()
-            .user_method_overloads(&owner, &name)?
-            .get(idx)
-            .map(|def| def.routine_cell.clone())
+        if !crate::sym_in!(class_name, "Method" | "Submethod") {
+            return None;
+        }
+        let map = attributes.as_map();
+        let owner = map.get("__mutsu_lookup_class")?.to_string_value();
+        let name = map.get("__mutsu_lookup_method")?.to_string_value();
+        let slot = crate::runtime::dispatcher_wrap::method_object_wrap_slot(&map)?;
+        Some(
+            self.registry_mut()
+                .method_entry_wrap_cell_mut(&owner, &name, slot),
+        )
     }
 }

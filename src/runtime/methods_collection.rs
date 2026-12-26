@@ -45,8 +45,8 @@ impl Interpreter {
             // eligible for `sort`/`classify`/QuantHash coercion just like an
             // eager Seq. Every other `LazyList` flavour (an infinite range,
             // `... *`, an unbounded `.map`/`.grep` pipe, ...) stays lazy here.
-            ValueView::LazyList(ll) => ll.is_genuinely_lazy(),
-            ValueView::Array(_, kind) if kind.is_lazy() => true,
+            ValueView::LazyList(ll) => ll.is_lazy_now(),
+            ValueView::Array(data, kind) if kind.is_lazy() => !data.lazy_tail_done(),
             ValueView::GenericRange { start, end, .. } => {
                 is_infinite_endpoint(start) || is_infinite_endpoint(end)
             }

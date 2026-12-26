@@ -259,10 +259,19 @@ impl Interpreter {
                 // class) nor for a role-mixed value (`(1 but R)`, whose
                 // type is `Int+{R}`, not `Int`). Take the type object from
                 // `.WHAT`, which already answers all three correctly.
+                let mut head_levels = 1;
                 if !matches!(args[0].view(), ValueView::Package(_))
-                    && let Some(head) = values.first_mut()
+                    && !values.is_empty()
                 {
-                    *head = self.dispatch_what(&args[0], Vec::new())?;
+                    let what = self.dispatch_what(&args[0], Vec::new())?;
+                    // A sub declared `--> T` is no mixin, but its type is one
+                    // (`Sub+{Callable[T]}`) on top of the named type.
+                    let own_level = usize::from(
+                        !what.is_mixin_value() || matches!(args[0].view(), ValueView::Mixin(..)),
+                    );
+                    let below = self.mixin_type_levels_below(&what);
+                    head_levels += below.len();
+                    values.splice(..own_level, std::iter::once(what).chain(below));
                 }
                 // A role mixed in again is a layer of its own (#20004): each
                 // inner layer is an MRO level of its own between the head and
@@ -273,10 +282,12 @@ impl Interpreter {
                     let mut level = (*core).clone();
                     for layer in &layers[..layers.len().saturating_sub(1)] {
                         level = Value::mixin_parts(std::sync::Arc::new(level), layer.clone());
-                        inner_levels.push(self.dispatch_what(&level, Vec::new())?);
+                        let what = self.dispatch_what(&level, Vec::new())?;
+                        inner_levels.extend(self.mixin_type_levels_below(&what).into_iter().rev());
+                        inner_levels.push(what);
                     }
                     for (offset, what) in inner_levels.into_iter().rev().enumerate() {
-                        values.insert((1 + offset).min(values.len()), what);
+                        values.insert((head_levels + offset).min(values.len()), what);
                     }
                 }
                 Ok(Value::array(values))

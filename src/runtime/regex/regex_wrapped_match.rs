@@ -76,10 +76,13 @@ impl Interpreter {
     /// wrapped.
     // Cost: O(1) while no routine is wrapped; else one formatted key and one
     // registry probe.
-    pub(super) fn regex_value_wrap_chain(&self, value: &Value) -> Option<RegexWrapChain> {
+    pub(in crate::runtime) fn regex_value_wrap_chain(&self, value: &Value) -> Option<RegexWrapChain> {
         if !self.types.has_any_wrap_chains() {
             return None;
         }
+        // A wrapped regex does `Routine::Wrapped`, so it is under a role.
+        let regex = value.clone().without_regex_roles();
+        let value = &regex;
         let (package, key, name) = match value.view() {
             ValueView::Routine {
                 is_regex: true,

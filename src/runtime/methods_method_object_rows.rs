@@ -39,7 +39,13 @@ impl Interpreter {
             && matches!(class_name.as_str(), "Method" | "Submethod")
         {
             let candidates = self.built_in_method_candidates(&target);
-            if candidates.len() > 1 {
+            // A built-in `multi` with one candidate (`Mu.Numeric`) lists that
+            // candidate, not its proto; a built-in `only` method is its own.
+            let is_multi = attributes
+                .as_map()
+                .get(super::methods_code_render::BUILT_IN_METHOD)
+                .is_some_and(Value::truthy);
+            if candidates.len() > 1 || is_multi && !candidates.is_empty() {
                 return Some(Ok(Value::array(candidates)));
             }
             let (items, _) = attributes.as_map().get(crate::sym!("candidates")).cloned()?.into_array()?;
@@ -89,6 +95,9 @@ impl Interpreter {
                 .as_map()
                 .get(crate::sym!("is_dispatcher"))
                 .is_some_and(|value| value.truthy())
+            && !attributes
+                .as_map()
+                .contains_key(super::methods_code_render::BUILT_IN_METHOD)
         {
             let candidates = attributes
                 .as_map()

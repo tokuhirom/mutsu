@@ -1,4 +1,3 @@
-use crate::value::{FunctionDefHostExt};
 use crate::value::StmtConstantExt;
 use super::*;
 use crate::meta_ns::MetaNs;
@@ -266,11 +265,11 @@ impl Interpreter {
         // List.^find_method('pick')` and `.WHERE` agree.
         let method = self.make_native_method_object_ex(name, owner, false);
         self.add_built_in_facts(&method, name, owner);
-        super::methods_classhow_private_methods::stable_method_object(
+        self.method_with_mixed_in_roles(super::methods_classhow_private_methods::stable_method_object(
             method,
             &format!("native:{owner}"),
             name,
-        )
+        ))
     }
 
     /// What the table of built-in methods knows of `owner`'s `name`, written to
@@ -290,6 +289,7 @@ impl Interpreter {
             // A built-in dispatcher is spelled as its proto.
             let only = facts.is_some_and(|facts| facts.only);
             attributes.insert(super::methods_code_render::BUILT_IN_METHOD, Value::truth(!only));
+            attributes.insert("is_dispatcher", Value::truth(!only));
         }
     }
 
@@ -303,11 +303,11 @@ impl Interpreter {
             attributes.insert("__mutsu_lookup_class", Value::str(enum_name.to_string()));
         }
         self.add_built_in_facts(&method, name, "Enumeration");
-        super::methods_classhow_private_methods::stable_method_object(
+        self.method_with_mixed_in_roles(super::methods_classhow_private_methods::stable_method_object(
             method,
             &format!("native-enum:{enum_name}"),
             name,
-        )
+        ))
     }
 
     /// The signature the table spells `gist`, with its return type; `None`
@@ -1429,11 +1429,10 @@ impl crate::runtime::type_state::TypeState {
     ) -> Value {
         // A dispatcher is the `proto method` itself: its traits ran on the
         // proto's cell, not on any candidate's.
-        // The dispatcher of a plain `multi` is generated, so it carries none.
+        // The dispatcher of a plain `multi` is generated: it has what the
+        // program mixed into it.
         let cell = if is_dispatcher {
-            owner_class
-                .and_then(|owner| self.registry().method_entry_proto(owner, name))
-                .map(|proto| proto.routine_cell().clone())
+            owner_class.and_then(|owner| self.dispatcher_cell(owner, name))
         } else {
             Some(method_def.routine_cell.clone())
         };

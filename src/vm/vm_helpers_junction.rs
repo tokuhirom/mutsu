@@ -15,6 +15,15 @@ pub(super) fn match_result_value(slash: Value) -> Value {
     slash
 }
 
+/// Whether an operand, read through its container, is a list that `.is-lazy`.
+// Cost: O(1), plus the pipe stages of a lazy list.
+fn operand_is_lazy(value: &Value) -> bool {
+    if value.is_container_ref() {
+        return operand_is_lazy(&value.deref_container());
+    }
+    crate::builtins::methods_0arg::is_lazy_count_source(value.descalarize())
+}
+
 impl Interpreter {
     pub(crate) fn eval_binary_with_junctions(
         &mut self,
@@ -76,6 +85,51 @@ impl Interpreter {
         // Force LazyList values before arithmetic/comparison operations
         let left = self.force_lazy_if_needed(left)?;
         let right = self.force_lazy_if_needed(right)?;
+        f(self, left, right)
+    }
+
+    /// [`Self::eval_binary_with_junctions`] of an operator that does not read a
+    /// list that `.is-lazy`: a numeric one, which asks
+    /// for its `.elems`, or `(elem)`. The list is not run but handed to
+    /// `f` as it is, which answers a Failure.
+    // Cost: as `eval_binary_with_junctions`.
+    pub(crate) fn eval_counting_with_junctions(
+        &mut self,
+        left: Value,
+        right: Value,
+        f: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
+        if !operand_is_lazy(&left) && !operand_is_lazy(&right) {
+            return self.eval_binary_with_junctions(left, right, f);
+        }
+        // The other operand may be a junction or a list that is run.
+        if let ValueView::Junction { kind, values } = left.view() {
+            let results: Result<Vec<Value>, RuntimeError> = values
+                .iter()
+                .cloned()
+                .map(|v| self.eval_counting_with_junctions(v, right.clone(), f))
+                .collect();
+            return Ok(Value::junction(kind, results?));
+        }
+        if let ValueView::Junction { kind, values } = right.view() {
+            let results: Result<Vec<Value>, RuntimeError> = values
+                .iter()
+                .cloned()
+                .map(|v| self.eval_counting_with_junctions(left.clone(), v, f))
+                .collect();
+            return Ok(Value::junction(kind, results?));
+        }
+        let mut read = |value: Value| {
+            let value = loan_env!(self, auto_fetch_proxy(&value))?;
+            let value = value.into_deref().into_descalarized().hllize_operand();
+            if operand_is_lazy(&value) {
+                Ok(value)
+            } else {
+                self.force_lazy_if_needed(value)
+            }
+        };
+        let left = read(left)?;
+        let right = read(right)?;
         f(self, left, right)
     }
 

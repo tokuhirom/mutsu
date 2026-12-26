@@ -124,6 +124,9 @@ impl Interpreter {
         if let Some(return_type) = return_type {
             env.insert("__mutsu_return_type".to_string(), Value::str(return_type));
         }
+        if is_method {
+            env.insert("__mutsu_callable_type".to_string(), Value::str_from("Method"));
+        }
         if row.multi {
             env.insert("__mutsu_is_multi_candidate".to_string(), Value::TRUE);
         }

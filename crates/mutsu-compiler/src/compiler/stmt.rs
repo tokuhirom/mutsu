@@ -1167,10 +1167,13 @@ impl Compiler {
                 // readonly `my \x`, registered before its declaration, or a
                 // multi-parameter `for` loop's `-> \k`, which the parser already
                 // spells by its term key): it binds the value itself, with no
-                // Scalar container.
-                let binds_term = self
-                    .sigilless_locals
-                    .contains(spelled.strip_prefix('\\').unwrap_or(spelled));
+                // Scalar container. A `my $x` beside such an `x` is a variable
+                // of its own, which has one (#24385).
+                let binds_term =
+                    (declares_term || marks.sigilless_decl || spelled.starts_with('\\'))
+                        && self
+                            .sigilless_locals
+                            .contains(spelled.strip_prefix('\\').unwrap_or(spelled));
                 // The declaration's own `:=` bind: a mark on THIS declaration,
                 // so the RHS compiled below cannot hand it to a nested `my`
                 // (e.g. `@state` in `my @x := do { my uint8 @state = 0..255;
@@ -2346,17 +2349,7 @@ impl Compiler {
                         if marks.shaped {
                             self.code.emit(OpCode::MarkShapedDeclContext);
                         }
-                        // For % variables with QuantHash `is` traits, skip hash coercion
-                        // so the trait handler gets the raw array/list value.
-                        let has_quant_hash_trait = name.starts_with('%')
-                            && custom_traits.iter().any(|(t, _)| {
-                                let base = t.split('[').next().unwrap_or(t);
-                                matches!(
-                                    base,
-                                    "BagHash" | "SetHash" | "MixHash" | "Bag" | "Set" | "Mix"
-                                )
-                            });
-                        if has_quant_hash_trait {
+                        if Self::declares_quant_hash(name, custom_traits) {
                             self.code.emit(OpCode::MarkBindContext);
                         }
                         if scalar_bind_decont {
@@ -4285,6 +4278,7 @@ impl Compiler {
                 // Filter out SetLine when checking, since the parser now emits
                 // line tracking statements in all block bodies.
                 let non_setline_body: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
+                self.shadow_term_with_type(name.as_str(), *is_my);
                 let is_stub_body = non_setline_body.len() == 1
                     && matches!(non_setline_body[0], Stmt::Expr(Expr::Call { name: fn_name, .. })
                         if crate::ast::stub::is_marker(&fn_name.resolve()));
@@ -5447,12 +5441,15 @@ impl Compiler {
                 if *is_my && !name.as_str().is_empty() {
                     self.code.my_declared_sym.insert(*name);
                     self.code.my_declared_enum_sym.insert(*name);
+                    self.record_scope_type_decl(stmt);
                     // A unit-level routine called from the block keeps
                     // resolving the spelling to the unit's type (#23541).
                     // A closure reads the block's type (#17711).
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
                     self.shadow_constant_with_enum_or_subset(name.as_str());
+                } else {
+                    self.shadow_term_with_type(name.as_str(), false);
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5544,8 +5541,8 @@ impl Compiler {
                 // `unit module`/`unit class` body so that the runtime
                 // registers it under the correct nested package
                 // (e.g. `class D` inside `unit module A::B` → `A::B::D`).
+                self.shadow_term_with_type(name.as_str(), *is_lexical);
                 if *is_lexical {
-                    self.shadow_constant_with_lexical_type(name.as_str());
                     self.lexical_types_in_scope.insert(name.resolve());
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
@@ -5612,8 +5609,8 @@ impl Compiler {
                 {
                     return;
                 }
+                self.shadow_term_with_type(name.as_str(), *is_lexical);
                 if *is_lexical {
-                    self.shadow_constant_with_lexical_type(name.as_str());
                     self.lexical_types_in_scope.insert(name.resolve());
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);

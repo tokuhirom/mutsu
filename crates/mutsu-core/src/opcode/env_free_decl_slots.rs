@@ -62,6 +62,29 @@ impl CompiledCode {
         slots.get(idx).copied().unwrap_or(0)
     }
 
+    /// Whether `$x` in slot `idx` lives in the slot and nowhere else: no code
+    /// reads it by name, and no closure shares it through a cell. As
+    /// [`ENV_FREE_DECL_OK`], but another block may declare the same name in a
+    /// slot of its own (the frame then keeps an env mirror that follows the
+    /// running block's writes).
+    // Cost: O(1) expected (hash-set probes).
+    pub fn scalar_lives_in_slot(&self, idx: usize) -> bool {
+        self.simple_scalar_local_desc(idx).is_some()
+            && !self.needs_env_sync.get(idx).copied().unwrap_or(true)
+            && !self.needs_reflective_capture
+            && !self.stmt_pool_runs_by_name()
+            && self.our_locals.is_empty()
+            && self.state_locals.is_empty()
+            && !self.rebound_slots.contains(&(idx as u32))
+            && !self.needs_cell_ref_capture_slots.contains(&(idx as u32))
+            && self.locals_sym.get(idx).is_some_and(|sym| {
+                !self.needs_cell_named_sub.contains(sym)
+                    && !self.needs_cell_escaping_our_sub.contains(sym)
+                    && !self.self_capture_decl_locals.contains(sym)
+                    && !self.needs_cell_captured_containers.contains(sym)
+            })
+    }
+
     /// Whether slot `idx` is a destructuring's staging array. The scope exits
     /// that give a shadowed name back leave it out: each one is written and
     /// read by its own declaration alone.

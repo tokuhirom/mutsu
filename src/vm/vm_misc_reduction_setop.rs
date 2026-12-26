@@ -25,7 +25,15 @@ enum QuantLevel {
     Mix,
 }
 
+// Cost: O(1).
 fn quant_level(v: &Value) -> Option<(QuantLevel, bool)> {
+    // An instance of a subclass (`class M is Bag`) is at its parent's level.
+    if let ValueView::Instance { attributes, .. } = v.view() {
+        return attributes
+            .as_map()
+            .get(crate::symbol::wk::baggy_data())
+            .and_then(quant_level);
+    }
     match v.view() {
         ValueView::Set(_, mutable) => Some((QuantLevel::Set, mutable)),
         ValueView::Bag(_, mutable) => Some((QuantLevel::Bag, mutable)),
@@ -45,6 +53,18 @@ impl Interpreter {
         value: Value,
     ) -> Result<Value, RuntimeError> {
         let level = quant_level(&value);
+        // `[(-)]` and `[(+)]` coerce to the immutable type of a level: a value
+        // that is one, an instance of a subclass too, is the answer.
+        if matches!(
+            (op, level),
+            ("(-)" | "\u{2216}", Some((_, false)))
+                | (
+                    "(+)" | "\u{228E}",
+                    Some((QuantLevel::Bag | QuantLevel::Mix, false))
+                )
+        ) {
+            return Ok(value);
+        }
         let target = match op {
             // Set-level operators: a QuantHash passes through untouched (a
             // `BagHash` stays a `BagHash`), anything else becomes a `Set`.

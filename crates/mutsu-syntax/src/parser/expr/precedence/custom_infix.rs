@@ -355,6 +355,19 @@ pub fn undeclared_spelling(r: &str, len: usize) -> Option<&str> {
     (is_user_defined_infix(other) && !is_user_defined_infix(text)).then_some(text)
 }
 
+/// The `∈` or `∋` of `len` bytes at the start of `r`, when the program declares
+/// an infix of that spelling. Both compile to the opcode of the ASCII spelling,
+/// which asks for a lexical declaration of that one only.
+// Cost: O(1) unless some infix is declared; then O(s), s = enclosing parser
+// scopes.
+pub fn declared_membership_glyph(r: &str, len: usize) -> Option<&str> {
+    let text = &r[..len];
+    (matches!(text, "∈" | "∋")
+        && crate::parser::expr::any_user_infix()
+        && crate::parser::stmt::simple::is_user_defined_infix(text))
+    .then_some(text)
+}
+
 /// The set relations with a Unicode and an ASCII spelling.
 const SET_SPELLINGS: &[(&str, &str)] = &[
     ("∈", "(elem)"),

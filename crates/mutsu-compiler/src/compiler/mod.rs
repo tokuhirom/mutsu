@@ -1152,6 +1152,7 @@ mod for_multi_slot;
 pub mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
+mod frame_lexical_hoist;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
 mod gather_body;
@@ -1723,6 +1724,10 @@ pub struct Compiler {
     /// Native storage and arithmetic need the target (`int64`), while runtime
     /// diagnostics retain the source alias (`time`).
     pub type_aliases: HashMap<String, String>,
+    /// While a scope's routines are hoisted: the types the scope declares
+    /// ahead of the routine at hand, spelled and registered
+    /// ([`Compiler::hoist_subs_in_order`]).
+    hoist_types_seen: Vec<(String, Option<String>)>,
     /// Type aliases visible from an enclosing compiler (routine/closure body).
     pub outer_type_aliases: HashMap<String, String>,
     /// When `Some`, every `my`/`state` variable declaration compiled while the
@@ -2804,6 +2809,7 @@ impl Compiler {
             static_class: None,
             static_class_hidden: false,
             type_aliases: HashMap::new(),
+            hoist_types_seen: Vec::new(),
             outer_type_aliases: HashMap::new(),
             block_decl_tracker: Vec::new(),
             decl_scope_depth: 0,
@@ -3966,6 +3972,24 @@ impl Compiler {
                 .into_iter()
                 .all(|n| self.names_no_activation_binding(n))
         })
+    }
+
+    /// Whether every typed parameter of the routine or closure this compiler
+    /// compiles names nothing an activation binds (ADR-22584 §2.1). A type-only
+    /// parameter (`sub f(Store)`) may name an enum value, and a signature that
+    /// binds a name per activation (`::T`, `\x`) refuses outright. Call it once
+    /// the parameters are declared.
+    // Cost: O(p·s), p = parameters, s = scopes in the enclosing chain.
+    pub(super) fn param_types_capture_free(&self, param_defs: &[crate::ast::ParamDef]) -> bool {
+        !crate::ast::ParamDef::any_binds_per_activation_name(param_defs)
+            && param_defs.iter().all(|pd| {
+                pd.type_constraint.as_deref().is_none_or(|tc| {
+                    // `Real()` reads what its target's name does.
+                    let tc = crate::opcode::inline_param_admission::identity_coercion_base(tc)
+                        .unwrap_or(tc);
+                    !pd.is_type_only() && self.return_spec_capture_free(tc)
+                })
+            })
     }
 
     /// Whether resolving return spec `spec` reads nothing but the declaring

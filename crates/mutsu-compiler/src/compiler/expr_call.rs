@@ -419,6 +419,15 @@ impl Compiler {
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
         self.fold_lexical_sub_free_vars(name);
+        // `Str(1)` beside a `my enum Str`: the call converts to the type the
+        // scope declares, not to the core one the name is built in for.
+        if name
+            .with_str(|name| self.shadowed_core_type_constraint(name))
+            .is_some()
+        {
+            self.compile_expr_call_on(&Expr::BareWord(name.resolve().to_string()), args);
+            return;
+        }
         if let [operand] = args
             && *name == crate::sym!(super::reduction_named_args::SLIP_POSITIONALS)
         {
@@ -2759,7 +2768,21 @@ impl Compiler {
                 if assigned_call.is_none() {
                     self.expect_late_writes_in(args);
                 }
+                let adverb_stash = (*name
+                    == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN))
+                .then(|| args.first())
+                .flatten()
+                .filter(|target| matches!(target, Expr::PseudoStash(_)));
                 for (i, arg) in args.iter().enumerate() {
+                    if let Some(stash) = adverb_stash {
+                        if i == 0 {
+                            self.compile_adverb_target(stash);
+                            continue;
+                        }
+                        if i == 2 {
+                            self.complete_adverb_target(stash);
+                        }
+                    }
                     if let Some((form, value)) = assigned_call
                         && i == value
                     {

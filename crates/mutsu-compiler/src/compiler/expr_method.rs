@@ -909,6 +909,33 @@ impl Compiler {
             }
             return;
         }
+        // `::.EXISTS-KEY("Int")`, `::.AT-KEY("Int")`: what the subscript of
+        // the stash asks for.
+        if let Expr::PseudoStash(stash) = target
+            && matches!(stash.as_str(), "::" | "LEXICAL::")
+            && modifier.is_none()
+            && let [key @ Expr::Literal(_)] = args
+            && (*name == crate::sym!("EXISTS-KEY") || *name == crate::sym!("AT-KEY"))
+        {
+            let entry = Expr::Index {
+                target: Box::new(target.clone()),
+                index: Box::new(key.clone()),
+                is_positional: false,
+                spelling: Default::default(),
+            };
+            if *name == crate::sym!("AT-KEY") {
+                self.compile_expr(&entry);
+            } else {
+                self.compile_expr_exists(
+                    &entry,
+                    false,
+                    false,
+                    &None,
+                    &crate::ast::ExistsAdverb::None,
+                );
+            }
+            return;
+        }
         if *name == crate::sym!("DELETE-KEY")
             && args.is_empty()
             && modifier.is_none()
@@ -1376,38 +1403,16 @@ impl Compiler {
         modifier: &Option<char>,
         quoted: bool,
     ) {
-        // A mutating hyper postfix on a subscript/slice (`%h<a b c>»++`,
-        // `@a[0,1]»--`) has no simple `@`/`%` variable name for the generic hyper
-        // path to write back through, so the in/decremented values were computed
-        // and discarded. Desugar it to a post-increment: read the OLD slice, then
-        // mutate it in place through the working `»+=»`/`»-=»` metaop, and leave
-        // the OLD values as the expression result.
         let resolved = name.resolve();
         if args.is_empty()
             && modifier.is_none()
             && matches!(resolved.as_str(), "postfix:<++>" | "postfix:<-->")
-            && matches!(target, Expr::Index { .. } | Expr::MultiDimIndex { .. })
+            && matches!(
+                target.peel_parens(),
+                Expr::Index { .. } | Expr::MultiDimIndex { .. }
+            )
         {
-            let op = if resolved == "postfix:<++>" {
-                "+="
-            } else {
-                "-="
-            };
-            let mutate = Expr::HyperOp {
-                op: op.to_string(),
-                left: Box::new(target.clone()),
-                right: Box::new(Expr::Literal(crate::ast::Literal::int(1))),
-                dwim_left: false,
-                dwim_right: true,
-            };
-            self.compile_expr(target); // OLD slice values (post-increment result)
-            // Snapshot them to plain VALUES: a slice of a mutable array or hash
-            // hands out the elements' own containers, which the mutation below
-            // writes through — the "old" result would otherwise read back as the
-            // NEW values.
-            self.code.emit(OpCode::DecontListElems);
-            self.compile_expr(&mutate); // mutate in place, pushes NEW
-            self.code.emit(OpCode::Pop); // discard NEW, keep OLD
+            self.compile_hyper_step_of_subscript(target.peel_parens(), *name);
             return;
         }
         let cells = resolved
@@ -1457,6 +1462,49 @@ impl Compiler {
             target_name_idx,
             arg_sources_idx,
         });
+    }
+
+    /// `%h<a b c>»++`, `@a[f]»--`: bind what the subscript names to a
+    /// sigilless temporary, which keeps the elements' containers and evaluates
+    /// the subscript once, and step that.
+    // Cost: O(n), n = nodes of `target`.
+    fn compile_hyper_step_of_subscript(&mut self, target: &Expr, step: Symbol) {
+        // No program can spell the name: a digit follows the hyphen. A name
+        // that starts with `__` would not alias the containers.
+        let tmp = format!("hyper-step-src-{}", self.code.constants.len());
+        let bind = Stmt::VarDecl {
+            marks: crate::ast::var_marks::VarMarks {
+                sigilless_decl: true,
+                bound: true,
+                term: crate::ast::var_marks::TermMark::Bound,
+                ..Default::default()
+            },
+            anonymous: false,
+            name: tmp.clone(),
+            expr: target.clone(),
+            type_constraint: None,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            export_tags: Vec::new(),
+            custom_traits: Vec::new(),
+            has_initializer: true,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+        };
+        let stepped = Expr::HyperMethodCall {
+            target: Box::new(Expr::BareWord(tmp)),
+            name: step,
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+        };
+        self.compile_expr(&Expr::desugar_block(vec![
+            crate::ast::var_marks::bind_group(vec![bind]),
+            Stmt::Expr(stepped),
+        ]));
     }
 
     /// Compile hyper method call with dynamic name.

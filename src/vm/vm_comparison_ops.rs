@@ -411,7 +411,7 @@ impl Interpreter {
                 return self.num_eq_values(l, r);
             }
         }
-        self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // Numeric comparison has a user-defined candidate set too. An
             // imported `multi infix:<==>` for an object type must get first
             // refusal before the core candidate tries `Numeric` (which is
@@ -635,7 +635,7 @@ impl Interpreter {
                 return self.num_lt_values(l, r);
             }
         }
-        self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(value) = vm.try_user_infix("infix:<<>", &l, &r)? {
                 return Ok(value);
             }
@@ -687,7 +687,7 @@ impl Interpreter {
                 return self.num_le_values(l, r);
             }
         }
-        self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(value) = vm.try_user_infix("infix:<<=>", &l, &r)? {
                 return Ok(value);
             }
@@ -721,7 +721,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        self.eval_binary_with_junctions(left, right, Self::num_le_leaf)
+        self.eval_counting_with_junctions(left, right, Self::num_le_leaf)
     }
 
     /// Shared body for `>` — see [`Self::num_lt_values`].
@@ -755,7 +755,7 @@ impl Interpreter {
                 return self.num_gt_values(l, r);
             }
         }
-        self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(value) = vm.try_user_infix("infix:<>>", &l, &r)? {
                 return Ok(value);
             }
@@ -807,7 +807,7 @@ impl Interpreter {
                 return self.num_ge_values(l, r);
             }
         }
-        self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(value) = vm.try_user_infix("infix:<>=>", &l, &r)? {
                 return Ok(value);
             }
@@ -841,7 +841,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        self.eval_binary_with_junctions(left, right, Self::num_ge_leaf)
+        self.eval_counting_with_junctions(left, right, Self::num_ge_leaf)
     }
 
     pub(super) fn exec_num_lt_op(&mut self) -> Result<(), RuntimeError> {

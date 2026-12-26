@@ -98,9 +98,16 @@ impl Interpreter {
     /// sigilless alias or readonly marker, or a recorded alias.
     // Cost: O(1).
     pub(super) fn captured_name_is_plain(&self, name: &str, sym: Symbol) -> bool {
+        !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym)
+            && self.captured_name_is_plain_but_for_type(name, sym)
+    }
+
+    /// [`Self::captured_name_is_plain`] for a name that may carry a type
+    /// constraint: the caller has the variable's cell, which records its own.
+    // Cost: O(1).
+    pub(super) fn captured_name_is_plain_but_for_type(&self, name: &str, sym: Symbol) -> bool {
         self.lexicals.escaping_our_lexical_names.is_empty()
             && self.coherence.pending_alias_bind_names.is_empty()
-            && !crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym)
             && !crate::runtime::atomic_names::atomic_name_possible(name)
             && !crate::sigilless_alias_index::alias_key_possible(
                 crate::meta_ns::MetaNs::SigillessAlias.key(sym),

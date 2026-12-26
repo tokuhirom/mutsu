@@ -709,11 +709,7 @@ impl Compiler {
         if self.unit_subs_prehoisted && !lexical_hoist {
             return;
         }
-        for stmt in stmts {
-            if let Stmt::SubDecl { .. } = stmt {
-                self.hoist_one_sub_decl(stmt, lexical_hoist);
-            }
-        }
+        self.hoist_subs_in_order(stmts, lexical_hoist);
     }
 
     /// Note, at a scope's entry, every variable its statement list declares:
@@ -748,16 +744,7 @@ impl Compiler {
                 self.current_package = self.qualify_package_name(name.as_str());
                 self.in_unit_package = true;
             }
-            // An exported type is wrapped with its export.
-            let types = match stmt {
-                crate::ast::sequence!(inner) => inner.as_slice(),
-                _ => std::slice::from_ref(stmt),
-            };
-            let types: Vec<_> = types
-                .iter()
-                .filter_map(|ty| self.scope_type_ahead(ty))
-                .collect();
-            for (name, registered) in types {
+            for (name, registered) in self.scope_types_ahead(stmt) {
                 match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame.note_type_ahead(&name, registered),
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
