@@ -504,8 +504,8 @@ pub(crate) struct Registry {
     /// registers `Holder::Item\0<id>`). Such a type is the method's own: the
     /// package's attribute types do not resolve to it (#22996).
     pub(crate) method_local_types: CowTable<HashSet<String>>,
-    /// The package a class is lexically declared in, recorded only for a
-    /// class whose compound name puts it under a package it is not declared
+    /// The package a class or package is lexically declared in, recorded only
+    /// for one whose compound name puts it under a package it is not declared
     /// inside (`module M { }` then `class M::Q { }` records `M::Q` ->
     /// `GLOBAL`). Its methods see the class-body statics of only the
     /// enclosing packages they are lexically inside (#22972).
