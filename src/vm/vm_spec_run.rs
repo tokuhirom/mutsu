@@ -437,7 +437,7 @@ impl Interpreter {
         else {
             return false;
         };
-        let allow_typed = self.types.registry().subsets.is_empty();
+        let allow_typed = self.types.subsets_keep_core_names();
         match attributes.store_slot_checked(layout_id, slot, value, allow_typed) {
             Ok(key) => {
                 self.types.record_build_attr_write(&attributes, key);
@@ -463,7 +463,7 @@ impl Interpreter {
             return false;
         };
         let words = body.attr_site_words();
-        let allow_typed = self.types.registry().subsets.is_empty();
+        let allow_typed = self.types.subsets_keep_core_names();
         if stores.len == 1 {
             // One store, the common setter: the single-slot store (no
             // all-or-nothing step needed).

@@ -44,7 +44,10 @@ impl<'ast> Visit<'ast> for RetryScan {
         self.seen += 1;
         self.may_retry = self.seen > SCAN_BUDGET
             || match stmt {
-                Stmt::Use { .. } | Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. } => true,
+                Stmt::Use { .. }
+                | Stmt::Need { .. }
+                | Stmt::SubDecl { .. }
+                | Stmt::ProtoDecl { .. } => true,
                 Stmt::VarDecl { name, .. } => declares_operator(name),
                 _ => false,
             };

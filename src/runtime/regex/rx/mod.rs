@@ -401,6 +401,10 @@ pub(crate) struct RxProgram {
     /// position-only matcher treats code atoms as inert and has no lexicals to
     /// read, so it must not run a program that has any.
     pub(super) has_code: bool,
+    /// The `:my $*x = …` declarations of the pattern, as
+    /// `Interpreter::enter_grammar_dynvar_decls` takes them: one inside a group
+    /// is bound at the rule's entry and initialized where the group runs it.
+    pub(super) dynvar_decls: Box<[String]>,
     /// Whether the program holds a `Call` op, so a run of it may switch frames.
     pub(super) has_call: bool,
     /// The program is straight: one-grapheme atoms (`Atom`) one after another,

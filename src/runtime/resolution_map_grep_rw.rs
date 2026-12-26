@@ -633,7 +633,7 @@ impl Interpreter {
             });
 
             if let Some(saved) = saved {
-                self.leave_inline_loop_env(saved);
+                self.leave_inline_loop_env(saved, None);
                 self.env.remove_sym(topic_key);
             }
             return loop_result;

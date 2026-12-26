@@ -517,7 +517,7 @@ impl Interpreter {
     /// * `try_coerce_value_for_constraint` — returns `Ok(value)` unchanged
     ///   once past the coercion arm, which a `(...)`-free name cannot enter,
     ///   *provided* no subset can redirect the name. Hence the
-    ///   `subsets.is_empty()` term: a `subset int of ...` would make the
+    ///   `subsets_keep_core_names()` term: a `subset int of ...` would make the
     ///   constraint mean something else, and then this must not fire.
     /// * `wrap_native_int_by_constraint` — the identity for `int`/`int64`
     ///   given a non-`BigInt`, non-`Bool` integer (the width check only
@@ -547,9 +547,10 @@ impl Interpreter {
         if code.declared_constraint(idx) == DeclaredConstraint::Untyped {
             return true;
         }
-        // A subset anywhere in the program can redirect a constraint name, so
-        // the constraint below would no longer be self-describing.
-        if !self.types.registry().subsets.is_empty() {
+        // A subset declared under a core type's name redirects the constraint,
+        // which would no longer be self-describing. One of another name (any
+        // module's `subset PosInt of Int`) changes nothing here.
+        if !self.types.subsets_keep_core_names() {
             return false;
         }
         match code.declared_constraint(idx) {
@@ -2811,7 +2812,7 @@ impl Interpreter {
                             | ("str", ValueView::Str(_))
                             | ("num" | "num64", ValueView::Num(_))
                     )
-                    && self.types.registry().subsets.is_empty();
+                    && self.types.subsets_keep_core_names();
                 // A sized native int (`int32`, `uint8`, ...) admits every
                 // `Int` (the general checker's `is_native_int_type` arm) and
                 // coerces it to itself; only the overflow wrap below changes
@@ -2821,7 +2822,7 @@ impl Interpreter {
                     || !binding
                         && matches!(val.view(), ValueView::Int(_))
                         && crate::runtime::native_types::is_native_int_type(constraint)
-                        && self.types.registry().subsets.is_empty();
+                        && self.types.subsets_keep_core_names();
                 // A sigilless alias of a typed `@`/`%` variable carries the
                 // variable's *element* type (`alias_param_declared_type`), so
                 // its element stores are checked through the alias; storing

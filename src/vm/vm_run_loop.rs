@@ -1568,6 +1568,16 @@ impl Interpreter {
         Self::itemize_scalar_store(name, item)
     }
 
+    /// What the plain `$` container of an untyped variable holds after `= val`:
+    /// `val` as one item, and the default type object for `Nil`.
+    // Cost: O(1).
+    pub(crate) fn assigned_scalar_value(val: Value) -> Value {
+        if val.is_nil() {
+            return Value::package(crate::symbol::wk::any());
+        }
+        Self::itemize_scalar_store_value(val)
+    }
+
     /// The value half of [`Self::itemize_scalar_store`], for a caller that has
     /// already settled the name half.
     pub(crate) fn itemize_scalar_store_value(val: Value) -> Value {
