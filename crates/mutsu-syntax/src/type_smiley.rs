@@ -48,6 +48,15 @@ pub fn split_coercion(tc: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// The type a declaration's `.=` calls its method on: the declared constraint
+/// `tc` without its definedness smiley, and the target of a coercion
+/// (`my Int:D() $x .= new: 42` calls `Int.new`).
+// Cost: O(n), n = the length of `tc`.
+pub fn constructed_type_name(tc: &str) -> &str {
+    let written = strip_type_smiley(tc);
+    strip_type_smiley(split_coercion(written).map_or(written, |(target, _)| target))
+}
+
 /// The type name `tc` with each coercion that names no source type spelled the
 /// way rakudo names it: `Int()` is `Int(Any)`, `Array[Int()]` is
 /// `Array[Int(Any)]`. A call among a role's arguments (`R[f()]`) is no type

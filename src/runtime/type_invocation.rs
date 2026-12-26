@@ -363,6 +363,75 @@ impl Interpreter {
         }
     }
 
+    /// `value` coerced by the `COERCE` of `role`, a role with arguments
+    /// (`ByteString['hex-string']`, spelled `ty`). A refusal names `target`.
+    /// `None` when `role` is no such role or declares no `COERCE`.
+    // Cost: one method call and one type check.
+    pub(super) fn coerce_by_applied_role(
+        &mut self,
+        role: &Value,
+        ty: &str,
+        target: &str,
+        value: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::ParametricRole { base_name, .. } = role.view() else {
+            return None;
+        };
+        if !self
+            .types
+            .role_or_parent_has_method(base_name.as_str(), "COERCE")
+        {
+            return None;
+        }
+        Some(
+            match self.call_method_with_values(role.clone(), "COERCE", vec![value.clone()]) {
+                // `ty` may name an argument by its type alone (`B[Str]`): the
+                // role itself knows its arguments.
+                Ok(coerced)
+                    if !coerced.deref_container().is_nil()
+                        && self
+                            .vm_try_smart_match(&coerced.deref_container(), role)
+                            .unwrap_or(false) =>
+                {
+                    Ok(coerced)
+                }
+                Ok(coerced) => self.checked_coercion(ty, target, value, "COERCE", coerced),
+                Err(err) if crate::runtime::types::coercion_method_absent(&err, "COERCE") => {
+                    Err(self.no_coercion(target, value))
+                }
+                Err(err) => Err(err),
+            },
+        )
+    }
+
+    /// Call a role with arguments (`B["h"]("a")`): its `COERCE`. `None` when it
+    /// declares a `CALL-ME`, or no `COERCE`.
+    // Cost: O(n) plus one coercion, n = arguments.
+    pub(crate) fn call_applied_role(
+        &mut self,
+        role: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::ParametricRole {
+            base_name,
+            type_args,
+        } = role.view() else {
+            return None;
+        };
+        if args.is_empty()
+            || self
+                .types
+                .role_or_parent_has_method(base_name.as_str(), "CALL-ME")
+        {
+            return None;
+        }
+        let name = crate::value::parametric_role_name(base_name.as_str(), type_args);
+        if let Some(refused) = named_coercion_error(&name, args) {
+            return Some(Err(refused));
+        }
+        self.coerce_by_applied_role(role, &name, &name, &coercee_of(args))
+    }
+
     /// Call the user class or role `name` with arguments. `CALL-ME` wins over
     /// the coercion: a type object carrying one is invocable rather than
     /// coercive. A coercion takes ONE value: `B("q", "r")` coerces the List.

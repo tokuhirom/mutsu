@@ -1,0 +1,133 @@
+//! The declarations of a variable rakudo refuses while it reads the name:
+//! a digit or match variable, and the reserved `()` shape.
+
+use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+use crate::parser::parse_result::PError;
+use crate::symbol::Symbol;
+
+/// The fatal error `class` with `message`, where `at` starts. `extra_attrs`
+/// are more attributes of the exception (`twigil`, `scope`).
+// Cost: O(n), n = length of the message and the attributes.
+pub(in crate::parser::stmt) fn refusal(
+    class: &str,
+    message: &str,
+    extra_attrs: &[(&str, &str)],
+    at: &str,
+) -> PError {
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("message", ErrAttr::str(message.to_string()));
+    for (key, value) in extra_attrs {
+        attrs.insert(*key, ErrAttr::str_from(value));
+    }
+    let exception = CompileError::make_instance(Symbol::intern(class), attrs);
+    PError::fatal_with_exception_at(message.to_string(), Box::new(exception), at)
+}
+
+/// Refuses `my $0`, `my @1a` and `my $<a>`, given the declared variable from
+/// its sigil on. They can be read, not declared.
+// Cost: O(n), n = length of the digits or of the quoted words.
+pub(super) fn refuse_match_variable(variable: &str) -> Result<(), PError> {
+    let Some(after) = variable.strip_prefix(['$', '@', '%', '&']) else {
+        return Ok(());
+    };
+    // The rule is about the digit *property*, not about ASCII: `my $১০kinds`
+    // opens with Bengali digits and Raku rejects it the same way.
+    if after.starts_with(char::is_numeric) {
+        // rakudo distinguishes this from the signature twin (`sub f($0) { }`,
+        // see `reject_numeric_param`) through `.what`, which
+        // `roast/S32-exceptions/misc2.t` matches on.
+        return Err(refusal(
+            "X::Syntax::Variable::Numeric",
+            "Cannot declare a numeric variable",
+            &[("what", "variable")],
+            after.trim_start_matches(char::is_numeric),
+        ));
+    }
+    if let Some(words) = after.strip_prefix('<')
+        && let Some(end) = words.find('>')
+    {
+        return Err(refusal(
+            "X::Syntax::Variable::Match",
+            "Cannot declare a match variable",
+            &[],
+            &words[end + 1..],
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses the brackets that `rest` starts with, tight behind the name of the
+/// declared `variable`, where they are reserved for a shape: `()` behind any
+/// variable, `[]` behind all but an array, `{}` behind all but a hash. `<a>` is
+/// a shape too, which is not implemented.
+// Cost: O(n), n = length of what is in the parentheses.
+pub(super) fn refuse_reserved_shape(variable: &str, rest: &str) -> Result<(), PError> {
+    let sigil = variable.as_bytes().first().copied().unwrap_or(b'$');
+    let brackets = match rest.as_bytes().first() {
+        Some(b'[') if sigil != b'@' => Some("[]"),
+        Some(b'{') if sigil != b'%' => Some("{}"),
+        _ => None,
+    };
+    if let Some(brackets) = brackets {
+        let reserved = format!("{brackets} shape syntax with the {} sigil", sigil as char);
+        return Err(refusal(
+            "X::Syntax::Reserved",
+            &format!("The {reserved} is reserved"),
+            &[("reserved", &reserved), ("instead", "")],
+            variable,
+        ));
+    }
+    // `my $a<b>`
+    if let Some(words) = rest.strip_prefix('<')
+        && let Some(end) = words.find('>')
+    {
+        let after = &words[end + 1..];
+        return Err(refusal(
+            "X::Comp::NYI",
+            "Shaped variable declarations not yet implemented. Sorry.",
+            &[("feature", "Shaped variable declarations")],
+            after.strip_prefix('>').unwrap_or(after),
+        ));
+    }
+    let Some(inside) = rest.strip_prefix('(') else {
+        return Ok(());
+    };
+    let (kind, instead) = match sigil {
+        b'&' => ("routine", " (maybe use :() to declare a longname?)"),
+        b'@' => ("array", ""),
+        b'%' => ("hash", ""),
+        _ => ("variable", ""),
+    };
+    let at = crate::parser::stmt::control::bracketed_content(inside)
+        .map_or(rest, |content| &inside[content.len() + 1..]);
+    Err(refusal(
+        "X::Syntax::Reserved",
+        &format!("The () shape syntax in {kind} declarations is reserved{instead}"),
+        &[
+            (
+                "reserved",
+                &format!("() shape syntax in {kind} declarations"),
+            ),
+            ("instead", ":()"),
+        ],
+        at,
+    ))
+}
+
+/// The refusal of a variable with the type `inner` in a list that has the
+/// type `outer` (`my Int ($a, Str $b)`); `variable` starts at its sigil.
+// Cost: O(n), n = length of the names.
+pub(super) fn conflicting_type(outer: &str, inner: &str, variable: &str) -> PError {
+    let ty = |name: &str| ErrAttr::package(Symbol::intern(name));
+    let message =
+        format!("{inner} not allowed here; variable list already declared with type {outer}");
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("outer", ty(outer));
+    attrs.insert("inner", ty(inner));
+    attrs.insert("message", ErrAttr::str(message.clone()));
+    let exception = CompileError::make_instance(
+        Symbol::intern("X::Syntax::Variable::ConflictingTypes"),
+        attrs,
+    );
+    PError::fatal_with_exception_at(message, Box::new(exception), variable)
+}

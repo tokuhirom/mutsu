@@ -1524,6 +1524,9 @@ pub struct Compiler {
     /// is composed -- so its methods do not link to the program scope
     /// (`CompiledCode::outer_is_unit`, ADR-12529).
     in_role_body: bool,
+    /// Set for all the code written in a role's body, routines nested in its
+    /// methods and `sub`s included (`CompiledCode::declared_in_role`).
+    in_role_code: bool,
     /// The role type parameters (`role R[@l, %d, $v]`) around the code being
     /// compiled. The composed class binds them when a role method runs, so a
     /// role method or a closure in it never captures them as upvalues of the
@@ -2770,6 +2773,7 @@ impl Compiler {
             caller_scope_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
+            in_role_code: false,
             role_type_param_names: Vec::new(),
             unit_root_scope: 0,
             enclosing_unit_root: 0,
@@ -7251,7 +7255,7 @@ impl Compiler {
                         // qualified package up (`package Cro::HTTP::Router`,
                         // `package EXPORT::DEFAULT`).
                         Stmt::Package { name, .. } => {
-                            let qualified = self.qualify_package_name(&name.resolve());
+                            let qualified = self.qualify_package_name(name.as_str());
                             self.compile_stmt(stmt);
                             let idx = self.code.add_constant(Value::package(
                                 crate::symbol::Symbol::intern(&qualified),

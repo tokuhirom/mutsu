@@ -164,24 +164,13 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
                 && !tc.starts_with("::")
                 && !role_type_param_constraint_is_known(tc)
             {
-                let msg = format!(
-                    "X::Parameter::InvalidType: Invalid type '{}' in role parameter list",
-                    tc
-                );
-                let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-                attrs.insert(
-                    "type",
-                    crate::ast::compile_error::ErrAttr::str(tc.to_string()),
-                );
-                attrs.insert(
-                    "message",
-                    crate::ast::compile_error::ErrAttr::str(msg.clone()),
-                );
-                let ex = crate::ast::compile_error::CompileError::make_instance(
-                    Symbol::intern("X::Parameter::InvalidType"),
-                    attrs,
-                );
-                return Err(PError::fatal_with_exception(msg, Box::new(ex)));
+                let name = tc.split('[').next().unwrap_or(tc);
+                return Err(crate::parser::stmt::decl::refusal(
+                    "X::Parameter::InvalidType",
+                    &format!("Invalid typename '{name}' in parameter declaration."),
+                    &[("typename", name)],
+                    type_parameter_place(params_start, name),
+                ));
             }
         }
         let params = role_type_param_names(&param_defs);
@@ -322,6 +311,17 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
     }
     let (rest, _) = ws(&r[end + 1..])?;
     Ok((rest, (params, param_defs)))
+}
+
+/// Where the parameter of type `name` in the list that `params` starts with is
+/// refused: behind the bracket or the separator ahead of it.
+// Cost: O(n), n = length of `params`.
+fn type_parameter_place<'a>(params: &'a str, name: &str) -> &'a str {
+    params
+        .match_indices(name)
+        .map(|(at, _)| params[..at].trim_end())
+        .find(|ahead| ahead.is_empty() || ahead.ends_with([',', ';']))
+        .map_or(params, |ahead| &params[ahead.len()..])
 }
 
 /// Parse `role` declaration.

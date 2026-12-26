@@ -1329,10 +1329,20 @@ impl Interpreter {
                 _ => false,
             }
         };
+        // The elements of an `is Hash[V, K]` instance are its storage's, as are
+        // all of them (`$h{*}`) in any `is Hash` instance.
+        if !is_positional
+            && (target_is_object_hash || matches!(index.view(), ValueView::Whatever))
+            && matches!(target.view(), ValueView::Instance { .. })
+            && let Some(storage) = self.storage_behind_subscript(&target, false, "AT-KEY")
+        {
+            target = storage;
+        }
         // A `Str`-keyed hash coerces a user object key through its own `.Str`
         // (#13293); an object hash keys by identity and is left alone.
         if !is_positional && !target_is_object_hash {
             index = self.hash_key_through_user_str(&target, index)?;
+            index = self.hash_subclass_key(&target, index)?;
         }
         // `Type[A | B]` on a type with its own `^parameterize` hands the
         // Junction to the metaclass whole: type arguments are not a dispatch

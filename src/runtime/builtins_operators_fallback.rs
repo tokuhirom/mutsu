@@ -395,6 +395,14 @@ impl Interpreter {
             let name_sym = crate::symbol::Symbol::intern(name);
             let read = self.function_counts(name_sym, args)?;
             let args = read.as_deref().unwrap_or(args);
+            // `(Str,).map(&abs)`: the refusals and warnings of an undefined
+            // argument, as for a call by name.
+            if let Some(result) = self
+                .type_object_string_sub_gate(name, args)
+                .or_else(|| self.undefined_numeric_sub_gate(name, args))
+            {
+                return result;
+            }
             if let Some(native_result) = crate::vm::try_native_floor_ceiling(
                 name_sym,
                 args,

@@ -638,6 +638,16 @@ impl Compiler {
         // $a, $b` hands back a List of the two containers (raku: `(h())[0] = 9`
         // writes `$a`), which is only possible if each operand produced its own
         // container. `builtin_return_rw` assembles them into the List.
+        // An `ENTER` runs before the routine's code can return (#23768).
+        if *name == crate::sym!("return-rw") && self.in_routine_entry_phaser {
+            for arg in args {
+                self.compile_expr(arg);
+                self.code.emit(OpCode::Pop);
+            }
+            self.code.emit(OpCode::LoadNil);
+            self.code.emit(OpCode::ReturnFromNonRoutine(false, false));
+            return;
+        }
         if *name == crate::sym!("return-rw") && !args.is_empty() {
             for arg in args {
                 self.compile_return_rw_arg(arg);
@@ -2855,7 +2865,7 @@ impl Compiler {
                         // (`f(:$!a)` into `:$a! is rw`, #20421).
                         if accessor_ref_invocant.is_none() && Self::may_hand_out_container(right) {
                             self.mark_arg_as_rw_container_candidate(
-                                &name.resolve(),
+                                name.as_str(),
                                 crate::opcode::RWARG_NAMED,
                                 right,
                             );
@@ -2923,7 +2933,7 @@ impl Compiler {
                             // synthetic helper's signature. The shape test is
                             // repeated here so the common argument pays no
                             // `Symbol::resolve` allocation.
-                            self.mark_arg_as_rw_container_candidate(&name.resolve(), i as u32, arg);
+                            self.mark_arg_as_rw_container_candidate(name.as_str(), i as u32, arg);
                         }
                     }
                 }

@@ -26,12 +26,14 @@ impl Interpreter {
             .map(|candidate| {
                 (
                     candidate.role_def.methods.clone(),
+                    candidate.role_def.attributes.iter().map(|a| a.name.clone()).collect(),
                     candidate.type_params.clone(),
                 )
             });
-        let Some((mut methods, type_params)) = methods else {
+        let Some((mut methods, attributes, type_params)) = methods else {
             return Ok(());
         };
+        self.resolve_role_enum_attribute_types(owner, attributes, &type_params);
         for overloads in methods.values_mut() {
             for method in overloads {
                 self.resolve_owned_param_types(owner, &mut std::sync::Arc::make_mut(&mut method.param_defs)[..], &type_params, 0)?;
@@ -55,6 +57,30 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+
+    /// Name the type of an attribute declared with a `my enum` of the role body
+    /// by its registry key: its spelling is unbound again once the role is
+    /// declared, and a class composing the role compares values with the type.
+    // Cost: O(a * d), a = attributes of the role, d = declaring package depth.
+    fn resolve_role_enum_attribute_types(
+        &mut self,
+        owner: &str,
+        attributes: Vec<String>,
+        type_params: &[String],
+    ) {
+        for attribute in attributes {
+            let key = (owner.to_string(), attribute);
+            let Some(constraint) = self.types.registry().role_attribute_types.get(&key).cloned()
+            else {
+                continue;
+            };
+            let resolved = self.resolve_role_owned_type_name(owner, &constraint, type_params);
+            let (base, _) = crate::runtime::types::strip_type_smiley(&resolved);
+            if resolved != constraint && self.types.registry().enum_types.contains_key(base) {
+                self.types.registry_mut().role_attribute_types.insert(key, resolved);
+            }
+        }
     }
 
     // Cost: O(p * d), p = signature types, d = declaring package depth.

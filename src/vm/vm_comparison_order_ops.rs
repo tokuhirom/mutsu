@@ -26,7 +26,7 @@ fn holds_undefined(value: &Value) -> bool {
 }
 
 // Cost: O(1).
-fn is_allomorph(value: &Value) -> bool {
+pub(super) fn is_allomorph(value: &Value) -> bool {
     matches!(value.view(), ValueView::Mixin(inner, mixins)
         if crate::value::types::allomorph_type_name(inner, mixins).is_some())
 }
@@ -430,8 +430,11 @@ impl Interpreter {
         // For lists, ranges, and mixed-type comparisons (e.g. Pair cmp Inf),
         // use cmp_values which handles these cases correctly.
         if get_list_elements(&left).is_some() || get_list_elements(&right).is_some() {
-            self.reify_unread_lists(&left)?;
-            self.reify_unread_lists(&right)?;
+            for side in [&left, &right] {
+                self.reify_unread_lists(side)?;
+                // The pure order below finds a gather in a list unread.
+                self.reify_nested_map_grep_for_read(side)?;
+            }
         }
         if get_list_elements(&left).is_some()
             || get_list_elements(&right).is_some()
@@ -488,12 +491,23 @@ impl Interpreter {
     ) -> Result<Option<Value>, RuntimeError> {
         let is_lazy = |v: &Value| match v.view() {
             ValueView::LazyList(list) => list.is_lazy_now(),
+            ValueView::Seq(body) => body.is_gather_source(),
             ValueView::Array(data, _) => data.is_lazy(),
             _ => false,
         };
         if !is_lazy(left) && !is_lazy(right) {
             return Ok(None);
         }
+        // Comparing leaves a gather readable, as Rakudo's `cmp` caches it.
+        let stream = |v: &Value| {
+            if let ValueView::Seq(body) = v.view()
+                && body.is_gather_source()
+            {
+                body.mark_cache_requested();
+            }
+            self.gather_stream(v.clone())
+        };
+        let (left, right) = (&stream(left), &stream(right));
         // An array with the list as its tail pulls it an element at a time.
         let readable = |v: &Value| match v.view() {
             ValueView::LazyList(_) => Some(Value::lazy_tailed_array(v.clone())),
@@ -854,6 +868,14 @@ impl Interpreter {
         // be forced to compare its elements anyway (#10846).
         // One and the same lazy list is `eqv` itself without a look inside.
         if let (ValueView::LazyList(l), ValueView::LazyList(r)) = (left.view(), right.view())
+            && crate::gc::Gc::ptr_eq(&l, &r)
+        {
+            return Ok(Value::TRUE);
+        }
+        if let (ValueView::Array(l, l_kind), ValueView::Array(r, r_kind)) =
+            (left.view(), right.view())
+            && l_kind.is_lazy()
+            && r_kind.is_lazy()
             && crate::gc::Gc::ptr_eq(&l, &r)
         {
             return Ok(Value::TRUE);

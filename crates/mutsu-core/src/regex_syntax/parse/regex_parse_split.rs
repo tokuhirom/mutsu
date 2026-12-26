@@ -99,7 +99,8 @@ impl RegexParser<'_> {
             }
             if depth_angle == 0
                 && quote.is_none()
-                && consume_regex_comment(ch, &mut chars, &mut current)
+                && (consume_regex_comment(ch, &mut chars, &mut current)
+                    || consume_declaration(ch, &mut chars, &mut current))
             {
                 continue;
             }
@@ -256,7 +257,8 @@ impl RegexParser<'_> {
             }
             if depth_angle == 0
                 && quote.is_none()
-                && consume_regex_comment(ch, &mut chars, &mut current)
+                && (consume_regex_comment(ch, &mut chars, &mut current)
+                    || consume_declaration(ch, &mut chars, &mut current))
             {
                 continue;
             }
@@ -385,5 +387,31 @@ pub fn consume_code_assertion_verbatim(
     if chars.peek() == Some(&'>') {
         current.push(chars.next().unwrap());
     }
+    true
+}
+
+/// Consume an embedded declaration (`:my $x = $a || $b;`) after its `:` was
+/// read, with its `;`: it is a statement, whose operators separate nothing in
+/// the regex.
+// Cost: O(1) where no declarator follows, else O(n), n = the rest's length.
+fn consume_declaration(
+    colon: char,
+    chars: &mut std::iter::Peekable<std::str::Chars>,
+    current: &mut String,
+) -> bool {
+    if colon != ':' {
+        return false;
+    }
+    // One char more than the longest declarator.
+    let opening: String = chars.clone().take(9).collect();
+    if mutsu_syntax::regex_source_scan::regex_declarator(&opening).is_none() {
+        return false;
+    }
+    let rest: Vec<char> = chars.clone().collect();
+    let Some(len) = mutsu_syntax::regex_code_nested::decl_clause_len(&rest) else {
+        return false;
+    };
+    current.push(colon);
+    current.extend(chars.by_ref().take(len));
     true
 }

@@ -560,12 +560,16 @@ impl Interpreter {
             // particular, an unitemized role-punned Iterable must contribute
             // its iterator's items, while `ItemizeVar` has already wrapped a
             // scalar source when it must remain one item.
-            let mut assigned =
-                if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
-                    decomposed
-                } else {
-                    runtime::coerce_to_array(raw_val)
-                };
+            let mut assigned = if let Some(elements) = {
+                let current = self.env().get(&name).cloned().unwrap_or(Value::NIL);
+                self.native_array_buffer_elements(None, &name, &current, &raw_val)
+            } {
+                elements
+            } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
+                decomposed
+            } else {
+                runtime::coerce_to_array(raw_val)
+            };
             // Check for shaped array on current value, and preserve on re-assignment.
             // The local slot and the env copy of a variable can diverge (the
             // `env_dirty` dual store): a method call between two assignments may
@@ -1294,20 +1298,18 @@ impl Interpreter {
             && captured.is_container_ref()
         {
             value = captured.clone();
-        } else if (crate::runtime::term_names::term_spelling(sym.as_str()).is_some()
-            || scalar_bind_source
-            || self.scalar_bind_context().get())
-            && let Some(token) = self
-                .locals
-                .get(slot as usize)
-                .filter(|raw| raw.hash_entry_ref_denotes_container())
+        } else if let Some(token) = self
+            .locals
+            .get(slot as usize)
+            .filter(|raw| raw.hash_entry_ref_denotes_container())
         {
             // A sigilless term bound to a not-yet-existing element
             // (`my \y = %h<z>`) holds the deferred vivification token, which
             // `GetLocal` read through: the term denotes that element's
             // container, so a raw callee parameter must receive the token, not
             // the `Any` it reads as (#17656). So does what is bound to a
-            // variable that holds one (`my $t := @a[3]; my $u := $t`).
+            // variable that holds one (`my $t := @a[3]; my $u := $t`), and
+            // so does an `is rw` parameter that takes the variable (#24468).
             value = token.clone();
         }
         // Propagate the compile-time slot resolution verbatim, INCLUDING the

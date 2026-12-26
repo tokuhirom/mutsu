@@ -48,6 +48,7 @@ impl Compiler {
             .extend(self.full_scope_chain());
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
+        chunk_compiler.in_role_code = self.in_role_code;
         chunk_compiler.in_closure_body = self.in_closure_body;
         chunk_compiler.topic_is_outer = self.topic_is_outer;
         chunk_compiler.static_class_hidden = self.static_class_hidden;
@@ -409,7 +410,7 @@ impl Compiler {
             body,
             name_expr
                 .is_none()
-                .then(|| self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
+                .then(|| self.declared_type_name(name.as_str(), self.decl_name_is_prequalified()))
                 .as_deref(),
         );
         let attr_decls =
@@ -446,7 +447,7 @@ impl Compiler {
         // needed at this call site.
         let package_name = if name_expr.is_none() && !is_hoisted_shell {
             Some(self.declared_class_storage_name(
-                &name.resolve(),
+                name.as_str(),
                 self.decl_name_is_prequalified(),
                 *is_lexical,
                 *decl_id,
@@ -842,7 +843,7 @@ impl Compiler {
                     package_name,
                     lexical_type_name,
                     lexical_type_short_name,
-                    &name.resolve(),
+                    name.as_str(),
                     param_defs,
                     body,
                     false,
@@ -906,7 +907,7 @@ impl Compiler {
                     package_name,
                     lexical_type_name,
                     lexical_type_short_name,
-                    &name.resolve(),
+                    name.as_str(),
                     param_defs,
                     body,
                     is_hidden,
@@ -1184,7 +1185,7 @@ impl Compiler {
         let package_name = if is_hoisted_shell {
             None
         } else {
-            Some(self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
+            Some(self.declared_type_name(name.as_str(), self.decl_name_is_prequalified()))
         };
         let lexical_type_name = is_lexical.then(|| name.resolve());
         let lexical_type_short_name = lexical_type_name.as_deref().and_then(|name| {
@@ -1203,6 +1204,7 @@ impl Compiler {
             (!role_param_scope.is_empty()).then_some(role_param_scope),
         );
         let saved_in_role_body = std::mem::replace(&mut self.in_role_body, true);
+        let saved_in_role_code = std::mem::replace(&mut self.in_role_code, true);
         // An enclosing `use fatal` does not reach a role body (rakudo; #11452):
         // only a `use fatal` written inside the body does, from where it stands.
         let saved_fatal_pragma_active = std::mem::replace(&mut self.fatal_pragma_active, false);
@@ -1214,7 +1216,7 @@ impl Compiler {
         // A type of a parametric role's body may differ by composition.
         let storage_name = type_param_defs.is_empty().then(|| {
             self.declared_class_storage_name(
-                &name.resolve(),
+                name.as_str(),
                 self.decl_name_is_prequalified(),
                 *is_lexical,
                 *decl_id,
@@ -1231,6 +1233,7 @@ impl Compiler {
             )
         });
         self.in_role_body = saved_in_role_body;
+        self.in_role_code = saved_in_role_code;
         self.role_param_scope = saved_role_param_scope;
         self.role_type_param_names = saved_role_type_params;
         // ADR-0019 D8-2: unlike `method_compiled_keys` above (whose
@@ -1254,7 +1257,7 @@ impl Compiler {
         // the indirect method name never resolved because the constant
         // that names it never ran). Always compute it.
         let package_name = package_name.unwrap_or_else(|| {
-            self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified())
+            self.declared_type_name(name.as_str(), self.decl_name_is_prequalified())
         });
         let type_params: Vec<_> = type_param_defs.iter().map(|p| p.name.clone()).collect();
         let deferred_body_ops = self.within_body_types(body, storage_name.as_deref(), |c| {

@@ -1,10 +1,23 @@
 use super::*;
+use super::methods_collection_ops::sort::dispatched_cmp_ordering;
 use super::sequence_exact::{ExactStart, exact_sequence_start};
 use crate::value::seq_gen::{EndpointKind, SeqGen, SeqMode};
 
 /// Size (bits of an integer, bytes of a string, items of a list) of a closure-sequence element
 /// past which `eval_sequence` stops pre-computing its eager prefix.
 pub(super) const SEQ_EAGER_PREFIX_MAX_SIZE: u64 = 4096;
+
+/// A sequence with an end that `state` has not met after the terms in
+/// `seeds`: a `Seq` that generates the rest as it is read, the way a gather
+/// runs its body (ADR-11678), so every reader of a `Seq` sees all of its
+/// terms and a reader of a few of them runs the generator for those only.
+// Cost: O(1).
+pub(super) fn ending_sequence_seq(seeds: Vec<Value>, state: crate::value::ClosureSeqState) -> Value {
+    let list = crate::value::LazyList::new_closure_sequence(seeds, state);
+    Value::seq_deferred(crate::value::SeqSource::Gather(Value::lazy_list(
+        crate::gc::Gc::new(list),
+    )))
+}
 
 impl Interpreter {
 
@@ -24,7 +37,7 @@ impl Interpreter {
     ) -> Result<Option<Value>, RuntimeError> {
         // `@lazy ... *` — the result is the same infinite lazy list.
         if matches!(right.view(), ValueView::Whatever)
-            || matches!(right.view(), ValueView::Num(f) if f.is_infinite())
+            || matches!(right.view(), ValueView::Num(f) if f == f64::INFINITY)
         {
             return Ok(Some(Value::lazy_list(ll.clone())));
         }
@@ -152,7 +165,12 @@ impl Interpreter {
         };
         let left = values_of(left);
         // The endpoint is the first of a list (`1, 2 ... $end, 7`).
-        let right = crate::runtime::seq_helpers::allomorph_number(&values_of(right));
+        let right = nil_end_as_any(crate::runtime::seq_helpers::allomorph_number(&values_of(
+            right,
+        )));
+        if matches!(right.view(), ValueView::Array(items, ..) if items.is_empty()) {
+            return Err(sequence_empty_endpoint_error());
+        }
         // A genuinely-INFINITE lazy left operand IS itself the generator: iterate
         // it against the endpoint instead of deducing a new pattern from its
         // realized prefix (`@primes ...^ * > sqrt $n`, where `@primes` is the lazy
@@ -233,7 +251,10 @@ impl Interpreter {
 
         let seeds_raw = Self::value_to_list(&left);
         if seeds_raw.is_empty() {
-            return Err(sequence_empty_endpoint_error());
+            return Err(sequence_empty_error(
+                "get sequence start value",
+                "list",
+            ));
         }
 
         // Every value matches `**`, so the first one ends the sequence.
@@ -251,9 +272,12 @@ impl Interpreter {
         let mut generator: Option<Value> = None;
         for v in &seeds_raw {
             if matches!(v.view(), ValueView::Sub(_) | ValueView::Routine { .. }) {
+                // The first closure generates every later term, so what is
+                // written after it is never looked at.
                 generator = Some(v.clone());
+                break;
             } else {
-                seeds.push(v.clone());
+                seeds.push(nil_as_any(v.clone()));
             }
         }
         if seeds.is_empty() {
@@ -274,7 +298,7 @@ impl Interpreter {
         let (endpoint, endpoint_kind, extra_rhs) = match right.view() {
             // `False` accepts no term, so it never ends the sequence.
             ValueView::Bool(false) => (None, None, vec![]),
-            ValueView::Num(f) if f.is_infinite() => (None, None, vec![]),
+            ValueView::Num(f) if f == f64::INFINITY => (None, None, vec![]),
             ValueView::Whatever => (None, None, vec![]),
             ValueView::Junction { kind: _, values } => {
                 // Junction endpoint: match against any of the junction values
@@ -293,7 +317,7 @@ impl Interpreter {
                 let first = &items[0];
                 let rest: Vec<Value> = items[1..].to_vec();
                 match first.view() {
-                    ValueView::Num(f) if f.is_infinite() => (None, None, rest),
+                    ValueView::Num(f) if f == f64::INFINITY => (None, None, rest),
                     ValueView::Whatever => (None, None, rest),
                     ValueView::Sub(_) => (
                         Some(first.clone()),
@@ -421,67 +445,13 @@ impl Interpreter {
             return Ok(Value::array(result));
         }
 
-        // Complex seeds with a Complex endpoint (`1+0i, 2+0i ... 18+0i`): the
-        // pattern is deduced with Complex arithmetic, as the real-valued modes
-        // below cannot represent it (they would read each seed as a Num and run
-        // on past the endpoint).
-        if generator.is_none()
-            && !seeds.is_empty()
-            && let Some(EndpointKind::Value(ep)) = endpoint_kind.as_ref()
-            && let ValueView::Complex(ep_re, ep_im) = ep.view()
-            && let Some(parts) = seeds
-                .iter()
-                .map(|v| match v.view() {
-                    ValueView::Complex(re, im) => Some((re, im)),
-                    _ => None,
-                })
-                .collect::<Option<Vec<(f64, f64)>>>()
-            && extra_rhs.is_empty()
-        {
-            // A lone seed steps by one, as `1 ... 5` does.
-            let b = parts[parts.len() - 1];
-            let (step_re, step_im) = match parts.len() {
-                1 => (1.0, 0.0),
-                n => (b.0 - parts[n - 2].0, b.1 - parts[n - 2].1),
-            };
-            let mut out: Vec<Value> = seeds.clone();
-            let (mut cur_re, mut cur_im) = b;
-            const COMPLEX_SEQ_CAP: usize = 1_000_000;
-            for _ in 0..COMPLEX_SEQ_CAP {
-                if (step_re, step_im) == (0.0, 0.0) {
-                    break;
-                }
-                cur_re += step_re;
-                cur_im += step_im;
-                let hit = cur_re == ep_re && cur_im == ep_im;
-                // Past the endpoint along the step: complex numbers have no
-                // order, so overshoot is judged on the axis the step moves along.
-                let overshoot = if step_re != 0.0 {
-                    (step_re > 0.0 && cur_re > ep_re) || (step_re < 0.0 && cur_re < ep_re)
-                } else {
-                    (step_im > 0.0 && cur_im > ep_im) || (step_im < 0.0 && cur_im < ep_im)
-                };
-                if hit {
-                    if !exclusive {
-                        out.push(Value::complex(cur_re, cur_im));
-                    }
-                    break;
-                }
-                if overshoot {
-                    break;
-                }
-                out.push(Value::complex(cur_re, cur_im));
-            }
-            return Ok(Value::seq(out));
-        }
-
         // A string stepping towards a number (`"5" ... 7`, `"c" ... 1`) uses
         // `.succ` or `.pred` until a term equals the number.
         let string_to_number = matches!(
             seeds.as_slice(),
             [seed] if matches!(seed.view(), ValueView::Str(_))
         ) && endpoint.as_ref().is_some_and(|ep| {
-            !matches!(ep.view(), ValueView::Bool(_)) && Self::seq_value_to_f64(ep).is_some()
+            !matches!(ep.view(), ValueView::Bool(_)) && complex_parts(ep).is_some()
         });
 
         let exact = match generator {
@@ -499,6 +469,16 @@ impl Interpreter {
         } else if let Some(ExactStart::Runs(terms, mode)) = exact {
             seeds = terms;
             mode
+        } else if let Some(last) = seeds.last().filter(|v| steps_by_method(v)) {
+            let after = match &endpoint_kind {
+                Some(EndpointKind::Value(end)) => {
+                    dispatched_cmp_ordering(self, last, end)? == std::cmp::Ordering::Greater
+                }
+                _ => false,
+            };
+            SeqMode::Arithmetic(if after { -1.0 } else { 1.0 })
+        } else if has_complex_seed(&seeds) {
+            SeqMode::Arithmetic(complex_step(&seeds, endpoint.as_ref()))
         } else if seeds.len() >= 2 {
             // Check if all seeds are numeric
             let floats: Vec<f64> = seeds.iter().filter_map(Self::seq_value_to_f64).collect();
@@ -847,16 +827,22 @@ impl Interpreter {
         // After seed re-derivation, check if any seed matches a type endpoint
         if !seeds.is_empty()
             && let Some(EndpointKind::Value(ref ep_val)) = endpoint_kind
-            && let ValueView::Package(type_name) = ep_val.view()
+            && let ValueView::Package(_) = ep_val.view()
         {
             for (i, s) in seeds.iter().enumerate() {
-                if Self::seq_type_matches(s, type_name.as_str()) {
+                if self.type_endpoint_accepts(s, ep_val)? {
                     let end = if exclusive { i } else { i + 1 };
                     let mut result: Vec<Value> = seeds[..end].to_vec();
                     result.extend(extra_rhs);
                     return Ok(Value::array(result));
                 }
             }
+        }
+
+        // The last three seeds, which show no pattern, are not handed out: the
+        // reader that asks for them gets the error.
+        if matches!(mode, SeqMode::Undeducible(_)) {
+            seeds.truncate(seeds.len().saturating_sub(3));
         }
 
         // Generate values
@@ -882,12 +868,12 @@ impl Interpreter {
             // them through their explicit forcing paths.
             (SeqMode::Closure, Some(EndpointKind::Value(_))) => 0,
             (
-                SeqMode::Closure
-                | SeqMode::Undeducible(_)
-                | SeqMode::ExactStep(_)
-                | SeqMode::ExactRatio(_),
+                SeqMode::Closure | SeqMode::ExactStep(_) | SeqMode::ExactRatio(_),
                 None,
-            ) => 0,
+            )
+            | (SeqMode::Undeducible(_), _) => 0,
+            // A missing `.succ` is the error of the reader that needs it.
+            (SeqMode::Arithmetic(_), _) if seeds.last().is_some_and(steps_by_method) => 0,
             (SeqMode::Arithmetic(step), Some(_)) if longer_string_seed && *step < 0.0 => 32,
             (_, Some(_)) => 10000,
             // Generated on demand only: a step may be an error (`"a".pred`)
@@ -1039,9 +1025,12 @@ impl Interpreter {
                 finished: false,
                 native: Some(Box::new(seq_gen)),
             };
-            return Ok(Value::lazy_list(crate::gc::Gc::new(
-                crate::value::LazyList::new_closure_sequence(result, state),
-            )));
+            if state.endpoint.is_none() {
+                return Ok(Value::lazy_list(crate::gc::Gc::new(
+                    crate::value::LazyList::new_closure_sequence(result, state),
+                )));
+            }
+            return Ok(ending_sequence_seq(result, state));
         }
 
         // Defer an unfinished finite closure sequence after its eager prefix.
@@ -1062,9 +1051,7 @@ impl Interpreter {
                 finished: false,
                 native: None,
             };
-            return Ok(Value::lazy_list(crate::gc::Gc::new(
-                crate::value::LazyList::new_closure_sequence(result, state),
-            )));
+            return Ok(ending_sequence_seq(result, state));
         }
 
         result.extend(extra_rhs);
@@ -1159,12 +1146,94 @@ pub(super) fn sequence_deduction_error(from: &[Value]) -> RuntimeError {
     err
 }
 
+/// `Nil` in a sequence is the `Any` a parameter makes of it.
+// Cost: O(1).
+fn nil_as_any(v: Value) -> Value {
+    match v.view() {
+        ValueView::Nil => Value::package(crate::sym!("Any")),
+        _ => v,
+    }
+}
+
+/// The end operand with a `Nil` end, alone or before more terms, as `Any`.
+// Cost: O(1), or O(n) for a list of n that starts with `Nil`.
+fn nil_end_as_any(end: Value) -> Value {
+    if let ValueView::Array(items, ..) = end.view()
+        && let Some(first) = items.first()
+        && matches!(first.view(), ValueView::Nil)
+    {
+        let mut items = items.to_vec();
+        items[0] = nil_as_any(items[0].clone());
+        return Value::array(items);
+    }
+    nil_as_any(end)
+}
+
+/// Whether some number among `seeds` is a `Complex`, and all are numbers.
+/// Those are no `Real`s to take a difference of, so the sequence steps from
+/// the last one with `.succ` or `.pred`.
+// Cost: O(n), n = number of seeds.
+fn has_complex_seed(seeds: &[Value]) -> bool {
+    let is_complex = |v: &Value| matches!(v.view(), ValueView::Complex(..));
+    seeds.iter().any(is_complex)
+        && seeds
+            .iter()
+            .all(|v| is_complex(v) || Interpreter::seq_value_to_f64(v).is_some())
+}
+
+/// Whether `v` is a built-in value that is no number and no string (a
+/// `Version`, a `List`, a `Range`): only its own `.succ` or `.pred`, if it has
+/// one, says what follows it.
+// Cost: O(1).
+pub(super) fn steps_by_method(v: &Value) -> bool {
+    !matches!(
+        v.view(),
+        ValueView::Str(_) | ValueView::Instance { .. } | ValueView::Package(_)
+    ) && complex_parts(v).is_none()
+}
+
+/// The step of a sequence with a `Complex` seed: towards `end` as `cmp` orders
+/// the two, or without a number to end at the way the last two seeds go.
+// Cost: O(1).
+fn complex_step(seeds: &[Value], end: Option<&Value>) -> f64 {
+    let last = seeds.last().and_then(complex_parts);
+    let (from, to) = match (seeds, end.and_then(complex_parts)) {
+        (_, Some(end)) => (last, Some(end)),
+        ([.., before, _], None) => (complex_parts(before), last),
+        _ => return 1.0,
+    };
+    match from.partial_cmp(&to) {
+        Some(std::cmp::Ordering::Greater) => -1.0,
+        Some(std::cmp::Ordering::Equal) => 0.0,
+        _ => 1.0,
+    }
+}
+
+/// The real and imaginary part of a number, which `cmp` compares in turn.
+// Cost: O(1).
+pub(super) fn complex_parts(v: &Value) -> Option<(f64, f64)> {
+    match v.view() {
+        ValueView::Complex(re, im) => Some((re, im)),
+        ValueView::Str(_) => None,
+        _ => Interpreter::seq_value_to_f64(v).map(|re| (re, 0.0)),
+    }
+}
+
 fn sequence_empty_endpoint_error() -> RuntimeError {
+    sequence_empty_error(
+        "get sequence endpoint",
+        "list (use * or :!elems instead?)",
+    )
+}
+
+/// The `X::Cannot::Empty` of an operand of `...` without an element.
+// Cost: O(1).
+fn sequence_empty_error(action: &str, what: &str) -> RuntimeError {
     let mut attrs = std::collections::HashMap::new();
-    attrs.insert("action".to_string(), Value::str_from("endpoint"));
-    attrs.insert("what".to_string(), Value::str_from("list"));
+    attrs.insert("action".to_string(), Value::str_from(action));
+    attrs.insert("what".to_string(), Value::str_from(what));
     let ex = Value::make_instance(crate::sym!("X::Cannot::Empty"), attrs);
-    let mut err = RuntimeError::new("X::Cannot::Empty");
+    let mut err = RuntimeError::new(format!("Cannot {action} from an empty {what}"));
     err.exception = Some(Box::new(ex));
     err
 }

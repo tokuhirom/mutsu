@@ -1376,6 +1376,11 @@ impl Interpreter {
         // an iterator whose methods have side effects can tell (#17628).
         let pull_one = crate::builtins::method_table::seq_pulls_one(method);
         if crate::builtins::method_table::seq_consumes(method) {
+            // A temporary (`(...).flat.Array`) is held here alone, by `target`
+            // and `body`: it is its own consumed copy.
+            if body.is_sole_unread(2) {
+                return Ok(target);
+            }
             let (items, outcome) = if pull_one {
                 body.take(|source, out| {
                     out.reads_values = !target.is_unread_list();
@@ -2273,6 +2278,11 @@ pub(super) fn index_list_needed(index: &Value) -> Option<usize> {
             let end = end.is_numeric().then(|| end.to_f64())?;
             (end.is_finite() && end < i64::MAX as f64)
                 .then(|| index_leaf_needed(end.trunc() as i64))
+        }
+        // `True`, an enum value, `<1>`, `1 but R`.
+        ValueView::Mixin(inner, _) => index_list_needed(inner),
+        ValueView::Bool(_) | ValueView::Enum { .. } => {
+            index_list_needed(&crate::builtins::method_table::index_arg::int_of(index)?)
         }
         _ => {
             let items = index.as_list_items()?;

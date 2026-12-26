@@ -2,12 +2,15 @@ use super::*;
 use crate::value::ValueView;
 
 /// Parse a non-negative integer index, returning None for negative or non-numeric.
-fn pos_index(v: &Value) -> Option<usize> {
+// Cost: O(1).
+pub(crate) fn pos_index(v: &Value) -> Option<usize> {
     match v.view() {
         ValueView::Int(i) if i >= 0 => Some(i as usize),
         ValueView::Num(f) if f >= 0.0 => Some(f as usize),
         ValueView::Mixin(inner, _) => pos_index(inner),
-        _ => None,
+        // `True`, an enum value, an object of a subclass of `Int`.
+        _ => crate::builtins::method_table::index_arg::int_of(v)
+            .and_then(|int| pos_index(&int)),
     }
 }
 

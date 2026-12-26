@@ -102,6 +102,10 @@ impl Interpreter {
         if let Some(text) = plain_quoted_literal(trimmed) {
             return Value::str_from(text);
         }
+        // `R[3]`: no type is named by a number.
+        if let Ok(number) = trimmed.parse::<i64>() {
+            return Value::int(number);
+        }
         if let Some((base, args)) = Self::parse_parametric_type_name(trimmed)
             && self.types.is_role_type_name(&base)
         {
@@ -1049,6 +1053,22 @@ impl Interpreter {
         {
             return ok;
         }
+        self.keeping_call_arg_sources(|this| {
+            this.subset_predicate_holds(constraint, subset, value, predicate_value, why)
+        })
+    }
+
+    /// Run the `where` of `subset`, spelled `constraint`, on `predicate_value`
+    /// (`value`, coerced to the base).
+    // Cost: O(1) plus the predicate's own body, compiled once.
+    fn subset_predicate_holds(
+        &mut self,
+        constraint: &str,
+        subset: &std::sync::Arc<SubsetDef>,
+        value: &Value,
+        predicate_value: Value,
+        why: &mut Option<Box<RuntimeError>>,
+    ) -> bool {
         // NOTE: the predicate's env effects must SURVIVE this check —
         // roast S12-subset/subtypes.t counts `$*call1++` side effects in
         // `where` blocks across `~~` checks. Do NOT snapshot/restore the
@@ -1158,7 +1178,7 @@ impl Interpreter {
                     self.env.insert("_".to_string(), predicate_value);
                     let result =
                         match self.eval_precompiled_block_fast(&compiled.0, &compiled.1) {
-                            Ok(v) => self.try_smart_match(value, &v),
+                            Ok(v) => self.vm_try_smart_match(value, &v),
                             Err(e) => Err(e),
                         };
                     let result = result.unwrap_or_else(|e| {
@@ -2628,6 +2648,14 @@ impl Interpreter {
                 // re-entered the registry for a second String-keyed lookup on
                 // every call (#7696).
                 let mut role_stack = self.types.registry().composed_roles_seed(&mro);
+                // A role the class inherits from (`class C is Real`) stands in
+                // the MRO as a class, and does its own parents all the same.
+                for parent in mro.iter() {
+                    let roles = crate::runtime::Registry::builtin_role_parents(parent.as_str());
+                    if !roles.is_empty() && !(shadows_builtin && parent.as_str() == shown.as_ref()) {
+                        role_stack.extend(roles.iter().map(|role| Symbol::intern(role)));
+                    }
+                }
                 let mut seen_roles = HashSet::new();
                 while let Some(role_name) = role_stack.pop() {
                     if !seen_roles.insert(role_name) {

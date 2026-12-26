@@ -233,7 +233,22 @@ impl Interpreter {
             let junction = Value::junction(kind, results);
             return Ok(Value::truth(junction.truthy()));
         }
-        self.smart_match_op(left, right, rhs_is_match_regex)
+        // One eigenstate against a type object: `@rows.all ~~ (Array:D | List:D)`
+        // asks the same few questions of every row, which the type lane's memo
+        // answers for a built-in scalar or container.
+        let kind_and_type = right
+            .package_symbol()
+            .filter(|_| left.is_builtin_scalar() || Self::builtin_container_kind(&left).is_some());
+        let Some(type_name) = kind_and_type else {
+            return self.smart_match_op(left, right, rhs_is_match_regex);
+        };
+        if let Some(matched) = self.remembered_scalar_type_match(&left, type_name) {
+            return Ok(Value::truth(matched));
+        }
+        self.arm_type_lane_witness();
+        let answer = self.smart_match_op(left.clone(), right, rhs_is_match_regex)?;
+        self.remember_scalar_type_match(&left, type_name, answer.truthy());
+        Ok(answer)
     }
 
     pub(crate) fn smart_match_op(
@@ -570,17 +585,21 @@ impl Interpreter {
                             {
                                 Some(self.object_endpoint_accepts(&item, endpoint)?)
                             }
+                            Some(endpoint)
+                                if matches!(
+                                    endpoint.view(),
+                                    crate::value::ValueView::Package(_)
+                                ) =>
+                            {
+                                Some(self.type_endpoint_accepts(&item, endpoint)?)
+                            }
                             _ => None,
                         };
                         let reached_endpoint = which_reached.unwrap_or_else(|| {
-                            state.endpoint.as_ref().is_some_and(|endpoint| {
-                                if let crate::value::ValueView::Package(type_name) = endpoint.view()
-                                {
-                                    Self::seq_type_matches(&item, type_name.as_str())
-                                } else {
-                                    Self::seq_values_equal(&item, endpoint)
-                                }
-                            })
+                            state
+                                .endpoint
+                                .as_ref()
+                                .is_some_and(|endpoint| Self::seq_values_equal(&item, endpoint))
                         });
                         if reached_endpoint {
                             if !state.exclude_endpoint {

@@ -127,7 +127,7 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                 {
                     self.record(&subs);
                 }
-                self.walk_package(&name.resolve(), stmt);
+                self.walk_package(name.as_str(), stmt);
                 self.in_shell_class = saved;
             }
             Stmt::RoleDecl {
@@ -143,7 +143,7 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                     self.record(stmt);
                 }
                 let saved = std::mem::replace(&mut self.in_shell_class, false);
-                self.walk_package(&name.resolve(), stmt);
+                self.walk_package(name.as_str(), stmt);
                 self.in_shell_class = saved;
             }
             // `unit module M;` packages the rest of the scope. The compiler
@@ -160,7 +160,7 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                 walk_stmt(self, stmt);
                 self.packages.pop();
             }
-            Stmt::Package { name, .. } => self.walk_package(&name.resolve(), stmt),
+            Stmt::Package { name, .. } => self.walk_package(name.as_str(), stmt),
             Stmt::EnumDecl {
                 name,
                 is_my: false,
@@ -348,7 +348,7 @@ impl Compiler {
         } else if matches!(shell.decl, Stmt::EnumDecl { .. }) {
             let idx = self.code.add_stmt(shell.decl.clone());
             if let Stmt::EnumDecl { name, .. } = &shell.decl {
-                enum_name = self.qualify_package_name(&name.resolve());
+                enum_name = self.qualify_package_name(name.as_str());
             }
             let package = crate::value::Value::str(self.current_package.clone());
             let package_idx = self.code.add_constant(package);

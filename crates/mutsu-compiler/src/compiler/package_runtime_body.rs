@@ -42,8 +42,8 @@ impl Compiler {
             PackageRuntimeDecl::Class {
                 is_lexical,
                 decl_id,
-            } => self.qualified_class_decl_name(&name.resolve(), is_lexical, decl_id),
-            PackageRuntimeDecl::Package => self.qualify_package_name(&name.resolve()),
+            } => self.qualified_class_decl_name(name.as_str(), is_lexical, decl_id),
+            PackageRuntimeDecl::Package => self.qualify_package_name(name.as_str()),
         };
         let name_idx = self.code.add_constant(Value::str(qualified_name.clone()));
         // `$?CLASS` is a lexical of a class body too.
@@ -120,16 +120,7 @@ impl Compiler {
         let has_handler = Self::has_catch_or_control(body);
         let outer_level = self.enter_package_body_level(body, has_handler);
         let saved_split = std::mem::replace(&mut self.package_body_split, true);
-        if has_handler {
-            // A body `CATCH`/`CONTROL` handles the body's own exceptions, as
-            // a block's does (#22352).
-            self.compile_implicit_try_sunk(body);
-            self.code.emit(OpCode::Pop);
-        } else {
-            for s in body {
-                self.compile_stmt_discarding_value(s);
-            }
-        }
+        self.compile_package_body_stmts(body, has_handler);
         self.package_body_level = outer_level;
         self.package_body_split = saved_split;
         if slots_opened {
@@ -157,6 +148,33 @@ impl Compiler {
         self.in_unit_package = saved_in_unit;
         self.current_package_kind = saved_package_kind;
         self.code.patch_body_end(pkg_idx);
+    }
+
+    /// Compile the statements of a `module` or `package` body, whose values
+    /// nothing reads. `has_handler`: the body has a `CATCH` or `CONTROL`, which
+    /// handles the body's own exceptions, as a block's does (#22352).
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn compile_package_body_stmts(&mut self, body: &[Stmt], has_handler: bool) {
+        if has_handler {
+            self.compile_implicit_try_sunk(body);
+            self.code.emit(OpCode::Pop);
+            return;
+        }
+        // The exit phasers run in the body's own scope, whose `my` variables
+        // the package keeps for its routines.
+        for stmt in body {
+            if !matches!(
+                stmt,
+                Stmt::Phaser {
+                    kind: PhaserKind::Post,
+                    ..
+                }
+            ) {
+                self.compile_stmt_discarding_value(stmt);
+            }
+        }
+        self.compile_exit_phasers(body, PhaserKind::Keep);
+        Self::compile_post_phasers(self, body);
     }
 
     /// [`Self::enter_eval_package_ours`] for a package block compiled whole.

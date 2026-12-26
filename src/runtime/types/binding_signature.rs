@@ -309,7 +309,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, true)
-                .and_then(|v| self.try_smart_match(&bound_val, &v)),
+                .and_then(|v| self.vm_try_smart_match(&bound_val, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -357,7 +357,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, true)
-                .and_then(|v| self.try_smart_match(value, &v)),
+                .and_then(|v| self.vm_try_smart_match(value, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -463,7 +463,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)
-                .and_then(|v| self.try_smart_match(value, &v)),
+                .and_then(|v| self.vm_try_smart_match(value, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -2237,7 +2237,7 @@ impl Interpreter {
                             }
                             _ => self
                                 .eval_param_where_value(pd, false)
-                                .and_then(|v| self.try_smart_match(&capture_value, &v)),
+                                .and_then(|v| self.vm_try_smart_match(&capture_value, &v)),
                         };
                         if let Some(previous) = saved_topic {
                             self.env.insert("_".to_string(), previous);
@@ -2769,7 +2769,7 @@ impl Interpreter {
                             }
                             _ => self
                                 .eval_param_where_value(pd, false)
-                                .and_then(|v| self.try_smart_match(&slurpy_value, &v)),
+                                .and_then(|v| self.vm_try_smart_match(&slurpy_value, &v)),
                         };
                         if let Some(previous) = saved_topic {
                             self.env.insert("_".to_string(), previous);
@@ -3026,6 +3026,11 @@ impl Interpreter {
                                     &bound_value,
                                 )
                                 .with_parameter_object(pd, Some(&*self)));
+                        }
+                        if bound_value.is_hash_entry_ref_value()
+                            && !pd.binds_caller_container()
+                        {
+                            bound_value = bound_value.hash_entry_read();
                         }
                         // Named `is copy` container param: own a distinct
                         // container, exactly like the positional arm — and give
@@ -3547,6 +3552,8 @@ impl Interpreter {
                     // stage 3a; `caller_slot_promote`). Such a parameter has
                     // no exit writeback.
                     let mut rw_caller_slot: Option<u32> = None;
+                    // The missing element the caller's variable is bound to (#24468).
+                    let mut rw_missing_element: Option<Value> = None;
                     // A slot-closed topic can already be the source element's
                     // cell while env `_` still names an older iteration.
                     let mut caller_topic_cell: Option<Value> = None;
@@ -3941,7 +3948,23 @@ impl Interpreter {
                                 // the by-name route unless its slot is bound:
                                 // the slot's cell goes into this frame under
                                 // the parameter's own name only.
-                                if let Some(slot) = caller_slot {
+                                let token_slot = args[positional_idx].varref_slot().or_else(|| {
+                                    arg_source_slots
+                                        .get(&crate::symbol::Symbol::intern(&source_name))
+                                        .copied()
+                                });
+                                if caller_slot.is_none()
+                                    && let Some(token) = token_slot.and_then(|slot| {
+                                        self.caller_slot_token(
+                                            &source_name,
+                                            slot,
+                                            &args[positional_idx],
+                                        )
+                                    })
+                                {
+                                    rw_missing_element = Some(token);
+                                    rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
+                                } else if let Some(slot) = caller_slot {
                                     rw_shared_cell_key = Some(source_name.clone());
                                     rw_caller_slot = Some(slot);
                                     rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
@@ -4023,6 +4046,12 @@ impl Interpreter {
                         && pd.binds_scalar_value()
                     {
                         raw_arg = raw_arg.into_deref();
+                    }
+                    // So does a variable bound to a missing element (#24468).
+                    if pd.binds_scalar_value()
+                        && raw_arg.unwrap_varref().is_hash_entry_ref_value()
+                    {
+                        raw_arg = raw_arg.unwrap_varref().hash_entry_read();
                     }
                     let source_name = arg_source_name;
                     // Plain positional `@`/`%` params bind the caller's container
@@ -4691,6 +4720,10 @@ impl Interpreter {
                                 );
                             }
                         }
+                        if let Some(token) = rw_missing_element.take() {
+                            value = token;
+                            self.env.remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
+                        }
                         if let Some(cell_key) = rw_shared_cell_key.take() {
                             let descriptor = cell_key.clone();
                             // ADR-0040 §9 states the `Proxy` boundary from the
@@ -5139,7 +5172,7 @@ impl Interpreter {
 /// `:version($)`) the value lives under the innermost leaf variable
 /// (`minutes`, `__ANON_STATE#`) because the alias/param names are
 /// caller-facing keys only and are never bound as body variables.
-fn rename_leaf_value_name(pd: &ParamDef) -> Option<String> {
+pub(super) fn rename_leaf_value_name(pd: &ParamDef) -> Option<String> {
     if !pd.named_alias {
         return None;
     }

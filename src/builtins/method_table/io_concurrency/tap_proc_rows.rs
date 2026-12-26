@@ -156,31 +156,20 @@ fn command(target: &Value, _: &[Value]) -> Answer {
     }))
 }
 
-/// The exit code, -1 when the child has not run.
-// Cost: O(a), a = attributes.
-fn exit_code(attrs: &AttrMap) -> i64 {
-    match attrs.get("exitcode").map(Value::view) {
-        Some(ValueView::Int(c)) => c,
-        _ => -1,
-    }
-}
-
-// Cost: O(a), a = attributes.
+/// `Proc.Numeric`: the exit code, -1 when no child has run.
+// Cost: O(a), a = attributes, plus the wait for a live child.
 fn numeric(target: &Value, _: &[Value]) -> Answer {
-    Some(Ok(Value::int(exit_code(&attrs(target)?))))
+    let (exitcode, _) = crate::value::proc_status::exit_status(&attrs(target)?);
+    Some(Ok(Value::int(exitcode)))
 }
 
 /// `Proc.Bool`: whether the child succeeded. A signal-killed child reports
 /// `exitcode = 0`, so the signal has to be consulted too (rakudo:
 /// `$!exitcode == 0 && $!signal == 0`).
-// Cost: O(a), a = attributes.
+// Cost: O(a), a = attributes, plus the wait for a live child.
 fn truth(target: &Value, _: &[Value]) -> Answer {
-    let attrs = attrs(target)?;
-    let signal = match attrs.get("signal").map(Value::view) {
-        Some(ValueView::Int(s)) => s,
-        _ => 0,
-    };
-    Some(Ok(Value::truth(exit_code(&attrs) == 0 && signal == 0)))
+    let status = crate::value::proc_status::exit_status(&attrs(target)?);
+    Some(Ok(Value::truth(status == (0, 0))))
 }
 
 // Cost: the child's run, plus O(a), a = attributes updated.

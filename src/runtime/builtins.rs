@@ -803,7 +803,7 @@ impl Interpreter {
             "first" => self.builtin_first(&args),
             // `head($n, +values)` / `tail($n, +values)`.
             "head" | "tail" => {
-                if args.len() < 2 {
+                if args.is_empty() {
                     return Err(RuntimeError::new(format!(
                         "Too few positionals passed to '{name}'"
                     )));
@@ -817,7 +817,18 @@ impl Interpreter {
             // `skip_call_is_list_skip` because one of them was a native handler
             // (#7566).
             "skip" => self.builtin_skip(&args),
-            "classify" | "categorize" => self.builtin_classify(name, &args),
+            // `gist(1, 2)` is the gist of the list of its arguments.
+            "gist" if !args.is_empty() => {
+                let shown = match args.as_slice() {
+                    [only] => only.clone(),
+                    _ => Value::array(args.to_vec()),
+                };
+                self.call_method_with_values(shown, "gist", Vec::new())
+            }
+            "classify" | "categorize" => match self.classify_test_refusal(name, &args) {
+                Some(refused) => Err(refused),
+                None => self.builtin_classify(name, &args),
+            },
             // String functions
             "index" => {
                 if args.is_empty() {
@@ -1149,7 +1160,7 @@ impl Interpreter {
 
     /// Builtin `skip(N, list)` function — skips N elements from the list.
     pub(crate) fn builtin_skip(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        if args.len() < 2 {
+        if args.is_empty() {
             return Err(RuntimeError::new("Too few positionals passed to 'skip'"));
         }
         let skip_spec = args[0].clone();
