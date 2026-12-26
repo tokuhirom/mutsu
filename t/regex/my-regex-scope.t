@@ -114,7 +114,7 @@ plan 37;
     $_ = "a";
     "x" ~~ /x/;
     regex { a };
-    is $/, "x", "regex { a }; is no match against the topic";
+    is $/, "x", "a sunk regex is no match against the topic";
     if 1 { token { a } }
     is $/, "x", "nor is a token in a block";
 }
