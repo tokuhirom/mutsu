@@ -120,6 +120,9 @@ pub(crate) struct ControlState {
     /// The frames where the last `proceed`, `succeed` or `done` was raised
     /// under a CONTROL handler, which runs after they have ended.
     pub(crate) raised_at: Option<Arc<crate::vm::BacktraceCapture>>,
+    /// The chunk and the op after the `proceed`, `succeed` or `done` op that
+    /// raised last under a CONTROL handler: where its `.resume` goes on.
+    pub(crate) raised_before: Option<(usize, usize)>,
     /// ADR-0072: active exception-absorbing regions on the dynamic call stack —
     /// every `try` and every block with a `CATCH { }`. A `die` raised deep inside
     /// a protected body consults `.last()`: when that innermost region's CATCH is

@@ -261,7 +261,10 @@ impl Interpreter {
                         && let Some(err) = self.failure_to_runtime_error_if_unhandled(&sunk_failure)
                         && self.sink_call_may_explode(code, sink_call)
                     {
-                        return Err(err);
+                        match self.throw_failed_control(&sunk_failure, false) {
+                            Some(thrown) => thrown?,
+                            None => return Err(err),
+                        }
                     }
                     // Deliberately no `unhandled_failure_in_list_for_fatal`
                     // descent here — see the identical note on

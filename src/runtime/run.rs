@@ -1135,6 +1135,10 @@ impl Interpreter {
             && let Some(v) = last_value.as_ref()
             && let Some(err) = self.failure_to_runtime_error_if_unhandled(v)
         {
+            let err = match self.throw_failed_control(v, false) {
+                Some(Err(thrown)) => thrown,
+                _ => err,
+            };
             // Keep this error over `finish()`'s (see the mainline-failure arm above).
             let _ = self.finish();
             return Err(err);
