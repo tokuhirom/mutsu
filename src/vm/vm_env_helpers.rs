@@ -3288,9 +3288,7 @@ impl Interpreter {
         }
         // A block's code hangs on the chunk it is written in, and `caller`
         // does not have it. One made by an EVAL'd unit hangs on that unit.
-        if !inner_code.is_routine
-            && !inner_code.unit_mainline
-            && !inner_code.eval_mainline_closure
+        if !inner_code.is_routine && !inner_code.unit_mainline && !inner_code.eval_mainline_closure
         {
             return true;
         }
