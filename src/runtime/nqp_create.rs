@@ -498,7 +498,8 @@ impl crate::runtime::type_state::TypeState {
             bare && reg.vmhash_classes.contains(short),
             bare && reg.vmarray_classes.contains(short),
         );
-        let async_repr = reg.async_repr_classes.get(name).copied();
+        let async_repr = (reg.named_repr_classes.get(name).copied())
+            .filter(|repr| matches!(*repr, "ConcBlockingQueue" | "AsyncTask"));
         drop(reg);
         if let Some(repr) = async_repr {
             return CreateKind::AsyncRepr(repr);
