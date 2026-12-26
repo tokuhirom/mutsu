@@ -347,6 +347,8 @@ impl Ctx {
             } => (*name, *is_my, *is_unit),
             _ => return f(self, stmt),
         };
+        let home = super::useless_method::MethodHome::of_package(stmt);
+        let outer_home = std::mem::replace(&mut self.method_home, home);
         let mut inside = qualify(&self.package_types.package, name.as_str());
         if own {
             inside.push_str(&format!("\u{0}{}", self.next_scope_id));
@@ -366,6 +368,7 @@ impl Ctx {
         f(self, stmt);
         if !unit {
             self.package_types.package = outside;
+            self.method_home = outer_home;
         }
     }
 }

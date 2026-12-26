@@ -10,7 +10,7 @@ use super::{
 };
 use crate::ast::parsed::{ParsedBlock, ParsedExpr};
 use crate::ast::{
-    AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, RoutineDeclarator, Stmt, SubScope,
+    AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, RoutineDeclarator, SrcSpan, Stmt, SubScope,
 };
 use crate::ast_visit::{
     VisitMut, walk_expr_mut, walk_param_mut, walk_regex_node_mut, walk_stmt_mut,
@@ -248,7 +248,9 @@ impl VisitMut for Ctx {
                 let site = spans.as_ref().map(|spans| spans.name);
                 let site = site.filter(|site| site.is_some());
                 self.note_routine(&name);
-                if !*is_method {
+                if *is_method {
+                    self.check_useless_method(&name, Some(site.unwrap_or(SrcSpan::NONE)));
+                } else {
                     self.check_redeclared_routine(&name, RoutineKind::Proto, site);
                 }
                 self.note_family_head(&name, true);
@@ -276,6 +278,8 @@ impl VisitMut for Ctx {
                 let site = spans.as_ref().map(|spans| spans.name);
                 if *is_my {
                     self.note_routine(&name);
+                } else if !*is_our && name_expr.is_none() {
+                    self.check_useless_method(&name, Some(site.unwrap_or(SrcSpan::NONE)));
                 }
                 if (*is_my || *is_our)
                     && name_expr.is_none()
@@ -340,6 +344,8 @@ impl VisitMut for Ctx {
                     let site = Some(self.statement).filter(|site| site.is_some());
                     let kind = RoutineKind::of(*multi, false);
                     self.check_redeclared_routine(&name, kind, site);
+                } else {
+                    self.check_useless_method(&name.resolve(), None);
                 }
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(Vec::new(), |c| {
@@ -347,6 +353,10 @@ impl VisitMut for Ctx {
                     c.note_params(rebinds);
                     walk_stmt_mut(c, stmt)
                 });
+            }
+            Stmt::ProtoToken { name, .. } => {
+                self.check_useless_method(&name.resolve(), None);
+                walk_stmt_mut(self, stmt);
             }
             Stmt::RoleDecl {
                 name,
@@ -416,12 +426,17 @@ impl VisitMut for Ctx {
             // visibility.
             Stmt::Phaser { .. }
             | Stmt::PackageRuntimeBody { .. }
-            | Stmt::AugmentClass { .. }
             | Stmt::Block(_)
             | Stmt::Default(_)
             | Stmt::Catch(_)
             | Stmt::Control(_)
             | Stmt::React { .. } => self.topic_scoped(|c| walk_stmt_mut(c, stmt)),
+            Stmt::AugmentClass { .. } => {
+                let class = super::useless_method::MethodHome::Class;
+                let home = std::mem::replace(&mut self.method_home, class);
+                self.topic_scoped(|c| walk_stmt_mut(c, stmt));
+                self.method_home = home;
+            }
             Stmt::SubsetDecl { name, .. } => {
                 self.note_type(&name.resolve());
                 self.note_multi_type(&name.resolve(), false);
@@ -603,6 +618,10 @@ impl VisitMut for Ctx {
             Expr::Var(n) => {
                 self.note_placeholder('$', n);
                 self.reference_var('$', n);
+            }
+            Expr::Literal(literal) => {
+                self.check_useless_regex(literal);
+                walk_expr_mut(self, expr);
             }
             // The body binds where the heredoc starts, here; whether it means
             // the same where it is written is settled once the walk gets there.

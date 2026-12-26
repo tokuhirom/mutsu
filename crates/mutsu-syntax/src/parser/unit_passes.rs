@@ -16,7 +16,7 @@ use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast_visit::Visit;
 
-use super::fatal_worries::{self, PragmaScopes, Worry};
+use super::fatal_worries::{self, PragmaScopes, Worry, WorryKind};
 use super::outer_redecl::{ScopeDiagnostic, UnitScan};
 use super::sink_bodies;
 use super::sink_warn;
@@ -39,11 +39,12 @@ pub(super) struct UnitPasses {
 }
 
 impl UnitPasses {
+    /// `takes_no_methods`: the unit is not in the body of a class.
     // Cost: O(1).
-    pub(super) fn new(value_tail: bool, suppress_sink: bool) -> Self {
+    pub(super) fn new(value_tail: bool, suppress_sink: bool, takes_no_methods: bool) -> Self {
         UnitPasses {
             whenever: WheneverScope::default(),
-            redecl: UnitScan::new(),
+            redecl: UnitScan::new(takes_no_methods),
             sink: (!suppress_sink).then(|| UnitSink::new(value_tail)),
             has_check: false,
         }
@@ -114,21 +115,23 @@ impl UnitPasses {
     }
 
     /// Publish the warnings of a unit whose parse succeeded: the variables
-    /// declared twice, the `multi` candidates that tie, then the sink warnings.
+    /// declared twice, the methods no class takes, the `multi` candidates that tie, then the sink warnings.
     /// Under `use fatal` they are the unit's compile error instead, which is
     /// returned. `no worries` drops those of its scope.
     // Cost: O(w·l), w = warnings found, l = length of the line each is on; with
     // a warning also O(n), n = size of the unit.
     pub(super) fn publish_warnings(mut self, stmts: &[Stmt]) -> Option<ParseFailure> {
         let mut redeclared = self.redecl.take_worries();
+        let mut useless = self.redecl.take_useless_methods();
         let mut tied = self.redecl.take_equivalent_multis();
         let mut sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
-        if !(redeclared.is_empty() && tied.is_empty() && sunk.is_empty()) {
+        if !(redeclared.is_empty() && useless.is_empty() && tied.is_empty() && sunk.is_empty()) {
             let fatal = PragmaScopes::of("fatal", stmts);
             let all = sunk
                 .iter()
                 .map(sunk_worry)
                 .chain(redeclared.iter().map(redeclaration))
+                .chain(useless.iter().map(useless_method))
                 .chain(tied.iter().map(equivalent_multi));
             let (errors, worries): (Vec<_>, Vec<_>) =
                 all.partition(|worry| fatal.state(worry) == Some(true));
@@ -137,12 +140,20 @@ impl UnitPasses {
             }
             let worries = PragmaScopes::of("worries", stmts);
             sunk.retain(|warning| worries.state(&sunk_worry(warning)) != Some(false));
+            useless.retain(|worry| worries.state(&useless_method(worry)) != Some(false));
             tied.retain(|worry| worries.state(&equivalent_multi(worry)) != Some(false));
             redeclared.retain(|worry| worries.state(&redeclaration(worry)) != Some(false));
         }
         for worry in redeclared {
             super::add_parse_worry(
                 format!("Redeclaration of symbol '{}'.", worry.symbol),
+                worry.line,
+                super::primary::span_text::here_pointer(worry.at),
+            );
+        }
+        for worry in useless {
+            super::add_parse_worry(
+                worry.message().replace('\n', "\n    "),
                 worry.line,
                 super::primary::span_text::here_pointer(worry.at),
             );
@@ -170,7 +181,18 @@ fn redeclaration(worry: &super::outer_redecl::RedeclarationWorry) -> Worry {
         message: format!("Redeclaration of symbol '{}'.", worry.symbol),
         line: worry.line,
         at: worry.at,
-        redeclared: Some(worry.symbol.clone()),
+        kind: WorryKind::Redeclared(worry.symbol.clone()),
+    }
+}
+
+/// A method no class takes as the worry it is.
+// Cost: O(l), l = length of its name.
+fn useless_method(worry: &super::outer_redecl::UselessMethod) -> Worry {
+    Worry {
+        message: worry.message(),
+        line: worry.line,
+        at: worry.at,
+        kind: WorryKind::UselessMethod(worry.name.clone(), worry.place),
     }
 }
 
@@ -181,7 +203,7 @@ fn equivalent_multi(worry: &super::outer_redecl::EquivalentMulti) -> Worry {
         message: worry.message.clone(),
         line: worry.line,
         at: worry.at,
-        redeclared: None,
+        kind: WorryKind::Other,
     }
 }
 
@@ -195,7 +217,7 @@ fn sunk_worry(((line, at), (_, text)): &Placed) -> Worry {
         message: message.trim_start().replace("\n    ", "\n"),
         line: *line,
         at: *at,
-        redeclared: None,
+        kind: WorryKind::Other,
     }
 }
 
