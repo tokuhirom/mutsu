@@ -55,7 +55,7 @@ impl Interpreter {
                     return Some(
                         match self.types.registry_mut().pop_method_wrap(None, &package, &name, 0) {
                             Some(_) => Ok(Value::TRUE),
-                            None => Err(routine_unwrap_error("Cannot unwrap routine: not wrapped")),
+                            None => Err(routine_unwrap_error("Cannot unwrap routine: invalid wrap handle")),
                         },
                     );
                 }
@@ -185,7 +185,7 @@ impl Interpreter {
                     return Some(
                         match self.types.registry_mut().pop_method_wrap(Some(&data.routine_cell), &cls, &meth, idx) {
                             Some(_) => Ok(Value::TRUE),
-                            None => Err(routine_unwrap_error("Cannot unwrap routine: not wrapped")),
+                            None => Err(routine_unwrap_error("Cannot unwrap routine: invalid wrap handle")),
                         },
                     );
                 }
@@ -209,7 +209,7 @@ impl Interpreter {
             }
             if !self.has_wrap_chain(data) {
                 return Some(Err(routine_unwrap_error(
-                    "Cannot unwrap routine: not wrapped",
+                    "Cannot unwrap routine: invalid wrap handle",
                 )));
             }
             if args.is_empty() {

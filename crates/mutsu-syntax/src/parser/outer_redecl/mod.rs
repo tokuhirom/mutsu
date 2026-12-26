@@ -163,6 +163,9 @@ pub enum ScopeDiagnostic {
     },
     /// `X::Redeclaration` of the routine `(name, line)`.
     RedeclaredRoutine(String, i64),
+    /// `X::Declaration::Scope::Multi` on `line`: an `our multi` without a
+    /// `proto`.
+    OurMulti(i64),
     /// `X::Redeclaration` of the method `(name, line)`.
     RedeclaredMethod(String, i64),
     /// `X::Syntax::Number::LiteralType`.
@@ -208,6 +211,8 @@ struct Ctx {
     watches: Vec<heredoc::Watch>,
     /// The variables declared again, in source order.
     worries: Vec<RedeclarationWorry>,
+    /// Whether the unit has imported a module.
+    imports: bool,
     /// The `multi sub` candidates that tie, scope by scope.
     equivalent_multis: Vec<EquivalentMulti>,
     /// The types declared in packages.
@@ -369,6 +374,7 @@ impl UnitScan {
             heredocs: Vec::new(),
             watches: Vec::new(),
             worries: Vec::new(),
+            imports: false,
             equivalent_multis: Vec::new(),
             package_types: Default::default(),
         };

@@ -152,6 +152,7 @@ impl Interpreter {
                         for name in super::regex_parse_core::scalar_names_in_decl(&decl) {
                             declared_my_vars.insert(name);
                         }
+                        declared_my_vars.extend(super::regex_parse_core::array_names_in_decl(&decl));
                     }
                     continue;
                 }
@@ -188,10 +189,13 @@ impl Interpreter {
                         while k < chars.len() && chars[k].is_whitespace() {
                             k += 1;
                         }
-                        if k < chars.len() && chars[k] == ')' {
+                        let sigiled_name: String = chars[name_start - 1..j].iter().collect();
+                        if k < chars.len()
+                            && chars[k] == ')'
+                            && !is_regex_local(&sigiled_name, &declared_my_vars)
+                        {
                             consulted.set(true);
                             let bare_name: String = chars[name_start..j].iter().collect();
-                            let sigiled_name = format!("@{}", bare_name);
                             let value = self
                                 .env
                                 .get(&sigiled_name)
@@ -277,12 +281,40 @@ impl Interpreter {
                 i = end + 1;
                 continue;
             }
+            // `<@x>`, `<?@x>`, `<!@x>`, `<y=@x>` of an array the pattern
+            // declares: `<@(@x)>`, read at match time too.
+            if ch == '<'
+                && !quotes.inside_any(&chars, i)
+                && let Some((at, end)) = array_assertion(&chars, i)
+                && is_regex_local(&chars[at..end].iter().collect(), &declared_my_vars)
+            {
+                // `<.@x>` captures nothing, as `<@x>` does not.
+                out.extend(chars[i..at].iter().filter(|c| **c != '.'));
+                out.push_str("@(");
+                out.extend(chars[at..end].iter());
+                out.push_str(")>");
+                i = end + 1;
+                continue;
+            }
             if ch == '<' && !quotes.inside_any(&chars, i) {
                 out.push(ch);
                 let rest = &chars[i + 1..];
                 let consumed = super::regex_parse_core::scan_angle_assertion_consumed(rest);
                 out.extend(rest.iter().take(consumed));
                 i += 1 + consumed;
+                continue;
+            }
+            // `@x` of an array the pattern declares, whose elements are only
+            // known where the cursor reaches it: the contextualizer `@(@x)`.
+            if ch == '@'
+                && !quotes.inside_any(&chars, i)
+                && let Some(end) = array_name_end(&chars, i)
+                && is_regex_local(&chars[i..end].iter().collect(), &declared_my_vars)
+            {
+                out.push_str("@(");
+                out.extend(chars[i..end].iter());
+                out.push(')');
+                i = end;
                 continue;
             }
             // `$.x`, `@.x`, `$.x(1)`: a call on `self`, made where the cursor
@@ -764,12 +796,14 @@ impl Interpreter {
 /// The variables the text of a pattern reads, by sigil and name (twigil
 /// included), outside its literals, character classes, comments and code. A
 /// compile-time constant (`$?LINE`, #16603) and a `%` that separates the
-/// repetitions of the atom before it are none.
-// Cost: O(n), n = length of the pattern.
+/// repetitions of the atom before it are none. Nor is a variable that a
+/// `:my ...;` clause before it declares.
+// Cost: O(n * d), n = length of the pattern, d = variables it declares.
 fn pattern_variables(pattern: &str) -> Vec<(char, String)> {
     let chars: Vec<char> = pattern.chars().collect();
     let is_word = |ch: &char| ch.is_alphanumeric() || matches!(ch, '_' | '-');
     let mut found = Vec::new();
+    let mut declared: Vec<(char, String)> = Vec::new();
     let mut before = '|';
     let mut i = 0;
     while let Some(&ch) = chars.get(i) {
@@ -783,6 +817,18 @@ fn pattern_variables(pattern: &str) -> Vec<(char, String)> {
                 end += 1;
             }
             '{' => end = matching_close(&chars, i, '}').map_or(end, |at| at + 1),
+            ':' if mutsu_syntax::regex_source_scan::declares_at(&chars, i) => {
+                end = crate::regex_code_nested::decl_clause_end(&chars, i);
+                // What is left of the `=` are the names, the rest is code.
+                let clause = &chars[i..end];
+                let names = clause.iter().position(|c| *c == '=').unwrap_or(clause.len());
+                for (at, sigil) in clause[..names].iter().enumerate() {
+                    if matches!(sigil, '$' | '@' | '%') {
+                        let name = clause[at + 1..names].iter().take_while(|c| is_word(c));
+                        declared.push((*sigil, name.collect()));
+                    }
+                }
+            }
             '<' if matches!(chars.get(end), Some('[' | '-' | '+')) => {
                 while chars.get(end).is_some_and(|c| *c != '>') {
                     end += if chars[end] == '\\' { 2 } else { 1 };
@@ -797,8 +843,10 @@ fn pattern_variables(pattern: &str) -> Vec<(char, String)> {
                 let separates = ch == '%' && !matches!(before, '|' | '&' | '[' | '(');
                 if chars.get(start).is_some_and(|c| c.is_alphabetic() || *c == '_') {
                     let len = chars[start..].iter().take_while(|c| is_word(c)).count();
-                    if twigil != Some(&'?') && !separates {
-                        found.push((ch, chars[end..start + len].iter().collect()));
+                    let name: String = chars[end..start + len].iter().collect();
+                    let variable = (ch, name);
+                    if twigil != Some(&'?') && !separates && !declared.contains(&variable) {
+                        found.push(variable);
                     }
                     end = start + len;
                 }
@@ -811,6 +859,40 @@ fn pattern_variables(pattern: &str) -> Vec<(char, String)> {
         i = end;
     }
     found
+}
+
+/// The end of the array name `@name` that starts at `at`; `None` when no plain
+/// name follows the `@`.
+// Cost: O(n), n = length of the name.
+fn array_name_end(chars: &[char], at: usize) -> Option<usize> {
+    let name = chars.get(at + 1..).filter(|_| chars.get(at) == Some(&'@'))?;
+    name.first()
+        .filter(|c| c.is_alphabetic() || **c == '_')?;
+    let len = name
+        .iter()
+        .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+        .count();
+    Some(at + 1 + len)
+}
+
+/// Where the array of the assertion `<@x>` at `open` starts and ends, also
+/// behind a `?`, a `!`, a `.` or an alias `y=`.
+// Cost: O(n), n = length of the assertion.
+fn array_assertion(chars: &[char], open: usize) -> Option<(usize, usize)> {
+    let mut at = open + 1;
+    if matches!(chars.get(at), Some('?' | '!' | '.')) {
+        at += 1;
+    } else if chars.get(at) != Some(&'@') {
+        let alias = chars.get(at..)?;
+        let is_word = |c: &char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'');
+        let len = alias.iter().take_while(|c| is_word(c)).count();
+        at += len + 1;
+        if len == 0 || chars.get(at - 1) != Some(&'=') {
+            return None;
+        }
+    }
+    let end = array_name_end(chars, at)?;
+    (chars.get(end) == Some(&'>')).then_some((at, end))
 }
 
 /// Whether the `'` at `at` sits inside a `"..."` literal of the pattern
