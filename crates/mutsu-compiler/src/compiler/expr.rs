@@ -1105,6 +1105,19 @@ impl Compiler {
                     Self::lower_infix_assign_call(name.as_str(), args[0].clone(), args[1].clone());
                 self.compile_expr(&lowered);
             }
+            Expr::Call { name, args, listop }
+                if self.unit_writes.pair_values
+                    && matches!(name.as_str(), "sort" | "reverse")
+                    && let [list @ Expr::HashVar(_)] = args.as_slice()
+                    && let Some(pairs) =
+                        super::list_item_cells::pairs_source(list, name.as_str()) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args: vec![pairs],
+                    listop: *listop,
+                });
+            }
             Expr::Call { name, args, .. }
                 if let Some(call) = self.assign_operator_call(name.as_str(), args) =>
             {
@@ -1292,6 +1305,27 @@ impl Compiler {
                 && let Some(body) = protect_region::in_place_body(args) =>
             {
                 self.compile_protect_region(expr, target, &args[0], body);
+            }
+            // `.value++ for %h.sort`: the Pairs share the values' containers.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar,
+            } if self.unit_writes.pair_values
+                && let Some(pairs) =
+                    super::list_item_cells::pairs_source(target, name.as_str()) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(pairs),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
             }
             Expr::MethodCall {
                 target,
