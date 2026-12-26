@@ -2851,7 +2851,9 @@ impl Compiler {
                         && lex_import_chain.is_none()
                         && let Expr::Literal(lit) = left.as_ref()
                         && let crate::ast::LitView::Str(key) = lit.view()
+                        && !self.named_value_needs_pair(right, &args[i + 1..])
                     {
+                        let right = Self::ungrouped_variable(right);
                         let key_idx = self.code.add_constant(Value::str(key.to_string()));
                         // A fat-arrow value naming a scalar carries its
                         // container, even when a later argument writes to it
@@ -2874,7 +2876,7 @@ impl Compiler {
                             self.register_container_ref_capture_if_free(source);
                         }
                         let before = self.code.ops.len();
-                        if matches!(right.as_ref(), Expr::Index { .. }) {
+                        if matches!(right, Expr::Index { .. }) {
                             // The out-of-band named lane builds no fat-arrow
                             // expression, so compile its element value in the
                             // same container mode as an in-band named Pair.

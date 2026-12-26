@@ -83,7 +83,9 @@ impl Compiler {
     /// for that one.
     // Cost: O(d), d = subscript chain depth.
     pub(super) fn is_assigned_arg(arg: &Expr, scalars: bool) -> bool {
-        Self::assigns_to_element(arg) || scalars && Self::assigned_scalar_arg(arg).is_some()
+        Self::assigns_to_element(arg)
+            || Self::assigns_through_accessor(arg)
+            || scalars && Self::assigned_scalar_arg(arg).is_some()
     }
 
     /// The value of a `CallOn` argument, before its container is marked.
@@ -163,6 +165,8 @@ impl Compiler {
             self.compile_expr(arg);
             self.code.emit(OpCode::Pop);
             split(self, &scalar);
+        } else if self.compile_accessor_assign_container(arg) {
+            // Its container is what the callee binds.
         } else if let Some(element) = self.run_element_assign(arg) {
             split(self, &element);
         } else {

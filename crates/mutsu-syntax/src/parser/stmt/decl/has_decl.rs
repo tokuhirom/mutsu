@@ -85,41 +85,27 @@ fn has_decl_list<'a>(
                 }
                 rest = r;
             } else if let Some(r) = keyword("default", r) {
-                let (r, _) = ws(r)?;
-                if let Some(inner) = r.strip_prefix('(') {
-                    let (inner, _) = ws(inner)?;
-                    let argument = inner;
-                    let (inner, default_expr) =
-                        crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
-                    let default_expr =
-                        super::default_trait::value_at_parse(argument, default_expr)?;
-                    let (inner, _) = ws(inner)?;
-                    let inner = inner
-                        .strip_prefix(')')
-                        .ok_or_else(|| PError::expected("closing paren in is default"))?;
-                    // Apply the default to all attributes in the list
-                    for (stmt, declared) in stmts.iter_mut().zip(&declared) {
-                        if let Stmt::HasDecl {
-                            default,
-                            is_default,
-                            default_is_trait,
-                            trait_order,
-                            ..
-                        } = stmt
-                        {
-                            *default = Some(default_expr.clone());
-                            if is_default.replace(default_expr.clone()).is_some() {
-                                super::duplicate_trait::warn("default", declared);
-                            }
-                            *default_is_trait = true;
-                            trait_order.push(AttrTrait::Default);
+                let written = super::default_trait::written_trait(r)?;
+                let (after, default_expr) = super::default_trait::attribute_argument(r)?;
+                // Apply the default to all attributes in the list
+                for (stmt, declared) in stmts.iter_mut().zip(&declared) {
+                    if let Stmt::HasDecl {
+                        default,
+                        is_default,
+                        default_is_trait,
+                        trait_order,
+                        ..
+                    } = stmt
+                    {
+                        *default = Some(default_expr.clone());
+                        if is_default.replace(default_expr.clone()).is_some() {
+                            super::duplicate_trait::warn("default", declared);
                         }
+                        *default_is_trait = true;
+                        trait_order.push(written);
                     }
-                    let (r2, _) = ws(inner)?;
-                    rest = r2;
-                } else {
-                    break;
                 }
+                rest = after;
             } else {
                 break;
             }
@@ -429,6 +415,9 @@ fn attribute<'a>(
             if r.starts_with('(') && !member {
                 return Err(super::unreadable::unreadable_declaration("has", rest));
             }
+            if r2.starts_with('(') && !member {
+                super::unreadable::refuse_undeclared_type("has", rest)?;
+            }
             if (r2.starts_with('(') && !member) || r2.starts_with(['$', '@', '%', '&']) {
                 if crate::parser::stmt::sub_param::smiley_after_type_arguments(rest, r).is_some() {
                     return Err(super::my_decl::malformed_scope("has", rest));
@@ -631,7 +620,7 @@ fn attribute<'a>(
             trait_order.extend(match trait_name.as_str() {
                 "rw" => Some(AttrTrait::Rw),
                 "readonly" => Some(AttrTrait::Readonly),
-                "default" => ws(r)?.0.starts_with('(').then_some(AttrTrait::Default),
+                "default" => Some(super::default_trait::written_trait(r)?),
                 "required" => Some(AttrTrait::Required),
                 "DEPRECATED" => Some(AttrTrait::Deprecated),
                 "built" => Some(AttrTrait::Built),
@@ -648,26 +637,12 @@ fn attribute<'a>(
                 }
             } else if trait_name == "default" {
                 // `is default(expr)` — set the attribute's default value
-                let (r_ws, _) = ws(r)?;
-                if let Some(inner) = r_ws.strip_prefix('(') {
-                    let (inner, _) = ws(inner)?;
-                    let argument = inner;
-                    let (inner, default_expr) =
-                        crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
-                    let default_expr =
-                        super::default_trait::value_at_parse(argument, default_expr)?;
-                    let (inner, _) = ws(inner)?;
-                    let inner = inner
-                        .strip_prefix(')')
-                        .ok_or_else(|| PError::expected("closing paren in is default"))?;
-                    if is_default_trait.replace(default_expr).is_some() {
-                        super::duplicate_trait::warn("default", declared);
-                    }
-                    let (r2, _) = ws(inner)?;
-                    rest = r2;
-                    continue;
+                let (after, default_expr) = super::default_trait::attribute_argument(r)?;
+                if is_default_trait.replace(default_expr).is_some() {
+                    super::duplicate_trait::warn("default", declared);
                 }
-                // `is default` without parens — just ignore (no-op)
+                rest = after;
+                continue;
             } else if trait_name == "required" {
                 // An optional reason: `is required("reason")`, any quoting
                 // (`‘reason’`, `q{reason}`) or expression (#22962).

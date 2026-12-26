@@ -545,6 +545,7 @@ impl Interpreter {
         let mandatory = mandatory_only.then(|| ["MANDATORY".to_string()]);
         let tags = mandatory.as_ref().map_or(tags, |tags| tags.as_slice());
         if self.module.world.loaded_modules.read().contains(module) {
+            self.note_module_merged(module);
             if module == "strict" {
                 self.module.strict_mode = true;
                 self.mark_strict_pragma(true);

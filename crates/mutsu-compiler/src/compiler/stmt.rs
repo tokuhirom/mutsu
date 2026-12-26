@@ -2460,46 +2460,6 @@ impl Compiler {
                     if trait_name.starts_with("__") {
                         continue;
                     }
-                    // `is default` on native types is not allowed
-                    if trait_name == "default"
-                        && let Some(tc) = type_constraint
-                        && matches!(
-                            tc.as_str(),
-                            "int"
-                                | "num"
-                                | "str"
-                                | "uint"
-                                | "int8"
-                                | "int16"
-                                | "int32"
-                                | "int64"
-                                | "uint8"
-                                | "uint16"
-                                | "uint32"
-                                | "uint64"
-                                | "num32"
-                                | "num64"
-                        )
-                    {
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("message".to_string(), Value::str(format!(
-                            "X::Comp::Trait::NotOnNative: is default is not supported on native type {}",
-                            tc
-                        )));
-                        attrs.insert("type".to_string(), Value::str("is".to_string()));
-                        attrs.insert("subtype".to_string(), Value::str("default".to_string()));
-                        let err = Value::make_instance(
-                            Symbol::intern("X::Comp::Trait::NotOnNative"),
-                            attrs,
-                        );
-                        let idx = self.code.add_constant(err);
-                        self.code.emit(OpCode::LoadConst(idx));
-                        self.code.emit(OpCode::Die {
-                            user_throw: false,
-                            list_arg: false,
-                        });
-                        return;
-                    }
                     if trait_name == "default" && preapply_container_default {
                         continue;
                     }
@@ -3438,6 +3398,7 @@ impl Compiler {
                 // A returned closure escapes the routine frame (escape analysis).
                 self.with_escape(true, |c| c.compile_expr(expr));
                 self.value_only_expr = value_only;
+                self.keep_returned_slice(expr);
                 // `return |EXPR` flattens the return value before it reaches
                 // the caller. Keep this distinct from returning a first-class
                 // `.Slip`/`slip(...)` value, which must remain a Slip.
@@ -5810,6 +5771,7 @@ impl Compiler {
             Stmt::Expr(expr) => {
                 // Tail expression escapes the frame (implicit result).
                 self.with_escape(true, |c| c.with_stmt_root(|c| c.compile_expr(expr)));
+                self.keep_returned_slice(expr);
             }
             Stmt::Call { name, args, .. } => {
                 self.compile_tail_stmt_call_value(*name, args);
