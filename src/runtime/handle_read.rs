@@ -67,6 +67,9 @@ impl Interpreter {
             if state.closed {
                 return Err(RuntimeError::io_closed("get"));
             }
+            if !state.read_attempted {
+                state.skip_leading_bom()?;
+            }
             state.read_attempted = true;
             let needs_decode = !state.encoding.is_empty()
                 && state.encoding != "utf-8"

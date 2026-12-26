@@ -45,6 +45,49 @@ pub(super) fn element_loop_source(element: Value) -> Value {
 }
 
 impl Interpreter {
+    /// The list `for x { }` iterates for a sigilless `x`, whose tagged read is
+    /// `read`: one item, the container, when `x` is bound to a Scalar; what `x`
+    /// is bound to otherwise.
+    // Cost: O(l) for the by-name slot fallback, l = frame locals; O(1) else.
+    pub(super) fn sigilless_loop_source(&self, code: &CompiledCode, read: &Value) -> Value {
+        let ValueView::VarRef { name, value, .. } = read.view() else {
+            return read.clone();
+        };
+        let value = value.clone();
+        let name = name.resolve();
+        let bound = read
+            .varref_slot()
+            .map(|slot| slot as usize)
+            .or_else(|| self.find_local_slot(code, &name))
+            .and_then(|slot| self.locals.get(slot).cloned())
+            .or_else(|| self.get_env_with_main_alias(&name));
+        let is_item = |v: &Value| match v.view() {
+            ValueView::Scalar(_) => true,
+            ValueView::Array(_, kind) => kind.is_itemized(),
+            ValueView::Hash(_) => v.hash_is_itemized(),
+            ValueView::Seq(body) => body.view().is_item(),
+            _ => false,
+        };
+        let is_aggregate = |v: &Value| {
+            matches!(
+                v.view(),
+                ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
+            )
+        };
+        if let Some(cell) = bound.filter(|v| {
+            v.is_container_ref()
+                && !v.is_immutable_element()
+                && !self.name_is_readonly_binding(&name)
+        }) {
+            // A capture boxes the binding of `my \x = @a` too: that cell is no
+            // Scalar of the program, and its aggregate is not itemized.
+            if !is_aggregate(&cell.deref_container()) || is_item(&value) {
+                return Value::array(vec![cell]);
+            }
+        }
+        element_loop_source(value)
+    }
+
     /// Does the loop's tagged source still hold `item` itself?
     ///
     /// An `@`/`%`/`&`/`$`-tagged source (an array, a hash's values, a

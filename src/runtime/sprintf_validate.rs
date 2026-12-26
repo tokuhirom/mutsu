@@ -226,7 +226,8 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             continue;
         }
         // Skip precision
-        if pos < len && bytes[pos] == b'.' {
+        let precision = pos < len && bytes[pos] == b'.';
+        if precision {
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
@@ -253,7 +254,9 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
         } else {
             '?'
         };
+        // A character and an unsigned number take no precision.
         if vector_flag
+            || precision && matches!(spec, 'u' | 'c')
             || !matches!(
                 spec,
                 's' | 'd'

@@ -5,7 +5,7 @@ use super::super::parse_statement_modifier;
 use super::super::{ident, keyword};
 use super::helpers::register_term_symbol_from_decl_name;
 use super::parse_decl_type_constraint;
-use super::refused_variable::conflicting_type;
+use super::refused_variable::{conflicting_type, refuse_listed_twigil};
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{Expr, ParamDef, ParamTarget, Stmt};
 use crate::parser::stmt::sub::param_validate::refuse_optional_rw;
@@ -38,9 +38,14 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     type_constraint: Option<String>,
     statement: bool,
 ) -> PResult<'_, Stmt> {
+    let scope = match (is_state, is_our) {
+        (true, _) => "state",
+        (_, true) => "our",
+        _ => "my",
+    };
     let mut params = None;
     let (rest, (mut vars, group_shape, has_nested_group)) =
-        match written_group(input, &type_constraint) {
+        match written_group(input, &type_constraint, scope) {
             Ok(parsed) => parsed,
             // A signature the declarator-list reader does not take
             // (`my (**@a) = 1`, `my (:$a!) = 1`, `my (Pair $p (:$key)) = 1`,
@@ -473,6 +478,7 @@ type WrittenGroup = (Vec<DestructureVar>, Vec<SignatureGroup>, bool);
 fn written_group<'a>(
     input: &'a str,
     type_constraint: &Option<String>,
+    scope: &str,
 ) -> PResult<'a, WrittenGroup> {
     let (rest, _) = parse_char(input, '(')?;
     let (rest, _) = ws(rest)?;
@@ -494,7 +500,7 @@ fn written_group<'a>(
         // even on rakudo, so only flattening-without-error is required here.)
         if r.starts_with('(') {
             has_nested_group = true;
-            let (r2, nested) = collect_nested_group_vars(r, &mut vars, 1)?;
+            let (r2, nested) = collect_nested_group_vars(r, &mut vars, scope, 1)?;
             group_shape.push(nested);
             let (r2, _) = ws(r2)?;
             if r2.starts_with([',', ';']) {
@@ -695,6 +701,7 @@ fn written_group<'a>(
                 err.remaining_len = Some(input.len() - lead);
                 err
             })?;
+            refuse_listed_twigil(r, scope)?;
             let (r2, n) = crate::parser::stmt::lexical_var_name(r)?;
             if r2.starts_with('(') {
                 return Err(crate::parser::stmt::sub_param::reserved_shape(r2));

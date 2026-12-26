@@ -49,7 +49,10 @@ impl Interpreter {
             ..
         } = target.view()
         else {
-            return None;
+            return want_ref
+                .then(|| self.mixin_accessor_container(target, method))
+                .flatten()
+                .map(Ok);
         };
         let cn = class_name.as_str();
         // Every gate below is a registry probe; when all of them pass for this
@@ -426,7 +429,7 @@ impl Interpreter {
         crate::vm::vm_stats::record_method_dispatch();
         // `$o.A::m(...)` replaying its recorded resolution.
         if let Some(result) =
-            self.try_qualified_method_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
+            self.try_qualified_method_lane(code, name, arity, modifier_idx, quoted, arg_sources_idx)
         {
             self.stack.push(result?);
             return Ok(());

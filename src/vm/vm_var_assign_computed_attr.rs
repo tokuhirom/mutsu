@@ -459,7 +459,7 @@ impl Interpreter {
     // composed in a layer, a = attributes stored in a layer's role cell.
     // Taken only when the dispatch stack names no owner that holds the
     // attribute.
-    fn mixin_role_attr_by_name(
+    pub(super) fn mixin_role_attr_by_name(
         &self,
         val: &Value,
         bare: crate::symbol::Symbol,

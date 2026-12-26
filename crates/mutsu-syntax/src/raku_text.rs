@@ -12,7 +12,7 @@
 /// the whole grapheme, `\x[600,62]`. Everything else passes through as-is.
 // Cost: O(n), n = chars of `s`.
 pub fn escape_raku_str(s: &str) -> String {
-    use crate::grapheme_break::{UnicodeSegmentation, extends_previous, is_prepend};
+    use crate::grapheme_break::{UnicodeSegmentation, is_prepend};
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     // Whether the output so far ends where no grapheme can continue: the
@@ -22,7 +22,7 @@ pub fn escape_raku_str(s: &str) -> String {
         let Some(first) = grapheme.chars().next() else {
             continue;
         };
-        if is_prepend(first) || (at_break && !first.is_control() && extends_previous(first)) {
+        if is_prepend(first) || (at_break && needs_base(first)) {
             let codepoints: Vec<String> = grapheme
                 .chars()
                 .map(|c| format!("{:X}", c as u32))
@@ -40,6 +40,15 @@ pub fn escape_raku_str(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// Whether `c` is a combiner, which alone would join what is written before it.
+/// The Thai and Lao vowels AM join too, but are letters that stand alone.
+// Cost: O(1).
+fn needs_base(c: char) -> bool {
+    !c.is_control()
+        && !matches!(c, '\u{E33}' | '\u{EB3}')
+        && crate::grapheme_break::extends_previous(c)
 }
 
 /// Whether no combiner joins the character `c`.

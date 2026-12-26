@@ -18,7 +18,7 @@ impl Interpreter {
     /// constant naming another package. An explicitly stored spelling wins.
     /// An `OUR::` name is one of the running package (#24462).
     // Cost: O(n), n = the length of `name`.
-    fn package_container_key(&self, name: &str) -> String {
+    pub(super) fn package_container_key(&self, name: &str) -> String {
         if let Some(key) = self.our_pseudo_var_key(name) {
             return key;
         }

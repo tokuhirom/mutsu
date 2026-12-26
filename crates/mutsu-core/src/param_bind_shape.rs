@@ -203,6 +203,9 @@ pub struct LightDefParam {
     /// without the smiley. The parameter type cache answers for the argument
     /// ([`light_call_params`]).
     user_type: Option<Symbol>,
+    /// The parameter has a `where` clause, which the call runs in its finished
+    /// frame ([`light_call_params`]).
+    checked: bool,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -270,6 +273,10 @@ impl LightDefParam {
 
     pub fn user_type(&self) -> Option<Symbol> {
         self.user_type
+    }
+
+    pub fn checked(&self) -> bool {
+        self.checked
     }
 }
 
@@ -396,11 +403,12 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
         aggregate: None,
         copy: false,
         user_type: None,
+        checked: false,
     })
 }
 
 /// The parameters of a signature with plain `@x`, `%x`, `P $x` (`P` a user
-/// type) or `$x is copy` ones among those [`light_def_params`] takes, or `None` for any other signature. Only the
+/// type), `$x is copy` or `$x where ...` ones among those [`light_def_params`] takes, or `None` for any other signature. Only the
 /// light closure *call* binds it, for arguments that are such containers.
 /// `names` is the signature of a closure that has no `ParamDef`s.
 // Cost: O(p + t), p = parameter count, t = the parameters' total trait count
@@ -422,11 +430,12 @@ pub fn light_call_params(
     }
     let params: Box<[_]> = param_defs
         .iter()
-        .map(light_call_param)
+        .enumerate()
+        .map(|(i, pd)| light_call_param(pd).or_else(|| light_checked_param(param_defs, i)))
         .collect::<Option<_>>()?;
     params
         .iter()
-        .any(|p| p.aggregate.is_some() || p.copy || p.user_type.is_some())
+        .any(|p| p.aggregate.is_some() || p.copy || p.user_type.is_some() || p.checked)
         .then_some(params)
 }
 
@@ -467,11 +476,29 @@ fn light_user_typed_param(pd: &ParamDef) -> Option<LightDefParam> {
     })
 }
 
-/// An untyped `$x is copy`. A typed one checks every store into it, which the
-/// general binder arranges.
+/// A `$` parameter with a `where` clause the call can run in its finished
+/// frame, as a light routine call does.
+// Cost: O(|pd| + w + p), w = size of the clause, p = parameters.
+fn light_checked_param(param_defs: &[ParamDef], i: usize) -> Option<LightDefParam> {
+    if !crate::opcode::positional_prologue::positional_where_deferrable(param_defs, i) {
+        return None;
+    }
+    let mut plain = param_defs[i].clone();
+    plain.where_constraint = None;
+    // An `is raw` parameter's clause sees the caller's variable itself.
+    light_call_param(&plain)
+        .filter(|param| param.aggregate.is_none() && param.bind != ScalarParamBind::Keep)
+        .map(|param| LightDefParam {
+            checked: true,
+            ..param
+        })
+}
+
+/// A `$x is copy`, untyped or of a core type. The call records the type, which
+/// every store into the parameter checks.
 // Cost: O(|pd|): the declaration is cloned without its trait.
 fn light_copy_param(pd: &ParamDef) -> Option<LightDefParam> {
-    if pd.type_constraint.is_some() || !matches!(pd.traits.as_slice(), [t] if t == "copy") {
+    if !matches!(pd.traits.as_slice(), [t] if t == "copy") {
         return None;
     }
     let mut plain = pd.clone();
@@ -494,6 +521,7 @@ fn aggregate_param(name: &str, sigil: char) -> LightDefParam {
         aggregate: Some(sigil),
         copy: false,
         user_type: None,
+        checked: false,
     }
 }
 
