@@ -4,7 +4,7 @@ use Test;
 # #24491: a `use` in a block of an EVAL'd unit finds what an earlier
 # `use lib` of the unit added.
 
-plan 3;
+plan 4;
 
 my $dir = $*TMPDIR.add("mutsu-nested-use-{$*PID}-{now.Num}");
 $dir.mkdir;
@@ -18,3 +18,5 @@ is EVAL("use lib '$dir'; use NestedUseB; nested-b()"), 5, 'sub EXPORT after anot
 my @seen;
 EVAL 'unit module NestedUnitC; sub which { $?PACKAGE.^name }; @seen.push(which())';
 is-deeply @seen, ['NestedUnitC'], 'the package of an EVALed unit module';
+is EVAL("use lib '$dir'; \{ use NestedUseA; }; (try EVAL 'nested-a()') // 'gone'"), 'gone',
+    'the import ends with the block';
