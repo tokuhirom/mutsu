@@ -528,7 +528,7 @@ impl Interpreter {
                     self.state_hash_initial(init_val, key_type.clone(), value_type.clone()),
                 )
             } else {
-                Self::itemize_scalar_store(name, init_val)
+                Self::itemize_scalar_store(name, self.reset_nil_untyped_scalar(name, init_val))
             };
             // Seed the shared cell from any value the local snapshot already
             // holds (state mutated before the first thread spawned), else from
@@ -623,7 +623,7 @@ impl Interpreter {
                 // The cell is this `$` holder's `Scalar`: the initializer is
                 // itemized exactly as a later `$x = %h` write through it is
                 // (`state $x = %h; $x.raku` is `${...}`, ADR-0079).
-                Self::itemize_scalar_store(name, init_val)
+                Self::itemize_scalar_store(name, self.reset_nil_untyped_scalar(name, init_val))
             };
             // ADR-0042 slice 1 §3.1: a `state Int @a` container is boxed into
             // a `ContainerRef` cell unconditionally below (Track B slice 3),

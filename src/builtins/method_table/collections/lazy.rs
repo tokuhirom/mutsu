@@ -313,7 +313,7 @@ fn retag_lazy_list(list: &crate::value::LazyList) -> Value {
 pub(crate) fn item(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
         ValueView::LazyList(_) => None,
-        _ => Some(Ok(target.clone().item())),
+        _ => Some(Ok(Value::item_of(target))),
     }
 }
 
