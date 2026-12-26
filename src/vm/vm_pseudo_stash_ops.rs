@@ -561,7 +561,7 @@ impl Interpreter {
     /// binding, an enum key read by its bare spelling, or a constant in the
     /// environment.
     // Cost: O(1) expected, two lookups.
-    pub(super) fn imported_term(&self, name: &str) -> Option<Value> {
+    pub(crate) fn imported_term(&self, name: &str) -> Option<Value> {
         self.term_binding(name)
             .or_else(|| self.enum_bare_value(name))
             .or_else(|| {

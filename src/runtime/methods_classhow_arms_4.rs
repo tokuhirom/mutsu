@@ -110,7 +110,7 @@ impl Interpreter {
                 ..
             } = method_value.view()
             {
-                let Some(source_defs) = self.types.regex_routine_defs(package, name) else {
+                let Some(source_defs) = self.declarations_of_regex(package, name) else {
                     return Ok(Value::NIL);
                 };
                 let target_key =

@@ -29,6 +29,21 @@ impl SeqBody {
         }
     }
 
+    /// Whether a pure reader may run this unread body to its end: a `.map` /
+    /// `.grep`, or a list method's stage over one (`$seq.map({...}).unique`).
+    // Cost: O(1), two lock reads.
+    pub fn is_map_grep_or_stage(&self) -> bool {
+        self.is_map_grep_source()
+            || self.gather_source().is_some_and(|list| {
+                matches!(list.view(), crate::value::ValueView::LazyList(list)
+                if list.lazy_pipe.as_ref().is_some_and(|spec| {
+                    spec.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .over_map_grep
+                }))
+            })
+    }
+
     /// Whether this body is a not-yet-finished gather.
     // Cost: O(1), one lock read.
     pub fn is_gather_source(&self) -> bool {

@@ -25,7 +25,7 @@ impl Interpreter {
         code: &CompiledCode,
         binding: &CodeVarBinding,
         (name_idx, arg_sources_idx): (u32, Option<u32>),
-        arity: u32,
+        (arity, static_arg_types): (u32, crate::opcode::StaticArgTypes),
         compiled_fns: &CompiledFns,
     ) -> Option<Result<(), RuntimeError>> {
         if self.in_lvalue_assignment {
@@ -34,6 +34,7 @@ impl Interpreter {
         let target = match *binding {
             CodeVarBinding::Local(slot) => self.locals.get(slot as usize)?.clone().into_deref(),
             CodeVarBinding::Upvalue(index) => self.code_var_upvalue(code, index, name_idx)?,
+            CodeVarBinding::Bound(ref value) => value.clone(),
             _ => return None,
         };
         let ValueView::Sub(data) = target.view() else {
@@ -41,6 +42,24 @@ impl Interpreter {
         };
         let arity = arity as usize;
         if self.stack.len() < arity {
+            return None;
+        }
+        let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
+        if data.env.is_activation_capture() && data.compiled_routine.is_some() {
+            if kinds.named || kinds.slip {
+                return None;
+            }
+            let start = self.stack.len() - arity;
+            return self.try_activation_light_call(
+                &target,
+                start,
+                static_arg_types,
+                (code, compiled_fns),
+            );
+        }
+        // Any other routine a binding resolved ahead of this lane is the
+        // general path's.
+        if matches!(binding, CodeVarBinding::Bound(_)) {
             return None;
         }
         // A block or closure whose body the light closure call can run.
@@ -60,7 +79,6 @@ impl Interpreter {
         }
         // A routine's named argument is bound by name, and its `|slip` position
         // is spread by call-site syntax: both are the general path's.
-        let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
         if kinds.named || kinds.slip || !self.code_var_target_is_plain_routine(&target) {
             return None;
         }

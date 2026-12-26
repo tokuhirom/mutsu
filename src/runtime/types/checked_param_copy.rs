@@ -12,7 +12,19 @@ impl Interpreter {
         predicate_verified: bool,
     ) -> Result<Value, RuntimeError> {
         let value = self.check_and_coerce_param_type(pd, value, None, None, predicate_verified, false)?;
-        self.param_container_copy(&pd.name, value)
+        let value = self.param_container_copy(&pd.name, value)?;
+        let role = match pd.name.chars().next() {
+            Some('@') => "Positional",
+            Some('%') => "Associative",
+            _ => return Ok(value),
+        };
+        if pd.type_constraint.is_none() && !self.type_matches_value(role, &value) {
+            let name = crate::runtime::types::param_display_name(pd);
+            return Err(self
+                .typecheck_binding_parameter_failure(&name, role, &value)
+                .with_parameter_object(pd, Some(&*self)));
+        }
+        Ok(value)
     }
 
     /// The value the `is copy` parameter `name` owns for the argument `value`: `@x is copy` is `my @x = value` and `%h is copy` is
@@ -42,7 +54,8 @@ impl Interpreter {
             return Ok(value.into_param_copy(sigil));
         }
         if sigil == '%' {
-            return Ok(if crate::runtime::utils::is_quanthash_instance(&value) {
+            let pair = matches!(value.view(), ValueView::Pair(..) | ValueView::ValuePair(..));
+            return Ok(if pair || crate::runtime::utils::is_quanthash_instance(&value) {
                 crate::runtime::coerce_to_hash(value)
             } else {
                 value
@@ -66,6 +79,12 @@ impl Interpreter {
             }
             let body = std::sync::Arc::clone(&body);
             return Ok(Value::real_array(self.pulling_for_binding(|vm| vm.reify_seq_body(&body))?));
+        }
+        // The binder refuses what is no Positional, which must reach it as is.
+        if !self.type_matches_value("Positional", &value)
+            && !self.type_matches_value("PositionalBindFailover", &value)
+        {
+            return Ok(value);
         }
         if let Some(elements) = self.array_assign_decomposed_instance(&value)? {
             return Ok(elements);

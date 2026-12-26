@@ -66,10 +66,11 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
             positional.push(arg);
         }
     }
-    // A lone Int, or a year and a month, matches no candidate.
+    // A lone Int, or a year and a month, matches no candidate; the only one of a
+    // list or a `*` neither.
     if positional.len() == 2
         || positional.len() > 3
-        || matches!(positional.as_slice(), [v] if v.is_numeric())
+        || matches!(positional.as_slice(), [v] if v.is_numeric() || is_no_moment(v))
     {
         return Err(super::methods_signature_errors::builtin_method_no_match(
             &Value::package(crate::sym!("Date")),
@@ -155,6 +156,15 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
     Ok(temporal::make_date_with_formatter(
         year, month, day, formatter,
     ))
+}
+
+/// Whether `value` can stand for no point in time: a `*` or a collection.
+// Cost: O(1).
+fn is_no_moment(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Whatever | ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
+    ) || value.is_range()
 }
 
 /// `DateTime.new($epoch, :hour(5))`: only a timezone and a formatter go with an
@@ -272,7 +282,9 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
     // rakudo's positional candidates take one argument (an epoch, Instant,
     // Str or Date) or six (`$y, $mo, $d, $h, $mi, $s`); any other count
     // matches no candidate.
-    if positional.len() > 1 && positional.len() != 6 {
+    if positional.len() > 1 && positional.len() != 6
+        || matches!(positional.as_slice(), [v] if is_no_moment(v))
+    {
         return Err(super::methods_signature_errors::builtin_method_no_match(
             &Value::package(crate::sym!("DateTime")),
             "new",

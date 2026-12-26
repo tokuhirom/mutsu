@@ -134,14 +134,22 @@ impl Interpreter {
     // Cost: O(1): the value's tag and the override probes.
     pub(super) fn builtin_aggregate_len(&mut self, value: &Value, method: Symbol) -> Option<i64> {
         let len = match value.view() {
+            // Another thread may be shrinking the node: its length is read
+            // under its stripe (ADR-0068).
             ValueView::Array(node, kind)
                 if !kind.is_lazy()
                     && !node.composition.is_composed()
                     && !crate::value::shaped_array::is_shaped_array(value) =>
             {
+                let _structure =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, value);
                 node.len()
             }
-            ValueView::Hash(node) if !node.composition.is_composed() => node.len(),
+            ValueView::Hash(node) if !node.composition.is_composed() => {
+                let _structure =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, value);
+                node.len()
+            }
             _ => return None,
         };
         if self.types.wrap_chains_may_reach(value)

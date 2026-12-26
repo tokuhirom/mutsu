@@ -110,6 +110,9 @@ pub(crate) struct SpecBody {
     /// Per named parameter bound at entry into a `my` of the run
     /// (`vm_spec_body_hash`): the `my`'s index and the parameter's.
     pub(super) seeds: Box<[(u8, u16)]>,
+    /// The body is a loop of a running frame (`vm_spec_osr`), whose variables
+    /// are its first `my`s, given as the arguments.
+    pub(super) running: bool,
     /// Bit `k`: the body stores into the scalar parameter held in its `my`
     /// `k` (`SOp::SeedSet`), so a frame that continues it needs the value.
     pub(super) stored_seeds: u16,

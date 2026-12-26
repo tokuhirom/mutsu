@@ -62,6 +62,21 @@ impl Interpreter {
         }
     }
 
+    /// A `.map` / `.grep` Seq nothing has read yet, as a pipe that runs its
+    /// callback for one element at a time (#24307). The Seq is consumed.
+    /// `None` for every other body, and for a callback nobody can see running
+    /// ([`Self::map_grep_is_silent`]).
+    // Cost: O(b), b = bytecode of the callback.
+    pub(crate) fn map_grep_stream(&self, body: &crate::value::SeqBody) -> Option<Value> {
+        if !body.has_map_grep_stream_source() || self.map_grep_is_silent(body) {
+            return None;
+        }
+        let fresh = Value::seq_body(body.take_map_grep_as_seq()?);
+        Some(Value::lazy_list(crate::gc::Gc::new(
+            crate::value::LazyList::new_stream_pipe(fresh),
+        )))
+    }
+
     /// The operand of a reduction `[op] value`, read as
     /// [`Self::iterated_operand`] reads it: the triangle form (`scan`)
     /// streams a gather, so `([\+] gather { loop {...} })[^5]` answers, and
@@ -160,8 +175,9 @@ impl Interpreter {
         )))
     }
 
-    /// `.flat` on a plain gather: the gather's elements flattened as it
-    /// is pulled ([`Self::lazy_flat_gather`]), consuming the Seq as Rakudo's
+    /// `.flat` on a plain gather, or on a `.map` / `.grep` nothing has read
+    /// yet (#24307): the elements flattened as they
+    /// are pulled ([`Self::lazy_flat_gather`]), consuming the Seq as Rakudo's
     /// `.flat` does (a cached one stays readable). `None` for every other
     /// call, which dispatches as usual.
     // Cost: O(1).
@@ -171,8 +187,31 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Value> {
-        if method != "flat" || !args.is_empty() || !Self::is_gather_seq(target) {
+        if method != "flat" || !args.is_empty() {
             return None;
+        }
+        if !Self::is_gather_seq(target) {
+            if !target.is_seq_value() {
+                return None;
+            }
+            let ValueView::Seq(body) = target.view() else {
+                return None;
+            };
+            if body.is_hyper_stage()
+                || !body.has_map_grep_stream_source()
+                || self.map_grep_is_silent(&body)
+            {
+                return None;
+            }
+            let fresh = Value::seq_body(body.take_map_grep_as_seq()?);
+            let flat = Self::lazy_flat_gather(fresh);
+            if let ValueView::Seq(stage) = flat.view()
+                && let Some(list) = stage.gather_source()
+                && let ValueView::LazyList(list) = list.view()
+            {
+                super::vm_map_grep_silent::note_stage(&list, method, args);
+            }
+            return Some(flat);
         }
         gather_stream_source(target).map(Self::lazy_flat_gather)
     }

@@ -24,7 +24,9 @@ impl Compiler {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'\'')
             || !name.as_bytes()[0].is_ascii_alphabetic() && name.as_bytes()[0] != b'_'
             || Self::name_call_is_special(name)
-            || self.local_map.contains_key(format!("&{name}").as_str())
+            || self
+                .local_map
+                .contains_key(crate::symbol::amp_sym(Symbol::intern(name)).as_str())
             || self.amp_binding_state(name) != AmpBinding::None
         {
             return false;

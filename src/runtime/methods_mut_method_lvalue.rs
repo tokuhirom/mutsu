@@ -195,6 +195,22 @@ impl Interpreter {
             self.call_method_with_values(target, "ASSIGN-POS", assign_args)?;
             return Ok(value);
         }
+        // `@a.ASSIGN-POS(i, v) = w`: the call stores and answers the element,
+        // which is then assigned.
+        if match target.view() {
+            ValueView::Array(..) => method == "ASSIGN-POS",
+            ValueView::Hash(_) => method == "ASSIGN-KEY",
+            _ => false,
+        } && method_args.len() > 1
+            && !target.is_iteration_buffer_view()
+        {
+            self.call_method_with_values(target.clone(), method, method_args.clone())?;
+            let mut assign_args = method_args;
+            assign_args.pop();
+            assign_args.push(value.clone());
+            self.call_method_with_values(target, method, assign_args)?;
+            return Ok(value);
+        }
         // `$undefined.AT-POS(i) = v`: `Any.AT-POS` on an undefined scalar
         // autovivifies an Array into the variable, as `$undefined[i] = v`
         // does (#16093).
