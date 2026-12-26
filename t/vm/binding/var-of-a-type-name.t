@@ -4,7 +4,7 @@ use Test;
 # A type, an enum's value and any other term without a container answer `.VAR`
 # with themselves (#24663).
 
-plan 18;
+plan 20;
 
 class W { method m { W.VAR.^name } }
 enum E <a b>;
@@ -24,6 +24,9 @@ is M::In.VAR.^name, 'M::In', 'a class in a module';
 is Array[Int].VAR.^name, 'Array[Int]', 'a parameterized type';
 sub captured(::T $x) { T.VAR.^name }
 is captured(1), 'Int', 'a type capture';
+role Of[::T] { method m { T.VAR.^name } }
+is Of[Int].new.m, 'Int', "a role's type parameter";
+is Int:D.VAR.^name, 'Int:D', 'a type with a smiley';
 is EVAL('Int.VAR.^name'), 'Int', 'in an EVAL';
 
 my \item = $ = Int;

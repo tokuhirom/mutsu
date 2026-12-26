@@ -75,10 +75,10 @@ impl Compiler {
         };
         let known = match word {
             Expr::BareWord(name) => {
+                let name = crate::type_smiley::strip_type_smiley(name);
                 crate::known_types::is_known_type_constraint(name)
                     || super::compile_inputs::is_user_declared_type(name)
-                    || self.type_capture_locals.contains(name)
-                    || self.enclosing_type_captures.contains(name)
+                    || self.names_type_capture(name)
             }
             _ => true,
         };
