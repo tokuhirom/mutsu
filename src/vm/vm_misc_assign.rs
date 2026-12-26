@@ -568,12 +568,16 @@ impl Interpreter {
             // particular, an unitemized role-punned Iterable must contribute
             // its iterator's items, while `ItemizeVar` has already wrapped a
             // scalar source when it must remain one item.
-            let mut assigned =
-                if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
-                    decomposed
-                } else {
-                    runtime::coerce_to_array(raw_val)
-                };
+            let mut assigned = if let Some(elements) = {
+                let current = self.env().get(&name).cloned().unwrap_or(Value::NIL);
+                self.native_array_buffer_elements(None, &name, &current, &raw_val)
+            } {
+                elements
+            } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
+                decomposed
+            } else {
+                runtime::coerce_to_array(raw_val)
+            };
             // Check for shaped array on current value, and preserve on re-assignment.
             // The local slot and the env copy of a variable can diverge (the
             // `env_dirty` dual store): a method call between two assignments may

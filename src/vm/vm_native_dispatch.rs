@@ -628,6 +628,12 @@ impl Interpreter {
                 {
                     return Some(Ok(Self::lazy_flat_gather(seq)));
                 }
+                if name.as_str() == "flat"
+                    && args.len() > 1
+                    && let Some(flat) = self.flat_around_streams(args).transpose()
+                {
+                    return Some(flat);
+                }
                 let is_finite_gather = |v: &Value| {
                     matches!(v.view(), ValueView::LazyList(ll)
                         if ll.coroutine.is_some() && ll.cache.lock().unwrap().is_none())

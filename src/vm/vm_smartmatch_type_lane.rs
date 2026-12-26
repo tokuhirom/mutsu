@@ -358,7 +358,11 @@ impl Interpreter {
         if let (Some(type_name), Some(left)) = (type_name, left_for_memo) {
             // `!~~` negated the protocol's answer.
             let matched = out.truthy() != negate;
-            if left.is_builtin_scalar() || left.is_array_view_value() || left.is_hash_view_value() {
+            if left.is_builtin_scalar()
+                || left.is_array_view_value()
+                || left.is_hash_view_value()
+                || left.is_seq_value()
+            {
                 self.remember_scalar_type_match(&left, type_name, matched);
             } else {
                 self.remember_instance_type_match(&left, &right_for_memo, type_name, matched);

@@ -248,12 +248,9 @@ impl Interpreter {
         if self.types.has_class(sub.as_str())
             && self.types.class_mro(sub.as_str()).iter().any(|parent| {
                 crate::builtin_types::ancestry::builtin_type_is_a(parent.as_str(), sup.as_str())
+                    || self.composes_role_with_arguments(parent.as_str(), sup.as_str())
             })
         {
-            return true;
-        }
-        // A class that does `Blob[uint8]` does the bare `Blob` too (#23380).
-        if self.composes_parameterization_of(sub, sup) {
             return true;
         }
         // A composed type (`constant S = Str but R`) is what its parts are,
@@ -277,21 +274,18 @@ impl Interpreter {
         })
     }
 
-    /// Whether the class `sub`, or a class it inherits from, does a
-    /// parameterization of the role `sup`.
-    // Cost: O(m + r), m = MRO length of `sub`, r = the roles those classes do.
-    fn composes_parameterization_of(&self, sub: Symbol, sup: Symbol) -> bool {
-        if !self.types.has_class(sub.as_str()) {
-            return false;
-        }
-        let mro = self.types.class_mro(sub.as_str());
-        let registry = self.types.registry();
-        mro.iter()
-            .filter_map(|class| registry.class_composed_roles.get(class.as_str()))
-            .flatten()
-            .any(|role| {
-                role.split_once('[')
-                    .is_some_and(|(base, _)| base == sup.as_str())
+    /// Whether the class `name` itself composes the role `role` with arguments:
+    /// `class D does Blob[uint8]` is a `Blob`.
+    // Cost: O(r), r = the roles the class composes.
+    fn composes_role_with_arguments(&self, name: &str, role: &str) -> bool {
+        self.types
+            .registry()
+            .class_composed_roles
+            .get(name)
+            .is_some_and(|roles| {
+                roles
+                    .iter()
+                    .any(|composed| composed.split_once('[').is_some_and(|(base, _)| base == role))
             })
     }
 
