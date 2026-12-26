@@ -606,6 +606,8 @@ impl Interpreter {
                 // lost its STORE/convert-function surface through bless).
                 if let Some(type_name) = plan.attr_is_types.get(attr_name).cloned() {
                     self.build_is_type_container(&type_name, *sigil)
+                } else if let Some(dims) = &attr.declared_shape {
+                    self.shaped_attr_value(cn_resolved, attr_name, dims, None)?
                 } else if *sigil == '@' {
                     // A `@`-sigil attribute with no default is an empty Array,
                     // not Nil (matches `dispatch_new`). Leaving it Nil makes
@@ -794,7 +796,8 @@ impl Interpreter {
                             // Skipped when the attribute has neither a type nor
                             // a `where` (memoized on the plan): the check would
                             // return the value unchanged.
-                            let needs_check = sigil == '$'
+                            let needs_check = sigil == '&'
+                                || sigil == '$'
                                 && match plan.store_check_needed.get(i) {
                                     Some(memo) => *memo.get_or_init(|| {
                                         self.attr_store_has_constraint(
@@ -934,7 +937,7 @@ impl Interpreter {
                         &elem_type,
                         value,
                     )?;
-                attributes.insert(attr_sym, tagged);
+                attributes.rewrite(attr_sym, tagged);
             }
         }
         // See `quanthash_subclass`: a `Set`/`Bag`/`Mix` (or `*Hash`) subclass
@@ -967,12 +970,13 @@ impl Interpreter {
         // Run BUILD/TWEAK submethods in MRO order (base-first). The whole BUILD
         // walk (per-MRO-class registry probes + role-submethod ordering) is
         // skipped when the plan says no class or composed role declares one.
+        let mut build_writes = std::collections::HashSet::new();
         if plan.defers_initializers() {
             crate::alloc_scope!("bless:build-phase");
             self.push_build_write_frame(&inv);
             self.stage_ancestor_attr_defaults(cn_resolved, class_name, &inv, &deferred_defaults);
             let build_result = self.run_bless_build_phase(class_name, &inv, &args);
-            let build_writes = self.types.pop_build_write_frame();
+            build_writes = self.types.pop_build_write_frame();
             // `fail` inside an ancestor's TWEAK: the Failure is the result.
             if let Err(failure) = build_result? {
                 return Ok(failure);
@@ -1023,7 +1027,7 @@ impl Interpreter {
         // attribute. mutsu only checked it on the default-`new` path, so any
         // such class silently constructed with the attribute unset. Checked
         // last, because BUILD/TWEAK/BUILDALL are all entitled to supply it.
-        self.enforce_required_attributes_after_build(class_name, &inv, &args)?;
+        self.enforce_required_attributes_after_build(class_name, &inv, &args, &build_writes)?;
         Ok(inv)
     }
 
@@ -1037,6 +1041,7 @@ impl Interpreter {
         class_sym: crate::symbol::Symbol,
         inv: &Value,
         args: &[Value],
+        build_writes: &std::collections::HashSet<Symbol>,
     ) -> Result<(), RuntimeError> {
         // The attribute list is class shape: the cached per-class plan holds
         // it (dropped with the dispatch caches at every class-shape mutation),
@@ -1052,6 +1057,12 @@ impl Interpreter {
             return Ok(());
         };
         let attrs = attributes.as_map();
+        // An argument for an attribute whose class has a BUILD goes to BUILD.
+        let build_owned_attrs = if plan.has_build {
+            self.build_owning_attr_names(&self.types.mro_readonly(class_sym.as_str()))
+        } else {
+            Default::default()
+        };
         for attr in class_attrs_info.iter() {
             let Some(reason) = &attr.is_required else {
                 continue;
@@ -1059,10 +1070,12 @@ impl Interpreter {
             // A named argument naming the attribute settles it, whatever it
             // carries: `C.new(:x(Int))` really did supply a value, and it is a
             // type object.
-            if args.iter().any(|a| match a.view() {
-                ValueView::Pair(k, _) => *k == attr.name,
-                _ => false,
-            }) {
+            if !build_owned_attrs.contains(&attr.name)
+                && args.iter().any(|a| match a.view() {
+                    ValueView::Pair(k, _) => *k == attr.name,
+                    _ => false,
+                })
+            {
                 continue;
             }
             let key = super::attribute_storage_key(class_attrs_info, &attr.name, attr.sigil);
@@ -1071,11 +1084,18 @@ impl Interpreter {
             // attribute, the declared type for `has Str $.key is required`).
             // Checking only for `Any` is why a TYPED required attribute went
             // unnoticed.
-            let is_set = !matches!(
-                attrs.get(key).map(Value::view),
-                Some(ValueView::Nil) | Some(ValueView::Package(_)) | None
-            );
-            if !is_set {
+            // What BUILD assigned counts, undefined or not; an `@` or `%`
+            // attribute nobody has touched holds its empty seed.
+            let is_unset = match attrs.get(key).map(Value::view) {
+                Some(ValueView::Nil | ValueView::Package(_)) | None => {
+                    self.types
+                        .required_attr_unset_after_build(class_sym.as_str(), &attrs, &attr.name, key, build_writes)
+                        || !build_writes.contains(&key)
+                }
+                Some(ValueView::Array(..) | ValueView::Hash(_)) => !attrs.is_inited(key),
+                Some(_) => false,
+            };
+            if is_unset {
                 return Err(RuntimeError::attribute_required(
                     &format!("{}!{}", attr.sigil, attr.name),
                     reason.as_deref(),

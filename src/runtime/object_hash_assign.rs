@@ -72,9 +72,9 @@ impl Interpreter {
         init_val: Value,
         key_type: Option<String>,
         value_type: String,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         let Some(key_type) = key_type else {
-            return self.coerce_object_to_hash(init_val).detach_shared_container();
+            return Ok(self.coerce_object_to_hash(init_val)?.detach_shared_container());
         };
         let plain = match init_val.view() {
             // Built from the initializer already, its key objects beside it.
@@ -87,7 +87,7 @@ impl Interpreter {
                     |key| Ok((crate::runtime::utils::value_which_key(key), true)),
                 ) {
                     Ok(hash) => hash,
-                    Err(_) => self.coerce_object_to_hash(init_val),
+                    Err(_) => self.coerce_object_to_hash(init_val)?,
                 }
             }
         };
@@ -96,6 +96,6 @@ impl Interpreter {
             key_type: Some(key_type),
             declared_type: None,
         };
-        self.tag_container_metadata(plain, info).detach_shared_container()
+        Ok(self.tag_container_metadata(plain, info).detach_shared_container())
     }
 }

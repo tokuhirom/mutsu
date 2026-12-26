@@ -667,7 +667,97 @@ impl Interpreter {
                 self.reify_array_to(&target, reach)?;
             }
         }
+        if is_positional && !bound {
+            self.list_index_on_top()?;
+        }
         Ok(self.take_subscript_slice_cells(is_positional, bound))
+    }
+
+    /// Replace the Seq, the Slip or the lazy sequence on top of the stack, the
+    /// index of a slice of the Array below it, by the List of its indices. A
+    /// lazy one is read up to the end of the array, where its slice stops.
+    // Cost: O(k), k = indices, plus what producing them costs.
+    fn list_index_on_top(&mut self) -> Result<(), RuntimeError> {
+        let [.., target, index] = self.stack.as_slice() else {
+            return Ok(());
+        };
+        let len = match target.deref_container().view() {
+            ValueView::Array(items, _) if items.lazy_tail.is_none() => items.len(),
+            _ => return Ok(()),
+        };
+        let index = index.clone();
+        let indices = match index.view() {
+            ValueView::Seq(_) => {
+                self.reify_gather_seq(&index)?;
+                self.reify_map_grep_seq(&index)?;
+                crate::runtime::utils::value_to_list(&index)
+            }
+            ValueView::Slip(items) => items.to_vec(),
+            ValueView::LazyList(lazy) => match self.lazy_index_prefix_within(&lazy, len) {
+                Some(prefix) => {
+                    let mut prefix = prefix?;
+                    prefix.pop();
+                    prefix
+                }
+                None => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        if let Some(top) = self.stack.last_mut() {
+            *top = Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(indices)),
+                crate::value::ArrayKind::List,
+            );
+        }
+        Ok(())
+    }
+
+    /// The locations of the elements of `target` that `keys` name. A list among
+    /// the keys gives the List of its own elements' (`@a[(0, 1), 2]`).
+    // Cost: O(k) amortized, k = selected elements.
+    fn slice_key_cells(
+        &mut self,
+        target: &Value,
+        keys: &[Value],
+        is_positional: bool,
+    ) -> Option<Vec<Value>> {
+        let mut cells = Vec::with_capacity(keys.len());
+        for key in keys {
+            let key = key.deref_container();
+            cells.push(match key.view() {
+                ValueView::Array(nested, kind) if is_positional && !kind.is_itemized() => {
+                    let nested = nested.to_vec();
+                    slice_of_cells(self.slice_key_cells(target, &nested, true)?, false)
+                }
+                ValueView::Range(..)
+                | ValueView::RangeExcl(..)
+                | ValueView::RangeExclStart(..)
+                | ValueView::RangeExclBoth(..)
+                | ValueView::GenericRange { .. }
+                    if is_positional =>
+                {
+                    let ValueView::Array(items, _) = target.view() else {
+                        return None;
+                    };
+                    let nested: Vec<Value> = if crate::value::flat::is_infinite_range(&key) {
+                        if items.lazy_tail.is_some() {
+                            return None;
+                        }
+                        endless_range_in_reach(&key, items.len())?
+                            .map(Value::int)
+                            .collect()
+                    } else {
+                        crate::runtime::utils::value_to_list(&key)
+                    };
+                    slice_of_cells(self.slice_key_cells(target, &nested, true)?, false)
+                }
+                // A `Whatever` element is a selection this producer does not
+                // make.
+                ValueView::Array(..) | ValueView::Whatever => return None,
+                _ => self.subscript_element_cell(target, &key, is_positional, true)?,
+            });
+        }
+        Some(cells)
     }
 
     /// A slice argument (`f(@a[0, 2])`, `f(%h<a c>)`) toward a callee that
@@ -687,7 +777,11 @@ impl Interpreter {
     /// Scalars: a write through an element reaches the source, and a later
     /// whole-value assignment to the variable holding it replaces it (#17401).
     // Cost: O(k) amortized, k = selected elements.
-    fn take_subscript_slice_cells(&mut self, is_positional: bool, bound: bool) -> Option<Value> {
+    pub(super) fn take_subscript_slice_cells(
+        &mut self,
+        is_positional: bool,
+        bound: bool,
+    ) -> Option<Value> {
         let n = self.stack.len();
         if n < 2 {
             return None;
@@ -752,15 +846,7 @@ impl Interpreter {
             }
             _ => return None,
         };
-        let mut cells = Vec::with_capacity(keys.len());
-        for key in &keys {
-            // A nested list (`@a[(0, 1), 2]`) or a `Whatever` element is a
-            // multi-level selection this producer does not flatten.
-            if matches!(key.view(), ValueView::Array(..) | ValueView::Whatever) {
-                return None;
-            }
-            cells.push(self.subscript_element_cell(&target, key, is_positional, true)?);
-        }
+        let cells = self.slice_key_cells(&target, &keys, is_positional)?;
         self.stack.pop();
         self.stack.pop();
         Some(slice_of_cells(cells, bound))

@@ -49,6 +49,7 @@ impl TypeHeader {
         type_name: &str,
         declared: &str,
     ) -> Result<&'a str, PError> {
+        crate::parser::stmt::decl::malformed_declarator::require_trait_name(after_is)?;
         let (rest, _) = ws1(after_is)?;
         // `is ::Foo` (indirect name lookup): the `::Foo` is the parent's name,
         // which validation refuses when it is unknown.

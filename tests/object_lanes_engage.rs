@@ -85,6 +85,26 @@ $h.keep('a', @x) for ^2000;
 
 #[test]
 #[cfg(feature = "jit")]
+fn a_sub_that_builds_a_typed_carray_runs_its_compiled_body() {
+    let code = r#"
+use NativeCall;
+sub words(Positional:D $word --> CArray[Str]) {
+    my $result = CArray[Str].new;
+    for $word.list.kv -> $i, $token { $result[$i] = $token.Str }
+    $result[$word.elems] = Str;
+    $result
+}
+my @w = <a b c>;
+words(@w) for ^2000;
+"#;
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let entries = count(tier.expect("the tier's counters"), "entries");
+    assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
+}
+
+#[test]
+#[cfg(feature = "jit")]
 fn a_method_that_calls_a_code_attribute_with_a_slip_runs_its_compiled_body() {
     let code = r#"
 class F { has &.f; has $!v; method eval(*@a) { $!v = &!f(|@a); 1 } }
@@ -95,4 +115,34 @@ $f.eval(1, 2) for ^2000;
     let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
     let entries = count(tier.expect("the tier's counters"), "entries");
     assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
+}
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_that_refills_arrays_runs_compiled_to_its_end() {
+    let code = r#"
+class F { has $.t; method Str { $!t } }
+class R {
+    has @.f; has Str @!s; has @.a;
+    method go($x) {
+        my @c = 1;
+        @c = @!a;
+        my $k = $[ @c ];
+        @c = ();
+        @!s = $x, 'b';
+        my @t = @!f».Str;
+        @c = @!s;
+        1
+    }
+}
+my $r = R.new(f => (F.new(t => 'q'),), a => (1, 2));
+$r.go('z') for ^2000;
+"#;
+    let stats = stats(code);
+    let tier = stats.lines().find(|line| line.contains(" spec-tier:"));
+    let tier = tier.expect("the tier's counters");
+    let entries = count(tier, "entries");
+    assert!(entries >= 1700, "only {entries} of 2000 calls ran compiled");
+    let stops = count(tier, "unhandled");
+    assert!(stops <= 20, "{stops} compiled runs stopped on the way");
 }

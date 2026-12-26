@@ -622,6 +622,7 @@ fn attribute<'a>(
     loop {
         let trait_pass_start = rest.as_ptr();
         while let Some(r) = keyword("is", rest) {
+            crate::parser::stmt::decl::malformed_declarator::require_trait_name(r)?;
             let (r, _) = ws1(r)?;
             let (r, trait_name) = ident(r)?;
             // A localized trait word (`is lasīt-rakstīt`, an L10N role's

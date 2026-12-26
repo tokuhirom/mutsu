@@ -16,7 +16,7 @@ enum Error {
 
 /// The refusal of the declaration `input` starts with; `None` where a
 /// declaration may follow the keyword.
-// Cost: O(w), w = length of the leading words.
+// Cost: O(w), w = length of the leading words and of a signature after them.
 pub(in crate::parser::stmt) fn refusal(input: &str) -> Option<PError> {
     let mut word = statement_lead_word(input)?;
     let mut rest = &input[word.len()..];
@@ -40,7 +40,24 @@ pub(in crate::parser::stmt) fn refusal(input: &str) -> Option<PError> {
         "subset" | "token" | "regex" | "rule" => Error::Malformed,
         _ => return None,
     };
-    if !starts_no_name(rest) {
+    if !matches!(error, Error::MissingBlock) && (rest.is_empty() || rest.starts_with(';')) {
+        let message = format!("Whitespace required after keyword '{word}'");
+        return Some(PError::comp_adhoc_at(message, rest));
+    }
+    let class_like = matches!(word, "class" | "role" | "grammar" | "module" | "package");
+    if class_like && rest.trim_start().starts_with(';') {
+        let rest = rest.trim_start();
+        return crate::parser::stmt::class::require_block(rest, word).err();
+    }
+    let regex_like = matches!(word, "token" | "regex" | "rule");
+    if regex_like && opens_parens(rest) {
+        // `token (1) { a }` is an anonymous token with a signature.
+        let signature = rest.trim_start_matches([' ', '\t']);
+        let after = crate::parser::helpers::skip_balanced_parens(signature).trim_start();
+        return (after.is_empty() || after.starts_with(';'))
+            .then(|| PError::malformed(word, signature));
+    }
+    if !starts_no_name(rest) && !(class_like && opens_parens(rest)) {
         return None;
     }
     Some(match error {
@@ -72,8 +89,39 @@ fn is_declarator(word: &str) -> bool {
     )
 }
 
-/// Whether the text after a keyword is white space and a number, a string or a
-/// variable, or nothing at all.
+/// Whether an open parenthesis follows a blank: `class (1)`.
+// Cost: O(s), s = the white space.
+fn opens_parens(rest: &str) -> bool {
+    rest.starts_with([' ', '\t']) && rest.trim_start_matches([' ', '\t']).starts_with('(')
+}
+
+/// Refuses an `is` that no trait name follows; `after` is the text after it.
+// Cost: O(s), s = the white space.
+pub(in crate::parser::stmt) fn require_trait_name(after: &str) -> Result<(), PError> {
+    if names_something(after) {
+        return Ok(());
+    }
+    Err(PError::comp_adhoc_at("Invalid name".to_string(), after))
+}
+
+/// Refuses a `does` that no role follows; `after` is the text after it.
+// Cost: O(s), s = the white space.
+pub(in crate::parser::stmt) fn require_role_name(after: &str) -> Result<(), PError> {
+    if names_something(after) {
+        return Ok(());
+    }
+    Err(PError::malformed("trait", after))
+}
+
+/// Whether a name may start after the white space or comment `text` opens with.
+// Cost: O(s), s = the white space.
+fn names_something(text: &str) -> bool {
+    text.trim_start()
+        .starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | ':' | '$' | '#' | '\\'))
+}
+
+/// Whether the text after a keyword is white space and a number, a string, a
+/// variable or an operator, or nothing at all.
 // Cost: O(s), s = the white space.
 fn starts_no_name(rest: &str) -> bool {
     if rest.trim_start().is_empty() {
@@ -84,7 +132,7 @@ fn starts_no_name(rest: &str) -> bool {
     let first = chars.next();
     text.len() < rest.len()
         && match first {
-            Some('"' | '\'') => true,
+            Some('"' | '\'' | '-' | '+' | '*' | '.' | '[') => true,
             Some('$' | '@') => chars.next().is_some_and(|c| c.is_alphabetic() || c == '_'),
             Some(c) => c.is_ascii_digit(),
             None => false,

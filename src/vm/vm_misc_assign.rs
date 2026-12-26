@@ -560,7 +560,7 @@ impl Interpreter {
         let mut val = if let Some(stored) = quanthash_store {
             stored
         } else if name.starts_with('%') {
-            self.coerce_object_to_hash(raw_val)
+            self.coerce_object_to_hash(raw_val)?
         } else if name.starts_with('@') {
             // A by-name aggregate assignment (for example the anonymous
             // array synthesized for `([Z] @ = df)`) follows the same
@@ -576,7 +576,16 @@ impl Interpreter {
             } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
                 decomposed
             } else {
-                runtime::coerce_to_array(raw_val)
+                let shaped = self.env().get(&name).is_some_and(|current| {
+                    current
+                        .with_deref(crate::runtime::utils::shaped_array_shape)
+                        .is_some()
+                });
+                runtime::coerce_to_array(if shaped {
+                    crate::vm::vm_var_assign_ops::shaped_store_source(raw_val)
+                } else {
+                    raw_val
+                })
             };
             // Check for shaped array on current value, and preserve on re-assignment.
             // The local slot and the env copy of a variable can diverge (the

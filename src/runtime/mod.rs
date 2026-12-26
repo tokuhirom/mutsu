@@ -106,7 +106,7 @@ pub(crate) mod token_scope_stamps;
 pub(crate) use resolution_method_rank::has_native_positional_param;
 pub(crate) use synth_closure::{install_value_layer_compiler, synthesized_closure_code};
 mod import_type_aliases;
-mod lexical_package_keys;
+pub(crate) mod lexical_package_keys;
 mod loaded_export_terms;
 pub(crate) mod minted_meta_objects;
 mod parse_composed_adoption;

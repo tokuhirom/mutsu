@@ -448,13 +448,33 @@ impl Compiler {
                     if matches!(l.view(), crate::ast::LitView::Str(s) if s == key)))
     }
 
+    /// Whether the call `name(...)` converts to a type of a scope around this
+    /// frame, which the bare word `name` is pinned to.
+    // Cost: O(s), s = scope frames.
+    fn calls_written_type(&self, name: &str) -> bool {
+        // `K::f()` calls a routine of the type `K`.
+        if crate::qualified::is_qualified_str(name) {
+            return false;
+        }
+        let routine = format!("&{name}");
+        self.written_enum_key(name).is_none()
+            && self.written_type_word(name).is_some()
+            && !self
+                .full_scope_chain()
+                .iter()
+                .any(|frame| frame.contains_key(&routine))
+    }
+
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
         self.fold_lexical_sub_free_vars(name);
         // `Str(1)` beside a `my enum Str`: the call converts to the type the
         // scope declares, not to the core one the name is built in for.
+        // And `A(1)` in a routine converts to the `A` around the routine, not
+        // to one of the block that calls it.
         if name
             .with_str(|name| self.shadowed_core_type_constraint(name))
             .is_some()
+            || self.calls_written_type(name.as_str())
         {
             self.compile_expr_call_on(&Expr::BareWord(name.resolve().to_string()), args);
             return;
@@ -474,6 +494,10 @@ impl Compiler {
         }
         if let Some(named) = self.named_sub_lvalue_with_target_var(name, args) {
             self.compile_expr_call_inner(name, &named, false);
+            return;
+        }
+        if let Some(member) = self.written_package_member(name.as_str()) {
+            self.compile_expr_call_inner(&Symbol::intern(&member), args, false);
             return;
         }
         self.compile_expr_call_inner(name, args, false);
@@ -1538,6 +1562,30 @@ impl Compiler {
             self.emit_run_assigned_call(LvalueCallForm::AssignCallable, *name, args, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::AssignCallOnValue);
+            self.mark_assigned_call_site(*name, args);
+            return;
+        } else if let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() >= 4
+            && matches!(call.invocant, Expr::Index { .. })
+            && matches!(call.method, Expr::Literal(method) if method.as_str() == Some("substr-rw"))
+        {
+            // `@a[0].substr-rw(1, 1) = "X"` writes through the element's own
+            // container, and dies where the element has none (a `List`'s).
+            self.compile_expr(call.invocant);
+            self.mark_trailing_index_as_invocant_ref(call.invocant, false, false, true);
+            self.compile_expr(call.method);
+            self.compile_expr(call.method_args);
+            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, *name, args, call.value);
+            self.compile_expr(call.value);
+            let name_idx = self.code.add_constant(Value::str(name.resolve()));
+            self.code.emit(OpCode::CallFunc {
+                name_idx,
+                arity: 4,
+                arg_sources_idx: None,
+                literal_native_args: 0,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
+            });
             self.mark_assigned_call_site(*name, args);
             return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =

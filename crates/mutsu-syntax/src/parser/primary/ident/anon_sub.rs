@@ -206,6 +206,7 @@ pub fn parse_anon_sub_rest(
     // so preserve the trait form on the closure node as well. Otherwise the
     // runtime signature reports the default `Mu` and drops return-type checks.
     let return_type = return_type.or(traits.return_type.take());
+    crate::parser::stmt::sub::require_routine_block(ws(r)?.0)?;
     // The literal's own parameters have to be in scope for its body parse — see
     // `parse_block_body_routine_with_params`.
     let (r, mut body) = parse_block_body_routine_with_params(r, &param_defs)?;
@@ -236,7 +237,7 @@ pub(super) fn parse_null_named_sub(input: &str) -> PResult<'_, Expr> {
     crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, input);
     crate::parser::stmt::sub::refuse_on_non_operator(&traits, "sub", "", input)?;
     if !r.starts_with('{') {
-        return Err(super::identifier_call::missing_block_error());
+        return Err(super::identifier_call::missing_block_error(r));
     }
     let return_type = traits.return_type.take();
     let (r, mut body) = parse_block_body_routine(r)?;

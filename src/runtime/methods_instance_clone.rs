@@ -77,7 +77,10 @@ impl Interpreter {
         }
         for arg in args {
             if let ValueView::Pair(key, boxed) = arg.view()
-                && (self.types.is_attribute_buildable(&cn, key) || public_attrs.contains(key.as_str()))
+                // A twiddle goes by the accessor: `has $!a is built` has none.
+                && (public_attrs.contains(key.as_str())
+                    || !sigil_map.contains_key(key.as_str())
+                        && self.types.is_attribute_buildable(&cn, key))
             {
                 let sigil = sigil_map.get(key.as_str()).copied().unwrap_or('$');
                 // A container the declaration names (`has @.b is buf8`) takes
@@ -134,6 +137,29 @@ impl Interpreter {
                     Err(err) => return Some(Err(err)),
                 };
                 let coerced = crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(checked, sigil);
+                let coerced = if coerced.is_nil() {
+                    self.attr_store_nil_default(&cn, key, sigil, coerced)
+                } else {
+                    coerced
+                };
+                let constraint = matches!(sigil, '@' | '%')
+                    .then(|| self.get_attr_type_constraint(&cn, key))
+                    .flatten();
+                let coerced = match constraint {
+                    Some(constraint) => {
+                        let element = self.attribute_reported_constraint(&cn, key, &constraint);
+                        let owner = class_attrs_info
+                            .iter()
+                            .find(|attr| attr.name == *key && attr.sigil == sigil)
+                            .and_then(|attr| attr.declaring_package);
+                        match self.finalize_typed_container_attr(owner, key, sigil, &element, coerced)
+                        {
+                            Ok(value) => value,
+                            Err(err) => return Some(Err(err)),
+                        }
+                    }
+                    None => coerced,
+                };
                 attrs.insert(key.clone(), coerced);
             }
         }

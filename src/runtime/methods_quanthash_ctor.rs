@@ -61,26 +61,8 @@ impl Interpreter {
             return Ok(out);
         }
         for item in &items {
-            let check_val = item.clone();
-            if !self.type_matches_value(constraint, &check_val) {
-                let got_type = crate::value::what_type_name(&check_val);
-                let got_repr = check_val.to_string_value();
-                let msg = format!(
-                    "Type check failed in binding; expected {} but got {} (\"{}\")",
-                    constraint, got_type, got_repr,
-                );
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("message".to_string(), Value::str(msg.clone()));
-                attrs.insert("operation".to_string(), Value::str_from("binding"));
-                attrs.insert("got".to_string(), check_val.clone());
-                attrs.insert(
-                    "expected".to_string(),
-                    Value::package(Symbol::intern(constraint)),
-                );
-                let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
-                let mut err = RuntimeError::new(msg);
-                err.exception = Some(Box::new(ex));
-                return Err(err);
+            if !self.type_matches_value(constraint, item) {
+                return Err(self.type_check_binding_failure(constraint, item));
             }
         }
         Ok(items)

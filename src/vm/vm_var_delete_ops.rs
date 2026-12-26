@@ -785,6 +785,10 @@ impl Interpreter {
         } else {
             idx
         };
+        let idx = match self.place_env_get(place, &var_name).cloned() {
+            Some(held) => self.quanthash_changed_subscript(&held, idx)?,
+            None => idx,
+        };
         // Save idx for unmark step (idx is consumed by delete_from_container)
         let idx_for_unmark = idx.clone();
         let result = if let Some(container) = self.place_env_get_mut(place, &var_name) {
@@ -999,6 +1003,7 @@ impl Interpreter {
         let idx = Self::range_as_keys(&target, idx);
         self.validate_object_hash_index(&target, &idx)?;
         let idx = self.object_hash_delete_key(&target, idx);
+        let idx = self.quanthash_changed_subscript(&target, idx)?;
         let result = Self::delete_from_container(&mut target, idx, "Any")?;
         self.stack.push(result);
         Ok(())
