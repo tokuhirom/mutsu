@@ -922,7 +922,40 @@ impl Compiler {
             body(self);
             return;
         }
-        self.with_value_let_frame(stmts, |c| c.with_succeed_barrier(stmts, true, body));
+        self.with_branch_routine_scope(stmts, |c| {
+            c.with_value_let_frame(stmts, |c| c.with_succeed_barrier(stmts, true, body))
+        });
+    }
+
+    /// Open the scope that ends the routines the block `body` declares. A
+    /// `while`/`loop`/`repeat` has one for all iterations, as a `for` has
+    /// (`ForLoopSpec::body_declares_routines`).
+    // Cost: O(n), n = top-level statements.
+    pub(super) fn open_routine_scope(&mut self, body: &[Stmt]) -> Option<usize> {
+        Self::branch_declares_routine(body)
+            .then(|| self.code.emit(OpCode::RoutineScope { body_end: 0 }))
+    }
+
+    /// Close what [`Self::open_routine_scope`] opened, if it opened one.
+    // Cost: O(1).
+    pub(super) fn close_routine_scope(&mut self, scope: Option<usize>) {
+        if let Some(idx) = scope {
+            self.code.patch_routine_scope_end(idx);
+        }
+    }
+
+    /// Bracket `body`, the code of the block `stmts`, so that a `sub`/`proto`
+    /// the block declares ends with it. For a block that is compiled in line
+    /// under no scope opcode which takes the routines back itself.
+    // Cost: O(n), n = top-level statements, besides `body`.
+    pub(super) fn with_branch_routine_scope(
+        &mut self,
+        stmts: &[Stmt],
+        body: impl FnOnce(&mut Self),
+    ) {
+        let scope = self.open_routine_scope(stmts);
+        body(self);
+        self.close_routine_scope(scope);
     }
 
     /// Bracket `body`, which leaves the value of the block `stmts` on the

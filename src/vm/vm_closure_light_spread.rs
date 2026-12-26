@@ -1,5 +1,6 @@
 //! The arguments of a light closure call that has a `|slip` among them.
 
+use super::vm_closure_light_def_bind::{light_def_arg_is_object, light_def_arg_is_plain_value};
 use super::*;
 
 /// The positional arguments a call's `|slip`s spread into.
@@ -47,6 +48,41 @@ impl SpreadArgs {
                 })
                 .collect();
         (!items.iter().any(is_pair)).then_some(Self::Items(items))
+    }
+
+    /// Lay `args`, the arguments of a call that names none, out in the slots
+    /// of `params`: the arguments, then the items of the one it takes apart.
+    /// `None` when the general binder has to answer: an argument that is no
+    /// list of exactly that many items (an error, or a value with a `.Capture`
+    /// of its own), one not read yet, or an item that is no plain value: a
+    /// container, or a Pair (a named part).
+    // Cost: O(a + p), a = arguments, p = parts.
+    pub(super) fn parts(
+        params: &crate::param_parts_shape::LightPartsParams,
+        args: &[Value],
+    ) -> Option<Self> {
+        if args.len() + params.parts != params.params.len() {
+            return None;
+        }
+        let whole = args[params.whole].unwrap_varref();
+        if whole.holds_unread_list() {
+            return None;
+        }
+        let whole = whole.deref_container().into_descalarized();
+        let (items, kind) = whole.as_array()?;
+        if items.len() != params.parts
+            || kind == crate::value::ArrayKind::Lazy
+            || !items
+                .iter()
+                .all(|item| light_def_arg_is_object(item) || light_def_arg_is_plain_value(item))
+        {
+            return None;
+        }
+        let mut slots = Vec::with_capacity(params.params.len());
+        slots.extend_from_slice(args);
+        slots[params.whole] = whole.clone();
+        slots.extend(items.iter().cloned());
+        Some(Self::Items(slots))
     }
 
     /// Lay `args`, the arguments of a call without a slip, out in the order

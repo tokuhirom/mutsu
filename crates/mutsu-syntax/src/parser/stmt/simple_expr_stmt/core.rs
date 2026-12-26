@@ -485,7 +485,15 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         // Reject binding to a literal (`0 := 1`) or a function call (`f() := 2`)
         // — neither is a bindable container. → X::Bind
         if is_literal_expr(&expr) || matches!(expr, Expr::Call { .. }) {
-            return Err(PError::no_bind_target(input));
+            // A core term reads as its value: `pi := 3`.
+            return Err(match crate::parser::outer_redecl::core_term_rebind(input) {
+                Some(crate::ast::parse_failure::ParseFailure {
+                    message,
+                    exception: Some(exception),
+                    ..
+                }) => PError::fatal_with_exception_at(message.into_owned(), exception, input),
+                _ => PError::no_bind_target(input),
+            });
         }
         let r = if let Some(stripped) = rest.strip_prefix("::=") {
             stripped

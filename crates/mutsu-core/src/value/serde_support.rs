@@ -30,6 +30,7 @@ enum SerValue {
     GenericRange {
         start: Box<SerValue>,
         end: Box<SerValue>,
+        written: Option<Box<(SerValue, SerValue)>>,
         excl_start: bool,
         excl_end: bool,
     },
@@ -264,6 +265,10 @@ fn value_to_ser(v: &Value) -> Result<SerValue, String> {
         } => Ok(SerValue::GenericRange {
             start: Box::new(value_to_ser(start)?),
             end: Box::new(value_to_ser(end)?),
+            written: match v.range_written_ends() {
+                Some((start, end)) => Some(Box::new((value_to_ser(start)?, value_to_ser(end)?))),
+                None => None,
+            },
             excl_start,
             excl_end,
         }),
@@ -497,11 +502,13 @@ fn ser_to_value(sv: SerValue) -> Value {
         SerValue::GenericRange {
             start,
             end,
+            written,
             excl_start,
             excl_end,
         } => Value::from_repr(ValueRepr::GenericRange {
             start: Arc::new(ser_to_value(*start)),
             end: Arc::new(ser_to_value(*end)),
+            written: written.map(|ends| Box::new((ser_to_value(ends.0), ser_to_value(ends.1)))),
             excl_start,
             excl_end,
         }),

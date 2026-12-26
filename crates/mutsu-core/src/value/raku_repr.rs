@@ -912,7 +912,10 @@ fn raku_value_node(v: &Value) -> String {
             // placeholder rather than throwing `X::Seq::Consumed` — unlike
             // `.Str`/`.gist`, which do throw (docs/adr/0034).
             if items.is_consumed() {
-                return "Seq.new()".to_string();
+                return match items.view() {
+                    crate::value::SeqView::ItemSeq => "$(Seq.new())".to_string(),
+                    _ => "Seq.new()".to_string(),
+                };
             }
             let inner = items.iter().map(raku_value).collect::<Vec<_>>().join(", ");
             let rendered = if items.len() == 1 {
@@ -1550,6 +1553,14 @@ pub fn native_int_coerce_method(target: &Value, type_name: &str) -> Result<Value
                 return Err(RuntimeError::new("Division by zero in Rat coercion"));
             }
             NumBigInt::from(n / d)
+        }
+        ValueView::FatRat(n, d) if d != 0 => NumBigInt::from(n / d),
+        ValueView::BigRat(n, d) if !num_traits::Zero::is_zero(d) => n / d,
+        // The callers have refused one with an imaginary part.
+        ValueView::Complex(re, _) => return native_int_coerce_method(&Value::num(re), type_name),
+        // A `Match` numifies through its text.
+        _ if target.is_match_instance() => {
+            return native_int_coerce_method(&Value::str(target.to_string_value()), type_name);
         }
         _ => {
             // `Cool.int8` & co. are `self.Numeric.int8`: a List, Array or Hash

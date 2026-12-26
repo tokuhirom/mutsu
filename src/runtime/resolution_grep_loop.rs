@@ -777,10 +777,8 @@ impl Interpreter {
                 Ok(())
             });
 
-            self.leave_inline_loop_env(saved);
-            if loop_result.is_ok() {
-                self.coherence.record_eager_block_free_var_writeback(code, &data.params);
-            }
+            let written = loop_result.is_ok().then_some((&**code, &data.params[..]));
+            self.leave_inline_loop_env(saved, written);
             loop_result?;
             // A chunked grep has no one-to-one element/slot mapping.
             let matched = (arity == 1).then_some(matched);

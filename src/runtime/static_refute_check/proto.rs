@@ -91,6 +91,32 @@ impl<'ast> Survey<'ast> {
         later
     }
 
+    /// Whether the unit's own scope declares the routine `site` names before
+    /// the call.
+    // Cost: O(r), r = routines of the unit.
+    pub(super) fn declared_in_unit_scope_before(&self, site: &Site<'ast>) -> bool {
+        self.routines
+            .iter()
+            .any(|r| r.scope == 0 && r.name == site.name && r.order < site.order)
+    }
+
+    /// Whether the scope `scope` holds every routine of the name `name` the
+    /// unit declares, all `sub`s, and neither the core's candidates nor a
+    /// `&name` reference can add to them.
+    // Cost: O(r), r = routines of the unit.
+    pub(super) fn whole_family(&self, name: &str, scope: u32) -> bool {
+        !self.imports
+            && !self.code_refs.contains(name)
+            && !Interpreter::is_builtin_function(name)
+            && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
+            && !Interpreter::is_test_function_name(name)
+            && self
+                .routines
+                .iter()
+                .filter(|r| r.name == name)
+                .all(|r| r.scope == scope && matches!(r.stmt, Stmt::SubDecl { .. }))
+    }
+
     /// Whether every routine of the name `name` the unit declares is a `multi`
     /// (or it declares none): such a call can still be in the family of a
     /// proto outside the unit.

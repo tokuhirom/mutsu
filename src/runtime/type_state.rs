@@ -352,7 +352,8 @@ pub(crate) struct TypeState {
     pub(crate) user_declared_classes: std::sync::Arc<rustc_hash::FxHashSet<String>>,
     /// Whether the program declared a subset under a name the core scalar
     /// type check answers by itself (`subset Int of Any where ...`): that
-    /// check then must not short-cut past the subset's `where` (#19013).
+    /// check then must not short-cut past the subset's `where` (#19013). Never
+    /// reset; see [`Self::subsets_keep_core_names`].
     pub(crate) core_scalar_name_subset: bool,
     /// What a user `trait_mod:<is>` handler mixed in while it ran
     /// (ADR-21711 E4); see [`TraitWritebackCapture`](crate::runtime::trait_capture::TraitWritebackCapture).
@@ -371,6 +372,15 @@ pub(crate) struct TypeState {
 }
 
 impl TypeState {
+    /// Whether every subset declared so far leaves the core and native scalar
+    /// type names (`Int`, `str`, `int32`, ...) meaning the core types, so a
+    /// typed store may settle a constraint of such a name by the value's tag.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn subsets_keep_core_names(&self) -> bool {
+        !self.core_scalar_name_subset
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             open_role_group: None,

@@ -221,7 +221,8 @@ pub fn reject_duplicate_methods(
             continue;
         };
         if entry.private {
-            if entry.claim == Claim::Only && !private.insert(entry.name.clone()) {
+            // A `multi` makes no difference: the second `!p` is refused.
+            if !private.insert(entry.name.clone()) {
                 let name = &entry.name;
                 let error = refusal(
                     "X::Comp::AdHoc",

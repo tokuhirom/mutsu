@@ -384,7 +384,7 @@ impl Interpreter {
                 None
             };
             let by_proto: callees::Callee<'_>;
-            let inner;
+            let inner: callees::Callee<'_>;
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 _ if let Some(proto) = &unit_proto
@@ -415,8 +415,12 @@ impl Interpreter {
                     _ => continue,
                 },
                 Some(None) => continue,
-                Some(Some(declared)) => {
-                    inner = (Rules::Only, vec![declared], vec![false]);
+                // Candidates around the unit join a nested family.
+                Some(Some((Rules::Multi, ..))) if !self.nothing_outside_declares(site.name) => {
+                    continue;
+                }
+                Some(Some(callee)) => {
+                    inner = callee;
                     (&inner.0, &inner.1, &inner.2)
                 }
                 None => match callees.get(site.name) {

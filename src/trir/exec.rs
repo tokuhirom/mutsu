@@ -282,7 +282,7 @@ impl Interpreter {
                 }
                 TrOp::ItemizeObj => {
                     let v = self.opop();
-                    self.trir.os.push(Self::itemize_scalar_store_value(v));
+                    self.trir.os.push(Self::assigned_scalar_value(v));
                 }
                 TrOp::BoxI => {
                     let v = self.ipop();
