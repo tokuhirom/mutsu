@@ -203,6 +203,11 @@ impl Compiler {
                 decl_id,
                 ..
             } => (*name, Some(is_lexical.then_some(*decl_id))),
+            // A package's subset is registered as it is spelled; a block's `my
+            // subset` may take the name over (#24157).
+            Stmt::SubsetDecl {
+                name, is_my: false, ..
+            } => (*name, Some(None)),
             // Under a core type's name it is registered by its site, too, and
             // checks go by that key (#24373).
             Stmt::SubsetDecl {
