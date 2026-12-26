@@ -160,7 +160,11 @@ fn handle(target: &Value, _args: &[Value]) -> Answer {
     if let Some(syms) = attributes.get("globalish-symbols") {
         handle_attrs.insert("globalish-symbols".to_string(), syms.clone());
     }
-    if let Some(name) = attributes.get("short-name") {
+    // A second unit of one module name has a unit name of its own.
+    if let Some(name) = attributes
+        .get("unit-name")
+        .or_else(|| attributes.get("short-name"))
+    {
         handle_attrs.insert("unit-name".to_string(), name.clone());
     }
     Some(Ok(Value::make_instance(
@@ -241,6 +245,11 @@ fn globalish_package(
     // A unit built over a stash contributes the stash itself.
     if let Some(unit) = stash_unit(target) {
         return Some(Ok(unit));
+    }
+    if let Some(Some(unit)) = attr(target, "unit-name")
+        && let Some(globalish) = interp.second_unit_globalish(&unit.to_string_value())
+    {
+        return Some(Ok(globalish));
     }
     let symbols = attr(target, "globalish-symbols")?;
     // The loaded units' merged stash lists their routines (ADR-21203).

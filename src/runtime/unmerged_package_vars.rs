@@ -58,7 +58,18 @@ impl Interpreter {
             .get(&top)
             && !crate::sym_in!(top, "EXPORT" | "EXPORTHOW")
         {
-            if self.unit_is_running(unit) {
+            // The declaring module's own code means its lexical package, also
+            // beside a global package of the spelling.
+            if let Some(own) = self.lexical_package_key(name.as_str()) {
+                return self
+                    .lexicals
+                    .our_table()
+                    .contains_key(own.as_str())
+                    .then_some(own);
+            }
+            // Any other code means the global package, when there is one: the
+            // lexical one's variables are stored apart from it.
+            if self.unit_is_running(unit) || self.types.is_known_package(top.as_str()) {
                 return None;
             }
             let split = split_qualified_var(name)?;

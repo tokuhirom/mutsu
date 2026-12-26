@@ -189,12 +189,17 @@ impl Interpreter {
                 if !repo_precomp_enabled {
                     self.module.precomp_enabled = false;
                 }
-                let loaded = self.load_module_from_repo(&short_name_str, source_path, repo_root);
+                let unit_name = self.unit_name_for_source(&short_name_str, &source_path);
+                self.note_need_only(&unit_name);
+                let loaded = self.load_module_from_repo(&unit_name, source_path, repo_root);
                 self.module.precomp_enabled = saved_precomp;
                 let precompiled = loaded?;
                 crate::runtime::cow_table_mut(&mut self.module.world.loaded_modules.write_guard())
-                    .insert(short_name_str.clone());
+                    .insert(unit_name.clone());
                 let mut attrs = HashMap::new();
+                if unit_name != short_name_str {
+                    attrs.insert("unit-name".to_string(), Value::str(unit_name));
+                }
                 attrs.insert("from".to_string(), Value::str_from("Perl6"));
                 // Same `.repo` / `.repo-id` / `.distribution` as a
                 // `resolve` of this spec reports (a module found only
