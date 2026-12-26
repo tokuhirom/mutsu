@@ -294,6 +294,8 @@ mod name_bits {
     pub(super) const COUNTED: u16 = 1 << 5;
     /// [`super::has_no_int`] knows the method.
     pub(super) const FINITE: u16 = 1 << 6;
+    /// [`super::undefined_argument::reads_type_objects`] holds.
+    pub(super) const UNDEFINED: u16 = 1 << 7;
 }
 
 // Cost: O(1) after the first call for a name.
@@ -328,6 +330,10 @@ fn name_bits_of(method: Symbol) -> u16 {
             (most_positionals(method).is_some(), name_bits::COUNTED),
             (has_no_int(method, f64::NAN), name_bits::FINITE),
             (
+                undefined_argument::reads_type_objects(method),
+                name_bits::UNDEFINED,
+            ),
+            (
                 has_position(method) || method == crate::sym!("substr"),
                 name_bits::SECOND,
             ),
@@ -359,6 +365,9 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     if bits & name_bits::COUNTED != 0
         && most_positionals(method).is_some_and(|most| has_extra(args, most))
     {
+        return true;
+    }
+    if bits & name_bits::UNDEFINED != 0 && undefined_argument::has_type_object(args) {
         return true;
     }
     let Some(first) = positional(args, 0) else {
