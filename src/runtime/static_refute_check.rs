@@ -109,10 +109,13 @@ struct Survey<'ast> {
     /// (taken, passed, `.wrap`ped) does not: rakudo refutes the call all the
     /// same.
     code_vars: HashSet<String>,
-    /// Names written as a plain `&name` reference anywhere. A `multi` written
-    /// so is not judged: the reference can add candidates
-    /// (`&p.add_dispatchee(&other)` at BEGIN time).
+    /// Names written as a plain `&name` reference anywhere.
     code_refs: HashSet<String>,
+    /// Whether the unit calls `add_dispatchee`, or a method whose name only
+    /// the run tells, or declares a `constant &q`: a `&name` can then add
+    /// candidates to a `multi` (`BEGIN &p.add_dispatchee(&other)`,
+    /// `constant &q = &p; multi sub q ...`), which is not judged.
+    adds_dispatchees: bool,
     /// Whether the unit imports names from a module (`use`, `need`,
     /// `import`), whose `multi` candidates it cannot see. `Test` exports only
     /// its own functions, which are never judged.
@@ -191,6 +194,14 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                     });
                 }
             }
+            Stmt::Use { module, .. } | Stmt::Need { module, .. } | Stmt::Import { module, .. } => {
+                self.imports |= module != "Test"
+                    && !super::undeclared_routines::module_imports_no_names(module);
+            }
+            // A `multi` declared on `constant &q = &p` joins the family of `p`.
+            Stmt::VarDecl { name, constant: Some(_), .. } if name.starts_with('&') => {
+                self.adds_dispatchees = true;
+            }
             Stmt::MethodDecl { name, .. } => {
                 *self.methods.entry(name.to_string()).or_insert(0) += 1;
             }
@@ -204,8 +215,14 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         self.flat.clear();
-        if let Expr::Feed { sink, .. } = expr {
-            self.feed_sinks.push(sink.as_ref() as *const Expr);
+        match expr {
+            Expr::Feed { sink, .. } => self.feed_sinks.push(sink.as_ref() as *const Expr),
+            Expr::DynamicMethodCall { name_expr, .. }
+            | Expr::HyperMethodCallDynamic { name_expr, .. } => {
+                // `.&foo` calls the routine it names.
+                self.adds_dispatchees |= !matches!(name_expr.as_ref(), Expr::CodeVar(_));
+            }
+            _ => {}
         }
         if let Expr::Call { name, args, .. } = expr
             && !self.feed_sinks.contains(&(expr as *const Expr))
@@ -229,11 +246,7 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                     self.type_decls.insert(name.to_string());
                 }
             }
-            NameKind::Module
-                if name != "Test" && !super::undeclared_routines::module_imports_no_names(name) =>
-            {
-                self.imports = true;
-            }
+            NameKind::Method if name == "add_dispatchee" => self.adds_dispatchees = true,
             NameKind::CodeVar => {
                 let name = name.trim_start_matches('&');
                 // `&^f` / `&:f` declares `&f` in its block.

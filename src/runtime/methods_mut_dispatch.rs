@@ -245,6 +245,13 @@ impl Interpreter {
             {
                 return Ok(target);
             }
+            // Nor has an enum's value under its own name.
+            if let Some(term) = target_var.strip_prefix('\\')
+                && !has_sigilless_meta
+                && matches!(target.view(), ValueView::Enum { key, .. } if key.as_str() == term)
+            {
+                return Ok(target);
+            }
             // Probe the live binding before the name-keyed cache (#9346).
             // A sigilless term bound to an unitemized Array has no Scalar (#17707).
             let readonly_key = crate::runtime::sigilless_readonly_key(target_var);
