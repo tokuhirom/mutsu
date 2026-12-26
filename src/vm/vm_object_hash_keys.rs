@@ -104,7 +104,7 @@ impl Interpreter {
                 }
                 Ok(())
             }
-            ValueView::Whatever | ValueView::Nil | ValueView::Sub(..) => Ok(()),
+            ValueView::Whatever | ValueView::Nil => Ok(()),
             _ => check(self, index),
         }
     }
