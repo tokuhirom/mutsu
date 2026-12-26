@@ -163,7 +163,8 @@ impl Interpreter {
     /// exception: ...") lives in `wrapper_role_gist`. The cause's own
     /// backtrace is left as the throw location, as in rakudo.
     fn await_died_error(&mut self, cause: Value) -> RuntimeError {
-        let ex = self.stamp_throw_site_backtrace(crate::runtime::promise_errors::promise_cause_value(cause));
+        let cause = self.broken_promise_cause(cause);
+        let ex = self.stamp_throw_site_backtrace(cause);
         let message = crate::runtime::promise_errors::exception_instance_of(&ex)
             .and_then(|inst| match inst.view() {
                 ValueView::Instance { attributes, .. } => attributes
