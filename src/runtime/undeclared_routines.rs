@@ -738,10 +738,19 @@ impl Interpreter {
     /// `None` when one of the modules is not loaded, so what it imports is
     /// unknown (#21406).
     // Cost: O(u * (i + v + k)), u = the uses, i = their imports, v = each
-    // module's exported symbols, k = the keys of its hook maps.
+    // module's exported symbols, k = the keys of its hook maps; a `Test::*`
+    // module adds one walk of the repository chain.
     fn loaded_use_imports(&self, uses: &[LoadedUse]) -> Option<HashSet<String>> {
         let mut names = HashSet::new();
         for used in uses {
+            // A missing `Test::*` helper is warned about and then counts as
+            // loaded (`use_module_with_tags_inner`), whatever it would have
+            // brought in.
+            if used.module.starts_with("Test::")
+                && self.resolve_module_source(&used.module).is_none()
+            {
+                return None;
+            }
             names.extend(used.imports.iter().cloned());
             names.extend(self.loaded_module_export_terms(&used.module, &used.tags)?);
             let (bare, _) = Self::split_dist_selectors(&used.module);

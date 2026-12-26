@@ -69,7 +69,9 @@ mod outer;
 mod proto;
 mod report;
 mod rules;
+
 mod subsets;
+pub(super) use rules::left_to_the_binder;
 pub(crate) use conditional::defer_past_check_phase;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
