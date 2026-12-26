@@ -63,6 +63,10 @@ pub(crate) struct RoleDef {
     pub(crate) captured_env: Option<crate::env_capture_view::CapturedScope>,
     /// Attribute var names (e.g. "!foo") that have `handles *` wildcard delegation.
     pub(crate) wildcard_handles: Vec<String>,
+    /// The arguments each role this one composes, directly or through another,
+    /// was given (`role R does P[5]`), by the composed role's name. That
+    /// role's body reads its parameters from them when it runs.
+    pub(crate) ancestor_arguments: Vec<(String, super::registration_role_arguments::RoleArguments)>,
     /// Unique identifier for this role definition instance, used to distinguish
     /// different lexical roles with the same name.
     pub(crate) role_id: u64,

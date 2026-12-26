@@ -726,7 +726,15 @@ impl Interpreter {
                             // An ancestor's body keeps its own (below).
                             let later = role.as_ref().filter(|_| !first).map(|role| (mixin_type, role));
                             self.keep_mixin_body_lexicals(role_name, later, &declared)?;
-                            self.run_composed_role_ancestor_bodies(role_name, role_name)
+                            let (names, values): (Vec<String>, Vec<Value>) =
+                                default_bindings.iter().cloned().unzip();
+                            let arguments = role
+                                .as_ref()
+                                .map(|role| role.arguments_of_ancestors(&names, &values))
+                                .unwrap_or_default();
+                            self.run_composed_role_ancestor_bodies(
+                                role_name, role_name, &arguments,
+                            )
                         });
                     self.end_scoped_fixtures(class_scope);
                     self.put_back_role_statics(role_name, first_statics);

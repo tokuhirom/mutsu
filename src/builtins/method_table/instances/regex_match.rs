@@ -47,7 +47,15 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("actions", actions_row),
     row!("caps", caps_row),
     row!("chunks", chunks_row),
-    row!("gist", gist_row),
+    // A subclass instance reaches it through [`late_answer`].
+    MethodRow {
+        owner: "Match",
+        name: "gist",
+        arity: 0,
+        handler: Handler::Interp(gist_row),
+        flags: RowFlags::OWNER_ONLY,
+        named: &[],
+    },
     row!("raku", raku_row),
     // The numeric and text views of the matched text: what `Cool` gives any
     // value, applied to `Match.Str`, so the answers are the string's own
@@ -138,7 +146,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     },
 ];
 
-/// The answer of one of `Match`'s late rows (`make`, the cursor protocol)
+/// The answer of one of `Match`'s late rows (`gist`, `make`, the cursor protocol)
 /// for a receiver of the `Match` family: a match of any kind (a plain match,
 /// a grammar cursor, an instance of a `Match` subclass) or the type object
 /// of `Match` or of a grammar. `None` for any other call, and for a method
@@ -169,6 +177,13 @@ pub(crate) fn late_answer(
             _ => false,
         };
     if !of_match_family {
+        return None;
+    }
+    // `grammar G { method gist { ... } }` answers for itself.
+    if method == crate::sym!("gist")
+        && let ValueView::Instance { class_name, .. } = target.view()
+        && interp.has_user_method_memo(class_name, method)
+    {
         return None;
     }
     crate::builtins::method_table::invoke_mro_late(
@@ -359,11 +374,38 @@ pub(crate) fn chunks(attributes: &AttrMap) -> Value {
     match_helpers::match_chunks(attributes)
 }
 
-/// `Match.gist`: the matched text in corner brackets, then the positional and
-/// named captures nested.
-// Cost: O(c + n), c = captures (recursively), n = chars of the match.
-pub(crate) fn gist(attributes: &AttrMap) -> Value {
-    Value::str(crate::runtime::utils::match_gist(attributes, 0))
+/// `Match.gist`: the text of the match in corner brackets, then the positional
+/// and named captures nested. The text of a match whose class has its own
+/// `Str` (`grammar G { method Str { ... } }`) is that method's.
+// Cost: O(c + n), c = captures (recursively), n = chars of the match, plus the
+// user's `Str` for each.
+fn gist_row(
+    interp: &mut crate::runtime::Interpreter,
+    target: &Value,
+    _args: &[Value],
+    _named: crate::builtins::method_table::Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    if !target.is_match_instance() {
+        return None;
+    }
+    let mut died = None;
+    let mut own_text = |matched: &Value| {
+        let ValueView::Instance { class_name, .. } = matched.view() else {
+            return None;
+        };
+        if died.is_some() || !interp.has_user_method_memo(class_name, crate::sym!("Str")) {
+            return None;
+        }
+        match interp.call_method_with_values(matched.clone(), "Str", Vec::new()) {
+            Ok(text) => Some(text.to_string_value()),
+            Err(err) => {
+                died = Some(err);
+                None
+            }
+        }
+    };
+    let text = crate::runtime::utils::match_gist_with(target, 0, &mut own_text);
+    Some(died.map_or(Ok(Value::str(text)), Err))
 }
 
 /// `Match.raku`: the `Match.new(...)` constructor call that rebuilds it.
@@ -438,7 +480,6 @@ attr_row_fns! {
     actions_row => actions,
     caps_row => caps,
     chunks_row => chunks,
-    gist_row => gist,
     raku_row => raku,
 }
 

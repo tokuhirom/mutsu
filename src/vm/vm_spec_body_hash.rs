@@ -270,6 +270,16 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             concat_append: false,
             element_share: false,
             ..
+        } if matches!(body.local_attr_key(*slot as usize), Some((_, true, '%'))) => {
+            (SOp::AttrHashStore(*slot), 1)
+        }
+        OpCode::IndexAssignLocal {
+            slot,
+            is_positional: false,
+            index_first: true,
+            concat_append: false,
+            element_share: false,
+            ..
         } => (SOp::HashStore(hash_local(slot)?), 1),
         OpCode::IndexAssignLocal {
             slot,

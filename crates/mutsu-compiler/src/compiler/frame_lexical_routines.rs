@@ -357,7 +357,14 @@ impl Compiler {
                 });
                 any
             };
-            if stateful || reads_outer {
+            // A regex literal calls a rule of this body as `<g>`. The rule
+            // leaves the registry when the body ends, so the routine carries
+            // it in its activation capture.
+            let calls_rule = self
+                .code
+                .lexical_rule_names()
+                .any(|rule| cf.code.regex_calls_lexsub(rule));
+            if stateful || reads_outer || calls_rule {
                 names.remove(&name);
                 continue;
             }
