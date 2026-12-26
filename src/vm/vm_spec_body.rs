@@ -735,10 +735,15 @@ impl SpecBody {
                 }
                 OpCode::CallFunc {
                     name_idx, arity: 5, ..
-                } if body.const_sym(*name_idx).as_str()
-                    == crate::lvalue_call::INDEX_ASSIGN_METHOD =>
+                } if let Some(positional) =
+                    super::vm_index_assign_method_site::index_assign_method_form(
+                        body.const_sym(*name_idx),
+                    ) =>
                 {
-                    SOp::AccessorElemStore(u16::try_from(i).ok()?)
+                    SOp::AccessorElemStore {
+                        at: u16::try_from(i).ok()?,
+                        positional,
+                    }
                 }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
                 OpCode::HyperMethodCall { .. }
