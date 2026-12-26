@@ -91,22 +91,6 @@ impl Interpreter {
     }
 
 
-    /// Whether some rule of the grammar being parsed declares the dynamic
-    /// variable `name` inside a group, so that its `VarDecl` atom owns the
-    /// initializer (see [`DEFERRED_DYNVAR_INIT`]).
-    // Cost: O(d), d = the dynamic declarations of the grammar; only asked when a
-    // declaration atom is reached inside a live rule frame.
-    pub(crate) fn grammar_dynvar_is_deferred(&self, name: &str) -> bool {
-        let key = grammar_dynvar_env_keys(name).remove(0);
-        self.regex_state
-            .grammar_rule_dynvar_decls
-            .values()
-            .flatten()
-            .filter(|decl| decl.starts_with(DEFERRED_DYNVAR_INIT))
-            .filter_map(|decl| dynamic_decl_var_key(decl))
-            .any(|declared| grammar_dynvar_env_keys(&declared)[0] == key)
-    }
-
     /// Enter one grammar rule's dynamic-variable frame. Initializers are run
     /// only for a real match, never during LTM measurement or the diagnostic
     /// failure probe. The frame marker makes the corresponding `VarDecl` atom
@@ -150,7 +134,7 @@ impl Interpreter {
 
     /// Install one frame of declarations (see [`Self::enter_grammar_rule_dynvars`]).
     // Cost: O(d), d = the declarations, plus their initializers.
-    fn enter_grammar_dynvar_decls(
+    pub(crate) fn enter_grammar_dynvar_decls(
         &mut self,
         decls: &[String],
         entry: RuleEntry<'_>,
@@ -170,9 +154,8 @@ impl Interpreter {
             // key is still owned by this frame, so what the group's atom
             // installs stays until the frame ends) and initialised by its
             // `VarDecl` atom when the group is reached.
-            let decl = decl
-                .strip_prefix(DEFERRED_DYNVAR_INIT)
-                .map_or_else(|| decl.clone(), str::to_string);
+            let deferred = decl.strip_prefix(DEFERRED_DYNVAR_INIT);
+            let decl = deferred.map_or_else(|| decl.clone(), str::to_string);
             let decl = &decl;
             let env_keys = grammar_dynvar_env_keys(&raw_key);
             for key in &env_keys {
@@ -181,6 +164,9 @@ impl Interpreter {
                 }
             }
             let main_key = env_keys[0].clone();
+            if deferred.is_some() {
+                keys.push(deferred_dynvar_scope_key(&main_key));
+            }
             if !keys.contains(&main_key) {
                 keys.push(main_key);
             }
@@ -1405,6 +1391,31 @@ fn pattern_group_depth_at(pattern: &str, at: usize) -> usize {
     depth
 }
 
+/// What a rule's frame lists beside the key `key` of a variable whose
+/// initializer waits for its group ([`DEFERRED_DYNVAR_INIT`]).
+// Cost: O(n), n = the length of `key`.
+fn deferred_dynvar_scope_key(key: &str) -> String {
+    format!("{DEFERRED_DYNVAR_INIT}{key}")
+}
+
+/// Whether the innermost live rule frame that declares the dynamic variable
+/// `name` does so inside a group, so that its `VarDecl` atom owns the
+/// initializer (see [`DEFERRED_DYNVAR_INIT`]).
+// Cost: O(f) hash probes, f = the live rule frames.
+pub(crate) fn grammar_dynvar_is_deferred(name: &str) -> bool {
+    let key = grammar_dynvar_env_keys(name).remove(0);
+    let deferred = deferred_dynvar_scope_key(&key);
+    super::regex::regex_helpers::grammar_dynvar_scope_also(&key, &deferred)
+}
+
+/// The declaration `decl` as a rule's entry binds it when a group of the rule
+/// holds it: without its initializer ([`DEFERRED_DYNVAR_INIT`]).
+// Cost: O(n), n = the length of `decl`.
+pub(crate) fn deferred_dynvar_decl(decl: &str) -> String {
+    let bare = decl.split_once('=').map_or(decl, |(name, _)| name);
+    format!("{DEFERRED_DYNVAR_INIT}{}", bare.trim())
+}
+
 /// Collect `:my $*/%*/@*… = …;` declaration substrings (main-slang code
 /// between `:my ` and the terminating `;`) from a rule pattern.
 ///
@@ -1450,8 +1461,7 @@ pub(super) fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
             if pattern_group_depth_at(pattern, pattern.len() - at.len()) == 0 {
                 out.push(decl.trim().to_string());
             } else {
-                let bare = decl.split_once('=').map_or(decl, |(name, _)| name);
-                out.push(format!("{DEFERRED_DYNVAR_INIT}{}", bare.trim()));
+                out.push(deferred_dynvar_decl(decl));
             }
         }
     }

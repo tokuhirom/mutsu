@@ -729,6 +729,11 @@ pub(crate) struct ModuleState {
     /// mainline subs do in `MAINLINE_UNIT_KEY`'s bucket (ADR-0024). A fresh
     /// key per `EVAL` run, so two units never share cells.
     pub(crate) eval_unit_capture_key: Option<std::sync::Arc<str>>,
+    /// The key of the `EVAL` unit around the running package body, whose own
+    /// [`Self::eval_unit_capture_key`] is `None`: a sub of the package takes
+    /// the variables of the code that called the `EVAL` into that bucket, and
+    /// nothing else.
+    pub(crate) eval_package_capture_key: Option<std::sync::Arc<str>>,
     /// Source of [`Self::eval_unit_capture_key`].
     pub(crate) eval_unit_counter: u64,
     /// Classes whose declaration died while an `EVAL` unit was compiling it
@@ -1023,6 +1028,7 @@ impl ModuleState {
             eval_unit_block_depth: 0,
             eval_unit_routine_depth: 0,
             eval_unit_capture_key: None,
+            eval_package_capture_key: None,
             eval_unit_counter: 0,
             eval_failed_classes: HashSet::new(),
             eval_prerun_modules: HashSet::new(),
@@ -1135,6 +1141,7 @@ impl ModuleState {
             eval_unit_block_depth: self.eval_unit_block_depth,
             eval_unit_routine_depth: self.eval_unit_routine_depth,
             eval_unit_capture_key: self.eval_unit_capture_key.clone(),
+            eval_package_capture_key: self.eval_package_capture_key.clone(),
             eval_unit_counter: self.eval_unit_counter,
             eval_failed_classes: HashSet::new(),
             eval_prerun_modules: self.eval_prerun_modules.clone(),

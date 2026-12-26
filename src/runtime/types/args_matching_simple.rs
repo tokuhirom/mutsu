@@ -74,11 +74,14 @@ impl Interpreter {
             return Ok(None);
         }
         // A constraint that still needs resolving (a type capture, a package
-        // alias, a generic) is the general walk's to resolve.
+        // alias, a generic, a type its scope spells otherwise) is the general walk's to resolve.
         if param_defs.iter().any(|pd| {
             pd.type_constraint
                 .as_deref()
-                .is_some_and(|tc| self.try_resolved_type_capture_name(tc).is_some())
+                .is_some_and(|tc| {
+                    self.try_resolved_type_capture_name(tc).is_some()
+                        || self.written_param_constraint(pd, tc).is_some()
+                })
         }) {
             return Ok(None);
         }

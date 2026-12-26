@@ -501,6 +501,17 @@ impl Interpreter {
                 if *multi && !self.module.suppress_exports {
                     self.refresh_exported_multi_family(&resolved_name, &[], None);
                 }
+                if !is_hoisted_pass {
+                    for key in compiled_routine_keys {
+                        if let Some(compiled) = compiled_fns.get_lazy(key) {
+                            self.capture_eval_caller_in_package(
+                                code,
+                                &resolved_name,
+                                compiled.get(),
+                            );
+                        }
+                    }
+                }
                 return Ok(());
             }
             // ADR-0041 §9: remember what this hoist-pass registration is about
@@ -985,10 +996,17 @@ impl Interpreter {
             // subs share `MAINLINE_UNIT_KEY`, while sibling blocks are distinct
             // scopes that may each declare the same name — so a block-declared
             // sub gets a `UNIT<block ...>` bucket per declaration.
+            // A sub of a package an `EVAL` unit declares takes the variables
+            // of the code that called the `EVAL`; the unit's and the package's
+            // own are in the package store.
+            let of_eval_package = self.module.eval_unit_capture_key.is_none();
             let capture_bucket: Option<String> = if self.at_eval_unit_top_level()
                 && !self.module.module_load_active()
-                && !self.io.is_thread_clone()
-                && let Some(key) = self.module.eval_unit_capture_key.clone()
+                && let Some(key) = self
+                    .module
+                    .eval_unit_capture_key
+                    .as_ref()
+                    .or(self.module.eval_package_capture_key.as_ref())
             {
                 // An EVAL unit's own top level is a scope of its own: its
                 // named subs capture the unit's variables in a bucket per run,
@@ -1067,8 +1085,9 @@ impl Interpreter {
                 // A scope no sibling shares: the program's mainline and an EVAL
                 // unit's own top level (one bucket per run), as against a bare
                 // block, whose siblings may declare the same names.
-                let is_whole_unit_scope = unit_key == crate::runtime::MAINLINE_UNIT_KEY
-                    || unit_key.starts_with(crate::runtime::EVAL_UNIT_CAPTURE_PREFIX);
+                let is_eval_scope = unit_key.starts_with(crate::runtime::EVAL_UNIT_CAPTURE_PREFIX);
+                let is_whole_unit_scope =
+                    unit_key == crate::runtime::MAINLINE_UNIT_KEY || is_eval_scope;
                 // Union `free_var_syms` (read) AND `free_var_writes` (a
                 // write-only free var, e.g. a setter `sub set-v($x) { $v = $x
                 // }`, never appears in `free_var_syms` — see
@@ -1152,6 +1171,9 @@ impl Interpreter {
                                 .insert(name, cell);
                         });
                         captured_any = true;
+                        continue;
+                    }
+                    if of_eval_package && is_eval_scope {
                         continue;
                     }
                     // `our`/`state`/`dynamic`-declared names are excluded —
@@ -1326,29 +1348,14 @@ impl Interpreter {
                     // the same body (every iteration of the block that
                     // declares it) changes nothing; a body registered again
                     // with another bucket takes it.
-                    let bodies = (0..=signature_alternates.len())
-                        .filter_map(plan_compiled)
-                        .map(|c| c.get());
-                    for cf in bodies {
-                        let addr = std::sync::Arc::as_ptr(&cf.code) as usize;
-                        let known = self
-                            .lexicals
-                            .mainline_lexical_subs
-                            .get(&resolved_name)
-                            .and_then(|owners| owners.iter().find(|o| o.runs_code(addr)))
-                            .is_some_and(|o| o.bucket == unit_key);
-                        if known {
-                            continue;
+                    for slot in 0..=signature_alternates.len() {
+                        if let Some(compiled) = plan_compiled(slot) {
+                            self.lexicals.note_bucket_owner(
+                                &resolved_name,
+                                &unit_key,
+                                compiled.get(),
+                            );
                         }
-                        let owners =
-                            crate::runtime::cow_table_mut(&mut self.lexicals.mainline_lexical_subs)
-                                .entry(resolved_name.clone())
-                                .or_default();
-                        owners.retain(|o| !o.runs_code(addr));
-                        owners.push(crate::runtime::lexical_state::MainlineLexicalOwner::new(
-                            unit_key.clone(),
-                            cf,
-                        ));
                     }
                 }
             }
