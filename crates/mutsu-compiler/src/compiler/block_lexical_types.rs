@@ -220,6 +220,18 @@ impl Compiler {
                 Some(self.declared_class_storage_name(&spelled, false, true, id))
             }
             Some(None) if !self.in_role_body => Some(self.declared_type_name(&spelled, false)),
+            // As the registration of a `my subset` stores it.
+            None if !self.in_role_body
+                && !self.current_package.contains("::&")
+                && let Stmt::SubsetDecl {
+                    is_my: true,
+                    decl_id: id @ 1..,
+                    ..
+                } = stmt =>
+            {
+                let qualified = self.declared_type_name(&spelled, false);
+                Some(format!("{qualified}\u{0}{id}"))
+            }
             // One a routine declares is that routine's lexical.
             None if !in_global
                 && !self.in_role_body

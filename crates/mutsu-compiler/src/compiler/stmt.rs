@@ -2027,7 +2027,7 @@ impl Compiler {
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                         && !is_native_type)
                 {
-                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                    let tc_idx = self.checked_type_constant(tc);
                     // Build the display name for error messages (e.g. "a" -> "$a")
                     let display_name = if name.starts_with('@')
                         || name.starts_with('%')
@@ -2150,7 +2150,11 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
-                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                        self.emit_state_shape_mark(
+                            name,
+                            marks.shaped || !*has_initializer,
+                            has_default_trait,
+                        );
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
                         self.code.ops[guard_idx] =
@@ -2163,7 +2167,11 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
-                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                        self.emit_state_shape_mark(
+                            name,
+                            marks.shaped || !*has_initializer,
+                            has_default_trait,
+                        );
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,
@@ -5445,6 +5453,7 @@ impl Compiler {
                     let sym = Symbol::intern(variant);
                     self.code.my_declared_sym.insert(sym);
                     self.code.my_declared_enum_sym.insert(sym);
+                    self.hide_term(variant);
                 }
                 let idx = self.code.add_stmt(stmt.clone());
                 self.code.emit(OpCode::RegisterEnum(idx));

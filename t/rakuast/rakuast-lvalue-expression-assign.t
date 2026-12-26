@@ -23,7 +23,7 @@ is run(Q[my ($x, $y) = (0, 0); (1 ?? $x !! $y) = 5; "$x $y"]), '5 0', 'the true 
 is run(Q[my ($x, $y) = (0, 0); (0 ?? $x !! $y) = 5; "$x $y"]), '0 5', 'the false branch is written';
 is run(Q[my ($u, $z) = (0, 0); ($u || $z) = 9; "$u $z"]), '0 9', '|| writes the picked operand';
 is run(Q[my ($u, $z) = (1, 0); ($u && $z) = 3; "$u $z"]), '1 3', '&& writes the picked operand';
-is run(Q[my @i = 1, 2; nqp::atposref_i(@i, 0) = 5; @i.join(",")]), '5,2',
+is run(Q[use nqp; my @i = 1, 2; nqp::atposref_i(@i, 0) = 5; @i.join(",")]), '5,2',
     'an nqp op result is written';
 throws-like { run(Q[my ($u, $z) = (1, 0); (1 || $z) = 3]) }, X::Assignment::RO,
     'a picked non-container still refuses';

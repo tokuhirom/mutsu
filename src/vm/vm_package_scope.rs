@@ -102,9 +102,15 @@ impl Interpreter {
         // A package block is not the top level of the EVAL unit it sits in:
         // its routines keep their lexicals in the package store, and two
         // blocks of one unit may each declare the same name (#17944).
+        // The caller's variables still go to the unit's bucket.
         let saved_unit_capture_key = self.module.eval_unit_capture_key.take();
+        let saved_package_capture_key = match &saved_unit_capture_key {
+            Some(key) => self.module.eval_package_capture_key.replace(key.clone()),
+            None => self.module.eval_package_capture_key.clone(),
+        };
         let result = self.run_range(code, *ip + 1, body_end, compiled_fns);
         self.module.eval_unit_capture_key = saved_unit_capture_key;
+        self.module.eval_package_capture_key = saved_package_capture_key;
         // What the body declared, recorded per package: its routines read the
         // record whatever way they are entered (`declared_meta_lane` asks the
         // running package's record before the calling frames', as a unit's)

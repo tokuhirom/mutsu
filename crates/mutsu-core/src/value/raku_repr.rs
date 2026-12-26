@@ -912,7 +912,10 @@ fn raku_value_node(v: &Value) -> String {
             // placeholder rather than throwing `X::Seq::Consumed` — unlike
             // `.Str`/`.gist`, which do throw (docs/adr/0034).
             if items.is_consumed() {
-                return "Seq.new()".to_string();
+                return match items.view() {
+                    crate::value::SeqView::ItemSeq => "$(Seq.new())".to_string(),
+                    _ => "Seq.new()".to_string(),
+                };
             }
             let inner = items.iter().map(raku_value).collect::<Vec<_>>().join(", ");
             let rendered = if items.len() == 1 {

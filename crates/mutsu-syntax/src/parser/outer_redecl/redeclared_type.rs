@@ -190,15 +190,69 @@ impl Ctx {
             }
         }
         if let Stmt::EnumDecl { variants, .. } = stmt {
+            self.check_enum_values(variants, site);
             let now = DeclaredType {
                 kind: Kind::EnumValue,
                 stub: false,
                 plain: false,
-                site: 0,
+                site,
             };
             for (value, _) in variants.iter().filter(|(v, _)| !v.starts_with("__")) {
                 self.type_name_taken(value, now, lexical);
             }
+        }
+    }
+
+    /// Whether the innermost scope has the value `name` of an enum.
+    // Cost: O(1) expected.
+    pub(super) fn has_enum_value(&self, name: &str) -> bool {
+        let scope = self
+            .scopes
+            .iter()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header);
+        scope
+            .and_then(|scope| scope.types.get(name))
+            .is_some_and(|declared| declared.kind == Kind::EnumValue)
+    }
+
+    /// Checks the values of an enum, declared at `site`, against each other
+    /// and against its scope: a name that a type or another enum has already
+    /// is a worry, that of a constant an error.
+    // Cost: O(l), l = length of the values' names.
+    fn check_enum_values(&mut self, variants: &[(String, Option<Expr>)], site: u64) {
+        let scope = self
+            .scopes
+            .iter()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header);
+        let Some(scope) = scope else {
+            return;
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut taken: Vec<&str> = Vec::new();
+        let mut constant = None;
+        for (value, _) in variants.iter().filter(|(v, _)| !v.starts_with("__")) {
+            let earlier = scope.types.get(value);
+            if !seen.insert(value) || earlier.is_some_and(|t| t.site == 0 || t.site != site) {
+                taken.push(value);
+            }
+            if scope.symbols.contains_key(&format!("\\{value}")) {
+                constant.get_or_insert(value);
+            }
+        }
+        if let Some(name) = constant {
+            if self.found.is_none() {
+                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(name.clone(), self.line));
+            }
+        } else if !taken.is_empty() {
+            let symbol = taken.join(" and ");
+            let at = self.place_in_statement("enum");
+            self.worries.push(super::RedeclarationWorry {
+                symbol,
+                line: self.line_of(at),
+                at: at.unwrap_or(u32::MAX),
+            });
         }
     }
 
