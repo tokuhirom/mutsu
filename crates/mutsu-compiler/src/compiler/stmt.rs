@@ -2027,7 +2027,7 @@ impl Compiler {
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                         && !is_native_type)
                 {
-                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                    let tc_idx = self.checked_type_constant(tc);
                     // Build the display name for error messages (e.g. "a" -> "$a")
                     let display_name = if name.starts_with('@')
                         || name.starts_with('%')
@@ -2150,7 +2150,11 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
-                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                        self.emit_state_shape_mark(
+                            name,
+                            marks.shaped || !*has_initializer,
+                            has_default_trait,
+                        );
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
                         self.code.ops[guard_idx] =
@@ -2163,7 +2167,11 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
-                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                        self.emit_state_shape_mark(
+                            name,
+                            marks.shaped || !*has_initializer,
+                            has_default_trait,
+                        );
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,
@@ -3044,6 +3052,7 @@ impl Compiler {
                 let own_block = Self::body_rebinds_topic(&loop_body)
                     || !*is_statement_modifier
                         && super::body_scans::header_names_body_decl(&[Some(cond)], &loop_body);
+                let routine_scope = self.open_routine_scope(&loop_body);
                 let loop_idx = self.code.emit(OpCode::WhileLoop {
                     cond_end: 0,
                     body_end: 0,
@@ -3117,6 +3126,7 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, *is_statement_modifier);
                 }
                 self.code.patch_loop_end(loop_idx);
+                self.close_routine_scope(routine_scope);
                 if !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body) {
                     self.scope_once_sites(body_start);
                 }
@@ -3237,6 +3247,7 @@ impl Compiler {
                     self.compile_stmt(s);
                 }
                 // Layout: [CStyleLoop] [cond..] [body..] [step..]
+                let routine_scope = self.open_routine_scope(&loop_body);
                 let loop_idx = self.code.emit(OpCode::CStyleLoop {
                     cond_end: 0,
                     step_start: 0,
@@ -3275,6 +3286,7 @@ impl Compiler {
                     self.code.emit(OpCode::Pop);
                 }
                 self.code.patch_loop_end(loop_idx);
+                self.close_routine_scope(routine_scope);
                 for s in &post_stmts {
                     self.compile_stmt(s);
                 }
@@ -5401,6 +5413,7 @@ impl Compiler {
                 self.code.emit(OpCode::NoModule(name_idx));
             }
             Stmt::Need { module } => {
+                self.unit_use_ctx.note_use(module);
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 self.code.emit(OpCode::NeedModule(name_idx));
             }
@@ -5446,6 +5459,7 @@ impl Compiler {
                     let sym = Symbol::intern(variant);
                     self.code.my_declared_sym.insert(sym);
                     self.code.my_declared_enum_sym.insert(sym);
+                    self.hide_term(variant);
                 }
                 let idx = self.code.add_stmt(stmt.clone());
                 self.code.emit(OpCode::RegisterEnum(idx));

@@ -62,7 +62,7 @@ say $total;
 ";
 
 const NQP_LOOP: &str = "\
-my $n = 0;
+use nqp; my $n = 0;
 for ^7 {
     $n = $n + nqp::elems(nqp::list(1, 2, 3));
 }

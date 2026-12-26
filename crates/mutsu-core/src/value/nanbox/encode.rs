@@ -87,6 +87,7 @@ impl NanBox {
             ValueRepr::GenericRange {
                 start,
                 end,
+                written,
                 excl_start,
                 excl_end,
             } => pack_arc(
@@ -94,7 +95,7 @@ impl NanBox {
                 Arc::new(GenericRangeBox {
                     start,
                     end,
-                    written: None,
+                    written,
                     excl_start,
                     excl_end,
                 }),

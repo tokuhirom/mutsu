@@ -2251,6 +2251,11 @@ impl Interpreter {
         // is its container; the matcher is the value it holds, as for a
         // top-level `$x ~~ $type`.
         let rhs_elem = &rhs_elem.unwrap_varref().deref_container();
+        // A `Seq` element may not have run yet: match it as a `~~` of its own
+        // would be, which pulls it when the matcher reads its elements.
+        if lhs_elem.holds_seq_body() || rhs_elem.holds_seq_body() {
+            return self.vm_smart_match_into(lhs_elem, rhs_elem, err);
+        }
         crate::vm::vm_smart_match::pure_smart_match(lhs_elem, rhs_elem)
             .unwrap_or_else(|| self.smart_match_into(lhs_elem, rhs_elem, err))
     }

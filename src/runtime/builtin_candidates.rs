@@ -94,7 +94,10 @@ impl Interpreter {
             }
         };
         let parse = |src: String| {
-            let (stmts, _) = crate::parser::parse_program(&src).ok()?;
+            let (stmts, _) = crate::parser::nqp_ops::with_own_source(|| {
+                crate::parser::parse_program(&src)
+            })
+            .ok()?;
             find_routine_decl(stmts)
         };
         let mut decl = parse(src_with(&die))?;

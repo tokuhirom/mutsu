@@ -1016,7 +1016,12 @@ impl Interpreter {
                         self.param_container_copy(name, item.deref_container())?
                     }
                     None if param_is_copy => item.deref_container().detach_shared_container(),
-                    _ if param_is_copy => item.deref_container(),
+                    // `Nil` assigned to the copy's Scalar leaves the default of
+                    // a block parameter.
+                    _ if param_is_copy => copied_loop_item(
+                        item.deref_container(),
+                        spec.param_type_constraint.as_deref(),
+                    ),
                     _ => item,
                 };
                 if spec.multi_param_is_copy.contains(&true)
@@ -1037,6 +1042,15 @@ impl Interpreter {
                             data.replace_elem_raw(index, value.clone());
                             changed = true;
                             value
+                        } else if value.is_nil() {
+                            let constraint = spec
+                                .multi_param_type_constraints
+                                .get(index)
+                                .and_then(Option::as_deref);
+                            let default = copied_loop_item(value, constraint);
+                            data.replace_elem_raw(index, default.clone());
+                            changed = true;
+                            default
                         } else {
                             value
                         };
@@ -2298,4 +2312,19 @@ impl crate::runtime::lexical_state::LexicalState {
 fn batch_of(items: &[Value], idx: usize, arity: usize) -> &[Value] {
     let start = (idx * arity).min(items.len());
     &items[start..(start + arity).min(items.len())]
+}
+
+/// What an `is copy` loop parameter of type `constraint` holds for `value`:
+/// `Nil` assigned to its Scalar leaves the default, which is `Mu` for an
+/// untyped block parameter. Another type refuses `Nil` when it is checked.
+// Cost: O(1).
+fn copied_loop_item(value: Value, constraint: Option<&str>) -> Value {
+    if !value.is_nil() {
+        return value;
+    }
+    match constraint {
+        None | Some("Mu") => Value::package(crate::symbol::wk::mu()),
+        Some("Any") => Value::package(crate::symbol::wk::any()),
+        Some(_) => value,
+    }
 }

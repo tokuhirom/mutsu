@@ -1,0 +1,104 @@
+//! The methods of `Cool`, `Any` and `Mu` that no row answers for the receiver
+//! at hand, asked last of all (#24368): what every object has (`is-generic`,
+//! `serial`, `print-nl`, `bless`), and `Cool`'s numeric and text methods on an
+//! object that is a `Cool` (`StrDistance`, `Slip`, `Stash`, `IO::Path`).
+
+use super::*;
+
+impl Interpreter {
+    /// The answer of an inherited `method` on the defined value `target`, or
+    /// `None` when none of its built-in ancestors declares it here.
+    // Cost: O(m) to decline, m = classes in the invocant's MRO; else the
+    // method's own cost.
+    pub(super) fn inherited_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        // No mutsu type has a type variable left to instantiate here.
+        if method == "is-generic" && args.is_empty() {
+            return Some(Ok(Value::FALSE));
+        }
+        if !crate::runtime::types::value_is_defined(target) {
+            return None;
+        }
+        if args.is_empty() {
+            match (method, target.view()) {
+                ("serial", _) => return Some(Ok(target.clone())),
+                ("is-whitespace", ValueView::Str(text)) => {
+                    return Some(Ok(Value::truth(text.chars().all(char::is_whitespace))));
+                }
+                ("print-nl", _) => {
+                    let newline = Value::str("\n".to_string());
+                    return Some(self.call_function("print", vec![newline]));
+                }
+                _ => {}
+            }
+        }
+        let owners = self.classhow_mro_unhidden_names(target);
+        if method == "Order" && args.is_empty() && owners.iter().any(|owner| owner == "Cool") {
+            return Some(
+                self.call_method_with_values(target.clone(), "Int", Vec::new())
+                    .and_then(|int| match Self::unhandled_failure_error(&int) {
+                        Ok(()) => Ok(make_order(crate::runtime::to_int(&int).cmp(&0))),
+                        Err(err) => Err(err),
+                    }),
+            );
+        }
+        if owners.iter().any(|owner| owner == "Cool")
+            && let Some(answer) = self.cool_object_method(target, method, args)
+        {
+            return Some(answer);
+        }
+        // An only method called with another number of arguments than it takes
+        // (`5.can`).
+        let facts = owners
+            .iter()
+            .find_map(|owner| builtin_method_sigs::method_facts(owner, method))?;
+        if !facts.only {
+            return None;
+        }
+        type_object_refusal::arity_refusal(facts.signature, args).map(Err)
+    }
+
+    /// A method of `Cool` on an object without a row for it: `self.Numeric`
+    /// or `self.Str`, asked the same.
+    // Cost: the coercion's and the method's.
+    fn cool_object_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(
+            target.view(),
+            ValueView::Instance { .. } | ValueView::Slip(_)
+        ) {
+            return None;
+        }
+        if method == "Version" && args.is_empty() {
+            let text = self.call_method_with_values(target.clone(), "Str", Vec::new());
+            return Some(text.map(|text| {
+                crate::builtins::method_table::scalars::version::version_of(&text)
+            }));
+        }
+        let is_numeric_method = matches!(
+            method,
+            "Int" | "UInt" | "Num" | "Rat" | "FatRat" | "Complex" | "Real" | "Numeric" | "chr"
+        ) || undefined_numeric::is_numeric_family(method);
+        if !is_numeric_method {
+            return None;
+        }
+        let number = match target.view() {
+            ValueView::Slip(items) => Value::int(items.len() as i64),
+            _ if method == "Numeric" => return None,
+            _ => match self.call_method_with_values(target.clone(), "Numeric", Vec::new()) {
+                Ok(number) if number.is_numeric() => number,
+                Ok(_) => return None,
+                Err(err) => return Some(Err(err)),
+            },
+        };
+        Some(self.call_method_with_values(number, method, args.to_vec()))
+    }
+}

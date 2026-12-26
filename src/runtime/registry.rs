@@ -320,6 +320,11 @@ pub(crate) struct Registry {
     /// method anywhere — measured on this repo's corpus at 80 files, so the
     /// over-approximation is not hypothetical.
     pub(crate) container_binding_method_names: rustc_hash::FxHashSet<Symbol>,
+    /// Every name some user class or role has declared a method under.
+    /// Add-only like [`any_raw_invocant_method`](Self::any_raw_invocant_method):
+    /// a filter that answers "a call of this name can only reach a built-in
+    /// method" (`vm_map_grep_silent.rs`).
+    pub(crate) user_method_names: rustc_hash::FxHashSet<Symbol>,
     /// Reverse index (ADR-0019 F4c-1): owner -> every `name` for which
     /// `(owner, name)` currently has a non-empty `user_candidates` row in
     /// [`method_entries`](Self::method_entries), i.e. exactly the names

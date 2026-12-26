@@ -71,7 +71,7 @@ impl Interpreter {
 /// The error of a call that passes `args` to a method with `signature` when
 /// their number does not fit: it comes before the check of the invocant.
 // Cost: O(s + a), s = length of the signature (it is parsed), a = arguments.
-fn arity_refusal(signature: &str, args: &[Value]) -> Option<RuntimeError> {
+pub(super) fn arity_refusal(signature: &str, args: &[Value]) -> Option<RuntimeError> {
     use super::types::arity_message::{too_few_positionals, too_many_positionals};
     let (params, _) = builtin_method_sigs::signature_params(signature)?;
     let params: Vec<&crate::ast::ParamDef> = params.iter().filter(|p| !p.is_invocant).collect();
