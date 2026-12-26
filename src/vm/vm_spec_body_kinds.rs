@@ -74,7 +74,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Index
         | SOp::IndexKey
         | SOp::SubscriptAdverb(_)
-        | SOp::IndexArgKey
+        | SOp::IndexArgKey(_)
         | SOp::VarTarget
         | SOp::ExistsKey(_)
         | SOp::TypeCheck { .. }
@@ -199,7 +199,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::IndexKey
             | SOp::SubscriptAdverb(_)
             | SOp::AggAccessor(..)
-            | SOp::IndexArgKey
+            | SOp::IndexArgKey(_)
             | SOp::VarTarget
             | SOp::ExistsKey(_)
             | SOp::Make { .. }

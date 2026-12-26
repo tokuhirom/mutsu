@@ -82,7 +82,6 @@ impl Compiler {
         // decision 2), the declaring package, the enclosing distribution, and
         // `lexically_in_method` for the implicit `%_`/`@_` lexicals.
         let mut method_compiler = Compiler::new();
-        method_compiler.in_role_code = self.in_role_code;
         self.nest_static_info(&mut method_compiler, method_name);
         method_compiler.static_vessel = true;
         // The fold state alone IS shared: it is per compilation unit, and a
@@ -110,6 +109,9 @@ impl Compiler {
         method_compiler.eval_caller_vars = self.eval_caller_vars.clone();
         method_compiler.lexically_in_method = true;
         method_compiler.wraps_method_body = true;
+        // A `sub` nested in a role's method runs in the composition scope of the
+        // method that declares it (`composition_scope_of`).
+        method_compiler.in_role_code = self.in_role_code;
         // A method declared in a fatal scope fatalizes its call results, and
         // so does one whose own body holds `use fatal` anywhere (#19910).
         method_compiler.fatalize_calls = self.fatalize_active();

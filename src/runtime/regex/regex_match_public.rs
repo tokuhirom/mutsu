@@ -54,8 +54,19 @@ impl Interpreter {
 
     /// Give the variable `name`, which a pattern declares, `value` in the scope
     /// around the match.
-    // Cost: O(1) expected.
+    // Cost: O(1) expected; into a shared cell, as `store_declared_by_regex`.
     pub(crate) fn persist_regex_variable(&mut self, name: &str, value: Value) {
+        // A variable the regex closed over is shared by its cell. One of
+        // `:our` comes as the package variable's own cell.
+        let bound = matches!(value.view(), ValueView::ContainerRef(_));
+        let cell = match self.env.get(name).map(Value::view) {
+            Some(ValueView::ContainerRef(cell)) if !bound => Some(cell.clone()),
+            _ => None,
+        };
+        if let Some(cell) = cell {
+            crate::vm::store_declared_by_regex(name, &cell, &value);
+            return;
+        }
         self.env.insert(name.to_string(), value.clone());
         if let Some(set) = self.coherence.carrier_writes.as_mut() {
             set.insert(name.to_string());

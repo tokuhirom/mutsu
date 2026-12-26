@@ -36,6 +36,32 @@ impl Interpreter {
         self.stack.push(cell);
     }
 
+    /// The `$` variables among the top `n` operands of a list whose items a
+    /// loop writes (`for $s, 4 -> \e { e = 3 }`): each is its Scalar whatever
+    /// it holds, where a list literal keeps a held List or object itself.
+    // Cost: O(n) plus a cell per boxed variable.
+    pub(super) fn box_scalar_list_operands(&mut self, code: &CompiledCode, n: u32) {
+        let start = self.stack.len().saturating_sub(n as usize);
+        for at in start..self.stack.len() {
+            let ValueView::VarRef { name, value, .. } = self.stack[at].view() else {
+                continue;
+            };
+            let name = name.resolve();
+            let is_scalar = name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_');
+            if !is_scalar || name == "_" || self.name_is_readonly_binding(&name) {
+                continue;
+            }
+            let value = value.clone();
+            let slot_hint = self.stack[at].varref_slot();
+            let cell = self.capture_rw_arg_cell(code, &name, value, slot_hint);
+            self.register_slot_cell_constraint(code, slot_hint, &cell, &name);
+            self.stack[at] = cell;
+        }
+    }
+
     /// See [`OpCode::MarkReadonlyRwTail`].
     // Cost: O(1).
     pub(super) fn exec_mark_readonly_rw_tail_op(&mut self) {

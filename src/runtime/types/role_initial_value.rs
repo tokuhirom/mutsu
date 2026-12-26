@@ -134,7 +134,7 @@ impl Interpreter {
 /// The declared type of the role attribute `attr`; for `has T $.x`, the type
 /// the mixin bound to `T`.
 // Cost: O(1) expected.
-fn mixed_in_constraint(
+pub(crate) fn mixed_in_constraint(
     attr: &ClassAttributeDef,
     mixins: Option<&crate::value::MixinOverrides>,
 ) -> Option<String> {

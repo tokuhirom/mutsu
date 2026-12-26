@@ -393,6 +393,11 @@ impl Interpreter {
             // operator candidates (`builtin_op_fallback_depth`).
             compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
             compiler.seed_enclosing_lexsubs(self.carrier_regex_routines(is_eval_unit));
+            // `my &x; / a {&x = {9}} /` stores in the variable (#24508).
+            if let Some(code) = self.running_code() {
+                let slots = code.locals.iter().filter(|name| name.starts_with('&'));
+                compiler.seed_enclosing_code_vars(slots.chain(&code.outer_code_var_names));
+            }
         }
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`
         // — see the field's doc comment on `Compiler`.
