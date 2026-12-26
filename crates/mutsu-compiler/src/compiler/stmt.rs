@@ -563,6 +563,10 @@ impl Compiler {
     /// `sink` runs when the callee hands back a decontainerized value
     /// (`OpCode::SinkPopCall`, #11537).
     pub(super) fn emit_sink_pop_call(&mut self, name: Symbol) {
+        if self.stmt_unsunk {
+            self.code.emit(OpCode::Pop);
+            return;
+        }
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         self.code.emit(OpCode::SinkPopCall(name_idx));
     }
@@ -733,7 +737,10 @@ impl Compiler {
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         let shadowed = self.publish_slots_stmt_shadows(stmt);
         let value_only = self.note_value_only(Self::value_only_operand(stmt));
+        let unsunk = std::mem::take(&mut self.unsunk_tail);
+        let outer_unsunk = std::mem::replace(&mut self.stmt_unsunk, unsunk);
         self.compile_stmt_body(stmt);
+        self.stmt_unsunk = outer_unsunk;
         self.value_only_expr = value_only;
         if let Some(slots_idx) = shadowed {
             self.code.emit(OpCode::ShadowedBodySlots {
@@ -756,14 +763,17 @@ impl Compiler {
         if Self::is_feed_modifier(stmt)
             && let Some(rewritten) = self.hoist_feed_sinks(stmt)
         {
+            self.unsunk_tail = self.stmt_unsunk;
             self.compile_stmt(&rewritten);
             return;
         }
         if let Some(rewritten) = self.hoist_elsif_condition_decls(stmt) {
+            self.unsunk_tail = self.stmt_unsunk;
             self.compile_stmt(&rewritten);
             return;
         }
         if let Some(rewritten) = self.hoist_loop_condition_decls(stmt) {
+            self.unsunk_tail = self.stmt_unsunk;
             self.compile_stmt(&rewritten);
             return;
         }
@@ -903,8 +913,10 @@ impl Compiler {
                 self.compile_block_require(expr, &symbols);
             }
             Stmt::Expr(expr) => {
-                let sunk_start = super::sunk_tail::sunk_start(expr);
-                let expr = sunk_start.as_ref().unwrap_or(expr);
+                let sunk_term = (!self.stmt_unsunk)
+                    .then(|| super::sunk_tail::sunk_block_term(expr))
+                    .flatten();
+                let expr = sunk_term.as_ref().unwrap_or(expr);
                 // See `Compiler::sunk_list_assign_result` — the statement's
                 // value is about to be unconditionally discarded below, so a
                 // top-level list assignment doesn't need to build its own
@@ -945,6 +957,7 @@ impl Compiler {
                 // looked at; the fatal "Unhandled exception in code scheduled"
                 // report is a 6.d feature.
                 if Self::is_start_call(expr)
+                    && !self.stmt_unsunk
                     && !super::compile_inputs::current_language_version_starts_with("6.c")
                 {
                     self.code.emit(OpCode::MarkPromiseSink);
@@ -965,6 +978,8 @@ impl Compiler {
                     || Self::stmt_value_is_assignment(expr)
                 {
                     self.code.emit(OpCode::SinkPopAssign);
+                } else if self.stmt_unsunk {
+                    self.code.emit(OpCode::Pop);
                 } else if let Expr::Call { name, .. } = expr {
                     // A routine call's value: whether its `sink` runs depends on
                     // whether the callee hands back a container (#11537).
@@ -3164,6 +3179,7 @@ impl Compiler {
                             sugar: false,
                         };
                     }
+                    self.unsunk_tail = self.stmt_unsunk;
                     self.compile_stmt(&rewritten);
                     return;
                 }
@@ -3182,6 +3198,7 @@ impl Compiler {
                 // `-> |c` / `-> $a, |c`: the capture is declared in the body
                 // (#22777), the loop binds the positionals.
                 if let Some(desugared) = crate::rakuast::for_capture::desugar(stmt) {
+                    self.unsunk_tail = self.stmt_unsunk;
                     self.compile_stmt(&desugared);
                     return;
                 }
@@ -3291,7 +3308,11 @@ impl Compiler {
                     // i.e. `$obj.foo();`) sinks its value, and sinking an
                     // unhandled Failure throws. `true` = the value is a fresh
                     // rvalue that may run a user-defined `sink` method.
-                    self.code.emit(OpCode::SinkPop(true, true));
+                    if self.stmt_unsunk {
+                        self.code.emit(OpCode::Pop);
+                    } else {
+                        self.code.emit(OpCode::SinkPop(true, true));
+                    }
                     return;
                 }
 
@@ -3323,7 +3344,11 @@ impl Compiler {
                     // Sink context: a bare call statement sinks its value (see
                     // the identical `SinkPop(false, true)` below for the
                     // normalized mutating-call path).
-                    self.code.emit(OpCode::SinkPop(false, true));
+                    if self.stmt_unsunk {
+                        self.code.emit(OpCode::Pop);
+                    } else {
+                        self.code.emit(OpCode::SinkPop(false, true));
+                    }
                     return;
                 }
 
@@ -5958,6 +5983,7 @@ impl Compiler {
             _ => {
                 // For genuinely valueless statements (loops, say, etc.),
                 // compile normally. Any completed statement counts as success.
+                self.unsunk_tail = true;
                 self.compile_stmt(stmt);
                 self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
             }

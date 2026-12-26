@@ -1897,6 +1897,15 @@ pub struct Compiler {
     /// throws, a failed `shell` dies and a user `sink` method runs. Unset for
     /// an `EVAL`, a REPL line and a routine body, whose tail is their value.
     pub unit_tail_sinks: bool,
+    /// The next statement compiled ends a block that answers a value, or the
+    /// body of a loop that does: what it drops is not sunk (#24815).
+    /// `compile_stmt` takes the flag for its own statement.
+    pub(super) unsunk_tail: bool,
+    /// The block body this unit is compiled from ends in a loop, which a `Nil`
+    /// the runtime appended follows: the block's answer.
+    pub block_ends_in_loop: bool,
+    /// [`Self::unsunk_tail`] of the statement being compiled.
+    pub(super) stmt_unsunk: bool,
     /// Whether the unit is one statement of a class or role body. The body goes
     /// on after it, so a tail block or branch keeps a scope of its own: inlined
     /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
@@ -2898,6 +2907,9 @@ impl Compiler {
             unit_tail_on_stack: false,
             parse_time_begin_unit: false,
             unit_tail_sinks: false,
+            unsunk_tail: false,
+            block_ends_in_loop: false,
+            stmt_unsunk: false,
             body_statement_unit: false,
             in_closure_body: false,
             topic_is_outer: false,
@@ -7400,6 +7412,7 @@ impl Compiler {
                 // above rely on that leaked value being the block result. That
                 // of a *non-last* one is popped, or it would shadow the block's
                 // real tail value (the stack top wins over the topic).
+                self.unsunk_tail = self.block_ends_in_loop && i + 2 == stmts.len();
                 self.compile_routine_stmt(stmt, is_last);
             }
         }

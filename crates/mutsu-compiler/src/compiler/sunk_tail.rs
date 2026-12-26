@@ -9,7 +9,9 @@
 //! compiled as one in sink context.
 
 use super::Compiler;
-use crate::ast::{Expr, Literal, Stmt, TailSkip, last_value_stmt};
+use crate::ast::{
+    DoBlockOrigin, Expr, Literal, Stmt, TailSkip, last_value_stmt, last_value_stmt_index,
+};
 use crate::token_kind::TokenKind;
 
 /// `body` with its value sunk, or `None` when it is as it should be: it ends in
@@ -100,6 +102,10 @@ fn value_may_sink(stmt: &Stmt) -> bool {
             tail_may_sink(body) || body.iter().any(|stmt| sunk_clause(stmt).is_some())
         }
         Stmt::Block(body) => tail_may_sink(body),
+        // A loop that ends a block drops what its body answers.
+        Stmt::For { body, .. } | Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
+            tail_may_sink(body) || body.iter().any(|stmt| sunk_clause(stmt).is_some())
+        }
         Stmt::Label { stmt, .. } => value_may_sink(stmt),
         _ => false,
     }
@@ -121,11 +127,48 @@ fn expr_may_sink(expr: &Expr) -> bool {
     }
 }
 
-/// The `start { ... }` `expr`, written as a statement, with the value of its
-/// block sunk: nobody holds the promise that would keep it. `None` when the
-/// block needs no change and for any other expression.
+/// The index of the last statement written in a loop body: the phasers laid out
+/// after it follow the end of its guard.
+// Cost: O(n), n = top-level statements of `body`.
+pub(super) fn written_last(body: &[Stmt]) -> Option<usize> {
+    let end = body
+        .iter()
+        .position(|stmt| matches!(stmt, Stmt::LoopExitGuardEnd))
+        .unwrap_or(body.len());
+    last_value_stmt_index(&body[..end], TailSkip::Markers)
+}
+
+/// Whether a phaser stands last in the loop body `body`: the statement before
+/// it is sunk, also where the loop ends a routine.
+// Cost: O(k), k = trailing markers.
+pub(super) fn ends_in_phaser(body: &[Stmt]) -> bool {
+    matches!(
+        last_value_stmt(body, TailSkip::Markers),
+        Some(Stmt::Phaser { .. })
+    )
+}
+
+/// The `do { ... }` or `start { ... }` `expr`, written as a statement, with the
+/// value of its block sunk: nobody takes it, nor holds the promise that would
+/// keep it. `None` when the block needs no change and for any other expression.
 // Cost: as `sunk_body`.
-pub(super) fn sunk_start(expr: &Expr) -> Option<Expr> {
+pub(super) fn sunk_block_term(expr: &Expr) -> Option<Expr> {
+    if let Expr::DoBlock {
+        body,
+        label,
+        origin: origin @ DoBlockOrigin::SourceBlock,
+    } = expr
+    {
+        // A `let` asks for the value the block answers.
+        if Compiler::has_let_deep(body) {
+            return None;
+        }
+        return Some(Expr::DoBlock {
+            body: sunk_body(body)?,
+            label: label.clone(),
+            origin: *origin,
+        });
+    }
     if !Compiler::is_start_call(expr) {
         return None;
     }
@@ -202,6 +245,28 @@ impl Compiler {
     // Cost: O(n), n = size of `stmt`.
     pub(super) fn compile_stmt_of_sunk_block(&mut self, stmt: &Stmt) {
         self.compile_sunk_or(stmt, sunk_given(stmt).or_else(|| sunk_clause(stmt)));
+    }
+
+    /// Compile `stmt` of a block that leaves no value. The block sinks what its
+    /// last statement (`is_last`) and its `when` clauses answer, unless it is
+    /// the body of a loop that ends a routine (`unsunk`): Rakudo drops it there
+    /// (`sub f { for ^3 { fails() } }`, #24815).
+    // Cost: O(n), n = size of `stmt`.
+    pub(super) fn compile_stmt_of_dropped_block(
+        &mut self,
+        stmt: &Stmt,
+        unsunk: bool,
+        is_last: bool,
+    ) {
+        if !unsunk {
+            return self.compile_stmt_of_sunk_block(stmt);
+        }
+        if is_last || matches!(stmt, Stmt::When { .. } | Stmt::Default(_)) {
+            self.unsunk_tail = true;
+            self.compile_sunk_or(stmt, None);
+        } else {
+            self.compile_stmt_of_sunk_block(stmt);
+        }
     }
 
     /// Compile `stmt`, which is not the last statement of a block that answers

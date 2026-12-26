@@ -1253,6 +1253,8 @@ impl Compiler {
             return self.compile_stmt_discarding_value(stmt);
         }
         self.rw_tail_branch = self.rw_tail && matches!(stmt, Stmt::Given { .. });
+        // What ends a program is sunk; what ends a routine or an EVAL is not.
+        self.unsunk_tail = !self.unit_tail_sinks;
         self.compile_stmt(stmt);
         self.rw_tail_branch = false;
     }

@@ -210,9 +210,11 @@ impl Compiler {
     /// write a block-bound topic back to the enclosing scope, so a frame placed
     /// outside would read the *enclosing* topic instead of the block's value.
     pub(super) fn emit_body_let_frame(&mut self, stmts: &[Stmt], let_frame: Option<LetFrame>) {
+        let unsunk = self.stmt_unsunk;
+        let written_last = super::sunk_tail::written_last(stmts);
         let Some(frame) = let_frame else {
-            for s in stmts {
-                self.compile_stmt_of_sunk_block(s);
+            for (i, s) in stmts.iter().enumerate() {
+                self.compile_stmt_of_dropped_block(s, unsunk, Some(i) == written_last);
             }
             return;
         };
@@ -227,7 +229,7 @@ impl Compiler {
                 // `exec_let_block_op` to test.
                 self.compile_last_stmt_as_topic(s);
             } else {
-                self.compile_stmt_of_sunk_block(s);
+                self.compile_stmt_of_dropped_block(s, unsunk, Some(i) == written_last);
             }
         }
         self.code.patch_let_block_end(idx);

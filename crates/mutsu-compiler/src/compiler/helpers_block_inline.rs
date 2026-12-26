@@ -878,6 +878,7 @@ impl Compiler {
             // handled by the `stmt_nets_a_stack_value` arm above, which returns
             // before the trailing `LoadNil`.
             if is_last {
+                self.unsunk_tail = true;
                 self.compile_stmt(stmt);
             } else {
                 self.compile_stmt_discarding_value(stmt);
