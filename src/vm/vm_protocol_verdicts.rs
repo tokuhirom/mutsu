@@ -205,7 +205,7 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
             false
         }
         "fmt" | "skip" | "combinations" | "pick" | "roll" | "flatmap" | "classify"
-        | "categorize" | "nodemap" | "deepmap" | "duckmap" | "split" | "ACCEPTS"
+        | "categorize" | "nodemap" | "deepmap" | "duckmap" | "split"
             if args.len() == 1 =>
         {
             false
@@ -217,7 +217,7 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
         {
             false
         }
-        "collate" | "Supply" | "rand" if args.is_empty() => false,
+        "collate" | "Supply" if args.is_empty() => false,
         // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
         // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
         // not an absorbed Nil.
