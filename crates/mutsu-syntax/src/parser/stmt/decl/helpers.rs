@@ -276,6 +276,10 @@ pub(in crate::parser) fn register_term_symbol_from_decl_name(name: &str) {
         // at each occurrence (#19364).
         if !is_parser_keyword(name) || super::super::simple::is_statement_prefix_word(name) {
             super::super::simple::register_user_term_symbol(name);
+        } else {
+            // `my \loop = 3; say loop;`: the name is declared all the same, so
+            // that no complaint about the keyword applies to it.
+            super::super::simple::register_imported_value_term(name);
         }
     }
 }

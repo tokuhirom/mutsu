@@ -85,7 +85,7 @@ fn prefixes(source: &str, mut at: usize) -> usize {
                 return at;
             }
             symbols.len()
-        } else if matches!(word, "so" | "not") && spaced {
+        } else if matches!(word, "so" | "not" | "let" | "temp") && spaced {
             before.len() - word.len()
         } else {
             return at;

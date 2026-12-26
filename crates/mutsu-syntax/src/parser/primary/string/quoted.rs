@@ -243,7 +243,7 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 }
                 Ok(None) => {
                     let c = rest[1..].chars().next().unwrap();
-                    return Err(unrecognized_backslash_perror(c));
+                    return Err(unrecognized_backslash_perror(c).or_at(&rest[1..]));
                 }
                 Err(error) => return Err(error),
             }
@@ -369,7 +369,7 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 }
                 Ok(None) => {
                     let c = rest[1..].chars().next().unwrap();
-                    return Err(unrecognized_backslash_perror(c));
+                    return Err(unrecognized_backslash_perror(c).or_at(&rest[1..]));
                 }
                 Err(error) => return Err(error),
             }

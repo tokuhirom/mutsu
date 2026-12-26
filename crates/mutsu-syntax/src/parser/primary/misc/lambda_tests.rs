@@ -72,7 +72,7 @@ fn the_key_of_a_subscript_belongs_to_the_body() {
     assert!(is_hash("{ k => (1, 2).map: { $_ } }"));
     assert!(is_hash("{ k => (1, 2).map({ $^x }) }"));
     assert!(is_hash("{ :out{ .contains('a') }, :err('') }"));
-    assert!(is_hash("{ k => do{ $_ } }"));
+    assert!(is_hash("{ k => do { $_ } }"));
 }
 
 #[test]

@@ -80,6 +80,8 @@ struct UnitAttributes {
     by_type: HashMap<String, DeclaredAttributes>,
     /// The unit has a method, in a type or not.
     has_method: bool,
+    /// The unit has a `has`, in a type or not.
+    has_attribute: bool,
 }
 
 impl UnitAttributes {
@@ -171,6 +173,7 @@ impl<'ast> Visit<'ast> for UnitAttributes {
                 self.add(name.as_str(), body, &composes);
             }
             Stmt::MethodDecl { .. } => self.has_method = true,
+            Stmt::HasDecl { .. } => self.has_attribute = true,
             _ => {}
         }
         walk_stmt(self, stmt);
@@ -224,6 +227,8 @@ struct UndeclaredAttributes {
     in_typeless_method: bool,
     /// Whether such a method is judged.
     judges_methods: bool,
+    /// Whether a `has` that stands in no type is judged.
+    judges_declarations: bool,
     line: i64,
     found: Option<RuntimeError>,
 }
@@ -368,6 +373,22 @@ impl<'ast> Visit<'ast> for UndeclaredAttributes {
                 return;
             }
             Stmt::SetLine(line, _) => self.line = *line,
+            Stmt::HasDecl {
+                name,
+                sigil,
+                is_public,
+                is_our: false,
+                is_my: false,
+                ..
+            } if self.judges_declarations && self.enclosing.is_none() => {
+                let twigil = if *is_public { '.' } else { '!' };
+                let name = format!("{sigil}{twigil}{}", name.resolve());
+                self.report(match self.package_kind {
+                    Some(kind) => no_attributes_error(kind, name),
+                    None => no_package_error(name),
+                });
+                return;
+            }
             _ => {}
         }
         walk_stmt(self, stmt);
@@ -424,6 +445,25 @@ fn no_attributes_error(kind: PackageKind, name: String) -> RuntimeError {
     RuntimeError::typed("X::Attribute::Package", attrs)
 }
 
+/// The error for the attribute `name` declared in the mainline.
+// Cost: O(n), n = the length of `name`.
+fn no_package_error(name: String) -> RuntimeError {
+    let message =
+        format!("You cannot declare attribute '{name}' here; maybe you'd like a class or a role?");
+    let mut attrs = ValueMap::default();
+    attrs.insert("message".to_string(), Value::str(message));
+    attrs.insert("name".to_string(), Value::str(name));
+    RuntimeError::typed("X::Attribute::NoPackage", attrs)
+}
+
+/// [`check_undeclared_attributes`] for a program or a module, which nothing is
+/// around: a `has` in it that stands in no class is refused too. (An EVAL in a
+/// `BEGIN` of a class declares an attribute of that class.)
+// Cost: O(n), n = size of the unit's AST.
+pub(crate) fn check_unit_attributes(stmts: &[Stmt]) -> Result<(), RuntimeError> {
+    check_attributes(stmts, false, true)
+}
+
 /// Refuses a unit whose classes use attributes they do not declare, or whose
 /// methods use one where no class is. `in_object` tells that the unit is run
 /// where a `self` is, so that its attributes may be meant.
@@ -432,10 +472,20 @@ pub(crate) fn check_undeclared_attributes(
     stmts: &[Stmt],
     in_object: bool,
 ) -> Result<(), RuntimeError> {
+    check_attributes(stmts, in_object, false)
+}
+
+// Cost: O(n), n = size of the unit's AST.
+fn check_attributes(
+    stmts: &[Stmt],
+    in_object: bool,
+    judges_declarations: bool,
+) -> Result<(), RuntimeError> {
     let mut unit = UnitAttributes::default();
     walk_stmts(&mut unit, stmts);
     let judges_methods = unit.has_method && !in_object;
-    if unit.by_type.is_empty() && !judges_methods {
+    let judges_declarations = judges_declarations && unit.has_attribute;
+    if unit.by_type.is_empty() && !judges_methods && !judges_declarations {
         return Ok(());
     }
     let mut checker = UndeclaredAttributes {
@@ -445,6 +495,7 @@ pub(crate) fn check_undeclared_attributes(
         package_kind: None,
         in_typeless_method: false,
         judges_methods,
+        judges_declarations,
         line: 0,
         found: None,
     };
