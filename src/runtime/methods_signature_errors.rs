@@ -347,37 +347,6 @@ pub(crate) fn builtin_method_no_match(
     make_builtin_method_no_match_error(target, method_name, profile)
 }
 
-/// Build an `X::Multi::Ambiguous` error naming the dispatch target and the
-/// candidate signatures that all matched equally well.
-pub(crate) fn make_multi_ambiguous_error(
-    method_name: &str,
-    invocant_type: &str,
-    candidate_sigs: &[String],
-) -> RuntimeError {
-    let sig_lines = if candidate_sigs.is_empty() {
-        String::new()
-    } else {
-        let mut s = String::new();
-        for sig in candidate_sigs {
-            s.push_str("\n  ");
-            s.push_str(sig);
-        }
-        s
-    };
-    let msg = format!(
-        "Ambiguous call to '{}({}: )'; these signatures all match:{}",
-        method_name,
-        declared_class_name(invocant_type),
-        sig_lines
-    );
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(crate::sym!("X::Multi::Ambiguous"), attrs);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(ex));
-    err
-}
-
 /// Build an `X::Multi::NoMatch` error with a Raku-style message that names the
 /// dispatch target (invocant type + method name) and lists the candidate
 /// signatures, e.g.:

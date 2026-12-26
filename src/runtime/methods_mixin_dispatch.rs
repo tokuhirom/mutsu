@@ -429,13 +429,22 @@ impl Interpreter {
         } else {
             method
         };
+        // The older role whose candidate is the narrowest, if one is.
+        let first = if role_names.len() > 1 && !is_private_call {
+            match self.narrowest_mixin_layer(target, mixins, role_names, method, &args) {
+                Ok(first) => first,
+                Err(e) => return Some(Err(e)),
+            }
+        } else {
+            None
+        };
         let mut role_has_method = false;
         // Whether every candidate the roles supply is a `multi`: those join
         // the mixed-in value's own multi candidates, as a subclass's do, so a
         // call none of them accepts falls through to the value's dispatch
         // (`$driver but LiteralSQL` adding one `translate` candidate).
         let mut role_candidates_all_multi = true;
-        for role_name in role_names {
+        for role_name in first.iter().chain(role_names) {
             // Only what the call reads, copied out of the borrowed def: the
             // whole `RoleDef` (every method) cost ~19k Ir per call (#16215).
             // The candidates themselves are cloned only when the winner memo
@@ -471,6 +480,12 @@ impl Interpreter {
             };
             if bodies.is_empty() {
                 continue;
+            }
+            // A `multi` of a later mixin hides an only method below it, as a
+            // subclass's does.
+            if role_has_method && sole_non_multi && role_candidates_all_multi && !is_private_call {
+                role_candidates_all_multi = false;
+                break;
             }
             role_has_method = true;
             role_candidates_all_multi &= !sole_non_multi;
@@ -665,6 +680,7 @@ impl Interpreter {
                         .filter(|def| def.is_multi)
                         .map(|def| (owner, Rival::owned(def)))
                         .collect();
+                    self.dispatch.dispatch_ambiguous = false;
                     let winner = self.pick_method_winner(
                         &[Symbol::intern(role_name)],
                         &args,
@@ -672,6 +688,29 @@ impl Interpreter {
                         matching,
                         rivals,
                     );
+                    let ambiguous = if self.dispatch.dispatch_ambiguous {
+                        let type_name = crate::value::what_type_name(target);
+                        let layer = super::method_ambiguity::mixin_layer_name(&type_name, role_name);
+                        for (owner, _) in &mut self.dispatch.ambiguous_candidates {
+                            *owner = Symbol::intern(layer);
+                        }
+                        self.take_dispatch_ambiguity(&type_name, method, &args)
+                    } else {
+                        Ok(())
+                    };
+                    if let Err(e) = ambiguous {
+                        for (name, previous) in saved_role_params.into_iter().rev() {
+                            match previous {
+                                Some(previous) => {
+                                    self.env.insert(name, previous);
+                                }
+                                None => {
+                                    self.env.remove(&name);
+                                }
+                            }
+                        }
+                        return Some(Err(e));
+                    }
                     if let Some(key) = memo_key {
                         let memo = &mut self.caches.mixin_method_winner;
                         if memo.len() >= MIXIN_WINNER_MEMO_CAP {
@@ -1061,8 +1100,11 @@ impl Interpreter {
             // rakudo lists the roles' candidates on the mixin type
             // (`(Int+{R} $:: Int $x, *%_)`).
             let type_name = crate::value::what_type_name(target);
-            let mut sigs = Vec::new();
+            // The oldest layer first, down to an only method a later `multi`
+            // hides.
+            let mut layers = Vec::new();
             for role_name in role_names {
+                let layer = super::method_ambiguity::mixin_layer_name(&type_name, role_name);
                 let role_sigs = self.types.with_mixin_role_def(mixins, role_name, |role| {
                     role.methods
                         .get(lookup_name)
@@ -1070,13 +1112,15 @@ impl Interpreter {
                             overloads
                                 .iter()
                                 .filter(|def| !Self::is_runtime_stub_method_def(def))
-                                .map(|def| crate::runtime::class::format_method_def_signature(def, &type_name, None))
+                                .filter(|def| def.is_multi || layers.is_empty())
+                                .map(|def| crate::runtime::class::format_method_def_signature(def, layer, None))
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default()
                 });
-                sigs.extend(role_sigs.unwrap_or_default());
+                layers.extend(role_sigs.filter(|sigs| !sigs.is_empty()));
             }
+            let sigs: Vec<_> = layers.into_iter().rev().flatten().collect();
             let profile = self.format_call_arg_profile(&args);
             return Some(Err(
                 super::methods_signature_errors::make_multi_no_match_error_detailed(
