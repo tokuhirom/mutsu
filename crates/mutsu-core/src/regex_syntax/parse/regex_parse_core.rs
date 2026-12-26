@@ -2838,6 +2838,18 @@ impl RegexParser<'_> {
                         RegexAtom::RightWordBoundary
                     }
                     '<' => {
+                        // No assertion starts with a digit (`<1>`, `:i<1>`) or
+                        // one of `=`, `,` and `)`.
+                        if mode == RegexParseMode::Validate
+                            && chars
+                                .peek()
+                                .is_some_and(|c| matches!(c, '0'..='9' | '=' | ',' | ')'))
+                        {
+                            push_regex_sorrow(unrecognized_metachar_exception('<'));
+                            PENDING_REGEX_ERROR
+                                .with(|e| *e.borrow_mut() = Some(regex_unparseable_error()));
+                            return None;
+                        }
                         // No assertion starts with a quote (`<"b">`, `<?'b'>`).
                         if mode == RegexParseMode::Validate
                             && let Some(refused) = quoted_assertion(&chars)

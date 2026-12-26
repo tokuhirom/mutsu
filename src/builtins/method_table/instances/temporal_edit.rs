@@ -36,13 +36,13 @@ pub(super) static ROWS: &[MethodRow] = &[
 /// them (Rakudo's `clone(*%_)`).
 const fn clone_row(
     owner: &'static str,
-    handler: crate::builtins::method_table::NamedFn,
+    handler: crate::builtins::method_table::InterpFn,
 ) -> MethodRow {
     MethodRow {
         owner,
         name: "clone",
         arity: 0,
-        handler: Handler::Named(handler),
+        handler: Handler::Interp(handler),
         flags: RowFlags::ANY_NAMED,
         named: &[],
     }
@@ -77,8 +77,10 @@ fn override_own_attributes(clone: Value, named: &[Value]) -> Value {
 }
 
 /// `Date.clone(*%overrides)`; a subclass keeps its class and attributes.
-// Cost: O(a + n), a = attributes of the instance, n = named arguments.
+// Cost: O(a + n), a = attributes of the instance, n = named arguments, plus one call of a
+// callable day.
 fn date_clone_row(
+    interp: &mut Interpreter,
     target: &Value,
     _args: &[Value],
     named: Named<'_>,
@@ -96,16 +98,22 @@ fn date_clone_row(
     }
     let (year, month, day) = temporal::date_attrs(&attributes.as_map());
     let formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
+    let mut overrides = named.pairs().to_vec();
+    if let Err(error) = interp.resolve_day_from_end(&mut overrides, (year, month)) {
+        return Some(Err(error));
+    }
     Some(
-        date_clone(year, month, day, formatter, named.pairs())
+        date_clone(year, month, day, formatter, &overrides)
             .map(|v| rebless_date_result(v, class_name, &attributes))
-            .map(|v| override_own_attributes(v, named.pairs())),
+            .map(|v| override_own_attributes(v, &overrides)),
     )
 }
 
 /// `DateTime.clone(*%overrides)`; a subclass keeps its class and attributes.
-// Cost: O(a + n), a = attributes of the instance, n = named arguments.
+// Cost: O(a + n), a = attributes of the instance, n = named arguments, plus one call of a
+// callable day.
 fn datetime_clone_row(
+    interp: &mut Interpreter,
     target: &Value,
     _args: &[Value],
     named: Named<'_>,
@@ -123,10 +131,14 @@ fn datetime_clone_row(
     }
     let parts = temporal::datetime_attrs(&attributes.as_map());
     let formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
+    let mut overrides = named.pairs().to_vec();
+    if let Err(error) = interp.resolve_day_from_end(&mut overrides, (parts.0, parts.1)) {
+        return Some(Err(error));
+    }
     Some(
-        datetime_clone(parts, formatter, named.pairs())
+        datetime_clone(parts, formatter, &overrides)
             .map(|v| rebless_datetime_result(v, class_name, &attributes))
-            .map(|v| override_own_attributes(v, named.pairs())),
+            .map(|v| override_own_attributes(v, &overrides)),
     )
 }
 

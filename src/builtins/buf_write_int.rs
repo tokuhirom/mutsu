@@ -5,6 +5,8 @@
 //   method write-uint8(Buf:D: $offset, uint8 $value, $endian = NativeEndian --> Buf:D)
 //   (similarly for write-int8, write-uint16, ..., write-int128)
 
+use crate::builtins::buf_write_args::{integer_value, native_num, whole_number};
+use crate::builtins::method_table::scalars::blob_read::{endian_of, native_int};
 use crate::value::value_buf::buf_elem_width;
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -200,35 +202,24 @@ pub(crate) fn apply_buf_write(
 ) -> Result<Vec<u8>, RuntimeError> {
     if matches!(method, "write-bits" | "write-ubits") {
         check_positionals(args.len(), 3, 3)?;
-        let Some(from) = crate::runtime::Interpreter::value_to_non_negative_i64(&args[0]) else {
-            return Err(RuntimeError::new(
-                "write-ubits/write-bits expects Int offset",
-            ));
-        };
-        let Some(bits) = crate::runtime::Interpreter::value_to_non_negative_i64(&args[1]) else {
-            return Err(RuntimeError::new(
-                "write-ubits/write-bits expects Int bit count",
-            ));
-        };
-        return crate::builtins::buf_bits::write_bits(&bytes, from, bits, &args[2]);
+        let from = native_int(&args[0])?;
+        let bits = native_int(&whole_number(method, "$bits", &args[1], true)?)?;
+        let value = whole_number(method, "value", &args[2], method == "write-bits")?;
+        return crate::builtins::buf_bits::write_bits(&bytes, from, bits, &value);
     }
     check_positionals(args.len(), 2, 3)?;
-    let offset = match args[0].view() {
-        ValueView::Int(i) => i,
-        ValueView::Num(f) => f as i64,
-        _ => 0,
-    };
-    let endian = args
-        .get(2)
-        .map_or(0, crate::builtins::buf_write_num::decode_endian);
+    let offset = native_int(&args[0])?;
+    let endian = args.get(2).map_or(Ok(0), endian_of)?;
     let width = buf_elem_width(class_name);
     let mut bytes = bytes;
     if crate::builtins::buf_write_num::write_num_size(method).is_some() {
+        let value = native_num(&args[1])?;
         crate::builtins::buf_write_num::apply_write_num(
-            &mut bytes, method, offset, &args[1], endian, width,
+            &mut bytes, method, offset, &value, endian, width,
         )?;
-    } else {
-        apply_write_int(&mut bytes, method, offset, &args[1], endian, width)?;
+    } else if let Some((size, signed)) = write_int_info(method) {
+        let value = integer_value(method, &args[1], size, signed)?;
+        apply_write_int(&mut bytes, method, offset, &value, endian, width)?;
     }
     Ok(bytes)
 }

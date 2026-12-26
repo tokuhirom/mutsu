@@ -59,11 +59,27 @@ impl Interpreter {
         .then(|| format!("CORE::{constraint}"))
     }
 
+    /// [`Self::package_type_spelling`] for the name of a type object, or a type
+    /// a declaration recorded by its registered name: a core
+    /// type's plain name is that type, and not a `my class` that took the name
+    /// over, whose type object carries its storage name (#24407).
+    // Cost: as `package_type_spelling`, plus one catalog probe when a lexical
+    // type of the spelling exists.
+    pub(crate) fn type_object_spelling(&self, name: &str) -> Option<String> {
+        self.package_type_spelling(name).or_else(|| {
+            let (base, _) = strip_type_smiley(name);
+            (crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
+                && self.types.registry().has_lexical_type_key_for(base)
+                && crate::builtin_types::catalog::builtin_type_info(base).is_some())
+            .then(|| format!("CORE::{name}"))
+        })
+    }
+
     /// The name of the type object an unset attribute recorded as
     /// `constraint` holds.
     // Cost: as `nominal_type_object_name_for_constraint`.
     pub(crate) fn attr_type_object_name(&self, constraint: &str) -> String {
-        match self.package_type_spelling(constraint) {
+        match self.type_object_spelling(constraint) {
             Some(own) => self.nominal_type_object_name_for_constraint(&own),
             None => self.nominal_type_object_name_for_constraint(constraint),
         }
@@ -78,7 +94,7 @@ impl Interpreter {
         constraint: &str,
         value: &crate::value::Value,
     ) -> Result<bool, crate::value::RuntimeError> {
-        match self.package_type_spelling(constraint) {
+        match self.type_object_spelling(constraint) {
             Some(own) => self.type_matches_value_checked(&own, value),
             None => self.type_matches_value_checked(constraint, value),
         }
@@ -91,7 +107,7 @@ impl Interpreter {
         constraint: &str,
         value: &crate::value::Value,
     ) -> bool {
-        match self.package_type_spelling(constraint) {
+        match self.type_object_spelling(constraint) {
             Some(own) => self.type_matches_value(&own, value),
             None => self.type_matches_value(constraint, value),
         }

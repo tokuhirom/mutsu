@@ -314,7 +314,7 @@ pub fn attach_trailing_adverbs<'a>(input: &'a str, left: &mut Expr) -> Result<&'
 /// run the list-infix loop, which would misparse a trailing feed operator
 /// (`grep {...} ==> @b`) as part of the argument.
 pub fn sequence_only_expr(input: &str) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = range_expr(input)?;
+    let (mut rest, mut left) = structural_expr(input)?;
     let mut current_assoc_key: Option<String> = None;
     loop {
         let (r, _) = ws(rest)?;

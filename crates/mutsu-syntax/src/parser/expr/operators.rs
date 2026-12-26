@@ -134,6 +134,8 @@ pub(super) enum AdditiveOp {
     BitXor,
     StrBitOr,
     StrBitXor,
+    BoolBitOr,
+    BoolBitXor,
 }
 
 impl AdditiveOp {
@@ -145,6 +147,8 @@ impl AdditiveOp {
             AdditiveOp::BitXor => TokenKind::BitXor,
             AdditiveOp::StrBitOr => TokenKind::Ident("~|".to_string()),
             AdditiveOp::StrBitXor => TokenKind::Ident("~^".to_string()),
+            AdditiveOp::BoolBitOr => TokenKind::Ident("?|".to_string()),
+            AdditiveOp::BoolBitXor => TokenKind::Ident("?^".to_string()),
         }
     }
 }
@@ -161,6 +165,7 @@ pub(super) enum MultiplicativeOp {
     Lcm,
     BitAnd,
     StrBitAnd,
+    BoolBitAnd,
     BitShiftLeft,
     BitShiftRight,
     /// `~<` / `~>`: rakudo parses them, and dies NYI when they run.
@@ -181,6 +186,7 @@ impl MultiplicativeOp {
             MultiplicativeOp::Lcm => TokenKind::Ident("lcm".to_string()),
             MultiplicativeOp::BitAnd => TokenKind::BitAnd,
             MultiplicativeOp::StrBitAnd => TokenKind::Ident("~&".to_string()),
+            MultiplicativeOp::BoolBitAnd => TokenKind::Ident("?&".to_string()),
             MultiplicativeOp::BitShiftLeft => TokenKind::BitShiftLeft,
             MultiplicativeOp::BitShiftRight => TokenKind::BitShiftRight,
             MultiplicativeOp::StrShiftLeft => TokenKind::Ident("~<".to_string()),
@@ -309,6 +315,10 @@ fn parse_additive_op_plain(r: &str) -> Option<(AdditiveOp, usize)> {
         Some((AdditiveOp::StrBitOr, 2))
     } else if r.starts_with("~^") && !r.starts_with("~^=") {
         Some((AdditiveOp::StrBitXor, 2))
+    } else if r.starts_with("?|") && !r.starts_with("?|=") {
+        Some((AdditiveOp::BoolBitOr, 2))
+    } else if r.starts_with("?^") && !r.starts_with("?^=") {
+        Some((AdditiveOp::BoolBitXor, 2))
     } else if r.starts_with('+')
         && (!r.starts_with("++") || infix_followed_by_prefix(r))
         && !r.starts_with("+=")
@@ -391,6 +401,8 @@ fn parse_multiplicative_op_plain(r: &str) -> Option<(MultiplicativeOp, usize)> {
         Some((MultiplicativeOp::BitAnd, 2))
     } else if r.starts_with("~&") && !r.starts_with("~&=") {
         Some((MultiplicativeOp::StrBitAnd, 2))
+    } else if r.starts_with("?&") && !r.starts_with("?&=") {
+        Some((MultiplicativeOp::BoolBitAnd, 2))
     } else if r.starts_with("+<") && !r.starts_with("+<=") {
         Some((MultiplicativeOp::BitShiftLeft, 2))
     } else if r.starts_with("+>") && !r.starts_with("+>=") {
@@ -532,23 +544,6 @@ impl LogicalOp {
             LogicalOp::Max => TokenKind::Ident("max".to_string()),
             // `word_logical` builds the call of a declared operator itself.
             LogicalOp::Declared => TokenKind::Ident(String::new()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum JunctiveOp {
-    Or,  // ?|
-    And, // ?&
-    Xor, // ?^
-}
-
-impl JunctiveOp {
-    pub(super) fn token_kind(self) -> TokenKind {
-        match self {
-            JunctiveOp::Or => TokenKind::Ident("?|".to_string()),
-            JunctiveOp::And => TokenKind::Ident("?&".to_string()),
-            JunctiveOp::Xor => TokenKind::Ident("?^".to_string()),
         }
     }
 }
@@ -731,30 +726,6 @@ pub(super) fn parse_postfix_update_op(input: &str) -> Option<(PostfixUpdateOp, u
             return None;
         }
         Some((PostfixUpdateOp::Dec, 2))
-    } else {
-        None
-    }
-}
-
-pub(super) fn parse_junctive_op(input: &str) -> Option<(JunctiveOp, usize)> {
-    parse_junctive_op_plain(input)
-        .or_else(|| crate::parser::expr::operators::sequential_meta(input, parse_junctive_op_plain))
-}
-
-fn parse_junctive_op_plain(input: &str) -> Option<(JunctiveOp, usize)> {
-    // A block's `}` ending the previous line ended the statement: an
-    // operator spelled here starts a new one (`parser::stmt_ending_brace`).
-    if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
-        return None;
-    }
-    // Leave the boolean-bitwise compound-assignment forms (`?|=`, `?&=`, `?^=`)
-    // for the assignment parser so an indexed lvalue reaches it as the operand.
-    if input.starts_with("?|") && !input.starts_with("?|=") {
-        Some((JunctiveOp::Or, 2))
-    } else if input.starts_with("?&") && !input.starts_with("?&=") {
-        Some((JunctiveOp::And, 2))
-    } else if input.starts_with("?^") && !input.starts_with("?^=") {
-        Some((JunctiveOp::Xor, 2))
     } else {
         None
     }
