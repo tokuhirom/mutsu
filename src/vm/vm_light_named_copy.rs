@@ -19,11 +19,11 @@ impl Interpreter {
             None => Symbol::intern(&pd.name),
         };
         self.lexicals.unmark_readonly_sym(name_sym);
-        let constraint = pd.assignment_type_constraint();
+        let constraint = self.param_container_type(pd);
         if constraint.is_some()
             || crate::runtime::runtime_var_meta::env_type_constraint_seen_for(name_sym)
         {
-            self.bind_param_type_constraint_sym(&pd.name, name_sym, constraint);
+            self.bind_param_type_constraint_sym(&pd.name, name_sym, constraint.as_deref());
         }
     }
 }

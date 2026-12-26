@@ -1205,7 +1205,7 @@ impl Interpreter {
             // `.head(n)` only needs the first `n` elements: pull them lazily so
             // an infinite gather does not hang.
             let items = match crate::vm::vm_helpers_lazy::gather_head_bound(method, &args) {
-                Some(n) => self.force_lazy_list_vm_n(&ll, n)?,
+                Some(n) => self.lazy_prefix_as_pulled(&ll, n)?,
                 // A strict force of an infinite list (lazy pipeline / infinite
                 // sequence / closure spec) cannot terminate: raise
                 // X::Cannot::Lazy with this method's name. A pipe whose source

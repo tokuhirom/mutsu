@@ -1178,11 +1178,15 @@ impl Interpreter {
                     Some(&sym) => sym,
                     None => Symbol::intern(param_name),
                 };
-                let constraint = cf.param_defs[param_idx].assignment_type_constraint();
+                let constraint = self.param_container_type(&cf.param_defs[param_idx]);
                 if constraint.is_some()
                     || crate::runtime::runtime_var_meta::env_type_constraint_seen_for(name_sym)
                 {
-                    self.bind_param_type_constraint_sym(param_name, name_sym, constraint);
+                    self.bind_param_type_constraint_sym(
+                        param_name,
+                        name_sym,
+                        constraint.as_deref(),
+                    );
                 }
             }
             // A sigilless parameter's mutability lives in its env marks, as

@@ -143,6 +143,9 @@ impl Interpreter {
                     && *t != "cached"
             }) {
                 if !has_trait_mod {
+                    if !crate::runtime::unknown_traits::is_user_routine_trait(trait_name) {
+                        continue;
+                    }
                     return Err(crate::runtime::unknown_traits::unknown_trait_error(
                         "is", trait_name, "sub",
                     ));
@@ -170,7 +173,18 @@ impl Interpreter {
                         vm,
                         call_trait_mod("trait_mod:<is>", vec![sub_val, named_arg])
                     )
-                })?;
+                });
+                let result = match result {
+                    Err(e) if Self::is_trait_mod_no_candidate(&e) => {
+                        if !crate::runtime::unknown_traits::is_user_routine_trait(trait_name) {
+                            continue;
+                        }
+                        return Err(crate::runtime::unknown_traits::unknown_trait_error(
+                            "is", trait_name, "sub",
+                        ));
+                    }
+                    result => result?,
+                };
                 // If the trait_mod returned a modified sub (e.g. with CALL-ME mixed in),
                 // store it in the env so function dispatch can find it.
                 if matches!(result.view(), ValueView::Mixin(..)) {
