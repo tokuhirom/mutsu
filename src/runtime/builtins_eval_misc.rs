@@ -679,6 +679,7 @@ impl Interpreter {
             let depth = self.routine_stack.len();
             let line = self.current_source_line();
             let file = self.executing_source_file_sym();
+            crate::runtime::experimental_pragma::inherit(file, unit_sym);
             let package = self.current_package_sym();
             self.routine_stack
                 .side

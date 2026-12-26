@@ -906,6 +906,9 @@ impl Interpreter {
                 container_type = Some(type_obj);
                 continue;
             }
+            if kind == "is" && trait_name == "leading_docs" {
+                continue;
+            }
             return Err(super::unknown_traits::unknown_trait_error(kind, trait_name, "an attribute"));
         }
         // A handler that re-dispatched to CORE's `:rw` / `:built` candidates

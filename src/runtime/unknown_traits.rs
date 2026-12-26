@@ -109,6 +109,9 @@ struct Handlers {
     /// A handler may come from where the walk cannot see, or takes any trait.
     open: bool,
     uses_test: bool,
+    /// A candidate asks for no trait by name: a trait may be its positional
+    /// argument.
+    positional: bool,
     /// The trait names the unit's own candidates take, wherever declared.
     taken: HashSet<String>,
 }
@@ -117,6 +120,13 @@ impl Handlers {
     /// Note the traits a candidate with the parameters `params` takes.
     // Cost: O(p), p = parameters, nested aliases included.
     fn add(&mut self, params: &[ParamDef]) {
+        self.positional |= !params.iter().any(|param| param.named && param.required);
+        self.add_names(params);
+    }
+
+    /// Note the names `params` binds, those of nested aliases too.
+    // Cost: O(p), p = parameters, nested aliases included.
+    fn add_names(&mut self, params: &[ParamDef]) {
         for param in params {
             if param.slurpy || param.double_slurpy {
                 self.open = true;
@@ -125,7 +135,7 @@ impl Handlers {
                 let name = param.name.trim_start_matches(['$', '@', '%', '&']);
                 self.taken.insert(name.to_string());
                 if let Some(aliases) = &param.sub_signature {
-                    self.add(aliases);
+                    self.add_names(aliases);
                 }
             }
         }
@@ -201,6 +211,33 @@ struct UnknownTraits<'a> {
     found: Option<RuntimeError>,
 }
 
+/// The metaclass of a type declaration.
+#[derive(Clone, Copy)]
+enum TypeHow {
+    Class,
+    Grammar,
+    Role,
+    Module,
+    Package,
+    Enum,
+    Subset,
+}
+
+impl TypeHow {
+    // Cost: O(1).
+    fn name(self) -> &'static str {
+        match self {
+            TypeHow::Class => "Metamodel::ClassHOW",
+            TypeHow::Grammar => "Metamodel::GrammarHOW",
+            TypeHow::Role => "Metamodel::ParametricRoleHOW",
+            TypeHow::Module => "Metamodel::ModuleHOW",
+            TypeHow::Package => "Metamodel::PackageHOW",
+            TypeHow::Enum => "Metamodel::EnumHOW",
+            TypeHow::Subset => "Metamodel::SubsetHOW",
+        }
+    }
+}
+
 impl UnknownTraits<'_> {
     fn report(&mut self, mut error: RuntimeError) {
         if self.found.is_none() {
@@ -252,6 +289,73 @@ impl UnknownTraits<'_> {
         }
     }
 
+    /// Refuses a trait rakudo's setting knows and the metaobject `how` of the
+    /// type `name` has no method for (`module M is rw`). `built_in` are the
+    /// names of the traits it takes.
+    // Cost: O(t), t = the type's traits; O(f) once in an `EVAL`, f =
+    // registered routines.
+    fn check_unsupported(
+        &mut self,
+        name: Symbol,
+        traits: &[(String, Option<Expr>)],
+        how: TypeHow,
+    ) {
+        for (written, _) in traits {
+            let written = written.as_str();
+            if self.may_take(written) {
+                continue;
+            }
+            let packagelike = !matches!(how, TypeHow::Class | TypeHow::Grammar | TypeHow::Role);
+            let method = match written {
+                // An enum's values may be marked.
+                "rw" if matches!(how, TypeHow::Enum) => continue,
+                "rw" | "hidden" | "ctype" | "unsigned" | "nativesize"
+                    if packagelike || !matches!(written, "rw" | "hidden") =>
+                {
+                    format!("set_{written}")
+                }
+                "repr" => {
+                    let kind = match how {
+                        TypeHow::Module => "module",
+                        TypeHow::Package => "package",
+                        _ => continue,
+                    };
+                    self.report(RuntimeError::new(format!(
+                        "'{kind}' does not support custom representations"
+                    )));
+                    continue;
+                }
+                _ if packagelike
+                    && written.starts_with(char::is_uppercase)
+                    && written != "DEPRECATED"
+                    && (self.own_types.contains(written)
+                        || self.interp.may_name_declaration_type(written)) =>
+                {
+                    "add_parent".to_string()
+                }
+                _ => continue,
+            };
+            self.report(match how {
+                TypeHow::Enum if method == "add_parent" => {
+                    RuntimeError::new(format!("Base type has already been set for {name}"))
+                }
+                _ => RuntimeError::meta_method_not_found(&method, how.name()),
+            });
+        }
+    }
+
+    /// Whether a handler of the program may take the trait `name`, one the
+    /// setting knows too.
+    // Cost: as `outer_takes`.
+    fn may_take(&self, name: &str) -> bool {
+        let takes = |handlers: &Handlers| handlers.positional || handlers.taken.contains(name);
+        takes(&self.declared)
+            || self.outer.as_ref().is_some_and(|outer| {
+                let outer = outer.get_or_init(|| self.interp.reachable_is_handlers());
+                outer.open || takes(outer)
+            })
+    }
+
     fn check_routine<'n>(&mut self, traits: impl IntoIterator<Item = &'n String>, declaring: &str) {
         for name in traits {
             let core = ROUTINE_TRAITS.contains(&name.as_str())
@@ -296,7 +400,10 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                     // `box_target` is read by the class's composition, and
                     // `has $.b is buf8` names a type.
                     let buffer = *sigil == '$' && crate::known_types::buf_type_alias(name).is_some();
-                    if kind == "is" && !buffer && name != "box_target" && self.is_unknown(name) {
+                    if kind == "is"
+                        && !buffer
+                        && !matches!(name.as_str(), "box_target" | "leading_docs")
+                        && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, "an attribute"));
                     }
                 }
@@ -322,21 +429,49 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
             | Stmt::SubsetDecl {
                 name, custom_traits, ..
             } => {
+                let how = match stmt {
+                    Stmt::EnumDecl { .. } => TypeHow::Enum,
+                    _ => TypeHow::Subset,
+                };
+                self.check_unsupported(*name, custom_traits, how);
                 self.check_type(*name, custom_traits, ENUM_AND_SUBSET_TRAITS);
             }
             Stmt::RoleDecl {
                 name, custom_traits, ..
+            } => {
+                self.check_unsupported(*name, custom_traits, TypeHow::Role);
+                self.check_type(*name, custom_traits, PACKAGE_TRAITS);
             }
-            | Stmt::Package {
-                name, custom_traits, ..
-            } => self.check_type(*name, custom_traits, PACKAGE_TRAITS),
+            Stmt::Package {
+                name,
+                custom_traits,
+                kind,
+                ..
+            } => {
+                let how = match kind {
+                    crate::ast::PackageKind::Module => TypeHow::Module,
+                    crate::ast::PackageKind::Package => TypeHow::Package,
+                    crate::ast::PackageKind::Grammar => TypeHow::Grammar,
+                };
+                self.check_unsupported(*name, custom_traits, how);
+                self.check_type(*name, custom_traits, PACKAGE_TRAITS);
+            }
             Stmt::ClassDecl {
                 name,
                 parents,
                 does_parents,
                 custom_traits,
+                is_native,
+                is_grammar,
                 ..
             } => {
+                if !is_native {
+                    let how = match is_grammar {
+                        true => TypeHow::Grammar,
+                        false => TypeHow::Class,
+                    };
+                    self.check_unsupported(*name, custom_traits, how);
+                }
                 self.check_type(*name, custom_traits, PACKAGE_TRAITS);
                 let mut seen = HashSet::new();
                 for parent in parents {

@@ -4239,6 +4239,7 @@ pub mod placeholders;
 mod plain_dynamic_names;
 pub mod prefix_phaser_decls;
 pub mod react_close;
+pub mod repr_name;
 pub mod role_our_scope;
 pub mod routine_trait;
 pub mod shaped_decl;

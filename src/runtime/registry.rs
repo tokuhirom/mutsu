@@ -469,9 +469,9 @@ pub(crate) struct Registry {
     /// matches a class by short name, and keying the set that way turns that
     /// match into one probe instead of a scan of every entry.
     pub(crate) vmarray_classes: CowTable<HashSet<String>>,
-    /// `is repr('ConcBlockingQueue')` / `is repr('AsyncTask')` classes
-    /// (#11502), by name, with the REPR each declared.
-    pub(crate) async_repr_classes: Sharded<String, &'static str>,
+    /// Classes whose REPR has no table of its own (`is repr('AsyncTask')`,
+    /// #11502; `is repr('P6int')`), by name, with the REPR each declared.
+    pub(crate) named_repr_classes: Sharded<String, &'static str>,
     pub(crate) vmhash_classes: CowTable<HashSet<String>>,
     /// Classes marked `is hidden` (excluded from `.^mro` etc.).
     pub(crate) hidden_classes: CowTable<HashSet<String>>,
