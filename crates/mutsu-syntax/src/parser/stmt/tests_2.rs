@@ -344,7 +344,10 @@ fn parse_unit_main_semicolon_captures_following_mainline() {
 #[test]
 fn parse_main_semicolon_after_module_is_too_late() {
     let err = program("module AtBeginning {}; sub MAIN;").expect_err("expected parse error");
-    let class = err.exception.as_ref().map(|exception| exception.class_name());
+    let class = err
+        .exception
+        .as_ref()
+        .map(|exception| exception.class_name());
     assert_eq!(class, Some("X::UnitScope::TooLate"));
 }
 
