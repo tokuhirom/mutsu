@@ -103,6 +103,30 @@ fn assigned_accessor(expr: &Expr) -> Option<(Expr, String)> {
     (method_args.is_empty() && reads_twice).then(|| (call.invocant.clone(), name.to_string()))
 }
 
+/// Whether the slice subscript `index` selects the same elements before and
+/// after a store: a list in it may be lazy, and then ends at the length the
+/// array has.
+// Cost: O(k), k = the keys written.
+fn names_same_elements_again(index: &Expr) -> bool {
+    let Expr::ArrayLiteral(keys) = index else {
+        return true;
+    };
+    keys.iter().all(|key| {
+        matches!(
+            key,
+            Expr::Literal(_)
+                | Expr::Var(_)
+                | Expr::BareWord(_)
+                | Expr::Binary { .. }
+                | Expr::Unary { .. }
+                | Expr::PostfixOp { .. }
+                | Expr::Index { .. }
+                | Expr::Whatever
+                | Expr::WhateverCurry(..)
+        )
+    })
+}
+
 /// Whether `name` is the name of a public method, without a sigil.
 // Cost: O(1).
 fn is_method_name(name: &str) -> bool {
@@ -297,6 +321,7 @@ impl Compiler {
             || matches!(value.as_ref(), Expr::IndexBindValue(_))
             || !matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
             || !Self::for_index_is_slice(index.peel_parens())
+            || !names_same_elements_again(index.peel_parens())
         {
             return None;
         }
