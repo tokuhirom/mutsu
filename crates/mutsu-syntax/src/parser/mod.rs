@@ -1460,6 +1460,31 @@ fn symbol_after_term(source: &str, at: usize) -> Option<&'static str> {
     Some(if spaced { "Confused" } else { "Bogus postfix" })
 }
 
+/// Where rakudo reports the failure at byte `at` of `source`: what is missing
+/// after a term belongs right after the term, before the space that follows it
+/// (`say 1\u{23cf} 2`, `if 1\u{23cf} say 2`).
+// Cost: O(s), s = the white space.
+fn place_after_term(error: &PError, source: &str, at: usize) -> usize {
+    let belongs_to_term = error.messages.first().is_some_and(|message| {
+        [
+            "Two terms in a row",
+            "Missing block",
+            "Malformed initializer",
+            "Malformed my",
+            "Malformed our",
+            "Malformed state",
+            "Malformed has",
+        ]
+        .iter()
+        .any(|end| message.ends_with(end))
+    });
+    // A modifier where the block belongs is what is wrong: `if True \u{23cf}if { }`.
+    if !belongs_to_term || stmt::is_stmt_modifier_keyword(&source[at..]) {
+        return at;
+    }
+    source[..at].trim_end_matches([' ', '\t']).len()
+}
+
 /// Render one parser failure into the `ParseFailure` every consumer sees: its
 /// position in `source`, the `X::`-typed message where one of the failed
 /// alternatives diagnosed the input precisely, rakudo's `.pre`/`.post` context,
@@ -1502,12 +1527,17 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         if let Some(consumed) = e.consumed_from(source.len()) {
             // A failure in text the parser copied (an unescaped quote body)
             // counts from the end of the copy.
-            let consumed = source.floor_char_boundary(consumed);
+            let consumed = place_after_term(&e, source, source.floor_char_boundary(consumed));
             let near_offset = consumed;
             let (line_num, col_num) = line_col_at_offset(source, near_offset);
             err.set_line(Some(line_num));
             err.set_column(Some(col_num));
-            err.set_parse_pos(source[..near_offset].chars().count());
+            let pos = source[..near_offset].chars().count();
+            err.set_parse_pos(pos);
+            if e.exception.is_none() {
+                let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
+                err.set_pre_post_context(pre, post);
+            }
             // "Two terms in a row across lines" reports the failure at the
             // line that introduced the second term (matching rakudo's own
             // `at FILE:LINE`), but rakudo's `------>` snippet echoes the END

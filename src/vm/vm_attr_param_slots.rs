@@ -216,13 +216,17 @@ impl Interpreter {
                     _ => false,
                 },
                 ('@' | '%', _) => false,
+                // A `:D` attribute cannot be reset to its type object.
+                (_, Some(AttrStoreKind::Definite)) if value.is_nil() => false,
                 // The fast binders reset the attribute themselves.
                 _ if value.is_nil() => true,
-                (_, Some(AttrStoreKind::Nominal)) => self
+                (_, Some(kind @ (AttrStoreKind::Nominal | AttrStoreKind::Definite))) => self
                     .get_attr_type_constraint(owner.as_str(), bare)
                     .is_some_and(|tc| {
                         // A sized native type wraps what it stores.
                         crate::runtime::methods_object::native_scalar_default(&tc).is_none()
+                            && (kind != AttrStoreKind::Definite
+                                || crate::runtime::types::value_is_defined(&value))
                             && self.type_matches_value(&tc, &value)
                     }),
                 (_, Some(kind)) => kind.accepts(&value),

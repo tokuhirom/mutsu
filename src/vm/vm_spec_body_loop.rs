@@ -297,7 +297,7 @@ pub(super) fn while_test(
                 | SOp::SeedSet { .. }
                 | SOp::SlipRefill(_)
                 | SOp::AttrStore(_)
-                | SOp::AccessorElemStore(_)
+                | SOp::AccessorElemStore { .. }
                 | SOp::HashStore(_)
                 | SOp::Make { .. }
                 | SOp::Accessor(..)

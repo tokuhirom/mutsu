@@ -88,7 +88,7 @@ impl Interpreter {
 /// `:=`-bound cell, a `Proxy`, an itemized `Scalar` element, a varref
 /// back-reference, a bound-element marker), whose rules the full path owns.
 // Cost: O(1).
-pub(super) fn element_slot_takes_plain_store(items: &crate::gc::Gc<ArrayData>, i: usize) -> bool {
+pub(crate) fn element_slot_takes_plain_store(items: &crate::gc::Gc<ArrayData>, i: usize) -> bool {
     let len = items.len();
     if i > len {
         return false;

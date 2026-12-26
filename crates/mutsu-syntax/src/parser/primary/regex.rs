@@ -15,6 +15,7 @@
 
 mod adverbs;
 mod call_args;
+mod error_place;
 mod lit;
 mod rakuast_adverbs;
 mod scan;

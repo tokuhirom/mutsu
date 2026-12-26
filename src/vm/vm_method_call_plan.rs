@@ -435,6 +435,12 @@ impl Interpreter {
             // sources tell and the type key does not: such a plan re-checks
             // the sources on every replay (`container_params`).
             || def.param_defs.iter().any(|pd| pd.is_does_target())
+            // Whether an omitted `:$!x = Num` has its type at hand is asked per
+            // call (`omitted_type_default`), which a plan's key does not fix.
+            || def.param_defs.iter().enumerate().any(|(idx, pd)| {
+                crate::value::attr_twigil_base(&pd.name).is_some()
+                    && super::vm_type_default_param::type_default_site(def, idx).is_some()
+            })
             || !args.iter().all(plan_arg_kind_ok)
         {
             return None;
