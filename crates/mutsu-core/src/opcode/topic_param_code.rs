@@ -4,8 +4,8 @@
 //! The block's own code reads `$_` by name, which the light closure call
 //! cannot supply. A `.map` loop that hands the block one element at a time
 //! runs this twin instead: the same ops at the same places, with every read of
-//! `$_` turned into a read of slot 0. Captured variables keep their upvalue
-//! indices, so the twin runs on the closure's own captures.
+//! `$_` turned into a read of a slot after the body's own. Captured variables
+//! keep their upvalue indices, so the twin runs on the closure's own captures.
 
 use crate::opcode::{CompiledCode, OpCode};
 use std::sync::{Arc, OnceLock};
@@ -15,10 +15,26 @@ impl CompiledCode {
     /// more with its topic than read it, or has slots of its own.
     // Cost: O(n), n = the size of the chunk.
     pub fn derive_topic_param_code(&self) -> Option<Arc<CompiledCode>> {
-        if self.is_routine || self.is_whatever_code || self.writes_topic || !self.locals.is_empty()
+        self.locals
+            .is_empty()
+            .then(|| self.derive_topic_call_code())
+            .flatten()
+    }
+
+    /// [`Self::derive_topic_param_code`] for a body that may declare variables
+    /// of its own (`{ my $y = $_ * 2; $y + 1 }`): the topic's slot is the one
+    /// after theirs.
+    // Cost: O(n), n = the size of the chunk.
+    pub fn derive_topic_call_code(&self) -> Option<Arc<CompiledCode>> {
+        // A loop's topic slot has the name the twin gives its own.
+        if self.is_routine
+            || self.is_whatever_code
+            || self.writes_topic
+            || self.locals_sym.contains(&crate::symbol::wk::loop_topic())
         {
             return None;
         }
+        let slot = self.locals.len() as u32;
         let topic = crate::symbol::wk::topic();
         let mut reads = false;
         let ops: Vec<OpCode> = self
@@ -27,7 +43,7 @@ impl CompiledCode {
             .map(|op| match op {
                 OpCode::GetGlobal(name, _) if self.const_sym(*name) == topic => {
                     reads = true;
-                    OpCode::GetLocal(0)
+                    OpCode::GetLocal(slot)
                 }
                 op => op.clone(),
             })
@@ -38,7 +54,9 @@ impl CompiledCode {
         let mut twin = self.clone();
         twin.ops = ops;
         twin.is_pointy_block = true;
-        twin.locals = vec![crate::symbol::wk::loop_topic().as_str().to_string()];
+        twin.topic_in_last_slot = true;
+        twin.locals
+            .push(crate::symbol::wk::loop_topic().as_str().to_string());
         // The memos that describe the ops or the slots start over.
         twin.light_closure_shape = OnceLock::new();
         twin.topic_param_code = OnceLock::new();
@@ -58,7 +76,8 @@ impl CompiledCode {
         twin.op_scan_index = OnceLock::new();
         twin.borrow_call_sites = OnceLock::new();
         twin.compute_locals_sym();
-        twin.needs_env_sync = vec![false];
+        twin.needs_env_sync.resize(slot as usize, false);
+        twin.needs_env_sync.push(false);
         Some(Arc::new(twin))
     }
 
@@ -115,10 +134,9 @@ impl CompiledCode {
         })
     }
 
-    /// Whether this is a [`Self::derive_topic_param_code`] twin.
+    /// Whether this is a [`Self::derive_topic_call_code`] twin.
     // Cost: O(1).
     pub fn is_topic_param_code(&self) -> bool {
-        matches!(self.locals_sym.as_slice(), [only] if *only == crate::symbol::wk::loop_topic())
-            && self.is_pointy_block
+        self.topic_in_last_slot
     }
 }
