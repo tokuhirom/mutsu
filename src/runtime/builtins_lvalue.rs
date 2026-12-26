@@ -1370,11 +1370,6 @@ fn value_has_proxy_seen(
     }
 }
 
-/// The write half of `f() = value` once the routine has run: the routine
-/// handed back a container (ADR-0059) and `value` is stored through it, or
-/// it handed back a plain value and the assignment is `X::Assignment::RO`
-/// with Rakudo's `Cannot modify an immutable <Type> (<value>)` wording.
-
 impl crate::runtime::lexical_state::LexicalState {
     /// Refuse assigning to a routine-call result that is the aggregate its
     /// `is rw` tail handed back through a readonly binding (see
