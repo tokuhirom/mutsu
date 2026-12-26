@@ -5041,7 +5041,21 @@ impl Compiler {
                 if self.decl_scope_depth > 0 {
                     self.note_block_lexsubs(std::slice::from_ref(stmt));
                 }
+                if let Stmt::TokenDecl {
+                    name, is_my: true, ..
+                }
+                | Stmt::RuleDecl {
+                    name, is_my: true, ..
+                } = stmt
+                {
+                    self.note_scope_rule(*name);
+                }
                 let mut captures = self.token_decl_regex_captures(body);
+                // A recursive rule's `<name>` is the rule being declared, not
+                // one of a scope around it.
+                if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
+                    captures = Self::without_own_rule(captures, *name);
+                }
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);
                 if !qq_thunks.is_empty() {
                     let mut all = captures.as_deref().cloned().unwrap_or_default();

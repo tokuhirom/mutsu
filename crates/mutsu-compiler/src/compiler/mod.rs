@@ -1412,6 +1412,9 @@ pub struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// The `my regex` / `token` / `rule` names of the active scopes with their
+    /// scope level, which `MY::` lists as `&name`.
+    scope_rule_decls: Vec<(usize, Symbol)>,
     /// Mainline blocks whose routines may be block-lexical frame lexicals,
     /// innermost last (ADR-20766, `block_lexical_routines.rs`).
     block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
@@ -2754,6 +2757,7 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            scope_rule_decls: Vec::new(),
             block_lex_marks: Vec::new(),
             decl_transparent_levels: Vec::new(),
             unit_block_lexical_types: Default::default(),
@@ -4807,6 +4811,7 @@ impl Compiler {
         self.scope_routine_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexsub_decls.retain(|&(level, _)| level <= depth);
+        self.scope_rule_decls.retain(|&(level, _)| level <= depth);
         self.block_lexical_type_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexical_subset_decls

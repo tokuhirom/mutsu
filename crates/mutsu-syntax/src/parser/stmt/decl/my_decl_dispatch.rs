@@ -176,6 +176,25 @@ pub(super) fn try_keyword_dispatch(
     // my multi [sub] name(...) { ... }
     if let Some(r) = keyword("multi", rest) {
         let (r, _) = ws1(r)?;
+        // `my multi regex name { ... }` joins no dispatcher and binds no name
+        // (#24596): what is left is the regex, a value like an anonymous one's.
+        if ["regex", "token", "rule"].iter().any(|word| {
+            keyword(word, r)
+                .and_then(|after| ws1(after).ok())
+                .is_some_and(|(name, _)| ident(name).is_ok())
+        }) {
+            let (r, stmt) = super::super::class::token_decl(r)?;
+            let (Stmt::TokenDecl { mut body, .. } | Stmt::RuleDecl { mut body, .. }) = stmt else {
+                return Err(PError::expected("regex declaration"));
+            };
+            let stmt = body
+                .pop()
+                .ok_or_else(|| PError::expected("regex declaration"))?;
+            if apply_modifier {
+                return parse_statement_modifier(r, stmt).map(Some);
+            }
+            return Ok(Some((r, stmt)));
+        }
         // `my multi method` is a lexical multi-method declaration.  Keep the
         // `method` keyword in the method-declaration path so the resulting AST
         // retains the invocant and method declarator markers.  Treating it as

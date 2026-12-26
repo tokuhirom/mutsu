@@ -31,6 +31,7 @@ pub(crate) mod regex_helpers;
 mod regex_ignoremark;
 mod regex_interpolate;
 mod regex_left_call_graph;
+pub(crate) mod regex_held_rules;
 mod regex_lexical_ref;
 mod regex_lookbehind_flip;
 pub(crate) mod regex_token_closure;

@@ -37,6 +37,7 @@ use super::frame_lexical_ast_scan::NamedApart;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, contains_word};
 use crate::symbol::Symbol;
+use mutsu_core::regex_syntax::rule_call_sites::calls_rule;
 
 impl Compiler {
     /// Record the plain routines `stmts` declares at its top level as bindings
@@ -247,18 +248,22 @@ impl Compiler {
     /// that its code may call, by `&name`: the code is compiled when it first
     /// runs, wherever the regex is matched, so the literal holds their
     /// bindings as a closure would. A name the pattern merely mentions is
-    /// captured too, which costs an entry and changes nothing.
-    // Cost: O(1) for a pattern without a block or an interpolation, else
-    // O(n * p), n = the routines and code variables in scope, p = `pattern`.
+    /// captured too, which costs an entry and changes nothing. A `my regex` of
+    /// those scopes is held as well when the pattern calls it (`<name>`), for
+    /// the call to reach that very rule (`regex_held_rules`).
+    // Cost: O(1) for a pattern without a block, an interpolation or a rule
+    // call, else O(n * p), n = the routines and code variables in scope, p = `pattern`.
     pub(super) fn regex_code_routine_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
-        if !pattern.contains(['{', '(']) {
+        let runs_code = pattern.contains(['{', '(']);
+        if !runs_code && !pattern.contains('<') {
             return Vec::new();
         }
         let vars = self.visible_code_var_names();
         let mut captures: Vec<(Symbol, u32)> = vars
             .iter()
             .filter(|amp| {
-                contains_word(pattern, &amp[1..])
+                runs_code
+                    && contains_word(pattern, &amp[1..])
                     && Self::plain_lexsub_ident(Symbol::intern(&amp[1..]))
             })
             .map(|amp| {
@@ -271,13 +276,30 @@ impl Compiler {
             .collect();
         for name in self.lexsubs_in_scope() {
             let amp = format!("&{name}");
-            if !vars.contains(&amp) && contains_word(pattern, name.as_str()) {
+            if !vars.contains(&amp)
+                && ((runs_code && contains_word(pattern, name.as_str()))
+                    || calls_rule(pattern, name.as_str()))
+            {
                 captures.push((Symbol::intern(&amp), crate::opcode::LEXSUB_BINDING));
             }
         }
         // A set's order must not reach the compiled code.
         captures.sort_by_key(|(amp, _)| amp.as_str());
         captures
+    }
+
+    /// The `captures` of the rule `name`'s declaration, minus its own binding.
+    // Cost: O(c), c = the captures.
+    pub(super) fn without_own_rule(
+        captures: Option<std::sync::Arc<Vec<(Symbol, u32)>>>,
+        name: Symbol,
+    ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
+        let own = crate::symbol::amp_sym(name);
+        let mut captures = captures?;
+        if captures.iter().any(|(held, _)| *held == own) {
+            std::sync::Arc::make_mut(&mut captures).retain(|(held, _)| *held != own);
+        }
+        (!captures.is_empty()).then_some(captures)
     }
 
     /// Whether `name` (with its `&`) is a routine's name rather than a code

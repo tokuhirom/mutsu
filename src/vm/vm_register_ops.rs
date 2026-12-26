@@ -173,11 +173,16 @@ impl Interpreter {
     ) -> Value {
         let mut scope: ValueMap = ValueMap::default();
         let mut routines = String::new();
+        let mut held = crate::runtime::regex::regex_held_rules::HeldRules::new();
         for (sym, slot) in captures {
             let name = sym.resolve();
             if *slot == crate::opcode::LEXSUB_BINDING {
                 if let Some(v) = self.regex_lexsub_binding(code, *sym) {
                     Self::add_regex_routine(&mut routines, &name);
+                    let mut held_scope = Vec::new();
+                    let rule = Symbol::intern(name.trim_start_matches('&'));
+                    Self::hold_rule_binding(rule, &v, &mut held, &mut held_scope);
+                    scope.extend(held_scope);
                     scope.insert(name.to_string(), v);
                 }
                 continue;
@@ -323,12 +328,28 @@ impl Interpreter {
         if scope.is_empty() && topic.is_none() {
             return base.fresh_regex_code_object();
         }
+        // The calls of a scope's `my regex` are bound to that very rule; the
+        // regex still shows as it was written.
+        let bound = match base.view() {
+            ValueView::Regex(p) => {
+                crate::runtime::regex::regex_held_rules::bind_held_rules(&p, &held).inspect(|_| {
+                    let written = Value::regex_written_pattern_key().resolve();
+                    scope.insert(written, Value::str(p.to_string()));
+                })
+            }
+            ValueView::RegexWithAdverbs(a) => {
+                crate::runtime::regex::regex_held_rules::bind_held_rules(&a.pattern, &held)
+            }
+            _ => None,
+        };
+        let bound = bound.map(std::sync::Arc::new);
         let scope = (!scope.is_empty()).then(|| std::sync::Arc::new(scope));
         let topic_only = scope.is_none();
         match base.view() {
             ValueView::Regex(p) => {
+                let rebound = bound.is_some();
                 let closure = Value::regex_closure(
-                    std::sync::Arc::clone(&p),
+                    bound.unwrap_or_else(|| std::sync::Arc::clone(&p)),
                     scope,
                     // An anonymous declarator term's signature rides on the value;
                     // attaching the defining scope must not drop it.
@@ -339,10 +360,11 @@ impl Interpreter {
                     // the ones the phaser lift rewrote (#10550), and the
                     // pattern text still spells the phasers it took out.
                     base.regex_source_tree_arc().filter(|tree| {
-                        topic_only
-                            || tree.contains_array_interpolation()
-                            || tree.contains_regex_value_interpolation()
-                            || tree.interpolation_names().is_empty()
+                        !rebound
+                            && (topic_only
+                                || tree.contains_array_interpolation()
+                                || tree.contains_regex_value_interpolation()
+                                || tree.interpolation_names().is_empty())
                     }),
                     topic,
                     base.regex_declared_source_arc(),
@@ -356,6 +378,11 @@ impl Interpreter {
             }
             ValueView::RegexWithAdverbs(a) => {
                 let mut adv = a.clone();
+                if let Some(bound) = bound {
+                    let written = std::mem::replace(&mut adv.pattern, bound);
+                    adv.display_pattern
+                        .get_or_insert_with(|| std::sync::Arc::from(written.as_str()));
+                }
                 adv.captured = scope;
                 adv.topic = topic;
                 Value::regex_with_adverbs(adv)
