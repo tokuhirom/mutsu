@@ -263,7 +263,8 @@ impl Interpreter {
             let is_container = cells
                 .as_ref()
                 .is_some_and(|items| items.get(j).is_some_and(Value::is_container_ref));
-            if pname.is_empty() || is_container {
+            if pname.is_empty() || is_container || crate::term_names::term_spelling(pname).is_some()
+            {
                 continue;
             }
             let Some(target) = spec
@@ -362,6 +363,14 @@ impl Interpreter {
         let Some(source) = source_var else {
             return;
         };
+        // A sigilless parameter of several lives in its slot, bound to the
+        // element's own container if it has one: the env holds no value of it.
+        if rw_param_names
+            .last()
+            .is_some_and(|name| crate::term_names::term_spelling(name).is_some())
+        {
+            return;
+        }
         if source.starts_with('@') || source.starts_with('%') {
             // For hash sources, read as array for writeback. The source may hold
             // a shared `ContainerRef` cell (a `:=`-bound array) — deref to read
