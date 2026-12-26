@@ -18,6 +18,8 @@ use crate::ast::{AssignOp, Expr, SignatureDecl, Stmt};
 pub(super) struct Predeclared {
     name: String,
     type_constraint: Option<String>,
+    /// Whether the type is written with the target, not ahead of the group.
+    own_type: bool,
 }
 
 /// The targets [`predeclarations`] declares ahead of the RHS: plain,
@@ -45,6 +47,7 @@ pub(super) fn predeclared_names(decl: &SignatureDecl) -> Vec<Predeclared> {
         })
         .map(|dvar| Predeclared {
             name: dvar.name.clone(),
+            own_type: dvar.per_var_type_constraint.is_some(),
             type_constraint: dvar
                 .per_var_type_constraint
                 .clone()
@@ -80,6 +83,7 @@ pub(super) fn predeclarations(
             marks: VarMarks {
                 declared_at,
                 signature_element: true,
+                type_in_signature: target.own_type,
                 ..Default::default()
             },
             anonymous: false,
