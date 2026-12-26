@@ -243,9 +243,9 @@ impl crate::runtime::MethodDef {
                 .param_defs
                 .iter()
                 .enumerate()
-                .filter_map(|(idx, pd)| {
-                    let inner = crate::vm::vm_call_eligibility::named_alias_inner(pd)?;
-                    Some((inner.name.as_str(), u32::try_from(idx).ok()?))
+                .flat_map(|(idx, pd)| {
+                    crate::vm::vm_named_param_keys::named_alias_names(pd)
+                        .filter_map(move |name| Some((name, u32::try_from(idx).ok()?)))
                 })
                 .collect();
             MethodFramePlan::build(owner, cc, (&self.fast_binding_names(), &aliases))
