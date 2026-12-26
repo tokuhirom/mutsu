@@ -644,7 +644,7 @@ impl Interpreter {
                 // measured from rakudo (`src/rakuast/hierarchy.tsv`).
                 "Metamodel::ParametricRoleHOW".to_string()
             } else if is_type_object
-                && (type_name == "GLOBAL" || crate::rakuast::type_object_is_package(&type_name))
+                && (crate::qualified::is_global_package(Symbol::intern(&type_name)) || crate::rakuast::type_object_is_package(&type_name))
             {
                 "Metamodel::PackageHOW".to_string()
             } else if is_type_object
