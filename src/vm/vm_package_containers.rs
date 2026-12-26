@@ -16,7 +16,12 @@ impl Interpreter {
     /// itself, unless only its pseudo-package-stripped spelling is stored (a
     /// top-level `our %h` reached as `%GLOBAL::h`), or its qualifier is a
     /// constant naming another package. An explicitly stored spelling wins.
+    /// An `OUR::` name is one of the running package (#24462).
+    // Cost: O(n), n = the length of `name`.
     fn package_container_key(&self, name: &str) -> String {
+        if let Some(key) = self.our_pseudo_var_key(name) {
+            return key;
+        }
         if !self.has_our_var(name) {
             if let Some(bare) = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name)
                 && self.has_our_var(&bare)
@@ -51,6 +56,11 @@ impl Interpreter {
     // Cost: O(n) for a pseudo-package-qualified name, n = its length (the
     // prefix test interns nothing); O(1) otherwise.
     pub(crate) fn pseudo_package_scalar_store_name(&self, name: &str) -> Option<String> {
+        // An `OUR::` store goes to the running package below the name
+        // (`set_env_with_main_alias`): the bare one may be a lexical's.
+        if name.starts_with("OUR::") {
+            return None;
+        }
         let bare = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name)?;
         (!bare.starts_with(['*', '@', '%', '&'])
             && !self.has_our_var(name)
@@ -89,15 +99,18 @@ impl Interpreter {
             return false;
         }
         let key = self.package_container_key(name);
-        let existing = self
-            .get_our_var(&key)
-            .or_else(|| self.env().get(name).cloned());
+        let existing = self.get_our_var(&key).or_else(|| {
+            let written = self.env().get(name);
+            written.filter(|_| !names_our_stash(name)).cloned()
+        });
         if existing.is_some_and(|v| is_declared_package_container(&v, positional)) {
             return false;
         }
         let rhs = self.stack.pop().unwrap_or(Value::NIL);
         let stored = Self::itemize_scalar_store_value(rhs);
-        self.env_mut().insert(name.to_string(), stored.clone());
+        if !names_our_stash(name) {
+            self.env_mut().insert(name.to_string(), stored.clone());
+        }
         self.set_our_var(key, stored);
         true
     }
@@ -114,7 +127,11 @@ impl Interpreter {
         let positional = crate::qualified::is_package_array(name_sym);
         let name = name_sym.as_str();
         let key = self.package_container_key(name);
-        let env_val = self.env().get(name).cloned();
+        let env_val = self
+            .env()
+            .get(name)
+            .filter(|_| !names_our_stash(name))
+            .cloned();
         // A name bound to a shared cell (a parse-time `BEGIN`'s
         // `%GLOBAL::h`, the unit pad's `%h`, #20606) is that variable: the
         // element store writes through the cell, and a container put in its
@@ -188,4 +205,12 @@ pub(super) fn our_alias_of_frame(code: &CompiledCode, name: &str) -> bool {
     code.our_locals
         .iter()
         .any(|(slot, _)| code.locals.get(*slot).is_some_and(|n| n == name))
+}
+
+/// Whether `name` is spelled `@OUR::a` / `%OUR::h`: which variable that is
+/// depends on the running package, so a value kept in env under the written
+/// name may be another package's.
+// Cost: O(1).
+fn names_our_stash(name: &str) -> bool {
+    name.get(1..).is_some_and(|rest| rest.starts_with("OUR::"))
 }

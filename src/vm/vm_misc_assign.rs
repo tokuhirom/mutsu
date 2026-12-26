@@ -394,6 +394,14 @@ impl Interpreter {
             self.reify_map_grep_seq(&top)?;
             self.reify_gather_seq(&top)?;
         }
+        // `(@GLOBAL::u = 1, 2)` on a slot no `our` declared is an item
+        // assignment, as `SetGlobal` decides (#24462).
+        if self.package_container_item_assign(code, code.const_sym(name_idx)) {
+            let key = self.package_container_store_name(code.const_sym(name_idx));
+            let stored = self.get_our_var(&key).unwrap_or(Value::NIL);
+            self.stack.push(stored);
+            return Ok(());
+        }
         // A name bound to a List, a Range or a Blob is stored into, as
         // `SetGlobal` decides (`vm_bound_list_store`).
         if let Some(holder) =
@@ -1185,6 +1193,16 @@ impl Interpreter {
         // readonly marker): an `is rw` parameter must refuse it, not box
         // the caller's slot (#17677).
         if self.marked_readonly_term(code, slot, sym) {
+            return;
+        }
+        // Nor has a term a loop bound to an item without a container (`for 1, 2
+        // -> \y`), or a constant (`constant T = Int`), #23158.
+        if self.term_slot_has_no_container(code, slot)
+            && !self
+                .locals
+                .get(slot as usize)
+                .is_some_and(|v| matches!(v.view(), ValueView::Array(..) | ValueView::Hash(..)))
+        {
             return;
         }
         // Nor when the frame that declared the term boxed its value for a

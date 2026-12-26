@@ -111,7 +111,16 @@ impl Interpreter {
         if self.native_lever_a_user_override_sym(&target, method_sym) {
             return None;
         }
-        let args = crate::vm::vm_call_helpers::hllize_call_args(self.stack[base + 1..].to_vec());
+        // The row stores values: an argument handed over in its container
+        // (`.push(@a.tail)`) is read out of it here.
+        let values = self.stack[base + 1..].iter().map(|arg| {
+            if arg.is_container_ref() {
+                arg.deref_container()
+            } else {
+                arg.clone()
+            }
+        });
+        let args = crate::vm::vm_call_helpers::hllize_call_args(values.collect());
         match self.call_skips_rows(&target, method_sym, &args) {
             Ok(false) => {}
             Ok(true) | Err(_) => return None,
@@ -130,9 +139,19 @@ impl Interpreter {
 
 /// Whether the append lane takes `arg` as it stands: a scalar, a `Pair` or a
 /// class instance, which no step of the full path rewrites (no `Seq` to
-/// read, no `Slip` to flatten, no `Junction` to autothread).
-// Cost: O(1), a tag probe.
+/// read, no `Slip` to flatten, no `Junction` to autothread). So is a container
+/// that holds one.
+// Cost: O(1), a tag probe, plus one through a container.
 fn append_lane_arg(arg: &Value) -> bool {
+    if arg.is_container_ref() {
+        return append_lane_value(&arg.deref_container());
+    }
+    append_lane_value(arg)
+}
+
+/// [`append_lane_arg`] for a value out of its container.
+// Cost: O(1), a tag probe.
+fn append_lane_value(arg: &Value) -> bool {
     matches!(
         arg.view(),
         ValueView::Int(_)

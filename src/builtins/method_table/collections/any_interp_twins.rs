@@ -426,18 +426,23 @@ fn preempt_flat(
     if !args.is_empty() || !named.pairs().is_empty() {
         return None;
     }
-    if !matches!(
+    let holds_instance = !matches!(
         target.view(),
         ValueView::Array(
             _,
             crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
         )
-    ) && Interpreter::flat_may_hold_iterable_instance(target)
-    {
+    ) && Interpreter::flat_may_hold_iterable_instance(target);
+    // A `Seq` just scanned goes to the flattener itself: the `flat` row would
+    // scan it again.
+    if holds_instance || matches!(target.view(), ValueView::Seq(_)) {
         match interp.user_shadows_builtin(target, crate::sym!("flat"), args) {
             Ok(true) => return None,
             Ok(false) => {}
             Err(err) => return Some(Err(err)),
+        }
+        if !holds_instance {
+            return super::list_transform::flat_plain(target, &[]);
         }
         return match interp.expand_iterable_instances(target) {
             Ok(Some(expanded)) => super::list_transform::flat_plain(&expanded, &[]),
