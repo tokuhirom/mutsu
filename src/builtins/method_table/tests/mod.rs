@@ -312,6 +312,13 @@ fn every_row_is_reached_and_answers() {
             {
                 continue;
             }
+            // The order of objects is the interpreter's to ask of `cmp`.
+            if row.owner == "Any"
+                && row.name == "minmax"
+                && crate::runtime::default_order::may_hold_object(&target)
+            {
+                continue;
+            }
             // A `Match` has a row of its own, which asks the `Str` its class
             // may declare and is found through the interpreter
             // (`regex_match::late_answer`).
