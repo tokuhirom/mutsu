@@ -279,12 +279,14 @@ impl Interpreter {
                 // exactly as `my @a = 1,2,3...*` does: `.is-lazy` is True and
                 // `.elems` throws `X::Cannot::Lazy` instead of eagerly materializing
                 // (which would hang or truncate to the seed cache). Mirrors the
-                // infinite-int-range arm above for the sequence/pipe case. A merely
-                // `lazy`-marked *finite* list (`[lazy 1, 2]`) is deliberately NOT
-                // preserved here — it still materializes so whole-array reads like
-                // `cmp` don't mis-read the seed cache (roast S03-operators/cmp.t
-                // "lazy array comparisons").
-                ValueView::LazyList(ll) if is_real_array && n == 1 && ll.is_lazy_infinite() => {
+                // infinite-int-range arm above for the sequence/pipe case. So does
+                // a finite list marked `lazy` (`[lazy 1, 2]`) not yet read to its
+                // end.
+                ValueView::LazyList(ll)
+                    if is_real_array
+                        && n == 1
+                        && (ll.is_lazy_infinite() || ll.is_lazy_marked() && ll.is_lazy_now()) =>
+                {
                     // An Array whose lazy tail is the list (ADR-19760).
                     self.stack
                         .push(Value::lazy_tailed_array_of(crate::value::LazyList::clone(
