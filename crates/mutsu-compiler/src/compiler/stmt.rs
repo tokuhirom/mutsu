@@ -5759,8 +5759,11 @@ impl Compiler {
                     is_temp: *is_temp,
                     slot,
                 });
-                // A read-only variable refuses the new value (`temp $x = 3`).
-                if value.is_some() && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                // A read-only variable refuses the new value (`temp $x = 3`),
+                // or the old one that a bare `temp $x` stores back at the end.
+                if (value.is_some() || *is_temp)
+                    && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                {
                     self.code.emit(OpCode::CheckReadOnly(name_idx));
                 }
                 // Compile the assignment if value is provided
