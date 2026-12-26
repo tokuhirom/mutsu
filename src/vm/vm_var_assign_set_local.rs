@@ -2196,6 +2196,12 @@ impl Interpreter {
                 }
             } else if is_bind {
                 self.bind_positional_value(name, &raw_popped)?
+            } else if let Some(elements) = {
+                let decl = self.local_store_decl(code, idx);
+                let current = self.locals[idx].clone();
+                self.native_array_buffer_elements(decl, name, &current, &raw_popped)
+            } {
+                elements
             } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_popped)? {
                 // A `does Iterable` instance populates the array through its own
                 // `iterator` (raku: `my @a = $iterable` reifies `.iterator` into

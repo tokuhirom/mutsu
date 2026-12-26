@@ -84,7 +84,9 @@ struct LightAdmission<'a> {
     upvalues: Cow<'a, [Option<Value>]>,
     /// The closure has a return spec, to check on the way out.
     returns: bool,
-    /// The body calls a method that needs the frame's own env tier.
+    /// The call needs an env tier of its own that holds its parameters: the
+    /// body calls a method that looks at names, or the caller holds a
+    /// container under a parameter's name.
     needs_names: bool,
 }
 
@@ -434,13 +436,7 @@ impl Interpreter {
         if needs_names && shape.topic_param && !Self::topic_methods_stay_light(cc, shape) {
             return None;
         }
-        // The outer scope of these is not the capture alone
-        // (`call_compiled_closure_in_unit`).
-        if (shape.uses_capture_env() || needs_names)
-            && (cc.static_name_lookup
-                || data.env.is_activation_capture()
-                || data.env.is_eval_unit_capture())
-        {
+        if (shape.uses_capture_env() || needs_names) && !self.light_params_can_be_named(data, cc) {
             return None;
         }
         if shape.reads_self && !data.fixtures.as_ref().is_some_and(|f| f.invocant.is_some()) {
@@ -540,6 +536,13 @@ impl Interpreter {
         if arity != args.len() {
             return None;
         }
+        // The body runs on the caller's env overlay, so a container the caller
+        // holds under a parameter's name (a `for @a` loop's `$_` cell, under a
+        // WhateverCode's `_`; a caller's own `$n` handed to `-> $n`) is one this
+        // frame's slot does not hold: the env/slot invariant `GetLocal` reads
+        // the slot under (ADR-0097 §15) would not hold. Naming the parameters
+        // in an env tier of the call's own hides it.
+        let mut names_params = false;
         // A block's topic slot has a name of its own, which no env holds.
         for i in (0..arity).filter(|_| !shape.topic_param) {
             let sym = match bind {
@@ -549,18 +552,20 @@ impl Interpreter {
             if cc.local_sym(i) != Some(sym) {
                 return None;
             }
-            // The body runs on the caller's env overlay, so a container the
-            // caller holds under the parameter's name (a `for @a` loop's `$_`
-            // cell, under a WhateverCode's `_`) is one this frame's slot does
-            // not hold: the env/slot invariant `GetLocal` reads the slot under
-            // (ADR-0097 §15) would not hold.
             if self.env().overlay_get_sym(sym).is_some_and(|v| {
                 matches!(
                     v.view(),
                     ValueView::ContainerRef(_) | ValueView::Proxy { .. }
                 )
             }) {
-                return None;
+                // One the body stores into would leave the tier's entry behind.
+                if cc.is_whatever_code
+                    || shape.written_params & (1u64 << i) != 0
+                    || !self.light_params_can_be_named(data, cc)
+                {
+                    return None;
+                }
+                names_params = true;
             }
         }
         if shape.written_params != 0 && !self.light_copies_take_stores(cc, shape, &bind) {
@@ -636,8 +641,18 @@ impl Interpreter {
             bind,
             upvalues,
             returns,
-            needs_names,
+            needs_names: needs_names || names_params,
         })
+    }
+
+    /// Whether the call may run in an env tier of its own over the closure's
+    /// capture: the outer scope of these closures is not the capture alone
+    /// (`call_compiled_closure_in_unit`).
+    // Cost: O(1).
+    fn light_params_can_be_named(&self, data: &crate::value::SubData, cc: &CompiledCode) -> bool {
+        !(cc.static_name_lookup
+            || data.env.is_activation_capture()
+            || data.env.is_eval_unit_capture())
     }
 
     /// Whether each parameter the body stores into is an `is copy` one whose

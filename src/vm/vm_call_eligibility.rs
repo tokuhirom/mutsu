@@ -74,6 +74,10 @@ impl Interpreter {
              agree (see #7576)"
         );
         let target = cf.package_sym();
+        // Called from its composition scope, it stays there.
+        if target != saved && self.composition_scope_of(cf, saved).is_some() {
+            return RoutinePackageSave::default();
+        }
         if target != saved {
             self.set_current_package_sym(target);
         }

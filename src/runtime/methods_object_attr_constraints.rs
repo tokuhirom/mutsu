@@ -124,7 +124,7 @@ impl Interpreter {
             let accepted = self.call_subset_predicate(pred_val.clone(), value.clone(), &mut why);
             return why.map_or(Ok(accepted), |error| Err(*error));
         }
-        self.try_smart_match(value, &pred_val)
+        self.vm_try_smart_match(value, &pred_val)
     }
 
     /// The attribute type constraints of `class_name`'s MRO, shared. A registered

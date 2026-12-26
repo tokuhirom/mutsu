@@ -26,7 +26,7 @@ fn holds_undefined(value: &Value) -> bool {
 }
 
 // Cost: O(1).
-fn is_allomorph(value: &Value) -> bool {
+pub(super) fn is_allomorph(value: &Value) -> bool {
     matches!(value.view(), ValueView::Mixin(inner, mixins)
         if crate::value::types::allomorph_type_name(inner, mixins).is_some())
 }

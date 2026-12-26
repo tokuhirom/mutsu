@@ -165,6 +165,23 @@ pub(super) fn make_proc_instance_bin(
     proc_val
 }
 
+/// Give `proc`, whose program could not be started, the `.in` that was asked
+/// for: a pipe nobody reads, whose `.close` answers the Proc.
+// Cost: O(1).
+pub(super) fn give_idle_input(proc: &Value) {
+    let ValueView::Instance { attributes, .. } = proc.view() else {
+        return;
+    };
+    let pipe = make_io_pipe_bin(Vec::new(), false);
+    if let ValueView::Instance { attributes: of_pipe, .. } = pipe.view()
+        && let Some(id) = of_pipe.as_map().get(crate::sym!("pipe-id")).and_then(|v| v.as_int())
+        && let Ok(mut owners) = pipe_proc_map().lock()
+    {
+        owners.insert(id, proc.clone());
+    }
+    attributes.write_keys(vec![(crate::sym!("in"), Some(pipe))]);
+}
+
 /// Create an IO::Pipe instance over a child's collected output.
 // Cost: O(1).
 pub(super) fn make_io_pipe_bin(content: Vec<u8>, bin: bool) -> Value {

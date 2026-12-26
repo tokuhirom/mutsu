@@ -56,6 +56,29 @@ impl Interpreter {
             .collect()
     }
 
+    /// The composition scope (`role_composition_scope`) that the routine `cf`,
+    /// called for its declaration in `package`, runs in; `None` when it is not
+    /// written in a role's body or the role has no such scope there.
+    ///
+    /// A role body's code compiles once, for the package the role is declared
+    /// in, and each composition declares its `sub`s again in its own scope
+    /// (#24437). A `sub` nested in one of them is declared as it runs, so the
+    /// scope is the running package then.
+    // Cost: O(1).
+    pub(crate) fn composition_scope_of(
+        &self,
+        cf: &crate::opcode::CompiledFunction,
+        package: Symbol,
+    ) -> Option<Symbol> {
+        if !cf.code.declared_in_role {
+            return None;
+        }
+        let registry = self.types.registry();
+        [package, self.current_package_sym()]
+            .into_iter()
+            .find(|scope| registry.role_composition_scopes.contains(scope))
+    }
+
     /// Declare `role`'s (named `role_name`) plain body `sub`s again in the
     /// role's composition scope in `class` (`role_composition_scope`), closed
     /// over `class`'s statics for the names in `declared` (the body's
