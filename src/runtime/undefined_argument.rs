@@ -81,6 +81,15 @@ enum Invocant {
     Values,
 }
 
+/// One type object among the arguments of a call.
+struct Given<'a> {
+    /// Which positional argument it is.
+    nth: usize,
+    arg: &'a Value,
+    invocant: Invocant,
+    reading: Reading,
+}
+
 /// Whether [`reading`] knows the built-in method `method`.
 // Cost: O(1).
 pub(super) fn reads_type_objects(method: Symbol) -> bool {
@@ -297,35 +306,40 @@ impl Interpreter {
         let mut read: Option<Vec<Value>> = None;
         let positional = (0..args.len()).filter(|&at| !matches!(args[at].view(), ValueView::Pair(..)));
         for (nth, at) in positional.enumerate() {
-            let Some(name) = type_object_name(&args[at]) else {
+            if type_object_name(&args[at]).is_none() {
                 continue;
-            };
+            }
             let Some(reading) = reading(method, nth, invocant) else {
                 continue;
             };
             let arg = args[at].deref_container().descalarize().clone();
-            if let Some(value) = self.type_object_argument(target, method, args, nth, &arg, name, (invocant, reading))? {
+            if let Some(value) = self.type_object_argument(
+                target,
+                method,
+                args,
+                Given { nth, arg: &arg, invocant, reading },
+            )? {
                 read.get_or_insert_with(|| args.to_vec())[at] = value;
             }
         }
         Ok(read)
     }
 
-    /// The value the type object `arg`, the positional argument `nth` of
-    /// `args`, stands for under `reading`; `None` when the method reads it.
+    /// The value the type object `given`, one of `args`, stands for; `None`
+    /// when the method reads it.
     // Cost: O(1) type checks, plus the warnings and the methods of a class of
     // the program.
-    #[allow(clippy::too_many_arguments)]
     fn type_object_argument(
         &mut self,
         target: &Value,
         method: Symbol,
         args: &[Value],
-        nth: usize,
-        arg: &Value,
-        name: Symbol,
-        (invocant, reading): (Invocant, Reading),
+        given: Given<'_>,
     ) -> Result<Option<Value>, RuntimeError> {
+        let Given { nth, arg, invocant, reading } = given;
+        let Some(name) = type_object_name(arg) else {
+            return Ok(None);
+        };
         let no_candidate = || Err(builtin_method_no_match(target, method.as_str(), args));
         if name == crate::sym!("Whatever")
             && if nth == 0 { takes_whatever(method) } else { crate::sym_in!(method, "substr") }
