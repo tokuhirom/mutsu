@@ -1,5 +1,6 @@
 use crate::value::numeric_coerce::to_float_value;
 use crate::value::rat_parts::{compare_rat_parts, to_rat_parts};
+use crate::value::to_list::value_to_list;
 use crate::value::{Value, ValueView};
 use num_traits::{Signed, ToPrimitive};
 
@@ -224,9 +225,7 @@ pub fn compare_as_text(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
             )
             || matches!(v.view(), ValueView::Num(n) if n.is_infinite())
     };
-    // A Set, Bag or Mix is the list of its pairs beside a list.
-    let as_pairs = |v: &Value, other: &Value| v.is_quanthash() && other.as_list_items().is_some();
-    if undecided(a) || undecided(b) || as_pairs(a, b) || as_pairs(b, a) {
+    if undecided(a) || undecided(b) || is_pairs_beside(a, b) || is_pairs_beside(b, a) {
         return None;
     }
     let (a_path, b_path) = (path(a), path(b));
@@ -244,6 +243,13 @@ pub fn compare_as_text(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
         let (a, b) = (a_path.as_ref().unwrap_or(a), b_path.as_ref().unwrap_or(b));
         a.string_value_cow().cmp(&b.string_value_cow())
     })
+}
+
+/// Whether `v` is a Hash, Set, Bag or Mix beside a list, with which it is
+/// compared as the list of its pairs.
+// Cost: O(1).
+fn is_pairs_beside(v: &Value, other: &Value) -> bool {
+    (v.is_quanthash() || matches!(v.view(), ValueView::Hash(_))) && other.as_list_items().is_some()
 }
 
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
@@ -264,6 +270,12 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     // Tag probes (ADR-22594): neither test needs the general view.
     if a.is_container_ref() || b.is_container_ref() {
         return compare_values(&a.deref_container(), &b.deref_container());
+    }
+    if is_pairs_beside(a, b) {
+        return compare_values(&Value::array(value_to_list(a)), b);
+    }
+    if is_pairs_beside(b, a) {
+        return compare_values(a, &Value::array(value_to_list(b)));
     }
     // Moments and durations are ordered by their seconds, not by their text.
     if let Some(order) = compare_temporal(a, b) {

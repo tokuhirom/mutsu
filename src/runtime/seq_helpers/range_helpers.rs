@@ -144,6 +144,18 @@ impl Interpreter {
         }
     }
 
+    /// The number `range` is as an operand: its number of elements, `Inf` when
+    /// it has no end.
+    // Cost: as `range_count`.
+    pub(crate) fn range_as_number(range: &Value) -> Value {
+        let count = Self::range_count(range);
+        if count.is_finite() {
+            Value::int(count as i64)
+        } else {
+            Value::num(count)
+        }
+    }
+
     /// The one `[ ]` index a Range in a `$` container stands for: its number
     /// of elements. One without an end has none.
     // Cost: as `range_count`.
