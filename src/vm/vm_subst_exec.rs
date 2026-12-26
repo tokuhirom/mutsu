@@ -171,7 +171,7 @@ impl Interpreter {
     // `$/` Match, one forward pass pairs selected matches with their captures,
     // and the output is built with one forward char->byte cursor.
     fn run_subst(&mut self, op: &SubstOp) -> Result<SubstOutcome, RuntimeError> {
-        let topic = self.env().get("_").cloned().unwrap_or(Value::NIL);
+        let topic = self.env().get("_").cloned().unwrap_or_else(unset_topic);
         let text = self.subst_subject(&topic)?;
         self.reset_capture_env_vars();
 
@@ -411,7 +411,7 @@ impl Interpreter {
         // A Junction topic autothreads, as the `.subst` method call does (#15627):
         // each eigenstate is substituted on its own and the results are again a
         // Junction of the same kind. `$/` is the last eigenstate's.
-        let topic = self.env().get("_").cloned().unwrap_or(Value::NIL);
+        let topic = self.env().get("_").cloned().unwrap_or_else(unset_topic);
         // A `given $x` topic is `$x`'s cell (#19585): autothread on its value.
         let topic = if topic.is_container_ref() {
             topic.deref_container()
@@ -593,4 +593,10 @@ fn subst_start_position(value: &Value) -> Result<usize, RuntimeError> {
     } else {
         n as usize
     })
+}
+
+/// What `$_` holds in a scope that never set it.
+// Cost: O(1).
+pub(super) fn unset_topic() -> Value {
+    Value::package(crate::sym!("Any"))
 }
