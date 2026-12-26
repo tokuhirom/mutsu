@@ -670,7 +670,8 @@ pub fn samemark_string(target: &str, source: &str) -> String {
         let mut base = String::new();
         let mut marks = String::new();
         for ch in grapheme.nfd() {
-            if unicode_normalization::char::is_combining_mark(ch) {
+            // A mark with no base before it is the base (`"\x[300]"`).
+            if !base.is_empty() && unicode_normalization::char::is_combining_mark(ch) {
                 marks.push(ch);
             } else {
                 base.push(ch);

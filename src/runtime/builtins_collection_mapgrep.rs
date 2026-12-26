@@ -1,4 +1,5 @@
 use super::builtins_collection::format_first_result;
+use super::methods_collection_ops::GrepAdverb;
 use super::*;
 
 impl Interpreter {
@@ -130,26 +131,9 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_grep(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        // Parse named adverbs (:k, :v, :kv, :p) from args
-        let mut has_k = false;
-        let mut has_kv = false;
-        let mut has_p = false;
-        let mut positional_args: Vec<Value> = Vec::new();
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(key, value) if key == "k" => has_k = value.truthy(),
-                ValueView::Pair(key, value) if key == "kv" => has_kv = value.truthy(),
-                ValueView::Pair(key, value) if key == "p" => has_p = value.truthy(),
-                ValueView::Pair(key, value) if key == "v" => {
-                    if !value.truthy() {
-                        return Err(RuntimeError::new(
-                            "X::Adverb: Unexpected adverb 'v' passed to grep",
-                        ));
-                    }
-                }
-                _ => positional_args.push(arg.clone()),
-            }
-        }
+        let read = crate::runtime::element_adverbs::read_element_args("grep", "List", args);
+        let form = read.form?;
+        let positional_args = read.positional;
         let args = &positional_args;
         let func = args.first().cloned();
         // Check if the matcher is a Bool — this is always an error.
@@ -163,13 +147,13 @@ impl Interpreter {
         }
         if args.len() == 2 && crate::runtime::comb_regex_lazy::routes_to_method_form(&args[1]) {
             let mut method_args: Vec<Value> = func.into_iter().collect();
-            if has_k {
-                method_args.push(Value::pair("k".to_string(), Value::TRUE));
-            } else if has_kv {
-                method_args.push(Value::pair("kv".to_string(), Value::TRUE));
-            } else if has_p {
-                method_args.push(Value::pair("p".to_string(), Value::TRUE));
-            }
+            let adverb = match form {
+                GrepAdverb::V => None,
+                GrepAdverb::K => Some("k"),
+                GrepAdverb::Kv => Some("kv"),
+                GrepAdverb::P => Some("p"),
+            };
+            method_args.extend(adverb.map(|name| Value::pair(name.to_string(), Value::TRUE)));
             return self.call_method_with_values(args[1].clone(), "grep", method_args);
         }
         let mut list_items = Vec::new();
@@ -230,7 +214,7 @@ impl Interpreter {
                 _ => list_items.push(arg.clone()),
             }
         }
-        if has_k || has_kv || has_p {
+        if !matches!(form, GrepAdverb::V) {
             let original_items = list_items.clone();
             let (filtered, matched_indices) =
                 self.eval_grep_one_by_one(func, list_items)?;
@@ -244,10 +228,10 @@ impl Interpreter {
                     &filtered,
                 ),
             };
-            if has_k {
+            if matches!(form, GrepAdverb::K) {
                 let idx_vals: Vec<Value> = indices.iter().map(|&i| Value::int(i as i64)).collect();
                 Ok(Value::array(idx_vals))
-            } else if has_kv {
+            } else if matches!(form, GrepAdverb::Kv) {
                 let items = if let ValueView::Array(items, ..) = filtered.view() {
                     items.to_vec()
                 } else {
@@ -407,88 +391,18 @@ impl Interpreter {
     // flattened list arguments (they are gathered into one Vec before the scan,
     // so a match near the front still pays for the gather).
     pub(super) fn builtin_first(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        // Separate named args (Pairs) from positional args
-        let mut positional = Vec::new();
-        let mut has_v = false;
-        let mut has_neg_v = false;
-        let mut has_end = false;
-        let mut has_k = false;
-        let mut has_kv = false;
-        let mut has_p = false;
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(key, value) if key == "v" => {
-                    if value.truthy() {
-                        has_v = true;
-                    } else {
-                        has_neg_v = true;
-                    }
-                }
-                ValueView::Pair(key, value) if key == "end" => {
-                    if value.truthy() {
-                        has_end = true;
-                    }
-                }
-                ValueView::Pair(key, value) if key == "k" => {
-                    has_k = value.truthy();
-                }
-                ValueView::Pair(key, value) if key == "kv" => {
-                    has_kv = value.truthy();
-                }
-                ValueView::Pair(key, value) if key == "p" => {
-                    has_p = value.truthy();
-                }
-                // `first` validates its adverbs instead of letting an unknown
-                // one be swallowed, in the sub form too: rakudo answers
-                // `first(* > 1, (1,2,3), :zzz)` with an `X::Adverb` Failure.
-                // The method-form twin of this arm is in
-                // `methods_collection_ops/first_polymod_tree.rs`.
-                ValueView::Pair(key, _) => {
-                    return Ok(RuntimeError::unexpected_adverb_failure(
-                        std::slice::from_ref(key),
-                        "first",
-                        "List",
-                    ));
-                }
-                _ => positional.push(arg.clone()),
-            }
-        }
-        if has_neg_v {
-            return Err(RuntimeError::new(
-                "Throwing `:!v` on first is not supported",
-            ));
-        }
-        let _ = has_v; // :v is the default behavior
-        // Check for conflicting adverbs (X::Adverb)
-        {
-            let adverb_count = has_k as u8 + has_kv as u8 + has_p as u8;
-            if adverb_count > 1 {
-                let mut names = Vec::new();
-                if has_k {
-                    names.push("k");
-                }
-                if has_kv {
-                    names.push("kv");
-                }
-                if has_p {
-                    names.push("p");
-                }
-                let adverb_list = names
-                    .iter()
-                    .map(|n| format!("'{}'", n))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let mut err = RuntimeError::new(format!(
-                    "Unsupported combination of adverbs ({}) passed to first on\n'List'.",
-                    adverb_list
-                ));
-                err.exception = Some(Box::new(Value::make_instance(
-                    crate::sym!("X::Adverb"),
-                    std::collections::HashMap::new(),
-                )));
-                return Err(err);
-            }
-        }
+        // Rakudo's `first` validates its adverbs and *fails* with a wrong one,
+        // where `grep` throws.
+        let read = crate::runtime::element_adverbs::read_element_args(
+            "first",
+            "List",
+            args,
+        );
+        let form = match read.form {
+            Ok(form) => form,
+            Err(refusal) => return Ok(self.fail_error_to_failure_value(&refusal)),
+        };
+        let (positional, has_end) = (read.positional, read.end);
         // Check for Bool matcher (X::Match::Bool)
         if matches!(
             positional.first().map(Value::view),
@@ -582,7 +496,7 @@ impl Interpreter {
             }
         }
         if let Some((idx, value)) = self.find_first_match_over_items(func, &list_items, has_end)? {
-            return Ok(format_first_result(idx, value, has_k, has_kv, has_p));
+            return Ok(format_first_result(idx, value, form));
         }
         Ok(Value::NIL)
     }

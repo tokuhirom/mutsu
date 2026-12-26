@@ -425,7 +425,10 @@ pub(crate) fn combinations_of(
         }
         _ => {
             let k = runtime::to_int(arg);
-            if k < 0 {
+            if items.is_empty() {
+                // Rakudo's `combinations` of nothing does not read the size.
+                Some(Ok(combinations_seq(items, 0, 0)))
+            } else if k < 0 {
                 Some(Ok(Value::seq(Vec::new())))
             } else {
                 Some(Ok(combinations_seq(items, k, k)))

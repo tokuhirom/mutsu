@@ -863,16 +863,14 @@ impl Interpreter {
             SOp::VarTarget => {
                 stack.peek(0)?.plain_instance_class()?;
             }
-            SOp::IndexArgKey
-                if !self
-                    .types
-                    .registry()
-                    .container_binding_method_names
-                    .is_empty() =>
-            {
-                return None;
-            }
-            SOp::IndexArgKey => {
+            SOp::IndexArgKey(at) => {
+                let OpCode::IndexArgRef(m) = body.ops.get(usize::from(at))? else {
+                    return None;
+                };
+                // The invocant lies under the arguments, the target and the index.
+                if self.spec_method_binds_arg(body, &m.mark, (m.mark.positional, 1), stack)? {
+                    return None;
+                }
                 let [target, index] = stack.top(2)? else {
                     return None;
                 };

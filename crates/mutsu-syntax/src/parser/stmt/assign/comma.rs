@@ -186,6 +186,9 @@ fn merge_sequence_seeds(items: Vec<Expr>) -> Vec<Expr> {
         }
         return items;
     }
+    if let Some(sequence) = exclusive_sequence_list(&items) {
+        return vec![sequence];
+    }
     if let Some(idx) = items.iter().position(is_sequence_binary) {
         let seeds = items[..idx].to_vec();
         if let Some(call) =
@@ -218,6 +221,65 @@ fn merge_sequence_seeds(items: Vec<Expr>) -> Vec<Expr> {
     match merge_seeds_into_sequence(items.last().unwrap(), &seeds) {
         Some(merged) => vec![merged],
         None => items,
+    }
+}
+
+/// The items of a comma list as one call of the sequence operator between
+/// them, when it excludes an end: `1 ^... 3, 5 ^... 7` is `1 ^... (3, 5) ^... 7`.
+/// `None` when there is no such operator or a different one follows.
+// Cost: O(n), n = items.
+fn exclusive_sequence_list(items: &[Expr]) -> Option<Expr> {
+    use crate::parser::expr::precedence::{declared_sequence_call, sequence_operands};
+    let written = items.iter().find_map(exclusive_sequence_op)?;
+    let mut groups = vec![Vec::new()];
+    for item in items {
+        match sequence_operands(&written, item.clone()) {
+            Ok((left, right)) => {
+                groups.last_mut()?.push(left);
+                groups.push(vec![right]);
+            }
+            Err(item) if is_sequence_binary(&item) => return None,
+            Err(item) => groups.last_mut()?.push(*item),
+        }
+    }
+    let ends = groups.pop()?;
+    let mut groups = groups.into_iter();
+    let seeds = groups.next()?;
+    let mut operands: Vec<Expr> = groups
+        .map(|mut group| match group.len() {
+            1 => group.remove(0),
+            _ => Expr::ArrayLiteral(group),
+        })
+        .collect();
+    let mut ends = ends.into_iter();
+    operands.push(ends.next()?);
+    let one = operands.len() == 1;
+    if one && !written.starts_with('^') {
+        return None;
+    }
+    Some(declared_sequence_call(
+        written,
+        seeds,
+        operands,
+        ends.collect(),
+    ))
+}
+
+/// The spelling of the sequence operator of `expr` when it excludes an end.
+// Cost: O(1).
+fn exclusive_sequence_op(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Spelled(spelled) => match &spelled.spelling {
+            crate::ast::spelled::Spelling::LeftExclusiveSequence(written) => {
+                Some(written.to_string())
+            }
+            _ => None,
+        },
+        Expr::Binary {
+            op: TokenKind::DotDotDotCaret,
+            ..
+        } => Some("...^".to_string()),
+        _ => None,
     }
 }
 

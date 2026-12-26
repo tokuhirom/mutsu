@@ -319,6 +319,9 @@ impl Interpreter {
                 break;
             }
         }
+        if let Some((_, _, last)) = results.last() {
+            self.persist_embedded_my_decls(last, &HashSet::new());
+        }
         results
     }
 
@@ -390,7 +393,10 @@ impl Interpreter {
         if from > chars.len() {
             return Vec::new();
         }
-        if !parsed.anchor_start && stripped.is_none() {
+        // One with code may declare variables, which only the captures carry.
+        let has_code = super::rx::pattern_contains_code(&parsed);
+        let mut last_caps = None;
+        if !parsed.anchor_start && stripped.is_none() && !has_code {
             let starts = regex_scan_positions(self, &parsed, chars, from, pkg);
             if let Some(spans) = self.rx_scan_all_spans(&parsed, chars, starts, pkg, limit) {
                 return spans;
@@ -403,14 +409,25 @@ impl Interpreter {
             let mut found = None;
             if parsed.anchor_start {
                 if pos == 0
-                    && let Some(end) = self.regex_match_end_from_in_pkg(&parsed, chars, 0, pkg)
+                    && let Some(end) = self.regex_match_end_keeping(
+                        &parsed,
+                        chars,
+                        0,
+                        pkg,
+                        has_code.then_some(&mut last_caps),
+                    )
                 {
                     found = Some((0, end));
                 }
             } else {
                 for start in regex_scan_positions(self, &parsed, chars, search_start, pkg) {
-                    if let Some(end) = self.regex_match_end_from_in_pkg(&parsed, chars, start, pkg)
-                    {
+                    if let Some(end) = self.regex_match_end_keeping(
+                        &parsed,
+                        chars,
+                        start,
+                        pkg,
+                        has_code.then_some(&mut last_caps),
+                    ) {
                         found = Some((start, end));
                         break;
                     }
@@ -434,7 +451,29 @@ impl Interpreter {
                 break;
             }
         }
+        if let Some(last) = &last_caps {
+            self.persist_embedded_my_decls(last, &HashSet::new());
+        }
         results
+    }
+
+    /// Where `pattern` ends when it matches at `start`. `kept` takes the
+    /// captures of the match when the caller wants them.
+    // Cost: one attempt at `start`.
+    fn regex_match_end_keeping(
+        &mut self,
+        pattern: &RegexPattern,
+        chars: &[char],
+        start: usize,
+        pkg: Symbol,
+        kept: Option<&mut Option<RegexCaptures>>,
+    ) -> Option<usize> {
+        let Some(kept) = kept else {
+            return self.regex_match_end_from_in_pkg(pattern, chars, start, pkg);
+        };
+        let (end, caps) = self.regex_match_end_from_caps_in_pkg(pattern, chars, start, pkg)?;
+        *kept = Some(caps);
+        Some(end)
     }
 }
 

@@ -1,3 +1,4 @@
+use super::text_seg::east_asian_width_abbrev;
 use crate::value::Value;
 
 /// Render a `*_Quick_Check` result as Raku's full property-value name. Unlike
@@ -243,9 +244,7 @@ pub fn unicode_property_value(ch: char, prop: &str) -> Value {
             Value::str(super::char_props::unicode_decomposition_type(ch))
         }
         // East Asian Width
-        "East_Asian_Width" | "ea" => Value::str_from(east_asian_width_short(
-            &super::char_props::unicode_east_asian_width(ch),
-        )),
+        "East_Asian_Width" | "ea" => Value::str_from(east_asian_width_abbrev(ch)),
         // Hangul
         "Hangul_Syllable_Type" | "hst" => {
             Value::str(super::char_props::unicode_hangul_syllable_type(ch))
@@ -538,26 +537,6 @@ fn unimatch_general_category(ch: char, cat: &str) -> bool {
 
     // Exact match.
     GeneralCategory::from_name(cat) == Some(gc)
-}
-
-/// The short East_Asian_Width alias (`W`, `Na`, ...) of a codepoint.
-// Cost: O(1) (range table).
-pub fn east_asian_width_abbrev(ch: char) -> &'static str {
-    east_asian_width_short(&super::char_props::unicode_east_asian_width(ch))
-}
-
-/// The short property-value alias (`W`, `Na`, ...) of an East_Asian_Width
-/// value, or `""` for an unknown one.
-fn east_asian_width_short(value: &str) -> &'static str {
-    match value.to_ascii_uppercase().as_str() {
-        "N" | "NEUTRAL" => "N",
-        "NA" | "NARROW" => "Na",
-        "W" | "WIDE" => "W",
-        "F" | "FULLWIDTH" => "F",
-        "H" | "HALFWIDTH" => "H",
-        "A" | "AMBIGUOUS" => "A",
-        _ => "",
-    }
 }
 
 /// The block `unimatch` reads for `ch`: an unassigned codepoint (`Cn`) is in

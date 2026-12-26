@@ -215,40 +215,16 @@ impl RuntimeError {
         Self::typed("X::Syntax::Variable::MissingInitializer", attrs)
     }
 
-    /// X::Adverb - an adverb the callee does not accept.
-    ///
-    /// `.unexpected` is a *list* of the offending adverb names (rakudo hands it a
-    /// Seq), `.what` the routine and `.source` the invocant type.
-    pub fn unexpected_adverb(unexpected: &[String], what: &str, source: &str) -> Self {
-        let names = unexpected.join("', '");
-        let msg = format!("Unexpected adverb '{names}' passed to {what} on '{source}'.");
+    /// X::Numeric::CannotConvert of a number that has no `target`: `NaN` as an `Int`.
+    // Cost: O(1).
+    pub fn cannot_convert_number(number: f64, target: &str) -> Self {
+        let source = Value::num(number);
+        let msg = format!("Cannot convert {} to {target}", source.to_string_value());
         let mut attrs = ValueMap::default();
-        attrs.insert(
-            "unexpected".to_string(),
-            Value::array(unexpected.iter().map(|s| Value::str(s.clone())).collect()),
-        );
-        attrs.insert("what".to_string(), Value::str(what.to_string()));
-        attrs.insert("source".to_string(), Value::str(source.to_string()));
+        attrs.insert("source".to_string(), source);
+        attrs.insert("target".to_string(), Value::str(target.to_string()));
         attrs.insert("message".to_string(), Value::str(msg));
-        Self::typed("X::Adverb", attrs)
-    }
-
-    /// The soft `Failure` form of [`Self::unexpected_adverb`].
-    ///
-    /// `grep` *throws* its `X::Adverb` while `first` `fail`s with the same
-    /// exception, so `(1,2,3).first(:zzz)` yields a Failure that only blows up
-    /// when it is used. Same exception object either way -- a `CATCH` and a
-    /// `throws-like X::Adverb` see no difference; a sunk result does.
-    pub fn unexpected_adverb_failure(unexpected: &[String], what: &str, source: &str) -> Value {
-        let err = Self::unexpected_adverb(unexpected, what, source);
-        let exception = err
-            .exception
-            .map(|e| *e)
-            .unwrap_or_else(|| Value::str(err.message.to_string()));
-        let mut failure_attrs = HashMap::new();
-        failure_attrs.insert("exception".to_string(), exception);
-        failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        Self::typed("X::Numeric::CannotConvert", attrs)
     }
 
     /// X::Immutable - Cannot modify an immutable value

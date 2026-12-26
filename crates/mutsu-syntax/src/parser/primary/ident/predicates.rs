@@ -1,6 +1,7 @@
 use crate::parser::helpers::consume_unspace;
+use crate::parser::helpers::ws1;
 use crate::parser::parse_result::PError;
-use crate::symbol::Symbol;
+use crate::parser::stmt::keyword;
 
 /// Check if input looks like it contains a binding operator `:=` or `::=`
 /// before a statement terminator. Used to decide whether `try STMT` should
@@ -773,48 +774,52 @@ pub fn parens_then_block(input: &str) -> bool {
 }
 
 /// Build the X::Comp::Group error for a statement-control keyword used as a
-/// function call (`if() {}`). The group's first sorrow is an
-/// X::Syntax::KeywordAsFunction instance carrying the offending word.
+/// function call in front of a block (`if() {}`). The group's sorrow is an
+/// X::Syntax::KeywordAsFunction instance carrying the offending word, and its
+/// panic is the block nothing takes.
+// Cost: O(1).
 pub fn keyword_as_function_error(word: &str) -> PError {
-    let msg = format!(
-        "The word '{}' is interpreted as a '{}()' function call. \
-         Please use whitespace instead of parentheses.",
-        word, word
+    use crate::ast::compile_error::{CompileError, ErrAttr};
+    let sorry = format!(
+        "The word '{word}' is interpreted as a '{word}()' function call. \
+         Please use whitespace instead of parentheses."
     );
-    let mut sorrow_attrs = crate::ast::compile_error::ErrAttrs::new();
-    sorrow_attrs.insert(
-        "word",
-        crate::ast::compile_error::ErrAttr::str(word.to_string()),
+    let sorrow = CompileError::make_exception(
+        "X::Syntax::KeywordAsFunction",
+        &[
+            ("word", ErrAttr::str(word.to_string())),
+            ("needparens", ErrAttr::truth(false)),
+            ("message", ErrAttr::str(sorry.clone())),
+        ],
     );
-    sorrow_attrs.insert(
-        "needparens",
-        crate::ast::compile_error::ErrAttr::truth(false),
+    let stray = "Unexpected block in infix position (two terms in a row)";
+    let panic = CompileError::make_exception(
+        "X::Comp::AdHoc",
+        &[
+            ("payload", ErrAttr::str(stray.to_string())),
+            ("message", ErrAttr::str(stray.to_string())),
+        ],
     );
-    sorrow_attrs.insert(
-        "message",
-        crate::ast::compile_error::ErrAttr::str(msg.clone()),
-    );
-    let sorrow = crate::ast::compile_error::CompileError::make_instance(
-        Symbol::intern("X::Syntax::KeywordAsFunction"),
-        sorrow_attrs,
-    );
-    let mut group_attrs = crate::ast::compile_error::ErrAttrs::new();
-    group_attrs.insert(
-        "sorrows",
-        crate::ast::compile_error::ErrAttr::array(vec![sorrow.into()]),
-    );
-    group_attrs.insert("worries", crate::ast::compile_error::ErrAttr::array(vec![]));
-    group_attrs.insert(
-        "panic",
-        crate::ast::compile_error::ErrAttr::Lit(crate::ast::Literal::NIL),
-    );
-    group_attrs.insert(
-        "message",
-        crate::ast::compile_error::ErrAttr::str(msg.clone()),
-    );
-    let exception = crate::ast::compile_error::CompileError::make_instance(
-        Symbol::intern("X::Comp::Group"),
-        group_attrs,
-    );
+    let msg = format!("{sorry}\n{stray}");
+    let exception = CompileError::make_comp_group(msg.clone(), Some(panic), vec![sorrow], vec![]);
     PError::fatal_with_exception(msg, Box::new(exception))
+}
+
+/// Whether `input` is a statement prefix with a `use`, `no` or `need`
+/// statement behind it (`eager use Test`).
+// Cost: O(w), w = white space after the prefix.
+pub fn prefixes_scope_statement(input: &str) -> bool {
+    ["lazy", "eager", "hyper", "race"]
+        .iter()
+        .any(|word| keyword(word, input).is_some_and(starts_scope_statement))
+}
+
+/// Whether white space and then a `use`, `no` or `need` statement follow.
+// Cost: O(w), w = white space.
+pub fn starts_scope_statement(input: &str) -> bool {
+    ws1(input).is_ok_and(|(statement, _)| {
+        ["use", "no", "need"]
+            .iter()
+            .any(|word| keyword(word, statement).is_some_and(|after| ws1(after).is_ok()))
+    })
 }
