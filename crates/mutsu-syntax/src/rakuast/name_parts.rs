@@ -416,17 +416,20 @@ pub(super) fn apply_written_name(
     }
 }
 
-/// The same for a named `token`, `rule` or `regex` with the source `tree`.
-// Cost: O(n), n = length of the written name.
-pub(super) fn apply_rule_name(
+/// The same for a named `token`, `rule` or `regex` with the source `tree`,
+/// whose `body` the node retains.
+// Cost: O(n), n = length of the written name and of the body.
+pub(super) fn finish_rule(
     names: &crate::scope::NameScope,
     node: &mut RakuAstNode,
-    canonical: &str,
+    name: crate::symbol::Symbol,
     tree: &crate::regex_tree::RegexTree,
+    body: &[crate::ast::Stmt],
 ) {
     if let Some(written) = tree.name_written.as_deref() {
-        set_written_name(names, node, canonical, written);
+        set_written_name(names, node, &name.resolve(), written);
     }
+    super::regex_declaration::retain_source(node, body);
 }
 
 /// The view of the call `call`, whose routine name the program spells as
