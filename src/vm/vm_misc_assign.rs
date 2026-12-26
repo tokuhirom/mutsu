@@ -1578,7 +1578,11 @@ impl Interpreter {
 /// Whether `slot` is a readonly `for` loop parameter's hidden slot holding a
 /// plain value.
 // Cost: O(1).
-fn readonly_for_param_slot_value(code: &CompiledCode, slot: u32, locals: &[Value]) -> bool {
+pub(super) fn readonly_for_param_slot_value(
+    code: &CompiledCode,
+    slot: u32,
+    locals: &[Value],
+) -> bool {
     code.binding_descs
         .get(slot as usize)
         .is_some_and(|d| d.flags.readonly_loop_param())

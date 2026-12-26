@@ -199,18 +199,27 @@ impl Interpreter {
             Some(parts) => Some(SpreadArgs::parts(parts, args)?),
             None => None,
         };
-        let laid_out = parts.map(|parts| &*parts.params);
+        // So are the arguments of a `|c` the body only computes with: the
+        // loop does not say which container each is.
+        let capture = param_syms
+            .light_slurpy_params
+            .as_ref()
+            .filter(|slurpy| slurpy.capture && shape.computes_with_capture);
+        let spread = match capture {
+            Some(slurpy) => Some(SpreadArgs::capture_values(slurpy, args)?),
+            None => spread,
+        };
+        let laid_out = parts
+            .map(|parts| &*parts.params)
+            .or(capture.map(|slurpy| &*slurpy.params));
         let args = spread.as_deref().unwrap_or(args);
         let admitted =
             self.closure_light_admits(data, cc, shape, param_syms, (args, laid_out), sources_any)?;
         // A loop binds the parameters of a body that calls methods by name for
         // less than an env tier costs, but not those of a list of variables.
         if loop_item && admitted.needs_names && shape.list_items.is_empty()
-            || laid_out.is_some_and(|params| {
-                params.iter().any(|p| {
-                    p.bind() == crate::vm::ScalarParamBind::Keep && p.aggregate().is_none()
-                })
-            })
+            || laid_out
+                .is_some_and(|params| params.iter().any(crate::vm::LightDefParam::aliases_arg))
         {
             return None;
         }
@@ -315,6 +324,7 @@ impl Interpreter {
             param_syms,
             (start, end),
             (kinds.slip, arg_sources_idx),
+            shape.computes_with_capture,
         )?;
         let laid_out = match (fill, &param_syms.light_parts_params) {
             (Some(fill), _) if !kinds.slip => Some(&*fill.params),
@@ -345,9 +355,7 @@ impl Interpreter {
         )?;
         if spread.is_some()
             && let LightBind::Def(params) = admitted.bind
-            && params
-                .iter()
-                .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep && p.aggregate().is_none())
+            && params.iter().any(crate::vm::LightDefParam::aliases_arg)
         {
             return None;
         }
@@ -661,6 +669,9 @@ impl Interpreter {
                                 .and_then(|keys| keys.get(i)?.as_ref())
                                 .is_some_and(|key| self.light_nominal_arg_admitted(key, a));
                     }
+                    if p.capture() {
+                        return true;
+                    }
                     if let Some(sigil) = p.aggregate() {
                         return self.light_call_takes_aggregate(p, sigil, a);
                     }
@@ -674,10 +685,7 @@ impl Interpreter {
                                 || light_def_arg_is_object(a)
                                 || is_positional_pair(a)
                         }
-                }) && !(sources_any
-                    && params.iter().any(|p| {
-                        p.bind() == crate::vm::ScalarParamBind::Keep && p.aggregate().is_none()
-                    }))
+                }) && !(sources_any && params.iter().any(crate::vm::LightDefParam::aliases_arg))
             }
             // A placeholder takes the general binder's `ParamDef` path, as
             // a plain `$` parameter does above (a block's `Mu` parameter, so

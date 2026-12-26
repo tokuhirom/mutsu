@@ -15,7 +15,9 @@ impl SpreadArgs {
     /// slot the parameters have: a `|slip` spread into positionals exactly as
     /// the ordinary value call spreads it (`spread_call_args_by_syntax`), a
     /// parameter the call leaves out or names filled in, a destructured one
-    /// taken apart, the surplus packed for a slurpy. `Some(None)` when the
+    /// taken apart, the surplus packed for a slurpy.
+    /// `computes_with_capture`: what a `|c` holds need only be the arguments'
+    /// values ([`crate::light_closure_shape::LightClosureShape::computes_with_capture`]). `Some(None)` when the
     /// arguments are that already; `None` when the general binder has to
     /// answer.
     // Cost: O(1) for a plain signature and call; else as `of`, `fill`, `parts`
@@ -26,7 +28,20 @@ impl SpreadArgs {
         param_syms: &crate::value::ParamNameSyms,
         (start, end): (usize, usize),
         (slip, arg_sources_idx): (bool, Option<u32>),
+        computes_with_capture: bool,
     ) -> Option<Option<Self>> {
+        if let Some(slurpy) = param_syms
+            .light_slurpy_params
+            .as_ref()
+            .filter(|slurpy| slurpy.capture)
+        {
+            return if computes_with_capture && !slip {
+                Self::capture_values(slurpy, &interp.stack[start..end])
+            } else {
+                interp.capture_light_args(slurpy, code, (start, end), (slip, arg_sources_idx))
+            }
+            .map(Some);
+        }
         let args = &interp.stack[start..end];
         let spread = if slip {
             Some(Self::of(code, arg_sources_idx, args)?)

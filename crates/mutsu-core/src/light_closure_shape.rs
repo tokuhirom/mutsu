@@ -109,6 +109,9 @@ pub struct LightClosureShape {
     pub list_upvalues: Box<[u32]>,
     /// The topic held in a slot is among them.
     pub lists_topic: bool,
+    /// The last parameter, when it is a `|c`, serves for its elements' values
+    /// alone (`param_capture_shape`).
+    pub computes_with_capture: bool,
     /// The parameter slots the body stores into, one bit each. Each must be
     /// an `is copy` parameter's.
     pub written_params: u64,
@@ -843,6 +846,11 @@ impl LightClosureShape {
             list_items: list_items.into_boxed_slice(),
             list_upvalues: list_upvalues.into_boxed_slice(),
             lists_topic,
+            computes_with_capture: !topic_param
+                && params.checked_sub(1).is_some_and(|last| {
+                    cc.locals[last as usize].starts_with('\\')
+                        && crate::param_capture_shape::computes_with_elements(cc, last)
+                }),
             written_params,
             makes_closures,
             written_captures: written_captures.into_boxed_slice(),
