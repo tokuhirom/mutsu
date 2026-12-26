@@ -581,6 +581,46 @@ impl Interpreter {
         Ok(list.cache_window(0, needed))
     }
 
+    /// The first `needed` elements of `list`, each as it was when it was
+    /// pulled. The block of `(1..Inf).map({ $k = $_ })` answers `$k` itself
+    /// every time, and `.head(3)` reads it between two calls: `(1 2 3)`. A
+    /// container that still holds the same value is handed on as it is.
+    // Cost: as [`Self::force_lazy_pipe`], plus O(1) per element.
+    pub(super) fn lazy_prefix_as_pulled(
+        &mut self,
+        list: &LazyList,
+        needed: usize,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if list.lazy_pipe.is_none() {
+            return self.force_lazy_list_vm_n(list, needed);
+        }
+        let mut pulled = Vec::new();
+        while pulled.len() < needed {
+            let at = pulled.len();
+            let Some(element) = self.force_lazy_list_vm_window(list, at, at + 1)?.pop() else {
+                break;
+            };
+            let held = element
+                .is_container_ref()
+                .then(|| element.deref_container());
+            let bare = held.is_none();
+            pulled.push((element, held));
+            if bare {
+                // A block that answers values: the rest in one go.
+                let rest = self.force_lazy_list_vm_window(list, at + 1, needed)?;
+                pulled.extend(rest.into_iter().map(|element| (element, None)));
+                break;
+            }
+        }
+        Ok(pulled
+            .into_iter()
+            .map(|(element, held)| match held {
+                Some(held) if held != element.deref_container() => held,
+                _ => element,
+            })
+            .collect())
+    }
+
     /// [`Self::force_lazy_pipe`] without the copy: run the pipe until its
     /// cache holds `needed` elements or the source is exhausted.
     // Cost: O(1) amortized per produced element, plus the stage callback.

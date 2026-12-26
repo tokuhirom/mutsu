@@ -28,7 +28,7 @@ impl Interpreter {
             // Every name here is public by construction (a `!`-twigil is a parse
             // error on `my`/`our`), so no `is_public` gate is needed. The
             // declaration itself installs it, so it precedes the methods.
-            for attr_name in class_def.class_level_attrs.keys() {
+            for attr_name in registry.class_level_attrs_as_declared(class_name) {
                 if registry
                     .user_method_overloads(class_name, attr_name)
                     .is_none()
@@ -205,7 +205,7 @@ impl Interpreter {
             }
             // Class-level attributes (`my $.x` / `our $.x`) — see the matching
             // comment in `collect_class_methods`.
-            for attr_name in class_def.class_level_attrs.keys() {
+            for attr_name in registry.class_level_attrs_as_declared(class_name) {
                 if registry
                     .user_method_overloads(class_name, attr_name)
                     .is_none()

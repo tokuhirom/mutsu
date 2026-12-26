@@ -48,15 +48,19 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Unscalar => (1, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::HashDeclList { n, .. } => (usize::from(n), 0),
-        SOp::ListPair { .. } | SOp::AttrElemStore(_) | SOp::IndexArgCode(_) | SOp::HashStore(_) => {
-            (2, 1)
-        }
+        SOp::ListPair { .. }
+        | SOp::AttrElemStore(_)
+        | SOp::AttrHashStore(_)
+        | SOp::IndexArgCode(_)
+        | SOp::HashStore(_) => (2, 1),
         SOp::HashRowStore(_) => (3, 1),
         // (The region's value is accounted for by its own ops.)
         SOp::Deopt | SOp::AttrClear(_) | SOp::Try(_) => (0, 0),
-        SOp::AttrPush(_) | SOp::AttrHashAssign(_) | SOp::ArrayDecl { .. } | SOp::MapDecl { .. } => {
-            (1, 0)
-        }
+        SOp::AttrPush(_)
+        | SOp::AttrHashAssign(_)
+        | SOp::AttrArrayAssign(_)
+        | SOp::ArrayDecl { .. }
+        | SOp::MapDecl { .. } => (1, 0),
         SOp::Accessor(..)
         | SOp::IndexUpvalue { .. }
         | SOp::AttrPushValue(_)

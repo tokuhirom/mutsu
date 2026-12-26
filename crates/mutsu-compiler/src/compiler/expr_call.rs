@@ -1606,6 +1606,7 @@ impl Compiler {
                     concat_append: false,
                     element_share: false,
                 },
+                index_key,
             );
             self.code
                 .mark_store(self.code.ops.len() - 1, CompoundStore::WriteBack);

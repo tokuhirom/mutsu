@@ -234,6 +234,8 @@ impl Interpreter {
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
             return None;
         }
+        // The committed stores stay made whatever the store below answers.
+        *effected = true;
         // The element's container itemizes an `[...]`.
         if matches!(
             stack.peek(0)?.view(),
@@ -242,8 +244,6 @@ impl Interpreter {
             let v = Self::itemize_value(stack.peek(0)?.clone());
             stack.set_top(v)?;
         }
-        self.spec_hash_store(stack, &hash)?;
-        *effected = true;
-        Some(())
+        self.spec_hash_store(stack, &hash)
     }
 }

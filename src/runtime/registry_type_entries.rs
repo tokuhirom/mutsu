@@ -401,6 +401,7 @@ impl Registry {
             pending_class_compose: _,
             composed_classes,
             methods_at_compose,
+            class_level_attr_order,
             minted_type_names,
             minted_types,
             // In-flight: cleared for a type when it composes.
@@ -572,6 +573,11 @@ impl Registry {
         copy(class_find_method_how, &mut dst.class_find_method_how, names);
         copy(composed_classes, &mut dst.composed_classes, names);
         copy(methods_at_compose, &mut dst.methods_at_compose, names);
+        copy(
+            class_level_attr_order,
+            &mut dst.class_level_attr_order,
+            names,
+        );
         copy(minted_type_names, &mut dst.minted_type_names, names);
         copy(minted_types, &mut dst.minted_types, names);
         copy(attr_trait_composed, &mut dst.attr_trait_composed, names);
