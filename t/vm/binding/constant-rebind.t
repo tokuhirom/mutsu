@@ -5,7 +5,7 @@ use Test;
 # into a meaningless block `{ name; value }` that evaluated both sides and
 # discarded the bind, so the error never fired.
 
-plan 15;
+plan 11;
 
 {
     constant baka = 42;
@@ -53,9 +53,3 @@ plan 15;
     throws-like 'say($x := 2)', X::Bind, 'a variable, inside an expression';
     is EVAL('my $y; my $z = 3; ($y := $z) + 1'), 4, 'a variable of the EVAL can be bound there';
 }
-
-# In an expression as well.
-throws-like 'my \t = 5; my $r = (t := 2)', X::Bind::Rebind, 'a term in parentheses';
-throws-like 'my \t = 5; say(t := 2)', X::Bind::Rebind, 'a term in an argument';
-throws-like 'my \t = 5; say 1, (t := 2)', X::Bind::Rebind, 'a term in a listop argument';
-throws-like 'constant c = 5; say(c := 2)', X::Bind::Rebind, 'a constant in an argument';

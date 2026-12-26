@@ -210,7 +210,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
                     Expr::AssignExpr {
                         name: assign_name,
                         expr: Box::new(rhs),
-                        is_bind: true,
+                        is_bind: false,
                     },
                 )
             } else if let Some((stripped, op)) =
