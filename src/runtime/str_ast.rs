@@ -239,7 +239,7 @@ impl Interpreter {
                 let imports_unseen = nested.found
                     || crate::runtime::undeclared_routines::imports_follow_use_lib(&stmts)
                         || crate::unit_source_file::recompiling_unit_declaration();
-                self.check_eval_all(&stmts, imports_unseen)
+                self.check_eval_all(&self.types.with_unit_preludes(&stmts), imports_unseen)
             }
             Err(_) => Ok(()),
         };

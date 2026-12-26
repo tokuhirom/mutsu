@@ -3,7 +3,7 @@ use Test;
 
 # The code of an `EVAL` with a trait nothing takes never starts (#24578).
 
-plan 17;
+plan 18;
 
 my @ran;
 sub refused(Str $code, Mu $type) {
@@ -37,3 +37,5 @@ refused 'my grammar A is foo { }', Parent;
 }
 lives-ok { EVAL 'my sub f is test-assertion { }' }, "Test's own trait";
 lives-ok { EVAL 'my class A { class B { }; also is B }' }, 'a parent the body declares';
+is EVAL('my class A is Hash::Ordered { }; A.new("b", 1, "a", 2).keys.join'.AST), 'ba',
+    'a tree with a parent of the setting';
