@@ -8,8 +8,8 @@ plan 13;
 sub all($n, $s) { $s.eager; $n }
 sub first-one($n, $s) { $s[0]; $n }
 sub copied($n is copy, $s) { $s.eager; $n }
-sub looped($n, $s) { my @seen; for $s { @seen.push: $n }; @seen.join(' ') }
-sub array(@n, $s) { $s.eager; @n.join(' ') }
+sub looped($n, $s) { my @seen; for $s.list { @seen.push: $n }; @seen.join(' ') }
+sub joined(@n, $s) { $s.eager; @n.join(' ') }
 
 {
     my $n = 6;
@@ -38,7 +38,7 @@ sub array(@n, $s) { $s.eager; @n.join(' ') }
 }
 {
     my @n = 6;
-    is array([3], gather { @n = 1; take 1; @n = 3, 4 }), '3', 'an array';
+    is joined([3], gather { @n = 1; take 1; @n = 3, 4 }), '3', 'an array';
     is @n.join(' '), '3 4', '... is written';
 }
 
