@@ -445,7 +445,7 @@ pub(crate) fn without_key_objects(value: Value) -> Value {
 }
 
 /// Whether [`Interpreter::attr_assignment_source`] changes or refuses `value`,
-/// the declared type aside ([`converts_contents`]).
+/// the declared type aside ([`Interpreter::converts_contents`]).
 // Cost: O(e), e = items of `value`.
 pub(super) fn needs_attr_type(value: &Value, sigil: char) -> bool {
     (sigil == '%'
