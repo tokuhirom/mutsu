@@ -192,7 +192,9 @@ fn chain_call(
 // Cost: O(1).
 fn refuse_uncalled_quoted_name(rest: &str) {
     if !crate::parser::expr::quoted_method_call_follows(rest) {
-        super::interp_error::refuse(crate::parser::expr::quoted_method_needs_arguments());
+        super::interp_error::refuse(
+            crate::parser::expr::quoted_method_needs_arguments().or_at(rest),
+        );
     }
 }
 

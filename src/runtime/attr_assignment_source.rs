@@ -505,7 +505,14 @@ fn odd_list_error(value: &Value) -> Option<RuntimeError> {
     match bare.descalarize().view() {
         ValueView::Array(items, _) if items.lazy_tail.is_some() => None,
         ValueView::Seq(items) if items.has_deferred_source() => None,
-        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) => {
+        ValueView::Array(..)
+        | ValueView::Seq(_)
+        | ValueView::Slip(_)
+        | ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. } => {
             crate::builtins::map_hash_coerce::hash_coercion_odd_error(&bare)
         }
         _ => None,

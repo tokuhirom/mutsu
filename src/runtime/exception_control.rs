@@ -190,6 +190,7 @@ impl Interpreter {
         // A `Str` that dies makes `message` die, as in rakudo; `print`'s
         // renderer would swallow it.
         let text = match payload.view() {
+            // The payload an exception wraps is asked, not the exception.
             ValueView::Instance { .. } => self
                 .call_method_with_values(payload.clone(), "Str", vec![])
                 .and_then(|r| crate::runtime::unbox_str_answer(&r)),

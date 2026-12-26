@@ -22,7 +22,8 @@ use enum_values::import_admits;
 use export_hook::{
     collect_export_hook_literal_keys, collect_export_hook_operator_subs,
     collect_export_hook_stash_types, collect_export_hook_type_keys, collect_export_hook_value_keys,
-    collect_export_hook_value_terms, collect_unit_scope_routines, declares_export_sub,
+    collect_export_hook_value_terms, collect_own_native_named_types, collect_unit_scope_routines,
+    declares_export_sub,
 };
 pub use import_tags::register_import_tags;
 pub use loaded_facts::{apply_loaded_exports, register_loaded_unit_facts};
@@ -135,6 +136,10 @@ struct ModuleScanResult {
     hook_value_keys: Vec<String>,
     #[serde(default)]
     hook_type_keys: Vec<String>,
+    /// The module's own types spelled like a native one, when a `sub EXPORT`
+    /// hook may hand them out (`collect_own_native_named_types`).
+    #[serde(default)]
+    hook_native_named_types: Vec<String>,
     /// Types from referenced export stashes, for validation only.
     #[serde(default)]
     hook_reexport_type_keys: Vec<String>,
@@ -519,6 +524,10 @@ fn apply_scan_types(scan: &ModuleScanResult, import_tags: Option<&[String]>, reg
             // inside a package block must not compose them a second time.
             register_imported_type(name);
         }
+    }
+    // A declaration after the `use` must not start as the native type's zero.
+    for name in &scan.hook_native_named_types {
+        register_imported_type(name);
     }
     for name in &scan.enum_type_names {
         register_imported_enum_type(name);
@@ -1231,6 +1240,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     // scope, which is what the dominant `UNIT::`-grep idiom exports verbatim
     // (ADR-0087).
     let mut hook_type_keys = Vec::new();
+    let mut hook_native_named_types = Vec::new();
     let mut hook_reexport_type_keys = Vec::new();
     let hook_value_keys = if declares_export_hook {
         collect_export_hook_value_keys(&stmts)
@@ -1241,8 +1251,9 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
         // A type the hook hands out under a literal key
         // (`'MyAlias' => Int`) is a type name to the importer's parse.
         hook_type_keys = collect_export_hook_type_keys(&stmts);
+        hook_native_named_types = collect_own_native_named_types(&stmts);
         hook_reexport_type_keys = collect_export_hook_stash_types(&stmts);
-        for key in &hook_type_keys {
+        for key in hook_type_keys.iter().chain(&hook_native_named_types) {
             if !type_names.contains(key) {
                 type_names.push(key.clone());
             }
@@ -1359,6 +1370,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
         unlisted_exported_vars: decls.unlisted_exported_vars,
         hook_value_keys,
         hook_type_keys,
+        hook_native_named_types,
         hook_reexport_type_keys,
         inline_module_exports,
         // Filled in by `find_and_scan_module`, which owns the dependency frame

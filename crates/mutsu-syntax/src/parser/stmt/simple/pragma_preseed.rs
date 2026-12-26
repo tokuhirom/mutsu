@@ -357,12 +357,20 @@ pub(in crate::parser) fn package_declared() -> bool {
 pub(in crate::parser) fn note_unit_package(name: &str, body: PackageBody) {
     UNIT_PACKAGE.with(|p| *p.borrow_mut() = Some(strip_global_prefix(name).to_string()));
     UNIT_PACKAGE_BODY.with(|current| *current.borrow_mut() = Some(body));
+    note_unit_declared();
+}
+
+/// Note that the unit has its one `unit` declaration: a later one is too late.
+// Cost: O(1).
+pub(in crate::parser) fn note_unit_declared() {
+    PACKAGE_DECLARED.with(|d| *d.borrow_mut() = true);
 }
 
 /// Note that the rest of the unit is the body of its `unit role`.
 // Cost: O(1).
 pub(in crate::parser) fn note_unit_role() {
     UNIT_PACKAGE_BODY.with(|current| *current.borrow_mut() = Some(PackageBody::Type));
+    note_unit_declared();
 }
 
 /// Whether the parse position is in the body of the unit's `unit module` /

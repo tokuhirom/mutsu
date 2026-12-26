@@ -63,7 +63,7 @@ pub use stmt::simple::superseded_declarator;
 pub use stmt::simple::{
     CanonicalScans, ExportedVar, TEST_EXPORTS, canonical_export_scans, exports_unlisted_vars,
     scanned_exported_types, scanned_exported_vars, scanned_exported_vars_complete,
-    scanned_hook_reexport_type_keys, scanned_hook_type_keys,
+    scanned_hook_native_named_types, scanned_hook_reexport_type_keys, scanned_hook_type_keys,
 };
 pub use stmt::sub::placeholder_signature_exception;
 pub use stmt::sub::{DEFERRED_NAME_MARK, resolve_deferred_name};
@@ -184,6 +184,13 @@ pub use stmt::simple::{
     visible_user_infix_subs,
 };
 pub use stmt::simple_expr_stmt::predicates::index_bind_target_is_immutable;
+
+/// The compile-time value of a colon pair in a name, `("b")` or `["b"]`, as the
+/// name spells it, after what follows it.
+// Cost: O(n) besides a compile-time run of the value, n = the value's length.
+pub(crate) fn name_colonpair_value(input: &str) -> Option<(&str, String)> {
+    stmt::sub::parse_colonpair_paren_value(input)
+}
 
 /// Parse a regex callable's argument list without exposing the parser's
 /// private diagnostic type to the source-level regex tree.
@@ -713,6 +720,8 @@ thread_local! {
         const { std::cell::Cell::new(ExperimentalTraits::NONE) };
     /// Set by [`set_eval_outside_classes`] and consumed by the next parse.
     static EVAL_OUTSIDE_CLASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Set by [`set_eval_takes_no_methods`] and consumed by the next parse.
+    static EVAL_TAKES_NO_METHODS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// When set, the next `parse_program` call skips the sink-context warning
     /// pass entirely. Armed by [`parse_fragment`] for a run-time re-parse of an
     /// expression *fragment* (a role type argument, ...): such a fragment is
@@ -758,6 +767,13 @@ pub fn set_eval_value_tail() {
 // Cost: O(1).
 pub fn set_eval_outside_classes() {
     EVAL_OUTSIDE_CLASSES.with(|f| f.set(true));
+}
+
+/// Say that a method the next parse's `EVAL` declares goes to no class: the
+/// `EVAL` is not in the body of one.
+// Cost: O(1).
+pub fn set_eval_takes_no_methods() {
+    EVAL_TAKES_NO_METHODS.with(|f| f.set(true));
 }
 
 /// The experimental traits a unit may use without a `use experimental` of its
@@ -864,6 +880,7 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take(&VCS_CONFLICT_MARKERS, Vec::new());
     unit.take_cell(&EVAL_VALUE_TAIL, false);
     unit.take_cell(&EVAL_OUTSIDE_CLASSES, false);
+    unit.take_cell(&EVAL_TAKES_NO_METHODS, false);
     unit.take_cell(&EVAL_EXPERIMENTAL, ExperimentalTraits::NONE);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
@@ -1319,6 +1336,7 @@ fn near_snippet(input: &str, max_chars: usize) -> Option<String> {
 fn names_missing_operand_after_operator(message: &str) -> bool {
     if message.contains("expected right-hand expression")
         || message.contains("exponent expression after '**'")
+        || message.contains("range RHS after")
     {
         return true;
     }
@@ -1560,7 +1578,7 @@ fn place_after_term(error: &PError, source: &str, at: usize) -> usize {
 }
 
 /// Where rakudo shows the typed failure `message` found at byte `at` of
-/// `source`: a conditional without its `!!` at the `??`, a second comma behind it.
+/// `source`: a conditional without its `!!` at the `??`.
 // Cost: O(n), n = the length of the conditional, for that failure.
 fn place_of_typed(message: &str, source: &str, at: usize) -> usize {
     let (before, tail) = source.split_at(at);
@@ -1572,13 +1590,6 @@ fn place_of_typed(message: &str, source: &str, at: usize) -> usize {
     }
     if message.ends_with("Malformed parameter") && !tail.starts_with(',') {
         return before.trim_end().len();
-    }
-    if message.ends_with("but found infix , instead.") {
-        return if tail.starts_with(',') {
-            at + 1
-        } else {
-            before.trim_end().len()
-        };
     }
     at
 }
@@ -1737,7 +1748,20 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         {
             return render_parse_error(source, dangling);
         }
-        let near_offset = consumed + leading_ws_bytes(tail);
+        // An infix where a term belongs is reported right after it.
+        let after_infix = e
+            .typed_convention_message()
+            .is_some_and(|message| message.starts_with("X::Syntax::InfixInTermPosition"));
+        // `-..5`: the prefix misses its operand first.
+        if after_infix && let Some(dangling) = dangling_prefix::before_infix(source, consumed) {
+            return render_parse_error(source, dangling);
+        }
+        let blanks = if after_infix {
+            0
+        } else {
+            leading_ws_bytes(tail)
+        };
+        let near_offset = consumed + blanks;
         let (line_num, col_num) = line_col_at_offset(source, near_offset);
         // One of the alternatives that failed here may have diagnosed the
         // input precisely and named its Raku exception class in the
@@ -1778,8 +1802,18 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         let missing_term_after_infix = missing_term_after_infix || operator.is_some();
         let operator = operator.unwrap_or(0);
         let (consumed, col_num) = (consumed + operator, col_num + operator);
-        let missing_term_message = "X::Comp::AdHoc: Missing required term after infix";
-        let typed_message = if missing_term_after_infix {
+        // `(1..)`, `(..)`: a range without an end.
+        let open_range = (missing_term_after_infix || after_infix)
+            && tail.starts_with([')', ']'])
+            && source[..consumed]
+                .strip_suffix("..")
+                .is_some_and(|head| !head.ends_with('.'));
+        let missing_term_message = if open_range {
+            "X::Comp::AdHoc: Please use ..* for indefinite range"
+        } else {
+            "X::Comp::AdHoc: Missing required term after infix"
+        };
+        let typed_message = if missing_term_after_infix || open_range {
             Some(missing_term_message)
         } else {
             e.typed_convention_message()
@@ -1810,7 +1844,9 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             // already forwards it; without the same here, a
             // `throws-like …, X::…, what => …` matched the class and
             // then died on `No such method 'what'`.
-            if let Some(ex) = e.exception {
+            // (That of `(..)` is about an infix without its left side, which is
+            // not what is reported.)
+            if let Some(ex) = e.exception.filter(|_| !open_range) {
                 err.exception = Some(ex);
             }
             // rakudo's X::Comp family also carries `.pre`/`.post` (the
@@ -1995,6 +2031,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // program triggers (module loads, ...) uses plain mainline semantics.
     let eval_value_tail = take_eval_value_tail();
     let outside_classes = EVAL_OUTSIDE_CLASSES.with(|f| f.replace(false)) || !eval_value_tail;
+    let takes_no_methods = EVAL_TAKES_NO_METHODS.with(|f| f.replace(false)) || !eval_value_tail;
     let experimental = EVAL_EXPERIMENTAL.with(|f| f.replace(ExperimentalTraits::NONE));
     let suppress_sink = take_suppress_sink_warnings();
     let memo_enabled = parse_memo_enabled();
@@ -2031,7 +2068,8 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
             // bindings are known; the unit's passes then run statement by
             // statement (`unit_passes`, ADR-15760 slice 2d).
             stmt::simple::settle_core_type_fold();
-            let mut passes = unit_passes::UnitPasses::new(eval_value_tail, suppress_sink);
+            let mut passes =
+                unit_passes::UnitPasses::new(eval_value_tail, suppress_sink, takes_no_methods);
             passes.commit_all(&mut stmts);
             // The unit's statement attempts are no longer needed.
             primary::take_statement_numbering();
@@ -2473,12 +2511,12 @@ mod tests {
     }
 
     #[test]
-    fn parse_program_includes_hint_for_common_method_error() {
+    fn parse_program_reports_a_call_without_its_method() {
         let err = parse_program("$x.").unwrap_err();
-        assert!(err.message.contains("parse error"));
         assert!(
-            err.hint()
-                .is_some_and(|hint| hint.contains("method-call syntax"))
+            err.message.contains("Malformed postfix call"),
+            "{}",
+            err.message
         );
     }
 

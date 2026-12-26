@@ -225,6 +225,40 @@ fn regex_value_pattern(v: &Value) -> Option<String> {
 }
 
 impl Interpreter {
+    /// A key or a replacement of `.trans` with each `Cool` object, alone or in
+    /// a list, as its string.
+    // Cost: O(k) tag tests for k elements, plus the `Str` calls.
+    fn trans_operand_texts(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        // `($c, "c")` keeps the item container of `$c`.
+        let is_object = |v: &Value| {
+            matches!(
+                v.clone().deitemize_element().view(),
+                ValueView::Instance { .. }
+            )
+        };
+        if is_object(&operand) {
+            return if self.type_matches_value("Cool", &operand) {
+                self.text_of_object(&operand)
+            } else {
+                Err(self.str_trans_illegal_key_error(&Value::package(crate::symbol::wk::any())))
+            };
+        }
+        let items = match operand.view() {
+            ValueView::Array(items, _) if items.iter().any(is_object) => items.to_vec(),
+            _ => return Ok(operand),
+        };
+        let mut texts = Vec::with_capacity(items.len());
+        for item in items {
+            let item = item.deitemize_element();
+            texts.push(if is_object(&item) && self.type_matches_value("Cool", &item) {
+                self.text_of_object(&item)?
+            } else {
+                item
+            });
+        }
+        Ok(Value::array(texts))
+    }
+
     // Cost: O(k + t) to build the rules (k = expanded from-chars, t = token chars),
     // then `apply_trans_rules` / `apply_trans_complement` (see there).
     pub(crate) fn dispatch_trans(
@@ -317,7 +351,8 @@ impl Interpreter {
                 let key_norm = self.regex_routine_as_regex_value(
                     normalize_trans_operand(&key),
                 );
-                let value_norm = normalize_trans_operand(value);
+                let key_norm = self.trans_operand_texts(key_norm)?;
+                let value_norm = self.trans_operand_texts(normalize_trans_operand(value))?;
                 let key = &key_norm;
                 let value = &value_norm;
                 // For ValuePair, the key preserves its original type

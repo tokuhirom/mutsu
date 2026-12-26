@@ -24,6 +24,7 @@ mod subst;
 mod subst_source;
 mod trans;
 mod unit_tree;
+mod unterminated;
 
 // Items used by external callers inside crate::parser (comparison.rs, token_body.rs,
 // reduction.rs, ident.rs, primary/mod.rs).  Visibility matches the original regex.rs.

@@ -14,6 +14,10 @@ pub fn method_lvalue_target_name(target: &Expr) -> Option<String> {
 }
 
 pub(super) fn bind_source_name(expr: &Expr) -> Option<String> {
+    let expr = match expr {
+        Expr::Grouped(inner) if matches!(**inner, Expr::AssignExpr { .. }) => inner,
+        other => other,
+    };
     match expr {
         Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::CodeVar(_) => expr.var_key(),
         // For indexed expressions like @a[1], encode as "@a\x00idx\x001"
@@ -30,6 +34,13 @@ pub(super) fn bind_source_name(expr: &Expr) -> Option<String> {
             Stmt::VarDecl { name, .. } => Some(name.clone()),
             _ => None,
         },
+        // `@a[0] := $ = 4` and `@a[0] := ($x = 4)`: the assignment answers the
+        // variable.
+        Expr::AssignExpr {
+            name,
+            is_bind: false,
+            ..
+        } if !name.starts_with(['@', '%', '&']) => Some(name.clone()),
         _ => None,
     }
 }

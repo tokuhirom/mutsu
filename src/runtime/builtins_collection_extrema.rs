@@ -51,49 +51,44 @@ impl Interpreter {
         // Determine if by-block is arity-1 (sort key) or arity-2 (comparator)
         // before borrowing self mutably for the block-call closure.
         let by_arity = by.map(|b| self.extrema_callable_arity(b));
-        extrema_from_values_generic(args, want_max, by, by_arity, |c, a| {
-            self.call_sub_value(c.clone(), a)
-        })
+        extrema_from_values_generic(self, args, want_max, by, by_arity)
     }
 
 
+    /// The extremal Pair of a Hash: by its key, or as `:by` orders the Pairs.
+    // Cost: O(e) comparisons (or `:by` calls), e = entries.
     fn extrema_from_hash(
         &mut self,
         map: &crate::gc::Gc<crate::value::HashData>,
         by: Option<Value>,
         want_max: bool,
     ) -> Result<Value, RuntimeError> {
-        let mut best_pair: Option<Value> = None;
-        let mut best_key: Option<Value> = None;
-
+        if by.is_some() {
+            let pairs = map
+                .as_ref()
+                .iter()
+                .map(|(k, v)| map.typed_pair(k, v.clone()))
+                .collect();
+            return self.extrema_from_values_by(&[Value::array(pairs)], want_max, by.as_ref());
+        }
+        let mut best: Option<(Value, Value)> = None;
         for (k, v) in map.as_ref().iter() {
             // Object hashes store `.WHICH` string keys; expose the original
             // typed key both in the resulting Pair and in the default ordering.
-            let pair = map.typed_pair(k, v.clone());
-            let key = if let Some(by_callable) = &by {
-                match self.call_sub_value(by_callable.clone(), vec![pair.clone()]) {
-                    Ok(value) => value,
-                    Err(_) => v.clone(),
+            let key = map.typed_key(k);
+            let replace = match &best {
+                Some((current, _)) => {
+                    let order = self.order_by_cmp(&key, current)?;
+                    if want_max { order > 0 } else { order < 0 }
                 }
-            } else {
-                map.typed_key(k)
-            };
-
-            let replace = if let Some(current_key) = &best_key {
-                let cmp = crate::runtime::compare_values(&key, current_key);
-                (want_max && cmp > 0) || (!want_max && cmp < 0)
-            } else {
-                true
+                None => true,
             };
             if replace {
-                best_pair = Some(pair);
-                best_key = Some(key);
+                best = Some((key, map.typed_pair(k, v.clone())));
             }
         }
-
-        Ok(best_pair.unwrap_or_else(|| no_extremum(want_max)))
+        Ok(best.map_or_else(|| no_extremum(want_max), |(_, pair)| pair))
     }
-
 
     /// Cost: O(e) comparisons (or `:by` calls), e = elements of the flattened
     /// arguments; O(1) on a Range.
@@ -298,22 +293,18 @@ fn flatten_candidates(args: &[Value]) -> Vec<Value> {
     }
 }
 
-/// The min/max fold over a flat list of values; the `:by` block is called
-/// through `call`. The `min`/`max` rows and the `min`/`max` routines reach it
+/// The min/max fold over a flat list of values. The `min`/`max` rows and the `min`/`max` routines reach it
 /// through `extrema_from_values_by` (the VM's `try_native_extrema` is gone,
 /// ADR-11276 §9.204), so the flatten / failure / `Any`-filter / fold logic
 /// exists once. `by_arity` is the resolved arity of `by`
 /// (`extrema_callable_arity`); 1 = sort-key mapper, otherwise a comparator.
-pub(crate) fn extrema_from_values_generic<F>(
+fn extrema_from_values_generic(
+    interp: &mut Interpreter,
     args: &[Value],
     want_max: bool,
     by: Option<&Value>,
     by_arity: Option<usize>,
-    mut call: F,
-) -> Result<Value, RuntimeError>
-where
-    F: FnMut(&Value, Vec<Value>) -> Result<Value, RuntimeError>,
-{
+) -> Result<Value, RuntimeError> {
     if args.is_empty() {
         return Ok(Value::NIL);
     }
@@ -364,22 +355,17 @@ where
         let cmp = if let Some(by_block) = by {
             if by_arity == Some(1) {
                 // Arity-1: use as sort key extractor
-                let key_a = call(by_block, vec![value.clone()])?;
-                let key_b = call(by_block, vec![best.clone()])?;
-                crate::runtime::compare_values(&key_a, &key_b)
+                let key_a = interp.call_sub_value(by_block.clone(), vec![value.clone()])?;
+                let key_b = interp.call_sub_value(by_block.clone(), vec![best.clone()])?;
+                interp.order_by_cmp(&key_a, &key_b)?
             } else {
                 // Arity-2: use as comparator ($^a, $^b) => Order
-                let result = call(by_block, vec![value.clone(), best.clone()])?;
+                let result = interp
+                    .call_sub_value(by_block.clone(), vec![value.clone(), best.clone()])?;
                 crate::runtime::builtins_collection_minmax::order_to_int(&result)
             }
         } else {
-            // `min`/`max` compare with `cmp`, which has one candidate tie.
-            if let Some(err) =
-                crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&value, &best)
-            {
-                return Err(err);
-            }
-            crate::runtime::compare_values(&value, &best)
+interp.default_order(&value, &best)?
         };
         if (want_max && cmp > 0) || (!want_max && cmp < 0) {
             best = value;

@@ -1512,6 +1512,7 @@ impl Interpreter {
                             | "prepend"
                             | "splice"
                             | "join"
+                            | "fmt"
                             | "elems"
                             | "end"
                             | "List"
@@ -1585,6 +1586,10 @@ impl Interpreter {
                             self.positional_subclass_own_answer(&target, method, &args)
                         {
                             self.stack.push(own?);
+                            return Ok(());
+                        }
+                        if let Some(number) = self.number_by_own_elems(&target, cn, method, &args) {
+                            self.stack.push(number?);
                             return Ok(());
                         }
                         // A subclass that overrides `iterator` decides every
@@ -2097,6 +2102,7 @@ fn is_array_storage_native_safe(method: &str) -> bool {
             | "squish"
             | "flat"
             | "join"
+            | "fmt"
             | "elems"
             | "end"
             | "List"

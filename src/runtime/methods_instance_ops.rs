@@ -402,13 +402,6 @@ impl Interpreter {
                 "X::AdHoc.new(payload => {payload_raku})"
             ))));
         }
-        // A grammar `token`/`rule`/`regex` method object (`.^lookup`,
-        // `.^method_table`) gists as its declaration source.
-        if method == "gist"
-            && let Some(src) = attributes.as_map().get(crate::sym!("__mutsu_regex_source"))
-        {
-            return Some(Ok(src.clone()));
-        }
         if matches!(method, "raku" | "perl") && self.types.is_method_object_class(class_name.as_str()) {
             let class = match mixin {
                 Some((_, name)) => name.to_string(),

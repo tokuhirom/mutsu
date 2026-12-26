@@ -118,6 +118,9 @@ impl Interpreter {
         {
             return None;
         }
+        if let Some(number) = self.number_by_own_elems(target, &cn, method, args) {
+            return Some(number);
+        }
         let storage = attributes
             .as_map()
             .get(crate::symbol::wk::hash_storage())
@@ -125,11 +128,6 @@ impl Interpreter {
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
         if hash_subclass_is_its_own(&storage, method, args) {
             return Some(Ok(target.clone().deitemize_for_sigil_bind()));
-        }
-        if args.is_empty()
-            && let Some(count) = self.container_subclass_own_count(target, method)
-        {
-            return Some(count);
         }
         if matches!(method, "classify-list" | "categorize-list") {
             return Some(self.classify_into_hash_subclass(target, storage, method, args));
@@ -392,6 +390,9 @@ impl Interpreter {
         {
             return None;
         }
+        if let Some(number) = self.number_by_own_elems(target, &cn, method, args) {
+            return Some(number);
+        }
         // `STORE` (bulk-replace) is a mutating method with no plain-`Value`
         // native counterpart to read from — route it through the mut
         // delegate's special-cased handling instead, via a synthetic
@@ -417,11 +418,6 @@ impl Interpreter {
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
         if hash_subclass_is_its_own(&storage, method, args) {
             return Some(Ok(target.clone().deitemize_for_sigil_bind()));
-        }
-        if args.is_empty()
-            && let Some(count) = self.container_subclass_own_count(target, method)
-        {
-            return Some(count);
         }
         if matches!(method, "classify-list" | "categorize-list") {
             return Some(self.classify_into_hash_subclass(target, storage, method, args));
@@ -499,6 +495,8 @@ fn is_hash_storage_method(method: &str) -> bool {
             | "default"
             | "name"
             | "elems"
+            | "join"
+            | "fmt"
             | "keys"
             | "values"
             | "kv"

@@ -1202,16 +1202,7 @@ impl Interpreter {
         // Preserve the container type of the target: Array->Array, List->List.
         // Nodal methods (applied at the node level) always yield a List, even
         // when hypered over an Array (e.g. `[[2,3],[4,5]]>>.reverse` is a List).
-        let result_kind = match target.view() {
-            ValueView::Array(_, kind) if kind.is_real_array() && !method_is_nodal => {
-                ArrayKind::Array
-            }
-            _ => ArrayKind::List,
-        };
-        let result = Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-            result_kind,
-        );
+        let result = self.hyper_array_answer(&target, results, method_is_nodal)?;
         // `@objects».size` is an Array of its own: a store in it leaves the
         // attributes alone.
         let result = if wants_cells {
@@ -1807,17 +1798,45 @@ impl Interpreter {
             return Ok(());
         }
         // Preserve the container type of the target: Array->Array, List->List
-        let result_kind = match target.view() {
-            ValueView::Array(_, kind) if kind.is_real_array() && !callable_is_nodal => {
-                ArrayKind::Array
+        let result = self.hyper_array_answer(&target, results, callable_is_nodal)?;
+        self.stack.push(result);
+        Ok(())
+    }
+
+    /// The list of `results` a hyper over `target` answers: an Array for an
+    /// Array, a List for a List or a `nodal` call. An `Array[T]` gives an
+    /// `Array[T]` when it can hold every result, and a List otherwise.
+    // Cost: O(1) for an untyped target; else O(n) type checks, n = results.
+    fn hyper_array_answer(
+        &mut self,
+        target: &Value,
+        results: Vec<Value>,
+        nodal: bool,
+    ) -> Result<Value, RuntimeError> {
+        let mut data = crate::value::ArrayData::new(results);
+        let kind = match target.view() {
+            ValueView::Array(source, kind) if kind.is_real_array() && !nodal => {
+                match source.value_type.as_deref() {
+                    Some(of) if !crate::native_types::is_native_type_name(of) => {
+                        let mut fits = true;
+                        for result in data.iter() {
+                            fits = fits
+                                && self.declared_type_accepts(of, &result.deref_container())?;
+                        }
+                        if fits {
+                            data.value_type = source.value_type.clone();
+                            data.declared_type = source.declared_type.clone();
+                            ArrayKind::Array
+                        } else {
+                            ArrayKind::List
+                        }
+                    }
+                    _ => ArrayKind::Array,
+                }
             }
             _ => ArrayKind::List,
         };
-        self.stack.push(Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-            result_kind,
-        ));
-        Ok(())
+        Ok(Value::array_with_kind(crate::gc::Gc::new(data), kind))
     }
 }
 

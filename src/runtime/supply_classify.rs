@@ -104,9 +104,14 @@ impl Interpreter {
                 };
                 for seen in &seen_keys {
                     let is_same = match &with_fn {
-                        Some(func) => this
-                            .call_supply_callback(func.clone(), vec![seen.clone(), key.clone()])?
-                            .truthy(),
+                        Some(func) => {
+                            let pair = if squish {
+                                vec![seen.clone(), key.clone()]
+                            } else {
+                                vec![key.clone(), seen.clone()]
+                            };
+                            this.call_supply_callback(func.clone(), pair)?.truthy()
+                        }
                         None => values_identical(seen, &key),
                     };
                     if is_same {

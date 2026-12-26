@@ -61,9 +61,6 @@ impl Interpreter {
             return None;
         }
         let class = target.plain_instance_class()?;
-        if !self.has_user_method(class.as_str(), "elems") {
-            return None;
-        }
         let ValueView::Instance { attributes, .. } = target.view() else {
             return None;
         };
@@ -72,10 +69,33 @@ impl Interpreter {
         {
             return None;
         }
-        Some(
-            self.try_compiled_method_or_interpret(target.clone(), "elems", Vec::new())
-                .and_then(|count| self.try_compiled_method_or_interpret(count, method, Vec::new())),
-        )
+        self.number_by_own_elems(target, class.as_str(), method, &[])
+    }
+
+    /// `.Numeric`, `.Int`, `.end` ... of an instance of a class derived from
+    /// `Array`, `List` or `Hash` that has its own `elems`: rakudo's ask that
+    /// method, not the storage. `None` for any other call.
+    // Cost: O(1), plus the `elems` call.
+    pub(crate) fn number_by_own_elems(
+        &mut self,
+        target: &Value,
+        class_name: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !args.is_empty()
+            || !matches!(method, "Numeric" | "Int" | "Num" | "Real" | "Rat" | "end")
+            || !self.has_user_method(class_name, "elems")
+        {
+            return None;
+        }
+        let caller_code = self.current_code;
+        let elems = self.try_compiled_method_or_interpret(target.clone(), "elems", vec![]);
+        self.reconcile_caller_after_internal_dispatch(caller_code);
+        Some(elems.and_then(|elems| match method {
+            "end" => Ok(crate::builtins::arith::arith_sub(elems, Value::int(1))),
+            _ => self.try_compiled_method_or_interpret(elems, method, vec![]),
+        }))
     }
 
     /// Native positional subclasses share Array backing storage, but only an

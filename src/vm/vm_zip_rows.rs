@@ -31,6 +31,10 @@ pub(crate) fn zip_operand_list(v: &Value) -> Vec<Value> {
         _ if is_item_seq(v) => vec![v.clone()],
         // The mark of a Set in a `$` variable stays out of the row.
         ValueView::Scalar(inner) if inner.is_quanthash() => vec![inner.clone()],
+        // An object of an `Array` or `Hash` subclass keeps its own mark.
+        ValueView::Scalar(inner) if inner.is_iterable_instance() => {
+            vec![inner.clone().with_instance_itemized(true)]
+        }
         _ => crate::runtime::value_to_list(v),
     }
 }

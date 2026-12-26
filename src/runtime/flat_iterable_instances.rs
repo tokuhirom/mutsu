@@ -33,6 +33,13 @@ impl Interpreter {
         if !args.iter().any(Value::is_iterable_instance) || !LIST_ROUTINES.contains(&name) {
             return Ok(None);
         }
+        // `sort(@a)` and `reverse(@a)` are the method of the array's class.
+        if let ("sort" | "reverse", [only]) = (name, args)
+            && let ValueView::Instance { class_name, .. } = only.view()
+            && self.has_user_method(class_name.as_str(), name)
+        {
+            return Ok(None);
+        }
         // `slip(@a, 4)` slips the array itself.
         if name == "slip" && args.len() > 1 {
             return Ok(None);
@@ -41,8 +48,11 @@ impl Interpreter {
         for arg in args {
             // `sort($a)` sorts the elements of its one argument, a `$` or not,
             // and `join`/`sprintf` read an item as its text.
-            let list = if matches!(name, "max" | "min") && args.len() == 1 {
-                // One object that only does `Iterable` is its own maximum.
+            let list = if matches!(name, "max" | "min" | "any" | "all" | "one" | "none")
+                && args.len() == 1
+            {
+                // One object that only does `Iterable` is its own maximum, and
+                // the one value of its junction.
                 self.subclass_storage_list(arg)
             } else if !arg.instance_is_itemized() {
                 self.iterable_instance_list(arg)?

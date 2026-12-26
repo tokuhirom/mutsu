@@ -81,8 +81,8 @@ pub(super) use pub_shims::{
     parse_param_list_pub, parse_param_list_with_return_pub, parse_pointy_param_pub,
     parse_return_type_annotation_pub, parse_sub_name_pub, parse_sub_traits_pub, pragma_stmt_pub,
     proto_decl_pub, race_for_stmt_pub, repeat_stmt_pub, statement_pub, sub_decl_body_pub,
-    sub_decl_with_semicolon_mode_pub, temp_stmt_pub, unless_stmt_pub, until_stmt_pub,
-    when_stmt_pub, while_stmt_pub, with_stmt_pub,
+    sub_decl_with_semicolon_mode_pub, temp_stmt_pub, token_decl_pub, unless_stmt_pub,
+    until_stmt_pub, when_stmt_pub, while_stmt_pub, with_stmt_pub,
 };
 
 thread_local! {
@@ -364,6 +364,14 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
     // ... and after a `multi`/`proto`/`only` keyword, as rakudo's
     // `multi-declarator` parses `<declarator>` (#16888).
     if let Some(result) = simple::multi_declarator_hook(input) {
+        STMT_MEMO.store(input, &result);
+        return result;
+    }
+    if let Some(lead) = statement_lead_word(input)
+        && let Err(refused) =
+            crate::parser::primary::ident::lone_keyword::refuse_glued(lead, &input[lead.len()..])
+    {
+        let result = Err(refused);
         STMT_MEMO.store(input, &result);
         return result;
     }

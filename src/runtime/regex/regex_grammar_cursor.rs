@@ -48,10 +48,11 @@ impl Interpreter {
             && self.grammar_has_user_method_memo(pkg, spec.lookup_sym)
             && !spec.lookup_name.is_empty()
             && !crate::qualified::is_qualified(spec.lookup_sym)
-            && spec
+            && (spec
                 .lookup_name
                 .chars()
                 .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+                || crate::regex_named_lookup::sym_long_name(&spec.lookup_name).is_some())
     }
 
     /// A fresh cursor of grammar `pkg` at `pos` of `chars`: an INSTANCE of the

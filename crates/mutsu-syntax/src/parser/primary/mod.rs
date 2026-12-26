@@ -1106,9 +1106,11 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         // `my @a = 1, , 2`) is rakudo's `X::Syntax::InfixInTermPosition` too,
         // not a generic "Confused". Nor does one begin with an `=`, so the
         // longest infix spelled there is the one to name.
-        for op in ["===", "=:=", "=~=", "==>", "==", "=>", "=", ","] {
-            if input.starts_with(op) {
-                best_error.offer(PError::infix_in_term_position(op, input), input_len);
+        for op in [
+            "===", "=:=", "=~=", "==>", "==", "=>", "=", ",", "..^", "..",
+        ] {
+            if let Some(after) = input.strip_prefix(op) {
+                best_error.offer(PError::infix_in_term_position(op, after), input_len);
                 break;
             }
         }

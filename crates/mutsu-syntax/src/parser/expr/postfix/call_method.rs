@@ -312,7 +312,7 @@ pub fn parse_called_quoted_method_name(
 ) -> Result<Option<(&str, QuotedMethodName)>, crate::parser::PError> {
     match parse_quoted_method_name(input) {
         Some((rest, _)) if !quoted_method_call_follows(rest) => {
-            Err(quoted_method_needs_arguments())
+            Err(quoted_method_needs_arguments().or_at(rest))
         }
         parsed => Ok(parsed),
     }

@@ -718,7 +718,12 @@ impl Interpreter {
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
         // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.
-        let written = bound.as_mixed_in_number();
+        // So is an object of a class derived from a number type.
+        let of_subclass = crate::vm::vm_misc_typed_range::number_of_subclass(&bound);
+        let written = bound
+            .as_mixed_in_number()
+            .or_else(|| of_subclass.is_some().then(|| bound.clone()));
+        let bound = of_subclass.unwrap_or(bound);
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
@@ -765,7 +770,14 @@ impl Interpreter {
                 | ValueView::BigRat(_, _)
                 | ValueView::BigInt(_)
         ) {
-            Value::generic_range(Value::int(0), numeric, false, true)
+            match written {
+                Some(written) => Value::range_with_written_ends(
+                    (Value::int(0), numeric),
+                    (false, true),
+                    (Value::int(0), written),
+                ),
+                None => Value::generic_range(Value::int(0), numeric, false, true),
+            }
         } else {
             Value::range_excl(0, 0)
         };

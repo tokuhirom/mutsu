@@ -1,4 +1,4 @@
-use super::anon_regex::{anon_regex_value, parse_anon_regex_signature};
+use super::anon_regex::{anon_regex_term, named_regex_term};
 use crate::ast::{Expr, RoutineDeclarator, Stmt, make_anon_sub, spelled::Spelling};
 use crate::parser::expr::{
     expression, expression_no_sequence, parse_fat_arrow_value, should_wrap_whatevercode, term_expr,
@@ -32,7 +32,6 @@ use crate::parser::primary::misc::{
     anon_role_expr_scoped, mark_anon_package_decl, parse_block_body, parse_block_body_routine,
     parse_tracked_block_body,
 };
-use crate::parser::stmt::class::token_body::parse_raw_braced_regex_body;
 use crate::parser::stmt::keyword;
 
 /// Read a `method` / `submethod` declarator keyword, returning what follows it
@@ -709,6 +708,20 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         }
     }
 
+    super::lone_keyword::refuse(&name, rest)?;
+    // `try for 1`: what the statement after the prefix misses.
+    if matches!(
+        name.as_str(),
+        "try" | "gather" | "quietly" | "sink" | "start" | "once"
+    ) && rest.starts_with(char::is_whitespace)
+        && let (statement, _) = ws(rest)?
+        && starts_with_control_statement(statement)
+        && let Err(refusal) = crate::parser::stmt::statement_pub(statement)
+        && refusal.is_fatal()
+    {
+        return Err(refusal);
+    }
+
     // Try to extend the identifier with colon-pair adverbs (e.g. meow:foo<bar>)
     // if the extended name matches a known user-defined sub.
     let rest = if let Some((extended_rest, extended_name)) =
@@ -1108,14 +1121,13 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "if" => {
             // One-pass parsing rule: `if` is a control keyword only when followed by whitespace.
             // This allows user-defined `sub if` to be called as `if()` / `if;`.
-            if let Ok((r, _)) = ws1(rest) {
-                let _ = r;
+            if ws1(rest).is_ok() && !rest.trim_start().is_empty() {
                 let (r, stmt) = crate::parser::stmt::if_stmt_pub(input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
         "unless" => {
-            if ws1(rest).is_ok() {
+            if ws1(rest).is_ok() && !rest.trim_start().is_empty() {
                 let (r, stmt) = crate::parser::stmt::unless_stmt_pub(input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
@@ -1337,6 +1349,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 .iter()
                 .any(|kw| keyword(kw, r_ws).is_some())
             {
+                let (after, word) = crate::parser::stmt::ident_pub(r_ws)?;
+                if let Some(term) = anon_regex_term(r_ws, &word, after)? {
+                    return Ok(term);
+                }
                 return crate::parser::useless_has::unnoted(|| identifier_or_call(r_ws));
             }
             // `anon subset NAME of T where ...`: the subset's type object,
@@ -1622,52 +1638,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             }
         }
         "token" | "regex" | "rule" => {
-            // Anonymous declarator term: `token { ... }`, and — since rakudo's
-            // `regex_def` is `<deflongname>? <signature>? '{' <p6regex> '}'`,
-            // with the name and the signature independently optional —
-            // `token ( $x ) { ... }` too. The signature rides on the produced
-            // Regex value (there is no named `token_defs` entry to hang it on),
-            // so a `<&$re('a')>` subrule reference can bind it.
-            let kind = match name.as_str() {
-                "rule" => crate::regex_tree::RegexDeclKind::Rule,
-                "regex" => crate::regex_tree::RegexDeclKind::Regex,
-                _ => crate::regex_tree::RegexDeclKind::Token,
-            };
-            let (r, _) = ws(rest)?;
-            let name_start = r;
-            // `token :: { a }` / `token enum { a }` (from `anon token a { }`):
-            // a name before the body names no installed routine (#22962).
-            // TODO: keep the name on the Regex value (`.name`).
-            let r = match r
-                .strip_prefix("::")
-                .or_else(|| {
-                    crate::parser::stmt::ident_pub(r)
-                        .ok()
-                        .map(|(after, _)| after)
-                })
-                .map(ws)
-            {
-                Some(Ok((after, _))) if after.starts_with('{') => {
-                    let written = name_start[..name_start.len() - after.len()].trim_end();
-                    if written != "::" {
-                        crate::parser::useless_has::note(name_start, written);
-                    }
-                    after
-                }
-                _ => r,
-            };
-            if r.starts_with('{') {
-                let (r_body, pat) = parse_raw_braced_regex_body(r)?;
-                let value = anon_regex_value(input, r, r_body, &pat, kind, None)?;
-                return Ok((r_body, Expr::Literal(crate::ast::Literal::regex_lit(value))));
+            if let Some(term) = named_regex_term(input, rest)? {
+                return Ok(term);
             }
-            if r.starts_with('(')
-                && let Ok((r, param_defs)) = parse_anon_regex_signature(r)
-                && r.starts_with('{')
-            {
-                let (r_body, pat) = parse_raw_braced_regex_body(r)?;
-                let value = anon_regex_value(input, r, r_body, &pat, kind, Some(param_defs))?;
-                return Ok((r_body, Expr::Literal(crate::ast::Literal::regex_lit(value))));
+            if let Some(term) = anon_regex_term(input, &name, rest)? {
+                return Ok(term);
             }
         }
         "gather" if !rest.starts_with('(') => {
@@ -2803,7 +2778,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // `expr/operators.rs`/`expr/precedence/`) this branch cannot reach
         // either way.
         && (!is_infix_word_op(&name)
-            || crate::parser::stmt::simple::is_user_declared_sub(&name))
+            || crate::parser::stmt::simple::is_user_declared_sub(&name)
+            || opens_term(&name, input))
         && !r.is_empty()
         && !r.starts_with(';')
         && !r.starts_with('}')
@@ -3340,7 +3316,9 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
     let named = r;
     let r = strip_null_decl_name_marker(r);
     // `sub :: is rw { }`: after the empty name a word can only be a trait.
-    if r.len() < named.len() && !r.starts_with(['{', '(']) {
+    // `sub ::x { }` declares `x`, which the declaration rules read.
+    let names_routine = crate::parser::stmt::sub::after_leading_name_colons(named) != named;
+    if r.len() < named.len() && !names_routine && !r.starts_with(['{', '(']) {
         return super::anon_sub::parse_null_named_sub(r).map(Some);
     }
     if r.starts_with('{') {
@@ -3515,6 +3493,24 @@ fn starts_with_control_statement(s: &str) -> bool {
                     .get(kw.len())
                     .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
         })
+}
+
+/// Whether `input` starts, with the infix word `name`, where only a term can
+/// go: behind an opening bracket, a separator or a symbolic operator, or at the
+/// start of the unit. rakudo reads a call there: `x 3`, `1 + eq 3`.
+// Cost: O(p), p = the length of the unit text before `input`.
+fn opens_term(name: &str, input: &str) -> bool {
+    if name == "not" {
+        return false;
+    }
+    let Some((text, _)) = crate::parser::primary::unit_text_at(input) else {
+        return false;
+    };
+    let before = text
+        .get(..text.len() - input.len())
+        .unwrap_or_default()
+        .trim_end();
+    before.is_empty() || before.ends_with([';', '{', '(', '[', ',', '=', '+'])
 }
 
 /// Whether `input` is at the start of a statement: nothing but blanks since

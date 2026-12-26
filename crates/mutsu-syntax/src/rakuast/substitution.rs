@@ -498,6 +498,7 @@ pub(super) fn lower_substitution(
         match_immediately: false,
         adverbs: Vec::new(),
         declaration_kind: None,
+        name_written: crate::regex_tree::no_written_name(),
     };
     let (pattern, flags) =
         crate::parser::subst_pattern_source(regex.to_source(), &adverbs, samespace)

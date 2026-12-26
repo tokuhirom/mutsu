@@ -293,6 +293,15 @@ impl Interpreter {
             *seed = crate::runtime::seq_helpers::allomorph_number(seed);
         }
 
+        // `A, B ... C` steps by the numbers of the members in the same way.
+        if generator.is_none() && seeds.len() > 1 {
+            for seed in &mut seeds[1..] {
+                if matches!(seed.view(), ValueView::Enum { .. }) && seed.range_endpoint().is_numeric() {
+                    *seed = seed.range_endpoint();
+                }
+            }
+        }
+
         // Parse endpoint: could be scalar, Inf/Whatever (None), closure (predicate),
         // regex, or array (first is limit, rest are extra)
         let (endpoint, endpoint_kind, extra_rhs) = match right.view() {

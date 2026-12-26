@@ -400,7 +400,7 @@ impl Compiler {
         let (pre_stmts, loop_body, post_stmts) =
             self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
         for s in &pre_stmts {
-            self.compile_stmt(s);
+            self.compile_stmt_sunk(s);
         }
 
         // A sigilless loop parameter is a term, stored under its term key
@@ -797,6 +797,22 @@ impl Compiler {
                 self.code
                     .emit(OpCode::TagContainerRef(source_idx, source_slot));
             }
+        }
+        // `$l := [1, 2]` after the declaration: only the binding knows whether
+        // a container is around the value.
+        if synthetic_scalar_wrap
+            && let Expr::Var(name) = iterable.peel_parens()
+            && !self.rebound_scalars.keeps_binding(name)
+        {
+            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let slot = self.local_map.get(name).copied();
+            // The tag of `for @$l`: the elements belong to what `$l` holds.
+            let tag_idx = self.code.add_constant(Value::str(format!("${name}")));
+            self.code.emit(OpCode::ForReboundSource {
+                name_idx,
+                tag_idx,
+                slot,
+            });
         }
         // If the for-loop parameter name already has a local slot (a free
         // variable's, say), tell the VM so it can keep the local in sync with
@@ -1490,7 +1506,7 @@ impl Compiler {
             self.pop_local_scope();
         }
         for s in &post_stmts {
-            self.compile_stmt(s);
+            self.compile_stmt_sunk(s);
         }
         for name in &fresh_param_names {
             if let Some(slot) = self.local_map.remove(name) {

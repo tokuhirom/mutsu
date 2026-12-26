@@ -573,9 +573,9 @@ impl Compiler {
                     // the declaration through the statement compile (which
                     // emits the `WrapVarRef` + `MarkBindContext` bind) and read
                     // the bound variable back as the block's value.
-                    Stmt::VarDecl { name, marks, .. }
-                        if marks.bound && !name.starts_with(['@', '%']) =>
-                    {
+                    Stmt::VarDecl {
+                        name, marks, bind, ..
+                    } if (marks.bound || bind.is_some()) && !name.starts_with(['@', '%']) => {
                         self.compile_stmt(stmt);
                         self.emit_get_named_var(name);
                         self.pop_dynamic_scope_lexical(saved);
@@ -594,6 +594,19 @@ impl Compiler {
                         is_dynamic: true,
                         ..
                     } if !name.starts_with(['@', '%']) => {
+                        self.compile_stmt(stmt);
+                        self.emit_get_named_var(name);
+                        self.pop_dynamic_scope_lexical(saved);
+                        return;
+                    }
+                    // An Array or a Hash is the variable's value, not its
+                    // initializer: `do { my @z = 7, 8 }` answers `[7, 8]`.
+                    Stmt::VarDecl {
+                        name,
+                        constant: None,
+                        marks,
+                        ..
+                    } if !marks.bound && name.starts_with(['@', '%']) => {
                         self.compile_stmt(stmt);
                         self.emit_get_named_var(name);
                         self.pop_dynamic_scope_lexical(saved);
@@ -872,7 +885,7 @@ impl Compiler {
                     _ => {}
                 }
             }
-            self.compile_stmt(stmt);
+            self.compile_stmt_sunk(stmt);
             // ADR-0052: a `given`/`when`/`default` statement nets one stack
             // value. A non-last one must be popped, or it would shadow the
             // block's real tail value (the stack top wins). The last one is
