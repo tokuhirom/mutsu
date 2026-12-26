@@ -102,6 +102,15 @@ impl Registry {
             .unwrap_or_default()
     }
 
+    /// The names of [`Self::owner_method_names`] that a type lists as its
+    /// methods: a metamethod (`method ^foo`) belongs to its HOW instead.
+    // Cost: O(m), m = methods declared directly on the owner.
+    pub(crate) fn listed_method_names(&self, owner: &str) -> Vec<Symbol> {
+        let mut names = self.owner_method_names(owner);
+        names.retain(|name| !name.as_str().starts_with('^'));
+        names
+    }
+
     /// Whether composing `owner` gave it the `POPULATE` submethod: it is a
     /// composed class of a declaration that writes none of its own.
     // Cost: O(1) expected.

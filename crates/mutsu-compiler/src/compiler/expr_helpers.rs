@@ -323,7 +323,10 @@ impl Compiler {
             TokenKind::Ident(name) if name == "but" => Some(OpCode::ButMixin { tuple: false }),
             TokenKind::Ident(name) if name == "isa" => Some(OpCode::Isa),
             TokenKind::Ident(name) if name == "does" => Some(OpCode::Does { tuple: false }),
-            TokenKind::Ident(name) if name == "xx" => Some(OpCode::ListRepeat { fresh: false }),
+            TokenKind::Ident(name) if name == "xx" => Some(OpCode::ListRepeat {
+                fresh: false,
+                thunk: false,
+            }),
             TokenKind::Ident(name) if name == "o" => Some(OpCode::FunctionCompose),
             // Pair
             TokenKind::FatArrow => Some(OpCode::MakePair),
@@ -625,6 +628,33 @@ impl Compiler {
         let mut scan = PureValueScan { pure: true };
         crate::ast_visit::Visit::visit_expr(&mut scan, expr);
         scan.pure
+    }
+
+    /// Whether the left side of an endless `xx *` reads a named scalar, whose
+    /// value each repetition reads when it is pulled. The topic and placeholders
+    /// belong to the block around the `xx`, which a thunk would hide.
+    // Cost: O(n), n = size of `expr`'s subtree.
+    pub(super) fn xx_lhs_reads_scalar(expr: &Expr) -> bool {
+        #[derive(Default)]
+        struct ScalarScan {
+            reads: bool,
+            block_bound: bool,
+        }
+        impl<'ast> crate::ast_visit::Visit<'ast> for ScalarScan {
+            fn visit_expr(&mut self, expr: &'ast Expr) {
+                if let Expr::Var(name) | Expr::ArrayVar(name) | Expr::HashVar(name) = expr {
+                    if name == "_" || name.starts_with(['^', ':']) {
+                        self.block_bound = true;
+                    } else if matches!(expr, Expr::Var(_)) {
+                        self.reads = true;
+                    }
+                }
+                crate::ast_visit::walk_expr(self, expr);
+            }
+        }
+        let mut scan = ScalarScan::default();
+        crate::ast_visit::Visit::visit_expr(&mut scan, expr);
+        scan.reads && !scan.block_bound
     }
 
     /// `a (-) b (-) c` and `a (^) b (^) c`: one call of the operator with all

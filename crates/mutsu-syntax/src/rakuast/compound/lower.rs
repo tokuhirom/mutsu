@@ -16,6 +16,28 @@ fn operator(node: &CompoundAssign) -> Result<CompoundAssignOp, PError> {
         .ok_or_else(|| PError::expected("compound assignment operator"))
 }
 
+/// `node` with the source of a thunky operator (`//=`) finished as the priming
+/// scope it is: `$a //= *-1` stores the WhateverCode.
+// Cost: O(n), n = size of the source.
+fn finish_thunked_source(mut node: CompoundAssign) -> CompoundAssign {
+    if matches!(node.meta, CompoundMeta::Plain | CompoundMeta::Bracketed(_))
+        && operator(&node).is_ok_and(CompoundAssignOp::is_thunky)
+    {
+        node.source = curried(node.source);
+    }
+    node
+}
+
+/// `expr` as a WhateverCode when a `*` in it primes it.
+// Cost: O(n), n = size of `expr`.
+fn curried(expr: Expr) -> Expr {
+    if crate::parser::should_wrap_whatevercode(&expr) {
+        Expr::curry(expr)
+    } else {
+        expr
+    }
+}
+
 /// Lower a compound assignment in expression position. A short-circuit
 /// operator (`//=`, `||=`, `&&=`) on a scalar does not store when it keeps the
 /// current value.
@@ -32,6 +54,7 @@ pub fn lower_compound_expression_with(
     node: CompoundAssign,
     is_term: &dyn Fn(&str) -> bool,
 ) -> Result<Expr, PError> {
+    let node = finish_thunked_source(node);
     match node.meta {
         CompoundMeta::Reverse => return Ok(lower_reverse(node)),
         CompoundMeta::TopicDotty => return Ok(topic_dotty_expression(node.source)),
@@ -40,7 +63,9 @@ pub fn lower_compound_expression_with(
         }
         CompoundMeta::BracketedMeta(..) => return bracketed_meta_expression(node),
         CompoundMeta::Plain if is_routine_infix(&node.op) => {
-            return build_custom_compound_assign_expr(node.target, node.op, node.source);
+            let primes = crate::parser::compound_source_primes(&node.op, &node.source);
+            let assign = build_custom_compound_assign_expr(node.target, node.op, node.source)?;
+            return Ok(if primes { Expr::curry(assign) } else { assign });
         }
         _ => {}
     }
@@ -70,6 +95,14 @@ pub fn lower_compound_statement_with(
     node: CompoundAssign,
     is_term: &dyn Fn(&str) -> bool,
 ) -> Result<Stmt, PError> {
+    // `$a += *;` makes a WhateverCode and stores nothing.
+    if matches!(node.meta, CompoundMeta::Plain | CompoundMeta::Bracketed(_))
+        && crate::parser::compound_source_primes(&node.op, &node.source)
+    {
+        return Ok(Stmt::Expr(curried(lower_compound_expression_with(
+            node, is_term,
+        )?)));
+    }
     if matches!(node.meta, CompoundMeta::Dotty | CompoundMeta::TopicDotty) {
         return Ok(lower_dotty_statement(node, is_term));
     }

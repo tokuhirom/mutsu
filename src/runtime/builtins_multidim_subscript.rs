@@ -1361,7 +1361,7 @@ pub(crate) fn any_at_key_value(target: &Value) -> Value {
     match target.view() {
         ValueView::Package(_) => Value::package(crate::symbol::wk::any()),
         _ => {
-            RuntimeError::assoc_indexing_failure(crate::runtime::utils::value_type_name(target))
+            RuntimeError::assoc_indexing_failure(&crate::runtime::utils::got_type_name(target))
         }
     }
 }

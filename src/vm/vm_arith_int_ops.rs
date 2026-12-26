@@ -133,7 +133,7 @@ impl Interpreter {
                 if let ValueView::Slip(items) = value.view() {
                     out.extend(items.iter().cloned());
                 } else {
-                    out.push(value);
+                    out.push(value.into_repetition());
                 }
             }
             return Ok(out);
@@ -196,7 +196,7 @@ impl Interpreter {
                     if let ValueView::Slip(items) = val.view() {
                         out.extend(items.iter().cloned());
                     } else {
-                        out.push(val);
+                        out.push(val.into_repetition());
                     }
                 }
                 Err(e) => {
@@ -333,8 +333,7 @@ impl Interpreter {
         is_min: bool,
         chained: bool,
     ) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let (left, right) = self.pop_fetched_operands()?;
         let result = match self.min_max_of_junction(is_min, &left, &right)? {
             Some(chosen) => chosen,
             None => self.min_max_values(is_min, chained, left, right)?,
@@ -403,47 +402,66 @@ impl Interpreter {
     // Cost: O(k * s), k = repeat count up to 10**6, s = Slip width (every
     // element built eagerly, as Rakudo does for a finite count); above that or
     // for `xx *`, O(1) and a lazy stage building each repetition on pull.
-    pub(super) fn exec_list_repeat_op(&mut self, fresh: bool) -> Result<(), RuntimeError> {
+    pub(super) fn exec_list_repeat_op(
+        &mut self,
+        fresh: bool,
+        thunk: bool,
+    ) -> Result<(), RuntimeError> {
         // Only a Junction as the count threads; it takes one on the left along.
         let threaded = self.stack.last().is_some_and(Value::is_junction_value)
-            && if fresh {
-                self.thread_infix("infix:<xx>", |vm| vm.exec_list_repeat_op(true))?
-            } else {
-                self.thread_infix("infix:<xx>", |vm| vm.exec_list_repeat_op(false))?
+            && match (fresh, thunk) {
+                (_, true) => {
+                    self.thread_infix("infix:<xx>", |vm| vm.exec_list_repeat_op(false, true))?
+                }
+                (true, false) => {
+                    self.thread_infix("infix:<xx>", |vm| vm.exec_list_repeat_op(true, false))?
+                }
+                (false, false) => {
+                    self.thread_infix("infix:<xx>", |vm| vm.exec_list_repeat_op(false, false))?
+                }
             };
         if threaded {
             return Ok(());
         }
         let right = self.stack.pop().unwrap();
+        let right = self.fetch_operand_proxy(right)?;
         let left = self.stack.pop().unwrap();
 
         // Fast path for xx-reeval thunks (compiler-generated repeat blocks)
-        let thunk = match left.view() {
+        let code = match left.view() {
             ValueView::Sub(data) => Some(data.clone()),
             ValueView::WeakSub(weak) => weak.upgrade(),
             _ => None,
         };
-        if let Some(data) = thunk.filter(|data| is_xx_reeval_thunk(data.as_ref()))
-            && let ValueView::Int(n) = right.view()
+        let (count, right) = self.repeat_count(&right)?;
+        if thunk
+            && let Some(data) = &code
+            && let Some(n) = count
+            && (n <= Self::REPEAT_EAGER_LIMIT as i64 || matches!(right.view(), ValueView::Int(_)))
         {
-            let n = n.max(0) as usize;
+            let n = usize::try_from(n).unwrap_or(0);
             // Fast path: @var.shift xx N or @var.pop xx N — bulk drain
-            if let Some(items) = self.try_bulk_shift_pop(&data, n)? {
+            if let Some(items) = self.try_bulk_shift_pop(data, n)? {
+                let items = items.into_iter().map(Value::into_repetition).collect();
                 self.stack.push(Value::seq(items));
                 return Ok(());
             }
-            // A Seq-valued repetition becomes a List, as `repeat_lhs_once` does
-            // for a non-thunked left side (Rakudo caches a Seq on repeat).
-            let items = self
-                .vm_xx_repeat_thunk(&data, n)?
-                .into_iter()
-                .map(Value::listify_repeat_operand)
-                .collect();
+            let items = self.vm_xx_repeat_thunk(data, n)?;
             self.stack.push(Value::seq(items));
             return Ok(());
         }
 
-        let result = self.list_repeat(&left, &right, fresh)?;
+        // A counted repetition holds the value, an endless one the container.
+        let result = match count {
+            // A code object is a value here: only a thunk is called.
+            Some(n) if code.is_some() && !thunk && n <= Self::REPEAT_EAGER_LIMIT as i64 => {
+                Value::seq(vec![left; usize::try_from(n).unwrap_or(0)])
+            }
+            Some(_) if !thunk => {
+                self.repeat_counted(&left.into_repetition(), &right, count, fresh)?
+            }
+            _ => self.repeat_counted(&left, &right, count, fresh)?,
+        };
         self.stack.push(result);
         Ok(())
     }
@@ -458,33 +476,5 @@ impl Interpreter {
         };
         self.stack.push(composed);
         Ok(())
-    }
-}
-
-fn is_xx_reeval_thunk(data: &crate::value::SubData) -> bool {
-    if !data.params.is_empty()
-        || !data.param_defs.is_empty()
-        || !data.assumed_positional.is_empty()
-        || !data.assumed_named.is_empty()
-        || data.body.len() != 1
-    {
-        return false;
-    }
-    match &data.body[0] {
-        crate::ast::Stmt::Expr(expr) => matches!(
-            expr,
-            crate::ast::Expr::Call { .. }
-                | crate::ast::Expr::MethodCall { .. }
-                | crate::ast::Expr::DynamicMethodCall { .. }
-                | crate::ast::Expr::HyperMethodCall { .. }
-                | crate::ast::Expr::HyperMethodCallDynamic { .. }
-                | crate::ast::Expr::CallOn { .. }
-                | crate::ast::Expr::Block(_)
-                | crate::ast::Expr::DoBlock { .. }
-                | crate::ast::Expr::AnonSub { .. }
-                | crate::ast::Expr::AnonSubParams { .. }
-                | crate::ast::Expr::Lambda { .. }
-        ),
-        _ => false,
     }
 }

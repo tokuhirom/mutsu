@@ -41,7 +41,8 @@ impl Interpreter {
                     };
                     parts.push(format!(
                         "{}{}",
-                        crate::value::types::what_type_name(a),
+                        crate::runtime::utils::message_container_name(a)
+                            .unwrap_or_else(|| crate::value::types::what_type_name(a)),
                         smiley
                     ));
                 }

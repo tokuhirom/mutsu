@@ -718,7 +718,8 @@ pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
                         ValueView::Array(_, kind) if !kind.is_real_array() => {
                             "List".to_string()
                         }
-                        _ => crate::value::what_type_name(value),
+                        _ => crate::runtime::utils::message_container_name(value)
+                            .unwrap_or_else(|| crate::value::what_type_name(value)),
                     };
                     format!(":{}({})", key, type_name)
                 }
@@ -736,7 +737,8 @@ pub(crate) fn multi_call_profile(name: &str, args: &[Value]) -> String {
                         ValueView::Array(_, kind) if !kind.is_real_array() => {
                             "List".to_string()
                         }
-                        _ => crate::value::what_type_name(arg),
+                        _ => crate::runtime::utils::message_container_name(arg)
+                            .unwrap_or_else(|| crate::value::what_type_name(arg)),
                     };
                     format!("{}{}", type_name, smiley)
                 }
