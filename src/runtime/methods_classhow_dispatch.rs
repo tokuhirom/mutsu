@@ -214,8 +214,8 @@ impl Interpreter {
         if let Some(current) = args.first().and_then(|value| self.composed_routine_view(value)) {
             args[0] = current;
         }
-        if let Some(refusal) = self.absent_metamethod(method, &args) {
-            return Err(refusal);
+        if let Some(answer) = self.plain_metaobject_answer(method, &args) {
+            return answer;
         }
         // `Metamodel::DefiniteHOW`'s own two metamethods (ADR-0069).
         if let Some(result) = self.dispatch_definitehow_method(method, &args) {
@@ -262,17 +262,21 @@ impl Interpreter {
             && !registry.enum_types.contains_key(name)
     }
 
-    /// The refusal of a metamethod that the metaobject of a `package`, a
-    /// `module` or a `subset` does not have, while the shared rows would
-    /// answer it as for a class.
+    /// What the metaobject of a `package`, a `module` or a `subset` says to a
+    /// metamethod it does not have or answers in its own way, while the shared
+    /// rows would answer it as for a class.
     // Cost: O(1) hash probes; a refusal adds the `.HOW` call.
-    fn absent_metamethod(&mut self, method: &str, args: &[Value]) -> Option<RuntimeError> {
+    fn plain_metaobject_answer(
+        &mut self,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
         let invocant = args.first()?;
         let ValueView::Package(name) = invocant.view() else {
             return None;
         };
         let name = name.as_str();
-        let absent = {
+        let (absent, is_subset) = {
             let registry = self.types.registry();
             let kind = registry.package_kinds.get(name);
             let is_package = matches!(kind, Some(crate::ast::PackageKind::Package));
@@ -285,24 +289,43 @@ impl Interpreter {
             {
                 return None;
             }
-            match method {
+            let absent = match method {
                 "ver" | "auth" | "api" => is_package,
                 "mro" | "language-revision" => !is_subset,
-                "is_composed" => is_subset,
+                "is_composed" | "compose" => is_subset,
                 _ => ONLY_ON_CLASS_LIKE_HOWS.contains(&method),
-            }
+            };
+            (absent, is_subset)
         };
         if !absent {
-            return None;
+            return match (method, args) {
+                // Rakudo's metaobjects of these have no method table to ask:
+                // the question fails on its arguments.
+                ("can" | "does", [_, _]) => Some(Err(RuntimeError::new(
+                    super::types::arity_message::too_many_positionals(2, 2, 3),
+                ))),
+                ("compose", [_]) => Some(Ok(Value::int(1))),
+                ("isa", [_, other]) if is_subset => {
+                    let own = matches!(other.view(), ValueView::Package(other) if other.as_str() == name);
+                    let base = self.types.registry().subsets.get(name).map(|def| def.base.clone())?;
+                    let base = Value::package(Symbol::intern(&base));
+                    Some(if own {
+                        Ok(Value::TRUE)
+                    } else {
+                        self.call_method_with_values(base, "isa", vec![other.clone()])
+                    })
+                }
+                _ => None,
+            };
         }
         let how = match self.call_method_with_values(invocant.clone(), "HOW", Vec::new()) {
             Ok(how) => how,
-            Err(err) => return Some(err),
+            Err(err) => return Some(Err(err)),
         };
-        Some(crate::runtime::did_you_mean::method_not_found(
+        Some(Err(crate::runtime::did_you_mean::method_not_found(
             method,
             &how_class_name(&how),
-        ))
+        )))
     }
 }
 

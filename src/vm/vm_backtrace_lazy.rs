@@ -99,7 +99,36 @@ impl Interpreter {
     pub(crate) fn note_control_raise(&mut self) {
         if !self.control.control_handlers.is_empty() {
             self.control.raised_at = Some(self.capture_backtrace());
+            self.control.raised_before = None;
         }
+    }
+
+    /// Note the op at `ip` as the one raising a `proceed`, `succeed` or `done`,
+    /// for a CONTROL handler that resumes it.
+    // Cost: O(1).
+    pub(super) fn note_control_raise_site(
+        &mut self,
+        code: &crate::opcode::CompiledCode,
+        ip: usize,
+    ) {
+        if !self.control.control_handlers.is_empty() {
+            self.control.raised_before =
+                Some((crate::vm::vm_run_loop::resume_code_fp(code), ip + 1));
+        }
+    }
+
+    /// The op of `code` where a resumed `proceed`, `succeed` or `done` that one
+    /// of its own ops raised goes on.
+    // Cost: O(1).
+    pub(super) fn take_control_raise_site(
+        &mut self,
+        code: &crate::opcode::CompiledCode,
+    ) -> Option<usize> {
+        self.control
+            .raised_before
+            .take()
+            .filter(|(raised_by, _)| *raised_by == crate::vm::vm_run_loop::resume_code_fp(code))
+            .map(|(_, next)| next)
     }
 
     /// Attach a backtrace of the frames `capture` gives, with the `leading`
@@ -136,6 +165,23 @@ impl Interpreter {
             let backtrace = Value::make_instance(crate::sym!("Backtrace"), attrs);
             attributes.insert("backtrace".to_string(), backtrace);
         }
+    }
+
+    /// Whether `exc` has the backtrace of [`Self::attach_empty_backtrace`]:
+    /// a construct (`next`, `return`) raised it.
+    // Cost: O(1).
+    pub(crate) fn has_empty_backtrace(exc: &Value) -> bool {
+        let ValueView::Instance { attributes, .. } = exc.view() else {
+            return false;
+        };
+        let backtrace = attributes.as_map().get(crate::sym!("backtrace")).cloned();
+        backtrace.is_some_and(|backtrace| match backtrace.view() {
+            ValueView::Instance { attributes, .. } => attributes
+                .as_map()
+                .get(crate::sym!("text"))
+                .is_some_and(|text| matches!(text.view(), ValueView::Str(text) if text.is_empty())),
+            _ => false,
+        })
     }
 
     /// The `Backtrace` rakudo's `Failure.new` records: the stack without the
