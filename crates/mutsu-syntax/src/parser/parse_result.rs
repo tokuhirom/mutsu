@@ -211,6 +211,13 @@ impl PError {
         }
     }
 
+    /// The error reported `bytes` before the place it was made for.
+    // Cost: O(1).
+    pub fn starting_earlier(mut self, bytes: usize) -> Self {
+        self.remaining_len = self.remaining_len.map(|remaining| remaining + bytes);
+        self
+    }
+
     /// Build a fatal parse error with a structured exception.
     pub fn fatal_with_exception(
         message: String,

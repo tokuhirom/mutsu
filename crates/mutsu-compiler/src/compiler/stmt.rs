@@ -1087,10 +1087,12 @@ impl Compiler {
             }
             Stmt::Put(exprs) => {
                 self.compile_slurpy_out_args(exprs);
+                self.note_printed_operand(exprs);
                 self.code.emit(OpCode::Put(exprs.len() as u32));
             }
             Stmt::Print(exprs) => {
                 self.compile_slurpy_out_args(exprs);
+                self.note_printed_operand(exprs);
                 self.code.emit(OpCode::Print(exprs.len() as u32));
             }
             Stmt::Note(exprs) => {
@@ -1116,6 +1118,9 @@ impl Compiler {
                 anonymous: _,
             } => {
                 self.note_call_result(name, expr);
+                if name.starts_with("__mutsu_idx_") {
+                    self.note_held_key(name, expr);
+                }
                 // A member of `my ($*x, @*y)` has the twigil but not the flag.
                 let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
                 let cells = self.core_list_cells(expr, |list| {

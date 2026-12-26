@@ -528,8 +528,14 @@ impl Compiler {
             }
             _ => None,
         };
-        if let Expr::Index { is_positional, .. } = target {
+        if let Expr::Index {
+            index,
+            is_positional,
+            ..
+        } = target
+        {
             self.emit_lex_import_subscript(*is_positional);
+            self.note_subscript_key(index, *is_positional);
         }
         if let Some(name) = array_var_name {
             let name_idx = self.code.add_constant(Value::str(name));
@@ -580,6 +586,7 @@ impl Compiler {
                 let slot = self.local_map.get(&var_name).copied();
                 let name_idx = self.code.add_constant(Value::str(var_name));
                 self.emit_lex_import_subscript(delete_positional);
+                self.note_subscript_key(delete_index, delete_positional);
                 self.code
                     .emit(OpCode::DeleteIndexNamed(name_idx, slot, delete_kind));
             } else {
@@ -591,6 +598,7 @@ impl Compiler {
                     None => self.compile_expr(delete_index),
                 }
                 self.emit_lex_import_subscript(delete_positional);
+                self.note_subscript_key(delete_index, delete_positional);
                 self.code.emit(OpCode::DeleteIndexExpr(delete_kind));
             }
             // Keep the :exists result on the stack.
@@ -1239,9 +1247,11 @@ impl Compiler {
                     self.compile_subscript_index(index);
                     if use_autovivify {
                         self.emit_lex_import_subscript(is_positional);
+                        self.note_subscript_key(index, is_positional);
                         self.code.emit(lazy_op);
                     } else {
                         self.emit_lex_import_subscript(is_positional);
+                        self.note_subscript_key(index, is_positional);
                         self.code.emit(OpCode::Index { is_positional });
                     }
                 }
@@ -1255,9 +1265,11 @@ impl Compiler {
                 self.compile_subscript_index(index);
                 if use_autovivify {
                     self.emit_lex_import_subscript(is_positional);
+                    self.note_subscript_key(index, is_positional);
                     self.code.emit(lazy_op);
                 } else {
                     self.emit_lex_import_subscript(is_positional);
+                    self.note_subscript_key(index, is_positional);
                     let index_at = self.code.ops.len();
                     self.code.emit(OpCode::Index { is_positional });
                     if !is_positional && single_read {
@@ -1327,9 +1339,11 @@ impl Compiler {
             }
             if use_autovivify {
                 self.emit_lex_import_subscript(is_positional);
+                self.note_subscript_key(index, is_positional);
                 self.code.emit(lazy_op);
             } else {
                 self.emit_lex_import_subscript(is_positional);
+                self.note_subscript_key(index, is_positional);
                 let index_at = self.code.ops.len();
                 self.code.emit(OpCode::Index { is_positional });
                 if let Some(kind) = target_kind {

@@ -635,6 +635,9 @@ pub(crate) struct Registry {
     /// `POPULATE` that composing adds come after those, and before the methods
     /// an `augment` or `^add_method` adds later.
     pub(crate) methods_at_compose: CowTable<HashMap<String, usize>>,
+    /// The class-level attributes (`my $.x`) of a class in the order they were
+    /// declared, which `ClassDef::class_level_attrs` does not keep.
+    pub(crate) class_level_attr_order: CowTable<HashMap<String, Vec<String>>>,
     /// Bare names a `Metamodel::*HOW.new_type` already minted a type under. A
     /// later `new_type` with the same `:name` is a different type (rakudo), so
     /// it gets its own storage key (`Name\0nt<n>`, the lexical-site-key form of

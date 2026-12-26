@@ -167,8 +167,11 @@ impl Interpreter {
     // Cost: O(1) for a built-in value, else a parent-chain walk.
     pub(super) fn refuse_untranslatable(&mut self, topic: &Value) -> Result<(), RuntimeError> {
         let topic = topic.deref_container();
-        let ValueView::Instance { class_name, .. } = topic.view() else {
-            return Ok(());
+        let class_name = match topic.view() {
+            ValueView::Instance { class_name, .. } => class_name,
+            // Another type object fails at the store, or warns.
+            ValueView::Package(name) if name == crate::sym!("Any") => name,
+            _ => return Ok(()),
         };
         if self.type_matches_value("Cool", &topic)
             || self.has_user_method(class_name.as_str(), "trans")
