@@ -23,18 +23,20 @@ impl Interpreter {
         };
         // Build sigil map from class attributes to coerce values properly
         let class_attrs_info = self.types.collect_class_attributes(class_name.as_str());
-        let initialized: std::collections::HashSet<&str> = class_attrs_info
-            .iter()
-            .filter(|attr| attr.default.is_some() && matches!(attr.sigil, '@' | '%'))
-            .map(|attr| attr.name.as_str())
-            .collect();
-        let mut attrs = attributes.to_clone_map(&|name| initialized.contains(name));
+        let mut attrs = attributes.to_clone_map(&|name| {
+            class_attrs_info
+                .iter()
+                .any(|attr| attr.name == name && attr.default.is_some() && matches!(attr.sigil, '@' | '%'))
+        });
         // The elements of an `is Array` / `is Hash` instance are the clone's own:
         // a container a `:=` or a `for` made of one stays with the original.
         for key in [crate::symbol::wk::array_storage(), crate::symbol::wk::hash_storage()] {
             if let Some(copy) = attrs.get(key.as_str()).and_then(storage_without_cells) {
                 attrs.insert(key.resolve(), copy);
             }
+        }
+        if args.is_empty() {
+            return Some(Ok(Value::make_instance(class_name, attrs)));
         }
         let sigil_map: HashMap<String, char> = class_attrs_info
             .iter()

@@ -4,6 +4,7 @@
 //! [`super::walk_var_decl`] adds.
 
 use super::rebind::{Rebind, param_rebinds};
+use super::redeclared::RoutineKind;
 use super::{
     Ctx, Scope, ScopeKind, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl,
 };
@@ -194,9 +195,8 @@ impl VisitMut for Ctx {
             } => {
                 let (name, family) = (name.resolve(), *family);
                 let written = spans.as_ref().map(|spans| spans.name);
-                let site = written.filter(|site| {
-                    site.is_some() && name_expr.is_none() && !crate::ast::stub::is_stub_body(body)
-                });
+                let site = written.filter(|site| site.is_some() && name_expr.is_none());
+                let kind = RoutineKind::of(family, crate::ast::stub::is_stub_body(body));
                 self.note_routine(&name);
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
@@ -224,7 +224,7 @@ impl VisitMut for Ctx {
                     self.check_our_multi(&name);
                 }
                 if !exempt {
-                    self.check_redeclared_routine(&name, family, site);
+                    self.check_redeclared_routine(&name, kind, site);
                     match family {
                         true => self.note_multi(stmt),
                         false => self.note_family_head(&name, false),
@@ -240,11 +240,17 @@ impl VisitMut for Ctx {
                 name,
                 params,
                 param_defs,
+                spans,
+                is_method,
                 ..
             } => {
                 let name = name.resolve();
+                let site = spans.as_ref().map(|spans| spans.name);
+                let site = site.filter(|site| site.is_some());
                 self.note_routine(&name);
-                self.check_redeclared_routine(&name, true, None);
+                if !*is_method {
+                    self.check_redeclared_routine(&name, RoutineKind::Proto, site);
+                }
                 self.note_family_head(&name, true);
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
@@ -317,19 +323,23 @@ impl VisitMut for Ctx {
             Stmt::TokenDecl {
                 name,
                 is_my,
+                multi,
                 param_defs,
                 ..
             }
             | Stmt::RuleDecl {
                 name,
                 is_my,
+                multi,
                 param_defs,
                 ..
             } => {
                 if *is_my {
                     let name = name.resolve();
                     self.note_routine(&name);
-                    self.check_redeclared_routine(&name, false, None);
+                    let site = Some(self.statement).filter(|site| site.is_some());
+                    let kind = RoutineKind::of(*multi, false);
+                    self.check_redeclared_routine(&name, kind, site);
                 }
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(Vec::new(), |c| {
@@ -567,6 +577,9 @@ impl VisitMut for Ctx {
                     if topic {
                         c.imply_topic();
                     }
+                    if !topic {
+                        c.mark_kind(ScopeKind::Pointy);
+                    }
                     if !*rw_block {
                         c.note_params(param_rebinds(param_def.iter().chain(params_def.iter())));
                     }
@@ -698,9 +711,10 @@ impl VisitMut for Ctx {
                     RoutineDeclarator::Method | RoutineDeclarator::Submethod
                 );
                 self.scoped(seeds, |c| {
-                    if transparent {
-                        c.mark_kind(ScopeKind::Transparent);
-                    }
+                    c.mark_kind(match transparent {
+                        true => ScopeKind::Transparent,
+                        false => ScopeKind::Pointy,
+                    });
                     if routine {
                         c.imply_routine_names();
                     }
@@ -721,9 +735,10 @@ impl VisitMut for Ctx {
                 let seeds = decl_key(param).into_iter().collect();
                 let (param, sigilless) = (param.clone(), *param_sigilless);
                 self.scoped(seeds, |c| {
-                    if transparent {
-                        c.mark_kind(ScopeKind::Transparent);
-                    }
+                    c.mark_kind(match transparent {
+                        true => ScopeKind::Transparent,
+                        false => ScopeKind::Pointy,
+                    });
                     if sigilless {
                         c.note_rebind(&param, true, Rebind::Term);
                     } else {

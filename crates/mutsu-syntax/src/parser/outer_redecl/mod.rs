@@ -109,6 +109,8 @@ enum ScopeKind {
     Sub,
     /// The body of a method, which takes no placeholders.
     Method,
+    /// The body of a block with parameters, which takes no `@_` or `%_`.
+    Pointy,
     /// The header of a `loop`: its variables are the enclosing scope's.
     Header,
     /// No block of the source (`placeholder.rs`).
@@ -163,8 +165,9 @@ pub enum ScopeDiagnostic {
         routine: bool,
         line: i64,
     },
-    /// `X::Redeclaration` of the routine `(name, line)`.
-    RedeclaredRoutine(String, i64),
+    /// `X::Redeclaration` of the routine `(name, line, place)`, the place where
+    /// its name ends.
+    RedeclaredRoutine(String, i64, Option<u32>),
     /// `X::Declaration::Scope::Multi` on `line`: an `our multi` without a
     /// `proto`.
     OurMulti(i64),

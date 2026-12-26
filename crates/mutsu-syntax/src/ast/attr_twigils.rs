@@ -29,12 +29,15 @@ pub fn attr_twigil_in_stmt(stmt: &Stmt) -> Option<String> {
 #[derive(Default)]
 struct AttrTwigilScan {
     found: Option<String>,
+    /// The line of the statement the walk is in.
+    line: i64,
 }
 
 impl<'ast> Visit<'ast> for AttrTwigilScan {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
             _ if self.found.is_some() => {}
+            Stmt::SetLine(line, _) => self.line = *line,
             // A nested method has its own `self` (rakudo accepts
             // `sub f { my method m { $!a } }`); a nested type declares and
             // checks its own attributes; a regex body is diagnosed by the regex
@@ -89,8 +92,11 @@ impl<'ast> Visit<'ast> for AttrTwigilScan {
     }
 }
 
-/// The first attribute the mainline `stmts` uses where no `self` is in scope.
+/// The first attribute the mainline `stmts` uses where no `self` is in scope,
+/// and the line of the statement that does.
 // Cost: O(n), n = size of the unit outside its types and methods.
-pub fn mainline_attr_twigil(stmts: &[Stmt]) -> Option<String> {
-    stmts.iter().find_map(attr_twigil_in_stmt)
+pub fn mainline_attr_twigil(stmts: &[Stmt]) -> Option<(String, i64)> {
+    let mut scan = AttrTwigilScan::default();
+    scan.visit_stmts(stmts);
+    scan.found.map(|variable| (variable, scan.line))
 }

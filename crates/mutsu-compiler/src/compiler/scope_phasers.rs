@@ -9,11 +9,21 @@
 use super::*;
 
 impl Compiler {
-    /// Compile with `f` a part of a phaser's body, in a scope of its own unless
-    /// the phaser is written over a bare statement.
-    // Cost: that of `f`, plus O(v), v = names in scope.
-    fn in_phaser_scope(&mut self, bare: bool, f: impl FnOnce(&mut Self)) {
-        if bare {
+    /// Whether the body of a phaser is compiled in the scope around it: that of
+    /// one written over a bare statement, whose declarations belong there. A
+    /// statement that names an outer scope counts the phaser as a scope, as
+    /// Raku does: `LEAVE say $OUTER::x` prints the `$x` of the block it leaves.
+    // Cost: O(1) for a block, else O(n), n = size of `body`.
+    pub(super) fn phaser_shares_scope(body: &[Stmt], bare: bool) -> bool {
+        bare && (matches!(body, [Stmt::VarDecl { .. }])
+            || !super::outer_ref::names_outer_scope(body))
+    }
+
+    /// Compile with `f` a part of `body`, the body of a phaser, in a scope of
+    /// its own unless it shares the one around it.
+    // Cost: that of `f`, plus O(v + n), v = names in scope, n = size of `body`.
+    fn in_phaser_scope(&mut self, body: &[Stmt], bare: bool, f: impl FnOnce(&mut Self)) {
+        if Self::phaser_shares_scope(body, bare) {
             return f(self);
         }
         let saved = self.push_dynamic_scope_lexical();
@@ -24,7 +34,7 @@ impl Compiler {
     /// Compile the body of a phaser whose value nobody wants.
     // Cost: O(n), n = size of `body`.
     pub(super) fn compile_sunk_phaser_body(&mut self, body: &[Stmt], bare: bool) {
-        self.in_phaser_scope(bare, |c| {
+        self.in_phaser_scope(body, bare, |c| {
             // The block's own `CATCH` handles what its statements throw.
             if Self::has_catch_or_control(body) {
                 c.compile_implicit_try_sunk(body);
@@ -50,7 +60,7 @@ impl Compiler {
             self.emit_nil_value();
             return;
         };
-        self.in_phaser_scope(bare, |c| {
+        self.in_phaser_scope(body, bare, |c| {
             if Self::has_catch_or_control(body) {
                 return c.compile_implicit_try(body);
             }

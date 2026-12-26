@@ -38,10 +38,9 @@ impl Interpreter {
 
     /// Warn about an undefined operand of a numeric infix op and resume with
     /// its numeric zero, as rakudo's generic `Any`-candidate coercion does. A
-    /// defined operand, `Mu` (no numeric coercion at all), a concrete numeric
-    /// type object (`X::Numeric::Uninitialized`, see
-    /// `check_type_object_in_numeric_context`) and a class with its own
-    /// `Numeric` method are handed back untouched. `side` is 0 for the left
+    /// defined operand and `Mu` (no numeric coercion at all) are handed back
+    /// untouched; `check_numeric_operand_pair` has refused the others that do
+    /// not count as 0. `side` is 0 for the left
     /// operand and 1 for the right one.
     // Cost: O(1) for a defined operand; the warning itself is O(h), h = active
     // CONTROL handlers.
@@ -74,10 +73,7 @@ impl Interpreter {
             return Ok(value);
         };
         let type_name = name.resolve();
-        if matches!(
-            type_name.as_ref(),
-            "Mu" | "Int" | "Num" | "Rat" | "FatRat" | "Real" | "Bool"
-        ) {
+        if type_name == "Mu" {
             return Ok(value);
         }
         // A class with a user `Numeric` method numifies even as a bare type

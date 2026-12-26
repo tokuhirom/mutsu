@@ -50,6 +50,7 @@ mod eval_type_scans;
 mod eval_var_scan;
 mod static_default_check;
 mod undeclared_attributes;
+mod undeclared_labels;
 mod objectless_self;
 mod unresolved_packages;
 pub(crate) mod type_name_place;

@@ -52,10 +52,12 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             let message = format!("Redeclaration of method '{name}'.");
             build_redeclaration_error(&name, "method", "", message, line)
         }
-        ScopeDiagnostic::RedeclaredRoutine(name, line) => {
+        ScopeDiagnostic::RedeclaredRoutine(name, line, at) => {
             let message =
                 format!("Redeclaration of routine '{name}'. Did you mean to declare a multi-sub?");
-            build_redeclaration_error(&name, "routine", "", message, line)
+            let mut err = build_redeclaration_error(&name, "routine", "", message, line);
+            point_at(&mut err, at);
+            err
         }
     }
 }
