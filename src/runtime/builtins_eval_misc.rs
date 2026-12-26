@@ -382,10 +382,12 @@ impl Interpreter {
     }
 
     /// `EVAL` of a source string, for the rows that read a core constant at
-    /// compile time (`Declaration::External::Constant.compile-time-value`).
+    /// compile time (`Declaration::External::Constant.compile-time-value`),
+    /// and for mutsu's own sources, which may use `nqp::` ops without the
+    /// pragma.
     // Cost: O(n) in the source plus the evaluation itself.
     pub(crate) fn eval_code_string(&mut self, code: &str) -> Result<Value, RuntimeError> {
-        self.eval_eval_string(code)
+        crate::parser::nqp_ops::with_own_source(|| self.eval_eval_string(code))
     }
 
     /// `EVAL` of a RakuAST node, for the rows that read a node's value at
