@@ -503,6 +503,10 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         // the real key (`Int(1)`, not `"1"`). Populated below only when the key
         // type is a non-`Str` type.
         let mut original_keys: ValueMap = ValueMap::default();
+        let str_keyed = type_args
+            .as_ref()
+            .and_then(|args| args.get(1))
+            .is_none_or(|key| key == "Str");
         let total = flat.len();
         let mut iter = flat.into_iter();
         while let Some(item) = iter.next() {
@@ -516,6 +520,13 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                     original_keys.insert(k.clone(), Value::str(k.clone()));
                 }
                 ValueView::ValuePair(k, v) => {
+                    if str_keyed
+                        && Self::key_runs_str(k)
+                        && let Some(word) = self.coerced_hash_key(k)?
+                    {
+                        map.insert(word, v.clone());
+                        continue;
+                    }
                     let str_key = k.to_string_value();
                     original_keys.insert(str_key.clone(), (*k).clone());
                     map.insert(str_key, v.clone());
@@ -529,6 +540,13 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                             Some(&item),
                         ));
                     };
+                    if str_keyed
+                        && Self::key_runs_str(&item)
+                        && let Some(word) = self.coerced_hash_key(&item)?
+                    {
+                        map.insert(word, value);
+                        continue;
+                    }
                     original_keys.insert(str_key.clone(), item.clone());
                     map.insert(str_key, value);
                 }

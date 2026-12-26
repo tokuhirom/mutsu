@@ -420,7 +420,11 @@ pub fn interpolate_qq_content(content: &str) -> Result<crate::ast::Expr, ParseFa
         content,
         &primary::quote_adverbs::QuoteFlags::qq_double(),
     )
-    .map_err(|e| render_parse_error(content, e))
+    .map_err(|mut error| {
+        // `content` is a copy: a place in it is no place in the source.
+        error.remaining_len = None;
+        render_parse_error(content, error)
+    })
 }
 
 /// Parse a heredoc body string as an interpolated (qq-style) string expression.
@@ -698,6 +702,9 @@ thread_local! {
     /// inside the EVAL'd code) fall back to mainline sink semantics.
     static EVAL_VALUE_TAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 
+    /// Set by [`set_eval_experimental`] and consumed by the next parse.
+    static EVAL_EXPERIMENTAL: std::cell::Cell<ExperimentalTraits> =
+        const { std::cell::Cell::new(ExperimentalTraits::NONE) };
     /// Set by [`set_eval_outside_classes`] and consumed by the next parse.
     static EVAL_OUTSIDE_CLASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// When set, the next `parse_program` call skips the sink-context warning
@@ -745,6 +752,28 @@ pub fn set_eval_value_tail() {
 // Cost: O(1).
 pub fn set_eval_outside_classes() {
     EVAL_OUTSIDE_CLASSES.with(|f| f.set(true));
+}
+
+/// The experimental traits a unit may use without a `use experimental` of its
+/// own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExperimentalTraits {
+    pub cached: bool,
+    pub will_complain: bool,
+}
+
+impl ExperimentalTraits {
+    pub const NONE: Self = Self {
+        cached: false,
+        will_complain: false,
+    };
+}
+
+/// Give the unit the next parse reads the experimental traits that are in
+/// effect where its `EVAL` or `.AST` is written.
+// Cost: O(1).
+pub fn set_eval_experimental(traits: ExperimentalTraits) {
+    EVAL_EXPERIMENTAL.with(|f| f.set(traits));
 }
 
 /// Consume the value-tail flag (one-shot).
@@ -829,6 +858,7 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take(&VCS_CONFLICT_MARKERS, Vec::new());
     unit.take_cell(&EVAL_VALUE_TAIL, false);
     unit.take_cell(&EVAL_OUTSIDE_CLASSES, false);
+    unit.take_cell(&EVAL_EXPERIMENTAL, ExperimentalTraits::NONE);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
     unit.take_cell(&FRAGMENT_DEPTH, 0);
@@ -1845,6 +1875,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // program triggers (module loads, ...) uses plain mainline semantics.
     let eval_value_tail = take_eval_value_tail();
     let outside_classes = EVAL_OUTSIDE_CLASSES.with(|f| f.replace(false)) || !eval_value_tail;
+    let experimental = EVAL_EXPERIMENTAL.with(|f| f.replace(ExperimentalTraits::NONE));
     let suppress_sink = take_suppress_sink_warnings();
     let memo_enabled = parse_memo_enabled();
     if memo_enabled {
@@ -1857,6 +1888,12 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // since-dropped buffer at the same address (see `memo::MemoKey`).
     let _memo_generation = memo::begin_buffer_generation(input);
     stmt::reset_user_subs();
+    if experimental.cached {
+        stmt::simple::enable_experimental_cached();
+    }
+    if experimental.will_complain {
+        stmt::simple::enable_experimental_will_complain();
+    }
     stmt::simple::register_preload_module_exports();
     apply_inherited_scopes();
     let _core_type_fold = core_type_fold::begin_unit();

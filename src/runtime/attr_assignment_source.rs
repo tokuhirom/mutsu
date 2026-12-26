@@ -35,6 +35,20 @@ impl Interpreter {
             Some(_) => without_key_objects(value.deref_container()),
             None => value,
         };
+        let str_keyed = sigil == '%'
+            && self
+                .get_attr_type_constraint(class, attr)
+                .is_none_or(|constraint| {
+                    crate::runtime::types::split_object_hash_constraint(&constraint)
+                        .1
+                        .is_none()
+                })
+            && self.types.attribute_is_type_in_mro(class, attr).is_none();
+        let value = if str_keyed {
+            self.pairs_with_stored_keys(value)?
+        } else {
+            value
+        };
         let value = self.attr_source_items(class, attr, sigil, value)?;
         let Some(constraint) = converting else {
             return Ok(value);

@@ -73,6 +73,7 @@ impl Interpreter {
                     terminal.peek().as_ref().map(Value::view),
                     Some(ValueView::ContainerRef(_))
                 );
+                let value = Self::itemize_scalar_store_value(value);
                 if eager || has_cell {
                     terminal.insert(value.clone());
                 } else {
@@ -94,21 +95,24 @@ impl Interpreter {
                     let repr = guard.to_string_value();
                     return Err(RuntimeError::assignment_ro_typename(&type_name, &repr));
                 }
-                // Enforce a typed container's `of`-type constraint, so
+                // An `@`/`%` variable's own cell takes the list; a scalar one
+                // holds it as one item, and resets on a `Nil`.
+                let aggregate = cell.load().with_deref(|held| match held.view() {
+                    ValueView::Array(_, kind) => !kind.is_itemized(),
+                    ValueView::Hash(_) => !held.hash_is_itemized(),
+                    _ => false,
+                });
+                // Checks a typed container's `of`-type constraint, so
                 // `Pair.new("foo", my Int $).value = "bar"` raises
                 // X::TypeCheck::Assignment (S02-types/pair.t).
-                if let Some(c) = crate::value::lookup_cell_constraint(&cell)
-                    && !matches!(c.ty.as_str(), "Any" | "Mu")
-                    && !value.is_nil()
-                    && !self.declared_type_accepts(&c.ty, &value)?
-                {
-                    return Err(match c.element_of {
-                        Some(owner) => self.type_check_element_failure(&owner, &c.ty, &value),
-                        None => self.typecheck_assignment_failure(&c.ty, &value, None),
-                    });
-                }
-                cell.store(value.clone());
-                return Ok(Some(value));
+                let stored = if aggregate {
+                    self.coerce_container_cell_store(&cell, value)?
+                } else {
+                    let item = self.element_store_through_cell(&cell, value)?;
+                    Self::itemize_scalar_store_value(item)
+                };
+                cell.store(stored.clone());
+                return Ok(Some(stored));
             }
             // `.value = X` / `.value--` on a Pair yielded by a mutable
             // QuantHash's `.pairs` (`for $b.pairs { .value = 42 }`,

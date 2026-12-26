@@ -552,8 +552,7 @@ impl Interpreter {
             };
             cx.role_def
                 .methods
-                .entry(mname)
-                .or_default()
+                .or_default(&mname)
                 .extend(composed);
         }
         Ok(())
