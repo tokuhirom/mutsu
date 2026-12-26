@@ -110,6 +110,7 @@ impl Interpreter {
         let starts = regex_scan_positions(self, parsed, orig_chars, start_pos, pkg);
         let (start, end, mut caps) = self.rx_scan_first(parsed, orig_chars, starts, pkg)?;
         caps.finish_span(start, end);
+        self.persist_embedded_my_decls(&caps, &HashSet::new());
         Some(caps)
     }
 
