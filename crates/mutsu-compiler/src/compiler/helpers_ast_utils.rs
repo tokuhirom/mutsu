@@ -799,7 +799,9 @@ impl Compiler {
             code_vars: self.code_vars_called_by_name(&names),
             names,
             routines: self.lexsubs_in_scope(),
+            scopes: self.outside_scopes_here(),
         };
+        self.capture_hidden_names();
         // The unit can name any of them, so this body captures them all.
         for &name in &site.routines {
             self.note_lexsub_code_var(name.as_str());

@@ -26,11 +26,25 @@ impl Interpreter {
         rebinds: bool,
         visible: bool,
     ) {
+        let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
+        self.publish_outer_slot(code, slot, key, rebinds, visible);
+    }
+
+    /// Give slot `slot` of the running `code` a shared cell and publish it
+    /// under `key`.
+    // Cost: O(1).
+    fn publish_outer_slot(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        key: &str,
+        rebinds: bool,
+        visible: bool,
+    ) {
         let idx = slot as usize;
         let Some(cur) = self.locals.get(idx).cloned() else {
             return;
         };
-        let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
         let name = code.locals[idx].as_str();
         // An `@`/`%` container takes a container cell exactly like the one a
         // capture gives it at its declaration (ADR-0039,
@@ -98,6 +112,51 @@ impl Interpreter {
             .is_some_and(|prev| prev.same_binding(&cell));
         if !unchanged {
             self.env_mut().insert(key.to_string(), cell);
+        }
+    }
+
+    /// Publish the variables of the scopes around the running `EVAL` call that
+    /// `unit`, its compiled unit, reaches past a declaration nearer to it
+    /// (`EVAL 'my $x; $OUTER::x'`).
+    // Cost: O(c * n), c = such variables, n = names of the scopes.
+    pub(crate) fn publish_eval_outer_captures(&mut self, unit: &CompiledCode) {
+        if unit.outer_captures.is_empty() {
+            return;
+        }
+        let slots: Vec<Option<u32>> = {
+            let [site] = self.eval_scope_names() else {
+                return;
+            };
+            unit.outer_captures
+                .iter()
+                .map(|capture| {
+                    let scope = site.scopes.get(capture.scope)?;
+                    let at = scope
+                        .names
+                        .binary_search_by(|(name, _)| name.as_str().cmp(&capture.name))
+                        .ok()?;
+                    scope.names[at].1
+                })
+                .collect()
+        };
+        let caller = self.current_code;
+        for (capture, slot) in unit.outer_captures.iter().zip(slots) {
+            if let Some(slot) = slot {
+                // SAFETY: the running frame's chunk, as in `running_code`; it
+                // outlives this call, which runs no code.
+                let code = unsafe { &*(caller as *const CompiledCode) };
+                let visible = code.local_slots_of(Symbol::intern(&capture.name)).len() == 1;
+                self.publish_outer_slot(code, slot, &capture.key, capture.rebinds, visible);
+                if !visible {
+                    // A block around the call puts the slots its own names
+                    // shadow back from the env, which has the bare value.
+                    self.note_inline_slot_write(self.locals.base() + slot as usize);
+                }
+            } else if !self.env().contains_key(&capture.key)
+                && let Some(value) = self.env().get(&capture.name).cloned()
+            {
+                self.env_mut().insert(capture.key.clone(), value);
+            }
         }
     }
 

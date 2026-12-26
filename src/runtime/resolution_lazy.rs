@@ -1,13 +1,13 @@
 use super::*;
 
 impl Interpreter {
-    /// Run a gather body to its next suspension or its end. Recompiling the
-    /// AST must keep the `&`-lexicals the gather was written under, which the
-    /// body compiled at `gather` evaluation (`compiled_code`) recorded
-    /// (#12384).
-    // Cost: the body's run plus its compile.
+    /// Run a gather body to its next suspension or its end.
+    // Cost: the body's run.
     fn run_gather_body(&mut self, list: &LazyList) -> Result<(), RuntimeError> {
-        self.run_block_under(&list.body, list.compiled_code.as_deref())
+        match (&list.compiled_code, &list.compiled_fns) {
+            (Some(code), Some(fns)) => self.run_compiled_block_raw(code, fns),
+            _ => Ok(()),
+        }
     }
 
     /// Force `list` whole. Its body runs inside the list's iteration, which

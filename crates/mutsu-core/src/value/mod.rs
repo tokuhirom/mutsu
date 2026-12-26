@@ -4627,11 +4627,6 @@ pub struct WalkPendingState {
 }
 
 pub struct LazyList {
-    /// A `gather` body's statements (empty for every other kind of lazy
-    /// list). Shared, not owned: every evaluation of one `gather` literal
-    /// hands out the same `Arc` (`gather_compile_cache`), so creating and
-    /// dropping a gather no longer deep-copies its body AST (#19680).
-    pub body: Arc<Vec<Stmt>>,
     pub env: Env,
     /// The frame record (`self`, `?CLASS`, `?ROLE`) of the method a `gather`
     /// was evaluated in: pulling the list, however late, runs the body under it
