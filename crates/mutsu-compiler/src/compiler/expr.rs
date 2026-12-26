@@ -817,6 +817,7 @@ impl Compiler {
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
                 let deferred_slips = Self::deferred_slips(elems);
+                let late_hoists = deferred_slips.is_empty() && self.hoist_assigned_elements(elems);
                 let slip_cells = !std::mem::take(&mut self.slip_elements_copied)
                     && !self.suppress_list_var_alias;
                 self.with_escape(true, |c| {
@@ -953,6 +954,9 @@ impl Compiler {
                         }
                     }
                 });
+                if late_hoists {
+                    self.reread_assigned_elements(elems);
+                }
                 if slip_cells {
                     self.emit_deferred_slip_cells(&deferred_slips);
                 }

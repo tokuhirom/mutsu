@@ -102,7 +102,7 @@ fn writes_first_argument(name: &str) -> bool {
 /// The key of the attribute an argument-less call `$c.v` may answer the
 /// container of: `.v()`, whatever the invocant.
 // Cost: O(l), l = length of the name.
-fn accessor_key(expr: &Expr) -> Option<String> {
+pub(super) fn accessor_key(expr: &Expr) -> Option<String> {
     match expr {
         Expr::MethodCall { name, args, .. }
             if args.is_empty() && Compiler::is_accessor_shaped_arg(expr) =>
@@ -276,7 +276,10 @@ pub(crate) fn has_late_write(operands: &[&Expr]) -> bool {
         return false;
     };
     (0..last_writer).any(|i| {
-        let operand = operands[i].peel_parens();
+        let mut operand = operands[i].peel_parens();
+        while let Expr::Index { target, .. } | Expr::IndexAssign { target, .. } = operand {
+            operand = target.peel_parens();
+        }
         operand_key(operand)
             .or_else(|| accessor_key(operand))
             .is_some_and(|key| writes_directly(&key, &operands[i + 1..=last_writer]))
@@ -327,9 +330,12 @@ impl Compiler {
         let mut noted = Vec::new();
         for i in 0..last_writer {
             let later = &operands[i + 1..=last_writer];
-            if self.late_read(operands[i], later).is_none()
-                && self.names_late_written_container(operands[i], later)
+            if self.late_read(operands[i], later).is_some()
+                || self.hoist_late_operand(operands[i], later)
             {
+                continue;
+            }
+            if self.names_late_written_container(operands[i], later) {
                 self.late_cells
                     .push(std::ptr::from_ref(operands[i].peel_parens()));
                 noted.push(i);
@@ -352,15 +358,23 @@ impl Compiler {
     /// values: take the values of the containers left at `noted`.
     // Cost: O(c), c = `noted`.
     pub(super) fn emit_late_values(&mut self, noted: &[usize], count: usize) {
+        self.emit_late_entry_values(noted, count, 1);
+    }
+
+    /// [`Self::emit_late_values`] for `count` values that are the last of
+    /// `width` stack entries each.
+    // Cost: as there.
+    pub(super) fn emit_late_entry_values(&mut self, noted: &[usize], count: usize, width: usize) {
         for i in noted {
-            self.code.emit(OpCode::DecontBelow((count - 1 - i) as u32));
+            self.code
+                .emit(OpCode::DecontBelow(((count - 1 - i) * width) as u32));
         }
     }
 
     /// Whether `operand` is an accessor call, or chooses between operands one
     /// of which is a variable or such a call, that `later` can write.
     // Cost: O(a * n), a = operands it chooses from, n = size of `later`.
-    fn names_late_written_container(&self, operand: &Expr, later: &[&Expr]) -> bool {
+    pub(super) fn names_late_written_container(&self, operand: &Expr, later: &[&Expr]) -> bool {
         let mut arms = vec![operand];
         while let Some(arm) = arms.pop() {
             let arm = arm.peel_parens();
@@ -388,6 +402,10 @@ impl Compiler {
     /// with nothing emitted.
     // Cost: O(p), p = pending operands, plus compiling `expr`.
     pub(super) fn compile_late_cell(&mut self, expr: &Expr) -> bool {
+        if let Some(first) = self.begin_late_hoist(expr) {
+            self.compile_expr(&first);
+            return true;
+        }
         if self.late_cells.is_empty() {
             return false;
         }
@@ -438,6 +456,18 @@ impl Compiler {
     pub(super) fn reread_late_written_operands(
         &mut self,
         operands: &[&Expr],
+        compile: impl FnMut(&mut Self, &Expr, usize),
+    ) {
+        self.reread_late_written_entries(operands, 1, compile);
+    }
+
+    /// [`Self::reread_late_written_operands`] for operands that are the last of
+    /// `width` stack entries each: the values of a hash's pairs.
+    // Cost: as there.
+    pub(super) fn reread_late_written_entries(
+        &mut self,
+        operands: &[&Expr],
+        width: usize,
         mut compile: impl FnMut(&mut Self, &Expr, usize),
     ) {
         let Some(last_writer) = operands
@@ -452,10 +482,12 @@ impl Compiler {
                 .any(|operand| std::ptr::eq(*noted, operand.peel_parens()))
         });
         for i in 0..last_writer {
+            let below = ((operands.len() - i - 1) * width + 1) as u32;
             if let Some(read) = self.late_read(operands[i], &operands[i + 1..=last_writer]) {
                 compile(self, &read, i);
-                self.code
-                    .emit(OpCode::ReplaceBelow((operands.len() - i) as u32));
+                self.code.emit(OpCode::ReplaceBelow(below));
+            } else if let Some(hoisted) = self.take_late_hoist(operands[i]) {
+                self.reread_late_hoist(&hoisted, below, |c, read| compile(c, read, i));
             }
         }
     }
@@ -472,6 +504,9 @@ impl Compiler {
         deferred_slips: &[bool],
     ) {
         if !deferred_slips.is_empty() {
+            for arg in args {
+                self.take_late_hoist(arg);
+            }
             return;
         }
         // `@a[0, 1].map({ $_ = 6 })`: the stack holds the elements' containers,
@@ -524,6 +559,22 @@ impl Compiler {
                 (matches!(target, Expr::Var(_)) && self.is_late_written(target, later))
                     .then_some(Cow::Borrowed(target))
             }
+            // `(@a[0] = 3)` answers the element.
+            Expr::IndexAssign {
+                target,
+                index,
+                is_positional,
+                ..
+            } => {
+                let element = Expr::Index {
+                    target: target.clone(),
+                    index: index.clone(),
+                    is_positional: *is_positional,
+                    spelling: Default::default(),
+                };
+                self.is_late_written(&element, later)
+                    .then_some(Cow::Owned(element))
+            }
             Expr::Itemize(item)
             | Expr::Contextualizer {
                 kind: crate::ast::ContextKind::Item,
@@ -533,7 +584,7 @@ impl Compiler {
             Expr::MethodCall {
                 target, name, args, ..
             } if *name == crate::sym!("item") && args.is_empty() => {
-                (matches!(target.peel_parens(), Expr::Var(_))
+                (matches!(target.peel_parens(), Expr::Var(_) | Expr::Index { .. })
                     && self.is_late_written(target, later))
                 .then_some(Cow::Borrowed(operand))
             }
@@ -608,7 +659,7 @@ impl Compiler {
     /// so that reading it again answers what its container holds.
     // Cost: O(n), n = size of `later`, for a variable or an element with a
     // plain subscript; O(1) for anything else.
-    fn is_late_written(&self, operand: &Expr, later: &[&Expr]) -> bool {
+    pub(super) fn is_late_written(&self, operand: &Expr, later: &[&Expr]) -> bool {
         let operand = operand.peel_parens();
         // A bare array or hash is passed as itself.
         if matches!(operand, Expr::ArrayVar(_) | Expr::HashVar(_)) {
@@ -655,7 +706,7 @@ impl Compiler {
     /// Whether the subscript `index` can be evaluated again after `later` to
     /// the same keys: plain values, a list of them, or an operator over two.
     // Cost: O(k * n), k = parts of the subscript, n = size of `later`.
-    fn subscript_stays(&self, index: &Expr, later: &[&Expr]) -> bool {
+    pub(super) fn subscript_stays(&self, index: &Expr, later: &[&Expr]) -> bool {
         let stays = |part: &Expr| {
             Self::cannot_write_variables(part)
                 && !operand_key(part).is_some_and(|key| self.can_write(&key, later))
