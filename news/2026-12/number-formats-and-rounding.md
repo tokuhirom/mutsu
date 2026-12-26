@@ -1,0 +1,5 @@
+- A computing method of text that is no number throws where it is called, as in rakudo: `my $x = "abc".sqrt` no longer leaves a `Failure` in `$x`. The conversions (`.Int`, `.Num`, `.Rat`) still answer one. The same for `"abc" mod 2`, and for `NaN` and the infinities under `+&`, `+|`, `+^`, `+<`, `+>`, `gcd` and `lcm`.
+- `.round($scale)` of a big `Num` is exact: `1e300.round(10)` is an `Int`, `1e100.round(1/3)` no longer stops at 2⁶³, and `NaN.round(0.5)` is `NaN`.
+- `sprintf`: a `.` with no digits is no precision for a string or an integer (`%5.s`, `%.d`), a negative `*` precision is ignored there, and an argument that a directive refuses is reported before a wrong number of arguments.
+- `.fmt`: a pair in a list under `%d` or `%5s` is formatted as a pair, `(-42).fmt("%c")` and `(-42).fmt("%u")` are refused, and so is `set(<a>).fmt("%d")`.
+- The `X::OutOfRange` of `.base` has its `what`, `got` and `range`.

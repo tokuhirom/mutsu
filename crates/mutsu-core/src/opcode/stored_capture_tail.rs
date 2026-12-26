@@ -17,7 +17,8 @@ impl CompiledCode {
     /// into, as `{ $k = $_ }` and `{ $sum += $_ }` do. A loop that runs such a
     /// block for all its elements before anything reads the results (`.map`, a
     /// `.sort` key) has to take each result's value: every call answers the same
-    /// container, which holds the last element's value by then.
+    /// container, which holds the last element's value by then. So does a body
+    /// that ends in a `state` variable of its own.
     // Cost: O(k), k = the body's opcodes, once more per variable that ends a
     // branch.
     pub fn answers_stored_capture(&self) -> bool {
@@ -32,6 +33,11 @@ impl CompiledCode {
                     },
                     OpCode::CaptureVarCell,
                 ] if self.ends_body_at(ip + 2) && self.stores_capture(self.const_sym(*name_idx))
+            ) || matches!(
+                pair,
+                [OpCode::WrapVarRef { slot, .. }, OpCode::CaptureVarCell]
+                    if self.ends_body_at(ip + 2)
+                        && self.state_locals.iter().any(|(s, _)| *s == *slot as usize)
             )
         })
     }
