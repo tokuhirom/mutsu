@@ -82,13 +82,6 @@ pub fn redeclare(names: &[DeclaredName]) {
     }
 }
 
-/// Does `test` hold for a name the pattern(s) being parsed declare (a scalar
-/// without its sigil, an array with it)?
-// Cost: O(d) calls of `test`, d = the declared names.
-pub fn any_enclosing_regex_var(test: impl FnMut(&String) -> bool) -> bool {
-    ENCLOSING_REGEX_VARS.with(|s| s.borrow().iter().any(test))
-}
-
 /// One parse of a pattern or of a sub-pattern. A declaration in a sub-pattern (a
 /// group, a branch, a lookaround body) is one of the whole pattern: what follows
 /// the group sees it, as rakudo's `:my` declares in the rule and not in the
