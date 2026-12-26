@@ -88,8 +88,19 @@ fn store_row(
         .filter(|a| !matches!(a.view(), ValueView::Pair(k, _) if k == "INITIALIZE"))
         .cloned()
         .collect();
-    let stored = match crate::runtime::quanthash_store::quanthash_store(&target, &items) {
-        Ok(stored) => stored,
+    let declared = interp
+        .types
+        .container_type_metadata(&target)
+        .and_then(|info| info.declared_type)
+        .unwrap_or_default();
+    let stored = match interp.typed_quanthash_store(&target, &items, &declared) {
+        Ok(Some(stored)) => stored,
+        // An immutable one: the refusal.
+        Ok(None) => {
+            return Some(crate::runtime::quanthash_store::quanthash_store(
+                &target, &items,
+            ));
+        }
         Err(error) => return Some(Err(error)),
     };
     place.assign(interp, stored.clone());
@@ -211,13 +222,20 @@ fn run(
     let args = resolve_callable_count(&receiver, method, args.to_vec(), |f, a| {
         interp.call_sub_value(f, a)
     })?;
+    let (args, refused) = match args.as_slice() {
+        [keys] if matches!(method, "set" | "unset") => {
+            let (keys, refused) = interp.quanthash_key_prefix(&receiver, named_keys(keys));
+            (vec![Value::array(keys)], refused)
+        }
+        _ => (args, None),
+    };
     if matches!(method, "set" | "unset") {
         // Key each object by its user `WHICH`, which the pure mutator cannot run.
         interp.warm_which_identity_all(&args);
     }
     let result = apply(&receiver, method, &args)?;
     place.reseat(interp);
-    Ok(result)
+    refused.map_or(Ok(result), Err)
 }
 
 /// The value a Callable count argument (`$s.grab(* div 2)`) is invoked with:
@@ -333,19 +351,25 @@ fn random_index(len: usize) -> usize {
     (crate::builtins::rng::builtin_rand() * len as f64) as usize % len
 }
 
-/// `SetHash.set(\to-set)` / `.unset(\to-set)`: the argument is one key, or a
-/// list whose elements are keys.
+/// The keys `SetHash.set(\to-set)` / `.unset(\to-set)` names: the argument is
+/// one key, or a list whose elements are keys.
+// Cost: O(k), k = the keys.
+fn named_keys(arg: &Value) -> Vec<Value> {
+    match arg.view() {
+        ValueView::Array(items, _) => items.to_vec(),
+        ValueView::Seq(items) => items.to_vec(),
+        ValueView::Slip(items) => items.to_vec(),
+        _ => vec![arg.clone()],
+    }
+}
+
+/// Add or remove the keys each of `args` names.
+// Cost: O(k), k = the keys.
 fn set_or_unset(node: &mut Value, setting: bool, args: &[Value]) {
     node.with_set_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
         for arg in args {
-            let keys: Vec<Value> = match arg.view() {
-                ValueView::Array(items, _) => items.to_vec(),
-                ValueView::Seq(items) => items.to_vec(),
-                ValueView::Slip(items) => items.to_vec(),
-                _ => vec![arg.clone()],
-            };
-            for key in keys {
+            for key in named_keys(arg) {
                 let (k, elem) = crate::runtime::utils::quanthash_elem_entry(&key);
                 if setting {
                     // Setting an element that is already present stores the new

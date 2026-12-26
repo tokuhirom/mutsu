@@ -154,7 +154,7 @@ pub(super) fn lone_list_element(body: &CompiledCode, at: usize) -> Option<u32> {
 pub(super) fn nested_op(body: &CompiledCode, at: usize, frees: &[SpecFree]) -> Option<SOp> {
     Some(match body.ops.get(at)? {
         OpCode::MakeRealArray(n) if *n > 0 => SOp::RealArray(u8::try_from(*n).ok()?),
-        OpCode::MakeArray(n) if *n > 0 => SOp::CommaList(u8::try_from(*n).ok()?),
+        OpCode::MakeArray(n) => SOp::CommaList(u8::try_from(*n).ok()?),
         // `%h{$k} = v`
         OpCode::IndexAssignExprNamed {
             name_idx,

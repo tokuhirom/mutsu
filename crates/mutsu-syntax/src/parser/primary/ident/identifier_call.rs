@@ -550,20 +550,6 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
     Ok((rest, make_call_expr("require".to_string(), input, args)))
 }
 
-/// What follows the condition or list `input` of a statement modifier, or
-/// `input` when it holds none. The end of the source belongs to what is before.
-// Cost: O(n), n = length of the list.
-fn after_modifier_list(input: &str) -> &str {
-    let list = ws(input).and_then(|(r, _)| crate::parser::stmt::assign::parse_comma_or_expr(r));
-    let Ok((rest, _)) = list else {
-        return input;
-    };
-    match ws(rest) {
-        Ok(("", ())) => &rest[rest.len()..],
-        _ => rest,
-    }
-}
-
 pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `parse_raku_ident` deliberately diagnoses a trailing `::` without an
     // identifier.  Recognize the one legal parenthesized continuation first:
@@ -1047,11 +1033,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // takes `my $x = do { 1 } for 1` as the modifier (#22962).
                 if !skipped.contains('\n') && opens {
                     for kw in &["while", "until", "for", "given"] {
-                        if let Some(list) = keyword(kw, r_ws) {
+                        if keyword(kw, r_ws).is_some() {
                             return Err(PError::obsolete_at(
                                 &format!("do...{kw}"),
                                 "repeat...while or repeat...until",
-                                after_modifier_list(list),
+                                end_of_modified(r)?,
                             ));
                         }
                     }
@@ -3585,4 +3571,23 @@ fn type_term(name: String) -> Expr {
         return Expr::BareWord(name);
     }
     Expr::Literal(crate::ast::Literal::package(Symbol::intern(&name)))
+}
+
+/// Where a statement that ends at `input` ends together with the modifiers
+/// after it: before a `;`, or at whatever else follows the blanks. An error in
+/// a modifier itself comes first.
+// Cost: O(n), n = length of the modifiers.
+fn end_of_modified(input: &str) -> Result<&str, PError> {
+    let nothing = Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL));
+    let Some((rest, _)) = crate::parser::parse_result::matched(
+        crate::parser::stmt::modifier::parse_statement_modifier(input, nothing),
+    )?
+    else {
+        return Ok(ws(input)?.0);
+    };
+    let (next, _) = ws(rest)?;
+    Ok(match next.starts_with(';') {
+        true => &input[input[..input.len() - next.len()].trim_end().len()..],
+        false => next,
+    })
 }

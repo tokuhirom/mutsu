@@ -245,6 +245,41 @@ pub fn compare_as_text(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
     })
 }
 
+/// `a` and `b` as lists of pairs when `cmp` compares them pair by pair: two
+/// hashes or two Sets, Bags or Mixes, or one of those beside a list. Beside
+/// anything else they are their strings.
+///
+/// Two of them are listed in the order of their keys: equal ones may keep
+/// their entries in different orders and are still the `Same`.
+// Cost: O(1) when neither has pairs, else O(e log e), e = entries.
+pub fn as_pair_lists(a: &Value, b: &Value) -> Option<(Value, Value)> {
+    fn has_pairs(v: &Value) -> bool {
+        v.is_hash_view_value() || v.is_quanthash()
+    }
+    // An itemized hash (`$({a => 1})`) would be listed as one item.
+    fn pairs_of(v: &Value) -> Vec<Value> {
+        match v.is_hash_view_value() && v.hash_is_itemized() {
+            true => value_to_list(&v.clone().with_hash_itemized(false)),
+            false => value_to_list(v),
+        }
+    }
+    fn by_key(v: &Value) -> Value {
+        let mut pairs = pairs_of(v);
+        pairs.sort_by(|a, b| compare_values(a, b).cmp(&0));
+        Value::array(pairs)
+    }
+    match (has_pairs(a), has_pairs(b)) {
+        (true, true) => Some((by_key(a), by_key(b))),
+        (true, false) if b.as_list_items().is_some() => {
+            Some((Value::array(pairs_of(a)), b.clone()))
+        }
+        (false, true) if a.as_list_items().is_some() => {
+            Some((a.clone(), Value::array(pairs_of(b))))
+        }
+        _ => None,
+    }
+}
+
 /// Whether `v` is a Hash, Set, Bag or Mix beside a list, with which it is
 /// compared as the list of its pairs.
 // Cost: O(1).
@@ -271,15 +306,12 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     if a.is_container_ref() || b.is_container_ref() {
         return compare_values(&a.deref_container(), &b.deref_container());
     }
-    if is_pairs_beside(a, b) {
-        return compare_values(&Value::array(value_to_list(a)), b);
-    }
-    if is_pairs_beside(b, a) {
-        return compare_values(a, &Value::array(value_to_list(b)));
-    }
     // Moments and durations are ordered by their seconds, not by their text.
     if let Some(order) = compare_temporal(a, b) {
         return order;
+    }
+    if let Some((a, b)) = as_pair_lists(a, b) {
+        return compare_values(&a, &b);
     }
     if let Some(order) = compare_as_text(a, b) {
         return order as i32;

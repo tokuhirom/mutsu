@@ -179,6 +179,9 @@ impl Interpreter {
             if !v.is_failure_handled()
                 && let Some(ex) = attributes.as_map().get(crate::sym!("exception")).cloned()
             {
+                if super::exception_control::is_hand_built_control(&ex) {
+                    return Err(super::exception_control::no_control_handler());
+                }
                 let ex = Self::as_exception_value(ex);
                 let mut err = RuntimeError::new(ex.to_string_value());
                 // Keep the Failure's origin separate from its unthrown exception.
@@ -910,6 +913,9 @@ fn return_spec_scalar_name(spec: &str) -> Option<String> {
 }
 
 fn failure_value_to_error(exception: &Value, origin: Option<&Value>) -> RuntimeError {
+    if super::exception_control::is_hand_built_control(exception) {
+        return super::exception_control::no_control_handler();
+    }
     let message = if let ValueView::Instance { attributes, .. } = exception.view() {
         attributes
             .as_map()
@@ -1009,7 +1015,11 @@ impl crate::runtime::type_state::TypeState {
             return Some(name.to_string());
         }
         let suffix = format!("::{name}");
-        let mut hits = enums.keys().filter(|k| k.ends_with(&suffix));
+        // A `my enum` has its site in its key (`M::E\0<id>`).
+        let mut hits = enums.keys().filter(|k| {
+            let source = k.split_once('\u{0}').map_or(k.as_str(), |(source, _)| source);
+            source.ends_with(&suffix) || (source == name && source.len() < k.len())
+        });
         let first = hits.next()?;
         hits.next().is_none().then(|| first.clone())
     }

@@ -87,7 +87,15 @@ impl Interpreter {
         if !self.lvalue_call_boxes_invocant(&inner, &method, &method_args) {
             return;
         }
+        let writes_text = crate::runtime::raw_invocant::native_method_writes_raw_invocant(&method);
+        // An `@` or `%` variable is no container of a string.
+        if writes_text && name.starts_with(['@', '%']) {
+            return;
+        }
         if let Some(cell) = self.capture_lvalue_invocant_cell(code, &name, inner, slot_hint) {
+            if writes_text {
+                self.type_variable_cell(&cell, &name);
+            }
             args[0] = cell;
         }
     }

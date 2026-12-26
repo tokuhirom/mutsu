@@ -89,7 +89,11 @@ impl Interpreter {
             Some(value) => value.clone().into_deref().without_regex_roles(),
             // `<&name>` in a method of a class whose body declares
             // `my regex name` (#21432).
-            None if !lookup_name.starts_with('$') => return self.frame_lexical_regex(bare),
+            None if !lookup_name.starts_with('$') => {
+                return self
+                    .frame_lexical_regex(bare)
+                    .or_else(|| self.scoped_rule_value(bare));
+            }
             None => return None,
         };
         match value.view() {

@@ -837,10 +837,17 @@ impl Interpreter {
     /// The method names a user class `type_name` answers to: its own, its
     /// parents' and its composed roles'. Empty for a built-in type. Rakudo
     /// offers these beside the built-in ones in an `X::Method::NotFound` tip.
+    /// An enum answers to the methods of its values' type.
     // Cost: O(m), m = methods declared along the MRO and its roles (error path only).
     pub(crate) fn user_method_names_for_suggestions(&mut self, type_name: &str) -> Vec<String> {
         if !self.types.registry().classes.contains_key(type_name) {
-            return Vec::new();
+            let Some(base) = self.enum_value_type(type_name) else {
+                return Vec::new();
+            };
+            return super::did_you_mean::candidate_names(&base)
+                .iter()
+                .map(|name| name.to_string())
+                .collect();
         }
         let mut names: Vec<String> = Vec::new();
         // A user grammar is a `Grammar`, hence a `Match` and a `Capture`: the

@@ -18,7 +18,7 @@ my regex dec-octet {
     | "2" <[0..4]> <[0..9]>
     | "25" <[0..5]>
 }
-my regex ipv4 { <.dec-octet> ** 4 % "." [<?[/#?:\]]> || $] }
+my regex ipv4 { <&dec-octet> ** 4 % "." [<?[/#?:\]]> || $] }
 ok "127.0.0.1" ~~ /^<ipv4>$/, 'IPv4address matches at end of string';
 ok "127.0.0.1:80" ~~ /^<ipv4>/, 'IPv4address matches before a colon';
 nok "127.0.0.1x" ~~ /^<ipv4>/, 'IPv4address rejects a trailing word char';

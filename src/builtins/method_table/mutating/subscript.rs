@@ -198,7 +198,11 @@ fn sethash_assign_key(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let mut set = container(place);
-    let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
+    let named = match interp.quanthash_subscript(&set, args[0].clone()) {
+        Ok(named) => named,
+        Err(error) => return Some(Err(error)),
+    };
+    let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&named);
     let present = args[1].truthy();
     set.with_set_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
@@ -229,7 +233,11 @@ fn sethash_delete_key(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let mut set = container(place);
-    let (key, _) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
+    let named = match interp.quanthash_subscript(&set, args[0].clone()) {
+        Ok(named) => named,
+        Err(error) => return Some(Err(error)),
+    };
+    let (key, _) = crate::runtime::utils::quanthash_elem_entry(&named);
     let existed = set.with_set_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
         let existed = data.elements.remove(&key);
@@ -252,7 +260,11 @@ fn baghash_assign_key(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let mut bag = container(place);
-    let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
+    let named = match interp.quanthash_subscript(&bag, args[0].clone()) {
+        Ok(named) => named,
+        Err(error) => return Some(Err(error)),
+    };
+    let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&named);
     let count = match Interpreter::bag_assignment_count(&args[1]) {
         Ok(count) => count,
         Err(error) => return Some(Err(error)),
@@ -287,7 +299,11 @@ fn baghash_delete_key(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let mut bag = container(place);
-    let (key, _) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
+    let named = match interp.quanthash_subscript(&bag, args[0].clone()) {
+        Ok(named) => named,
+        Err(error) => return Some(Err(error)),
+    };
+    let (key, _) = crate::runtime::utils::quanthash_elem_entry(&named);
     let old = bag.with_bag_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
         let old = data.counts.remove(&key).unwrap_or_default();
@@ -310,7 +326,11 @@ fn mixhash_assign_key(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let mut mix = container(place);
-    let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
+    let named = match interp.quanthash_subscript(&mix, args[0].clone()) {
+        Ok(named) => named,
+        Err(error) => return Some(Err(error)),
+    };
+    let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&named);
     let weight = match Interpreter::mix_assignment_weight(&args[1]) {
         Ok(weight) => weight,
         Err(error) => return Some(Err(error)),
@@ -345,7 +365,11 @@ fn mixhash_delete_key(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let mut mix = container(place);
-    let (key, _) = crate::runtime::utils::quanthash_elem_entry(&args[0]);
+    let named = match interp.quanthash_subscript(&mix, args[0].clone()) {
+        Ok(named) => named,
+        Err(error) => return Some(Err(error)),
+    };
+    let (key, _) = crate::runtime::utils::quanthash_elem_entry(&named);
     let old = mix.with_mix_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
         let old = data.weights.remove(&key).unwrap_or_default();

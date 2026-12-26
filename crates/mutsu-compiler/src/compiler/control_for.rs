@@ -673,7 +673,8 @@ impl Compiler {
             self.slip_elements_copied =
                 !writes_items && matches!(normalized_iterable.peel_parens(), Expr::ArrayLiteral(_));
             let writes_cut_list = !writes_items
-                && super::list_item_cells::cuts_lists(&normalized_iterable)
+                && (super::list_item_cells::cuts_lists(&normalized_iterable)
+                    || super::list_item_cells::is_nested_slice(normalized_iterable.peel_parens()))
                 && (param.as_deref().is_some_and(|p| {
                     super::list_item_cells::writes_element_of(body, p.trim_start_matches('@'))
                 }) || param_def
@@ -704,6 +705,9 @@ impl Compiler {
                 && self.compile_bind_through_block(iterable.peel_parens(), true, false);
             if !through_block {
                 self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
+            }
+            if writes_cut_list && cells.is_none() {
+                self.keep_slice_containers(normalized_iterable.peel_parens());
             }
             if writes_items {
                 if let Some(op @ OpCode::MakeArray(_)) = self.code.ops.last_mut()

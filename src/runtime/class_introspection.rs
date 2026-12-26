@@ -744,7 +744,7 @@ impl crate::runtime::type_state::TypeState {
     /// a built-in iterator is of the type `Iterator` too, and implements it
     /// natively.
     // Cost: O(c), c = the role's candidates of the name.
-    fn role_declares_public_method(&self, name: &str, method_name: &str) -> bool {
+    pub(crate) fn role_declares_public_method(&self, name: &str, method_name: &str) -> bool {
         self.registry()
             .roles
             .get(name)

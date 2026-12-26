@@ -1,6 +1,7 @@
 # A routine's own `my subset` or `my enum` hides the file's type of that name
 
-Since v2.0.0 the name meant the subset of the file (#24664):
+For a day the development version took the name for the subset of the file
+(#24664):
 
 ```raku
 my subset S of Str;
