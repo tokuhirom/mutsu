@@ -932,7 +932,7 @@ impl Compiler {
                 self.compile_expr_exists(
                     &entry,
                     false,
-                    false,
+                    crate::ast::DeleteAdverb::Absent,
                     &None,
                     &crate::ast::ExistsAdverb::None,
                 );

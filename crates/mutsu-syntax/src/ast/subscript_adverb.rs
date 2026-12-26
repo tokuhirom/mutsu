@@ -14,7 +14,9 @@
 //! An adverb is a `(key, value)` pair, `value` being `True` for `:key`,
 //! `False` for `:!key` and the argument expression for `:key(…)`.
 
-use super::{ExistsAdverb, Expr, SUBSCRIPT_ASSOCIATIVE_MARKER, SUBSCRIPT_POSITIONAL_MARKER};
+use super::{
+    DeleteAdverb, ExistsAdverb, Expr, SUBSCRIPT_ASSOCIATIVE_MARKER, SUBSCRIPT_POSITIONAL_MARKER,
+};
 use crate::symbol::Symbol;
 
 /// The builtin a value adverb (`:k` / `:v` / `:kv` / `:p`) lowers to.
@@ -176,7 +178,7 @@ pub fn exists_node(
     Expr::Exists {
         target: Box::new(target),
         negated,
-        delete: false,
+        delete: DeleteAdverb::Absent,
         arg,
         adverb,
     }
@@ -211,6 +213,15 @@ pub fn delete_flag() -> Expr {
         "delete".into(),
         crate::ast::Literal::TRUE,
     ))
+}
+
+/// `read` as the read of a subscript whose `:delete` is false.
+// Cost: O(1).
+fn beside_delete(mut read: Expr) -> Expr {
+    if let Expr::Exists { delete, .. } = &mut read {
+        *delete = DeleteAdverb::Off;
+    }
+    read
 }
 
 /// The deleting form of a single-dimension subscript's read, `read` being
@@ -314,7 +325,7 @@ pub fn apply_delete_to_exists(expr: Expr) -> Expr {
         return Expr::Exists {
             target,
             negated,
-            delete: true,
+            delete: DeleteAdverb::On,
             arg,
             adverb,
         };
@@ -619,6 +630,7 @@ pub fn expand(subscript: Expr, adverbs: &[Adverb], six_e: bool) -> Option<Expr> 
     let Some(delete) = delete else {
         return Some(read);
     };
+    let read = beside_delete(read);
     if is_bool_literal(delete, false) {
         return Some(read);
     }

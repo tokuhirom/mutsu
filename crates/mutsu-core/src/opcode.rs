@@ -948,6 +948,8 @@ pub const LITERAL_MASK_SHIFT: u32 = 16;
 
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
+/// The [`OpCode::ExistsIndexAdv`] flag of a subscript with a false `:delete`.
+pub const EXISTS_BESIDE_DELETE: u32 = 1 << 13;
 pub const NOT_A_LOCAL: u32 = u32::MAX;
 
 /// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: a kebab-case

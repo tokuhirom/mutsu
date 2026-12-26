@@ -20,3 +20,5 @@ More laws of the RakuLaws suite that hold on Rakudo now hold on mutsu (#24491):
 - `.grabpairs` on an empty `BagHash` or `MixHash` is `Nil`.
 - A placeholder in a method (`method at { @_[0] }`) is reported with its text.
   The report said only `X::AdHoc`.
+- `%h<k>:!delete:exists:!kv`, and `:exists` with any other `:kv` or `:p` next to
+  a false `:delete`, answers for one key as it does next to a `:delete`.

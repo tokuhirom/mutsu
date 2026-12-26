@@ -364,11 +364,12 @@ impl Compiler {
         &mut self,
         target: &Expr,
         negated: bool,
-        delete: bool,
+        delete_adverb: crate::ast::DeleteAdverb,
         arg: &Option<Box<Expr>>,
         adverb: &crate::ast::ExistsAdverb,
     ) {
-        use crate::ast::ExistsAdverb;
+        use crate::ast::{DeleteAdverb, ExistsAdverb};
+        let delete = delete_adverb == DeleteAdverb::On;
         if let Expr::Index {
             target: stash,
             index,
@@ -378,7 +379,7 @@ impl Compiler {
             && self.compile_dynamic_key_choice(stash, index, |entry| Expr::Exists {
                 target: Box::new(entry),
                 negated,
-                delete,
+                delete: delete_adverb,
                 arg: arg.clone(),
                 adverb: *adverb,
             })
@@ -479,6 +480,8 @@ impl Compiler {
         flags |= adverb_bits << 4;
         if delete {
             flags |= crate::opcode::EXISTS_THEN_DELETE;
+        } else if delete_adverb == DeleteAdverb::Off {
+            flags |= crate::opcode::EXISTS_BESIDE_DELETE;
         }
         // The delete half reads the index the `:exists` half evaluated.
         let mut index_slot = None;
