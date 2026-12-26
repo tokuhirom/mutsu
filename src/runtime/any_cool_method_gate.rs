@@ -235,6 +235,13 @@ impl super::Interpreter {
     // object, d = depth of its class.
     pub(crate) fn any_text_proto_has_no_candidate(&mut self, target: &Value, method: &str) -> bool {
         match target.view() {
+            // A `Supply` splits the text it emits.
+            ValueView::Instance { class_name, .. }
+                if method == "split"
+                    && crate::value::supply_class::is_supply_class(class_name) =>
+            {
+                false
+            }
             ValueView::Capture { .. }
             | ValueView::Version { .. }
             | ValueView::Sub(..)
