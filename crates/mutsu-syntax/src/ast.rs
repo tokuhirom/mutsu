@@ -4237,6 +4237,7 @@ pub mod slurpy_elems;
 pub mod spelled;
 pub mod stable_hash;
 pub mod stub;
+mod stub_completion;
 pub mod subscript_adverb;
 pub mod temporize;
 pub mod type_arg_decl;

@@ -370,6 +370,7 @@ impl Interpreter {
         // reports a missing index as an X::OutOfRange over `0..0` rather than as
         // a container default.
         let mut target_is_coerced_scalar = false;
+        let mut is_hash_behind_instance = false;
         let target = {
             let t = args[0].clone();
             if !matches!(t.view(), ValueView::Array(..) | ValueView::Hash(_))
@@ -505,6 +506,13 @@ impl Interpreter {
                 let mut data = crate::value::ArrayData::new(items);
                 data.initialized = Some(initialized);
                 Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::List)
+            } else if subscript_is_positional != Some(true)
+                && let Some(storage) = self.inherited_hash_storage(&t)
+            {
+                // `class H is Hash`: the hash behind the instance is a real
+                // one, shared with it, so a `:delete` reaches the instance.
+                is_hash_behind_instance = true;
+                storage
             } else {
                 t
             }
@@ -517,7 +525,8 @@ impl Interpreter {
         // is a copy). `:exists` is handled on the instance elsewhere and never
         // reaches here.
         let assoc_instance: Option<Value> = if matches!(target.view(), ValueView::Instance { class_name, .. }
-            if self.has_user_method(class_name.as_str(), "AT-KEY"))
+            if self.has_user_method(class_name.as_str(), "AT-KEY")
+                || self.overrides_hash_protocol(&target))
             // `my %m is Foo`: the role is mixed into a Hash, giving a Mixin.
             || (matches!(target.view(), ValueView::Mixin(..))
                 && self.types.mixin_composes_method(&target, "AT-KEY"))
@@ -918,6 +927,8 @@ impl Interpreter {
         }
 
         let mut rows: Vec<(Value, Value, bool)> = Vec::with_capacity(indices.len());
+        // The keys a hash files the rows under, for a `:delete`.
+        let mut storage_keys: Vec<String> = Vec::new();
         if assoc_on_non_associative {
             let missing = any_at_key_value(&target);
             for idx in &indices {
@@ -970,7 +981,13 @@ impl Interpreter {
                 let is_object_hash = map.key_type.is_some();
                 let mut deleted = rustc_hash::FxHashSet::default();
                 for idx in &indices {
-                    let key_str = hash_storage_key(is_object_hash, idx);
+                    let word = if is_object_hash {
+                        idx.clone()
+                    } else {
+                        self.hash_key_through_user_str(&target, idx.clone())?
+                    };
+                    let key_str = hash_storage_key(is_object_hash, &word);
+                    storage_keys.push(key_str.clone());
                     let key = if is_object_hash {
                         idx.clone()
                     } else {
@@ -1038,6 +1055,7 @@ impl Interpreter {
             let mut container = source;
             Self::delete_from_container(&mut container, Value::array(indices.clone()), "Any")?;
         } else if delete_after
+            && !is_hash_behind_instance
             && let Some(var_name) = var_name.as_ref()
             // Read/write THROUGH a shared `ContainerRef` cell: `%h` is boxed
             // into one by a `:=` rebind, an rw / `\(...)` capture, or simply by
@@ -1050,12 +1068,14 @@ impl Interpreter {
         {
             entry.with_hash_mut(|map| {
                 let h = crate::value::gc_data_mut(map);
-                let is_object_hash = h.key_type.is_some();
-                for idx in &indices {
-                    h.remove(&hash_storage_key(is_object_hash, idx));
+                for key in &storage_keys {
+                    h.remove(key);
                 }
             });
-        } else if delete_after && var_name.is_none() && target_is_real_hash {
+        } else if delete_after
+            && (var_name.is_none() || is_hash_behind_instance)
+            && target_is_real_hash
+        {
             // A subscript on a non-`%` expression (`$h<a b>:delete:kv` over a
             // scalar holding a Hash, `($x // {})<a>:delete:k`) names no
             // variable, but the Hash value is the shared container itself, so
@@ -1063,9 +1083,8 @@ impl Interpreter {
             let mut container = target.clone();
             container.with_hash_mut(|map| {
                 let h = crate::value::gc_data_mut(map);
-                let is_object_hash = h.key_type.is_some();
-                for idx in &indices {
-                    h.remove(&hash_storage_key(is_object_hash, idx));
+                for key in &storage_keys {
+                    h.remove(key);
                 }
             });
         }

@@ -219,6 +219,7 @@ impl Interpreter {
         effective_negated: bool,
         adverb_bits: u32,
         kind: SubscriptKind,
+        deletes: bool,
     ) -> Result<Option<Value>, RuntimeError> {
         // A `*-1`-style index is a WhateverCode: resolve it against the
         // subscripted thing's length before asking whether it exists, exactly
@@ -302,7 +303,15 @@ impl Interpreter {
             || matches!(idx.view(), ValueView::Num(f) if f.is_infinite() && f.is_sign_positive());
 
         let result = if !is_multi {
-            Value::truth(pairs[0].1 ^ effective_negated)
+            let (key, exists) = pairs[0].clone();
+            super::vm_var_exists_ops::single_key_exists(
+                key,
+                exists,
+                effective_negated,
+                adverb_bits,
+                // One index shows as one that is deleted too.
+                deletes || !matches!(kind, SubscriptKind::Associative),
+            )
         } else {
             match adverb_bits {
                 0 | 5 => Value::array(

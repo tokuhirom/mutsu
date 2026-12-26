@@ -1333,6 +1333,15 @@ impl Interpreter {
         // (#13293); an object hash keys by identity and is left alone.
         if !is_positional && !target_is_object_hash {
             index = self.hash_key_through_user_str(&target, index)?;
+            index = self.hash_subclass_key(&target, index)?;
+        }
+        // `class H is Hash[Int, Int]`: the object hash behind the instance
+        // looks a key up by its identity.
+        if !is_positional
+            && target_is_object_hash
+            && let Some(storage) = self.inherited_hash_storage(&target)
+        {
+            target = storage;
         }
         // `Type[A | B]` on a type with its own `^parameterize` hands the
         // Junction to the metaclass whole: type arguments are not a dispatch

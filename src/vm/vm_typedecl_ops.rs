@@ -857,8 +857,10 @@ impl Interpreter {
             let is_hoisted_shell = hoisted_shell.is_shell();
             // A nested declaration's shell already ran its traits at compile
             // time, once (#12708); the in-place registration, repeated on every
-            // entry of the enclosing code, must not repeat them.
-            let traits_ran_in_shell = !is_hoisted_shell
+            // entry of the enclosing code, must not repeat them. Neither does a
+            // block's forward pass between the two, which must keep what they
+            // mixed into the HOW.
+            let traits_ran_in_shell = hoisted_shell != crate::runtime::HoistedShell::Nested
                 && *decl_id != 0
                 && self
                     .types
@@ -1093,7 +1095,7 @@ impl Interpreter {
                                 .remove(&storage_name);
                         }
                     })
-                    .map_err(|err| self.composition_error_at_compile_time(err))?;
+                    .map_err(|err| self.composition_error_at_compile_time(err, &storage_name))?;
                 if !shell_methods.is_empty() {
                     self.types
                         .registry_mut()

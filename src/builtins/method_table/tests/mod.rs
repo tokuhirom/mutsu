@@ -556,6 +556,9 @@ fn rows_are_declared_by_rakudo() {
                     "is-pure" | "nodal" | "is-hidden-from-backtrace" | "DEPRECATED"
                 ))
         })
+        // `.wrap` mixes in `Routine::Wrapped`, which declares `WRAPPERS`;
+        // mutsu answers it on `Routine` for a wrapped routine only (#24451).
+        .filter(|row| !(row.owner == "Routine" && row.name == "WRAPPERS"))
         // A shaped hash mixes in `Hash::Shaped`, which declares `shape`;
         // mutsu answers it on `Hash` for a shaped hash only (#19283).
         .filter(|row| !(row.owner == "Hash" && row.name == "shape"))

@@ -126,9 +126,11 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        if let Some(failure) = lazy_collection_failure(&right) {
+            return Ok(failure);
+        }
         let right = self.walk_set_operand(right)?;
         let left = crate::value::container_read::read_operand(left);
-        refuse_lazy_collection(&right)?;
         let result = self.set_contains(&right, &left);
         Ok(Value::truth(result))
     }
@@ -157,9 +159,11 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        if let Some(failure) = lazy_collection_failure(&left) {
+            return Ok(failure);
+        }
         let left = self.walk_set_operand(left)?;
         let right = crate::value::container_read::read_operand(right);
-        refuse_lazy_collection(&left)?;
         let result = self.set_contains(&left, &right);
         Ok(Value::truth(result))
     }
@@ -171,6 +175,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<bool, RuntimeError> {
+        refuse_lazy_sets(&left, &right)?;
         self.run_unread_set_operands(&left, &right)?;
         let (left, right) = self.walk_set_operands(None, left, right)?;
         crate::runtime::apply_set_equality(&left, &right)
@@ -314,7 +319,7 @@ impl Interpreter {
     /// Cost: see `set_contains` -- O(e) on a list RHS, O(1) on a Set/Bag/Mix/Hash.
     pub(super) fn exec_set_elem_op(&mut self) -> Result<(), RuntimeError> {
         let (left, right) = self.pop_set_operands_unwalked()?;
-        let result = self.eval_binary_with_junctions(left, right, Self::eval_set_elem_values)?;
+        let result = self.eval_counting_with_junctions(left, right, Self::eval_set_elem_values)?;
         self.stack.push(result);
         Ok(())
     }
@@ -322,7 +327,7 @@ impl Interpreter {
     /// Cost: see `set_contains` -- O(e) on a list LHS, O(1) on a Set/Bag/Mix/Hash.
     pub(super) fn exec_set_cont_op(&mut self) -> Result<(), RuntimeError> {
         let (left, right) = self.pop_set_operands_unwalked()?;
-        let result = self.eval_binary_with_junctions(left, right, Self::eval_set_cont_values)?;
+        let result = self.eval_counting_with_junctions(left, right, Self::eval_set_cont_values)?;
         self.stack.push(result);
         Ok(())
     }
@@ -522,9 +527,23 @@ pub(super) fn quant_hash_strict_subset(left: &Value, right: &Value) -> bool {
 /// `(elem)` and `(cont)` look through a finite collection only; rakudo names
 /// `(elem)` for both.
 // Cost: O(1).
-fn refuse_lazy_collection(collection: &Value) -> Result<(), RuntimeError> {
-    if crate::runtime::Interpreter::is_lazy_for_coerce(collection.descalarize()) {
-        return Err(RuntimeError::cannot_lazy_action("(elem)"));
+fn lazy_collection_failure(collection: &Value) -> Option<Value> {
+    crate::runtime::Interpreter::is_lazy_for_coerce(collection.descalarize())
+        .then(|| crate::runtime::utils::cannot_lazy_failure_onto("(elem)", ""))
+}
+
+/// Throws when an operand of a set relation is a list that `.is-lazy`: it has
+/// no `.Set` to compare.
+// Cost: O(1), plus the pipe stages of a lazy list.
+pub(super) fn refuse_lazy_sets(left: &Value, right: &Value) -> Result<(), RuntimeError> {
+    let lazy = |v: &Value| match v.view() {
+        ValueView::ContainerRef(_) => {
+            crate::runtime::Interpreter::is_lazy_for_coerce(v.deref_container().descalarize())
+        }
+        _ => crate::runtime::Interpreter::is_lazy_for_coerce(v.descalarize()),
+    };
+    if lazy(left) || lazy(right) {
+        return Err(RuntimeError::cannot_lazy_what("Set"));
     }
     Ok(())
 }

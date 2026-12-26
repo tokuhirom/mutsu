@@ -1496,9 +1496,9 @@ impl Interpreter {
                 let mut values = self.assignment_rhs_values(&val)?.into_iter();
                 let mut assigned = Vec::with_capacity(keys.len());
                 for key in keys {
-                    let value = values
-                        .next()
-                        .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+                    // A key past the end of the values gets `Nil`, which
+                    // stores what the hash holds for an unset element.
+                    let value = values.next().unwrap_or(Value::NIL);
                     let args = [key, value.clone()];
                     let stored = match self.try_hash_storage_delegate_mut(
                         &var_name,
@@ -2143,7 +2143,7 @@ impl Interpreter {
                 let pad = if bind_mode {
                     Value::NIL
                 } else {
-                    self.slice_pad_value(decl, &var_name)
+                    self.slice_pad_value(decl, place, &var_name, var_sym)
                 };
                 // Per-element type check for slice assignment to a typed array,
                 // e.g. `my Array @x; @x[0,2] = 2, 3` must reject each Int element.

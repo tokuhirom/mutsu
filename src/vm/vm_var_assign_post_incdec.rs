@@ -640,6 +640,11 @@ impl Interpreter {
             self.object_hash_key_type_for_place(&name, name_sym, container.as_ref());
         let idx_val = if let Some(constraint) = object_hash_key_type.as_deref() {
             loan_env!(self, prepare_object_hash_key(constraint, idx_val))?
+        } else if !is_positional
+            && !quanthash_target
+            && let Some(held) = container.as_ref().map(Value::deref_container)
+        {
+            self.hash_key_through_user_str(&held, idx_val)?
         } else {
             idx_val
         };
@@ -876,7 +881,18 @@ impl Interpreter {
             let new_val = wrap_element_result(new_val);
             attributes.with_attr_mut("__mutsu_hash_storage", |st| {
                 st.with_hash_mut(|gc| {
-                    crate::value::gc_data_mut(gc).insert(key.clone(), new_val.clone());
+                    let data = crate::value::gc_data_mut(gc);
+                    if object_hash_key_type.is_some() {
+                        data.original_keys
+                            .get_or_insert_with(ValueMap::default)
+                            .insert(
+                                key.clone(),
+                                crate::vm::vm_var_assign_index_named::object_hash_key_value(
+                                    &idx_val,
+                                ),
+                            );
+                    }
+                    data.insert(key.clone(), new_val.clone());
                 });
             });
             self.stack

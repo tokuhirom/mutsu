@@ -69,7 +69,14 @@ pub(crate) fn invoke(
     };
     let flags = row(id).flags;
     if !flags.contains(RowFlags::INDEX_ARG) {
-        return None;
+        // A list's row coerces a number or a `Str` itself; any other argument
+        // that does `Int` (`@a.AT-POS(True)`) is handed to it as one.
+        return (method == crate::sym!("AT-POS"))
+            .then(|| int_of(arg))
+            .flatten()
+            .map(|index| {
+                interp.call_method_with_values(target.clone(), method.as_str(), vec![index])
+            });
     }
     if arg.dispatch_shape() == Some(DispatchShape::Int) {
         // An `Int` the row's handler declined: nothing else binds it.
@@ -131,7 +138,7 @@ fn is_failure(arg: &Value) -> bool {
 }
 
 /// The `Int` an argument that does `Int` stands for: a `Bool`, an `Int`-valued
-/// enum or an instance of a user subclass of `Int`.
+/// enum, an `Int` with a role mixed in or an instance of a user subclass of `Int`.
 // Cost: O(1), a tag probe (and an attribute read for an instance).
 fn int_of(arg: &Value) -> Option<Value> {
     match arg.view() {
@@ -142,6 +149,10 @@ fn int_of(arg: &Value) -> Option<Value> {
         } => Some(Value::int(*i)),
         ValueView::Instance { .. } => crate::value::numeric_payload::native_base_payload(arg)
             .filter(|payload| payload.dispatch_shape() == Some(DispatchShape::Int)),
+        // `1 but Role`; an allomorph is read by its `.Int`.
+        ValueView::Mixin(inner, _) if inner.dispatch_shape() == Some(DispatchShape::Int) => {
+            Some((**inner).clone())
+        }
         _ => None,
     }
 }

@@ -298,7 +298,10 @@ impl Interpreter {
         // A user object key of a `Str`-keyed hash is deleted under its `.Str`
         // (#13293).
         if let Some(last) = self.stack.last()
-            && matches!(last.view(), ValueView::Instance { .. })
+            && matches!(
+                last.view(),
+                ValueView::Instance { .. } | ValueView::Mixin(..)
+            )
             && let Some(hash) = slot
                 .and_then(|s| self.locals.get(s as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
@@ -442,6 +445,27 @@ impl Interpreter {
             && (attributes.contains_key(crate::symbol::wk::hash_storage())
                 || attributes.contains_key(crate::symbol::wk::baggy_data()))
         {
+            // `$h{7, 8}:delete` deletes one key after the other.
+            if let ValueView::Array(keys, kind) = idx.view()
+                && !kind.is_itemized()
+                && keys.len() > 1
+                && self.inherited_hash_storage(&target).is_some()
+            {
+                let mut deleted = Vec::with_capacity(keys.len());
+                for key in keys.iter() {
+                    let key = key.deref_container();
+                    if let Some(result) = self.try_hash_storage_delegate_mut(
+                        &var_name,
+                        &target,
+                        "DELETE-KEY",
+                        std::slice::from_ref(&key),
+                    ) {
+                        deleted.push(result?);
+                    }
+                }
+                self.stack.push(Value::array(deleted));
+                return Ok(());
+            }
             let idx_arg = match idx.view() {
                 ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
                 ValueView::Seq(items) if items.len() == 1 => items[0].clone(),

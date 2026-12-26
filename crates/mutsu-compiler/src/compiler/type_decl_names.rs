@@ -19,6 +19,9 @@ impl Compiler {
         }
     }
 
+    /// The name the registry will hold the class or role `name` under. A stub
+    /// and its completion are one type, held under the first one's name.
+    // Cost: O(n), n = length of the names.
     pub(super) fn declared_class_storage_name(
         &self,
         name: &str,
@@ -27,7 +30,20 @@ impl Compiler {
         decl_id: u64,
     ) -> String {
         let qualified = self.declared_type_name(name, prequalified);
-        if lexical && decl_id != 0 {
+        let spelled = name.rsplit("::").next().unwrap_or(name);
+        if let Some(first) = self
+            .local_scopes
+            .last()
+            .and_then(|scope| scope.declared_type(spelled))
+            && first
+                .strip_prefix(&qualified)
+                .is_some_and(|id| id.is_empty() || id.starts_with('\0'))
+        {
+            return first.to_string();
+        }
+        let first = self.first_decl_in_this_body(spelled);
+        let decl_id = first.unwrap_or(if lexical { decl_id } else { 0 });
+        if decl_id != 0 {
             format!("{qualified}\u{0}{decl_id}")
         } else {
             qualified
