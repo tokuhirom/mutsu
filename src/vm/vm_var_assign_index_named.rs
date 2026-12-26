@@ -785,9 +785,9 @@ impl Interpreter {
                 // Unwrap the bind marker so neither BIND-KEY nor the ASSIGN
                 // fallback stores the internal wrapper pair as the value.
                 let (val, bind_source) = Self::unwrap_bind_index_value(raw_val);
-                if is_positional
-                    && method == assign_method
-                    && let Some(result) = self.assign_slice_through_assign_pos(&target, idx, &val)
+                if method == assign_method
+                    && let Some(result) =
+                        self.assign_slice_through_protocol(&target, idx, &val, is_positional)
                 {
                     let result = result?;
                     self.apply_pending_rw_writeback(code);
