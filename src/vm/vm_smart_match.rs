@@ -148,7 +148,10 @@ pub(crate) fn positional_numeric_smart_match(left: &Value, right: &Value) -> Opt
         }
         // A `Date` is its day count, a `DateTime` the seconds of its Instant.
         ValueView::Instance { attributes, .. } => {
-            crate::value::temporal_core::temporal_number(&attributes.as_map())?
+            match crate::builtins::arith::instance_instant_value(left) {
+                Some(tai) => Value::num(tai),
+                None => crate::value::temporal_core::temporal_number(&attributes.as_map())?,
+            }
         }
         _ => return None,
     };

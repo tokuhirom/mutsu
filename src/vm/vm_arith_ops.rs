@@ -963,6 +963,7 @@ impl Interpreter {
             self.stack.push(crate::builtins::arith_negate(val)?);
             return Ok(());
         }
+        let val = crate::builtins::arith::datetime_as_num(val);
         let val = self.coerce_numeric_bridge_value(val)?;
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
         self.stack.push(crate::builtins::arith_negate(val)?);

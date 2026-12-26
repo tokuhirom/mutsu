@@ -186,6 +186,9 @@ impl Interpreter {
             } else {
                 None
             };
+            if bind_error.is_none() {
+                bind_error = self.check_lazy_loop_item(spec, param_sym, &item).err();
+            }
             if topic_readonly_per_item {
                 if item.is_container_ref() {
                     self.lexicals.unmark_readonly_sym(topic_sym);
@@ -547,6 +550,10 @@ impl Interpreter {
                 && let Some(ref name) = param_name
             {
                 self.lexicals.mark_readonly(name);
+            }
+            if bind_error.is_none() {
+                let param = param_name.as_deref().map(Symbol::intern);
+                bind_error = self.check_lazy_loop_item(spec, param, &item).err();
             }
 
             'body_redo: loop {

@@ -900,8 +900,11 @@ impl Interpreter {
         // interpreter), so route list invocants through the interpreter-aware
         // builder here. Set/Bag/Mix/Instance/type-object invocants keep their
         // native `.hash` semantics.
-        // `proto method` body dispatch (see try_proto_method_body).
-        if let Some(result) = self.try_proto_method_body(&target, method, &args) {
+        // `proto method` body dispatch (see try_proto_method_body). `.*` and
+        // `.+` run the proto of each class they visit themselves.
+        if !matches!(modifier, Some("*" | "+"))
+            && let Some(result) = self.try_proto_method_body(&target, method, &args)
+        {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "proto");
             let v = result?;
             // Drain captured-outer writeback recorded by the dispatched multi
@@ -1361,7 +1364,9 @@ impl Interpreter {
                     let mut place = match &receiver_cell {
                         Some(cell)
                             if undefined_element
-                                || crate::builtins::method_table::writes_receiver_value(method) =>
+                                || crate::builtins::method_table::writes_receiver_value(method)
+                                || method == "ASSIGN-POS"
+                                    && detached.is_one_element_under_positional_subscript() =>
                         {
                             crate::builtins::method_table::ReceiverPlace::cell(cell, &detached)
                         }
@@ -1374,6 +1379,20 @@ impl Interpreter {
                             "callmethod",
                             "mut-row",
                         );
+                        self.stack.push(result?);
+                        return Ok(());
+                    }
+                }
+                // An object or a hash is its own only element.
+                if method == "ASSIGN-POS" && modifier.is_none() {
+                    let mut held = target.descalarize().clone();
+                    let place = match &receiver_cell {
+                        Some(cell) => {
+                            crate::builtins::method_table::ReceiverPlace::cell(cell, &held)
+                        }
+                        None => crate::builtins::method_table::ReceiverPlace::detached(&mut held),
+                    };
+                    if let Some(result) = self.assign_to_one_item(&place, method, &args) {
                         self.stack.push(result?);
                         return Ok(());
                     }

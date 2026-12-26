@@ -182,7 +182,7 @@ impl Interpreter {
                 if super::exception_control::is_hand_built_control(&ex) {
                     return Err(super::exception_control::no_control_handler());
                 }
-                let ex = Self::as_exception_value(ex);
+                let ex = super::promise_errors::promise_cause_value(ex);
                 let mut err = RuntimeError::new(ex.to_string_value());
                 // Keep the Failure's origin separate from its unthrown exception.
                 if let Some(orig) = attach_failure_origin_on_throw(

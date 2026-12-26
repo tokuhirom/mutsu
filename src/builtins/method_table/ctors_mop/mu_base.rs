@@ -47,7 +47,9 @@ fn is_type_object(target: &Value) -> bool {
 /// The name a type object renders as.
 fn type_object_name(target: &Value) -> String {
     match target.view() {
-        ValueView::Package(name) => name.resolve().to_string(),
+        ValueView::Package(name) => {
+            crate::value::user_facing_type_name(&name.resolve()).into_owned()
+        }
         _ => String::new(),
     }
 }

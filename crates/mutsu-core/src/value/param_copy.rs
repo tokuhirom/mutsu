@@ -62,11 +62,30 @@ impl Value {
         if let ValueView::Array(gc, kind) = copy.view() {
             if matches!(kind, ArrayKind::List | ArrayKind::ItemList) {
                 // Keep the element data and type metadata; only the kind
-                // changes, so element assignment and `.push` work.
+                // changes, so element assignment and `.push` work. A List may
+                // hold the containers of the caller's elements (`@a.grep(...)`),
+                // which the copy must not write.
                 copy = Value::array_with_kind(Gc::new((**gc).clone()), ArrayKind::Array);
+                return copy.settle_param_elements();
             } else if kind == ArrayKind::Array && (gc.has_native_backing() || gc.has_type_meta()) {
                 copy = Value::real_array(gc.items().to_vec());
             }
+        }
+        copy
+    }
+    /// This Array, just built from the argument of an `@x is copy` parameter,
+    /// with containers of its own and no `Nil` element, as `my @x = arg`
+    /// leaves it. Any other value passes through.
+    // Cost: O(e), e = elements.
+    pub fn settle_param_elements(self) -> Value {
+        let mut copy = self.own_element_containers();
+        let holds_nil = matches!(copy.view(), ValueView::Array(items, ArrayKind::Array)
+            if items.iter().any(Value::is_nil));
+        if holds_nil {
+            copy.with_array_mut(|items, kind| {
+                Gc::make_mut(items)
+                    .decay_nil_elems(*kind, |_| Value::package(crate::symbol::wk::any()));
+            });
         }
         copy
     }

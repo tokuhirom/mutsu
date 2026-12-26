@@ -66,7 +66,8 @@ impl Interpreter {
         if let Some(done) = self.method_through_regex_wrappers(&target, "split", &call, 0) {
             return done;
         }
-        let splitter = self.splitter_regexes(positional[0]);
+        let splitter = self.splitter_elements(positional[0])?;
+        let splitter = self.splitter_regexes(&splitter);
         if positional.len() > 2 {
             opts.limited = true;
             opts.limit = parse_split_limit(positional[2])?;

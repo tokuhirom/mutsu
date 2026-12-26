@@ -765,9 +765,15 @@ impl Interpreter {
                     .map(|v| v.descalarize().view()),
                 Some(ValueView::Hash(map)) if map.key_type.is_some()
             )
+            && !matches!(
+                self.place_env_get(place, &var_name)
+                    .map(|v| v.descalarize().view()),
+                Some(ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..))
+            )
         {
             // A bare type object key coerces to "" (warning / user .Str) before
-            // the delete, matching the store/read/exists paths.
+            // the delete, matching the store/read/exists paths. A quanthash
+            // keeps its keys as they are.
             Value::str(self.plain_hash_key(&idx)?)
         } else if let Some(held) = self
             .place_env_get(place, &var_name)
@@ -790,19 +796,7 @@ impl Interpreter {
             // hold. Unlike the quanthashes below it is not an X::Assignment::RO
             // but a plain X::AdHoc, so it has its own guard.
             crate::runtime::refuse_map_removal(container)?;
-            // Deleting a key from an immutable Set/Bag/Mix is a read-only
-            // modification: raku throws X::Assignment::RO (not X::Immutable),
-            // e.g. `Cannot modify an immutable Bag (Bag(a(2) b))`.
-            let ro_type = match container.view() {
-                ValueView::Mix(_, false) => Some("Mix"),
-                ValueView::Set(_, false) => Some("Set"),
-                ValueView::Bag(_, false) => Some("Bag"),
-                _ => None,
-            };
-            if let Some(typename) = ro_type {
-                let repr = crate::runtime::utils::gist_value(container);
-                return Err(RuntimeError::assignment_ro_typename(typename, &repr));
-            }
+            crate::runtime::refuse_quanthash_removal(container)?;
             Self::delete_from_container(container, idx, &hole_type)?
         } else {
             delete_from_missing_container(idx)
@@ -1002,15 +996,10 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
-        // Note: We cannot distinguish Bag from BagHash or Set from SetHash
-        // in the expression form (no variable metadata), so immutability
-        // checks for Bag/Set are only in the named op path.
-        //
-        // A `Map` is the exception: its immutability marker rides on the
-        // container's own `declared_type`, not on the variable, so a Map held in
-        // a `$` (`Map.new(...)`, which reaches this op rather than the named
-        // one) refuses here just as `my %h is Map` does there.
+        // A `Map` held in a `$` (`Map.new(...)`) refuses here just as `my %h is
+        // Map` does in the named op.
         crate::runtime::refuse_map_removal(&target)?;
+        crate::runtime::refuse_quanthash_removal(&target)?;
         let idx = Self::range_as_keys(&target, idx);
         self.validate_object_hash_index(&target, &idx)?;
         let idx = self.object_hash_delete_key(&target, idx);

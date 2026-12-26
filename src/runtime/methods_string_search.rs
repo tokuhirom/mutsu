@@ -114,6 +114,19 @@ impl Interpreter {
         } else {
             "ends-with"
         };
+        // A `Regex` is no `Cool`: no candidate takes it.
+        if args.iter().any(|arg| {
+            matches!(
+                arg.view(),
+                ValueView::Regex(..) | ValueView::RegexWithAdverbs(..)
+            )
+        }) {
+            return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                &target,
+                method_name,
+                args,
+            ));
+        }
         // Separate positional and named args first
         let mut positional: Vec<Value> = Vec::new();
         let mut ignore_case = false;

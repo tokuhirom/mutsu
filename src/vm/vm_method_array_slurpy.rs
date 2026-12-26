@@ -93,6 +93,41 @@ fn flat_value(v: &Value) -> bool {
     }
 }
 
+/// `args` without the synthetic callsite-line Pair that may end them.
+// Cost: O(1).
+fn without_line_marker(args: &[Value]) -> &[Value] {
+    match args.split_last() {
+        Some((last, rest)) if Interpreter::is_callsite_line_marker(last) => rest,
+        _ => args,
+    }
+}
+
+/// Whether `+@x` can take `args` without running code: scalars, objects that do
+/// not iterate, and arrays that are neither shaped nor lazy. A lone array gives
+/// its elements, so those are checked too.
+// Cost: O(a + e), a = arguments, e = elements of a lone array argument.
+pub(crate) fn onearg_slurpy_args_light(args: &[Value]) -> bool {
+    let item = |v: &Value| {
+        flat_value(v) || crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted('@', v)
+    };
+    match without_line_marker(args) {
+        [one] => {
+            let one = one.unwrap_varref();
+            item(one)
+                && match one.view() {
+                    ValueView::Array(items, kind) if !kind.is_itemized() => items
+                        .iter()
+                        .all(|v| flat_value(v) || matches!(v.view(), ValueView::Array(..))),
+                    _ => true,
+                }
+        }
+        args => args
+            .iter()
+            .map(Value::unwrap_varref)
+            .all(|v| !v.is_string_pair_value() && item(v)),
+    }
+}
+
 /// Whether the specializing tier may compile `cc` now.
 // Cost: O(1).
 #[cfg(feature = "jit")]
@@ -166,6 +201,27 @@ impl Interpreter {
             resume.packed_args = Some(packed);
         }
         done
+    }
+
+    /// The Array `+@x` binds: the elements of a lone array argument, else the
+    /// arguments as they are. Only for arguments [`onearg_slurpy_args_light`]
+    /// admitted.
+    // Cost: O(a), a = arguments, or the elements of a lone array argument.
+    pub(crate) fn bind_onearg_slurpy(&mut self, args: &[Value]) -> Value {
+        let mut items: Vec<Value> = match without_line_marker(args) {
+            [one] => match one.unwrap_varref().view() {
+                ValueView::Array(items, kind) if !kind.is_itemized() => items.to_vec(),
+                _ => vec![one.unwrap_varref().clone()],
+            },
+            args => args.iter().map(|v| v.unwrap_varref().clone()).collect(),
+        };
+        for item in &mut items {
+            if item.is_container_ref() || item.is_nil() {
+                let held = std::mem::replace(item, Value::NIL);
+                *item = self.assigned_slurpy_item(held);
+            }
+        }
+        Value::real_array(items)
     }
 
     /// The Array `*@x` binds: the positional arguments of `args`, flattened

@@ -5,8 +5,8 @@ plan 6;
 # A `for` loop with no block is X::Syntax::Missing (what => 'block').
 throws-like 'for 1, 2', X::Syntax::Missing, what => 'block',
     'for loop without a block reports a missing block';
-throws-like 'for 1, 2 -> $x', X::Syntax::Missing, what => 'block',
-    'for loop with a pointy signature but no block reports a missing block';
+throws-like 'for 1, 2 -> $x', X::Syntax::Malformed, what => 'parameter',
+    'for loop with a pointy signature but no block reports a malformed parameter';
 
 # A valid for loop still parses and runs.
 lives-ok { EVAL 'my @seen; for 1, 2 { @seen.push: $_ }; @seen' },

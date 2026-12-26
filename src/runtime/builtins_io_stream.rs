@@ -194,8 +194,13 @@ impl Interpreter {
         {
             let mut limit: Option<usize> = None;
             for arg in &positional[1..] {
-                if let Some(parsed) = crate::value::str_iter_limit(arg) {
-                    limit = parsed;
+                match crate::value::str_iter_limit(arg) {
+                    Some(parsed) => limit = parsed,
+                    // `head` reads it, as in the method.
+                    None => {
+                        let call: Vec<Value> = args[1..].to_vec();
+                        return self.call_method_with_values((*first).clone(), "lines", call);
+                    }
                 }
             }
             let mode = crate::value::StrIterMode::Lines { chomp };
@@ -335,6 +340,12 @@ impl Interpreter {
                 self.close_handle_value(&handle)?;
             }
             return Ok(Value::seq(words));
+        }
+        if let [text, limit] = args
+            && !matches!(limit.view(), ValueView::Pair(..))
+            && crate::value::str_iter_limit(limit).is_none()
+        {
+            return self.call_method_with_values(text.clone(), "words", vec![limit.clone()]);
         }
         // Non-handle argument: delegate to string-splitting words (native function)
         if !args.is_empty()

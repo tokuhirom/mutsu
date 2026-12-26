@@ -92,6 +92,106 @@ pub(crate) fn positional_store_index(index: Value) -> Result<Value, RuntimeError
     }
 }
 
+/// The indices `index` with each range among them, at any depth, as the List
+/// of its positions (`@a[1..2, 4]`). `None` when there is none: a range that
+/// is the whole subscript, an endless and an itemized one are not touched.
+// Cost: O(n) to decline, n = indices at all depths; else plus the positions.
+fn ranges_among_indices(index: &Value) -> Option<Value> {
+    let ValueView::Array(items, kind) = index.view() else {
+        return None;
+    };
+    if kind.is_itemized() || items.lazy_tail.is_some() {
+        return None;
+    }
+    let positions = |item: &Value| {
+        let item = item.deref_container();
+        // A range in a `$` is one index: how many elements it has.
+        if let ValueView::Scalar(inner) = item.view()
+            && inner.is_range()
+        {
+            return Interpreter::itemized_range_index(inner).ok();
+        }
+        crate::vm::vm_var_assign_index_named::finite_int_range_as_list(&item)
+            .or_else(|| ranges_among_indices(&item))
+    };
+    let mut changed: Option<Vec<Value>> = None;
+    for (at, item) in items.iter().enumerate() {
+        if let Some(list) = positions(item) {
+            changed.get_or_insert_with(|| items.to_vec())[at] = list;
+        }
+    }
+    changed.map(Value::array)
+}
+
+/// The indices `index` of a slice store with each endless range among them, at
+/// any depth, as the List of the positions it has in an array of `elems`
+/// elements (`@a[0, 2..*] = ...`). `None` when there is none.
+// Cost: O(n) to decline, n = indices at all depths; else plus `elems`.
+fn endless_ranges_within(index: &Value, elems: usize) -> Option<Value> {
+    let ValueView::Array(items, kind) = index.view() else {
+        return None;
+    };
+    if kind.is_itemized() || items.lazy_tail.is_some() {
+        return None;
+    }
+    let mut changed: Option<Vec<Value>> = None;
+    for (at, item) in items.iter().enumerate() {
+        let item = item.deref_container();
+        let positions = if item.is_range() && crate::builtins::is_infinite_range(&item) {
+            endless_range_start(&item)
+                .map(|start| Value::array((start..elems as i64).map(Value::int).collect()))
+        } else {
+            endless_ranges_within(&item, elems)
+        };
+        if let Some(positions) = positions {
+            changed.get_or_insert_with(|| items.to_vec())[at] = positions;
+        }
+    }
+    changed.map(Value::array)
+}
+
+/// The first position of the endless range `range`: `2` of `2..*`, `3` of
+/// `2^..*`. `None` for one that starts below zero or at no whole number.
+// Cost: O(1).
+fn endless_range_start(range: &Value) -> Option<i64> {
+    let start = match range.view() {
+        ValueView::Range(start, _) | ValueView::RangeExcl(start, _) => start,
+        ValueView::RangeExclStart(start, _) | ValueView::RangeExclBoth(start, _) => start + 1,
+        ValueView::GenericRange {
+            start, excl_start, ..
+        } => start.as_int()? + i64::from(excl_start),
+        _ => return None,
+    };
+    (start >= 0).then_some(start)
+}
+
+/// The indices of a slice one level down (`@a[0][1..2, 4]`) in one flat list;
+/// a single index passes unchanged.
+// Cost: O(n), n = positions named.
+pub(super) fn flat_indices(index: Value) -> Value {
+    let index = crate::vm::vm_var_assign_index_named::finite_int_range_as_list(&index)
+        .or_else(|| ranges_among_indices(&index))
+        .unwrap_or(index);
+    let is_list = |v: &Value| matches!(v.view(), ValueView::Array(_, kind) if !kind.is_itemized());
+    let ValueView::Array(items, kind) = index.view() else {
+        return index;
+    };
+    if kind.is_itemized() || items.lazy_tail.is_some() || !items.iter().any(is_list) {
+        return index;
+    }
+    let mut flat = Vec::with_capacity(items.len());
+    for item in items.iter() {
+        let item = flat_indices(item.clone());
+        match item.view() {
+            ValueView::Array(inner, kind) if !kind.is_itemized() => {
+                flat.extend(inner.iter().cloned());
+            }
+            _ => flat.push(item),
+        }
+    }
+    Value::array(flat)
+}
+
 /// `v` as the one `[ ]` subscript it is when it is an Array, a List or a Hash
 /// in a `$`, or a Set, Bag or Mix: none of them is a list there, so each names
 /// the element its number does (`@a[set(7)]` is `@a[1]`). `None` for any other
@@ -142,6 +242,55 @@ pub(crate) fn hash_key_slice(index: Value) -> Value {
         }
         _ => index,
     }
+}
+
+/// [`flat_indices`] of a store into the element `path` (outermost first) names
+/// below `root`, whose size its endless ranges need.
+// Cost: as `flat_indices`, plus O(p), p = subscripts of `path`, for an endless range.
+pub(crate) fn flat_store_indices<'a>(
+    index: Value,
+    root: Option<&Value>,
+    path: impl Iterator<Item = &'a Value>,
+) -> Value {
+    if !names_endless_range(&index) {
+        return flat_indices(index);
+    }
+    let target = path.fold(root.cloned(), |level, key| {
+        let level = level?.deref_container();
+        match level.descalarize().view() {
+            ValueView::Array(items, _) => items.get(usize::try_from(key.as_int()?).ok()?).cloned(),
+            ValueView::Hash(map) => map.get(&key.to_string_value()).cloned(),
+            _ => None,
+        }
+    });
+    // A missing element is an empty array.
+    let target = target.unwrap_or_else(|| Value::array(Vec::new()));
+    flat_indices(endless_ranges_of(&index, &target).unwrap_or(index))
+}
+
+/// Whether a range without an end is among the indices `index`, at any depth.
+// Cost: O(1) for one index; O(n), n = indices at all depths.
+pub(crate) fn names_endless_range(index: &Value) -> bool {
+    let ValueView::Array(items, kind) = index.view() else {
+        return false;
+    };
+    !kind.is_itemized()
+        && items.iter().any(|item| {
+            let item = item.deref_container();
+            item.is_range() && crate::builtins::is_infinite_range(&item)
+                || names_endless_range(&item)
+        })
+}
+
+/// [`endless_ranges_within`] the array `target`.
+// Cost: as there.
+fn endless_ranges_of(index: &Value, target: &Value) -> Option<Value> {
+    // One test for the single index nearly every store has.
+    index.as_array()?;
+    let target = target.deref_container();
+    let target = target.descalarize();
+    let (items, _) = target.as_array()?;
+    endless_ranges_within(index, items.len())
 }
 
 impl Interpreter {
@@ -282,6 +431,20 @@ impl Interpreter {
         position
     }
 
+    /// The endless ranges among the indices on top of the stack become the
+    /// positions they have in the array `target`.
+    // Cost: as `endless_ranges_within`.
+    pub(super) fn endless_ranges_on_top(&mut self, target: &Value) {
+        if let Some(index) = self
+            .stack
+            .last()
+            .and_then(|index| endless_ranges_of(index, target))
+        {
+            self.stack.pop();
+            self.stack.push(index);
+        }
+    }
+
     /// Replaces the `[ ]` subscript on top of the stack with its
     /// [`Self::positional_index_to_store`].
     /// A type object names no element to store to; `spelled` is the variable
@@ -300,6 +463,18 @@ impl Interpreter {
             };
             self.refuse_undefined_index(&index, target.as_ref(), spelled)?;
             let index = self.positional_index_to_store(index)?;
+            let index = match self.user_positional_subscript_possible() {
+                true => index,
+                false => ranges_among_indices(&index).unwrap_or(index),
+            };
+            let index = match spelled {
+                None => self
+                    .stack
+                    .last()
+                    .and_then(|target| endless_ranges_of(&index, target))
+                    .unwrap_or(index),
+                Some(_) => index,
+            };
             self.stack.push(index);
         }
         Ok(())

@@ -151,6 +151,13 @@ impl Interpreter {
             {
                 return Some(found);
             }
+            if let Some(class) = self.mixed_in_class_answering(invocant, method_name) {
+                return self.classhow_lookup_impl(
+                    &Value::package(class),
+                    method_name,
+                    include_ancestor_submethods,
+                );
+            }
             return self.classhow_lookup_impl(inner, method_name, include_ancestor_submethods);
         }
         let (class_name, class_name_str) = match invocant.view() {
@@ -186,6 +193,9 @@ impl Interpreter {
         let mro = self.types.class_mro(&class_name_str);
         for (level, owner_sym) in mro.iter().enumerate() {
             let owner_str = owner_sym.as_str();
+            if method_name == "POPULATE" && self.types.registry().has_composed_populate(owner_str) {
+                return Some(self.composed_populate_object(owner_str));
+            }
             let mut lone_proto = false;
             let defs_all: Vec<MethodDef> = {
                 let registry = self.types.registry();

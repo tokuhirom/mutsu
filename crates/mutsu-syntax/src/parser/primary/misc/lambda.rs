@@ -43,14 +43,15 @@ pub fn capture_literal(input: &str) -> PResult<'_, Expr> {
 /// `-> $x 5 { }`: what follows the parameters is neither the block nor a
 /// return type.
 // Cost: O(1).
-pub(in crate::parser) fn refuse_after_parameter(rest: &str) -> Result<(), PError> {
+fn refuse_after_parameter(rest: &str) -> Result<(), PError> {
     if rest.is_empty() || rest.starts_with('{') || rest.starts_with("-->") {
         return Ok(());
     }
-    Err(PError::fatal_at(
-        "X::Syntax::Malformed: Malformed parameter".to_string(),
-        rest,
-    ))
+    // `(-> $x)`: the signature may end here, and the block is missing.
+    if rest.starts_with([')', ']']) {
+        return Err(crate::parser::stmt::missing_block_error(None, rest));
+    }
+    Err(malformed_parameter(rest))
 }
 
 /// Parse `-> $param { body }` or `-> $a, $b { body }` arrow lambda.
@@ -88,7 +89,63 @@ pub fn arrow_lambda(input: &str) -> PResult<'_, Expr> {
 /// general signature parser over the same text (`-> Int :a($b) { }`,
 /// `-> $a;; $b { }`, `-> |c is raw { }`, #22962).
 fn arrow_lambda_inner(input: &str) -> PResult<'_, Expr> {
-    arrow_lambda_written(input).or_else(|err| general_arrow_lambda(input).map_err(|_| err))
+    arrow_lambda_written(input)
+        .or_else(|err| general_arrow_lambda(input).map_err(|_| err))
+        .map_err(|err| arrow_without_block(input, err))
+}
+
+/// The error for the pointy block at `input`, which failed with `err`: rakudo
+/// names what stands where its block belongs.
+// Cost: O(n), n = bytes of the signature.
+pub(in crate::parser) fn arrow_without_block(input: &str, err: PError) -> PError {
+    if err.is_fatal() {
+        return err;
+    }
+    match block_missing_after_arrow(input) {
+        Ok(()) => err,
+        Err(found) if found.is_fatal() => found,
+        Err(_) => err,
+    }
+}
+
+/// Refuses the pointy block at `input` when no block follows its signature.
+// Cost: O(n), n = bytes of the signature.
+fn block_missing_after_arrow(input: &str) -> Result<(), PError> {
+    use crate::parser::stmt::missing_block_error;
+    let Some((_, starter_len)) = crate::parser::stmt::simple::pointy_starter(input)? else {
+        return Ok(());
+    };
+    let (signature, _) = ws(&input[starter_len..])?;
+    let ends = |r: &str| r.is_empty() || r.starts_with([';', ')', ']', '}']);
+    if ends(signature) {
+        return Err(missing_block_error(None, signature));
+    }
+    let (r, _) = crate::parser::stmt::parse_param_list_pub(signature)?;
+    if r.len() == signature.len() {
+        return Ok(());
+    }
+    let (r, _) = ws(r)?;
+    if r.starts_with('{') {
+        return Ok(());
+    }
+    // `-> $x --> Int`: the list reader took the return type with it.
+    let read = &signature[..signature.len() - r.len()];
+    if let Some(arrow) = read.rfind("-->") {
+        let (constraint, _) = ws(&signature[arrow + 3..])?;
+        return Err(PError::malformed("return value", constraint));
+    }
+    if r.starts_with([')', ']', '}']) {
+        return Err(missing_block_error(None, r));
+    }
+    if r.is_empty() && !crate::parser::primary::at_end_of_source(r) {
+        return Ok(());
+    }
+    Err(malformed_parameter(r))
+}
+
+// Cost: O(1).
+fn malformed_parameter(rest: &str) -> PError {
+    PError::malformed("parameter", rest)
 }
 
 /// A pointy block whose parameters the general signature parser reads.
@@ -519,10 +576,7 @@ pub fn block_or_hash_expr(input: &str) -> PResult<'_, Expr> {
     let result = (|| -> PResult<'_, Expr> {
         let (r, mut stmts) = crate::parser::stmt::stmt_list_with_lines_pub(r)?;
         let (r, _) = ws_inner(r);
-        if !r.starts_with('}') {
-            return Err(PError::expected("'}'"));
-        }
-        let r = &r[1..];
+        let (r, _) = crate::parser::stmt::close_block(r)?;
         // In Raku a block's `}` at end of line terminates the statement, so an
         // infix word on the next line (`g { 1 }` NL `before { 2 }`) starts a
         // new statement instead of taking this block as its left operand.
@@ -611,7 +665,7 @@ pub fn parse_block_body_routine_with_params<'a>(
     let result = (|| -> PResult<'_, Vec<crate::ast::Stmt>> {
         let (r, mut stmts) = crate::parser::stmt::stmt_list_pub(r)?;
         let (r, _) = ws_inner(r);
-        let (r, _) = parse_char(r, '}')?;
+        let (r, _) = crate::parser::stmt::close_block(r)?;
         // See `parser::stmt_ending_brace`.
         crate::parser::stmt_ending_brace::mark_stmt_ending_brace(r);
         crate::parser::stmt::simple::prepend_anon_state_decls(&mut stmts);
@@ -660,7 +714,7 @@ fn parse_block_body_with_line_tracking(
             crate::parser::stmt::stmt_list_pub(r)?
         };
         let (r, _) = ws_inner(r);
-        let (r, _) = parse_char(r, '}')?;
+        let (r, _) = crate::parser::stmt::close_block(r)?;
         // See `parser::stmt_ending_brace`.
         crate::parser::stmt_ending_brace::mark_stmt_ending_brace(r);
         crate::parser::stmt::simple::prepend_anon_state_decls(&mut stmts);
@@ -732,7 +786,7 @@ fn parse_block_body_with_sigilless<'a>(
     let result = (|| -> PResult<'_, Vec<crate::ast::Stmt>> {
         let (r, mut stmts) = crate::parser::stmt::stmt_list_with_lines_pub(r)?;
         let (r, _) = ws_inner(r);
-        let (r, _) = parse_char(r, '}')?;
+        let (r, _) = crate::parser::stmt::close_block(r)?;
         // See `parser::stmt_ending_brace`.
         crate::parser::stmt_ending_brace::mark_stmt_ending_brace(r);
         crate::parser::stmt::simple::prepend_anon_state_decls(&mut stmts);
