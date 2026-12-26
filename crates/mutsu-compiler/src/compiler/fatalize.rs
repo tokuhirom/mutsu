@@ -67,8 +67,10 @@ impl Compiler {
             | Expr::UserRoutineCall { .. }
             | Expr::CallOn { .. }
             | Expr::MethodCall { .. }
-            | Expr::DynamicMethodCall { .. }
-            | Expr::Unary { .. } => true,
+            | Expr::DynamicMethodCall { .. } => true,
+            // `|@a` makes a Slip, never a Failure; its operand is checked on
+            // its own.
+            Expr::Unary { op, .. } => !matches!(op, TokenKind::Pipe),
             // A subscript is a call to its `postcircumfix:<...>` routine. An
             // associative one of several dimensions keeps its Failure.
             Expr::Index { target, .. } => !Self::is_desugared_list(target),

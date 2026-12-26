@@ -666,21 +666,30 @@ impl Interpreter {
                 && matches!(iterable.view(), ValueView::Array(..))
         });
         let mut all_items = items;
-        // `for my @a = 1, 2 -> \a, \b`: the elements of an Array no name leads
-        // to are containers as well.
+        // `for my @a = 1, 2 -> \a, \b`, `for (@a) <-> $p, $q`: the elements of an
+        // Array are containers, which the parameters that can write bind.
         if spec.chunks_items()
             && spec.do_writeback
             && !spec.kv_mode
             && !spec.values_mode
-            && spec
-                .multi_param_names
-                .iter()
-                .all(|name| crate::term_names::term_spelling(name).is_some())
+            && spec.rw_param_names.len() == spec.arity.max(1) as usize
             && matches!(iterable.view(), ValueView::Array(_, kind) if kind.is_real_array())
             && let Some(cells) = Self::array_element_cells(&iterable)
             && cells.len() == all_items.len()
         {
-            all_items = cells;
+            let binds_container = |at: usize| {
+                !spec.rw_param_names[at].is_empty()
+                    && !spec
+                        .multi_param_names
+                        .get(at)
+                        .is_some_and(|name| name.starts_with(['@', '%', '&']))
+            };
+            let arity = spec.rw_param_names.len();
+            for (i, (item, cell)) in all_items.iter_mut().zip(cells).enumerate() {
+                if binds_container(i % arity) {
+                    *item = cell;
+                }
+            }
         }
         let mut resume = 0usize;
         loop {

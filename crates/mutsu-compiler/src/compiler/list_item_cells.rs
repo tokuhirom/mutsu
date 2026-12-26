@@ -81,6 +81,7 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
         Link {
             inner: false,
             kept: false,
+            reordered: false,
         },
     )
 }
@@ -94,6 +95,8 @@ struct Link {
     /// gives its values: the element references it would give are `Proxy`s,
     /// and the methods of a List read those as items (`$l.sum`).
     kept: bool,
+    /// To a method that puts the items in another order.
+    reordered: bool,
 }
 
 impl Link {
@@ -102,6 +105,7 @@ impl Link {
     fn below(self, method: &str) -> Self {
         Self {
             inner: true,
+            reordered: matches!(method, "sort" | "reverse"),
             ..self.cut_by(method)
         }
     }
@@ -140,6 +144,8 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                 "sort" => sorts_items(args),
                 // One rolled item is a value.
                 "roll" => !args.is_empty(),
+                // What `.pick` hands out itself are values, too.
+                "pick" => link.reordered && !args.is_empty(),
                 _ => true,
             };
             // `.flat` of a slice takes the lists in it apart: `@a[(1, 2), 3].flat`.
@@ -465,6 +471,16 @@ pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
     };
     (hands_out_items && matches!(held, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. }))
         .then(|| cells_of(list, HeldCells::Pairs))
+}
+
+/// The loop source `|%h` as the Pairs that share the values' containers:
+/// `for |%h { .value = 9 }`.
+// Cost: O(1), plus a copy of the operand.
+pub(super) fn slipped_pairs(source: &Expr) -> Option<Expr> {
+    let operand = slip_operand(source.peel_parens())?;
+    matches!(operand.peel_parens(), Expr::HashVar(_))
+        .then(|| pairs_source(operand, "Slip"))
+        .flatten()
 }
 
 /// `target`, or the variable or element [`pairs_source`] made it of.
@@ -799,6 +815,7 @@ pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
         Link {
             inner: false,
             kept: true,
+            reordered: false,
         },
     )
 }
@@ -822,6 +839,7 @@ pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<
             Link {
                 inner: false,
                 kept: true,
+                reordered: false,
             },
         )
     } else {
@@ -941,6 +959,7 @@ fn takes_values(method: &str) -> bool {
             | "combinations"
             | "permutations"
             | "roll"
+            | "pick"
     )
 }
 
@@ -1247,7 +1266,10 @@ fn denotes_block(expr: &Expr) -> bool {
 // Cost: O(n), n = AST nodes of the block.
 fn container_block(block: &Expr) -> Option<Expr> {
     let mut block = match block {
-        Expr::WhateverCurry(body, _) if matches!(body.as_ref(), Expr::Index { .. }) => {
+        // `*.[0]`, `*.name`: what other bodies answer is a value.
+        Expr::WhateverCurry(body, _)
+            if matches!(body.as_ref(), Expr::Index { .. } | Expr::MethodCall { .. }) =>
+        {
             crate::whatever_curry::build_closure(body)
         }
         _ => block.clone(),
@@ -1329,7 +1351,7 @@ fn container_value(value: &Expr, params: &[&ParamDef], rw_block: bool) -> Option
             modifier: None,
             quoted: false,
             ..
-        } if args.is_empty() && name.as_str() == "value" => {}
+        } if args.is_empty() && !answers_value(name.as_str()) => {}
         Expr::Grouped(inner) => return container_value(inner, params, rw_block),
         // `{ x => $_ }`: the Pair holds the container.
         Expr::Binary {
@@ -1364,6 +1386,54 @@ fn container_value(value: &Expr, params: &[&ParamDef], rw_block: bool) -> Option
         ])))),
         word: false,
     })
+}
+
+/// Whether the method `name` of the block's item answers a value of its own,
+/// so that no container is lost with it: an accessor has another name.
+// Cost: O(1).
+fn answers_value(name: &str) -> bool {
+    matches!(
+        name,
+        "Str"
+            | "Int"
+            | "Num"
+            | "Rat"
+            | "Numeric"
+            | "Bool"
+            | "chars"
+            | "uc"
+            | "lc"
+            | "succ"
+            | "pred"
+            | "abs"
+            | "elems"
+            | "key"
+            | "raku"
+            | "gist"
+            | "words"
+            | "lines"
+            | "comb"
+            | "trim"
+            | "chomp"
+            | "WHAT"
+            | "new"
+            | "clone"
+            | "defined"
+            | "so"
+            | "not"
+            | "list"
+            | "List"
+            | "Array"
+            | "Seq"
+            | "Slip"
+            | "keys"
+            | "pairs"
+            | "kv"
+            | "values"
+            | "sort"
+            | "reverse"
+            | "flat"
+    )
 }
 
 /// Whether the subscript `index` names elements without running code: a literal,
