@@ -179,7 +179,22 @@ impl Interpreter {
             let junction = Value::junction(kind, results);
             return Ok(Value::truth(junction.truthy()));
         }
-        self.smart_match_op(left, right, rhs_is_match_regex)
+        // One eigenstate against a type object: `@rows.all ~~ (Array:D | List:D)`
+        // asks the same few questions of every row, which the type lane's memo
+        // answers for a built-in scalar or container.
+        let kind_and_type = right
+            .package_symbol()
+            .filter(|_| left.is_builtin_scalar() || Self::builtin_container_kind(&left).is_some());
+        let Some(type_name) = kind_and_type else {
+            return self.smart_match_op(left, right, rhs_is_match_regex);
+        };
+        if let Some(matched) = self.remembered_scalar_type_match(&left, type_name) {
+            return Ok(Value::truth(matched));
+        }
+        self.arm_type_lane_witness();
+        let answer = self.smart_match_op(left.clone(), right, rhs_is_match_regex)?;
+        self.remember_scalar_type_match(&left, type_name, answer.truthy());
+        Ok(answer)
     }
 
     pub(crate) fn smart_match_op(

@@ -12,7 +12,9 @@
 //! The cost stays with the assignment. A live array loop counts itself in a
 //! thread-local counter for its extent; a refill while any such loop runs
 //! moves the old contents into a fresh node and posts it, keyed by the
-//! refilled node, with a sequence number. Each loop compares the sequence
+//! refilled node, with a sequence number, when one of the loops may be reading
+//! that node (a refill of any other array has no reader to tell, and posting
+//! it would keep its old contents until the outermost loop ends). Each loop compares the sequence
 //! counter with the one it last saw once per iteration (one relaxed
 //! atomic load); when it moved, the loop picks up a node posted for the node it is
 //! reading, and from then on reads, and aliases into, that detached node.
@@ -44,11 +46,33 @@ fn handovers() -> u64 {
 thread_local! {
     /// Live array `for` loops running on this thread.
     static LIVE_LOOPS: Cell<u32> = const { Cell::new(0) };
-    /// The hand-overs since the outermost live loop began: (refilled node,
-    /// sequence number, node holding its old contents).
+    /// How many live loops read a node of each [`reader_slot`].
+    static READERS: [Cell<u32>; READER_SLOTS] = const { [const { Cell::new(0) }; READER_SLOTS] };
     /// `HANDOVERS` when `POSTED` was last cleared.
     static CLEARED_AT: Cell<u64> = const { Cell::new(0) };
+    /// The hand-overs since the outermost live loop began: (refilled node,
+    /// sequence number, node holding its old contents).
     static POSTED: RefCell<Vec<(usize, u64, Value)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How many counters `READERS` has.
+const READER_SLOTS: usize = 256;
+
+/// The `READERS` counter for the node at `node`: nodes may share one.
+// Cost: O(1).
+#[inline]
+fn reader_slot(node: usize) -> usize {
+    ((node >> 4) ^ (node >> 12)) % READER_SLOTS
+}
+
+/// Count one more (or one less) live loop reading `node`.
+// Cost: O(1).
+#[inline]
+fn count_reader(node: usize, step: impl Fn(u32) -> u32) {
+    READERS.with(|slots| {
+        let slot = &slots[reader_slot(node)];
+        slot.set(step(slot.get()));
+    });
 }
 
 /// A live array `for` loop's registration, removed when the loop ends
@@ -68,6 +92,7 @@ impl ForSourceRegistration {
     pub(super) fn register(array: &Value) -> Option<Self> {
         let node = array_node_addr(array)?;
         LIVE_LOOPS.with(|n| n.set(n.get() + 1));
+        count_reader(node, |n| n + 1);
         Some(Self {
             node: Cell::new(node),
             seen: Cell::new(handovers()),
@@ -102,13 +127,16 @@ impl ForSourceRegistration {
         })?;
         // The loop reads the detached node from now on, so a later
         // assignment to the variable is no longer its business.
-        self.node.set(array_node_addr(&detached)?);
+        let moved_to = array_node_addr(&detached)?;
+        count_reader(moved_to, |n| n + 1);
+        count_reader(self.node.replace(moved_to), |n| n.saturating_sub(1));
         Some(detached)
     }
 }
 
 impl Drop for ForSourceRegistration {
     fn drop(&mut self) {
+        count_reader(self.node.get(), |n| n.saturating_sub(1));
         let left = LIVE_LOOPS.with(|n| {
             let left = n.get().saturating_sub(1);
             n.set(left);
@@ -213,12 +241,14 @@ fn array_node_addr(array: &Value) -> Option<usize> {
     }
 }
 
-/// Whether a live array loop is running on this thread: a refill must then
-/// hand its old contents over (see [`hand_over_old_contents`]).
+/// Whether a live array loop on this thread may be reading `node`: a refill of
+/// it must then hand its old contents over (see [`hand_over_old_contents`]).
+/// `false` means none does.
 // Cost: O(1).
 #[inline]
-pub(crate) fn live_loops_running() -> bool {
+pub(crate) fn live_loop_may_read(node: &crate::gc::Gc<crate::value::ArrayData>) -> bool {
     LIVE_LOOPS.with(Cell::get) != 0
+        && READERS.with(|slots| slots[reader_slot(crate::gc::Gc::as_ptr(node) as usize)].get() != 0)
 }
 
 /// Post `detached`, a fresh Array of the contents a wholesale assignment took
@@ -240,7 +270,7 @@ pub(crate) fn hand_over_old_contents(
 // r = registered Seqs, e = elements.
 pub(crate) fn hand_over_before_clear(node: &crate::gc::Gc<crate::value::ArrayData>) {
     crate::value::live_lists::hand_over_copy(node);
-    if live_loops_running() && node.native_element_refusal().is_none() {
+    if live_loop_may_read(node) && node.native_element_refusal().is_none() {
         let copy = Value::array_with_kind(
             crate::gc::Gc::new((**node).clone()),
             crate::value::ArrayKind::Array,

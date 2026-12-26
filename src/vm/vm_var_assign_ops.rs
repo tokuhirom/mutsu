@@ -1408,7 +1408,7 @@ fn array_inplace_reassign_inner(
     // A live `for` loop over this node keeps the elements it started with,
     // as rakudo's iterator keeps the storage the assignment replaced (#22125).
     // So does an unread `@a.map(...)` or `@a.kv` (#23156, #23201).
-    let loops = super::vm_for_source_detach::live_loops_running()
+    let loops = super::vm_for_source_detach::live_loop_may_read(old_gc)
         && old_gc.native_element_refusal().is_none();
     let lists = crate::value::live_lists::has_readers(old_gc);
     if loops || lists {
