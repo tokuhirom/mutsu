@@ -4,7 +4,7 @@ use Test;
 # A token, rule or regex of a grammar is a regex code object, however a program
 # gets hold of it (#24695).
 
-plan 32;
+plan 34;
 
 grammar G {
     token x { a }
@@ -51,3 +51,8 @@ grammar H is G { token x { b } }
 is H.can('x').elems, 2, '.can answers the rule of each class that declares one';
 is H.can('x').map(*.package.^name).join(' '), 'H G', '... the nearest first';
 is G.can('nope').elems, 0, '... and none for another name';
+
+role R { token r { r } }
+grammar C does R { }
+is C.^lookup('r').package.^name, 'R', 'a rule that a role gives belongs to the role';
+is ~('r' ~~ C.^lookup('r')), 'r', '... and matches';

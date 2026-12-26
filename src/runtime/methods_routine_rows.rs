@@ -247,6 +247,21 @@ impl Interpreter {
                         .unwrap_or(package),
                 ))
             }
+            // A rule that a role gave to a grammar belongs to the role.
+            ValueView::Routine {
+                package,
+                name,
+                is_regex: true,
+                ..
+            } => Some(Value::package(
+                self.types
+                    .regex_routine_defs(package, name)
+                    .and_then(|defs| {
+                        defs.first()
+                            .map(|def| crate::runtime::lexical_tokens::rule_declaring_package(def))
+                    })
+                    .unwrap_or(package),
+            )),
             ValueView::Routine { package, name, .. } => Some(Value::package(
                 crate::qualified::package_parent(name)
                     .filter(|_| crate::qualified::is_qualified(name))

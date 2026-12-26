@@ -16,7 +16,7 @@ use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast_visit::Visit;
 
-use super::fatal_worries::{self, PragmaScopes, Worry};
+use super::fatal_worries::{self, Kind, PragmaScopes, Worry};
 use super::outer_redecl::{ScopeDiagnostic, UnitScan};
 use super::sink_bodies;
 use super::sink_warn;
@@ -184,7 +184,7 @@ fn redeclaration(worry: &super::outer_redecl::RedeclarationWorry) -> Worry {
         message: format!("Redeclaration of symbol '{}'.", worry.symbol),
         line: worry.line,
         at: worry.at,
-        redeclared: Some(worry.symbol.clone()),
+        kind: Kind::Redeclared(worry.symbol.clone()),
     }
 }
 
@@ -195,7 +195,7 @@ fn equivalent_multi(worry: &super::outer_redecl::EquivalentMulti) -> Worry {
         message: worry.message.clone(),
         line: worry.line,
         at: worry.at,
-        redeclared: None,
+        kind: Kind::Plain,
     }
 }
 
@@ -209,7 +209,7 @@ fn sunk_worry(((line, at), (_, text)): &Placed) -> Worry {
         message: message.trim_start().replace("\n    ", "\n"),
         line: *line,
         at: *at,
-        redeclared: None,
+        kind: Kind::Plain,
     }
 }
 

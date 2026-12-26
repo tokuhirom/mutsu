@@ -11,6 +11,17 @@ use crate::ast::compile_error::{CompileError, ErrAttr};
 use crate::ast::parse_failure::{ParseFailure, RuntimeErrorCode};
 use crate::ast_visit::{Visit, walk_stmts};
 
+/// The exception a worry is under `use fatal`.
+#[derive(Clone)]
+pub(super) enum Kind {
+    /// `X::Comp::AdHoc`.
+    Plain,
+    /// `X::Redeclaration` of this symbol.
+    Redeclared(String),
+    /// `X::Useless::Declaration` of the method `name` in `place`.
+    Useless { name: String, place: &'static str },
+}
+
 /// One worry of the unit, as it is reported.
 #[derive(Clone)]
 pub(super) struct Worry {
@@ -18,8 +29,7 @@ pub(super) struct Worry {
     pub line: i64,
     /// The unit offset it points at, `u32::MAX` when unknown.
     pub at: u32,
-    /// The symbol declared twice, for a redeclaration worry.
-    pub redeclared: Option<String>,
+    pub kind: Kind,
 }
 
 /// A stretch of the unit where the pragma is switched on or off.
@@ -55,9 +65,9 @@ impl PragmaScopes {
     /// it has one.
     // Cost: O(p), p = uses of the pragma in the unit.
     pub(super) fn state(&self, worry: &Worry) -> Option<bool> {
-        let stretches = match worry.redeclared {
-            Some(_) => &self.after,
-            None => &self.scopes,
+        let stretches = match worry.kind {
+            Kind::Redeclared(_) => &self.after,
+            Kind::Plain | Kind::Useless { .. } => &self.scopes,
         };
         stretches
             .iter()
@@ -138,8 +148,8 @@ pub(super) fn failure(errors: Vec<Worry>, worries: &[Worry]) -> Option<ParseFail
 fn exception_of(worry: &Worry) -> CompileError {
     let text = || ErrAttr::str(worry.message.clone());
     let line = ("line", ErrAttr::int(worry.line));
-    match &worry.redeclared {
-        Some(symbol) => CompileError::make_exception(
+    match &worry.kind {
+        Kind::Redeclared(symbol) => CompileError::make_exception(
             "X::Redeclaration",
             &[
                 ("symbol", ErrAttr::str(symbol.clone())),
@@ -148,7 +158,16 @@ fn exception_of(worry: &Worry) -> CompileError {
                 line,
             ],
         ),
-        None => CompileError::make_exception(
+        Kind::Useless { name, place } => CompileError::make_exception(
+            "X::Useless::Declaration",
+            &[
+                ("name", ErrAttr::str(name.clone())),
+                ("where", ErrAttr::str(place.to_string())),
+                ("message", text()),
+                line,
+            ],
+        ),
+        Kind::Plain => CompileError::make_exception(
             "X::Comp::AdHoc",
             &[("message", text()), ("payload", text()), line],
         ),

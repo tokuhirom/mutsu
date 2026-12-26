@@ -8,7 +8,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use super::fatal_worries::Worry;
+use super::fatal_worries::{Kind, Worry};
 use super::stmt::simple::PackageBody;
 
 /// A declaration that no class takes.
@@ -16,7 +16,24 @@ struct Useless {
     file: Option<String>,
     at: u32,
     line: i64,
-    message: String,
+    name: String,
+    /// The package the declaration is in.
+    place: &'static str,
+}
+
+impl Useless {
+    /// The worry's text, broken where rakudo breaks it.
+    // Cost: O(n), n = length of the name.
+    fn message(&self) -> String {
+        let Useless { name, place, .. } = self;
+        let question = match *place {
+            "the mainline" => "Did you\nmean ",
+            _ => "Did you mean\n",
+        };
+        format!(
+            "Useless declaration of a has-scoped method in {place}. {question}'my method {name}'?"
+        )
+    }
 }
 
 thread_local! {
@@ -43,9 +60,9 @@ pub(in crate::parser) fn note(start: &str, written: &str) {
     }
     let place = match super::stmt::simple::innermost_package_body() {
         Some(PackageBody::Type) => return,
-        Some(PackageBody::Module) => "in a module. Did you mean\n",
-        Some(PackageBody::Package) => "in a package. Did you mean\n",
-        None => "in the mainline. Did you\nmean ",
+        Some(PackageBody::Module) => "a module",
+        Some(PackageBody::Package) => "a package",
+        None => "the mainline",
     };
     let at = super::primary::source_span(start, start).from;
     if at == u32::MAX {
@@ -55,9 +72,8 @@ pub(in crate::parser) fn note(start: &str, written: &str) {
         file: super::stmt::simple::parser_source_file(),
         at,
         line: super::primary::current_line_number(start),
-        message: format!(
-            "Useless declaration of a has-scoped method {place}'my method {written}'?"
-        ),
+        name: written.to_string(),
+        place,
     };
     NOTED.with(|noted| noted.borrow_mut().push(useless));
 }
@@ -81,10 +97,13 @@ pub(super) fn take(takes_no_methods: bool) -> Vec<Worry> {
     own.dedup_by_key(|useless| useless.at);
     own.into_iter()
         .map(|useless| Worry {
-            message: useless.message,
+            message: useless.message(),
             line: useless.line,
             at: useless.at,
-            redeclared: None,
+            kind: Kind::Useless {
+                name: useless.name,
+                place: useless.place,
+            },
         })
         .collect()
 }
