@@ -25,6 +25,8 @@ pub(super) trait CapSink {
     fn file_alias(&mut self, key: Symbol, rule: Symbol);
     /// Carry a childless silent subrule's inline `make` value up to the caller.
     fn adopt_ast(&mut self, inner: &mut RegexCaptures);
+    /// Merge the captures `delta` of a group into the sink's own.
+    fn merge_delta(&mut self, delta: RegexCaptures);
 }
 
 impl CapSink for RegexCaptures {
@@ -41,6 +43,11 @@ impl CapSink for RegexCaptures {
     // Cost: O(1).
     fn adopt_ast(&mut self, inner: &mut RegexCaptures) {
         super::regex_helpers::adopt_inline_ast(self, inner);
+    }
+
+    // Cost: O(1): only a sink with no captures yet takes a delta.
+    fn merge_delta(&mut self, delta: RegexCaptures) {
+        *self = delta;
     }
 }
 
@@ -60,6 +67,11 @@ impl CapSink for CapStore {
         if let Some(ast) = inner.ast.take() {
             self.set_ast(ast);
         }
+    }
+
+    // Cost: O(c), c = the captures of the delta.
+    fn merge_delta(&mut self, delta: RegexCaptures) {
+        CapStore::merge_delta(self, delta);
     }
 }
 
@@ -114,6 +126,12 @@ impl Interpreter {
         spec: &NamedRegexLookupSpec,
         sym_key: Option<Symbol>,
     ) {
+        // The call stands for a regex of a list: its captures are those of
+        // the alternation it is a branch of.
+        if spec.splices_captures {
+            sink.merge_delta(super::regex_match_delta::group_merge_delta(inner_caps));
+            return;
+        }
         // The name this subrule's match is filed under, with its interned
         // twin. Both come from the (memoized) spec, so filing a capture
         // costs no intern -- see `NamedRegexLookupSpec::capture_sym`.

@@ -69,6 +69,10 @@ impl Interpreter {
     }
 
     pub(crate) fn infix_associativity(&self, full_name: &str) -> Option<String> {
+        // Nothing declared an operator with a trait of its own.
+        if self.dispatch.operator_assoc.is_empty() {
+            return None;
+        }
         let fq = crate::qualified::qualified(
             self.current_package_sym(),
             crate::qualified::known_symbol(full_name),

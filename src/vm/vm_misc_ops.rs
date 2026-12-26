@@ -129,7 +129,10 @@ impl Interpreter {
         op: &str,
         code: Option<&CompiledCode>,
     ) -> Option<Value> {
-        if let Some(name) = op.strip_prefix('&') {
+        // `&&` is an operator, not the name `&` behind a sigil.
+        if let Some(name) = op.strip_prefix('&')
+            && !matches!(op, "&&" | "&")
+        {
             let callable = code
                 .and_then(|code| self.frame_amp_callable(code, name))
                 .unwrap_or_else(|| loan_env!(self, resolve_code_var(name)))
