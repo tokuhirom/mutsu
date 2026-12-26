@@ -1,3 +1,5 @@
+# A closure's `$_`, assignments as operands and zip rows keep the container
+
 - A block that ends in `$_` hands out the container of the `given` / `with`
   topic around it also when that is in a routine: `given $x { my $cb = -> { $_ }; $cb()++ }`
   in a sub wrote nothing (#24646).

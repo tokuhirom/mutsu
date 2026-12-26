@@ -624,6 +624,7 @@ impl Compiler {
     /// effect: an assignment is answered by its variable.
     // Cost: O(n), n = size of `later`; O(1) for an operand that has no
     // container the compiler knows.
+    // ast-walkers: allow -- it peels the one node an assignment names; an unknown node has no read
     fn late_read<'e>(&self, operand: &'e Expr, later: &[&Expr]) -> Option<Cow<'e, Expr>> {
         let operand = operand.peel_parens();
         match operand {
