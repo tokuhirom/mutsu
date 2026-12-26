@@ -35,6 +35,11 @@ fn with_count<T>(arg: &Value, f: impl FnOnce(&Value) -> T) -> T {
         f(&Value::WHATEVER)
     } else if let Some(count) = list_count(arg) {
         f(&count)
+    } else if let ValueView::Mixin(inner, _) = arg.view()
+        && crate::value::types::is_built_in_number(inner)
+    {
+        // An allomorph (`.pick(<2>)`) or a number with a role.
+        f(inner)
     } else {
         f(arg)
     }

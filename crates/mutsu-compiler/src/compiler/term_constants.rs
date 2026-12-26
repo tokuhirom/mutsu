@@ -227,10 +227,11 @@ impl Compiler {
         });
     }
 
-    /// Whether a sigil-less assignment target `name` names no binding this
-    /// unit can see — no local, no sigil-less binding here or in an enclosing
-    /// scope. Such a write (typically an `EVAL`'d `b = 5`) is compiled against
-    /// the term key and resolved by the VM.
+    /// Whether a sigil-less assignment target `name` names no local and no
+    /// sigil-less binding here or in an enclosing scope. Such a write (an
+    /// `EVAL`'d `b = 5`, or one to an enclosing scope's constant) is compiled
+    /// against the term key and resolved by the VM. An enclosing `$b` is
+    /// another variable (#24333).
     // Cost: O(1) expected.
     pub(super) fn sigilless_target_is_unknown(&self, name: &str) -> bool {
         !name.starts_with(['$', '@', '%', '&', '!', '.', '*', '?', '^'])
@@ -238,7 +239,6 @@ impl Compiler {
             && !self.local_map.contains_key(name)
             && !self.sigilless_locals.contains(name)
             && !self.enclosing_sigilless.contains(name)
-            && !self.enclosing_local_names.contains(name)
     }
 
     /// Whether the bareword `name` names a sigilless binding (`my \x`, a `\x`

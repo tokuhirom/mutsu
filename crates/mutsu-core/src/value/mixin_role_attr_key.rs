@@ -50,24 +50,37 @@ impl MixinOverrides {
     // Cost: O(1) expected after the first build of a (role, attribute) pair;
     // O(|owner| + |name|) for that build.
     pub fn role_attribute_key(&self, owner: &str, name: &str) -> Symbol {
+        let [key] = self.role_attribute_keys(owner, [Symbol::intern(name)]);
+        key
+    }
+
+    /// [`Self::role_attribute_key`] of several attributes of one role: the
+    /// role's identity is read once.
+    // Cost: O(N) expected after the first build of each pair, as above.
+    pub fn role_attribute_keys<const N: usize>(
+        &self,
+        owner: &str,
+        names: [Symbol; N],
+    ) -> [Symbol; N] {
         let identity = self.role_identity(owner);
-        let name_sym = Symbol::intern(name);
         ROLE_ATTR_KEYS.with(|keys| {
             let mut keys = keys.borrow_mut();
-            if let Some(&key) = keys.get(&(identity, name_sym)) {
-                return key;
-            }
-            let key = Symbol::intern(&match identity {
-                RoleIdentity::Id(id) => format!("__mutsu_role_attr__\0{id}\0{name}"),
-                RoleIdentity::Name(owner) => {
-                    format!("__mutsu_role_attr__\0{}\0{name}", owner.as_str())
+            names.map(|name| {
+                if let Some(&key) = keys.get(&(identity, name)) {
+                    return key;
                 }
-            });
-            if keys.len() >= MAX_KEYS {
-                keys.clear();
-            }
-            keys.insert((identity, name_sym), key);
-            key
+                let key = Symbol::intern(&match identity {
+                    RoleIdentity::Id(id) => format!("__mutsu_role_attr__\0{id}\0{name}"),
+                    RoleIdentity::Name(owner) => {
+                        format!("__mutsu_role_attr__\0{}\0{name}", owner.as_str())
+                    }
+                });
+                if keys.len() >= MAX_KEYS {
+                    keys.clear();
+                }
+                keys.insert((identity, name), key);
+                key
+            })
         })
     }
 }
@@ -89,5 +102,7 @@ mod tests {
         assert_eq!(first.as_str(), "__mutsu_role_attr__\0R\0n");
         assert_ne!(first, state.role_attribute_key("R", "m"));
         assert_ne!(first, state.role_attribute_key("S", "n"));
+        let both = state.role_attribute_keys("R", ["m", "n"].map(Symbol::intern));
+        assert_eq!(both, [state.role_attribute_key("R", "m"), first]);
     }
 }

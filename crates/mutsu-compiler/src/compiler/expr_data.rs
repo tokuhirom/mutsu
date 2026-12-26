@@ -1064,6 +1064,15 @@ impl Compiler {
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
         }
+        // `LEXICAL::<Int>`: the setting is the outermost lexical scope, which
+        // the root stash reaches too.
+        let root_stash = matches!((target, index), (Expr::PseudoStash(stash), Expr::Literal(lit))
+            if stash == "LEXICAL::"
+                && !use_autovivify
+                && !is_positional
+                && lit.as_str().is_some_and(crate::ast::core_named_type::is_core_type_name))
+        .then(|| Expr::PseudoStash("::".to_string()));
+        let target = root_stash.as_ref().unwrap_or(target);
         // `LEXICAL::<&name>`: every lexical visible here, the setting's
         // routines included, so a routine no enclosing scope binds is CORE's
         // (#17846).

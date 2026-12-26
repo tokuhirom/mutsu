@@ -217,7 +217,7 @@ impl UndeclaredVars<'_> {
                 topic: header,
                 body,
                 ..
-            } if !self.placeholders.names.is_empty() => {
+            } => {
                 walk_stmts(self, body);
                 if let Stmt::If { else_branch, .. } = stmt {
                     walk_stmts(self, else_branch);

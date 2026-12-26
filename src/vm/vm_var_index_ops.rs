@@ -1237,6 +1237,17 @@ impl Interpreter {
         {
             target = list;
         }
+        // A role mixed into a list or a hash does not hide its elements.
+        if let Some(elements) = self.types.mixed_in_elements(&target) {
+            target = elements;
+        }
+        // `@a[1.5 but R]` reads the number, as `@a[1.5]` does.
+        if is_positional
+            && let ValueView::Mixin(inner, _) = index.view()
+            && crate::value::types::is_built_in_number(inner)
+        {
+            index = inner.as_ref().clone();
+        }
         // A scalar-held Range is a Range receiver for its own positional
         // indexing; only an itemized Range *index* above remains a single index.
         // A member of a `my Array enum` subscripts as its base value.

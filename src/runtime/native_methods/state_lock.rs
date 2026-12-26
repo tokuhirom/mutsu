@@ -272,7 +272,7 @@ pub(crate) fn release_lock(
             Ok(())
         }
         _ => Err(RuntimeError::new(
-            "Cannot unlock a Lock not owned by current thread",
+            "Attempt to unlock mutex by thread not holding it",
         )),
     }
 }
@@ -311,11 +311,11 @@ pub(crate) fn async_release_lock(runtime: &LockRuntime) -> Result<(), RuntimeErr
         .lock()
         .map_err(|_| RuntimeError::new("Lock state is poisoned"))?;
     if state.owner.is_none() {
-        let mut err = RuntimeError::new("Cannot unlock an unlocked lock");
+        let mut err = RuntimeError::new("Cannot unlock a Lock::Async that is not currently locked");
         let mut attrs = HashMap::new();
         attrs.insert(
             "message".to_string(),
-            crate::value::Value::str_from("Cannot unlock an unlocked lock"),
+            crate::value::Value::str_from("Cannot unlock a Lock::Async that is not currently locked"),
         );
         let ex = crate::value::Value::make_instance(
             crate::sym!("X::Lock::Async::NotLocked"),

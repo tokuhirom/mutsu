@@ -581,7 +581,7 @@ impl Interpreter {
                 {
                     for def in overloads {
                         if !def.is_private
-                            && match self.method_args_match(&args, &def.param_defs) {
+                            && match self.candidate_args_match(&def, &args) {
                                 Ok(matched) => matched,
                                 Err(e) => return Some(Err(e)),
                             }
@@ -824,7 +824,7 @@ impl Interpreter {
             for def in overloads {
                 if def.role_origin.as_deref() == Some(qualifier)
                     && !def.is_private
-                    && match self.method_args_match(&args, &def.param_defs) {
+                    && match self.candidate_args_match(&def, &args) {
                         Ok(matched) => matched,
                         Err(e) => return Some(Err(e)),
                     }
@@ -863,7 +863,7 @@ impl Interpreter {
         {
             for def in overloads {
                 if !def.is_private
-                    && match self.method_args_match(&args, &def.param_defs) {
+                    && match self.candidate_args_match(def, &args) {
                         Ok(matched) => matched,
                         Err(e) => return Some(Err(e)),
                     }
@@ -1098,7 +1098,7 @@ impl Interpreter {
             }
             for def in overloads {
                 if def.is_private
-                    || !match self.method_args_match(&args, &def.param_defs) {
+                    || !match self.candidate_args_match(&def, &args) {
                         Ok(matched) => matched,
                         Err(e) => return Some(Err(e)),
                     }

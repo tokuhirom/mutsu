@@ -3,7 +3,6 @@ use super::*;
 impl std::fmt::Debug for LazyList {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LazyList")
-            .field("body_len", &self.body.len())
             .field("has_compiled_code", &self.compiled_code.is_some())
             .field("has_coroutine", &self.coroutine.is_some())
             .field("has_lazy_pipe", &self.lazy_pipe.is_some())
@@ -16,7 +15,6 @@ impl Clone for LazyList {
         Self {
             fixtures: None,
             origin: self.origin.clone(),
-            body: self.body.clone(),
             env: self.env.clone(),
             cache: Mutex::new(self.cache.lock().unwrap().clone()),
             generation_state: Mutex::new(self.generation_state.lock().unwrap().clone()),
@@ -250,8 +248,7 @@ impl LazyList {
             || (self.lazy_pipe.is_some() && !self.pipe_bottoms_out_finite())
             || self.closure_seq.is_some()
             || self.scan_spec.is_some()
-            || ((self.coroutine.is_some() || !self.body.is_empty() || self.compiled_code.is_some())
-                && self.is_lazy_marked())
+            || ((self.coroutine.is_some() || self.compiled_code.is_some()) && self.is_lazy_marked())
     }
 
     /// Whether this list was produced from a `gather` block (carries the
@@ -412,10 +409,7 @@ impl LazyList {
                 } else {
                     // A gather coroutine (or an already-materialized gather body)
                     // is finite; sequence/closure/cat specs were ruled out above.
-                    ll.coroutine.is_some()
-                        || ll.is_from_gather()
-                        || !ll.body.is_empty()
-                        || ll.is_cache_only()
+                    ll.coroutine.is_some() || ll.is_from_gather() || ll.is_cache_only()
                 }
             }
             ValueView::Junction { values, .. } => values.iter().all(Self::value_source_is_finite),
@@ -530,7 +524,6 @@ impl LazyList {
     /// its cache (`lazy <b c d>`) -- and so is finite.
     pub fn is_cache_only(&self) -> bool {
         self.coroutine.is_none()
-            && self.body.is_empty()
             && self.compiled_code.is_none()
             && self.scan_spec.is_none()
             && self.sequence_spec.is_none()

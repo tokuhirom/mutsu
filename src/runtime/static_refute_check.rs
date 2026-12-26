@@ -34,8 +34,8 @@
 //!   named argument, or an argument that fails a parameter's core nominal type
 //!   (or the `Positional` / `Associative` / `Callable` of an `@` / `%` / `&`
 //!   parameter; a literal parameter's own type). The rules are in [`rules`]. A
-//!   routine written without a signature is not judged: its `@_` and
-//!   placeholders are not in its parameter list.
+//!   routine written without a signature is judged by the placeholders,
+//!   `@_` and `%_` its body reads.
 //!
 //! A call of a core routine (`chars 1, 2`) is judged by the number of
 //! positionals its `proto` takes (#23218), when the unit neither declares nor
@@ -52,6 +52,7 @@
 //! counts differ the position cannot be told, and the call is left to the
 //! run-time check as before. Exact or absent.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Expr, ParamDef, SrcSpan, Stmt};
@@ -64,7 +65,6 @@ mod args;
 mod callees;
 mod conditional;
 mod eval_unit;
-mod implicit_signature;
 mod outer;
 mod proto;
 mod report;
@@ -235,8 +235,12 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
                 self.imports = true;
             }
             NameKind::CodeVar => {
-                self.code_refs
-                    .insert(name.trim_start_matches('&').to_string());
+                let name = name.trim_start_matches('&');
+                // `&^f` / `&:f` declares `&f` in its block.
+                if let Some(placeholder) = name.strip_prefix(['^', ':']) {
+                    self.code_vars.insert(placeholder.to_string());
+                }
+                self.code_refs.insert(name.to_string());
             }
             NameKind::VarDecl | NameKind::Param | NameKind::BlockParam => {
                 // A sigilless declaration (`my constant Int = Str`) may rebind
@@ -272,22 +276,11 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
 }
 
 /// The signature a judged `sub` was declared with.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Declared<'ast> {
-    params: &'ast [ParamDef],
+    /// The written parameters, or those a routine's placeholders stand for.
+    params: Cow<'ast, [ParamDef]>,
     return_type: Option<&'ast str>,
-    /// The body of a `sub` of the unit.
-    body: Option<&'ast [Stmt]>,
-}
-
-impl Declared<'_> {
-    /// Whether the routine takes no argument at all. One written without a
-    /// signature takes what its body uses, which its parameter list does not
-    /// show.
-    // Cost: O(1) for a routine with parameters, else O(n), n = size of the body.
-    fn takes_nothing(&self) -> bool {
-        self.params.is_empty() && self.body.is_some_and(|body| !implicit_signature::uses_arguments(body))
-    }
 }
 
 impl Interpreter {
@@ -385,10 +378,10 @@ impl Interpreter {
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 _ if let Some(proto) = &unit_proto
-                    && self.proto_refutes(proto.declared.params, &args, &survey.type_decls) =>
+                    && self.proto_refutes(&proto.declared.params, &args, &survey.type_decls) =>
                 {
                     by_proto = if proto.only_star {
-                        (Rules::Proto, vec![proto.declared], vec![false])
+                        (Rules::Proto, vec![proto.declared.clone()], vec![false])
                     } else {
                         let untraited = vec![false; proto.candidates.len()];
                         (Rules::Multi, proto.candidates.clone(), untraited)
@@ -434,22 +427,14 @@ impl Interpreter {
                 Rules::Core => true,
                 Rules::Proto => candidates
                     .iter()
-                    .all(|declared| self.proto_refutes(declared.params, &args, &survey.type_decls)),
+                    .all(|declared| self.proto_refutes(&declared.params, &args, &survey.type_decls)),
                 Rules::Multi if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => true,
                 Rules::CoreArray => args.first().is_some_and(never_binds_array),
                 Rules::Only => candidates
                     .iter()
-                    .all(|declared| {
-                        !args.is_empty() && declared.takes_nothing()
-                            || self.only_refutes(declared.params, &args, &survey.type_decls)
-                    }),
+                    .all(|declared| self.only_refutes(&declared.params, &args, &survey.type_decls)),
                 Rules::Multi => {
-                    // A candidate that takes nothing cannot match an argument.
-                    let params: Vec<_> = candidates
-                        .iter()
-                        .filter(|declared| args.is_empty() || !declared.takes_nothing())
-                        .map(|declared| declared.params)
-                        .collect();
+                    let params: Vec<_> = candidates.iter().map(|declared| &*declared.params).collect();
                     self.multi_refutes(&params, &args, &survey.type_decls)
                 }
             };

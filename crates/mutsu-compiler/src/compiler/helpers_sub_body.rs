@@ -1416,8 +1416,7 @@ impl Compiler {
     /// compile, so there is no main-pass `CompiledCode` to harvest from and
     /// this analysis-only compile has to stand in.
     ///
-    /// Analysis-only, exactly like `surface_stashed_body_free_vars`: the body
-    /// is compiled purely for its free-var metadata and any named subs the
+    /// Analysis-only: the body is compiled purely for its free-var metadata and any named subs the
     /// compile registers are dropped again.
     pub fn record_type_body_captures_uncompiled(
         &mut self,
@@ -1449,32 +1448,6 @@ impl Compiler {
         if !cf.free_var_syms.is_empty() {
             self.code.nested_routine_free_reads.push(cf.free_var_syms);
         }
-    }
-
-    /// Surface the free variables of a stmt_pool-stashed body (`gather` /
-    /// `whenever`) to this frame's escape analysis. Such a body is
-    /// runtime-compiled against the live env (exec_make_gather_op /
-    /// exec_whenever_scope_op), so the nested-closure free-var scan in
-    /// `compute_free_vars` cannot see which lexicals it reads or writes — a
-    /// captured-and-mutated lexical would stay a stale by-value env snapshot
-    /// instead of being promoted to a shared ContainerRef cell (a gather body
-    /// pulls lazily after the frame moves on; a whenever body fires
-    /// asynchronously, often on another thread). Compile the body once more as
-    /// an ANALYSIS-ONLY escaping closure: only its free-var/needs-cell metadata
-    /// feeds `compute_free_vars`; the compiled code itself is never executed.
-    /// Named subs the analysis compile registers are dropped — the runtime
-    /// compile of the stashed body registers the real ones, and a junk
-    /// duplicate under the analysis closure's package could split `state`
-    /// scoping if a loose lookup resolved to it.
-    /// Returns the analysis closure's index into `closure_compiled_codes` so
-    /// the emitting op can hand it to `box_captured_lexicals` at runtime.
-    pub fn surface_stashed_body_free_vars(&mut self, params: &[String], body: &[Stmt]) -> u32 {
-        let fn_keys_before: std::collections::HashSet<crate::symbol::Symbol> =
-            self.compiled_functions.keys().copied().collect();
-        let analysis = self.compile_closure_body(params, &[], body);
-        self.compiled_functions
-            .retain(|k, _| fn_keys_before.contains(k));
-        self.add_closure_code_baked(analysis, true)
     }
 
     /// Compile a closure body to a `CompiledCode` (not stored in compiled_functions).
@@ -1653,6 +1626,9 @@ impl Compiler {
         self.inherit_block_lexsubs(&mut sub_compiler);
         self.inherit_block_lexical_types(&mut sub_compiler);
         self.inherit_enclosing_enum_keys(&mut sub_compiler);
+        if std::mem::take(&mut self.next_body_wraps_construct) {
+            sub_compiler.mark_scope_no_block();
+        }
         let written_out = std::mem::take(&mut self.next_body_is_pointy);
         let implicit = |name: &str| {
             !written_out
@@ -1682,6 +1658,7 @@ impl Compiler {
         sub_compiler.lexically_in_routine =
             is_routine || self.is_routine || self.lexically_in_routine;
         sub_compiler.in_closure_body = true;
+        sub_compiler.topic_is_outer = !params.is_empty();
         // `%_` / `@_` from an enclosing method stay visible inside nested
         // closures (e.g. a `do {}` block inside a `.protect: { ... }` block),
         // so carry the method context down. A nested *named sub* is not a method

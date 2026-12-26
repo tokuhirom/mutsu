@@ -439,6 +439,14 @@ pub(in crate::parser) fn refuse_optional_rw(pd: &ParamDef) -> Result<(), PError>
     Ok(())
 }
 
+/// Refuses what no signature may hold (`-> $a?, $b`, `-> :$a, $b`,
+/// `-> $a, $a`) in the parameters of a pointy block, as for a routine.
+// Cost: O(p), p = parameters.
+pub fn validate_pointy_params(params: &[ParamDef]) -> Result<(), PError> {
+    super::check_duplicate_params(params)?;
+    validate_signature_params(params)
+}
+
 pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
     // The `:` invocant marker may only appear after the *first* parameter
     // (`method m($self: ...)`). On any later parameter (`sub f($x, $y:)`,
