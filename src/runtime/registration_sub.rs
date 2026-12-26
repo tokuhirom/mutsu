@@ -1234,9 +1234,8 @@ impl Interpreter {
                 && let Some(cached) = self
                     .dispatch
                     .prepared_fn_defs
-                    .get(&fq_sym)
-                    .filter(|(fp, _)| *fp == site_fp)
-                    .map(|(_, arc)| arc.clone())
+                    .latest(fq_sym, site_fp)
+                    .cloned()
             {
                 // `install_function`, not a plain insert: this is THE per-call
                 // re-install, and `cached` is the very `Arc` the previous call
@@ -1246,7 +1245,7 @@ impl Interpreter {
                 let cached = self.dispatch.unwrapped_clone_of(cached);
                 self.dispatch
                     .prepared_fn_defs
-                    .insert(fq_sym, (site_fp, cached.clone()));
+                    .keep(fq_sym, site_fp, cached.clone());
                 self.types.routines_mut()
                     .deref_mut_tables()
                     .install_function(fq_sym, cached.clone());
@@ -1892,7 +1891,7 @@ impl Interpreter {
                 return Err(RuntimeError::redeclaration_routine(name));
             }
         }
-        let def = new_def;
+        let mut def = new_def;
         // Resolve the fingerprint through the def (seeded from the plan for
         // plan-derived defs) BEFORE `def` is moved into the registry below;
         // computed only for the rare trait that needs it, so ordinary installs
@@ -2029,6 +2028,15 @@ impl Interpreter {
                 .as_str()
                 .to_string();
             let fq_sym = Symbol::intern(&fq);
+            // What a `BEGIN` did to the routine outlives another declaration of
+            // the same name (#24456).
+            if !restarting_unit
+                && let Some(altered) = site_fingerprint
+                    .and_then(|fp| self.dispatch.prepared_fn_defs.altered(fq_sym, fp))
+                && altered.source_file == def.source_file
+            {
+                def.set_routine_cell(self.dispatch.fresh_clone_cell(altered.routine_cell()));
+            }
             let arc = std::sync::Arc::new(def);
             // Record this declaration's fingerprint so a later re-execution of the
             // same `RegisterSub` site is recognized as an idempotent no-op. Reuse
@@ -2060,7 +2068,7 @@ impl Interpreter {
                 {
                     self.dispatch
                         .prepared_fn_defs
-                        .insert(fq_sym, (fp, arc.clone()));
+                        .keep(fq_sym, fp, arc.clone());
                 }
             } else {
                 self.dispatch.registered_fn_fingerprints.remove(&fq_sym);
