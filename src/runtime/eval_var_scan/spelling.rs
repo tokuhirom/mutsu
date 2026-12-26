@@ -30,6 +30,13 @@ impl ScalarSpellings {
         }
     }
 
+    /// An enum declares each of its keys as a term.
+    // Cost: O(v), v = keys of the enum.
+    pub(super) fn note_enum(&mut self, variants: &[(String, Option<Expr>)]) {
+        self.without_sigil
+            .extend(variants.iter().map(|(key, _)| key.clone()));
+    }
+
     // Cost: O(l), l = length of the name.
     pub(super) fn note_param(&mut self, param: &ParamDef) {
         self.note(&param.name, param.sigilless);
@@ -48,6 +55,8 @@ impl ScalarSpellings {
     /// `x`: the unit declares a `$x` and no term `x`.
     // Cost: O(1) expected.
     pub(super) fn is_only_sigiled(&self, name: &str) -> bool {
-        self.with_sigil.contains(name) && !self.without_sigil.contains(name)
+        self.with_sigil.contains(name)
+            && !self.without_sigil.contains(name)
+            && !super::super::eval_name_scans::is_core_term(name)
     }
 }

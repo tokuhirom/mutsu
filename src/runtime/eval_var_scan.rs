@@ -556,6 +556,10 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                     }
                 }
             }
+            Stmt::EnumDecl { variants, .. } => {
+                self.spellings.note_enum(variants);
+                walk_stmt(self, stmt);
+            }
             // Only uses after it see the new name (`$foo ~ my $foo` is
             // undeclared); its own initializer already does (`my $x = $x`).
             Stmt::VarDecl { name, .. } => {
