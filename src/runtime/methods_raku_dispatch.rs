@@ -106,6 +106,7 @@ fn contains_dispatch_leaf_seen(
         // A Range renders its endpoints, not its elements: an object endpoint
         // (`0..EC.new(n => 2)`, #20925) is rendered by its own `.raku`.
         ValueView::GenericRange { start, end, .. } => {
+            let (start, end) = value.range_shown_ends((start, end));
             contains_dispatch_leaf_seen(start, seen, depth + 1)
                 || contains_dispatch_leaf_seen(end, seen, depth + 1)
         }
@@ -374,10 +375,17 @@ impl Interpreter {
                 excl_start,
                 excl_end,
             } => {
-                let (start, end) = (start.as_ref().clone(), end.as_ref().clone());
-                let start = self.expand_raku_leaves(&start, active, depth + 1)?;
-                let end = self.expand_raku_leaves(&end, active, depth + 1)?;
-                Value::generic_range(start, end, excl_start, excl_end)
+                let plain = (start.as_ref().clone(), end.as_ref().clone());
+                let shown = value.range_shown_ends((start, end));
+                let shown = (
+                    self.expand_raku_leaves(shown.0, active, depth + 1)?,
+                    self.expand_raku_leaves(shown.1, active, depth + 1)?,
+                );
+                if value.range_written_ends().is_some() {
+                    Value::range_with_written_ends(plain, (excl_start, excl_end), shown)
+                } else {
+                    Value::generic_range(shown.0, shown.1, excl_start, excl_end)
+                }
             }
             _ => value.clone(),
         })

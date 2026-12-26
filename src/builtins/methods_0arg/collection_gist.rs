@@ -171,6 +171,7 @@ fn gist_route(v: &Value) -> GistRoute {
                 // A Range renders its endpoints' gist, and an object endpoint
                 // (`0..^$real-object`) needs dispatch for it.
                 ValueView::GenericRange { start, end, .. } => {
+                    let (start, end) = v.range_shown_ends((start, end));
                     visit(start);
                     visit(end);
                 }

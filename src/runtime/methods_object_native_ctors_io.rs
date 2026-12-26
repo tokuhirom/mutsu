@@ -214,6 +214,21 @@ impl Interpreter {
         }
     }
 
+    /// The class whose built-in class method `method` answers on the type
+    /// object of `class`: a subclass of `Instant` makes plain `Instant`s.
+    // Cost: O(1) unless the method is `from-posix`; then O(m), m = the MRO.
+    pub(crate) fn class_method_owner(&mut self, class: Symbol, method: &str) -> Symbol {
+        let instant = crate::sym!("Instant");
+        if method == "from-posix"
+            && class != instant
+            && self.types.class_mro(class.as_str()).contains(&instant)
+            && !self.has_user_method(class.as_str(), method)
+        {
+            return instant;
+        }
+        class
+    }
+
     /// VM-native dispatch for a built-in *class* method (a method on a type
     /// object other than `.new`) whose result is pure data assembly — no env /
     /// registry / user code. Currently `Instant.from-posix(secs)`, which maps a

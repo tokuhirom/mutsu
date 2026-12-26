@@ -73,10 +73,11 @@ fn fold_entries(target: &Value, args: &[Value]) -> Result<Vec<Entry>, RuntimeErr
     }
     Ok(items
         .iter()
+        .map(crate::builtins::map_hash_coerce::unwrap_contained_pair)
         .map(|item| match item.view() {
             ValueView::Pair(k, w) => Entry::new(&Value::str(k.clone()), w.clone()),
             ValueView::ValuePair(k, w) => Entry::new(k, w.clone()),
-            _ => Entry::new(item, Value::int(1)),
+            _ => Entry::new(&item, Value::int(1)),
         })
         .collect())
 }
