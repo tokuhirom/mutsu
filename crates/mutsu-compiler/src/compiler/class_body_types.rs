@@ -109,10 +109,11 @@ impl Compiler {
                     && let Some(registered) = &registered
                 {
                     for (key, _) in variants {
-                        // A key of two enums of the body is neither's.
+                        // A key of two enums of the body is neither's: its
+                        // entry has the last one's plain name.
                         types
                             .entry(enum_key_entry(key))
-                            .and_modify(|shared| shared.registered = None)
+                            .and_modify(|shared| shared.registered = Some(spelled.clone()))
                             .or_insert_with(|| ClassBodyType {
                                 registered: Some(format!("{registered}::{key}")),
                                 decl_id,
@@ -182,6 +183,22 @@ impl Compiler {
             .skip(declared.frames_around)
             .any(|frame| frame.names_type(name) || frame.contains_key(&term));
         (!nearer).then_some(declared.registered.as_deref())
+    }
+
+    /// The exception for the bare word `name` when two enums of the class or
+    /// role body around it have a key of that name.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn shared_body_enum_key(&self, name: &str) -> Option<crate::value::RuntimeError> {
+        let declared = self.class_body_types.get(&enum_key_entry(name))?;
+        let last = declared.registered.as_deref()?;
+        let nearer = self.local_scopes.iter().any(|frame| {
+            frame.enum_key(name).is_some()
+                || frame.names_type(name)
+                || frame.contains_key(&crate::term_names::term_key(name))
+                || frame.contains_key(&format!("&{name}"))
+        });
+        (!crate::qualified::is_qualified_str(last) && !nearer)
+            .then(|| crate::value::RuntimeError::poisoned_enum_alias(name, last))
     }
 
     /// The full name (`E\0<id>::a`) of the key of a `my enum` of a scope around
