@@ -145,6 +145,15 @@ impl Interpreter {
             // A binding cell (a lexical rebound after a closure captured it,
             // #9237) holds the variable's container: operate on that (#10826).
             let arc = Self::value_cell_of(&arc);
+            // A cell around the token of a missing element (`for %h<b>`).
+            let held = arc.load();
+            if held.is_hash_entry_ref_value() {
+                let old = seed_meta_assign_identity(held.hash_entry_read(), identity)?;
+                let new_val = self.apply_compound_base_op(op, old, rhs)?;
+                held.hash_entry_write(new_val.clone());
+                self.stack.push(new_val);
+                return Ok(());
+            }
             // Hold the cell lock across the whole read-modify-write so concurrent
             // threads can't interleave and lose updates. `rhs` was already popped
             // (a concrete value), and the base op operates only on `old`/`rhs`, so
@@ -186,6 +195,18 @@ impl Interpreter {
                 self.note_rw_map_topic(&new_val);
                 self.write_topic_to_source_var(code, &new_val);
             }
+            self.stack.push(new_val);
+            return Ok(());
+        }
+        // A deferred element the topic is bound to (`$_ ~= "z" for %h<b>`): the
+        // store creates the element.
+        if matches!(raw_val.view(), ValueView::HashEntryRef { .. })
+            && let Some(terminal) = self.entry_terminal(&raw_val)?
+        {
+            let old = seed_meta_assign_identity(raw_val.hash_entry_read(), identity)?;
+            let new_val = self.apply_compound_base_op(op, old, rhs)?;
+            let cell = self.materialize_entry_cell(&terminal, new_val.clone())?;
+            self.set_env_with_main_alias_sym(name, Some(name_sym), Value::container_ref(cell));
             self.stack.push(new_val);
             return Ok(());
         }
