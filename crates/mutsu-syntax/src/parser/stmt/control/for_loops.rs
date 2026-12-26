@@ -152,7 +152,7 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
     let (rest, _) = ws1(rest)?;
     // Perl 5 `for my $x (LIST) { }` foreach syntax.
     if looks_like_p5_foreach(rest) {
-        return Err(p5_foreach_error());
+        return Err(p5_foreach_error().or_at(rest));
     }
     // C-style `for (init; test; incr) { }` is obsolete — Raku uses `loop`.
     // Detected by a top-level `;` inside the parenthesized iterable.

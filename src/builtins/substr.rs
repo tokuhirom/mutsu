@@ -37,6 +37,7 @@ pub(crate) fn native_substr_slice(
     let len = match len.map(Value::view) {
         Some(ValueView::Int(i)) if i >= 0 => Some(i as usize),
         Some(ValueView::Int(_)) => return None, // negative length
+        Some(ValueView::Whatever) => None,      // `*`: to the end
         Some(_) => return None,                 // WhateverCode / Num / etc.
         None => None,
     };

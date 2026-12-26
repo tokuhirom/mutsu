@@ -205,7 +205,20 @@ fn promise_keep(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) ->
 // Cost: O(s), s = the resolution's subscribers.
 fn promise_break(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     let shared = promise(t)?;
-    Some(i.promise_keep_or_break(&shared, false, args.first().cloned()))
+    let reason = args.first().map(|reason| break_reason(i, reason));
+    Some(i.promise_keep_or_break(&shared, false, reason))
+}
+
+/// The argument of `.break` as the promise keeps it: an object that is no
+/// exception becomes the payload of one here, a plain value where the cause is
+/// read.
+// Cost: as `Interpreter::as_exception_value` for an object; else O(1).
+fn break_reason(i: &mut Interpreter, reason: &Value) -> Value {
+    if crate::runtime::promise_errors::is_exception_object(reason) {
+        i.as_exception_value(reason.clone())
+    } else {
+        reason.clone()
+    }
 }
 
 /// `Promise.cause`.
@@ -257,7 +270,12 @@ fn vow_resolve(i: &mut Interpreter, t: &Value, args: &[Value], kept: bool) -> An
             "Too few positionals passed; expected 2 arguments but got 1",
         )));
     };
-    Some(i.promise_resolve_through_vow(&shared, kept, Some(value.clone())))
+    let value = if kept {
+        value.clone()
+    } else {
+        break_reason(i, value)
+    };
+    Some(i.promise_resolve_through_vow(&shared, kept, Some(value)))
 }
 
 /// `Channel.get-await-handle`.

@@ -5929,6 +5929,11 @@ impl Compiler {
                     self.emit_assigned_by_name(name);
                 }
             }
+            // A `die` is only completed by a `.resume`, which gives it `Nil`.
+            Stmt::Die(_) => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadNil);
+            }
             _ => {
                 // For genuinely valueless statements (loops, say, etc.),
                 // compile normally. Any completed statement counts as success.

@@ -751,6 +751,9 @@ impl Interpreter {
                     };
                     slice_of_cells(self.slice_key_cells(target, &nested, true)?, false)
                 }
+                // A range in a `$` is one index, its number of elements, which
+                // the ordinary read works out.
+                ValueView::Scalar(held) if is_positional && held.is_range() => return None,
                 // A `Whatever` element is a selection this producer does not
                 // make.
                 ValueView::Array(..) | ValueView::Whatever => return None,

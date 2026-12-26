@@ -372,12 +372,46 @@ impl Interpreter {
             && super::vm_light_aggregate_params::named_light_aggregate_args_admitted(cf, args, None)
     }
 
+    /// Run `cf`, the winner of a captured family with a named parameter,
+    /// through the named light bind; the dispatch frame and samewith context
+    /// are the caller's. `None`, having done nothing, when that bind does not
+    /// take these arguments.
+    // Cost: O(a + p), a = arguments, p = parameters, plus the call.
+    pub(crate) fn call_captured_winner_named_light(
+        &mut self,
+        cf: &Arc<CompiledFunction>,
+        param_defs: &[crate::ast::ParamDef],
+        name: (&str, Symbol),
+        args: &[Value],
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let general = args.iter().any(|a| {
+            let value = a.unwrap_varref();
+            (value.is_any_pair_value() && !value.is_string_pair_value())
+                || super::vm_call_helpers::bound_proxy(a).is_some()
+        });
+        if general
+            || !Self::params_bind_without_arg_sources(param_defs)
+            || !Self::multi_named_light_bind_admits(cf, name.0, args)
+        {
+            return None;
+        }
+        let site = crate::runtime::call_site::CallSite::none();
+        Some(self.call_compiled_function_light(cf, args, compiled_fns, name.0, name.1, &site))
+    }
+
     /// Whether `def`'s binder never reads the call site's argument sources
     /// (which only the generic path hands over): no `is raw`/`is rw`
     /// parameter and no sigilless one, which bind the caller's variable.
     // Cost: O(p), p = parameters.
     pub(super) fn def_binds_without_arg_sources(def: &crate::ast::FunctionDef) -> bool {
-        def.param_defs
+        Self::params_bind_without_arg_sources(&def.param_defs)
+    }
+
+    /// [`Self::def_binds_without_arg_sources`] of a signature.
+    // Cost: O(p), p = parameters.
+    fn params_bind_without_arg_sources(param_defs: &[crate::ast::ParamDef]) -> bool {
+        param_defs
             .iter()
             .all(|pd| !pd.sigilless && !pd.traits.iter().any(|t| t == "raw" || t == "rw"))
     }

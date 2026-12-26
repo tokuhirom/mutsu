@@ -274,6 +274,9 @@ impl Interpreter {
                 positional.push(arg.clone());
             }
         }
+        if let Some(err) = no_candidate_error(Search::Indices, &target, &positional) {
+            return Err(err);
+        }
         let needle = positional
             .first()
             .map(|v| v.to_string_value())

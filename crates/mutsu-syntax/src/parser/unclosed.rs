@@ -193,10 +193,7 @@ impl Unclosed {
                 rest,
             ),
             TWO_TERMS => PError::fatal_at("Confused. Two terms in a row".to_string(), rest),
-            MALFORMED_PARAMETER => PError::fatal_at(
-                "X::Syntax::Malformed: Malformed parameter".to_string(),
-                rest,
-            ),
+            MALFORMED_PARAMETER => PError::malformed("parameter", rest),
             QUOTED => PError::fatal_at(
                 format!(
                     "X::Comp::AdHoc: Couldn't find terminator {closer} (corresponding {bracket} was at line {line})"

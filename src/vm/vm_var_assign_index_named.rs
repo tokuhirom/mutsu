@@ -25,6 +25,17 @@ enum SliceKeyTree {
     Nested(Vec<SliceKeyTree>, bool),
 }
 
+impl SliceKeyTree {
+    /// How many elements the tree names.
+    // Cost: O(n), n = nodes.
+    fn leaf_count(&self) -> usize {
+        match self {
+            SliceKeyTree::Leaf(_) => 1,
+            SliceKeyTree::Nested(children, _) => children.iter().map(Self::leaf_count).sum(),
+        }
+    }
+}
+
 impl Interpreter {
     fn build_slice_key_tree(&mut self, key: &Value) -> Result<SliceKeyTree, RuntimeError> {
         match key.view() {
@@ -1301,6 +1312,8 @@ impl Interpreter {
         } else if crate::value::native_store_refuses(&val) && !bind_mode {
             let container = self
                 .place_get_sym(place, &var_name, var_sym)
+                // `my $v; $v[2] = Nil`: the store creates the container.
+                .filter(holds_a_container)
                 .unwrap_or_else(|| {
                     if is_positional {
                         Value::real_array(Vec::new())
@@ -2116,6 +2129,7 @@ impl Interpreter {
                 let vals = if !bind_mode && vals.iter().any(Value::is_nil) {
                     let container = self
                         .place_get_sym(place, &var_name, var_sym)
+                        .filter(holds_a_container)
                         .unwrap_or_else(|| {
                             if is_positional {
                                 Value::real_array(Vec::new())
@@ -2190,7 +2204,10 @@ impl Interpreter {
                     // not the raw RHS, is the assignment's rvalue in raku.
                     let mut assigned_values: Vec<Value> = Vec::new();
                     let empty_slice = keys.is_empty();
-                    if is_shaped {
+                    if is_shaped
+                        && (key_trees.is_none()
+                            || crate::vm::vm_var_multidim_helpers::array_depth(container) > 1)
+                    {
                         let depth = crate::vm::vm_var_multidim_helpers::array_depth(container);
                         if depth <= 1 {
                             // A list of indices into a 1D shaped array, one
@@ -2243,7 +2260,9 @@ impl Interpreter {
                         } else {
                             0
                         };
-                        if let Some(max_idx) = slice_key_tree_max_index(top_tree) {
+                        // A shaped array does not grow: the store refuses an
+                        // index past its end.
+                        if !is_shaped && let Some(max_idx) = slice_key_tree_max_index(top_tree) {
                             container
                                 .with_array_mut(|items, _| -> Result<(), RuntimeError> {
                                     // Container identity (§3): resize in place.
@@ -2262,6 +2281,11 @@ impl Interpreter {
                                     Ok(())
                                 })
                                 .transpose()?;
+                        }
+                        let mut vals = vals;
+                        let slots = top_tree.leaf_count();
+                        if vals.len() < slots {
+                            vals.resize(slots, pad.clone());
                         }
                         let mut vals_iter = vals.into_iter();
                         assign_slice_key_tree(
@@ -4070,7 +4094,7 @@ impl Interpreter {
         // A finite integer Range as the outer positional subscript
         // (`@a[1][1..2] = <A B>`) is a slice over its elements, same as `(1,2)`.
         let outer_idx = if outer_positional {
-            finite_int_range_as_list(&outer_idx).unwrap_or(outer_idx)
+            super::vm_positional_index_key::flat_indices(outer_idx)
         } else {
             outer_idx
         };
@@ -5927,10 +5951,9 @@ impl Interpreter {
         }
         // indices_val[0] = innermost, indices_val[depth-1] = outermost
         // `@a[0][0][1..2] = 8, 9` is the slice `[1, 2]`, as at two levels.
-        if flags_for_token.get(depth - 1) == Some(&true)
-            && let Some(positions) = finite_int_range_as_list(&indices_val[depth - 1])
-        {
-            indices_val[depth - 1] = positions;
+        if flags_for_token.get(depth - 1) == Some(&true) {
+            let outermost = std::mem::replace(&mut indices_val[depth - 1], Value::NIL);
+            indices_val[depth - 1] = super::vm_positional_index_key::flat_indices(outermost);
         }
 
         let raw_val_for_junction = self.stack.pop().unwrap_or(Value::NIL);
@@ -8428,4 +8451,11 @@ impl crate::runtime::type_state::TypeState {
             .iter()
             .any(|parent| CONTAINER_BASES.contains(&parent.as_str()))
     }
+}
+
+/// Whether the variable's value `held` is a container already, which a store of
+/// an element into an undefined scalar has yet to create.
+// Cost: O(1).
+fn holds_a_container(held: &Value) -> bool {
+    held.with_deref(|held| !matches!(held.view(), ValueView::Nil | ValueView::Package(_)))
 }

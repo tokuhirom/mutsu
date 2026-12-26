@@ -186,7 +186,10 @@ macro_rules! ordered_row_fns {
             }
 
             fn $one(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-                let sep = sep_arg(args.first()?);
+                let sep = match sep_arg(args.first()?) {
+                    Ok(sep) => sep,
+                    Err(error) => return Some(Err(error)),
+                };
                 with_attrs(target, |attributes| ordered($order, attributes, &sep))
             }
         )*

@@ -79,6 +79,9 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
                 rest = r;
                 continue;
             }
+            if let Some(after) = r.strip_prefix(',') {
+                return Err(PError::fatal_infix_in_term_position(",", after));
+            }
             // After a separator we need another element or a closing `]`.
             // Hitting unparseable/end-of-input here means the array composer
             // was never closed (e.g. `[1,`): X::Comp::FailGoal.
