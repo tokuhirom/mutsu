@@ -241,7 +241,10 @@ impl Interpreter {
                 _ => {}
             }
         }
-        if (branches && subscripts)
+        // The loop also runs a `state` over the topic for less than a frame per
+        // element costs.
+        if (topic && !cc.state_locals.is_empty())
+            || (branches && subscripts)
             || shape.params as usize != arity
             // The loop runs a body that needs names for less than an env tier
             // costs, but not one that makes a list of its topic.
