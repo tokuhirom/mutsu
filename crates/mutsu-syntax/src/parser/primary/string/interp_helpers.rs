@@ -114,7 +114,36 @@ fn interp_method_link(input: &str, target: Expr) -> (Expr, &str) {
         }
         return (expr, after);
     }
+    // `"$self!name(…)"`: a private method, with parentheses.
+    if let Some(name) = input.strip_prefix('!')
+        && name.starts_with(crate::parser::helpers::is_raku_identifier_start)
+    {
+        let end = method_name_len(name);
+        if let Some((args, after)) = interp_call_args(&name[end..]) {
+            let method = Symbol::intern(&name[..end]);
+            let call = chain_call(target, method, args, Some('!'), false, &mut false);
+            return interp_method_chain(after, call, &mut false);
+        }
+    }
     interp_method_chain(input, target, &mut false)
+}
+
+/// The length of the method name `text` starts with, which a type may qualify
+/// (`"$x.Str::uc()"`).
+// Cost: O(n), n = length of the name.
+fn method_name_len(text: &str) -> usize {
+    let mut end = 0;
+    loop {
+        end += text[end..]
+            .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+            .unwrap_or(text.len() - end);
+        match text[end..].strip_prefix("::") {
+            Some(part) if part.starts_with(crate::parser::helpers::is_raku_identifier_start) => {
+                end += 2;
+            }
+            _ => return end,
+        }
+    }
 }
 
 /// The method call `name(args)` on `target`; the hyper form when `hyper` is
@@ -231,18 +260,39 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
                     chain_rest = after_name;
                     continue;
                 }
+            } else if after_amp.starts_with(['{', '('])
+                // `"$v.&{ $_ + 1 }()"`, `"$v.&(&f)()"`: a call of the code
+                // written there.
+                && let Ok((after_code, code)) = crate::parser::primary::primary(after_dot)
+                && let Some((args, after_parens)) = interp_call_args(after_code)
+            {
+                for (pending_name, quoted, modifier) in chain.drain(..) {
+                    expr = chain_call(
+                        expr,
+                        Symbol::intern(&pending_name),
+                        vec![],
+                        modifier,
+                        quoted,
+                        hyper,
+                    );
+                }
+                expr = Expr::DynamicMethodCall {
+                    target: Box::new(expr),
+                    name_expr: Box::new(code),
+                    args,
+                    modifier: None,
+                    quoted: false,
+                };
+                rest = after_parens;
+                chain_rest = after_parens;
+                continue;
             }
             break;
         }
-        // Check for meta-method prefix: .^name() .?method() .!method()
-        let (method_prefix, after_prefix) = if let Some(stripped) = after_dot.strip_prefix('^') {
-            (Some('^'), stripped)
-        } else if let Some(stripped) = after_dot.strip_prefix('?') {
-            (Some('?'), stripped)
-        } else if let Some(stripped) = after_dot.strip_prefix('!') {
-            (Some('!'), stripped)
-        } else {
-            (None, after_dot)
+        // The prefixes of a call: .^name() .?name() .*name() .+name()
+        let (method_prefix, after_prefix) = match after_dot.strip_prefix(['^', '?', '*', '+']) {
+            Some(stripped) => (after_dot.chars().next(), stripped),
+            None => (None, after_dot),
         };
         let after_dot = after_prefix;
         if after_dot.is_empty() {
@@ -293,9 +343,7 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
             if !(first.is_ascii_alphabetic() || first == b'_') {
                 break;
             }
-            let end = after_dot
-                .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-                .unwrap_or(after_dot.len());
+            let end = method_name_len(after_dot);
             (&after_dot[..end], &after_dot[end..], false)
         };
         chain.push((method_name.to_string(), is_quoted, method_prefix));
@@ -367,171 +415,14 @@ pub fn parse_shell_words_index(content: &str) -> Expr {
     Expr::Literal(literal_str(trimmed.to_string()))
 }
 
-/// Handle double-sigil interpolation patterns like `@$name[]`, `%$name{}`, etc. (an outer
-/// `$` is read by `interp_item_context`).
-/// The outer sigil determines the context and expected postcircumfix, the inner sigil+name
-/// identifies the variable. Returns `Some(remaining_input)` on success.
-pub fn try_double_sigil_interp<'a, F>(
-    rest: &'a str,
-    parts: &mut Vec<Expr>,
-    current: &mut String,
-    parse_postcircumfix_index: F,
-) -> Option<&'a str>
-where
-    F: Fn(&'a str, Expr) -> (Expr, &'a str),
-{
-    let bytes = rest.as_bytes();
-    if bytes.len() < 3 {
+/// The compile error of an interpolated variable whose `<` subscript nothing
+/// closes (`"%h<a"`).
+// Cost: O(n), n = length of the name and of the text up to the closer.
+pub fn unclosed_angle_index(rest: &str) -> Option<crate::parser::PError> {
+    let after_sigil = rest.strip_prefix(['$', '@', '%'])?;
+    let index = after_sigil.trim_start_matches(|c: char| c.is_alphanumeric() || "_-".contains(c));
+    if index.len() == after_sigil.len() {
         return None;
     }
-    let outer_sigil = bytes[0] as char;
-    let inner_sigil = bytes[1] as char;
-    if !matches!(outer_sigil, '@' | '%' | '&') {
-        return None;
-    }
-    if !matches!(inner_sigil, '$' | '@' | '%' | '&') {
-        return None;
-    }
-    // The char after the inner sigil must start a variable name
-    let after_inner = &rest[2..];
-    let first_name_char = after_inner.as_bytes().first().copied().unwrap_or(0) as char;
-    if !first_name_char.is_alphabetic() && first_name_char != '_' {
-        return None;
-    }
-    // Parse the variable name
-    let end = after_inner
-        .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-        .unwrap_or(after_inner.len());
-    let name = &after_inner[..end];
-    let after_name = &after_inner[end..];
-
-    // Build the inner variable expression
-    // For &name, use BareWord so the undeclared-name check catches it
-    let inner_expr = match inner_sigil {
-        '$' => Expr::Var(name.to_string()),
-        '@' => Expr::ArrayVar(name.to_string()),
-        '%' => Expr::HashVar(name.to_string()),
-        '&' => Expr::BareWord(name.to_string()),
-        _ => unreachable!(),
-    };
-
-    // Check for postcircumfix that matches the outer sigil's context
-    let mut remainder = after_name;
-    let mut consumed = false;
-    match outer_sigil {
-        '@' => {
-            // Expect [] for zen-slice or [expr]
-            if let Some(r) = remainder.strip_prefix("[]") {
-                remainder = r;
-                consumed = true;
-            } else if remainder.starts_with('[') {
-                let (expr, r) = parse_postcircumfix_index(remainder, inner_expr.clone());
-                if r.len() < remainder.len() {
-                    if !current.is_empty() {
-                        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
-                    }
-                    parts.push(expr);
-                    return Some(r);
-                }
-            }
-        }
-        '%' => {
-            // Expect {} for zen-slice or {expr}
-            if let Some(r) = remainder.strip_prefix("{}") {
-                remainder = r;
-                consumed = true;
-            } else if remainder.starts_with('{') {
-                let (expr, r) = parse_postcircumfix_index(remainder, inner_expr.clone());
-                if r.len() < remainder.len() {
-                    if !current.is_empty() {
-                        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
-                    }
-                    parts.push(expr);
-                    return Some(r);
-                }
-            }
-        }
-        '&' => {
-            // Expect () for call
-            if let Some(r) = remainder.strip_prefix("()") {
-                remainder = r;
-                consumed = true;
-            } else if remainder.starts_with('(') {
-                let mut depth = 0usize;
-                let mut paren_end = None;
-                for (idx, ch) in remainder.char_indices() {
-                    if ch == '(' {
-                        depth += 1;
-                    } else if ch == ')' {
-                        depth -= 1;
-                        if depth == 0 {
-                            paren_end = Some(idx);
-                            break;
-                        }
-                    }
-                }
-                if let Some(pe) = paren_end {
-                    consumed = true;
-                    remainder = &remainder[pe + 1..];
-                }
-            }
-        }
-        _ => {}
-    }
-
-    // For @ context without postcircumfix, also check for {} and method calls
-    if !consumed && outer_sigil == '@' {
-        let (expr, r) = parse_postcircumfix_index(remainder, inner_expr);
-        if r.len() < remainder.len() {
-            if !current.is_empty() {
-                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
-            }
-            parts.push(expr);
-            return Some(r);
-        }
-        return None;
-    }
-
-    if !consumed {
-        return None;
-    }
-
-    if !current.is_empty() {
-        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
-    }
-    parts.push(inner_expr);
-    Some(remainder)
-}
-
-pub fn has_malformed_angle_interpolation(rest: &str) -> bool {
-    let mut chars = rest.chars();
-    let Some(sigil) = chars.next() else {
-        return false;
-    };
-    if !matches!(sigil, '$' | '@' | '%') {
-        return false;
-    }
-    let mut after_name = chars.as_str();
-    let mut saw_name = false;
-    while let Some(ch) = after_name.chars().next() {
-        if ch.is_alphanumeric() || ch == '_' || ch == '-' {
-            saw_name = true;
-            after_name = &after_name[ch.len_utf8()..];
-        } else {
-            break;
-        }
-    }
-    if !saw_name {
-        return false;
-    }
-    if let Some(after_open) = after_name.strip_prefix("<<") {
-        return !after_open.contains(">>");
-    }
-    if let Some(after_open) = after_name.strip_prefix('«') {
-        return !after_open.contains('»');
-    }
-    if let Some(after_open) = after_name.strip_prefix('<') {
-        return !after_open.contains('>');
-    }
-    false
+    super::interp_error::unclosed_words(index)
 }
