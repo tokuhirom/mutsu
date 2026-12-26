@@ -414,6 +414,9 @@ impl Interpreter {
                 && self.decl_type_constraint(decl, name).is_none()
                 && self.decl_hash_key_constraint(decl, name).is_none())
         {
+            if self.decl_hash_key_constraint(decl, name).is_none() {
+                return self.pairs_with_stored_keys(init_val);
+            }
             return Ok(init_val);
         }
         let hash = self.coerce_hash_store_value(decl, name, init_val, None, true)?;

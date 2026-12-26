@@ -475,7 +475,7 @@ impl Interpreter {
                         .without_readonly_cell()
                         .itemize_for_element_store();
                     for kk in crate::runtime::utils::hash_pair_keys(k) {
-                        map.insert(kk.to_string_value(), v.clone());
+                        map.insert(self.plain_hash_key(&kk)?, v.clone());
                     }
                 }
                 _ => {

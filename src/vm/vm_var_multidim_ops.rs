@@ -58,6 +58,7 @@ impl Interpreter {
             return Ok(());
         }
         let dims = self.multi_dim_subscript(dims, is_positional)?;
+        let dims = self.dims_as_stored_keys(&target, dims, is_positional)?;
 
         if !is_positional && let Some(result) = self.keyless_multi_dim_read(&target, &dims) {
             self.stack.push(result);
@@ -298,6 +299,7 @@ impl Interpreter {
             return Ok(());
         }
         let dims = self.multi_dim_subscript(dims, is_positional)?;
+        let dims = self.dims_as_stored_keys(&target, dims, is_positional)?;
         // A shaped hash (#19283) reads the entry the key list names.
         if !is_positional && let Some(value) = self.shaped_hash_subscript(&target, &dims)? {
             self.stack.push(value);
@@ -1265,6 +1267,12 @@ impl Interpreter {
         let dims = self.multi_dim_subscript(dims, is_positional)?;
         let value = self.stack.pop().unwrap_or(Value::NIL);
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        let dims = if !is_positional && dims.iter().any(Self::index_runs_str) {
+            let root = self.subscripted_variable(code, &var_name);
+            self.dims_as_stored_keys(&root, dims, is_positional)?
+        } else {
+            dims
+        };
         // `%h{'a';1}` of a shaped hash names one entry (#19283).
         let shaped_hash = !is_positional
             && self

@@ -713,17 +713,13 @@ impl Interpreter {
         // (#13293), the key the read side looks up.
         if !is_positional
             && let Some(last) = self.stack.last()
-            && (Self::key_is_code(last)
-                || matches!(
-                    last.view(),
-                    ValueView::Instance { .. } | ValueView::Mixin(..)
-                ))
+            && Self::index_runs_str(last)
             && let Some(hash) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
         {
             let key = self.stack.pop().unwrap_or(Value::NIL);
-            let key = self.hash_key_through_user_str(&hash, key)?;
+            let key = self.key_to_store(&hash, key)?;
             self.stack.push(key);
         }
         // `self[...] = ...` in a role method names the implicit invocant, not

@@ -78,30 +78,27 @@ fn hash(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
         ValueView::LazyList(_) => None,
         // A type-object key stringifies with a warning (or through a user
         // `Str`), which takes the interpreter: the late `Any.hash` row.
-        _ if list_type_object_keyed(target).is_some() => None,
+        _ if list_runs_str(target).is_some() => None,
         _ => Some(hash_of(target)),
     }
 }
 
-/// The elements of an `Array`, `Seq` or `Slip` receiver when one of them is a
-/// type object or a pair keyed by one: a hash built from them stringifies that
-/// key with Rakudo's "uninitialized value" warning or a user `Str`, which only
-/// the interpreter can do (`Interpreter::build_hash_from_items_warning`).
-/// `None` for any other receiver or a list with no such element.
+/// The elements of an `Array`, `Seq` or `Slip` receiver, or the one Pair, when
+/// a key among them is a type object, code or an object: a hash built from them
+/// stringifies that key with a warning or a user `Str`, which only the
+/// interpreter can do (`Interpreter::build_hash_from_items_warning`). `None`
+/// for any other receiver or a list with no such element.
 // Cost: O(e), e = elements of the receiver.
-pub(crate) fn list_type_object_keyed(target: &Value) -> Option<Vec<Value>> {
-    let items: Vec<Value> = match target.view() {
-        ValueView::Array(items, _) => items.iter().cloned().collect(),
-        ValueView::Seq(items) => items.iter().cloned().collect(),
-        ValueView::Slip(items) => items.iter().cloned().collect(),
-        _ => return None,
+pub(crate) fn list_runs_str(target: &Value) -> Option<Vec<Value>> {
+    let runs_str = |item: &Value| match item.view() {
+        ValueView::ValuePair(key, _) => crate::Interpreter::key_runs_str(key),
+        _ => crate::Interpreter::key_runs_str(item),
     };
-    let is_type_object = |v: &Value| matches!(v.view(), ValueView::Package(_));
-    items
-        .iter()
-        .any(|item| match item.view() {
-            ValueView::ValuePair(key, _) => is_type_object(key),
-            _ => is_type_object(item),
-        })
-        .then_some(items)
+    match target.view() {
+        ValueView::Array(items, _) => items.iter().any(runs_str).then(|| items.to_vec()),
+        ValueView::Seq(items) => items.iter().any(runs_str).then(|| items.to_vec()),
+        ValueView::Slip(items) => items.iter().any(runs_str).then(|| items.to_vec()),
+        ValueView::ValuePair(..) => runs_str(target).then(|| vec![target.clone()]),
+        _ => None,
+    }
 }

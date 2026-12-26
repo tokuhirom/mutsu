@@ -89,6 +89,9 @@ impl Interpreter {
         if is_positional && vivify {
             self.positional_store_index_on_top()?;
         }
+        if !is_positional && vivify {
+            self.store_key_on_top()?;
+        }
         // `$p[1].push(3)` on an empty `Proxy` stores the Array it indexes.
         if vivify
             && let Some(at) = self.stack.len().checked_sub(2)
