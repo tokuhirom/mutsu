@@ -84,6 +84,7 @@ impl Interpreter {
                     let items = match self.whole_stage_call(&ll) {
                         Some(items) => items?,
                         None => {
+                            self.run_operands_ahead(&ll)?;
                             self.async_state.next_gather_reads_values = out.reads_values;
                             let items = self.force_lazy_list_vm(&ll);
                             self.async_state.next_gather_reads_values = false;
