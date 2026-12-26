@@ -376,6 +376,35 @@ impl Interpreter {
         }
     }
 
+    /// The type the container of the parameter `pd` checks what is assigned to
+    /// it against. That of a `$x is copy` is the nominal type: rakudo asks a
+    /// `subset` and a `:D` of the argument only, so `UInt $x is copy` counts
+    /// below zero.
+    // Cost: O(1); for an `is copy` parameter O(s), s = the subsets its type is
+    // built on.
+    pub(crate) fn param_container_type<'p>(
+        &self,
+        pd: &'p ParamDef,
+    ) -> Option<std::borrow::Cow<'p, str>> {
+        use std::borrow::Cow;
+        let mut ty = Cow::Borrowed(pd.assignment_type_constraint()?);
+        if pd.name.starts_with(['@', '%', '&']) || !pd.traits.iter().any(|t| t == "copy") {
+            return Some(ty);
+        }
+        loop {
+            let (bare, smiley) = crate::type_smiley::split_type_smiley(&ty);
+            if smiley.is_some() {
+                ty = Cow::Owned(bare.to_string());
+            }
+            let base = self.types.registry().subsets.get(ty.as_ref()).map(|s| s.base.clone());
+            match base {
+                Some(base) if !base.is_empty() && base != ty => ty = Cow::Owned(base),
+                None if ty == "UInt" => return Some(Cow::Borrowed("Int")),
+                _ => return Some(ty),
+            }
+        }
+    }
+
     /// Register the type constraint of a *bound routine parameter*. For scalar
     /// parameters the constraint is written to the `env`-keyed
     /// `__mutsu_type::name` metadata, which is scoped — dropped when the

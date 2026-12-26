@@ -43,6 +43,7 @@ impl Interpreter {
         if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(target)
             || crate::local_read_names::any() && target.with_str(crate::local_read_names::possible)
             || target.as_str().as_bytes().get(1) == Some(&b'*') && self.threads.shared_vars_active
+            || self.types.has_any_wrap_chains()
         {
             return false;
         }

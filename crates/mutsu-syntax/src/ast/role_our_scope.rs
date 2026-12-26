@@ -9,6 +9,7 @@
 
 use super::{Expr, PackageKind, Stmt, SubScope};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::regex_tree::RegexDeclKind;
 use crate::symbol::Symbol;
 
 /// The kind of the first `our`-scoped declaration in the role body `body`, as
@@ -79,6 +80,16 @@ fn our_scoped_kind(stmt: &Stmt) -> Option<&'static str> {
         }
         | Stmt::ProtoDecl { is_our: true, .. } => Some("sub"),
         Stmt::MethodDecl { is_our: true, .. } => Some("method"),
+        Stmt::TokenDecl {
+            is_our: true,
+            regex_kind,
+            ..
+        } => Some(match regex_kind {
+            RegexDeclKind::Token => "token",
+            RegexDeclKind::Rule => "rule",
+            RegexDeclKind::Regex => "regex",
+        }),
+        Stmt::RuleDecl { is_our: true, .. } => Some("rule"),
         _ => None,
     }
 }

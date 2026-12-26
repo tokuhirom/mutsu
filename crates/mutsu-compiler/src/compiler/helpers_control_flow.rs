@@ -844,9 +844,10 @@ impl Compiler {
     /// out of the registry: a branch's `sub` is lexical to the branch (#21848).
     // Cost: O(n), n = top-level statements.
     pub(super) fn branch_declares_routine(stmts: &[Stmt]) -> bool {
-        stmts
-            .iter()
-            .any(|s| matches!(s, Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. }))
+        stmts.iter().any(|s| {
+            matches!(s, Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. })
+                || super::helpers_ast_utils::is_lexical_rule_decl(s)
+        })
     }
 
     /// Compile an `if`/`unless`/`else` branch body wrapped in a `BlockLocalScope`

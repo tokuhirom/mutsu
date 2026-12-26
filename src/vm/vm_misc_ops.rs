@@ -206,6 +206,26 @@ impl Interpreter {
         (!declared).then_some(kind)
     }
 
+    /// The built-in operator `name` (`prefix:<->`) while it is wrapped.
+    // Cost: O(1), one relaxed load while no operator is wrapped.
+    #[inline]
+    pub(crate) fn wrapped_builtin_operator(&self, name: &str) -> Option<Value> {
+        if !crate::runtime::wrap_tables::inlined_routine_rewrapped() {
+            return None;
+        }
+        let handle = self
+            .dispatch
+            .wraps
+            .read()
+            .handle_routines
+            .get(name)
+            .cloned()?;
+        let ValueView::Sub(data) = handle.view() else {
+            return None;
+        };
+        self.has_wrap_chain(&data).then_some(handle)
+    }
+
     /// The routine that stands in for the built-in operator `op`: an only sub
     /// `infix:<op>` in scope, or the operator's own routine once it was
     /// wrapped. `None` for a multi, whose candidates join the built-in ones
@@ -226,20 +246,8 @@ impl Interpreter {
         if let Some(dispatcher) = self.lexical_operator_dispatcher(infix) {
             return super::vm_lex_import_builtin_op::routine_replacing_core(dispatcher);
         }
-        if wrapped {
-            let handle = self
-                .dispatch
-                .wraps
-                .read()
-                .handle_routines
-                .get(infix)
-                .cloned();
-            if let Some(handle) = handle
-                && let ValueView::Sub(data) = handle.view()
-                && self.has_wrap_chain(&data)
-            {
-                return Some(handle);
-            }
+        if let Some(handle) = self.wrapped_builtin_operator(infix) {
+            return Some(handle);
         }
         if !self.user_infix_override(infix) || self.has_multi_candidates_cached(infix) {
             return None;

@@ -55,7 +55,15 @@ impl Interpreter {
                 // does GP {...}; class K does P { }` (P, then GP). Their
                 // methods already transit into the class below; only the
                 // bodies were missing.
-                self.run_composed_role_ancestor_bodies(base_role_name, cx.name)?;
+                let (names, values): (Vec<String>, Vec<Value>) = role_param_values
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .unzip();
+                self.run_composed_role_ancestor_bodies(
+                    base_role_name,
+                    cx.name,
+                    &role.arguments_of_ancestors(&names, &values),
+                )?;
                 self.run_sibling_candidate_body(base_role_name, role, cx.name)?;
                 // A MOP-built role's body is a block, not deferred ops.
                 self.run_role_body_block(
