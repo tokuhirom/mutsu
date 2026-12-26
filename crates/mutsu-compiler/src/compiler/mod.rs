@@ -6259,10 +6259,11 @@ impl Compiler {
             // a user-defined method of the same name is not affected.
             //
             // `.List` copies into an immutable `List`; `.keys`/`.pairs`/
-            // `.antipairs`/`.kv` mint fresh keys and `Pair`s. Deliberately NOT
+            // `.antipairs` mint fresh keys and `Pair`s. Deliberately NOT
             // here: `.list` and `.values`, which raku iterates through the
             // source's own containers (`for @a.list { $_ = 5 }` and
-            // `for %h.values { $_ = 5 }` both write through).
+            // `for %h.values { $_ = 5 }` both write through), and `.kv`, every
+            // other item of which is such a container.
             Expr::MethodCall {
                 target, name, args, ..
             } if args.is_empty()
@@ -6272,7 +6273,8 @@ impl Compiler {
                     || *name == crate::sym!("antipairs")
                     || *name == crate::sym!("kv")) =>
             {
-                matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+                *name != crate::sym!("kv")
+                    && matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
                     || (*name != crate::sym!("keys")
                         && *name != crate::sym!("List")
                         && Self::is_literal_list_receiver(target)

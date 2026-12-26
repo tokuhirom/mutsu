@@ -118,6 +118,7 @@ impl Compiler {
     }
 
     /// Compile method call on variable target (needs writeback).
+    /// `lists_variable` says that the call is `$x.list`, not `@$x`.
     pub(super) fn compile_expr_method_on_var(
         &mut self,
         target: &Expr,
@@ -125,6 +126,7 @@ impl Compiler {
         args: &[Expr],
         modifier: &Option<char>,
         quoted: bool,
+        lists_variable: bool,
     ) {
         // `$bag.pairs` read for the containers: the variable is still the one
         // the weights are written back to.
@@ -289,6 +291,13 @@ impl Compiler {
             }
         }
         self.compile_expr(target);
+        // `$x.list` of a value that is no list holds `$x` itself.
+        if lists_variable
+            && Self::is_plain_lexical_name(&target_name)
+            && !self.is_readonly_param_operand(target)
+        {
+            self.emit_list_of_variable(&target_name);
+        }
         let arity = args.len() as u32;
         let arg_sources_idx = self.add_arg_sources_constant(args);
         let mname = name.resolve();
