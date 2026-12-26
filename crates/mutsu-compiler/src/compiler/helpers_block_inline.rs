@@ -872,14 +872,16 @@ impl Compiler {
                     _ => {}
                 }
             }
-            self.compile_stmt_sunk(stmt);
             // ADR-0052: a `given`/`when`/`default` statement nets one stack
             // value. A non-last one must be popped, or it would shadow the
             // block's real tail value (the stack top wins). The last one is
             // handled by the `stmt_nets_a_stack_value` arm above, which returns
             // before the trailing `LoadNil`.
-            if !is_last && Self::stmt_nets_a_stack_value(stmt) {
-                self.code.emit(OpCode::Pop);
+            if is_last {
+                self.unsunk_tail = true;
+                self.compile_stmt(stmt);
+            } else {
+                self.compile_stmt_discarding_value(stmt);
             }
         }
         // If last statement wasn't an expression, push Nil
