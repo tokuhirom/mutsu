@@ -60,7 +60,6 @@ both	S02-types/native	negation wraps around
 #23510	S02-types/native-int	the types Roast declares variables of are all there
 #23527	S02-types/quanthash-cases-2	hyper operators with a set on one side refuse a list that has an order
 both	S02-types/quanthash-cases-2	nothing can be grabbed from an empty one: Nil
-#23527	S02-types/quanthash-cases-2	setting, ++, -- and :delete, one after the other: what each gives and what is left
 both	S02-types/subset	a Capture is both Positional and Associative
 #23522	S02-types/type-cases	a deprecated sub and method are run, and the report names them
 both	S02-types/types-more	a Capture does Associative
@@ -97,7 +96,6 @@ both	S03-operators/more-operators	~<= and ~>= assign that, and bind as tightly a
 both	S03-operators/more-operators	~> 8 drops a character at the end
 both	S03-operators/programs	++ takes its variable before a superscript exponent does
 both	S03-operators/programs	a superscript exponent goes before ** on its right
-#23506	S03-operators/range-edges	a flip-flop counts from its start, in all its forms
 both	S03-operators/sets-typed	a Bag is properly under another if it is under it, and not equal
 both	S03-operators/sets-typed	equal, under and over, of operands of any kinds, by the weight of every key
 both	S03-sequence/basic	a geometric sequence may start below zero
@@ -134,7 +132,6 @@ both	S04-statements/leave-in-full	next and last end a do block, which then has n
 both	S04-statements/leave-in-full	redo begins the block again
 both	S04-statements/leave-in-full	so they do by its label
 both	S04-statements/leave-in-full	the LEAVE phasers run
-#23527	S04-statements/loops-in-full	the value of while, until and loop is the list of the values of the body, undefined ones too, and UNDO fires for those
 #23521	S04-statements/programs	loops that are refused, with the type of the exception
 both	S05-capture/alias	@x= puts the matches into a variable, declared with my or our, and captures nothing
 both	S05-capture/captures	a block that writes to another name leaves an alias as it is
@@ -427,8 +424,6 @@ both	S32-list/reduce	reduce of one element does not call a block that needs two
 #23482	S32-list/reduce	the sub and the method agree
 #23482	S32-list/reduce	the sum of a concatenation, and the sub
 both	S32-list/rotor	a gap after a group that went back over the one before it is counted from the end of that group
-#23516	S32-list/sort	minmax is the range between the ends of the order written out: of the whole, of one value, of parts put together
-#23516	S32-list/unique	unique, squish and repeated as a method, as a sub and in place
 both	S32-num/angles	both take whatever is Cool by its number, also a Complex one
 both	S32-num/angles	from-radians(UNIT) turns it back
 both	S32-num/angles	to-radians(UNIT) turns an angle into radians

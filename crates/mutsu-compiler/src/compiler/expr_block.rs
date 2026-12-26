@@ -956,6 +956,9 @@ impl Compiler {
                         });
                     }
                     if let Some(slot) = decl_slot {
+                        if Self::declares_quant_hash(name, custom_traits) {
+                            self.code.emit(OpCode::MarkBindContext);
+                        }
                         self.code.emit(OpCode::SetLocal(slot));
                     } else {
                         self.emit_slotless_declaration_store(name_idx);

@@ -14,3 +14,6 @@
   type when it is called from a block that runs later:
   `my &f = -> Bool $v { my sub get { $v }; my &g = { get() }; &g }; f(True)()` was
   `Any`. So were an untyped `is copy` parameter and a parameter given `Nil`.
+- `(my %x is SetHash = <a b c>)` as part of an expression holds the three
+  elements; the list was read as keys and values. The same for `BagHash`,
+  `MixHash`, `Set`, `Bag` and `Mix`.
