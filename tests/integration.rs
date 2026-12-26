@@ -14,8 +14,8 @@
 //! `tests/*.rs` file is declared by neither root, which would otherwise make
 //! a new test silently never run.
 
-mod accessor_store_lane_engages;
 mod my_enum_thread_registry_cow;
+mod object_lanes_engage;
 mod phase_step_kernel_engages;
 mod profile_doc;
 

@@ -904,6 +904,12 @@ impl Interpreter {
                 vm.type_matches_value_why_uncached(constraint, value, why)
             });
         }
+        // The type object of a nominal type: per (type, type) likewise.
+        if let Some(key) = self.type_object_matches_memo_key(value, constraint, constraint_sym) {
+            return self.memoized_instance_type_check(key, |vm| {
+                vm.type_matches_value_why_uncached(constraint, value, why)
+            });
+        }
         self.type_matches_value_why_uncached(constraint, value, why)
     }
 

@@ -121,4 +121,26 @@ impl Interpreter {
         self.nominal_memo_type_admitted(ty, true)
             .then_some((kind, ty, MemoCheck::ContainerMatches))
     }
+
+    /// The memo key for `type_matches_value(constraint, value)` when `value` is
+    /// the type object of a nominal type: like an instance, it matches by its
+    /// type's registered composition alone. The type's own name must pass the
+    /// admission the constraint does, so a type capture's stand-in, a subset,
+    /// an enum and a parameterization keep the full check.
+    // `constraint_sym`, when given, is `Symbol::intern(constraint)`.
+    // Cost: O(1) expected: one intern (none with `constraint_sym`), and an
+    // admission-table probe and a scope lookup for each of the two names.
+    pub(crate) fn type_object_matches_memo_key(
+        &mut self,
+        value: &Value,
+        constraint: &str,
+        constraint_sym: Option<Symbol>,
+    ) -> Option<(Symbol, Symbol, MemoCheck)> {
+        let ValueView::Package(name) = value.view() else {
+            return None;
+        };
+        let ty = constraint_sym.unwrap_or_else(|| Symbol::intern(constraint));
+        (self.nominal_memo_type_admitted(ty, true) && self.nominal_memo_type_admitted(name, false))
+            .then_some((name, ty, MemoCheck::TypeObjectMatches))
+    }
 }
