@@ -62,8 +62,8 @@ impl Interpreter {
     }
 
     /// Build the appropriate error for a typed-array initializer whose elements
-    /// fail the element type constraint. Native integer arrays produce an AdHoc
-    /// "Cannot unbox" error; boxed types produce X::TypeCheck::Assignment naming
+    /// fail the element type constraint. Native arrays produce an AdHoc
+    /// "cannot unbox" error; boxed types produce X::TypeCheck::Assignment naming
     /// the offending element.
     pub(super) fn typed_array_element_error(
         &mut self,
@@ -76,11 +76,7 @@ impl Interpreter {
             .first_array_element_mismatch(constraint, value)
             .unwrap_or_else(|| value.clone());
         if crate::runtime::native_types::is_native_array_element_type(base_constraint) {
-            return RuntimeError::new(format!(
-                "Cannot unbox a {} to {}.",
-                crate::runtime::value_type_name(&bad),
-                base_constraint,
-            ));
+            return crate::runtime::nqp_ops_coerce::cannot_unbox_to(base_constraint, &bad);
         }
         let name = var_name.unwrap_or("@");
         self.type_check_element_failure(name, constraint, &bad)

@@ -60,6 +60,24 @@ impl<'ast> Visit<'ast> for PatternVariables {
     }
 }
 
+/// Whether the pattern `tree` runs code of its own.
+// Cost: O(n), n = size of the tree.
+fn has_code(tree: &RegexTree) -> bool {
+    #[derive(Default)]
+    struct Code(bool);
+    impl<'ast> Visit<'ast> for Code {
+        fn visit_stmts(&mut self, _body: &'ast [Stmt]) {
+            self.0 = true;
+        }
+        fn visit_expr(&mut self, _expr: &'ast Expr) {
+            self.0 = true;
+        }
+    }
+    let mut code = Code::default();
+    walk_regex_tree(&mut code, tree);
+    code.0
+}
+
 impl Compiler {
     /// Push the closure of an assignment-form substitution's RHS
     /// (`s[pat] = EXPR`), which the `Subst` / `NonDestructiveSubst` op pops
@@ -111,7 +129,19 @@ impl Compiler {
         };
         let mut compiled = self.compile_closure_body(&params, &param_defs, &body);
         compiled.is_pointy_block = true;
-        let esc = self.escaping_position;
+        // Code of the pattern may assign a variable of the scope, which no op
+        // shows. The thunk is built before the match, so it has to share the
+        // variable's cell, as a closure that hands it to an `is rw` parameter.
+        let pattern_code = tree.is_some_and(has_code);
+        if pattern_code {
+            compiled.free_var_call_arg_syms = compiled
+                .free_var_syms
+                .iter()
+                .copied()
+                .filter(|sym| !sym.with_str(|name| matches!(name, "_" | "/" | "!" | "\u{a2}")))
+                .collect();
+        }
+        let esc = self.escaping_position || pattern_code;
         let cc_idx = self.add_closure_code_baked(compiled, esc);
         let idx = self.code.add_stmt(Stmt::SubDecl {
             is_hidden_from_backtrace: false,

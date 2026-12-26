@@ -22,6 +22,8 @@ pub enum AttrTrait {
     Required,
     /// `is default(EXPR)`.
     Default,
+    /// `is default` without a value, which stands for `is default(True)`.
+    BareDefault,
     /// `is built` / `is built(False)`.
     Built,
     /// `is DEPRECATED` / `is DEPRECATED("message")`.

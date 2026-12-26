@@ -1787,7 +1787,7 @@ impl Interpreter {
             return assigned;
         }
         // `method h is rw { %outer }`: the Array or Hash is the container.
-        if let Some(stored) = self.store_into_aggregate_lvalue(&method_result, value)? {
+        if let Some(stored) = self.store_into_returned_aggregate(&method_result, value)? {
             return Ok(stored);
         }
         // `@!a[-1]`: the store throws the error of the missing position.

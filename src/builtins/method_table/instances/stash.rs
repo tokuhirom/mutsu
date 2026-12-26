@@ -159,5 +159,9 @@ fn merge_symbols(
     if let Some(merged) = interp.module.merge_exporthow_symbols(args.first()?) {
         return Some(Ok(merged));
     }
-    Some(Ok(interp.merge_global_symbols(args.first()?)))
+    let symbols = args.first()?;
+    if let Some(answer) = interp.merge_second_unit(symbols) {
+        return Some(answer);
+    }
+    Some(Ok(interp.merge_global_symbols(symbols)))
 }

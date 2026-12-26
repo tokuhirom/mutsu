@@ -64,6 +64,16 @@ pub(super) fn unreadable_declaration(scope: &str, declared: &str) -> PError {
     PError::malformed(scope, declared)
 }
 
+/// Refuses `my foo ($a)`, whose type `foo` nothing declares. `declared` starts
+/// with the type.
+// Cost: O(n), n = length of the name.
+pub(super) fn refuse_undeclared_type(scope: &str, declared: &str) -> Result<(), PError> {
+    match qualified_ident(declared) {
+        Ok((after, name)) if !is_type(&name) => Err(undeclared_type(scope, &name, after)),
+        _ => Ok(()),
+    }
+}
+
 // Cost: O(1).
 fn is_type(name: &str) -> bool {
     crate::known_types::is_known_type_constraint(name) || simple::is_user_declared_type(name)

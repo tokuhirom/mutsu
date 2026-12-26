@@ -21,9 +21,12 @@
 //! The mainline of a unit, the body of a package and a code block in a regex
 //! run in place too. The closure of the first two leaves out what declares a
 //! type, a method or an import: that happened once, and a call of the block
-//! runs its statements.
+//! runs its statements. The mainline's block is named `<unit>`.
+//!
+//! The default of an attribute is a method without a name to rakudo, which
+//! both `&?BLOCK` and `&?ROUTINE` name there.
 
-use crate::ast::{Expr, ParamDef, RoutineDeclarator, Stmt, is_chain_clause};
+use crate::ast::{Expr, Literal, ParamDef, RoutineDeclarator, Stmt, is_chain_clause};
 use crate::ast_visit::{
     VisitMut, walk_expr_mut, walk_regex_node_mut, walk_stmt_mut, walk_stmts_mut,
 };
@@ -31,26 +34,27 @@ use crate::regex_tree::RegexNode;
 use std::cell::Cell;
 
 const NAME: &str = "?BLOCK";
+const ROUTINE: &str = "?ROUTINE";
 
 /// What the name of a closure this pass makes starts with.
 const CLOSURE: &str = "__mutsu_inline_block_";
 
 thread_local! {
-    /// Whether a tree made on this thread named `&?BLOCK`.
+    /// Whether a tree made on this thread named `&?BLOCK` or `&?ROUTINE`.
     static MENTIONED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Note that the tree being built names the code variable `name`.
 // Cost: O(1).
 pub(crate) fn note_code_var(name: &str) {
-    if name == NAME {
+    if name == NAME || name == ROUTINE {
         MENTIONED.with(|m| m.set(true));
     }
 }
 
 /// Give every block of `stmts` that runs in place and names `&?BLOCK` a
 /// closure to answer with.
-// Cost: O(1) while no tree of this thread named `&?BLOCK`, else O(n * d),
+// Cost: O(1) while no tree of this thread named one of the two, else O(n * d),
 // n = AST nodes, d = depth of nested blocks that run in place.
 pub(crate) fn lower_program(stmts: &mut Vec<Stmt>) {
     if MENTIONED.with(Cell::get) {
@@ -58,8 +62,29 @@ pub(crate) fn lower_program(stmts: &mut Vec<Stmt>) {
             frames: Vec::new(),
             made: 0,
         };
-        pass.in_place(stmts, is_declaration);
+        let unit = !matches!(
+            stmts.iter().find(|stmt| !matches!(stmt, Stmt::SetLine(..))),
+            Some(Stmt::Package { is_unit: true, .. })
+        );
+        if let Some((at, name)) = pass.in_place(stmts, is_declaration)
+            && unit
+        {
+            stmts.insert(at + 1, named(&name, "<unit>"));
+        }
     }
+}
+
+/// `&closure.set_name(NAME)`.
+// Cost: O(1).
+fn named(closure: &str, name: &str) -> Stmt {
+    Stmt::Expr(Expr::MethodCall {
+        target: Box::new(Expr::CodeVar(closure.to_string())),
+        name: crate::symbol::Symbol::intern("set_name"),
+        args: vec![Expr::Literal(Literal::str(name.to_string()))],
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    })
 }
 
 /// What the innermost block around the node being visited answers with.
@@ -68,6 +93,8 @@ enum Frame {
     HasOwn,
     /// A declared routine, which `&?ROUTINE` answers.
     Routine,
+    /// The default of an attribute, `written` this way: a method.
+    Default { written: Expr },
     /// The block runs in place; the closure's name once it is asked for.
     InPlace(Option<String>),
 }
@@ -88,24 +115,29 @@ impl Lower {
     /// `body`, a block that runs in place.
     // Cost: as `in_place`.
     fn block(&mut self, body: &mut Vec<Stmt>) {
-        self.in_place(body, runs_once);
+        let _ = self.in_place(body, runs_once);
     }
 
     /// `body`, the body of a package.
     // Cost: as `in_place`.
     fn package(&mut self, body: &mut Vec<Stmt>) {
-        self.in_place(body, is_declaration);
+        let _ = self.in_place(body, is_declaration);
     }
 
     /// `body`, statements that run in place. Their closure has no statement
-    /// that `left_out` names.
+    /// that `left_out` names. Answers where the closure is declared, and its
+    /// name.
     // Cost: O(n), n = size of the body, plus its visit.
-    fn in_place(&mut self, body: &mut Vec<Stmt>, left_out: fn(&Stmt) -> bool) {
+    fn in_place(
+        &mut self,
+        body: &mut Vec<Stmt>,
+        left_out: fn(&Stmt) -> bool,
+    ) -> Option<(usize, String)> {
         let written = body.clone();
         self.frames.push(Frame::InPlace(None));
         self.visit_stmts_mut(body);
         let Some(Frame::InPlace(Some(name))) = self.frames.pop() else {
-            return;
+            return None;
         };
         // A pointy block's parameters are declarations ahead of its body.
         let head = written
@@ -120,7 +152,8 @@ impl Lower {
         let mut again = written[head..].to_vec();
         again.retain(|stmt| !left_out(stmt));
         let closure = closure(params, again);
-        body.insert(head, declaration(name, closure));
+        body.insert(head, declaration(name.clone(), closure));
+        Some((head, name))
     }
 }
 
@@ -218,6 +251,38 @@ fn closure(params: Vec<String>, body: Vec<Stmt>) -> Expr {
         custom_traits: Default::default(),
         is_whatever_code: false,
         declarator: RoutineDeclarator::Block,
+    }
+}
+
+/// `method { DEFAULT }`, the default of an attribute as a method. Its
+/// `&?BLOCK` is itself.
+// Cost: O(n), n = size of `written`.
+fn default_method(written: &Expr) -> Expr {
+    let mut body = Stmt::Expr(written.clone());
+    let mut inside = Lower {
+        frames: vec![Frame::Routine],
+        made: 0,
+    };
+    walk_stmt_mut(&mut inside, &mut body);
+    let invocant = ParamDef {
+        is_invocant: true,
+        implicit_invocant: true,
+        ..ParamDef::blank("self".to_string())
+    };
+    let named = ParamDef {
+        slurpy: true,
+        ..ParamDef::blank("%_".to_string())
+    };
+    Expr::AnonSubParams {
+        params: vec!["self".to_string(), "%_".to_string()],
+        param_defs: vec![invocant, named],
+        return_type: None,
+        body: vec![body],
+        is_rw: false,
+        is_raw: false,
+        custom_traits: Default::default(),
+        is_whatever_code: false,
+        declarator: RoutineDeclarator::Method,
     }
 }
 
@@ -324,8 +389,20 @@ impl VisitMut for Lower {
             | Stmt::RuleDecl { .. }
             | Stmt::ProtoToken { .. }
             | Stmt::ProtoDecl { .. }
-            | Stmt::HasDecl { .. }
             | Stmt::Whenever { .. } => self.within(Frame::HasOwn, |pass| walk_stmt_mut(pass, stmt)),
+            Stmt::HasDecl {
+                default,
+                default_is_trait,
+                ..
+            } => {
+                let frame = match default {
+                    Some(written) if !*default_is_trait => Frame::Default {
+                        written: written.clone(),
+                    },
+                    _ => Frame::HasOwn,
+                };
+                self.within(frame, |pass| walk_stmt_mut(pass, stmt))
+            }
             Stmt::Package { body, .. }
             | Stmt::PackageRuntimeBody { body, .. }
             | Stmt::ClassDecl { body, .. }
@@ -357,11 +434,18 @@ impl VisitMut for Lower {
     }
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        if let Expr::CodeVar(name) = expr
+            && (name == NAME || name == ROUTINE)
+            && let Some(Frame::Default { written }) = self.frames.last()
+        {
+            *expr = default_method(written);
+            return;
+        }
         match expr {
             Expr::CodeVar(name) if name == NAME => {
                 let made = &mut self.made;
                 match self.frames.last_mut() {
-                    Some(Frame::Routine) => *name = "?ROUTINE".to_string(),
+                    Some(Frame::Routine) => *name = ROUTINE.to_string(),
                     Some(Frame::InPlace(closure)) => {
                         *name = closure
                             .get_or_insert_with(|| {
@@ -370,7 +454,7 @@ impl VisitMut for Lower {
                             })
                             .clone();
                     }
-                    Some(Frame::HasOwn) | None => {}
+                    Some(Frame::HasOwn | Frame::Default { .. }) | None => {}
                 }
             }
             Expr::Try { body, catch } => {

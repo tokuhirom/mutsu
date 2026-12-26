@@ -691,7 +691,8 @@ impl Interpreter {
         // Another thread loading the same module finishes first (ADR-17216).
         let _claim = self.claim_module_load(module);
         if self.module.world.loaded_modules.read().contains(module)
-            && self.module_still_registered(module)
+            && (super::second_unit::is_second_unit_name(module)
+                || self.module_still_registered(module))
         {
             return Ok(false);
         }
@@ -879,7 +880,12 @@ impl Interpreter {
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(Some(
             crate::symbol::Symbol::intern(&source_path.to_string_lossy()),
         ));
-        let mut module_unit = super::module_bytecode::ModuleUnit::claim(self, &source_path);
+        // A second unit runs a tree of its own (`second_unit`): no cache.
+        let mut module_unit = if super::second_unit::is_second_unit_name(module) {
+            None
+        } else {
+            super::module_bytecode::ModuleUnit::claim(self, &source_path)
+        };
         // ADR-12026 §2.1: a precompilation entry for this exact source carries
         // the parse effects, the load facts and the AST its compile saw, so a
         // load that finds one parses nothing and reads no AST cache.
@@ -935,6 +941,7 @@ impl Interpreter {
                 if parse_effects {
                     module_unit = None;
                 }
+                self.separate_second_unit(module, &source_path, &mut stmts);
                 // The module's own `use`s loaded while it parsed (ADR-17558),
                 // ahead of the body window below that tells the module's
                 // bindings from its importer's. What those loads left in the
@@ -1301,6 +1308,7 @@ impl Interpreter {
             // with -- or silently overwrite -- a same-named one the loading
             // scope already declared.
             let hidden_toplevel = self.hide_toplevel_global_routines();
+            let hidden_first_unit = self.hide_first_unit_routines(module);
             let functions_before_body = std::sync::Arc::clone(&self.types.routines().functions);
             // The importer's hoisted `multi`s are already registered; they are
             // lexical to it and must not take part in this module's dispatch
@@ -1954,6 +1962,7 @@ impl Interpreter {
             // ran to completion -- a partial/aborted load must not leave them
             // hidden.
             self.restore_toplevel_global_routines(hidden_toplevel);
+            self.restore_first_unit_routines(hidden_first_unit);
             // Invalidate name-keyed resolution caches.
             self.invalidate_fn_resolution_since(&fn_keys_before_epilogue);
             // The export below (`sub EXPORT`, hidden export routines coming

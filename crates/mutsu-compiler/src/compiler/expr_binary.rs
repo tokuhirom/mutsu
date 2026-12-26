@@ -634,6 +634,12 @@ impl Compiler {
         // Whether the Pair's value is the container `right` names. Not when the
         // reader of the Pair copies the value (`copied_pairs`).
         let takes_container = matches!(op, TokenKind::FatArrow) && !self.copied_pairs;
+        // `key => ($x)` is `key => $x`.
+        let right = if takes_container {
+            Self::ungrouped_variable(right)
+        } else {
+            right
+        };
 
         // `key => $var`: capture the RHS scalar variable's container so the
         // Pair's value aliases `$var` (Raku write-through, S02:1704). Tag the
@@ -729,6 +735,7 @@ impl Compiler {
                 || matches!(right.peel_parens(), Expr::CompoundAssign { .. })
                 || Self::is_accessor_shaped_source(right.peel_parens())
                 || Self::assigns_to_element(right)
+                || Self::assigns_through_accessor(right)
                 || Self::is_block_argument(right.peel_parens()))
         {
             self.compile_expr(left);

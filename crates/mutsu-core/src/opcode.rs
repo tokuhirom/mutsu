@@ -944,8 +944,28 @@ pub struct RuntimeHasDeclSpec {
 pub const CLIENT_CALLER_DEPTH: u32 = u32::MAX;
 
 /// Where the literal half of a call site's `literal_native_args` mask
-/// starts: bit `i` marks a native argument, bit `16 + i` a literal one.
+/// starts: bit `i` marks a native argument, bit `16 + i` a literal one, and
+/// both together an unsigned native one ([`unsigned_native_bits`]).
 pub const LITERAL_MASK_SHIFT: u32 = 16;
+
+/// The bits of a `literal_native_args` mask that mark argument `position` as an
+/// unsigned native value; none past the positions the mask has room for.
+// Cost: O(1).
+pub const fn unsigned_native_bits(position: usize) -> u32 {
+    if position < LITERAL_MASK_SHIFT as usize {
+        (1 << position) | (1 << (position as u32 + LITERAL_MASK_SHIFT))
+    } else {
+        0
+    }
+}
+
+/// Whether the mask `literal_native_args` marks argument `position` as an
+/// unsigned native value.
+// Cost: O(1).
+pub const fn marks_unsigned_native(literal_native_args: u32, position: usize) -> bool {
+    let bits = unsigned_native_bits(position);
+    bits != 0 && literal_native_args & bits == bits
+}
 
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
@@ -1441,6 +1461,8 @@ pub enum HeldCells {
     List,
     /// The same, with a `Buf` left as it is.
     ArrayList,
+    /// The Pairs of a Hash, which share the containers of its values.
+    Pairs,
     /// A Seq of the element cells of an Array, a List or a Seq; any other
     /// value itself.
     ListedSeq,

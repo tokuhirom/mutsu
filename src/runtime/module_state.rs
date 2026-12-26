@@ -90,6 +90,9 @@ pub(crate) struct ModuleWorld {
     /// compunit-private and are never secluded.
     pub(crate) prelude_sub_names: WorldTable<HashSet<Symbol>>,
     pub(crate) loaded_modules: WorldTable<HashSet<String>>,
+    /// The modules loaded from a second file of one name
+    /// (`runtime::second_unit`).
+    pub(crate) second_units: crate::runtime::world_cell::WorldCell<super::second_unit::SecondUnits>,
     /// The lexical pad `CompUnit::Handle.unit` answers for each loaded unit,
     /// built on the first ask so every later ask returns the same `Hash` and
     /// the same Pod objects (`at-unit($cu, '$=pod')[0] === $pod`).
@@ -301,6 +304,7 @@ impl ModuleWorld {
         Self {
             load_claims: Arc::clone(&self.load_claims),
             loaded_modules: self.loaded_modules.share(),
+            second_units: self.second_units.share(),
             loaded_unit_pads: self.loaded_unit_pads.share(),
             module_registered_functions: self.module_registered_functions.share(),
             module_registered_protos: self.module_registered_protos.share(),

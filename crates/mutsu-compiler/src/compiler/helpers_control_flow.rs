@@ -281,7 +281,10 @@ impl Compiler {
                         self.rw_tail_branch = !self.rw_tail_elems_only;
                         self.compile_tail_stmt_value(stmt);
                     }
-                    Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
+                    Stmt::Expr(expr) => {
+                        self.with_stmt_root(|c| c.compile_expr(expr));
+                        self.keep_returned_slice(expr);
+                    }
                     Stmt::If {
                         cond,
                         then_branch,

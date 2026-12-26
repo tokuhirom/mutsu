@@ -139,7 +139,7 @@ impl StrayFinder {
     /// The first placeholder directly in `body` that is not a variable.
     // Cost: O(n), n = size of the body's own placeholder scope.
     fn first_in(&mut self, body: &[Stmt]) -> Option<String> {
-        let found = super::collect_unattached_placeholders(body)
+        let found = super::collect_undeclared_placeholders(body)
             .into_iter()
             .find(|ph| !self.declared.has(ph))?;
         self.line = line_of(body, &found).unwrap_or(self.line);
@@ -162,7 +162,7 @@ impl StrayFinder {
         let Some(blocks) = &mut self.blocks else {
             return;
         };
-        let reads = super::collect_unattached_placeholders(body);
+        let reads = super::collect_undeclared_placeholders(body);
         let own = OuterArgs {
             array: !self.declared.array && reads.iter().any(|ph| ph == "@_"),
             hash: !self.declared.hash && reads.iter().any(|ph| ph == "%_"),

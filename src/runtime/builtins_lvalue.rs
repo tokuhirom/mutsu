@@ -393,16 +393,8 @@ impl Interpreter {
         if let Some(stored) = self.store_into_quanthash_lvalue(&result, value.clone()) {
             return stored;
         }
-        if let Some(stored) = self.store_into_aggregate_lvalue(&result, value.clone())? {
+        if let Some(stored) = self.store_into_returned_aggregate(&result, value)? {
             return Ok(stored);
-        }
-        // A `List` of containers (an `is raw` routine's `(x, y)` tail, or the
-        // `nqp::p6bindattrinvres(nqp::create(List), List, '$!reified', $buf)`
-        // a postcircumfix builds from `AT-KEY` containers) is a list
-        // assignment into each element: rakudo's `List.STORE`
-        // (Rakudo::Slippy::Semilist's `%h{||@a} = 42`, #21875).
-        if is_list_of_containers(&result) {
-            return self.assign_to_expression_value(result, value);
         }
         // Assigning to a Failure uses it: `f() = 7` throws what `f` failed with.
         if let Some(thrown) = self.element_failure_error(&result) {
@@ -417,13 +409,30 @@ impl Interpreter {
     }
 
 
+    /// [`Self::store_into_aggregate_lvalue`] for what a call or an expression
+    /// answered, where a `List` is an assignment target too: `sub f { ($x, $y)
+    /// }; f() = 3, 4`, and the List a postcircumfix builds from `AT-KEY`
+    /// containers (Rakudo::Slippy::Semilist's `%h{||@a} = 42`, #21875).
+    // Cost: O(n), n = elements stored.
+    pub(crate) fn store_into_returned_aggregate(
+        &mut self,
+        result: &Value,
+        value: Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if matches!(result.view(), ValueView::Array(_, crate::value::ArrayKind::List)) {
+            self.store_into_bound_positional(result, &value)?;
+            return Ok(Some(result.clone()));
+        }
+        self.store_into_aggregate_lvalue(result, value)
+    }
+
     /// A real `Array`/`Hash` IS a container, so `f(@a) = (7, 8)` for
     /// `sub f(\x) is raw { x }` is a *list assignment into it* — the same rule
     /// `@a = (7, 8)` follows — not a rebinding of the routine's result.
     /// Replacing the contents in place keeps every other share of the container
-    /// (the caller's `@a`) pointing at the new elements. An immutable
-    /// `List`/`ItemList` is deliberately excluded: Rakudo refuses `f((1, 2)) = 3`
-    /// with "Cannot modify an immutable List".
+    /// (the caller's `@a`) pointing at the new elements. A `List` is assigned
+    /// element by element, and one that is no container is refused by its own
+    /// name: `f((1, 2)) = 3` is "Cannot modify an immutable Int (1)".
     ///
     /// `None` when `result` is not such an aggregate, so a caller that has a
     /// further chain to try can go on trying it. A Hash refuses an initializer
@@ -1356,32 +1365,6 @@ fn value_has_proxy_seen(
         ValueView::Pair(_, v) => value_has_proxy_seen(v, seen),
         ValueView::ValuePair(k, v) => {
             value_has_proxy_seen(k, seen) || value_has_proxy_seen(v, seen)
-        }
-        _ => false,
-    }
-}
-
-/// The write half of `f() = value` once the routine has run: the routine
-/// handed back a container (ADR-0059) and `value` is stored through it, or
-/// it handed back a plain value and the assignment is `X::Assignment::RO`
-/// with Rakudo's `Cannot modify an immutable <Type> (<value>)` wording.
-/// Whether `value` is a non-empty `List` (not a real `Array`) every
-/// element of which is a container a store can write through.
-// Cost: O(k), k = elements.
-pub(crate) fn is_list_of_containers(value: &Value) -> bool {
-    match value.view() {
-        ValueView::Array(items, kind)
-            if !kind.is_real_array() && kind != crate::value::ArrayKind::Shaped =>
-        {
-            !items.is_empty()
-                && items.iter().all(|v| {
-                    matches!(
-                        v.view(),
-                        ValueView::ContainerRef(_)
-                            | ValueView::Proxy { .. }
-                            | ValueView::HashEntryRef { .. }
-                    )
-                })
         }
         _ => false,
     }
