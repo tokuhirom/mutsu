@@ -9,6 +9,7 @@
 use super::Env;
 use crate::symbol::Symbol;
 use crate::value::Value;
+use std::sync::Arc;
 
 impl Env {
     /// A type namespace binding in this frame or its lexical outer, never
@@ -145,6 +146,43 @@ impl Env {
             cur = cur.parent.as_deref()?;
         }
         cur.parent.as_deref()?.get_sym_in_tiers(key)
+    }
+
+    /// Move the caller's variable `key` from the plain value `old` into
+    /// `cell`, in `caller` (the env the return restores) and in the running
+    /// frame's own view of the caller: the two share their entries until one
+    /// is written, so a cell put in `caller` alone leaves a callee that reads
+    /// the variable by name with the old value (#24382). Only `caller` changes
+    /// when the frame has no caller above it, or sees another binding of
+    /// `key` there.
+    // Cost: O(d), d = the running frame's tiers, plus the copy-on-write of the
+    // caller's innermost tier (twice only when the chain was flattened).
+    pub fn box_caller_binding(&mut self, key: Symbol, old: &Value, cell: &Value, caller: &mut Env) {
+        let view = self
+            .caller_view_mut()
+            .filter(|view| view.inner.get(&key).is_some_and(|v| v.same_binding(old)));
+        let Some(view) = view else {
+            caller.insert_sym(key, cell.clone());
+            return;
+        };
+        let shared = Arc::ptr_eq(&view.inner, &caller.inner);
+        caller.insert_sym(key, cell.clone());
+        let view = Arc::make_mut(view);
+        if shared {
+            view.inner = Arc::clone(&caller.inner);
+        } else {
+            view.insert_sym(key, cell.clone());
+        }
+    }
+
+    /// The env the running frame was pushed over: its view of the caller.
+    // Cost: O(d), d = the running frame's tiers.
+    fn caller_view_mut(&mut self) -> Option<&mut Arc<Env>> {
+        let parent = self.parent.as_mut()?;
+        if self.frame_root {
+            return Some(parent);
+        }
+        Arc::make_mut(parent).caller_view_mut()
     }
 
     /// `key` as the CALLER sees it: skip the running call frame's tiers (down

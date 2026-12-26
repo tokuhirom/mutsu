@@ -9,6 +9,27 @@
 use super::super::*;
 use super::regex_grammar_cursor::RuleSelf;
 
+/// The read of the variable a declaration calls `name`.
+fn variable_read(name: &str) -> Expr {
+    match name.split_at_checked(1) {
+        Some(("&", rest)) => Expr::CodeVar(rest.to_string()),
+        Some(("@", rest)) => Expr::ArrayVar(rest.to_string()),
+        Some(("%", rest)) => Expr::HashVar(rest.to_string()),
+        _ => Expr::Var(name.to_string()),
+    }
+}
+
+/// The key a pattern keeps the variable `read` names under.
+fn variable_key(read: &Expr) -> Option<String> {
+    match read {
+        Expr::CodeVar(name) => Some(format!("&{name}")),
+        Expr::ArrayVar(name) => Some(format!("@{name}")),
+        Expr::HashVar(name) => Some(format!("%{name}")),
+        Expr::Var(name) => Some(name.clone()),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// Run one `CodeAssertion` atom `atom` at `pos`: the position it leaves the
     /// cursor at and the capture delta it adds (the `:my` lexicals it wrote and
@@ -190,6 +211,52 @@ impl Interpreter {
         crate::runtime::utils::shape_value_for_sigiled_target(name, &v)
     }
 
+    /// Run `body`, a declaration of a pattern or its initializer, with the
+    /// pattern's variables installed, and answer its value: that of `variable`
+    /// afterwards when one is given. What it assigns goes on to the variables
+    /// of the pattern (`new_caps`) and of the code around it.
+    // Cost: O(v) besides the run, v = variables of the pattern.
+    fn regex_declaration_value(
+        &mut self,
+        body: &[Stmt],
+        variable: Option<&str>,
+        current_caps: &RegexCaptures,
+        new_caps: &mut RegexCaptures,
+    ) -> Value {
+        let mut saved: Vec<(String, Option<Value>)> = Vec::new();
+        for (k, v) in current_caps
+            .regex_vars()
+            .iter()
+            .chain(new_caps.regex_vars())
+        {
+            saved.push((k.clone(), self.env.get(k).cloned()));
+            self.env.insert(k.clone(), v.clone());
+        }
+        let mut writes: Vec<String> = Vec::new();
+        let in_code = std::mem::replace(&mut self.regex_state.in_regex_code_block, true);
+        let result = self.eval_block_value_reporting_writes(body, &mut writes);
+        self.regex_state.in_regex_code_block = in_code;
+        let value = match variable {
+            Some(name) => self.env.get(name).cloned().unwrap_or(Value::NIL),
+            None => result.unwrap_or(Value::NIL),
+        };
+        let scoped: Vec<String> = saved.iter().map(|(name, _)| name.clone()).collect();
+        for name in writes.iter().filter(|name| scoped.contains(name)) {
+            if let Some(now) = self.env.get(name).cloned() {
+                new_caps.regex_vars_mut().insert(name.clone(), now);
+            }
+        }
+        self.writeback_assertion_free_var_writes(&writes, &scoped);
+        // The last saved entry of a name declared twice is the newest one.
+        for (k, orig) in saved.into_iter().rev() {
+            match orig {
+                Some(prev) => self.env.insert(k, prev),
+                None => self.env.remove(&k),
+            };
+        }
+        value
+    }
+
     fn regex_var_decl_run(
         &mut self,
         code: &str,
@@ -284,7 +351,37 @@ impl Interpreter {
             // shape run together below over an isolated copy of the
             // env, and are harvested by an env diff.
             let mut scratch_stmts: Vec<Stmt> = Vec::new();
+            // The code of what is declared by running all the clause at once:
+            // its routines, and the variables of a `my (&x, $y)`.
+            let mut declared: Vec<Expr> = Vec::new();
             for stmt in stmts.iter() {
+                if let Stmt::DestructureGroup(parts) = stmt {
+                    let variables: Vec<Expr> = parts
+                        .iter()
+                        .filter_map(|part| match part {
+                            Stmt::VarDecl { name, .. } if !name.starts_with("@__") => {
+                                Some(variable_read(name))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    if variables.iter().any(|v| matches!(v, Expr::CodeVar(_))) {
+                        declared.extend(variables);
+                        continue;
+                    }
+                }
+                if let Stmt::SubDecl {
+                    name,
+                    name_expr: None,
+                    ..
+                }
+                | Stmt::ProtoDecl { name, .. } = stmt
+                {
+                    if !declared.iter().any(|v| matches!(v, Expr::CodeVar(n) if name.with_str(|s| s == n))) {
+                        declared.push(Expr::CodeVar(name.resolve()));
+                    }
+                    continue;
+                }
                 let Stmt::VarDecl {
                     name,
                     expr,
@@ -309,15 +406,6 @@ impl Interpreter {
                     scratch_stmts.push(stmt.clone());
                     continue;
                 }
-                let mut saved: Vec<(String, Option<Value>)> = Vec::new();
-                for (k, v) in current_caps
-                    .regex_vars()
-                    .iter()
-                    .chain(new_caps.regex_vars())
-                {
-                    saved.push((k.clone(), self.env.get(k).cloned()));
-                    self.env.insert(k.clone(), v.clone());
-                }
                 let v = if *is_our {
                     // `:our $var = ...;` is a real package-scoped
                     // declaration, not merely a regex-local lexical
@@ -334,12 +422,16 @@ impl Interpreter {
                     // interpreter), so a method-calling initializer
                     // still dispatches correctly, same as the
                     // plain-expr branch below.
-                    let _ = self.eval_block_value(std::slice::from_ref(stmt));
-                    self.env.get(name).cloned().unwrap_or(Value::NIL)
+                    let run = std::slice::from_ref(stmt);
+                    self.regex_declaration_value(run, Some(name), current_caps, &mut new_caps)
                 } else {
-                    let v = self
-                        .eval_block_value(&[Stmt::Expr(expr.clone())])
-                        .unwrap_or(Value::NIL);
+                    let run = [Stmt::Expr(expr.clone())];
+                    let v = self.regex_declaration_value(&run, None, current_caps, &mut new_caps);
+                    // An unset `&x` is the type its values have, which an
+                    // assignment replaces.
+                    if !*has_initializer && name.starts_with('&') {
+                        Value::package(crate::sym!("Callable"))
+                    } else
                     // `:my @segs = LIST` is an Array assignment: a List that
                     // reifies as it is read (`.map(...).list`, #21063) is read
                     // whole and copied into a fresh Array whose elements the
@@ -351,13 +443,21 @@ impl Interpreter {
                         v
                     }
                 };
-                for (k, orig) in saved {
-                    match orig {
-                        Some(prev) => self.env.insert(k, prev),
-                        None => self.env.remove(&k),
-                    };
-                }
                 new_caps.regex_vars_mut().insert(name.clone(), v);
+            }
+            // A routine is kept as the code object `&name` reads, like a
+            // `:my &name`: its registration ends with the block that ran it.
+            if !declared.is_empty() {
+                let names: Vec<String> = declared.iter().filter_map(variable_key).collect();
+                let mut run = stmts.to_vec();
+                run.push(Stmt::Expr(Expr::ArrayLiteral(declared)));
+                let values = self.regex_declaration_value(&run, None, current_caps, &mut new_caps);
+                let values = values.as_list_items().unwrap_or_default();
+                for (name, value) in names.into_iter().zip(values.iter()) {
+                    new_caps
+                        .regex_vars_mut()
+                        .insert(name, value.clone().into_deref());
+                }
             }
             if scratch_stmts.is_empty() {
                 for (k, orig) in capture_saved {
@@ -450,15 +550,6 @@ impl Interpreter {
             &target,
             &matched_so_far,
         )?;
-        if !self.monkey_see_no_eval()
-            && crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(&source)
-        {
-            super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-                *e.borrow_mut() =
-                    Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error());
-            });
-            return None;
-        }
         let parsed = if ignore_case {
             // An `:i` in force around the atom holds inside its pattern too.
             self.parse_regex(&format!(":i {source}"))

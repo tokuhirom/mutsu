@@ -37,7 +37,7 @@ impl Interpreter {
     /// and log it the same way `writeback_persist_always` does, so the
     /// smartmatch/match-operator call site's `writeback_match_locals`
     /// reconciles the caller's compiled local slot.
-    pub(super) fn persist_embedded_my_decls(
+    pub(crate) fn persist_embedded_my_decls(
         &mut self,
         caps: &RegexCaptures,
         already_handled: &HashSet<String>,
@@ -446,6 +446,21 @@ pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, Str
         }
         let after_name = &after_colon[name_len..];
         let body = after_name.trim_start();
+        // `:my &x = …` and `:my sub f …` are evaluated where the matcher
+        // reaches them: the block that would run them here puts the `&` names
+        // back as it ends, and the atom keeps them among the match's variables.
+        if matches!(decl_name, "my" | "our")
+            && (body.starts_with('&')
+                || body.strip_prefix('(').is_some_and(|list| {
+                    list.split(')').next().is_some_and(|names| names.contains('&'))
+                })
+                || ["sub", "multi", "proto", "only"].iter().any(|word| {
+                    body.strip_prefix(word)
+                        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+                }))
+        {
+            break;
+        }
         let scoped_token_decl = matches!(decl_name, "my" | "our" | "state")
             && (body.starts_with("token ")
                 || body.starts_with("regex ")

@@ -50,6 +50,7 @@
 //! its block has used or declared before it (`placeholder.rs`).
 
 mod attribute_default;
+mod equivalent_multis;
 mod errors;
 mod heredoc;
 mod literal_type;
@@ -59,6 +60,7 @@ mod redeclared;
 mod redeclared_type;
 mod visit;
 
+pub(in crate::parser) use equivalent_multis::EquivalentMulti;
 pub use errors::{
     NO_BIND_TARGET, core_term_rebind, infix_after_routine_error, non_placeholder_error,
     scope_diagnostic_error, term_rebind_error,
@@ -92,6 +94,8 @@ struct Scope {
     own_packages: HashSet<String>,
     /// The numeric types, with their smileys, of the scalars it declares.
     numeric_types: std::collections::HashMap<String, (literal_type::NumericType, &'static str)>,
+    /// Its `multi sub` candidates.
+    multis: equivalent_multis::Multis,
     kind: ScopeKind,
 }
 
@@ -122,6 +126,7 @@ impl Scope {
             types: std::collections::HashMap::new(),
             own_packages: HashSet::new(),
             numeric_types: std::collections::HashMap::new(),
+            multis: Default::default(),
             kind: ScopeKind::Block,
         }
     }
@@ -158,6 +163,9 @@ pub enum ScopeDiagnostic {
     },
     /// `X::Redeclaration` of the routine `(name, line)`.
     RedeclaredRoutine(String, i64),
+    /// `X::Declaration::Scope::Multi` on `line`: an `our multi` without a
+    /// `proto`.
+    OurMulti(i64),
     /// `X::Redeclaration` of the method `(name, line)`.
     RedeclaredMethod(String, i64),
     /// `X::Syntax::Number::LiteralType`.
@@ -203,6 +211,10 @@ struct Ctx {
     watches: Vec<heredoc::Watch>,
     /// The variables declared again, in source order.
     worries: Vec<RedeclarationWorry>,
+    /// Whether the unit has imported a module.
+    imports: bool,
+    /// The `multi sub` candidates that tie, scope by scope.
+    equivalent_multis: Vec<EquivalentMulti>,
     /// The types declared in packages.
     package_types: redeclared_type::PackageTypes,
 }
@@ -362,6 +374,8 @@ impl UnitScan {
             heredocs: Vec::new(),
             watches: Vec::new(),
             worries: Vec::new(),
+            imports: false,
+            equivalent_multis: Vec::new(),
             package_types: Default::default(),
         };
         ctx.imply_unit_names();
@@ -373,6 +387,7 @@ impl UnitScan {
     // scope depth, w = watches.
     pub(in crate::parser) fn finish(&mut self) {
         self.0.finish_heredocs();
+        self.0.settle_multis();
     }
 
     /// The unit's next top-level statement.
@@ -385,6 +400,14 @@ impl UnitScan {
     // Cost: O(1).
     pub(in crate::parser) fn take_worries(&mut self) -> Vec<RedeclarationWorry> {
         std::mem::take(&mut self.0.worries)
+    }
+
+    /// The `multi sub` candidates that tie, in source order.
+    // Cost: O(w log w), w = the worries.
+    pub(in crate::parser) fn take_equivalent_multis(&mut self) -> Vec<EquivalentMulti> {
+        let mut worries = std::mem::take(&mut self.0.equivalent_multis);
+        worries.sort_by_key(|worry| worry.at);
+        worries
     }
 
     /// The first offense found so far.
@@ -446,6 +469,7 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     ctx.note_var_decl(stmt);
     ctx.check_redeclared_variable(stmt);
     ctx.check_declared_literal(stmt);
+    ctx.note_multi_type_constant(stmt);
     let Stmt::VarDecl {
         anonymous: _,
         name,
