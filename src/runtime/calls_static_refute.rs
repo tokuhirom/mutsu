@@ -79,8 +79,9 @@ impl Interpreter {
     }
 
     /// `err`, which binding the parameters of the closure `data` ended in:
-    /// one of a named routine is reported inside it, as a by-name call's is.
-    // Cost: as `attach_callee_frame_backtrace`.
+    /// one of a routine is reported inside it, as a by-name call's is, an
+    /// anonymous one included (`in sub  at ...`).
+    // Cost: O(1) amortized; the backtrace renders only when read.
     #[cold]
     pub(crate) fn binder_error_in_closure(
         &mut self,
@@ -88,9 +89,33 @@ impl Interpreter {
         data: &crate::value::SubData,
         cc: &crate::opcode::CompiledCode,
     ) -> RuntimeError {
-        if cc.is_routine && !data.name.as_str().is_empty() && !err.has_backtrace() {
-            self.attach_callee_frame_backtrace(&mut err, data.package, data.name.as_str());
+        if !cc.is_routine || err.has_backtrace() {
+            return err;
         }
+        if !data.name.as_str().is_empty() {
+            self.attach_callee_frame_backtrace(&mut err, data.package, data.name.as_str());
+            return err;
+        }
+        self.push_routine_with_visibility(
+            data.package,
+            crate::vm::frame_name(data.name),
+            self.current_source_line(),
+            self.executing_source_file_sym(),
+            data.source_file,
+            cc.is_hidden_from_backtrace,
+            cc as *const crate::opcode::CompiledCode as usize,
+            false,
+        );
+        if let Some(kind) = data.env.get("__mutsu_callable_type") {
+            self.show_top_routine_as_declared(kind);
+        }
+        let saved_line = self.cur_source_line;
+        if let Some(line) = cc.source_line {
+            self.cur_source_line = line as _;
+        }
+        self.attach_binder_backtrace(&mut err);
+        self.cur_source_line = saved_line;
+        self.pop_routine();
         err
     }
 

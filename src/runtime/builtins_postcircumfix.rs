@@ -290,7 +290,7 @@ impl Interpreter {
             "[; ]" => "postcircumfix:<[; ]>",
             _ => "postcircumfix:<{; }>",
         };
-        let no_match = |this: &Self| {
+        let no_match = |this: &mut Self| {
             let mut call_args = vec![target.clone(), index.clone()];
             call_args.extend(adverbs.iter().cloned());
             this.multi_no_match_error(op, &call_args)
