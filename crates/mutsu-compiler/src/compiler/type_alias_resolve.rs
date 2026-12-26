@@ -178,12 +178,14 @@ impl Compiler {
         for piece in tc.split_inclusive(is_separator) {
             let word = piece.trim_end_matches(is_separator);
             let kept = !parameterized && piece.ends_with('[');
+            let (base, _) = crate::value::missing_param::strip_type_smiley(word);
+            let member = self.written_lexical_member(base);
             match self
                 .written_param_type(word)
+                .or(member.as_deref())
                 .filter(|n| !kept && n.contains('\u{0}'))
             {
                 Some(registered) => {
-                    let (base, _) = crate::value::missing_param::strip_type_smiley(word);
                     written.push_str(registered);
                     written.push_str(&piece[base.len()..]);
                     renamed = true;
