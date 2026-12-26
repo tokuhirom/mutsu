@@ -15,23 +15,18 @@ pub(crate) enum PromiseChain {
 }
 
 impl Interpreter {
-    pub(crate) fn as_exception_value(value: Value) -> Value {
-        if matches!(
-            value.view(),
-            ValueView::Instance { class_name, .. }
-                if class_name.as_str().contains("Exception")
-                    || class_name.as_str().starts_with("X::")
-        ) {
+    /// `value` as the exception it is reported by: an exception itself, any
+    /// other value as the payload of an `X::AdHoc`.
+    // Cost: O(d), d = the MRO of its class; O(n) more to wrap a value of n chars.
+    pub(crate) fn as_exception_value(&mut self, value: Value) -> Value {
+        if !crate::value::failure_class::is_failure_value(&value)
+            && crate::runtime::promise_errors::exception_instance_of(&value)
+                .is_some_and(|object| self.types.value_is_exception_instance(&object))
+        {
             return value;
         }
-        let msg = value.to_string_value();
-        let mut attrs = HashMap::new();
-        attrs.insert("payload".to_string(), value);
-        attrs.insert("message".to_string(), Value::str(msg));
-        Value::make_instance(crate::sym!("X::AdHoc"), attrs)
+        crate::runtime::promise_errors::adhoc_of(value)
     }
-
-
 
     /// Resolve a callback result into the new promise, keeping on success,
     /// breaking on error.
@@ -343,7 +338,7 @@ impl Interpreter {
             Ok(None) => Err(channel_receive_closed_error()),
             Ok(Some(value)) => Ok(value),
             Err(cause) => {
-                let ex = Self::as_exception_value(cause);
+                let ex = crate::runtime::promise_errors::promise_cause_value(cause);
                 let mut err = RuntimeError::new(ex.to_string_value());
                 err.exception = Some(Box::new(ex));
                 Err(err)
@@ -361,7 +356,7 @@ impl Interpreter {
         failure: Option<Value>,
     ) -> Result<Value, RuntimeError> {
         match failure {
-            Some(reason) => ch.fail(Self::as_exception_value(reason)),
+            Some(reason) => ch.fail(self.as_exception_value(reason)),
             None => ch.close(),
         }
         self.notify_channel_taps(ch);
@@ -479,7 +474,7 @@ pub(crate) fn channel_list_coercion(
             Ok(None) => break,
             Ok(Some(value)) => items.push(value),
             Err(cause) => {
-                let ex = crate::runtime::Interpreter::as_exception_value(cause);
+                let ex = crate::runtime::promise_errors::promise_cause_value(cause);
                 let mut err = RuntimeError::new(ex.to_string_value());
                 err.exception = Some(Box::new(ex));
                 return Err(err);

@@ -161,6 +161,7 @@ fn gist_route(v: &Value) -> GistRoute {
                     items.iter().take(GIST_ELEM_CAP).for_each(&mut visit)
                 }
                 ValueView::Slip(items) => items.iter().take(GIST_ELEM_CAP).for_each(&mut visit),
+                ValueView::Junction { values, .. } => values.iter().for_each(&mut visit),
                 ValueView::Hash(map) => map.values().for_each(&mut visit),
                 ValueView::Pair(_, val) => visit(val),
                 ValueView::ValuePair(k, val) => {

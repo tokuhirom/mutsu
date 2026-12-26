@@ -125,9 +125,11 @@ impl Interpreter {
             with_func = None;
         }
 
-        let element_cells = args.iter().any(|arg| {
-            matches!(arg.view(), ValueView::Pair(k, v)
-                if k.as_str() == "with" && Self::combiner_needs_element_cells(v))
+        // The rows of a plain `cross` hold the elements' containers, as those
+        // of `X` do; a `with` routine gets them when it may write them.
+        let element_cells = args.iter().all(|arg| {
+            !matches!(arg.view(), ValueView::Pair(k, v)
+                if k.as_str() == "with" && !Self::combiner_needs_element_cells(v))
         });
         for arg in &args {
             match arg.view() {
@@ -297,7 +299,8 @@ impl Interpreter {
                 // The numbers of a `Range` are columns of one row (`zip(1..4)`).
                 _ if args[0].is_range() => crate::runtime::utils::value_to_list(&args[0]),
                 ValueView::Array(_items, kind) if kind.is_itemized() => args.to_vec(),
-                ValueView::Array(items, _) => items.iter().cloned().collect(),
+                ValueView::Array(items, _) => Self::columns_of_one_array(&args[0])
+                    .unwrap_or_else(|| items.iter().cloned().collect()),
                 ValueView::Seq(items) => items.iter().cloned().collect(),
                 ValueView::Slip(items) => items.iter().cloned().collect(),
                 _ => args.to_vec(),
@@ -324,7 +327,8 @@ impl Interpreter {
                     vec![arg.clone()]
                 }
                 ValueView::Array(_items, kind) if kind.is_itemized() => vec![arg.clone()],
-                ValueView::Array(items, _) => items.iter().cloned().collect(),
+                ValueView::Array(items, _) => Self::zip_column_element_cells(arg)
+                    .unwrap_or_else(|| items.iter().cloned().collect()),
                 ValueView::Seq(items) => items.iter().cloned().collect(),
                 ValueView::Slip(items) => items.iter().cloned().collect(),
                 ValueView::Range(a, b) => (a..=b).map(Value::int).collect(),
@@ -377,7 +381,11 @@ impl Interpreter {
             let flat: Vec<Value> = rounds
                 .iter()
                 .flat_map(|r| match r.view() {
-                    ValueView::Array(items, _) => items.iter().cloned().collect::<Vec<_>>(),
+                    // Rakudo slips the values here, not their containers.
+                    ValueView::Array(items, _) => items
+                        .iter()
+                        .map(Value::deref_container)
+                        .collect::<Vec<_>>(),
                     _ => vec![r.clone()],
                 })
                 .collect();

@@ -59,6 +59,64 @@ impl Interpreter {
         }
     }
 
+    /// Puts back what the role parameters `saved` hid, the newest binding first:
+    /// a name saved twice gets its oldest value.
+    // Cost: O(p), p = saved bindings.
+    pub(super) fn restore_role_params(&mut self, saved: Vec<(String, Option<Value>)>) {
+        for (name, previous) in saved.into_iter().rev() {
+            match previous {
+                Some(value) => self.env.insert(name, value),
+                None => self.env.remove(&name),
+            };
+        }
+    }
+
+    /// Runs the `proto method` `method` that `role` declares, for a value
+    /// `target` the role is mixed into. `None` when the role has none, or one
+    /// without a body of its own.
+    // Cost: O(1) when no proto method of the name exists; otherwise the call.
+    pub(super) fn run_mixin_role_proto(
+        &mut self,
+        target: &Value,
+        role: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let proto = {
+            let registry = self.types.registry();
+            if !registry.has_proto_methods {
+                return None;
+            }
+            registry.method_entry_proto(role, method)?
+        };
+        if !Self::proto_has_own_body(&proto) {
+            return None;
+        }
+        Some(self.run_proto_method(target.clone(), role, role, method, args.to_vec(), proto))
+    }
+
+    /// `{*}` in the body of a proto that [`Self::run_mixin_role_proto`] runs:
+    /// the candidate of `role` that takes `args`. `None` when `invocant` is not
+    /// a value the role is mixed into.
+    // Cost: O(c), c = candidates of the role, plus the call.
+    pub(super) fn run_behind_mixin_role_proto(
+        &mut self,
+        invocant: &Value,
+        role: Symbol,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Mixin(_, mixins) = invocant.view() else {
+            return None;
+        };
+        if !mixins.contains_key(MetaNs::Role.str_key_for_str(role.as_str())) {
+            return None;
+        }
+        let role = MixinRoles::Behind(role.as_str());
+        let answer = self.dispatch_mixin_role_walk(invocant, method, args.to_vec(), None, role);
+        Some(answer.unwrap_or_else(|| Err(self.multi_no_match_error(method, args))))
+    }
+
     /// Every method `method` of a mixin around a value that is no instance,
     /// for `.+` and `.*`: each role's, the newest first, then the value's own.
     /// A core type's method declared at several levels of its MRO answers once
@@ -88,7 +146,8 @@ impl Interpreter {
             None
         };
         let levels = self.builtin_mro_method_candidate_count(inner, method);
-        if roles.is_empty() && mixed_value.is_none() && levels < 2 {
+        let class = self.mixed_in_class_answering(target, method);
+        if roles.is_empty() && mixed_value.is_none() && class.is_none() && levels < 2 {
             return Ok(None);
         }
         let mut out: Vec<Value> = mixed_value.into_iter().collect();
@@ -103,6 +162,11 @@ impl Interpreter {
                 Some(result) => out.push(result?),
                 None => return Ok(None),
             }
+        }
+        if let Some(class) = class {
+            let answer = self.call_method_of_mixed_in_class(target, class, method, args)?;
+            out.push(answer);
+            return Ok(Some(out));
         }
         if let ValueView::Package(class) = inner.view()
             && self.has_user_method(class.as_str(), method)

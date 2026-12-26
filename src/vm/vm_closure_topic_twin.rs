@@ -33,7 +33,7 @@ pub(super) fn topic_element_twin<'c>(
     own.topic_element_code
         .get_or_init(|| {
             crate::compiler::for_topic_alias::element_tail_topic_unobservable(&data.body)
-                .then(|| own.derive_topic_param_code())
+                .then(|| own.derive_topic_element_code())
                 .flatten()
         })
         .as_ref()

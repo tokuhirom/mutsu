@@ -1235,6 +1235,22 @@ impl Interpreter {
         self.resolve_type_name_for_owner(owner, name.to_string())
     }
 
+    /// Whether storing `Nil` in a container of type `constraint` is an error: a
+    /// `:D` written on the type itself has no type object to reset to. A subset
+    /// of a definite type resets to the subset (`subset P of Int:D; my P $x =
+    /// Nil` leaves `P`), unless its declaration requires an initializer too.
+    // Cost: O(1) hashed probes per level of the subset chain.
+    pub(crate) fn constraint_refuses_nil(&self, constraint: &str) -> bool {
+        let (base, smiley) = strip_type_smiley(constraint);
+        if smiley == Some(":D") {
+            return true;
+        }
+        match parse_coercion_type(base) {
+            Some((target, _)) => self.is_definite_constraint(target),
+            None => self.constraint_requires_initializer(base),
+        }
+    }
+
     /// Whether declaring `my <constraint> $x;` without an initializer is refused
     /// (`X::Syntax::Variable::MissingInitializer`) for what the subset
     /// `constraint` names is. Definiteness reached through a plain `:D` subset

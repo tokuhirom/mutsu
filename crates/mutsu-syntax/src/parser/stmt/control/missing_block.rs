@@ -6,7 +6,7 @@ use super::*;
 use crate::ast::compile_error::{CompileError, ErrAttr};
 
 /// Who took the block a control statement needs: rakudo's `$*BORG`.
-pub(super) enum Gobbler {
+pub(in crate::parser) enum Gobbler {
     /// The header's expression: `for 1, 2, { }`.
     Expression,
     /// A routine called without parentheses: `if say { }`.
@@ -67,7 +67,7 @@ fn called_by_name(input: &str, header: &Expr) -> Option<String> {
 
 /// The error for a missing block at `rest`, which `gobbler` took, if any.
 // Cost: O(1).
-pub(super) fn missing_block_error(gobbler: Option<Gobbler>, rest: &str) -> PError {
+pub(in crate::parser) fn missing_block_error(gobbler: Option<Gobbler>, rest: &str) -> PError {
     let missing = |message: &str| {
         CompileError::make_exception(
             "X::Syntax::Missing",

@@ -95,8 +95,8 @@ impl Interpreter {
         // ADR-0072: `die` in *expression* position (`my $x = die "..."`) compiles
         // to a call, so this is the resumable throw site for that form. A
         // resume-capable CATCH several frames up runs INLINE here; on `.resume`
-        // the call's value is `Any`, matching rakudo.
-        self.try_catch_inline(err)
+        // the call's value is `Nil`, matching rakudo.
+        self.try_catch_inline(err).map(|_resumed| Value::NIL)
     }
 
     pub(super) fn builtin_fail_signal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

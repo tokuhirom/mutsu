@@ -214,6 +214,8 @@ pub struct LightDefParam {
     /// A plain `\a`, which the light call binds by value for a body that only
     /// computes with it ([`light_call_params`]).
     sigilless: bool,
+    /// A plain `&f`, which takes a code value ([`light_call_params`]).
+    callable: bool,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -266,6 +268,13 @@ impl LightDefParam {
             && self.aggregate.is_none()
             && !self.capture
             && !self.sigilless
+            && !self.callable
+    }
+
+    /// Whether the parameter is a plain `&f`.
+    // Cost: O(1).
+    pub fn callable(&self) -> bool {
+        self.callable
     }
 
     pub fn sigilless(&self) -> bool {
@@ -443,11 +452,12 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
         checked: false,
         capture: false,
         sigilless: false,
+        callable: false,
     })
 }
 
 /// The parameters of a signature with plain `@x`, `%x`, `P $x` (`P` a user
-/// type), `$x is copy`, `$x where ...` or `\a` ones among those [`light_def_params`] takes, or `None` for any other signature. Only the
+/// type), `$x is copy`, `$x where ...`, `\a` or `&f` ones among those [`light_def_params`] takes, or `None` for any other signature. Only the
 /// light closure *call* binds it, for arguments that are such containers.
 /// `names` is the signature of a closure that has no `ParamDef`s.
 // Cost: O(p + t), p = parameter count, t = the parameters' total trait count
@@ -475,7 +485,12 @@ pub fn light_call_params(
     params
         .iter()
         .any(|p| {
-            p.aggregate.is_some() || p.copy || p.user_type.is_some() || p.checked || p.sigilless
+            p.aggregate.is_some()
+                || p.copy
+                || p.user_type.is_some()
+                || p.checked
+                || p.sigilless
+                || p.callable
         })
         .then_some(params)
 }
@@ -488,8 +503,25 @@ pub(crate) fn light_call_param(pd: &ParamDef) -> Option<LightDefParam> {
         None => light_copy_param(pd)
             .or_else(|| light_def_param(pd))
             .or_else(|| light_user_typed_param(pd))
-            .or_else(|| light_sigilless_param(pd)),
+            .or_else(|| light_sigilless_param(pd))
+            .or_else(|| light_callable_param(pd)),
     }
+}
+
+/// A plain untyped `&f`.
+// Cost: O(n), n = the name's length.
+fn light_callable_param(pd: &ParamDef) -> Option<LightDefParam> {
+    let plain = !pd.has_traits()
+        && plain_positional_shape(pd, false)
+        && pd
+            .name
+            .strip_prefix('&')
+            .is_some_and(is_plain_scalar_param_name);
+    plain.then(|| LightDefParam {
+        aggregate: None,
+        callable: true,
+        ..aggregate_param(&pd.name, '&')
+    })
 }
 
 /// A `$x` with no trait whose type is a plain name of no core type.
@@ -583,6 +615,7 @@ fn aggregate_param(name: &str, sigil: char) -> LightDefParam {
         checked: false,
         capture: false,
         sigilless: false,
+        callable: false,
     }
 }
 

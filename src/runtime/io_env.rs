@@ -733,6 +733,30 @@ impl Interpreter {
         })
     }
 
+    /// [`Self::plain_hash_key`] for the key `held`, which may come in the
+    /// container of the variable it was read from: a warning names that
+    /// variable, or else `spelled`.
+    // Cost: as `plain_hash_key`.
+    pub(crate) fn plain_hash_key_of(
+        &mut self,
+        held: &Value,
+        spelled: Option<&str>,
+    ) -> Result<String, RuntimeError> {
+        let key = held.deref_container();
+        if let ValueView::Package(class) = key.view()
+            && !self.has_user_method(class.as_str(), "Stringy")
+            && !self.has_user_method(class.as_str(), "Str")
+        {
+            let declared =
+                super::scalar_container_name::declared_name(held).map(|name| name.resolve());
+            let name = declared.as_deref().or(spelled);
+            return Ok(self
+                .warn_type_object_string_context_named(class.as_str(), name, false)?
+                .to_string_value());
+        }
+        self.plain_hash_key(&key)
+    }
+
     /// [`Self::plain_hash_key`] for a key whose `.Str` runs code or warns;
     /// `None` for one that renders as any value does.
     // Cost: O(n), n = chars of the key, plus the user's `.Str`.

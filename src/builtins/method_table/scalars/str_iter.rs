@@ -8,6 +8,7 @@
 //! `ords` an eager `Seq` of the NFC codepoints.
 
 use super::{Handler, MethodRow, Named, RowFlags};
+use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, StrIterMode, Value};
 
 /// The rows one owner declares.
@@ -35,7 +36,7 @@ macro_rules! iter_rows {
                 owner: $owner,
                 name: "words",
                 arity: 1,
-                handler: Handler::Narrow(words_limit),
+                handler: Handler::InterpPureFirst(words_limit, words_of_any_limit),
                 flags: RowFlags::ANY_ARGS,
                 named: &[],
             },
@@ -52,7 +53,7 @@ macro_rules! iter_rows {
                 owner: $owner,
                 name: "lines",
                 arity: 1,
-                handler: Handler::Named(lines_limit),
+                handler: Handler::Interp(lines_limit),
                 flags: RowFlags::ANY_ARGS,
                 named: &["chomp"],
             },
@@ -88,7 +89,7 @@ pub(crate) fn words(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErr
 }
 
 /// `Str.words($limit)`: at most `$limit` words; `*` and `Inf` cap nothing.
-/// A limit that is not a number declines (the slow path reports it).
+/// Any other limit is that of [`head_of_pieces`].
 // Cost: O(1), a lazy Seq over the invocant (`value::StrIterSpec`).
 fn words_limit(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let limit = crate::value::str_iter_limit(args.first()?)?;
@@ -97,6 +98,60 @@ fn words_limit(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeEr
         StrIterMode::Words,
         limit,
     )))
+}
+
+/// `Str.words($limit)` for a limit that is no plain number.
+// Cost: as [`head_of_pieces`].
+fn words_of_any_limit(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    Some(head_of_pieces(
+        interp,
+        target,
+        StrIterMode::Words,
+        args.first()?,
+    ))
+}
+
+/// The pieces of `target` up to a `limit` that is no plain number, which
+/// Rakudo gives to `head`: code is called with 0 and says how many to leave out
+/// at the end (`.lines(*-2)`).
+// Cost: O(n), n = bytes of the invocant, plus the call of the code.
+fn head_of_pieces(
+    interp: &mut Interpreter,
+    target: &Value,
+    mode: StrIterMode,
+    limit: &Value,
+) -> Result<Value, RuntimeError> {
+    let code = crate::runtime::refused_argument::may_be_callable(limit);
+    if !code {
+        crate::builtins::split::require_limit_number(limit)?;
+        let limit = limit.to_f64();
+        if !limit.is_finite() {
+            return Err(RuntimeError::cannot_convert_number(limit, "Int"));
+        }
+        return Ok(crate::value::str_iter_seq(
+            target,
+            mode,
+            Some(limit.max(0.0) as usize),
+        ));
+    }
+    let count = crate::value::str_iter_count(target, mode.clone(), None);
+    let left_out = interp.eval_call_on_value(limit.clone(), vec![Value::int(0)])?;
+    crate::builtins::split::require_limit_number(&left_out)?;
+    let left_out = left_out.to_f64();
+    if !left_out.is_finite() {
+        return Err(RuntimeError::cannot_convert_number(left_out, "Int"));
+    }
+    let left_out = (-left_out).max(0.0) as usize;
+    Ok(crate::value::str_iter_seq(
+        target,
+        mode,
+        Some(count.saturating_sub(left_out)),
+    ))
 }
 
 /// `Str.lines(:$chomp = True, :$count)`: a lazy Seq of the lines, each
@@ -120,15 +175,20 @@ pub(crate) fn lines(
 }
 
 /// `Str.lines($limit, :$chomp = True)`: at most `$limit` lines.
-// Cost: O(1), a lazy Seq over the invocant (`value::StrIterSpec`).
+// Cost: O(1), a lazy Seq over the invocant (`value::StrIterSpec`); as
+// [`head_of_pieces`] for a limit that is no plain number.
 fn lines_limit(
+    interp: &mut Interpreter,
     target: &Value,
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    let limit = crate::value::str_iter_limit(args.first()?)?;
     let mode = StrIterMode::Lines {
         chomp: named.get("chomp").is_none_or(Value::truthy),
+    };
+    let given = args.first()?;
+    let Some(limit) = crate::value::str_iter_limit(given) else {
+        return Some(head_of_pieces(interp, target, mode, given));
     };
     Some(Ok(crate::value::str_iter_seq(target, mode, limit)))
 }

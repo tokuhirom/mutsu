@@ -746,6 +746,9 @@ impl Compiler {
             // hash (#19839): only the run time knows which it got.
             || matches!(target, Expr::MethodCall { name, args, .. }
                 if args.is_empty() && name.as_str() == "values")
+            // A chain that hands on the containers it finds: an item without
+            // one is a value of its own.
+            || super::list_item_cells::reads_held_cells(target)
             // What a `$` variable lists: one value has no container there.
             || matches!(target, Expr::MethodCall { target, name, args, .. }
                 if args.is_empty()

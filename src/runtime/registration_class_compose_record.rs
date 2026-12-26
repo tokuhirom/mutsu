@@ -4,6 +4,7 @@
 //! `registration_class_compose.rs` to keep that file under the repo's
 //! 500-line-per-file convention.
 
+use super::registration_class_parents::repeated_parent_error;
 use super::*;
 
 /// A class's flattened role closure with the segment of each DIRECT
@@ -46,7 +47,116 @@ pub(crate) fn role_closure_segments_reversed(
     out
 }
 
+/// How rakudo names, in an error, the role it makes of all a class does.
+const COMBINED_ROLE: &str = "<anon|1>";
+
 impl crate::runtime::type_state::TypeState {
+    /// The classes that the roles of the class `name` inherit from, those of
+    /// the role composed last first. Rakudo makes one role of all a class
+    /// does, so a class that two of them bring is refused.
+    // Cost: O(r * p), r = roles reachable from the composed ones, p = the
+    // classes they inherit from.
+    pub(super) fn class_parents_of_roles(
+        &self,
+        name: &str,
+        declared: &[String],
+    ) -> Result<Vec<String>, RuntimeError> {
+        let registry = self.registry();
+        let Some(direct) = registry.class_direct_composed_roles.get(name) else {
+            return Ok(Vec::new());
+        };
+        let does_only = registry.class_does_only_roles.get(name);
+        // `class C is R` makes a class of the role, and `does R does R` names
+        // one role twice.
+        let roles = direct.iter().enumerate().filter(|(at, role)| {
+            let punned = declared.contains(role)
+                && !does_only.as_ref().is_some_and(|roles| roles.contains(role));
+            !punned && !direct[..*at].contains(role)
+        });
+        self.class_parents_of_role_set(roles.map(|(_, role)| role.as_str()))
+    }
+
+    /// The classes that `roles`, composed as one set, inherit from. A class
+    /// that two of them bring is refused.
+    // Cost: O(r * p), r = roles reachable from `roles`, p = their classes.
+    pub(in crate::runtime) fn class_parents_of_role_set<'a>(
+        &self,
+        roles: impl Iterator<Item = &'a str>,
+    ) -> Result<Vec<String>, RuntimeError> {
+        let mut inherited: Vec<String> = Vec::new();
+        for role in roles {
+            for class in self.role_class_parents(role, &mut Vec::new())? {
+                if inherited.contains(&class) {
+                    return Err(repeated_parent_error(COMBINED_ROLE, &class));
+                }
+                inherited.push(class);
+            }
+        }
+        Ok(inherited)
+    }
+
+    /// Puts the classes `from_roles` ([`Self::class_parents_of_roles`]) of the
+    /// class `name` behind its own parents: `class C does R does S is A` with
+    /// `role R is P` and `role S is Q` is `(C A Q P Any Mu)`. One that is an
+    /// own parent too is refused, as rakudo refuses it.
+    // Cost: O(p * c), p = parents of the class, c = `from_roles`.
+    pub(super) fn place_role_parents(
+        &self,
+        name: &str,
+        declared: &[String],
+        from_roles: &[String],
+    ) -> Result<(), RuntimeError> {
+        if from_roles.is_empty() {
+            return Ok(());
+        }
+        if let Some(twice) = from_roles.iter().find(|class| declared.contains(class)) {
+            return Err(repeated_parent_error(name, twice));
+        }
+        let mut registry = self.registry_mut();
+        if let Some(class_def) = registry.classes.get_mut(name) {
+            let (mut placed, own): (Vec<String>, Vec<String>) = class_def
+                .parents
+                .drain(..)
+                .partition(|parent| from_roles.contains(parent));
+            placed.sort_by_key(|parent| from_roles.iter().position(|class| class == parent));
+            class_def.parents = own;
+            class_def.parents.append(&mut placed);
+        }
+        Ok(())
+    }
+
+    /// The classes `role` inherits from: its own `is` parents, then those of
+    /// the roles it does. `above` holds the roles being asked.
+    // Cost: O(r * p), r = roles reachable from `role`, p = their classes.
+    fn role_class_parents(
+        &self,
+        role: &str,
+        above: &mut Vec<String>,
+    ) -> Result<Vec<String>, RuntimeError> {
+        let base = role.split_once('[').map_or(role, |(base, _)| base);
+        if above.iter().any(|asked| asked == base) {
+            return Ok(Vec::new());
+        }
+        let registry = self.registry();
+        let parents = registry.role_parents.get(base).cloned().unwrap_or_default();
+        let (roles, mut classes): (Vec<String>, Vec<String>) = parents.into_iter().partition(|p| {
+            self.is_role_type_name(p.split_once('[').map_or(p.as_str(), |(base, _)| base))
+        });
+        classes.retain(|class| registry.classes.contains_key(class));
+        drop(registry);
+        above.push(base.to_string());
+        for parent in roles {
+            for class in self.role_class_parents(&parent, above)? {
+                if classes.contains(&class) {
+                    return Err(repeated_parent_error(base, &class));
+                }
+                classes.push(class);
+            }
+        }
+        above.pop();
+        Ok(classes)
+    }
+
     /// Record that the class `name` composes the built-in role `role` from its
     /// body (`also does Positional`), as `does Positional` in its header does.
     // Cost: O(r), r = roles recorded.
