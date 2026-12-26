@@ -49,7 +49,11 @@ impl Interpreter {
         });
         let cell = match cell {
             Some(cell) => cell,
-            None if crate::env::is_user_variable_key(name.as_str()) => {
+            // The unit of an `EVAL` runs in the frame that called it, whose
+            // variables are no captures (`eval_caller_capture`).
+            None if !self.at_eval_unit_top_level()
+                && crate::env::is_user_variable_key(name.as_str()) =>
+            {
                 // Plain for a variable that nothing assigns after the capture.
                 return self.env().overlay_get_sym(name).cloned();
             }
