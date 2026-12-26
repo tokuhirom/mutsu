@@ -58,6 +58,8 @@ pub struct NameScope {
     /// state is this value's, not a thread's, so a finalization never clobbers
     /// an enclosing one.
     unit: RefCell<UnitFacts>,
+    /// The math constants (`pi`, `e`) that the calling scope declares anew.
+    caller_constants: Vec<String>,
     /// The `True` / `False` terms each enclosing statement list redeclares
     /// (`constant True = 42`), innermost last.
     keyword_scopes: RefCell<Vec<HashSet<String>>>,
@@ -121,6 +123,19 @@ impl NameScope {
                 .map(|n| (n, DeclaredKind::Term)),
         );
         self
+    }
+
+    /// The math constants the caller declares anew (`my \pi = 3`).
+    // Cost: O(1).
+    pub fn with_caller_constants(mut self, names: Vec<String>) -> Self {
+        self.caller_constants = names;
+        self
+    }
+
+    /// Whether the caller declares the math constant `name` anew.
+    // Cost: O(c), c = constants it declares anew, at most 6.
+    pub fn caller_declares_constant(&self, name: &str) -> bool {
+        self.caller_constants.iter().any(|known| known == name)
     }
 
     /// The caller's names the runtime shares between `EVAL`s.
