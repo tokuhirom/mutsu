@@ -409,7 +409,7 @@ impl Compiler {
             body,
             name_expr
                 .is_none()
-                .then(|| self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
+                .then(|| self.declared_type_name(name.as_str(), self.decl_name_is_prequalified()))
                 .as_deref(),
         );
         let attr_decls =
@@ -446,7 +446,7 @@ impl Compiler {
         // needed at this call site.
         let package_name = if name_expr.is_none() && !is_hoisted_shell {
             Some(self.declared_class_storage_name(
-                &name.resolve(),
+                name.as_str(),
                 self.decl_name_is_prequalified(),
                 *is_lexical,
                 *decl_id,
@@ -842,7 +842,7 @@ impl Compiler {
                     package_name,
                     lexical_type_name,
                     lexical_type_short_name,
-                    &name.resolve(),
+                    name.as_str(),
                     param_defs,
                     body,
                     false,
@@ -906,7 +906,7 @@ impl Compiler {
                     package_name,
                     lexical_type_name,
                     lexical_type_short_name,
-                    &name.resolve(),
+                    name.as_str(),
                     param_defs,
                     body,
                     is_hidden,
@@ -1184,7 +1184,7 @@ impl Compiler {
         let package_name = if is_hoisted_shell {
             None
         } else {
-            Some(self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
+            Some(self.declared_type_name(name.as_str(), self.decl_name_is_prequalified()))
         };
         let lexical_type_name = is_lexical.then(|| name.resolve());
         let lexical_type_short_name = lexical_type_name.as_deref().and_then(|name| {
@@ -1214,7 +1214,7 @@ impl Compiler {
         // A type of a parametric role's body may differ by composition.
         let storage_name = type_param_defs.is_empty().then(|| {
             self.declared_class_storage_name(
-                &name.resolve(),
+                name.as_str(),
                 self.decl_name_is_prequalified(),
                 *is_lexical,
                 *decl_id,
@@ -1256,7 +1256,7 @@ impl Compiler {
         let deferred_body_ops = self.compile_role_deferred_body(
             body,
             &package_name.unwrap_or_else(|| {
-                self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified())
+                self.declared_type_name(name.as_str(), self.decl_name_is_prequalified())
             }),
             &type_param_defs
                 .iter()

@@ -183,7 +183,7 @@ impl Compiler {
             return;
         };
         let storage = self.declared_class_storage_name(
-            &name.resolve(),
+            name.as_str(),
             self.decl_name_is_prequalified(),
             true,
             *decl_id,

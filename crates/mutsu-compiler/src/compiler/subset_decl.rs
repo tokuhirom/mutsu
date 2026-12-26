@@ -32,7 +32,7 @@ impl Compiler {
         else {
             return;
         };
-        if !self.claim_type_name(&name.resolve(), TypeDeclKind::Subset(*decl_id)) {
+        if !self.claim_type_name(name.as_str(), TypeDeclKind::Subset(*decl_id)) {
             return;
         }
         if *is_my && *decl_id != 0 {
@@ -42,7 +42,7 @@ impl Compiler {
             // (#18217), as for a `my enum`.
             self.code.my_declared_sym.insert(*name);
             self.note_block_lexical_subset(*name);
-            self.shadow_constant_with_enum_or_subset(&name.resolve());
+            self.shadow_constant_with_enum_or_subset(name.as_str());
             self.record_block_lexical_type_decl(*name);
         }
         // The last statement of a chunk comes here with `keep`, past the

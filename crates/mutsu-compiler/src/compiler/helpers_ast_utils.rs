@@ -745,7 +745,7 @@ impl Compiler {
                 ..
             }) = crate::ast::package_header::declaration(stmt)
             {
-                self.current_package = self.qualify_package_name(&name.resolve());
+                self.current_package = self.qualify_package_name(name.as_str());
                 self.in_unit_package = true;
             }
             // An exported type is wrapped with its export.
@@ -1111,7 +1111,7 @@ impl Compiler {
         let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
         filtered.len() == 1
             && matches!(filtered[0], Stmt::Expr(Expr::Call { name, .. })
-                if crate::ast::stub::is_marker(&name.resolve()))
+                if crate::ast::stub::is_marker(name.as_str()))
     }
 
     /// Reorder statements so that when a stub class is followed later by its
@@ -1245,7 +1245,7 @@ impl Compiler {
                 // preceding unit declarator changes their lexical package.
                 // Keep the compiler's qualification context in source order;
                 // compile_unit already emits SetCurrentPackage before shells.
-                self.current_package = self.qualify_package_name(&name.resolve());
+                self.current_package = self.qualify_package_name(name.as_str());
                 self.in_unit_package = true;
             }
             if !seen_runtime_stmt {
