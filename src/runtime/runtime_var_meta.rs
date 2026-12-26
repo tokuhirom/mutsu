@@ -1217,7 +1217,7 @@ pub(crate) fn hash_key_type_of(value: &Value) -> Option<String> {
             }
             hash.key_type.clone().filter(|kt| !kt.is_empty())
         }
-        ValueView::Mixin(inner, _) => hash_key_type_of(&inner),
+        ValueView::Mixin(inner, _) => hash_key_type_of(inner),
         _ => None,
     }
 }

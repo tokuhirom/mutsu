@@ -1659,8 +1659,9 @@ impl Interpreter {
             self.drop_wrappers_of_redeclared_regex(plan.name.as_str());
         }
         // A `my token` or `our token` that a class body runs, in a block or as
-        // a term, is the body's lexical, not a method of the class (#24695).
-        let lexical = !has_scoped && {
+        // a term, is the body's lexical, not a method of the class (#24695). A
+        // block's or routine's own rule has a name no method lookup finds.
+        let lexical = !has_scoped && !plan.scoped && {
             let package = self.current_package_sym();
             let registry = self.types.registry();
             registry.classes.contains_key(package.as_str())

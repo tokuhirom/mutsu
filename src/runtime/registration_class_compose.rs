@@ -125,8 +125,17 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         const BUILTIN_TYPES: &[&str] = BUILTIN_PARENT_TYPES;
         for (i, parent) in parents.iter().enumerate() {
-            let resolved_parent_name =
-                self.resolve_class_header_parent_name(cx.name, parent, does_parents);
+            // The `Grammar` every `grammar` inherits by default (and `is Grammar`)
+            // is the core class: a user role group of the same name (`role
+            // Grammar[...]`) is not an `is` parent, so reading `Grammar` as a role
+            // here asked it for a candidate with no arguments (EEL's
+            // `EEL::Slang::Grammar`, #16888). An imported one does not count either.
+            let core_grammar_parent = parent == "Grammar" && !does_parents.contains(parent);
+            let resolved_parent_name = if core_grammar_parent {
+                parent.clone()
+            } else {
+                self.resolve_class_header_parent_name(cx.name, parent, does_parents)
+            };
             let base_role_name = resolved_parent_name
                 .split_once('[')
                 .map(|(b, _)| b)
@@ -174,12 +183,6 @@ impl Interpreter {
                     None => None,
                 }
             };
-            // The `Grammar` every `grammar` inherits by default (and `is Grammar`)
-            // is the core class: a user role group of the same name (`role
-            // Grammar[...]`) is not an `is` parent, so reading `Grammar` as a role
-            // here asked it for a candidate with no arguments (EEL's
-            // `EEL::Slang::Grammar`, #16888).
-            let core_grammar_parent = base_role_name == "Grammar" && !does_parents.contains(parent);
             // The base of a mixin class (`P[Any]+{R}`, `ensure_mixin_class`)
             // is its inheritance parent even when it is a role's pun
             // (`P[Any]`): the class inherits the pun's attributes and methods,

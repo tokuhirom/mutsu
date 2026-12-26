@@ -28,3 +28,6 @@ Eight distributions that passed in v2.0.0 failed again on `main`. Their causes:
 - **A method called on an element with a `Seq` argument that is not read yet**
   (`@a[0].m($seq, $i)`, Red's projections) lost the container of an `is rw`
   argument beside it: `Parameter '$index' expects a writable container`.
+- **A role mixed into a type's HOW** (`$type.HOW does role { ... }`, Red) made
+  `$type.^join(...)` answer as the list method `join`, which refused its
+  arguments.

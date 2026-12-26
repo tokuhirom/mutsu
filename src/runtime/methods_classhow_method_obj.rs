@@ -1425,6 +1425,13 @@ impl crate::runtime::type_state::TypeState {
     /// source-level regex tree, so its spacing is normalized rather than verbatim.
     pub(super) fn token_declaration_source(&self, owner: &str, name: &str) -> Option<String> {
         let registry = self.routines();
+        // The running block's own `my regex` hides the package's rule.
+        if let Some(first) =
+            crate::runtime::regex::regex_held_rules::scoped_rule_key(Symbol::intern(owner), name)
+                .and_then(|key| registry.token_defs.get(&key)?.first())
+        {
+            return token_def_source(first, name);
+        }
         let key =
             crate::qualified::qualified(Symbol::intern(owner), Symbol::intern(name)).resolve();
         let Some(first) = registry

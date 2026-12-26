@@ -158,7 +158,11 @@ impl Interpreter {
         let resolve_header_parent = |p: &String| {
             let p = strip_colons(p);
             // So does a class that composes the core role it is named after.
+            // A parent still spelled `Grammar` is the core class every grammar
+            // inherits, not an imported role of that name: the header's own
+            // lookup has already replaced a written name that means another.
             if pun_source == Some(p.as_str())
+                || (p == "Grammar" && !does_parents.contains(&p))
                 || self.is_self_named_builtin_role_parent(name, &p, does_parents)
             {
                 p

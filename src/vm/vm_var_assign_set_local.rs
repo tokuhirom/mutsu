@@ -3966,10 +3966,12 @@ impl Interpreter {
                 value_type,
                 // A bound container keeps the key type it came with.
                 key_type: if name.starts_with('%') {
-                    is_bind
-                        .then(|| crate::runtime::hash_key_type_of(&self.locals[idx]))
-                        .unwrap_or(old_hash_key_type)
-                        .or_else(|| self.slot_hash_key_constraint(code, idx, name, name_sym))
+                    let key_type = if is_bind {
+                        crate::runtime::hash_key_type_of(&self.locals[idx])
+                    } else {
+                        old_hash_key_type
+                    };
+                    key_type.or_else(|| self.slot_hash_key_constraint(code, idx, name, name_sym))
                 } else {
                     None
                 },
