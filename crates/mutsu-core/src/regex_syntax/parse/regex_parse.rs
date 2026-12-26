@@ -128,7 +128,7 @@ thread_local! {
     pub static REGEX_SUBPATTERN_PARSE_CACHE: RefCell<
         rustc_hash::FxHashMap<
             (Symbol, RegexParseMode),
-            rustc_hash::FxHashMap<String, (u64, std::sync::Arc<RegexPattern>)>,
+            rustc_hash::FxHashMap<String, SubpatternParse>,
         >,
     > = RefCell::new(rustc_hash::FxHashMap::default());
 
@@ -226,6 +226,14 @@ impl Drop for TopLevelSourceScope {
         }
     }
 }
+
+/// A [`REGEX_SUBPATTERN_PARSE_CACHE`] entry: the token-registry generation it
+/// was parsed under, the tree, and the names it declares to what follows it.
+pub type SubpatternParse = (
+    u64,
+    std::sync::Arc<RegexPattern>,
+    std::sync::Arc<[crate::regex_syntax::parse_state::DeclaredName]>,
+);
 
 /// A `REGEX_CODE_PARSE_CACHE` entry: the `registry_write_gen` the code string
 /// was parsed under, the parsed statements, and a stable compile-cache id for

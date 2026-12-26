@@ -63,7 +63,7 @@ pub(super) fn topic_call_code(data: &SubData, own: &CompiledCode) -> Option<Arc<
             .topic_call_code
             .get_or_init(|| {
                 crate::compiler::for_topic_alias::topic_methods_unobservable(&data.body)
-                    .then(|| own.derive_topic_param_code())
+                    .then(|| own.derive_topic_call_code())
                     .flatten()
             })
             .as_ref()?,

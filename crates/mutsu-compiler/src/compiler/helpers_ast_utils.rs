@@ -369,6 +369,19 @@ impl Compiler {
         }
     }
 
+    /// [`Compiler::postfix_index_name`] for an op that writes the container by
+    /// that name: `%OUTER::h<k>++` past an inner `%h` names the outer
+    /// container's own key (see [`Compiler::outer_write_target`]).
+    // Cost: O(w + |name| + s), w = wrappers peeled, s = scopes in the chain.
+    pub(super) fn written_container_name(&mut self, target: &Expr) -> Option<String> {
+        let name = self.postfix_index_name(target)?;
+        if !name.contains("OUTER::") && !name.contains("OUTERS::") {
+            return Some(name);
+        }
+        let written = self.outer_write_target(&name, false);
+        Some(written.filter(|key| key != "Nil").unwrap_or(name))
+    }
+
     /// The variable an element assignment (`@a[0] = 1`, `x<k> = 1`) writes
     /// through: [`Compiler::postfix_index_name`]'s roots, plus `temp (...)`,
     /// and any bareword -- one this unit cannot see (an `EVAL`'d `x[0] = 1`
@@ -793,6 +806,7 @@ impl Compiler {
             names,
             routines: self.lexsubs_in_scope(),
             scopes: self.outside_scopes_here(),
+            import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
         };
         self.capture_hidden_names();
         // The unit can name any of them, so this body captures them all.

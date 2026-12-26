@@ -399,8 +399,7 @@ impl Interpreter {
         if close {
             let _ = self.close_handle_value(target_val)?;
         }
-        self.dispatch_comb_with_args(Value::str(text), &comb_args)
-            .unwrap_or_else(|| Ok(Value::seq(Vec::new())))
+        self.call_method_with_values(Value::str(text), "comb", comb_args)
     }
 
     // Cost: TODO

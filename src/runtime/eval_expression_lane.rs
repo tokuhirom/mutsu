@@ -195,7 +195,7 @@ impl Interpreter {
                 .side
                 .enter_eval(depth, unit, package, line, file)
         };
-        let import_chain = self.eval_lexical_import_chain();
+        let import_chain = self.eval_call_import_chain();
         let import_unit = self.executing_unit_sym();
         let (file_key, in_eval_key) = (crate::sym!("?FILE"), crate::sym!("__mutsu_in_eval"));
         let env_file = self.env.get_sym(file_key).cloned();
@@ -276,7 +276,7 @@ impl Interpreter {
             });
         compiler.begin_reused_unit();
         compiler.static_class_hidden = self.current_class_is_hidden();
-        compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
+        compiler.seed_lexical_import_chain(self.eval_call_import_chain());
         let in_routine = self.carrier_ambient_routineness(true);
         compiler.is_routine = in_routine;
         compiler.lexically_in_routine = in_routine;

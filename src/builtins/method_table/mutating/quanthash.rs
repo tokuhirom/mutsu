@@ -465,7 +465,7 @@ fn grab_bag(node: &mut Value, method: &str, args: &[Value]) -> Result<Value, Run
         grabbed
     });
     let grabbed = grabbed.unwrap_or_default();
-    if grabbed.is_empty() && method == "grab" && single {
+    if grabbed.is_empty() && single {
         return Ok(Value::NIL);
     }
     Ok(grab_result(grabbed, single))
@@ -494,8 +494,8 @@ fn grabpairs_mix(node: &mut Value, args: &[Value]) -> Result<Value, RuntimeError
         grabbed
     });
     let grabbed = grabbed.unwrap_or_default();
-    if grabbed.is_empty() {
-        return Ok(Value::seq(Vec::new()));
+    if grabbed.is_empty() && single {
+        return Ok(Value::NIL);
     }
     Ok(grab_result(grabbed, single))
 }

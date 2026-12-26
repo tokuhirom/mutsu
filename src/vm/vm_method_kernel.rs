@@ -202,6 +202,8 @@ impl MethodKernel {
         let mut at_target: Vec<(usize, usize)> = Vec::new();
         // Whether the op being visited can be reached by falling through.
         let mut live = true;
+        // An accessor read was marked to give its container.
+        let mut marks = false;
         let mut i = 0usize;
         while i < n {
             *fail_at = i;
@@ -224,7 +226,25 @@ impl MethodKernel {
                     }
                 }
                 OpCode::GetLocal(idx) => {
-                    let next = zero_arg_call_after(body, i, *idx);
+                    // An argument's call may be asked for its container
+                    // (`max($!l.n, ...)`): `max`/`min`, the only call here
+                    // that takes one, reads its value.
+                    let marked = usize::from(
+                        phase_step
+                            && matches!(
+                                body.ops.get(i + 1),
+                                Some(
+                                    OpCode::MarkAccessorRefContext
+                                        | OpCode::MarkRwArgRefContext { .. }
+                                )
+                            ),
+                    );
+                    let next = zero_arg_call_after(body, i + marked, *idx);
+                    if marked == 1 {
+                        next?;
+                        marks = true;
+                        i += 1;
+                    }
                     match (plan.locals.get(*idx as usize)?, next) {
                         (LocalInit::Param(p), Some((name, false))) => {
                             let arg = u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?;
@@ -448,6 +468,10 @@ impl MethodKernel {
         let worth = !ops.is_empty();
         let concats = ops.iter().any(|k| matches!(k, KOp::ConcatN(_)));
         if depth != 1 || !worth || max_depth > KERNEL_STACK || !bare.is_empty() {
+            return None;
+        }
+        // A construction may keep the container a marked read asks for.
+        if marks && !ctors.is_empty() {
             return None;
         }
         // A construction is only the result: nothing after it can bail and

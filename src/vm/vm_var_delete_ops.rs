@@ -298,10 +298,11 @@ impl Interpreter {
         // A user object key of a `Str`-keyed hash is deleted under its `.Str`
         // (#13293).
         if let Some(last) = self.stack.last()
-            && matches!(
-                last.view(),
-                ValueView::Instance { .. } | ValueView::Mixin(..)
-            )
+            && (Self::key_is_code(last)
+                || matches!(
+                    last.view(),
+                    ValueView::Instance { .. } | ValueView::Mixin(..)
+                ))
             && let Some(hash) = slot
                 .and_then(|s| self.locals.get(s as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
@@ -764,7 +765,7 @@ impl Interpreter {
                 })
                 .collect();
             Value::array(converted)
-        } else if matches!(idx.view(), ValueView::Package(_))
+        } else if Self::key_runs_str(&idx)
             && !matches!(
                 self.place_env_get(place, &var_name)
                     .map(|v| v.descalarize().view()),
@@ -773,7 +774,7 @@ impl Interpreter {
         {
             // A bare type object key coerces to "" (warning / user .Str) before
             // the delete, matching the store/read/exists paths.
-            Value::str(self.coerce_type_object_hash_key(&idx)?)
+            Value::str(self.plain_hash_key(&idx)?)
         } else if let Some(held) = self
             .place_env_get(place, &var_name)
             .map(|v| v.descalarize().clone())

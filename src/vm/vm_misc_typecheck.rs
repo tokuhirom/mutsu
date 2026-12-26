@@ -91,6 +91,12 @@ impl Interpreter {
                 None
             } else {
                 self.resolve_type_alias_chain(base)
+                    // `my K() $x` under `constant K = Int`.
+                    .or_else(|| {
+                        crate::type_smiley::split_coercion(base)?;
+                        Some(self.resolve_parameterized_alias_base(base, &[]))
+                            .filter(|resolved| resolved != base)
+                    })
                     .or_else(|| self.package_relative_type(base))
                     // `my Pk::E $x` where `Pk` is a lexical package or class
                     // bound to its storage name (`Pk\0<id>`, #17477).

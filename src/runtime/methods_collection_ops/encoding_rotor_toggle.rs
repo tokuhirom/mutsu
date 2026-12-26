@@ -48,40 +48,6 @@ impl Interpreter {
     }
 
 
-    /// The next test of `.toggle`'s `*@conditions`, flattening iterable
-    /// arguments one element at a time (`None` once every source is spent).
-    // Cost: O(1) per call, plus one `pull-one` on an iterable source.
-    fn next_toggle_test(
-        &mut self,
-        sources: &mut std::collections::VecDeque<ToggleSource>,
-    ) -> Result<Option<Value>, RuntimeError> {
-        while let Some(front) = sources.pop_front() {
-            match front {
-                ToggleSource::Test(v) => return Ok(Some(v)),
-                ToggleSource::Iterable(v) => {
-                    let iterator = self.call_method_with_values(v, "iterator", Vec::new())?;
-                    sources.push_front(ToggleSource::Pulling(iterator, Default::default(), 1));
-                }
-                ToggleSource::Pulling(iterator, mut buffered, batch) => {
-                    if buffered.is_empty() {
-                        buffered = self.pull_iterator_prefix_to_vec(&iterator, batch)?.into();
-                    }
-                    if let Some(v) = buffered.pop_front() {
-                        // Grow the pull size geometrically: a toggle that
-                        // flips every few elements stays O(n) overall.
-                        sources.push_front(ToggleSource::Pulling(
-                            iterator,
-                            buffered,
-                            (batch * 2).min(4096),
-                        ));
-                        return Ok(Some(v));
-                    }
-                }
-            }
-        }
-        Ok(None)
-    }
-
     /// Implements the `.toggle` method.
     ///
     /// method toggle(*@conditions, Bool :$off --> Seq)
@@ -96,30 +62,6 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        // Extract :off named arg and collect positional callable args
-        let mut start_off = false;
-        let mut sources: std::collections::VecDeque<ToggleSource> = std::collections::VecDeque::new();
-
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(key, value) if key == "off" => {
-                    start_off = value.truthy();
-                }
-                // `*@conditions` flattens an iterable argument (a `xx *`
-                // Seq of tests); its elements are pulled only as the
-                // switch needs them, so an infinite Seq works.
-                ValueView::Array(items, _) => {
-                    for item in items.iter() {
-                        sources.push_back(ToggleSource::Test(item.clone()));
-                    }
-                }
-                ValueView::Seq(_) | ValueView::LazyList(_) => {
-                    sources.push_back(ToggleSource::Iterable(arg.clone()));
-                }
-                _ => sources.push_back(ToggleSource::Test(arg.clone())),
-            }
-        }
-
         // Get items to iterate over
         let items = match target.view() {
             // Non-iterable scalar: treat as a single-element list
@@ -141,45 +83,15 @@ impl Interpreter {
             _ => crate::runtime::utils::value_to_list_for_receiver(&target),
         };
 
-        let mut result: Vec<Value> = Vec::new();
-        let mut switch_on = !start_off;
-
-        let mut current: Option<Value> = self.next_toggle_test(&mut sources)?;
-        for item in &items {
-            if let Some(tester) = current.clone() {
-                let test_value = self.call_sub_value(tester, vec![item.clone()])?;
-                // A block ending in a regex literal (`{ /foo/ }`) boolifies by
-                // matching the regex against its lexical topic, not by the
-                // regex object being truthy.
-                let test_result = self.eval_predicate_truthy(&test_value)?;
-
-                let old_on = switch_on;
-                switch_on = test_result;
-
-                // If the switch toggled, advance to the next condition
-                if switch_on != old_on {
-                    current = self.next_toggle_test(&mut sources)?;
-                }
-            }
-            // No more conditions: switch stays in its current state
-
-            if switch_on {
-                result.push(item.clone());
-            }
-        }
-
-        Ok(Value::seq(result))
+        // The stage over the elements, read to its end.
+        let Some(stage) = self.stream_toggle(&Value::array(items), args) else {
+            return Ok(Value::seq(Vec::new()));
+        };
+        let ValueView::LazyList(list) = stage.view() else {
+            return Ok(stage);
+        };
+        Ok(Value::seq(self.force_lazy_list_vm(&list)?))
     }
-}
-
-/// One of `.toggle`'s `*@conditions` arguments, consumed in order.
-enum ToggleSource {
-    /// A Callable test.
-    Test(Value),
-    /// An iterable argument whose elements are the tests.
-    Iterable(Value),
-    /// The iterator of an iterable argument being drained.
-    Pulling(Value, std::collections::VecDeque<Value>, usize),
 }
 
 impl crate::runtime::io_state::IoState {

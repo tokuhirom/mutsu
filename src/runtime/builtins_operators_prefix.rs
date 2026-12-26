@@ -20,7 +20,25 @@ impl Interpreter {
         // An lvalue argument arrives tagged as a `VarRef` (the call site
         // cannot know no user candidate wants `is rw`); the core operators
         // read its value. Without this `-$x` computed `-(VarRef)`, i.e. 0.
+        let name = self.core_prefix_operand_name(arg);
         let arg = arg.unwrap_varref();
+        // An undefined operand warns, as it does for the operator itself.
+        let number;
+        let arg = if matches!(op, "+" | "-" | "−")
+            && arg.with_deref(|value| value.is_package_value() || value.is_nil())
+        {
+            let undefined = arg.deref_container();
+            if let Err(refused) = crate::runtime::require_numeric_candidate(&undefined) {
+                return Some(Err(refused));
+            }
+            match self.numify_undefined_operand(undefined, "Numeric", name) {
+                Ok(zero) => number = zero,
+                Err(e) => return Some(Err(e)),
+            }
+            &number
+        } else {
+            arg
+        };
         Some(match op {
             "!" => Ok(Value::truth(!self.eval_truthy(arg))),
             "+" => crate::runtime::require_numeric_candidate(arg)
@@ -43,6 +61,21 @@ impl Interpreter {
             "^" => self.build_upto_range(arg.clone()),
             _ => return None,
         })
+    }
+
+    /// What a warning calls the operand `arg` of a prefix operator that runs
+    /// as a routine: the element a hyper is at, or the variable passed.
+    // Cost: O(1) for a defined operand, else `named_operand_container`.
+    fn core_prefix_operand_name(&mut self, arg: &Value) -> Option<String> {
+        if let Some(names) = self.io.element_operand_names.take() {
+            let [name, _] = *names;
+            return name;
+        }
+        let (name, value, _) = arg.as_varref()?;
+        if !value.with_deref(Value::is_package_value) {
+            return None;
+        }
+        self.named_operand_container(crate::symbol::Symbol::intern(&format!("${}", name.as_str())))
     }
 
     /// The core implementation of a non-mutating postfix operator, bypassing
