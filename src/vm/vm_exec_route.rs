@@ -275,6 +275,7 @@ impl Interpreter {
             | OpCode::DeleteIndexNamed(..)
             | OpCode::ForBufElements
             | OpCode::ForElementSource(..)
+            | OpCode::HasOwnMethod(..)
             | OpCode::HeldCells(..)
             | OpCode::HyperSlice(..)
             | OpCode::Index { .. }

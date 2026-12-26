@@ -4260,6 +4260,10 @@ pub enum OpCode {
     /// value stays itself.
     /// Stack: `[v] → [list | v]`
     HeldCells(HeldCells),
+    /// Whether the program declares the method named by the constant for the
+    /// value on top of the stack.
+    /// Stack: `[v] → [v, Bool]`
+    HasOwnMethod(u32),
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
     HyperSlice(u8),
