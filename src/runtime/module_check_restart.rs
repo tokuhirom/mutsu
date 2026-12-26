@@ -55,7 +55,7 @@ impl Interpreter {
             .dispatch
             .rewritten_unit_candidates
             .replace(Default::default());
-        let result = self.run_block_with(&stmts, None, None, true);
+        let result = self.run_block_with(&stmts, None, true);
         self.dispatch.rewritten_unit_candidates = outer_candidates;
         self.module.suppress_cross_eval_class_redeclaration_check = outer_suppress;
         self.set_current_package(saved_package);

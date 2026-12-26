@@ -45,9 +45,11 @@
 //! And it finds a `:=` to a parameter or a sigilless name (`rebind.rs`), and
 //! a name declared twice in one scope (`redeclared.rs`) or a type in one
 //! package (`redeclared_type.rs`), and a number of the
-//! wrong type for its variable (`literal_type.rs`), and a placeholder whose
-//! plain name its block has used or declared before it (`placeholder.rs`).
+//! wrong type for its variable (`literal_type.rs`), an attribute's default of
+//! the wrong type (`attribute_default.rs`), and a placeholder whose plain name
+//! its block has used or declared before it (`placeholder.rs`).
 
+mod attribute_default;
 mod errors;
 mod heredoc;
 mod literal_type;
@@ -62,7 +64,7 @@ pub use errors::{
 };
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
-use crate::ast::{ParamDef, Stmt};
+use crate::ast::{ParamDef, SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
 use std::collections::HashSet;
 
@@ -156,6 +158,8 @@ pub enum ScopeDiagnostic {
     RedeclaredMethod(String, i64),
     /// `X::Syntax::Number::LiteralType`.
     LiteralType(Box<literal_type::MistypedLiteral>),
+    /// `X::TypeCheck::Attribute::Default`.
+    AttributeDefault(Box<attribute_default::MistypedDefault>),
 }
 
 /// A declaration whose initializer is being walked.
@@ -172,6 +176,8 @@ struct Initializing {
 struct Ctx {
     scopes: Vec<Scope>,
     line: i64,
+    /// The statement the walk is at.
+    statement: SrcSpan,
     /// Declarations whose initializer is being walked, innermost last.
     initializing: Vec<Initializing>,
     /// The keys whose own `where` clause is being walked, innermost last.
@@ -341,6 +347,7 @@ impl UnitScan {
         let mut ctx = Ctx {
             scopes: vec![Scope::new(0)],
             line: 0,
+            statement: SrcSpan::NONE,
             initializing: Vec::new(),
             declaring_where: Vec::new(),
             in_begin: false,

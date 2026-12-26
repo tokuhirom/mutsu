@@ -23,12 +23,72 @@ pub(super) struct SizedTargets {
     /// Whether the target at the same position takes one value although it is
     /// an array or a hash: `@b` in `(($a, @b), $c) = LIST`.
     pub(super) one_value: Vec<bool>,
+    /// What the target at the same position gets.
+    pub(super) takes: Vec<Takes>,
+}
+
+/// What a target of a list assignment gets of the list.
+///
+/// The first array or hash takes what is left, and it does so when the others
+/// have theirs: a scalar after it gets nothing, but a slice or a list of
+/// variables still takes its values first (`(@x, @a[0, 1]) = 1, 2, 3` leaves
+/// `[3]` in `@x`), and so do the scalars after that one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Takes {
+    /// As many values as it has elements.
+    Values,
+    /// What the other targets leave.
+    Rest,
+    Nothing,
+    /// One value if the target whose width this constant names took any.
+    ValueIfAny(u32),
 }
 
 impl SizedTargets {
     pub(super) fn has_run_time_width(&self) -> bool {
         self.widths.iter().any(Option::is_some)
     }
+
+    /// Whether a target after the array or hash that takes the rest gets
+    /// values, so that the rest is known only after it.
+    // Cost: O(n), n = targets.
+    pub(super) fn rest_is_late(&self) -> bool {
+        self.takes
+            .iter()
+            .skip_while(|takes| **takes != Takes::Rest)
+            .any(|takes| matches!(takes, Takes::Values | Takes::ValueIfAny(_)))
+    }
+
+    /// The number of values the targets take that the source sizes. They are
+    /// read before any target is written.
+    // Cost: O(n), n = targets.
+    pub(super) fn value_count(&self) -> usize {
+        self.targets
+            .iter()
+            .zip(&self.takes)
+            .filter(|(_, takes)| **takes == Takes::Values)
+            .map(|(target, _)| match target {
+                Expr::Index { index, .. } => target_width(index),
+                _ => 1,
+            })
+            .sum()
+    }
+}
+
+/// Whether `target` is an array or a hash variable, read or declared there.
+// Cost: O(n), n = length of a declared name.
+fn is_aggregate(target: &Expr) -> bool {
+    let declared = declared_variable(target);
+    matches!(
+        declared.as_ref().unwrap_or(target),
+        Expr::ArrayVar(_) | Expr::HashVar(_)
+    )
+}
+
+/// Whether the source of a target without a run-time width says that it is a
+/// slice: `@a[0, 1]`.
+fn is_written_slice(target: &Expr) -> bool {
+    matches!(target, Expr::Index { index, .. } if matches!(**index, Expr::ArrayLiteral(_)))
 }
 
 /// How many values a subscripted target takes when the source says it.
@@ -193,8 +253,11 @@ impl Compiler {
             targets: Vec::with_capacity(targets.len()),
             widths: Vec::with_capacity(targets.len()),
             one_value: targets.iter().map(|(_, one)| *one).collect(),
+            takes: Vec::with_capacity(targets.len()),
         };
-        for (at, (target, _)) in targets.iter().enumerate() {
+        // What a scalar gets here.
+        let mut scalar = Takes::Values;
+        for (at, (target, one_value)) in targets.iter().enumerate() {
             // `@a[f][g]`: the inner subscripts run here as well, once.
             let mut target = target.clone();
             if let Expr::Index {
@@ -226,6 +289,7 @@ impl Compiler {
                     self.code
                         .emit(OpCode::ListAssignStep(ListAssignStep::Width {
                             is_positional: *is_positional,
+                            after_rest: scalar == Takes::Nothing,
                         }));
                     let width = self.store_list_assign_temp("", "width").0;
                     // An `@` variable: a list in a scalar would name one key.
@@ -257,8 +321,24 @@ impl Compiler {
                 }
                 _ => (target.clone(), None),
             };
+            let takes = if *one_value || width.is_some() || is_written_slice(&target) {
+                if scalar != Takes::Values {
+                    scalar = width.map_or(Takes::Values, Takes::ValueIfAny);
+                }
+                Takes::Values
+            } else if is_aggregate(&target) {
+                scalar = Takes::Nothing;
+                if sized.takes.contains(&Takes::Rest) {
+                    Takes::Nothing
+                } else {
+                    Takes::Rest
+                }
+            } else {
+                scalar
+            };
             sized.targets.push(target);
             sized.widths.push(width);
+            sized.takes.push(takes);
         }
         sized
     }
@@ -276,21 +356,53 @@ impl Compiler {
     /// Take the values of a target of run-time width from the list in `rest`,
     /// past the `offset` values the targets before it took, and leave what
     /// follows them there. Answers the temporary with the values.
+    /// `at_most_one`: see [`ListAssignStep::Take`].
     // Cost: O(1).
     pub(super) fn take_list_assign_values(
         &mut self,
         rest: u32,
         width: u32,
         offset: usize,
+        at_most_one: bool,
     ) -> String {
         self.emit_read_by_name(rest);
         self.emit_read_by_name(width);
         self.code.emit(OpCode::ListAssignStep(ListAssignStep::Take {
             offset: offset as u32,
+            at_most_one,
         }));
         let (_, value) = self.store_list_assign_temp("", "value");
         self.emit_store_by_name(rest);
         value
+    }
+
+    /// Assign to the array or hash `target` what the list in `source` holds
+    /// past its first `offset` values, or nothing.
+    // Cost: O(1).
+    pub(super) fn assign_list_rest(&mut self, target: &Expr, source: Option<(&str, usize)>) {
+        let (name, empty) = match target {
+            Expr::HashVar(name) => (
+                format!("%{name}"),
+                Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
+            ),
+            Expr::ArrayVar(name) => (format!("@{name}"), Expr::ArrayLiteral(Vec::new())),
+            _ => return,
+        };
+        let rest = match source {
+            None => empty,
+            Some((list, 0)) => Expr::Var(list.to_string()),
+            Some((list, offset)) => Expr::MethodCall {
+                target: Box::new(Expr::Var(list.to_string())),
+                name: crate::symbol::Symbol::intern("skip"),
+                args: vec![Expr::Literal(crate::ast::Literal::int(offset as i64))],
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            },
+        };
+        self.compile_expr(&rest);
+        self.emit_assign_local_or_name(&name);
+        self.code.emit(OpCode::Pop);
     }
 }
 

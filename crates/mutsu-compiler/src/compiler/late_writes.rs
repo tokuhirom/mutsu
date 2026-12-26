@@ -83,6 +83,22 @@ impl WriteScan {
     }
 }
 
+/// Whether the routine `name` is an atomic operation that writes the variable
+/// it is given first. A fetch only reads it.
+// Cost: O(l), l = length of the name.
+fn writes_first_argument(name: &str) -> bool {
+    match name {
+        "cas" | "atomic-assign" => true,
+        "atomic-fetch" | "prefix:<⚛>" | "__mutsu_atomic_fetch_var" => false,
+        _ => {
+            name.starts_with("__mutsu_atomic_")
+                || name.starts_with("__mutsu_cas_")
+                || Compiler::int_atomic_routine(name).is_some()
+                || (name.contains('⚛') && name.contains("fix:<"))
+        }
+    }
+}
+
 /// The key of the attribute an argument-less call `$c.v` may answer the
 /// container of: `.v()`, whatever the invocant.
 // Cost: O(l), l = length of the name.
@@ -172,6 +188,21 @@ impl<'ast> Visit<'ast> for WriteScan {
                 expr: target,
                 ..
             } => self.write(target),
+            // `atomic-fetch-add($i, 3)`, `$i⚛++`, `cas($x, 1, 2)`
+            Expr::Call { name, args, .. }
+                if !self.captured_only && writes_first_argument(name.as_str()) =>
+            {
+                match args.first() {
+                    // The atomic helpers take the variable by its name.
+                    Some(Expr::Literal(var)) => {
+                        if let Some(var) = var.as_str() {
+                            self.written.insert(var.to_string());
+                        }
+                    }
+                    Some(target) => self.write(target),
+                    None => {}
+                }
+            }
             // `$c.v = 7`
             Expr::LvalueCall { form, args } if !self.captured_only => {
                 if let Some(LvalueCall::AssignMethod(call)) = classify(form.name(), args)

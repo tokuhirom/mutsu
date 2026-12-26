@@ -190,6 +190,7 @@ impl Compiler {
             }),
         );
         method_compiler.class_body_static_code_vars = self.class_body_static_code_vars.clone();
+        method_compiler.native_attributes = std::sync::Arc::clone(&self.native_attributes);
         method_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
         method_compiler.variables_pragma = self.variables_pragma;
         // A `my class NAME` shadowing an outer `constant NAME` is what a bare
