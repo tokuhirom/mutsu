@@ -8,15 +8,25 @@ use super::registry::{DISPATCHER_WRAP_IDX, MethodEntryKey, Registry};
 use crate::symbol::Symbol;
 use crate::value::{RoutineCell, Value};
 
+/// Core types with a `Str` that a wrapper of `Mu.Str` does not reach.
+const STR_OF_THEIR_OWN: [&str; 14] = [
+    "Int", "Num", "Rat", "FatRat", "Complex", "Str", "Bool", "List", "Array", "Hash", "Map",
+    "Pair", "Date", "DateTime",
+];
+
 /// Whether the core type `class_name` answers `method` itself where the wrapped
-/// method is the one of its ancestor `owner`: in Rakudo each has its own `gist`,
-/// so a wrapped `Mu.gist` reaches `Any` and the classes of the program only.
+/// method is the one of its ancestor `owner`: in Rakudo each has its own `gist`
+/// (many a `Str` too), so a wrapped `Mu.gist` reaches `Any` and the classes of the program only.
 // Cost: O(1), one catalog lookup.
 pub(crate) fn has_own_gist(class_name: &str, owner: &str, method: &str) -> bool {
-    method == "gist"
-        && matches!(owner, "Any" | "Mu")
+    let is_core_type = || crate::builtin_types::catalog::builtin_type_info(class_name).is_some();
+    matches!(owner, "Any" | "Mu")
         && !matches!(class_name, "Any" | "Mu")
-        && crate::builtin_types::catalog::builtin_type_info(class_name).is_some()
+        && match method {
+            "gist" => is_core_type(),
+            "Str" => STR_OF_THEIR_OWN.contains(&class_name),
+            _ => false,
+        }
 }
 
 impl Registry {
@@ -232,10 +242,12 @@ impl Registry {
     // Cost: O(|method_name| + |class_name|) expected.
     fn note_method_wrapped(&mut self, class_name: &str, method_name: &str, candidate_idx: usize) {
         if candidate_idx == DISPATCHER_WRAP_IDX {
+            crate::runtime::builtin_method_wrap::note_wrapped_method(method_name);
             if !self.dispatcher_wrapped_methods.contains(method_name) {
                 self.dispatcher_wrapped_methods.insert(method_name.to_string());
             }
         } else if !self.candidate_wrapped_methods.contains(method_name) {
+            crate::runtime::builtin_method_wrap::note_wrapped_method(method_name);
             self.candidate_wrapped_methods.insert(method_name.to_string());
         }
         if !self.method_wrap_owners.contains(class_name) {

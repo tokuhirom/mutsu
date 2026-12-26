@@ -34,6 +34,7 @@ pub(crate) use mutsu_syntax::predicate_shape;
 pub(crate) use mutsu_syntax::qualified;
 pub(crate) use mutsu_syntax::raku_text;
 use mutsu_syntax::rakuast;
+pub(crate) use mutsu_syntax::regex_atom_extent;
 pub(crate) use mutsu_syntax::regex_code_nested;
 pub(crate) use mutsu_syntax::regex_named_lookup;
 pub(crate) use mutsu_syntax::regex_qq_atoms;
@@ -103,6 +104,7 @@ pub mod lexical_import_marks;
 mod light_closure_loops;
 mod light_closure_methods;
 pub mod light_closure_shape;
+mod light_list_items;
 #[doc(hidden)]
 pub mod local_read_names;
 #[doc(hidden)]

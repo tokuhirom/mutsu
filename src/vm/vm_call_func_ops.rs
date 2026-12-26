@@ -703,9 +703,10 @@ impl Interpreter {
         // internal, so nothing can shadow it).
         if !call_has_named
             && !call_has_slip
-            && code.const_sym(name_idx)
-                == super::vm_index_assign_method_site::index_assign_method_sym()
-            && let Some(done) = self.try_index_assign_method_site(arity)
+            && let Some(positional) = super::vm_index_assign_method_site::index_assign_method_form(
+                code.const_sym(name_idx),
+            )
+            && let Some(done) = self.try_index_assign_method_site(arity, positional)
         {
             return done;
         }
@@ -4381,7 +4382,7 @@ pub(crate) fn def_module_single_sig_body_ok_ignoring_state(def: &crate::ast::Fun
         pd.traits.iter().all(|t| {
             matches!(
                 t.as_str(),
-                "copy" | "rw" | "raw" | "readonly" | "required" | "encoded"
+                "copy" | "rw" | "raw" | "readonly" | "required" | "encoded" | "item" | "onearg"
             )
         })
     })

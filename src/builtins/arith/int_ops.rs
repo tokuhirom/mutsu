@@ -273,10 +273,14 @@ pub(crate) fn int_abs(i: i64) -> Value {
         .map_or_else(|| Value::from_bigint(-BigInt::from(i)), Value::int)
 }
 
-/// `+^ $a` (prefix bitwise negation) on the operand's `Int` coercion.
+/// `+^ $a` (prefix bitwise negation) on the operand's `Int` coercion; `NaN`
+/// and an infinity make it a `Failure`.
 ///
 /// Cost: O(1) for an i64 operand; O(n) in the operand digits for a BigInt.
 pub(crate) fn int_bitneg(v: &Value) -> Value {
+    if let Some(failure) = infinite_operand_failure(v) {
+        return failure;
+    }
     let v = int_operand(v);
     match v.view() {
         ValueView::Int(i) => Value::int(!i),

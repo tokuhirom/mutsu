@@ -278,6 +278,31 @@ impl Compiler {
                     else_expr: branch(else_expr),
                 })
             }
+            // `(cond ?? l(1) !! $c.a) = rhs`: what an `is rw` routine or
+            // method returned is assigned through.
+            Expr::Call { name, args, .. } | Expr::UserRoutineCall { name, args, .. } => Some(
+                crate::lvalue_call::assign_named_sub(name.resolve(), args.clone(), value.clone()),
+            ),
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            } => Some(crate::lvalue_call::assign_method(
+                (**target).clone(),
+                Expr::Literal(crate::ast::Literal::str(name.resolve())),
+                args.clone(),
+                value.clone(),
+                crate::lvalue_call::AssignMethodHints {
+                    target_var: match target.as_ref() {
+                        Expr::Var(variable) => Some(variable.clone()),
+                        _ => None,
+                    },
+                    ..Default::default()
+                },
+            )),
             _ => None,
         }
     }
@@ -828,7 +853,14 @@ impl Compiler {
             .collect();
         names.sort_unstable();
         names.dedup();
+        let type_terms = names
+            .iter()
+            .filter_map(|name| crate::term_names::term_spelling(name))
+            .filter(|term| self.bareword_names_type(&Expr::BareWord(term.to_string())))
+            .map(str::to_string)
+            .collect();
         let site = crate::opcode::EvalScope {
+            type_terms,
             code_vars: self.code_vars_called_by_name(&names),
             names,
             routines: self.lexsubs_in_scope(),

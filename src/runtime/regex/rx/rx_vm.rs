@@ -19,6 +19,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use super::super::regex_alias_var_call::InterpCallCase;
 use super::super::regex_atom_leaf::VarInterpTarget;
 use super::super::regex_grammar_cursor::RuleSelf;
 use super::super::regex_helpers::{strip_marks_keep_exact_or_all, strip_marks_pattern};
@@ -139,7 +140,7 @@ impl Interpreter {
                             None => root,
                         };
                         match &caller.atoms[f.site as usize] {
-                            RegexAtom::Named(site) => {
+                            RegexAtom::Named(site) if !f.interp => {
                                 Some(f.called.as_deref().unwrap_or(site).spec().lookup_sym)
                             }
                             _ => None,
@@ -489,11 +490,14 @@ impl Interpreter {
                     // a frame, compute all ends up front and add O(c) per candidate's
                     // captures. A plain `$x` costs O(r).
                     RxOp::InterpEnds(i) => 'interp: {
+                        // The scope an aliased value (`<y=$rx>`) runs in.
+                        let mut value_scope = None;
                         let parsed = match &program.atoms[i as usize] {
                             RegexAtom::CodeInterp {
                                 code,
                                 list,
                                 as_regex,
+                                markless,
                             } => {
                                 publish_rule_self!();
                                 let rule = running_rule!();
@@ -505,13 +509,16 @@ impl Interpreter {
                                     chars,
                                     levels.top().caps(),
                                     (
-                                        program.atom_ic[i as usize],
+                                        InterpCallCase {
+                                            ignore_case: program.atom_ic[i as usize],
+                                            ignore_mark: *markless,
+                                        },
                                         code_package!(),
                                     ),
                                 ))
                             })
                             }
-                            RegexAtom::ClosureInterpolation { code, body } => {
+                            RegexAtom::ClosureInterpolation { code, body, markless } => {
                                 let (package, rule) = (code_package!(), running_rule!());
                                 let caps = levels.top().caps();
                                 self.with_rule_lexicals(caps, rule, pkg, |interp| {
@@ -522,9 +529,31 @@ impl Interpreter {
                                             chars,
                                             pos,
                                             caps,
+                                            InterpCallCase {
+                                                ignore_case: program.atom_ic[i as usize],
+                                                ignore_mark: *markless,
+                                            },
+                                        )
+                                    })
+                                })
+                            }
+                            RegexAtom::Named(name) if name.spec().alias_case.is_some() => {
+                                let (package, rule) = (code_package!(), running_rule!());
+                                let caps = levels.top().caps();
+                                let value = self.with_rule_lexicals(caps, rule, pkg, |interp| {
+                                    interp.in_rule_package(package, pkg, |interp| {
+                                        interp.aliased_value_pattern(
+                                            name.spec(),
+                                            chars,
+                                            pos,
+                                            caps,
                                             program.atom_ic[i as usize],
                                         )
                                     })
+                                });
+                                value.map(|(parsed, scope)| {
+                                    value_scope = scope;
+                                    parsed
                                 })
                             }
                             atom @ (RegexAtom::VarInterp(name)
@@ -574,6 +603,13 @@ impl Interpreter {
                             // is: code in it runs only on the paths the match
                             // takes. Its return merges its captures here as a
                             // group's (`Frame::interp`).
+                            Some(_) if FRAMES
+                                && frame.is_some_and(|f| {
+                                    frames[f as usize].depth >= MAX_FRAME_DEPTH
+                                }) =>
+                            {
+                                false
+                            }
                             Some(parsed) => match if program.markless {
                                 // Over a subject with marks the pattern compares
                                 // bases, like the rest of this markless run.
@@ -583,6 +619,11 @@ impl Interpreter {
                             } {
                                 Some(callee) if FRAMES => {
                                     let stack_base = stack.len();
+                                    let window = value_scope.map(|scope| {
+                                        let k = self.rx_scope_enter(&mut scopes, &scope);
+                                        reg_trail.push((UNDO_ENTER, k));
+                                        k
+                                    });
                                     enter_frame!(
                                         callee,
                                         (pkg, code_package!()),
@@ -592,15 +633,32 @@ impl Interpreter {
                                         false,
                                         stack_base,
                                         None,
-                                        None,
+                                        window,
                                         true,
                                         None
                                     );
                                     continue 'run;
                                 }
                                 _ => {
-                                    let cands = self
+                                    let parsed = super::super::regex_code_interp::scoped_interpolation(
+                                        parsed,
+                                        value_scope,
+                                    );
+                                    let mut cands = self
                                         .regex_code_interp_pattern_ends(&parsed, chars, pos, pkg);
+                                    if let RegexAtom::Named(name) = &program.atoms[i as usize] {
+                                        for (end, delta) in &mut cands {
+                                            *delta = self
+                                                .build_named_candidate_from_inner(
+                                                    *end,
+                                                    std::mem::take(delta),
+                                                    pos,
+                                                    name.spec(),
+                                                    None,
+                                                )
+                                                .1;
+                                        }
+                                    }
                                     enter_cands!(cands)
                                 }
                             },
@@ -1265,10 +1323,12 @@ impl Interpreter {
                                     Some(p) => &frames[p as usize].program,
                                     None => root,
                                 };
-                                if f.interp {
+                                let site_atom = &caller.atoms[f.site as usize];
+                                if f.interp && !matches!(site_atom, RegexAtom::Named(_)) {
                                     // An interpolated pattern is a regex of its
                                     // own: rakudo keeps none of its captures, so
-                                    // its level goes with the frame.
+                                    // its level goes with the frame. Under an
+                                    // alias (`<y=$x>`) it is filed as a call's.
                                     drop(inner);
                                 } else if matches!(&caller.atoms[f.site as usize], RegexAtom::Group(_)) {
                                     // A `[:m …]` group's body: its captures merge

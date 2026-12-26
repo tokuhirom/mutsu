@@ -104,6 +104,9 @@ pub(crate) enum MemoCheck {
     /// Whether a type object matches the core `Any`, keyed by the type's
     /// storage name (an untyped parameter handed `Any`, a class: #17376).
     CoreAnyTypeObject,
+    /// `Matches` for the type object of a registered or core nominal type,
+    /// keyed by the type's name (`my P @a = P xx 3` checks each element).
+    TypeObjectMatches,
     /// An `Accepts` answer for an instance that the `~~` type lane may give
     /// before the smartmatch protocol runs (`instance_smartmatch_memo`).
     InstanceSmartmatch,

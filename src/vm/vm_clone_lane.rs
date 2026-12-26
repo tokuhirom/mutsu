@@ -17,6 +17,16 @@
 
 use super::*;
 
+/// Whether the clone lane can store the twiddle value `held` as it is: no
+/// argument wrapper and nothing still to be read.
+// Cost: O(1).
+fn settled_twiddle(held: &Value) -> bool {
+    !held.is_varref()
+        && held.with_deref(|value| {
+            !value.holds_seq_body() && !matches!(value.view(), ValueView::LazyList(_))
+        })
+}
+
 impl Interpreter {
     /// `Mu.clone` on a user-class instance; `None` leaves the call to the
     /// cascade.
@@ -50,5 +60,48 @@ impl Interpreter {
             return None;
         }
         self.native_instance_clone_value(target, args)
+    }
+
+    /// `$obj.clone` / `$obj.clone(:attr(v))` before the method op's own probes,
+    /// popping the receiver and the twiddles. `None` leaves the stack untouched
+    /// and the call to the generic path, which asks the built-in rows of every
+    /// ancestor first. `clone` binds no argument to a container, so the call's
+    /// argument sources do not matter.
+    // Cost: as `try_clone_instance_lane`; one name compare for another method.
+    pub(super) fn try_clone_call_lane(
+        &mut self,
+        method_sym: crate::symbol::Symbol,
+        arity: u32,
+        modifier_idx: Option<u32>,
+        quoted: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if method_sym != crate::sym!("clone")
+            || modifier_idx.is_some()
+            || quoted
+            || self.accessor_ref().get()
+        {
+            return None;
+        }
+        let base = self.stack.len().checked_sub(arity as usize + 1)?;
+        self.stack[base].plain_instance_class()?;
+        // A twiddle whose value is still a variable's argument wrapper is
+        // unwrapped by the generic path, which also reads a Seq or a lazy list
+        // given to an `@` attribute.
+        if !self.stack[base + 1..]
+            .iter()
+            .all(|arg| matches!(arg.view(), ValueView::Pair(_, held) if settled_twiddle(held)))
+        {
+            return None;
+        }
+        let target = self.stack[base].clone();
+        let args = self.stack[base + 1..].to_vec();
+        let result = self.try_clone_instance_lane(&target, method_sym, &args)?;
+        self.stack.truncate(base);
+        self.dispatch.call_arg_source_slots.clear();
+        self.dispatch.set_pending_call_arg_sources(None);
+        // Only a typed twiddle's `where` clause is user code.
+        self.dispatch.method_dispatch_pure = args.is_empty();
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "clone-lane");
+        Some(result)
     }
 }

@@ -234,6 +234,7 @@ impl Encode for CompiledCode {
             topic_param_code: _,
             topic_element_code: _,
             topic_call_code: _,
+            topic_list_code: _,
             // A twin is derived anew, never stored.
             topic_in_last_slot: _,
             task_park_shape: _,
@@ -681,6 +682,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             topic_param_code: Default::default(),
             topic_element_code: Default::default(),
             topic_call_code: Default::default(),
+            topic_list_code: Default::default(),
             topic_in_last_slot: false,
             task_park_shape: Default::default(),
             task_park_reach: Default::default(),

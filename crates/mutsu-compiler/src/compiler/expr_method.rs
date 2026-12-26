@@ -317,12 +317,17 @@ impl Compiler {
         // `key => $var` path uses — and let the CallMethodMut exec box the source
         // local into a shared cell when the receiver really is the native Pair
         // type (any other receiver unwraps to the plain value).
-        let pair_value_capture = matches!(target, Expr::BareWord(_))
+        let pair_of_two = matches!(target, Expr::BareWord(_))
             && target_name == "Pair"
             && name.as_str() == "new"
             && modifier.is_none()
             && !quoted
-            && args.len() == 2
+            && args.len() == 2;
+        // `Pair.new('k', my $ = 1)` keeps the anonymous scalar's container, as
+        // the literal `k => my $ = 1` does.
+        let pair_value_is_anon_scalar =
+            pair_of_two && Self::is_untyped_anon_scalar_decl(args[1].peel_parens());
+        let pair_value_capture = pair_of_two
             && (matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n))
                 || self.scalar_decl_container_name(&args[1]).is_some()
                 || Self::scalar_assign_container_name(&args[1]).is_some());
@@ -408,7 +413,9 @@ impl Compiler {
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
             self.anon_scalar_arg_is_item = list_item_capture;
+            self.anon_scalar_as_cell = pair_value_is_anon_scalar && i == 1;
             self.compile_method_arg_with_escape(arg, arg_esc);
+            self.anon_scalar_as_cell = false;
             self.anon_scalar_arg_is_item = false;
             self.lazy_named_arg_value = 0;
             self.pending_immutable_topic_block = false;

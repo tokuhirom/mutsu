@@ -40,8 +40,10 @@ pub(in crate::parser) fn regex_error(
     text: &str,
     home: RegexHome<'_>,
 ) -> PError {
-    mismatch_error(&failure, written, text, home)
-        .unwrap_or_else(|| PError::from_runtime(failure).or_at(text))
+    mismatch_error(&failure, written, text, home).unwrap_or_else(|| {
+        let at = super::error_place::offset(&failure, written).unwrap_or(0);
+        PError::from_runtime(failure).or_at(&text[at..])
+    })
 }
 
 // Cost: as `regex_error`.

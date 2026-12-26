@@ -41,6 +41,15 @@ impl TraitQuery {
     }
 }
 
+/// Whether `name` is the role of a core trait (`Interpreter::core_trait_roles`).
+// Cost: O(1).
+pub(crate) fn is_trait_role(name: &str) -> bool {
+    matches!(
+        name,
+        "is-hidden-from-backtrace" | "is-DEPRECATED" | "is-nodal" | "is-pure"
+    )
+}
+
 impl Interpreter {
     /// The names of the roles that the core traits of the code object `target`
     /// mix in, in a fixed order (rakudo: as written).

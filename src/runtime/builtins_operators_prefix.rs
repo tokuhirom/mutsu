@@ -52,8 +52,11 @@ impl Interpreter {
             }
             "?" | "so" => Ok(Value::truth(self.eval_truthy(arg))),
             "not" | "?^" => Ok(Value::truth(!self.eval_truthy(arg))),
-            "+^" => crate::runtime::require_numeric_candidate(arg)
-                .map(|()| crate::builtins::int_bitneg(&crate::runtime::coerce_to_numeric(arg.clone()))),
+            "+^" => crate::runtime::require_numeric_candidate(arg).and_then(|()| {
+                let number = crate::runtime::coerce_to_numeric(arg.clone());
+                let negated = crate::builtins::int_bitneg(&number);
+                Self::unhandled_failure_error(&negated).map(|()| negated)
+            }),
             "~^" => Ok(Self::str_bit_neg(arg)),
             "^" => self.build_upto_range(arg.clone()),
             _ => return None,

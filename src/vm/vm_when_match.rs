@@ -35,7 +35,10 @@ impl Interpreter {
         matcher_kind: WhenMatcherKind,
     ) -> Result<bool, RuntimeError> {
         let topic_snapshot = self.when_topic(code);
-        self.when_topic_matches(topic_snapshot, cond_val, matcher_kind)
+        let matches = self.when_topic_matches(topic_snapshot, cond_val, matcher_kind)?;
+        // What code and `:my` of a regex wrote is in the slots for the body.
+        self.drain_pending_local_updates_after_call(code);
+        Ok(matches)
     }
 
     /// The test of a flattened ladder's clause (`OpCode::WhenTest`, ADR-22515
@@ -44,7 +47,7 @@ impl Interpreter {
     // Cost: O(1) plus the smartmatch.
     pub(super) fn exec_when_test_op(
         &mut self,
-        _code: &CompiledCode,
+        code: &CompiledCode,
         slot: u32,
         matcher_kind: WhenMatcherKind,
     ) -> Result<(), RuntimeError> {
@@ -64,6 +67,7 @@ impl Interpreter {
             }
             _ => self.when_topic_matches(topic, &cond_val, matcher_kind)?,
         };
+        self.drain_pending_local_updates_after_call(code);
         self.stack
             .push(if matches { Value::TRUE } else { Value::FALSE });
         Ok(())

@@ -21,6 +21,7 @@ impl Interpreter {
         if outer_lexical_slots.is_empty()
             && code.sub_decl_plans.is_empty()
             && code.lexsub_refs.is_empty()
+            && code.nested_routine_free_reads.is_empty()
         {
             return;
         }

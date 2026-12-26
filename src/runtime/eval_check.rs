@@ -368,11 +368,11 @@ impl Interpreter {
         judge_declarations: bool,
     ) -> Option<UndeclaredTypeUse> {
         let own = unit_declared_types(stmts);
-        let found = scan(
-            TypeArgs::new(self, declared, own, judge_declarations),
-            stmts,
-        );
-        found.found
+        let mut types = TypeArgs::new(self, declared, own, judge_declarations);
+        if judge_declarations {
+            types = types.judging_eval_parents(stmts);
+        }
+        scan(types, stmts).found
     }
 
     /// If `tc` is `Base[arg, ...]`, return the first inner argument that names an
@@ -494,10 +494,10 @@ impl Interpreter {
                 self.check_eval_undeclared_trusts(&stmts)?;
                 self.check_eval_undeclared_types(&stmts, true)?;
                 self.check_eval_undeclared_vars(&stmts)?;
+                crate::rakuast::post_declared::check(&stmts, &crate::scope::NameScope::default())?;
                 self.check_eval_undeclared_names(&stmts)?;
                 self.check_eval_undeclared_routines(&stmts)?;
                 self.check_eval_terms_in_source_order(&stmts)?;
-                crate::rakuast::post_declared::check(&stmts, &crate::scope::NameScope::default())?;
                 let mut stmts = self.inject_eval_methods_into_class(stmts);
                 crate::runtime::phasers::reorder_phasers_for_eval(&mut stmts);
                 let phaser_stmts: Vec<Stmt> = stmts

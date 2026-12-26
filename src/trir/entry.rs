@@ -570,6 +570,9 @@ impl Interpreter {
             self.locals[idx] = cell;
         }
         if let ValueView::ContainerRef(cell) = self.locals[idx].view() {
+            if holds_narrow_native(&cell) {
+                return None;
+            }
             let inner = cell.load();
             let raw = kind.unbox_native(&inner)?;
             return Some((raw, RwTarget::Cell(slot, kind)));
@@ -586,7 +589,13 @@ impl Interpreter {
         if !cell.is_container_ref() {
             return None;
         }
-        self.locals[idx] = cell;
+        self.locals[idx] = cell.clone();
+        // As the untyped binder does: the cell checks and wraps what is
+        // stored in it from any frame.
+        self.register_slot_cell_constraint(caller_code, Some(slot), &cell, &name);
+        if matches!(cell.view(), ValueView::ContainerRef(c) if holds_narrow_native(&c)) {
+            return None;
+        }
         Some((raw, RwTarget::Cell(slot, kind)))
     }
 
@@ -689,4 +698,16 @@ pub(super) fn deref_cell(v: &Value) -> Value {
         val = next;
     }
     val
+}
+
+/// Whether `cell` is a variable of a native type narrower than the bank a
+/// parameter is held in (`int8`, `num32`): every store into it wraps, which
+/// the copy back from a spill does not.
+// Cost: O(1).
+fn holds_narrow_native(cell: &crate::gc::Gc<crate::value::ContainerCell>) -> bool {
+    crate::value::lookup_cell_constraint_unless_trivial(cell).is_some_and(|c| {
+        c.ty == "num32"
+            || (!matches!(c.ty.as_str(), "int" | "int64" | "num" | "num64")
+                && crate::runtime::native_types::is_native_int_type(&c.ty))
+    })
 }

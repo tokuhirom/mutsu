@@ -754,11 +754,12 @@ impl Interpreter {
         // So are the types its declarations name.
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
-            .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)))
             .and(unknown_traits)
             .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts, false))
             .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
-            .and(crate::runtime::static_default_check::check_static_defaults(&stmts));
+            .and(crate::runtime::static_default_check::check_static_defaults(&stmts))
+            .and(crate::runtime::undeclared_labels::check_undeclared_labels(&stmts))
+            .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
@@ -853,7 +854,7 @@ impl Interpreter {
         // reorder below moves BEGIN-time declarations (a `sub`, a `class`)
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
-        let forward_vars = self
+        let mut forward_vars = self
             .check_scope_variables(&body_main, false)
             .and_then(|()| self.check_routine_forward_vars(&body_main))
             .map_err(|err| {
@@ -886,7 +887,12 @@ impl Interpreter {
         let (static_refuted, deferred_refutation) =
             super::static_refute_check::defer_past_check_phase(static_refuted, prologue_len, &body_main);
         let checked = undeclared_types
-            .and_then(|()| self.check_undeclared_symbols_with_guards(&body_main))
+            .and_then(|()| match self.check_undeclared_symbols_with_guards(&body_main) {
+                // rakudo stops at an undeclared variable while it parses, and
+                // lists the undeclared routines after that.
+                Err(_) if forward_vars.is_err() => std::mem::replace(&mut forward_vars, Ok(())).map(|()| Vec::new()),
+                symbols => symbols,
+            })
             .and_then(|guards| {
                 dynamics_in_order?;
                 post_declared?;

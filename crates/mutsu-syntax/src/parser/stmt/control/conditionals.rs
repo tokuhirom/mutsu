@@ -21,7 +21,7 @@ fn conditional_expr_inner(input: &str) -> PResult<'_, Expr> {
             }
             Ok((rest, cond))
         }
-        Err(_) => condition_expr_inner(input),
+        Err(error) => more_specific(error, condition_expr_inner(input)),
     }
 }
 
@@ -62,7 +62,10 @@ fn if_clause_block(input: &str) -> PResult<'_, ParsedBlock> {
     let (rest, _) = ws(rest)?;
     let params = match binding_params {
         Some(defs) => {
-            crate::parser::stmt::sub::validate_pointy_params(&defs)?;
+            crate::parser::stmt::sub::validate_pointy_params(
+                &defs,
+                crate::parser::stmt::sub::signature_place::after_arrow(start),
+            )?;
             BlockParams::List(defs)
         }
         None => BlockParams::None,

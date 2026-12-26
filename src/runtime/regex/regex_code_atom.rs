@@ -7,6 +7,7 @@
 //! compiled engine's `Code` / `VarDecl` ops call it.
 
 use super::super::*;
+use super::regex_alias_var_call::InterpCallCase;
 use super::regex_grammar_cursor::RuleSelf;
 
 /// The read of the variable a declaration calls `name`.
@@ -559,8 +560,53 @@ impl Interpreter {
         chars: &[char],
         pos: usize,
         current_caps: &RegexCaptures,
-        ignore_case: bool,
+        case: InterpCallCase,
     ) -> Option<std::sync::Arc<RegexPattern>> {
+        let (parsed, scope) =
+            self.assertion_value_pattern(code, body, chars, pos, current_caps, case)?;
+        Some(super::regex_code_interp::scoped_interpolation(parsed, scope))
+    }
+
+    /// The pattern of the value a `<name=$var>` / `<name={ code }>` /
+    /// `<name=$(code)>` / `<name=@(code)>` call (`spec`) matches at `pos`, and
+    /// the scope a `Regex` value closed over.
+    // Cost: one run of the code, plus the parse of its result (cached by
+    // source).
+    pub(super) fn aliased_value_pattern(
+        &mut self,
+        spec: &super::regex_helpers::NamedRegexLookupSpec,
+        chars: &[char],
+        pos: usize,
+        current_caps: &RegexCaptures,
+        ignore_case: bool,
+    ) -> Option<(std::sync::Arc<RegexPattern>, Option<std::sync::Arc<crate::value::ValueMap>>)> {
+        // The value depends on the live scope, which no memo key carries.
+        super::regex_arg_purity::note_opaque_read();
+        let code = spec
+            .lookup_name
+            .strip_prefix('{')
+            .and_then(|code| code.strip_suffix('}'))
+            .unwrap_or(&spec.lookup_name);
+        let case = InterpCallCase {
+            ignore_case,
+            ..spec.alias_case.unwrap_or_default()
+        };
+        self.assertion_value_pattern(code, None, chars, pos, current_caps, case)
+    }
+
+    /// The pattern of the value of `code`, run at `pos`, in an assertion, and
+    /// the scope a `Regex` value closed over.
+    // Cost: O(n), n = the length of the subject, plus one run of the code and
+    // the parse of its result (cached by source).
+    fn assertion_value_pattern(
+        &mut self,
+        code: &str,
+        body: Option<&std::sync::Arc<Vec<crate::ast::Stmt>>>,
+        chars: &[char],
+        pos: usize,
+        current_caps: &RegexCaptures,
+        case: InterpCallCase,
+    ) -> Option<(std::sync::Arc<RegexPattern>, Option<std::sync::Arc<crate::value::ValueMap>>)> {
         let target: String = chars.iter().collect();
         let matched_so_far: String = chars[current_caps.inline_match_from().min(chars.len())..pos]
             .iter()
@@ -571,14 +617,10 @@ impl Interpreter {
             current_caps,
             &target,
             &matched_so_far,
+            case,
         )?;
-        let parsed = if ignore_case {
-            // An `:i` in force around the atom holds inside its pattern too.
-            self.parse_regex(&format!(":i {source}"))
-        } else {
-            self.parse_regex(&source)
-        }?;
-        Some(super::regex_code_interp::scoped_interpolation(parsed, scope))
+        let parsed = self.parse_regex(&source)?;
+        Some((parsed, scope))
     }
 
     /// [`Self::regex_closure_interp_parsed`] matched here, for the matchers
@@ -592,10 +634,10 @@ impl Interpreter {
         chars: &[char],
         pos: usize,
         current_caps: &RegexCaptures,
-        ignore_case: bool,
+        case: InterpCallCase,
     ) -> Option<(usize, RegexCaptures)> {
         let parsed =
-            self.regex_closure_interp_parsed(code, body, chars, pos, current_caps, ignore_case)?;
+            self.regex_closure_interp_parsed(code, body, chars, pos, current_caps, case)?;
         let pkg = self.current_package_sym();
         self.regex_match_end_from_caps_in_pkg(&parsed, chars, pos, pkg)
             .map(|(end, _)| (end, RegexCaptures::default()))

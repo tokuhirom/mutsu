@@ -64,6 +64,13 @@ fn move_smiley_after_parametrization(annotation: String) -> String {
 /// Parse a return type annotation (--> Type) and return both remainder and type name.
 pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
     let (rest, _) = ws(input)?;
+    // `--> "\d"`: a string value with a mistake in it.
+    if rest.starts_with('"')
+        && let Err(error) = crate::parser::primary::string::double_quoted_string(rest)
+        && error.is_fatal()
+    {
+        return Err(error);
+    }
     let bytes = rest.as_bytes();
     let mut idx = 0usize;
     let mut paren_depth = 0usize;
@@ -253,7 +260,8 @@ pub fn parse_param_list_with_return(input: &str) -> PResult<'_, (Vec<ParamDef>, 
         input,
         || super::param_list::in_signature_scope(|| parse_param_list_with_return_inner(input)),
     )?;
-    check_duplicate_params(&params)?;
+    check_duplicate_params(&params)
+        .map_err(|err| super::signature_place::place_repeated(err, input))?;
     // The body scope opened next binds these (ADR-18342 amendment 1).
     crate::parser::stmt::simple::begin_scope_vars::note_signature_params(params.iter());
     Ok((rest, (params, return_type)))

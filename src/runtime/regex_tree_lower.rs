@@ -98,7 +98,6 @@ impl RegexTreeLowerExt for RegexTree {
             ratchet: bool,
             ignore_case: bool,
             ignore_mark: bool,
-            rule_sigspace: bool,
             root: bool,
             anchor_start: &mut bool,
         ) -> Option<Vec<crate::regex_syntax::types::RegexToken>> {
@@ -294,23 +293,9 @@ impl RegexTreeLowerExt for RegexTree {
                             ratchet,
                             ignore_case,
                             ignore_mark,
-                            rule_sigspace,
                             root && index == 0,
                             anchor_start,
                         )?);
-                        // WithWhitespace marks whitespace after its child.
-                        // A final wrapper is the RakuAST model's implicit
-                        // declaration boundary, not trailing input to consume.
-                        if rule_sigspace
-                            && index + 1 < nodes.len()
-                            && matches!(child, RegexNode::WithWhitespace(_))
-                        {
-                            tokens.push(token(
-                                crate::regex_syntax::types::RegexAtom::WsRule,
-                                crate::regex_syntax::types::RegexQuant::One,
-                                ratchet,
-                            ));
-                        }
                     }
                     Some(tokens)
                 }
@@ -323,7 +308,6 @@ impl RegexTreeLowerExt for RegexTree {
                                 ratchet,
                                 ignore_case,
                                 ignore_mark,
-                                rule_sigspace,
                                 false,
                                 anchor_start,
                             )
@@ -345,7 +329,6 @@ impl RegexTreeLowerExt for RegexTree {
                                 ratchet,
                                 ignore_case,
                                 ignore_mark,
-                                rule_sigspace,
                                 false,
                                 anchor_start,
                             )
@@ -364,7 +347,6 @@ impl RegexTreeLowerExt for RegexTree {
                         ratchet,
                         ignore_case,
                         ignore_mark,
-                        rule_sigspace,
                         false,
                         anchor_start,
                     )?;
@@ -384,7 +366,6 @@ impl RegexTreeLowerExt for RegexTree {
                         ratchet,
                         ignore_case,
                         ignore_mark,
-                        rule_sigspace,
                         false,
                         anchor_start,
                     )?;
@@ -437,7 +418,6 @@ impl RegexTreeLowerExt for RegexTree {
                             ratchet,
                             ignore_case,
                             ignore_mark,
-                            rule_sigspace,
                             false,
                             anchor_start,
                         )?;
@@ -460,7 +440,6 @@ impl RegexTreeLowerExt for RegexTree {
                         ratchet,
                         ignore_case,
                         ignore_mark,
-                        rule_sigspace,
                         false,
                         anchor_start,
                     )?;
@@ -576,7 +555,6 @@ impl RegexTreeLowerExt for RegexTree {
                         ratchet,
                         ignore_case,
                         ignore_mark,
-                        rule_sigspace,
                         true,
                         &mut inner_anchor_start,
                     )?;
@@ -606,7 +584,6 @@ impl RegexTreeLowerExt for RegexTree {
                         ratchet,
                         ignore_case,
                         ignore_mark,
-                        rule_sigspace,
                         true,
                         &mut inner_anchor_start,
                     )?;
@@ -682,6 +659,7 @@ impl RegexTreeLowerExt for RegexTree {
                         crate::regex_syntax::types::RegexAtom::ClosureInterpolation {
                             code: code.clone(),
                             body: Some(std::sync::Arc::new(body.clone())),
+                            markless: false,
                         },
                         crate::regex_syntax::types::RegexQuant::One,
                         ratchet,
@@ -710,7 +688,6 @@ impl RegexTreeLowerExt for RegexTree {
                         ratchet,
                         ignore_case,
                         ignore_mark,
-                        rule_sigspace,
                         false,
                         anchor_start,
                     )?;
@@ -729,27 +706,31 @@ impl RegexTreeLowerExt for RegexTree {
                     )])
                 }
                 // `WithWhitespace` is a source/model wrapper for ordinary,
-                // token, and regex trees. Rule declaration policy consumes it
-                // as `WsRule` between terms in the enclosing sequence.
+                // token, and regex trees.
                 RegexNode::WithWhitespace(child) => lower_node(
                     child,
                     ratchet,
                     ignore_case,
                     ignore_mark,
-                    rule_sigspace,
                     root,
                     anchor_start,
                 ),
             }
         }
 
+        // The whitespace of a `rule` is significant in places the tree does not
+        // tell apart (at the end of a group or of an alternative, before a
+        // quantifier). The runtime parser reads the source, which has a
+        // `<.ws>` at each of them (`inject_implicit_rule_ws`).
+        if self.declaration_kind == Some(RegexDeclKind::Rule) {
+            return None;
+        }
         let mut anchor_start = false;
         let tokens = lower_node(
             &self.body,
             ratchet,
             ignore_case,
             ignore_mark,
-            self.declaration_kind == Some(RegexDeclKind::Rule),
             true,
             &mut anchor_start,
         )?;

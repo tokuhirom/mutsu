@@ -48,6 +48,14 @@ impl Compiler {
         let name_idx = self.code.add_constant(Value::str(qualified_name.clone()));
         // `$?CLASS` is a lexical of a class body too.
         let mut bound: Vec<&str> = lexicals.iter().map(String::as_str).collect();
+        // The declarations ran with the static part, which shared the cells
+        // that `OUTER::` finds the variables by.
+        let type_body = match decl {
+            PackageRuntimeDecl::Class { decl_id, .. } => Some(Self::type_body_tag(name, decl_id)),
+            PackageRuntimeDecl::Package => None,
+        };
+        let outer_keys = self.outer_cell_keys_of_next_scope(lexicals, type_body.as_deref());
+        bound.extend(outer_keys.iter().map(String::as_str));
         if matches!(decl, PackageRuntimeDecl::Class { .. }) {
             bound.push(CLASS_LEXICAL);
         }
@@ -116,15 +124,31 @@ impl Compiler {
                 .filter(|name| name.starts_with('&'))
                 .cloned(),
         );
-        let slots_opened = self.open_split_body_slots(body, lexicals);
+        if !self.open_split_body_slots(body, lexicals) {
+            self.push_local_scope();
+        }
+        if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
+            frame.type_body = type_body;
+            // Each names the body's variable from here on, and hides the slot
+            // an outer one of the name has.
+            for name in lexicals {
+                let hidden = shadowed.iter().find(|(outer, _)| outer == name);
+                let entry = frame.entry(name.clone()).or_insert(None);
+                if let Some((_, slot)) = hidden {
+                    *entry = Some(*slot);
+                }
+            }
+        }
+        self.keys_shared_ahead.extend(outer_keys.iter().cloned());
         let has_handler = Self::has_catch_or_control(body);
         let outer_level = self.enter_package_body_level(body, has_handler);
         let saved_split = std::mem::replace(&mut self.package_body_split, true);
         self.compile_package_body_stmts(body, has_handler);
         self.package_body_level = outer_level;
         self.package_body_split = saved_split;
-        if slots_opened {
-            self.pop_local_scope();
+        self.pop_local_scope();
+        for key in &outer_keys {
+            self.keys_shared_ahead.remove(key);
         }
         self.class_body_static_code_vars = saved_static_code_vars;
         self.local_map.extend(shadowed);

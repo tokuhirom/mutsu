@@ -551,7 +551,11 @@ impl Compiler {
             self.code.emit(OpCode::Pop);
             return Some(element);
         }
-        if !Self::reads_back(target, rhs) {
+        // `(a += 1)`, `\a` a sigilless variable: what it is bound to.
+        let sigilless = self
+            .sigilless_local_container_name(target.peel_parens())
+            .is_some();
+        if !sigilless && !Self::reads_back(target, rhs) {
             return self.run_compound_on_element(expr);
         }
         self.outside_container_position(|c| c.compile_expr(expr));
@@ -622,6 +626,9 @@ impl Compiler {
     /// [`Self::symbolic_container_source`] of a name that is only read.
     // Cost: as `symbolic_container_source`.
     fn symbolic_variable_source(&mut self, expr: &Expr) -> Option<Expr> {
+        if let Some(variable) = self.declared_lexical_variable(expr) {
+            return Some(variable);
+        }
         let (mut stash, key, sigil) = match expr.peel_parens() {
             Expr::SymbolicDeref { sigil, expr } if sigil == "$" && !is_held(expr) => {
                 match symbolic_name(sigil, expr)? {

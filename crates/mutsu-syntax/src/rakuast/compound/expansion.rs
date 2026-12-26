@@ -885,6 +885,16 @@ pub fn build_compound_assign_expr(
                     ])),
                     form: Default::default(),
                 }
+            } else if matches!(other, Expr::Literal(_) | Expr::LiteralSrc(..)) {
+                // `3 += 4`: the error names the value.
+                Expr::desugar_block(vec![
+                    Stmt::Expr(rhs),
+                    Stmt::Expr(Expr::Call {
+                        name: Symbol::intern("__mutsu_assignment_ro"),
+                        args: vec![other],
+                        listop: false,
+                    }),
+                ])
             } else {
                 Expr::desugar_block(vec![
                     Stmt::Expr(other),

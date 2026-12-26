@@ -204,10 +204,7 @@ impl Unclosed {
                 from(self.stop),
             ),
             WORD_SUBSCRIPT => PError::fatal_at(
-                format!(
-                    "X::Comp::AdHoc: Unable to parse quote-words subscript; couldn't find '{closer}' \
-                     (corresponding '{bracket}' was at line {line})"
-                ),
+                word_subscript(bracket, closer, line),
                 from(self.opener.at + bracket.len_utf8()),
             ),
             what => {
@@ -219,6 +216,15 @@ impl Unclosed {
             }
         })
     }
+}
+
+/// The message for a `%h<...>` subscript whose closer is missing.
+// Cost: O(1).
+pub(super) fn word_subscript(bracket: char, closer: char, line: i64) -> String {
+    format!(
+        "X::Comp::AdHoc: Unable to parse quote-words subscript; couldn't find '{closer}' \
+         (corresponding '{bracket}' was at line {line})"
+    )
 }
 
 pub(super) const ARGUMENT_LIST: &str = "argument list";

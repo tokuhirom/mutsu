@@ -308,6 +308,9 @@ impl Ctx {
         if param.traits.iter().any(|name| name == "rw") {
             key.push_str(" is rw");
         }
+        if param.has_trait("item") && !param.is_variadic() {
+            key.push_str(" is item");
+        }
         if !param.multi_invocant {
             key.push_str(" ;;");
         }
@@ -375,10 +378,12 @@ fn param_is_judged_late(param: &ParamDef) -> bool {
         || param.literal_value.is_some()
         || param.shape_constraints.is_some()
         || param.outer_sub_signature.is_some()
-        || !param
-            .traits
-            .iter()
-            .all(|name| matches!(name.as_str(), "copy" | "rw" | "raw" | "readonly"))
+        || !param.traits.iter().all(|name| {
+            matches!(
+                name.as_str(),
+                "copy" | "rw" | "raw" | "readonly" | "item" | "onearg"
+            )
+        })
 }
 
 /// The parameters a routine without a signature takes for what its body reads.
