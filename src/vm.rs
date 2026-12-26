@@ -404,6 +404,7 @@ mod vm_composed_aggregate_operand;
 pub(crate) mod vm_compunit_lexicals;
 mod vm_container_store;
 mod vm_core_infix;
+mod vm_core_sub_over_wrapped_method;
 mod vm_data_ops;
 mod vm_data_push_lean;
 mod vm_data_push_ops;
