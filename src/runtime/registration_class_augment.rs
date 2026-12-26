@@ -1345,18 +1345,21 @@ impl Interpreter {
         )?;
         // An ancestor's body keeps its own.
         self.persist_role_body_lexicals(role_name, &declared);
-        self.run_composed_role_ancestor_bodies(role_name, role_name)?;
+        let arguments = role_def.arguments_of_ancestors(&[], &[]);
+        self.run_composed_role_ancestor_bodies(role_name, role_name, &arguments)?;
         self.restore_role_body_constant_bindings(saved_constants);
         Ok(())
     }
 
 
     /// Composing a role composes the roles it composes, so their bodies run
-    /// too — nearest first, the order Rakudo runs them in.
+    /// too — nearest first, the order Rakudo runs them in. `arguments` binds
+    /// the parameters of those that have any.
     pub(crate) fn run_composed_role_ancestor_bodies(
         &mut self,
         role_name: &str,
         regex_owner: &str,
+        arguments: &[(String, super::registration_role_arguments::RoleArguments)],
     ) -> Result<(), RuntimeError> {
         for ancestor in self.types.role_ancestor_names(role_name) {
             // An ancestor can be reached through more than one directly
@@ -1386,12 +1389,24 @@ impl Interpreter {
             let kept = self.ancestor_ops_without_held_rules(regex_owner, &ops);
             let ops: &[_] = kept.as_deref().unwrap_or(&ops);
             let saved_constants = self.save_role_body_constant_bindings(ops);
-            if let Err(error) = self.run_role_body_for_composition(
+            let bound = arguments
+                .iter()
+                .find(|(role, _)| *role == ancestor)
+                .map(|(_, bound)| bound);
+            let outer = self.install_attribute_role_arguments(bound);
+            let run = self.run_role_body_for_composition(
                 &ancestor,
                 regex_owner,
                 ops,
                 decl_file.as_deref(),
-            ) {
+            );
+            for (name, prior) in outer.into_iter().rev() {
+                match prior {
+                    Some(prior) => self.env.insert_sym(name, prior),
+                    None => self.env.remove_sym(name),
+                };
+            }
+            if let Err(error) = run {
                 // A failed role composition must remain retryable. The direct
                 // role path removes its memo key on the same kind of failure.
                 self.types.registry_mut()

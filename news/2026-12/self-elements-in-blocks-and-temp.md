@@ -10,3 +10,6 @@
 - An `our` declaration anywhere in a role's body (`enum`, `class`, `constant`,
   `our $x`, ...) is refused when the program is compiled, before any statement
   runs, as in Rakudo.
+- The body of a parametric role composed through another role (`role R does
+  P[5]`) sees its argument: `role P[$x] { my $n = $x; ... }` left `$n`
+  undefined.

@@ -111,6 +111,7 @@ fn role(methods: HashMap<String, Vec<MethodDef>>) -> RoleDef {
         is_hidden: false,
         captured_env: None,
         wildcard_handles: Vec::new(),
+        ancestor_arguments: Vec::new(),
         role_id: 0,
         attribute_conflicts: Vec::new(),
         own_attribute_names: std::collections::HashSet::new(),

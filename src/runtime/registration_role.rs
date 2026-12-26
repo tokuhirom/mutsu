@@ -414,6 +414,7 @@ impl Interpreter {
             is_hidden: false,
             captured_env: None,
             wildcard_handles: Vec::new(),
+            ancestor_arguments: Vec::new(),
             // Minted once per declaration site at compile time (see
             // `CompiledRoleDeclPlan::role_id`), not fresh on every runtime
             // registration — a role body inside a repeatedly-invoked
