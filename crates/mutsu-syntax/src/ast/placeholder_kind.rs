@@ -283,6 +283,10 @@ pub fn placeholder_body_kind(stmt: &Stmt) -> PlaceholderBodyKind {
         // `src/compiler/stmt.rs` and
         // role-body-placeholder-mu-supply (#7550).
         Stmt::RoleDecl { .. } => PlaceholderBodyKind::Signature(ArgSupply::AllMu),
+        // `LEAVE say $^a` has no block of its own.
+        Stmt::Phaser { kind, bare, .. } if kind.shares_parameters(*bare) => {
+            PlaceholderBodyKind::Transparent
+        }
         crate::ast::sequence!(_) => PlaceholderBodyKind::Transparent,
         Stmt::Given {
             is_statement_modifier: true,

@@ -233,6 +233,14 @@ impl Interpreter {
         {
             return None;
         }
+        // A block's `my regex g` is called by the name it is held under, and
+        // wrapped as `&g`.
+        if let Some((package, rule)) = super::regex_held_rules::rule_of_held_key(name) {
+            return match self.env.get(&format!("&{rule}")) {
+                Some(local) => self.wrap_chain_of_regex(&local.clone().into_deref()),
+                None => self.types.get_method_wrap_chain(package, rule, 0),
+            };
+        }
         // `<&$r>` calls the regex a scalar holds.
         if let Some(scalar) = name.strip_prefix('$') {
             return self.wrap_chain_of_regex(&self.env.get(scalar)?.clone().into_deref());

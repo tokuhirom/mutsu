@@ -6655,6 +6655,8 @@ impl CompiledDeclExpr {
                 | OpCode::MetaAssignIdentity(_)
                 | OpCode::IndexInvocantRef { .. }
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
+                // A Proxy key is fetched.
+                | OpCode::MakePair
                 | OpCode::ReadonlyParamCell
                 | OpCode::ReadonlyParamLocal(_) => false,
                 op => crate::light_closure_shape::LightClosureShape::op_is_pure(op),
@@ -8382,6 +8384,10 @@ pub struct CompiledTokenDeclPlan {
     /// (`.^methods`, `G.foo`, `<G::foo>` do not see it), but an unqualified
     /// `<foo>` in the package's rules calls it, as rakudo's lexical `&foo`.
     pub is_my: bool,
+    /// The declaration ends with a block or a routine body, whose regexes hold
+    /// the rule they call: it is not registered where a `<foo>` written
+    /// elsewhere looks (#24596). Set by the compiler.
+    pub scoped: bool,
     /// The lexicals the declaration's embedded regex value must close over
     /// (name, defining-frame local slot or [`NOT_A_LOCAL`]), mirroring
     /// `OpCode::LoadRegexClosure`'s own `captures` field — see
@@ -8482,6 +8488,7 @@ fn build_token_decl_plan(
         is_export,
         export_tags,
         is_our,
+        scoped: false,
         is_my,
         regex_captures,
         qq_thunk_chunks: Vec::new(),
@@ -17401,6 +17408,16 @@ impl CompiledCode {
             panic!("declaration plan is not a proto");
         };
         self.proto_decl_plans[*plan_idx as usize].compiled_routine_key = key;
+    }
+
+    /// Mark the rule declared last as one of a block or routine body
+    /// ([`CompiledTokenDeclPlan::scoped`]). A rule with a user trait stays an
+    /// ordinary one: the trait finds the declaration by its name.
+    // Cost: O(1).
+    pub fn mark_scoped_token_decl(&mut self) {
+        if let Some(plan) = self.token_decl_plans.last_mut() {
+            plan.scoped = plan.is_lexical_binding() && plan.custom_traits.is_empty();
+        }
     }
 
     /// The declaration-site fingerprint recorded for a sub plan, absent when the

@@ -1608,7 +1608,11 @@ impl Interpreter {
         if has_scoped && !self.in_class_package() {
             return Ok(());
         }
-        let name = plan.name.resolve();
+        let name = if plan.scoped {
+            crate::runtime::regex::regex_held_rules::scoped_rule_name(plan.name.as_str())
+        } else {
+            plan.name.resolve().to_string()
+        };
         // A `my regex` in a routine or block closes over its frame (#17872).
         // Boxed before the body's regex value snapshots its closure below, so
         // both hold the same cells.
@@ -1652,7 +1656,7 @@ impl Interpreter {
             None => &plan.raw_body,
         };
         if !plan.multi {
-            self.drop_wrappers_of_redeclared_regex(&name);
+            self.drop_wrappers_of_redeclared_regex(plan.name.as_str());
         }
         // A `my token` or `our token` that a class body runs, in a block or as
         // a term, is the body's lexical, not a method of the class (#24695).
@@ -1677,7 +1681,7 @@ impl Interpreter {
             plan.source_line,
         )?;
         if plan.is_my && !plan.multi {
-            self.hold_declared_rule(&name, &plan.params, &plan.param_defs, plan.source_line);
+            self.hold_declared_rule(plan);
         }
         if plan.is_our {
             self.note_our_token(&name);

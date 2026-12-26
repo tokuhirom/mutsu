@@ -72,8 +72,10 @@ fn ungated_statement_error(input: &str) -> String {
 
 #[test]
 fn a_failing_statement_reports_the_ungated_error() {
+    // `class ;` is not here: `malformed_declarator` refuses it before any
+    // statement parser is tried.
     for input in [
-        ") 1;", "] x", "say )", "if", "$x = ;", "@ ;", "my ;", "class ;",
+        ") 1;", "] x", "say )", "if", "$x = ;", "@ ;", "my ;", "class A",
     ] {
         let expected = ungated_statement_error(input);
         let got = match statement(input) {

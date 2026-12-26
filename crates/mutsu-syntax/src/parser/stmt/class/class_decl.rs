@@ -622,6 +622,7 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
     let mut rest = rest;
     loop {
         if let Some(r2) = keyword("does", rest) {
+            crate::parser::stmt::decl::malformed_declarator::require_role_name(r2)?;
             let (r2, _) = ws1(r2)?;
             let (r2, role_name) = qualified_ident(r2)?;
             let (r2, _) = ws(r2)?;
@@ -950,6 +951,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             continue;
         }
         if let Some(r2) = keyword("does", r) {
+            crate::parser::stmt::decl::malformed_declarator::require_role_name(r2)?;
             let (r2, _) = ws1(r2)?;
             let (r2, role_name) = qualified_ident(r2)?;
             let (r2, _) = ws(r2)?;

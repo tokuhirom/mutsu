@@ -91,11 +91,14 @@ impl Interpreter {
             // `my regex name` (#21432).
             // `<&G::name>` of a rule `G` declares, an `our token` included.
             None if !lookup_name.starts_with('$') => {
-                return self.frame_lexical_regex(bare).or_else(|| {
-                    crate::qualified::is_qualified_str(bare)
-                        .then(|| self.extract_token_regex_value(bare))
-                        .flatten()
-                });
+                return self
+                    .frame_lexical_regex(bare)
+                    .or_else(|| self.scoped_rule_value(bare))
+                    .or_else(|| {
+                        crate::qualified::is_qualified_str(bare)
+                            .then(|| self.extract_token_regex_value(bare))
+                            .flatten()
+                    });
             }
             None => return None,
         };

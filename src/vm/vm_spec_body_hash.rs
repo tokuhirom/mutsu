@@ -297,7 +297,7 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             target_slot: Some(slot),
             ..
         } => (SOp::HashRowStore(hash_local(slot)?), 1),
-        _ => return None,
+        _ => return super::vm_spec_carray::carray_op(body, at, sc),
     })
 }
 

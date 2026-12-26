@@ -493,6 +493,9 @@ pub(super) enum SOp {
     AttrArrayAssign(u32),
     /// `my @x = e` into the body's `my` `k`: a fresh Array of the top value.
     ArrayDecl { k: u8, at: u16 },
+    /// `@x = e` of the top value into the body's `my @x` `k`, whose Array is
+    /// refilled in place. `keep`: as an expression, the Array is its value.
+    ArrayRefill { k: u8, at: u16, keep: bool },
     /// `my @x = e.map(-> $v { ... })` or `e.kv.map(-> $k, $v { ... })`, entry
     /// `m` of `SpecBody::maps`: the block's own compiled body run per element
     /// of the top value, without making the block (`vm_spec_map_decl`).
@@ -577,6 +580,13 @@ pub(super) enum SOp {
     ReduceSlip { op: u8, import: Option<u16> },
     /// `@a[$i]` passed to the code value this many arguments below it.
     IndexArgCode(u8),
+    /// `C[T].new` of the `len` body ops from `at` (`vm_spec_carray`).
+    CArrayNew { at: u16, len: u8 },
+    /// `$array[$i] = v` (index, value) into the typed `CArray` the body's
+    /// `my` `k` holds (an effect).
+    CArrayStore(u8),
+    /// `.list` of a loop's source: the plain List or Array itself.
+    PlainList,
     /// `%h{key} = v` (key, value) into the body's own `%` `k`.
     HashStore(u8),
     /// `%h{key}[$i] = v` (value, index, key) into the Array an entry of the

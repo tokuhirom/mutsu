@@ -920,7 +920,7 @@ fn lower_for_loop(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFa
     let (param, param_def, params, params_def) = match block.class {
         // A bare block's placeholders (`for 1..8 { $^a + $^b }`) are its signature.
         RakuAstClass::Block => match crate::parser::placeholder_loop_params(&body) {
-            Some((param, params)) => (param, None, params, Vec::new()),
+            Some((param, params, params_def)) => (param, None, params, params_def),
             None => (None, None, Vec::new(), Vec::new()),
         },
         RakuAstClass::PointyBlock => {
