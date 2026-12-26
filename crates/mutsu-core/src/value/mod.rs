@@ -759,6 +759,7 @@ mod signature_eqv;
 mod signature_param_raku;
 mod signature_render;
 mod signature_smartmatch;
+pub mod signature_where;
 pub mod split_lines;
 pub mod state_scope_reaper;
 mod str_body;
@@ -2483,6 +2484,10 @@ impl SubData {
     /// parameters tell (`Any` or `Mu`).
     // Cost: O(1).
     pub fn signature_home(&self) -> signature::SigHome {
+        // The block made of a `where` clause shows its topic's `Mu`.
+        if self.name.as_str() == signature_where::CONSTRAINT_BLOCK {
+            return signature::SigHome::Routine;
+        }
         if self.is_bare_block || self.compiled_code.as_ref().is_some_and(|cc| !cc.is_routine) {
             signature::SigHome::Block
         } else {
