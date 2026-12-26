@@ -1060,7 +1060,7 @@ impl Compiler {
             Expr::Call { .. } if super::list_item_cells::held_cells_call(expr).is_some() => {
                 if let Some((held, cells)) = super::list_item_cells::held_cells_call(expr) {
                     self.compile_expr(held);
-                    if let Expr::Var(name) = held.peel_parens()
+                    if let Some(name) = super::list_item_cells::held_variable_list(expr)
                         && Self::is_plain_lexical_name(name)
                         && !self.is_readonly_param_operand(held)
                     {
@@ -1446,14 +1446,20 @@ impl Compiler {
                 quoted: false,
                 sugar: false,
             } if args.is_empty() && *name == crate::sym!("list") => {
-                self.compile_expr(&Expr::MethodCall {
-                    target: target.clone(),
-                    name: *name,
-                    args: Vec::new(),
-                    modifier: None,
-                    quoted: false,
-                    sugar: true,
-                });
+                if matches!(target.as_ref(), Expr::Var(_))
+                    && !self.is_readonly_loop_param_var(target)
+                {
+                    self.compile_expr_method_on_var(target, name, args, &None, false, true);
+                } else {
+                    self.compile_expr(&Expr::MethodCall {
+                        target: target.clone(),
+                        name: *name,
+                        args: Vec::new(),
+                        modifier: None,
+                        quoted: false,
+                        sugar: true,
+                    });
+                }
                 self.insert_accessor_ref_marker(OpCode::ConsumeReifiedSeq);
             }
             // `.defined` on the topic or on a `with`'s once-evaluated temp
@@ -1651,7 +1657,7 @@ impl Compiler {
                 || Self::assigned_scalar_name(target).is_some()
                 || Self::is_any_type_literal(target) =>
             {
-                self.compile_expr_method_on_var(target, name, args, modifier, *quoted);
+                self.compile_expr_method_on_var(target, name, args, modifier, *quoted, false);
             }
             // Method call on indexed target with mutating method -- needs writeback.
             Expr::MethodCall {

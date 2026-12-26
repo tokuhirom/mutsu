@@ -335,7 +335,20 @@ fn held_source(
         _ if link.kept => return None,
         _ => HeldCells::Buf,
     };
-    let held = below.unwrap_or_else(|| cells_of(target.peel_parens(), cells));
+    let held = below.unwrap_or_else(|| {
+        let held = target.peel_parens();
+        match cells_of(held, cells) {
+            Expr::Call {
+                name,
+                mut args,
+                listop,
+            } if is_variable_list(call) => {
+                args.push(Expr::Literal(crate::ast::Literal::TRUE));
+                Expr::Call { name, args, listop }
+            }
+            cells => cells,
+        }
+    });
     let mut call = call.clone();
     if let Expr::MethodCall {
         target,
@@ -441,6 +454,38 @@ pub(super) fn held_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
         _ => return None,
     };
     args.first().map(|held| (held, cells))
+}
+
+/// Whether `call` is `$x.list`, which lists the container `$x` when that holds
+/// one plain value. `@$x` and `@($x)` list its value.
+// Cost: O(1).
+fn is_variable_list(call: &Expr) -> bool {
+    matches!(
+        call,
+        Expr::MethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        } if *name == crate::sym!("list")
+            && args.is_empty()
+            && matches!(target.peel_parens(), Expr::Var(_))
+    )
+}
+
+/// The variable of [`is_variable_list`], when `expr` is a call [`held_source`]
+/// built for one.
+// Cost: O(1).
+pub(super) fn held_variable_list(expr: &Expr) -> Option<&str> {
+    let Expr::Call { args, .. } = expr else {
+        return None;
+    };
+    match args.as_slice() {
+        [Expr::Var(name), _] => Some(name),
+        _ => None,
+    }
 }
 
 /// The list `expr` reads the element containers of, when it is one of the calls

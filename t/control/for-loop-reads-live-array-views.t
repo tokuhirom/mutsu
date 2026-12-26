@@ -3,7 +3,7 @@ use Test;
 # A loop over a view of an Array reads the Array as it runs, and hands out the
 # containers of its elements.
 
-plan 22;
+plan 25;
 
 {
     my @a = 1, 2, 3; my @seen;
@@ -90,4 +90,16 @@ plan 22;
 {
     my $x = [1, 2]; $x.list.map({ $_++ }).eager;
     is $x.join(','), '2,3', '$x.list of an array is its elements';
+}
+{
+    my $x = 'a'; my $l = @$x; $x = 'b';
+    is $l.join, 'a', '@$x lists the value of $x';
+}
+{
+    my $x = 'a'; $x = map { .uc }, @$x;
+    is $x.join, 'A', 'a lazy map over @$x can be assigned to $x';
+}
+{
+    my $x = 'a'; my $l = $x.list; $x = 'b';
+    is $l.join, 'b', '$x.list lists the variable';
 }
