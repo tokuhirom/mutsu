@@ -170,6 +170,7 @@ impl Interpreter {
         {
             self.warn_uninitialized_repeat_count(name.as_str())?;
         }
+        self.read_repeat_count_seq(right)?;
         // The count of an object is its `.Num`, which a class without a
         // number does not have.
         let counted;
@@ -296,6 +297,7 @@ impl Interpreter {
             crate::runtime::require_coercion_candidate(&right, "Int")?;
         }
         if !matches!(right.view(), ValueView::Instance { .. }) {
+            self.read_repeat_count_seq(&right)?;
             return Ok(right);
         }
         let caller_code = self.current_code;
@@ -306,6 +308,15 @@ impl Interpreter {
             Some(err) => Err(err),
             None => Ok(count),
         }
+    }
+
+    /// A list as the count of `x` or `xx` counts its elements, so one that has
+    /// not been read yet (`.map`, `.grep`, `gather`) is read first; before it
+    /// is, it holds no elements to count.
+    // Cost: O(1) for any other value, else reads the whole Seq.
+    pub(crate) fn read_repeat_count_seq(&mut self, count: &Value) -> Result<(), RuntimeError> {
+        self.reify_gather_seq(count)?;
+        self.reify_map_grep_seq_args(std::slice::from_ref(count))
     }
 
     pub(crate) fn call_repeat_infix(

@@ -266,7 +266,6 @@ both	S12-introspection/details	the container of a sized array attribute has the 
 both	S12-introspection/one-engine	.^attributes(:tree): the attributes of the class itself, then an Array for each parent, made the same way
 both	S12-introspection/one-engine	.^methods(:private) has the private methods too, those of the class with :local, those of its parents without
 both	S12-introspection/one-engine	.^methods(:tree) does the same with the methods
-#23534	S12-meta/more	a union type with a meta-object of its own takes the values of its types, once composed
 both	S12-meta/one-engine	a new declarator is known there
 both	S12-meta/one-engine	the class of an EVAL is declared as the module around it says
 #23521	S12-methods/cases	odd signatures: a typed $:, @_, Whatever, a method called list
@@ -388,7 +387,6 @@ both	S32-list/by-hand-in-order	the last step of produce is what reduce gives, al
 #23482	S32-list/by-hand-in-order	unique, repeated and squish, plain, with :as, with :with and with both, as method, as sub and with .=
 #23521	S32-list/by-hand-in-order	what classify gives is bound to two named arrays
 both	S32-list/cases	a block after a colon is the argument of grep
-#23516	S32-list/classify-list	categorize by paths: the item once for every path it has
 both	S32-list/grep	grep with a type, junction, regex or range, under each adverb
 #23482	S32-list/reduce	a chaining operator asks about every two neighbours
 #23482	S32-list/reduce	an operator of three operands that is right associative starts from the last three

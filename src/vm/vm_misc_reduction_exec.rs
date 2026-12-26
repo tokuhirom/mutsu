@@ -124,6 +124,11 @@ impl Interpreter {
             }
             list = flattened;
         }
+        if matches!(base_op, "x" | "xx") {
+            for count in list.iter().skip(usize::from(!reverse)) {
+                self.read_repeat_count_seq(count)?;
+            }
+        }
         // A `CArray` / native-array element read inside the operand list
         // (`[*] @carray[0..1]`, `[*] (@c[0], @c[1])`) is a native reference
         // (a Proxy). A reduction folds element VALUES, and the numeric
