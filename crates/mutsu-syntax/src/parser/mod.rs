@@ -147,6 +147,7 @@ mod primary;
 mod quote_shadow;
 mod quoted_char;
 pub mod scope_pragma;
+mod second_term;
 mod sink_bodies;
 mod sink_describe;
 pub mod sink_warn;
@@ -1477,6 +1478,7 @@ fn place_after_term(error: &PError, source: &str, at: usize) -> usize {
         ]
         .iter()
         .any(|end| message.ends_with(end))
+            || message.contains("Unable to parse expression in argument list;")
     });
     // A modifier where the block belongs is what is wrong: `if True \u{23cf}if { }`.
     if !belongs_to_term || stmt::is_stmt_modifier_keyword(&source[at..]) {
@@ -1519,6 +1521,14 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         {
             message = format!("Confused. {reason}");
         }
+        let second_term = e
+            .consumed_from(source.len())
+            .and_then(|at| second_term::report(&e, source, source.floor_char_boundary(at)));
+        if let Some(second) = &second_term
+            && message.starts_with("Confused. Two terms") | !message.starts_with("Confused.")
+        {
+            message.clone_from(&second.message);
+        }
         let mut err = ParseFailure::new(message);
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
         // A fatal raised with `fatal_at` carries the failure position;
@@ -1528,8 +1538,16 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             // A failure in text the parser copied (an unescaped quote body)
             // counts from the end of the copy.
             let consumed = place_after_term(&e, source, source.floor_char_boundary(consumed));
-            let near_offset = consumed;
-            let (line_num, col_num) = line_col_at_offset(source, near_offset);
+            let near_offset = second_term
+                .as_ref()
+                .map_or(consumed, |second| second.excerpt);
+            let (mut line_num, col_num) = line_col_at_offset(source, near_offset);
+            // The line of the second term is reported, the end of the first
+            // one is shown (#8329).
+            if let Some(second) = &second_term {
+                err.set_echo_position(line_num, col_num);
+                line_num = line_col_at_offset(source, second.reported).0;
+            }
             err.set_line(Some(line_num));
             err.set_column(Some(col_num));
             let pos = source[..near_offset].chars().count();
@@ -1537,22 +1555,6 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             if e.exception.is_none() {
                 let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
                 err.set_pre_post_context(pre, post);
-            }
-            // "Two terms in a row across lines" reports the failure at the
-            // line that introduced the second term (matching rakudo's own
-            // `at FILE:LINE`), but rakudo's `------>` snippet echoes the END
-            // of the PREVIOUS line instead -- the statement actually missing
-            // its semicolon -- with the caret placed right after its last
-            // real character (#8329). `consumed` is exactly the start of that
-            // second term, so trimming trailing whitespace off everything
-            // before it lands on the previous line's true end.
-            if e.messages
-                .first()
-                .is_some_and(|m| m.ends_with(crate::parser::parse_result::TWO_TERMS_ACROSS_LINES))
-            {
-                let echo_offset = source[..consumed].trim_end().len();
-                let (echo_line, echo_col) = line_col_at_offset(source, echo_offset);
-                err.set_echo_position(echo_line, echo_col);
             }
         }
         if let Some(ex) = e.exception {

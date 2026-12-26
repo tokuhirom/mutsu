@@ -349,6 +349,8 @@ impl Interpreter {
                     Ok(match self.exec_call_trir_site(site, compiled_fns, code) {
                         Some(r) => r?,
                         None => {
+                            // A refused argument is reported at this line.
+                            self.sync_source_line(code, *ip);
                             let site = code.trir_call_sites[*site_idx as usize].clone();
                             match self.exec_call_trir_fallback_frame_lexical(
                                 code,

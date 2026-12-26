@@ -98,7 +98,8 @@ pub(super) fn described(frame: &RoutineFrame) -> String {
 
 /// The line an `EVAL`'s mainline hands on to the frame that called `EVAL`:
 /// that mainline is no routine, so rakudo's `Backtrace.nice` shows its caller
-/// in its place, at the line the mainline was on.
+/// in its place, at the line the mainline was on. The line of a bare block goes
+/// on to the code around it the same way.
 #[derive(Default)]
 struct EvalLine(Option<Option<u32>>);
 
@@ -141,6 +142,11 @@ impl ShownFrames {
         line: Option<u32>,
     ) -> Option<String> {
         let shown = self.shown[i];
+        // A bare block runs in place: what it was at is where the code around
+        // it was.
+        if shown == Shown::Nothing && stack[i].is_inlined_block {
+            self.eval_line.takes(line);
+        }
         if shown == Shown::Nothing
             || shown == Shown::Itself && is_eval_unit(&stack[i]) && self.eval_line.takes(line)
         {
