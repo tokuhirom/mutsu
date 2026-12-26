@@ -96,6 +96,8 @@ struct Scope {
     own_packages: HashSet<String>,
     /// The numeric types, with their smileys, of the scalars it declares.
     numeric_types: std::collections::HashMap<String, (literal_type::NumericType, &'static str)>,
+    /// The enums with integer values it declares.
+    int_enums: HashSet<String>,
     /// Its `multi sub` candidates.
     multis: equivalent_multis::Multis,
     kind: ScopeKind,
@@ -130,6 +132,7 @@ impl Scope {
             types: std::collections::HashMap::new(),
             own_packages: HashSet::new(),
             numeric_types: std::collections::HashMap::new(),
+            int_enums: HashSet::new(),
             multis: Default::default(),
             kind: ScopeKind::Block,
         }
@@ -155,7 +158,8 @@ pub enum ScopeDiagnostic {
     /// `X::Syntax::Heredoc::AmbiguousName` for `(sigil+name, line)`.
     HeredocAmbiguousName(String, i64),
     /// `X::Redeclaration` of the variable `(sigil+name, line)`.
-    RedeclaredSymbol(String, i64),
+    /// The place is that of the second declaration, when it is known.
+    RedeclaredSymbol(String, i64, Option<u32>),
     /// `X::Redeclaration` of a variable by `(placeholder, line)`.
     RedeclaredByPlaceholder(String, i64),
     /// `X::Placeholder::NonPlaceholder`; `routine` in a `sub`.

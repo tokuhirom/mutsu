@@ -192,6 +192,7 @@ impl Ctx {
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
                     written.to_string(),
                     self.line,
+                    None,
                 ));
             }
         }
@@ -249,7 +250,11 @@ impl Ctx {
         }
         if let Some(name) = constant {
             if self.found.is_none() {
-                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(name.clone(), self.line));
+                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
+                    name.clone(),
+                    self.line,
+                    None,
+                ));
             }
         } else if !taken.is_empty() {
             let symbol = taken.join(" and ");

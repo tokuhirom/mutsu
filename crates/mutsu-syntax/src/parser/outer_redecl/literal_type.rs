@@ -9,6 +9,7 @@ use super::{Ctx, ScopeDiagnostic};
 use crate::ast::lit_view::LitView;
 use crate::ast::{Expr, Literal, Stmt};
 use crate::raku_text::format_num_raku;
+use crate::token_kind::TokenKind;
 
 /// The numeric types a variable's declaration is judged for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub(super) enum NumericType {
     Bool,
     NativeInt,
     NativeNum,
+    /// An enum of the program whose values are integers.
+    Enum(crate::symbol::Symbol),
 }
 
 impl NumericType {
@@ -53,6 +56,7 @@ impl NumericType {
             NumericType::Bool => "Bool",
             NumericType::NativeInt => "int",
             NumericType::NativeNum => "num",
+            NumericType::Enum(name) => name.as_str(),
         }
     }
 
@@ -177,17 +181,18 @@ impl Number {
             NumericType::Complex => format!("<{value}+0i>"),
             NumericType::Bool if value == 0.0 => "Bool::False".to_string(),
             NumericType::Bool => "Bool::True".to_string(),
+            NumericType::Enum(_) => return None,
         })
     }
 
     /// The type that takes both it and values of type `wanted`.
     fn common_type(self, wanted: NumericType) -> &'static str {
         match (wanted, self) {
-            (NumericType::Bool, Number::Complex(..)) => "Cool",
+            (NumericType::Bool | NumericType::Enum(_), Number::Complex(..)) => "Cool",
             (NumericType::Complex, _) | (_, Number::Complex(..)) => "Numeric",
             (NumericType::FatRat, Number::Rat(..)) => "Rational",
-            (NumericType::Bool, Number::Int(_)) => "Int",
-            (NumericType::Bool, _) => "Cool",
+            (NumericType::Bool | NumericType::Enum(_), Number::Int(_)) => "Int",
+            (NumericType::Bool | NumericType::Enum(_), _) => "Cool",
             _ => "Real",
         }
     }
@@ -246,8 +251,50 @@ impl Ctx {
     /// declared a type, a constant or a type capture of that name.
     // Cost: O(d), d = lexical scope depth.
     fn numeric_type(&self, name: &str) -> Option<NumericType> {
-        let numeric = NumericType::named(name)?;
-        (!self.is_redeclared_term(name)).then_some(numeric)
+        match NumericType::named(name) {
+            Some(numeric) => (!self.is_redeclared_term(name)).then_some(numeric),
+            None => self.int_enum(name),
+        }
+    }
+
+    /// The enum with integer values that `name` stands for here.
+    // Cost: O(d), d = lexical scope depth.
+    fn int_enum(&self, name: &str) -> Option<NumericType> {
+        let key = format!("\\{name}");
+        self.scopes
+            .iter()
+            .rev()
+            .find(|s| s.rebinds.contains_key(&key))
+            .filter(|s| s.int_enums.contains(name))
+            .map(|_| NumericType::Enum(crate::symbol::Symbol::intern(name)))
+    }
+
+    /// Records the enum `stmt` declares, when its values are integers.
+    // Cost: O(v), v = its variants.
+    pub(super) fn note_int_enum(&mut self, stmt: &Stmt) {
+        let Stmt::EnumDecl {
+            name,
+            variants,
+            variant_form,
+            base_type,
+            ..
+        } = stmt
+        else {
+            return;
+        };
+        if matches!(variant_form, crate::ast::EnumVariantForm::Computed) {
+            return;
+        }
+        let counts = variants.iter().all(|(_, value)| match value {
+            None => true,
+            Some(value) => is_int_literal(value.peel_parens()),
+        });
+        if counts
+            && base_type.as_deref().is_none_or(|base| base == "Int")
+            && let Some(scope) = self.scopes.last_mut()
+        {
+            scope.int_enums.insert(name.resolve());
+        }
     }
 
     /// Whether the program declares a type, a constant or a type capture
@@ -385,9 +432,24 @@ impl Ctx {
             ..
         } = stmt
             && let Some(wanted) = self.numeric_type(constraint)
+            && !matches!(wanted, NumericType::Enum(_))
         {
             let twigil = if *is_public { '.' } else { '!' };
             self.check_literal(&format!("{sigil}{twigil}{name}"), wanted, "", default);
         }
+    }
+}
+
+/// Whether `expr` is an integer literal, with or without a minus sign.
+// Cost: O(1).
+fn is_int_literal(expr: &Expr) -> bool {
+    match expr {
+        Expr::Literal(value) => matches!(value.view(), LitView::Int(_)),
+        Expr::Unary {
+            op: TokenKind::Minus,
+            expr,
+            ..
+        } => matches!(&**expr, Expr::Literal(value) if matches!(value.view(), LitView::Int(_))),
+        _ => false,
     }
 }
