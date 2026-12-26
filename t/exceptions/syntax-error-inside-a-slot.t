@@ -32,6 +32,9 @@ my @sources =
     '/<foo: "\d">/',
     '/<x=foo("\d")>/',
     '/:my $x = "\d"; a/',
+    's:nth("\d")/a/b/',
+    'm:x("\d")/a/',
+    'S:nth(1, "\d")/a/b/',
     ;
 
 plan @sources + 4;
