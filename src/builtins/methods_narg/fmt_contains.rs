@@ -229,7 +229,6 @@ fn fmt_default_item(item: &Value) -> String {
 // Cost: O(f + n), f = chars of the format, n = chars of the rendering; the
 // coercion probe adds O(e), e = items.
 pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    let default_sep = args.len() < 2;
     let (fmt, sep) = match args {
         [] => return fmt_default(target),
         [fmt] => (fmt, None),
@@ -245,7 +244,7 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
     let fmt = fmt.to_string_value();
     // A format with no value-consuming directive never reads an item, so no
     // coercion can be needed: skip the coercion probe entirely.
-    let has_directives = default_sep && runtime::sprintf_directive_count(&fmt) > 0;
+    let has_directives = runtime::sprintf_directive_count(&fmt) > 0;
     let join = |parts: Vec<String>, default: &str| {
         Some(Ok(Value::str(
             parts.join(sep.as_deref().unwrap_or(default)),
@@ -365,11 +364,38 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
     }
 }
 
+/// Whether `.fmt` without a format meets a value whose text only the
+/// interpreter has: a user `.Str`, or the warning of an undefined value.
+// Cost: O(e), e = elements, nested lists included.
+fn fmt_default_needs_coercion(target: &Value) -> bool {
+    if let Some(entries) = associative_entries(target) {
+        return entries
+            .iter()
+            .any(|(k, v)| fmt_value_needs_coercion(k) || fmt_value_needs_coercion(v));
+    }
+    if let Some((k, v)) = pair_key_value(target) {
+        return fmt_value_needs_coercion(&k) || fmt_value_needs_coercion(&v);
+    }
+    match target.as_list_items() {
+        Some(items) if fmt_joinable_target(target) => items.iter().any(|item| {
+            if is_fmt_nested_list(item) || pair_key_value(item).is_some() {
+                fmt_default_needs_coercion(item)
+            } else {
+                fmt_value_needs_coercion(item)
+            }
+        }),
+        _ => !fmt_joinable_target(target) && fmt_value_needs_coercion(target),
+    }
+}
+
 /// `.fmt` with no argument: a pair formats as `key\tvalue` (an associative
 /// collection one per line), a positional collection joins its items with a
 /// space, anything else is its `%s`.
 // Cost: O(n), n = chars of the rendering.
 fn fmt_default(target: &Value) -> Option<Result<Value, RuntimeError>> {
+    if fmt_default_needs_coercion(target) {
+        return None;
+    }
     let rendered = match target.view() {
         _ if let Some(entries) = associative_entries(target) => entries
             .into_iter()
