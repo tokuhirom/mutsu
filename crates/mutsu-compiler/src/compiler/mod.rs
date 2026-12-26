@@ -4579,6 +4579,14 @@ impl Compiler {
 
     pub(super) fn emit_outers_var_access(&mut self, bare: String) {
         self.code.names_enclosing_scope = true;
+        self.emit_enclosing_params_access(bare);
+    }
+
+    /// [`Self::emit_outers_var_access`] for the `@_` or `%_` of the routine
+    /// around the code. The program did not name that scope: a `.map` body
+    /// compiled again on its own finds it in the env.
+    // Cost: O(s), s = scopes in the chain.
+    pub(super) fn emit_enclosing_params_access(&mut self, bare: String) {
         // The nearest enclosing scope that declares the name is an `OUTER::`
         // at that depth, so a binding of an enclosing frame that this frame
         // shadows is read through the same capture `OUTER::` uses.

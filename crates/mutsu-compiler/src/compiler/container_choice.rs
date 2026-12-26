@@ -701,9 +701,10 @@ impl Compiler {
             }
         });
         if may_be_dynamic {
+            let dynamic = self.dynamic_variable_source(&held);
             return Some(Expr::Ternary {
                 cond: Box::new(spells_dynamic(&held)),
-                then_expr: Box::new(stash_entry("DYNAMIC::", held)),
+                then_expr: Box::new(dynamic),
                 else_expr: Box::new(choice),
             });
         }
