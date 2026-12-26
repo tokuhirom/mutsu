@@ -98,37 +98,33 @@ impl Lower {
             return;
         };
         // A pointy block's parameters are declarations ahead of its body.
-        let head = written.iter().take_while(|s| binds_parameter(s)).count();
+        let head = written
+            .iter()
+            .take_while(|stmt| parameter_names(stmt).next().is_some())
+            .count();
         let mut params: Vec<String> = param.map(str::to_string).into_iter().collect();
-        for stmt in &written[..head] {
-            parameter_names(stmt, &mut params);
-        }
+        params.extend(written[..head].iter().flat_map(parameter_names).cloned());
         let closure = closure(params, written[head..].to_vec());
         body.insert(head, declaration(name, closure));
     }
 }
 
-/// The declaration a parameter of a pointy block became.
-// Cost: O(k), k = declarations in the group.
-fn binds_parameter(stmt: &Stmt) -> bool {
-    match stmt {
-        Stmt::VarDecl { marks, .. } => marks.pointy_param || marks.restore_pointy_given_topic,
-        crate::ast::sequence!(group) => group.iter().any(binds_parameter),
-        _ => false,
-    }
-}
-
-// Cost: O(k), k = declarations in the group.
-fn parameter_names(stmt: &Stmt, names: &mut Vec<String>) {
-    match stmt {
-        Stmt::VarDecl { name, .. } => names.push(name.clone()),
-        crate::ast::sequence!(group) => {
-            for stmt in group {
-                parameter_names(stmt, names);
-            }
+/// The names of the pointy block's parameters `stmt` declares: it is such a
+/// declaration, or a group that holds some.
+// Cost: O(k), k = statements in the group.
+fn parameter_names(stmt: &Stmt) -> impl Iterator<Item = &String> {
+    let group = match stmt {
+        crate::ast::sequence!(group) => group.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    group.iter().filter_map(|stmt| match stmt {
+        Stmt::VarDecl { name, marks, .. }
+            if marks.pointy_param || marks.restore_pointy_given_topic =>
+        {
+            Some(name)
         }
-        _ => {}
-    }
+        _ => None,
+    })
 }
 
 // Cost: O(p), p = parameters.
@@ -215,9 +211,9 @@ impl VisitMut for Lower {
                     }
                     // A hidden name binds the condition for a pointy `else`.
                     _ => {
-                        let param = binding_var
-                            .as_deref()
-                            .filter(|name| !name.contains("__mutsu_"));
+                        let param = binding_var.as_deref().filter(|name| {
+                            !super::if_branch::is_if_bind_tmp(name.trim_start_matches('$'))
+                        });
                         self.part(then_branch, param);
                     }
                 }
@@ -253,7 +249,7 @@ impl VisitMut for Lower {
                 ..
             } => {
                 if let Some(init) = init {
-                    self.visit_stmt_mut(init);
+                    walk_stmt_mut(self, init);
                 }
                 for expr in [cond, step].into_iter().flatten() {
                     self.visit_expr_mut(expr);

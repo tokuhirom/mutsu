@@ -130,7 +130,6 @@ pub fn register_rakuast_user_sub_binding(stmt: &crate::ast::Stmt) {
 pub mod forward_code_vars;
 pub mod helpers;
 pub mod infix_stopper;
-pub(crate) mod inline_block_var;
 pub(in crate::parser) mod memo;
 pub mod no_execute;
 pub mod nqp_ops;
