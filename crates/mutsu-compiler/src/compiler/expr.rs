@@ -1078,6 +1078,12 @@ impl Compiler {
                     self.compile_expr(block);
                 }
             }
+            Expr::Call { .. } if super::list_item_cells::kept_slice(expr).is_some() => {
+                if let Some(slice) = super::list_item_cells::kept_slice(expr) {
+                    self.compile_expr(slice);
+                    self.mark_trailing_index_as_invocant_ref(slice, false, true, false);
+                }
+            }
             Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
                 if let Some((list, cells)) = super::list_item_cells::listed_cells_call(expr) {
                     self.compile_expr(list);

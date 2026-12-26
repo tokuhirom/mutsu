@@ -42,6 +42,7 @@ const HELD_BUF: &str = "__mutsu_held_buf_cells";
 const HELD_SEQ: &str = "__mutsu_held_cells";
 const HELD_ARRAY: &str = "__mutsu_held_array_cells";
 const HELD_LIST: &str = "__mutsu_held_cell_list";
+const KEPT_SLICE: &str = "__mutsu_kept_slice";
 const HELD_ARRAY_LIST: &str = "__mutsu_held_array_cell_list";
 const HELD_PAIRS: &str = "__mutsu_held_pairs";
 
@@ -308,6 +309,11 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             }
             Some(Expr::DoStmt(stmt))
         }
+        // `for do { @a[0, 1] } { ... }`
+        Expr::DoBlock {
+            origin: crate::ast::DoBlockOrigin::SourceBlock,
+            ..
+        } => answering_kept_slices(iterable),
         _ => None,
     }
 }
@@ -447,6 +453,123 @@ pub(super) fn behind_pairs(target: &Expr) -> &Expr {
     match held_cells_call(target) {
         Some((held, HeldCells::Pairs)) => held_cells_call(held).map_or(held, |(held, _)| held),
         _ => target,
+    }
+}
+
+/// The `[ ]` or `{ }` subscript `expr`, when it picks a list of elements.
+// Cost: O(d), d = dimensions of the subscript.
+pub(super) fn is_slice(expr: &Expr) -> bool {
+    let Expr::Index {
+        target,
+        index,
+        is_positional,
+        ..
+    } = expr
+    else {
+        return false;
+    };
+    match crate::ast::subscript_adverb::subscript_what(target, index) {
+        "slice" => *is_positional,
+        what => matches!(what, "whatever slice" | "{} slice"),
+    }
+}
+
+/// `expr` with the slices it may answer read as Lists of the elements'
+/// containers: `(@a[0, 1])`, `$c ?? @a[0, 1] !! 0`, `do if $c { @a[0, 1] }`.
+/// `None` when it answers none, or is itself a slice.
+// Cost: O(n), n = AST nodes of `expr`.
+// ast-walkers: allow -- a rewrite of the places whose value is that of `expr`
+pub(super) fn answering_kept_slices(expr: &Expr) -> Option<Expr> {
+    let answer = |expr: &Expr| {
+        if is_slice(expr) {
+            Some(call_helper(KEPT_SLICE, expr.clone()))
+        } else {
+            answering_kept_slices(expr)
+        }
+    };
+    let either = |first: &Expr, second: &Expr| {
+        let (new_first, new_second) = (answer(first), answer(second));
+        (new_first.is_some() || new_second.is_some()).then(|| {
+            (
+                Box::new(new_first.unwrap_or_else(|| first.clone())),
+                Box::new(new_second.unwrap_or_else(|| second.clone())),
+            )
+        })
+    };
+    match expr {
+        Expr::Grouped(inner) => Some(Expr::Grouped(Box::new(answer(inner)?))),
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            let (then_expr, else_expr) = either(then_expr, else_expr)?;
+            Some(Expr::Ternary {
+                cond: cond.clone(),
+                then_expr,
+                else_expr,
+            })
+        }
+        Expr::DoBlock {
+            body,
+            label,
+            origin,
+        } => Some(Expr::DoBlock {
+            body: body_answering_kept_slices(body)?,
+            label: label.clone(),
+            origin: *origin,
+        }),
+        Expr::DoStmt(stmt) => {
+            let mut stmt = stmt.clone();
+            match stmt.as_mut() {
+                Stmt::If {
+                    then_branch,
+                    else_branch,
+                    ..
+                } => {
+                    let then_kept = body_answering_kept_slices(then_branch);
+                    let else_kept = body_answering_kept_slices(else_branch);
+                    if then_kept.is_none() && else_kept.is_none() {
+                        return None;
+                    }
+                    if let Some(body) = then_kept {
+                        *then_branch = body;
+                    }
+                    if let Some(body) = else_kept {
+                        *else_branch = body;
+                    }
+                }
+                Stmt::Given { body, .. } => *body = body_answering_kept_slices(body)?,
+                _ => return None,
+            }
+            Some(Expr::DoStmt(stmt))
+        }
+        _ => None,
+    }
+}
+
+/// `body` with [`answering_kept_slices`] applied to its last statement.
+// Cost: O(n), n = AST nodes of `body`.
+fn body_answering_kept_slices(body: &[Stmt]) -> Option<Vec<Stmt>> {
+    let (Stmt::Expr(last), rest) = body.split_last()? else {
+        return None;
+    };
+    let last = if is_slice(last) {
+        call_helper(KEPT_SLICE, last.clone())
+    } else {
+        answering_kept_slices(last)?
+    };
+    let mut body = rest.to_vec();
+    body.push(Stmt::Expr(last));
+    Some(body)
+}
+
+/// The slice of a call [`answering_kept_slices`] built.
+// Cost: O(1).
+pub(super) fn kept_slice(expr: &Expr) -> Option<&Expr> {
+    match expr {
+        Expr::Call { name, args, .. } if name.as_str() == KEPT_SLICE => args.first(),
+        _ => None,
     }
 }
 
@@ -689,6 +812,10 @@ fn check_root(expr: &Expr) -> Option<()> {
             [list] => check_root(slip_operand(list).unwrap_or(list)),
             _ => None,
         },
+        Expr::DoBlock {
+            origin: crate::ast::DoBlockOrigin::SourceBlock,
+            ..
+        } => Some(()),
         _ => held_list(expr).map(|_| ()),
     }
 }
