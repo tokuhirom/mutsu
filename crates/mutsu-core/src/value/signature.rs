@@ -59,7 +59,7 @@ pub(super) fn folded_constant(expr: &Expr) -> Option<Value> {
 /// that text once the compiler is installed, else an AST body.
 // Cost: O(b) for the text key, b = size of the body; the compile happens once
 // per distinct text.
-fn synthesized_thunk(name: &str, mut body: Vec<Stmt>, is_rw: bool) -> Value {
+pub(super) fn synthesized_thunk(name: &str, mut body: Vec<Stmt>, is_rw: bool) -> Value {
     // A signature literal (`:(%a = {:a(2)})`) reaches here straight from the
     // parser's expression entry, which has not been through the lowering pass
     // that takes the parse marks off a tree (ADR-12199): the compiler accepts none.
@@ -94,6 +94,85 @@ fn synthesized_thunk(name: &str, mut body: Vec<Stmt>, is_rw: bool) -> Value {
         crate::env::Env::new(),
         chunk,
     )
+}
+
+/// Whether `closure` is a WhateverCode the currying pass built.
+// Cost: O(1).
+pub(super) fn is_whatever_curry(closure: &Expr) -> bool {
+    matches!(
+        closure,
+        Expr::Lambda {
+            is_whatever_code: true,
+            ..
+        } | Expr::AnonSubParams {
+            is_whatever_code: true,
+            ..
+        }
+    )
+}
+
+/// The code object of the closure expression `closure` (`-> $x { ... }`, or a
+/// WhateverCode written as `source`), when the compiler is installed.
+// Cost: O(b), b = size of the body: the text key and one copy of the compiled
+// chunk; the compile happens once per distinct text.
+pub(super) fn synthesized_closure(closure: &Expr, source: Option<&str>) -> Option<Value> {
+    let (params, param_defs, mut body, is_whatever) = match closure {
+        Expr::Lambda {
+            param,
+            body,
+            is_whatever_code,
+            param_sigilless: false,
+        } => {
+            let params = if param.is_empty() {
+                Vec::new()
+            } else {
+                vec![param.clone()]
+            };
+            (params, Vec::new(), body.clone(), *is_whatever_code)
+        }
+        Expr::AnonSubParams {
+            params,
+            param_defs,
+            body,
+            is_whatever_code,
+            ..
+        } => (
+            params.clone(),
+            param_defs.clone(),
+            body.clone(),
+            *is_whatever_code,
+        ),
+        _ => return None,
+    };
+    for stmt in &mut body {
+        if let Stmt::Expr(expr) = stmt {
+            crate::ast::spelled::strip_parse_marks(expr);
+        }
+    }
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{params:?}{param_defs:?}{body:?}").hash(&mut hasher);
+        format!("signature-closure:{:x}", hasher.finish())
+    };
+    let (code, fns) = SYNTH_COMPILE.get()?(&key, &params, &param_defs, &body);
+    let mut code = (*code).clone();
+    let env = if is_whatever {
+        code.is_whatever_code = true;
+        code.whatever_source = source.map(Into::into);
+        super::signature_where::whatever_code_env()
+    } else {
+        code.is_pointy_block = true;
+        crate::env::Env::new()
+    };
+    Some(Value::make_sub_compiled(
+        crate::symbol::well_known::anon(),
+        params,
+        param_defs,
+        body,
+        env,
+        (Arc::new(code), fns),
+    ))
 }
 
 pub use super::signature_smartmatch::{signature_smartmatch, signature_smartmatch_with};
@@ -1475,7 +1554,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         constraint_items.push(lit.clone());
     }
     if let Some(ref where_expr) = p.where_constraint {
-        constraint_items.push(where_expr_to_value(where_expr));
+        constraint_items.push(super::signature_where::where_expr_to_value(where_expr));
     }
     attrs.insert(
         "constraint_list".to_string(),
@@ -1658,38 +1737,6 @@ pub fn extract_sig_info(val: &Value) -> Option<SigInfo> {
         return Some(SigInfo::default());
     }
     None
-}
-
-/// Convert a where-constraint expression to a runtime Value.
-/// For block constraints `{ ... }`, creates a Sub.
-/// For type-name constraints like `Int`, creates a Package.
-fn where_expr_to_value(expr: &Expr) -> Value {
-    match expr {
-        Expr::AnonSub { body, is_rw, .. } => {
-            // Block constraint: { $_ % 2 == 0 }
-            // Create a Sub with no explicit params — $_ is handled implicitly
-            synthesized_thunk("<anon>", body.clone(), *is_rw)
-        }
-        Expr::BareWord(name) => {
-            // Type constraint like `Int`, `Str`, etc.
-            Value::Package(Symbol::intern(name))
-        }
-        _ => {
-            // Fallback: wrap in a thunk. A `where * > 43` constraint is a
-            // WhateverCode, which the thunk must APPLY to the topic rather than
-            // return as a value (a returned code object is always truthy).
-            let body = if matches!(expr, Expr::WhateverCurry(..)) {
-                Expr::CallOn {
-                    target: Box::new(expr.clone()),
-                    args: vec![Expr::Var("_".to_string())],
-                }
-            } else {
-                expr.clone()
-            };
-            let body = vec![Stmt::Expr(body)];
-            synthesized_thunk("<constraints>", body, false)
-        }
-    }
 }
 
 #[cfg(test)]

@@ -193,7 +193,10 @@ pub(super) fn multidim_readonly_slot(target: &Value, dims: &[Value]) -> Option<V
         let slot = items.get(usize::try_from(i).ok()?)?.clone();
         if n + 1 == dims.len() {
             return match slot.view() {
-                ValueView::ContainerRef(cell) if cell.is_readonly() => Some(cell.load()),
+                ValueView::ContainerRef(cell) if cell.is_readonly() => {
+                    // An element bound to a `Proxy` is stored through it.
+                    Some(cell.load()).filter(|held| !held.holds_proxy())
+                }
                 _ => None,
             };
         }

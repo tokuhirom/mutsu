@@ -1127,6 +1127,16 @@ impl Compiler {
         None
     }
 
+    /// Record the variables that the pattern of a rule declared in this frame
+    /// names, for the frame's own capture set: a rule has no code that reads
+    /// them here (`CompiledCode::nested_routine_free_reads`).
+    // Cost: O(c), c = `captures`, the names of its pattern.
+    pub(super) fn note_token_reads(&mut self, captures: &[(Symbol, u32)]) {
+        self.code
+            .nested_routine_free_reads
+            .push(captures.iter().map(|(name, _)| *name).collect());
+    }
+
     pub(super) fn compile_match_regex(&mut self, v: &Value) {
         self.compile_match_regex_topic(v, true);
     }
