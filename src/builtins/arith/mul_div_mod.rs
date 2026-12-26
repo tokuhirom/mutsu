@@ -345,9 +345,9 @@ pub(crate) fn arith_mod(left: Value, right: Value) -> Result<Value, RuntimeError
         let right = instance_duration_raw_value(&right).unwrap_or(right);
         // Duration % Real => Duration. Compute with exact rational arithmetic
         // (the same code path as a plain modulo) so the result is eqv to
-        // Duration.new($seconds % $real). arith_mod throws X::Numeric::DivideByZero
-        // when the divisor is zero.
+        // Duration.new($seconds % $real). A zero divisor's Failure is used up here.
         let modded = arith_mod(real_to_rat(&raw), right)?;
+        Interpreter::unhandled_failure_error(&modded)?;
         return Ok(make_duration_from_value(super::temporal::tai_rat(&modded)));
     }
     let (mut l, mut r) = crate::runtime::coerce_numeric(left, right);

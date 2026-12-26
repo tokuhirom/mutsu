@@ -70,7 +70,7 @@ subtest 'items in the result of a hyper operator' => {
 }
 
 subtest 'mod' => {
-    plan 7;
+    plan 8;
     my $d = Duration.new(2.5);
     is-deeply ($d mod "2"), Duration.new(0.5), 'a Duration stays one';
     is-deeply (5 mod $d), 0e0, 'and is a Num under a number';
@@ -80,6 +80,7 @@ subtest 'mod' => {
     }
     throws-like { $d mod 0 }, X::Numeric::DivideByZero,
         message => /'2.5 by zero using div'/, 'a Duration by zero';
+    throws-like { $d % 0 }, X::Numeric::DivideByZero, 'under % too';
 }
 
 subtest 'integer operators' => {
