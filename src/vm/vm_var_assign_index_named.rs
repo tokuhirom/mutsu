@@ -7836,6 +7836,9 @@ fn bind_slice_key_tree(
     }
 }
 
+/// The indices a positional slice by the finite numeric Range `idx` names, as
+/// a List. An end that is no plain `Int` (`<1>..3`, `0.5..2`) counts as its
+/// number.
 // Cost: O(n), n = range length.
 pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
     let items: Vec<Value> = match idx.view() {
@@ -7843,12 +7846,45 @@ pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
         ValueView::RangeExcl(a, b) if b != i64::MAX => (a..b).map(Value::int).collect(),
         ValueView::RangeExclStart(a, b) if b != i64::MAX => ((a + 1)..=b).map(Value::int).collect(),
         ValueView::RangeExclBoth(a, b) if b != i64::MAX => ((a + 1)..b).map(Value::int).collect(),
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => {
+            let (first, last) = crate::vm::vm_var_index_ops::generic_range_window(
+                finite_real_endpoint(start)?,
+                finite_real_endpoint(end)?,
+                excl_start,
+                excl_end,
+            );
+            (first..last).map(Value::int).collect()
+        }
         _ => return None,
     };
     Some(Value::array_with_kind(
         crate::gc::Gc::new(crate::value::ArrayData::new(items)),
         crate::value::ArrayKind::List,
     ))
+}
+
+/// The number a Range endpoint is, `None` for one that is not a finite real
+/// number (`*`, code, a string).
+// Cost: O(1).
+fn finite_real_endpoint(endpoint: &Value) -> Option<f64> {
+    let number = match endpoint.view() {
+        ValueView::Scalar(inner) => return finite_real_endpoint(inner),
+        ValueView::Mixin(inner, _) => return finite_real_endpoint(inner),
+        ValueView::Int(_)
+        | ValueView::Num(_)
+        | ValueView::Rat(..)
+        | ValueView::FatRat(..)
+        | ValueView::Enum { .. } => {
+            crate::vm::vm_var_index_ops::generic_range_endpoint_as_f64(endpoint)
+        }
+        _ => return None,
+    };
+    number.is_finite().then_some(number)
 }
 
 /// If `target` is a Buf/Blob-shaped Instance, write `val` at `pos` through
