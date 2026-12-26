@@ -23,6 +23,72 @@ pub(in crate::parser::stmt) fn refusal(
     PError::fatal_with_exception_at(message.to_string(), Box::new(exception), at)
 }
 
+/// The refusal of `my $!x`: `name` is the variable with its sigil and twigil,
+/// declared where `at` starts.
+// Cost: O(n), n = length of the name.
+pub(super) fn attribute_twigil(name: &str, scope: &str, at: &str) -> PError {
+    refusal(
+        "X::Syntax::Variable::Twigil",
+        &format!("Cannot use a '!' twigil on a '{scope} {name}' variable."),
+        &[("name", name), ("twigil", "!"), ("scope", scope)],
+        at,
+    )
+}
+
+/// Refuses a variable of a declared list (`my ($a, $!x)`) with a twigil that
+/// no `scope` variable has, given the variable from its sigil on.
+// Cost: O(n), n = length of the name.
+pub(super) fn refuse_listed_twigil(variable: &str, scope: &str) -> Result<(), PError> {
+    if let Some(after) = variable.get(1..).and_then(|rest| rest.strip_prefix('!'))
+        && after.starts_with(crate::parser::helpers::is_raku_identifier_start)
+    {
+        let (after, _) = crate::parser::stmt::lexical_var_name(variable)?;
+        let name = &variable[..variable.len() - after.len()];
+        return Err(attribute_twigil(name, scope, variable));
+    }
+    crate::parser::stmt::sub_param::reject_placeholder_or_twigil_param(variable)
+}
+
+/// Refuses the attribute `variable` (from its sigil on) that has no name, or a
+/// number for one: `has $`, `has $.0`, `has $!0`. In a list (`has ($.a, $.0)`)
+/// it is read as a parameter.
+// Cost: O(1).
+pub(super) fn refuse_nameless_attribute(variable: &str, listed: bool) -> Result<(), PError> {
+    let after = &variable[1..];
+    let twigil = after.starts_with(['.', '!']);
+    let numbered = twigil && after[1..].starts_with(char::is_numeric);
+    let bare = {
+        let next = after.trim_start();
+        next.is_empty() || next.starts_with([';', '}', ')', ',', '='])
+    };
+    if !numbered && !bare {
+        return Ok(());
+    }
+    let private = numbered && after.starts_with('!');
+    if listed && numbered {
+        let at = if private { &after[1..] } else { after };
+        return Err(PError::malformed("parameter", at));
+    }
+    if private {
+        return Err(PError::fatal_at(
+            "X::Syntax::Confused: Two terms in a row".to_string(),
+            &after[1..],
+        ));
+    }
+    if listed {
+        return Err(refusal(
+            "X::Declaration::Scope",
+            "Cannot use 'has' with variable declaration",
+            &[("scope", "has"), ("declaration", "variable")],
+            variable,
+        ));
+    }
+    Err(PError::comp_adhoc_at(
+        "Cannot declare an anonymous 'has' scoped variable".to_string(),
+        after,
+    ))
+}
+
 /// Refuses `my $0`, `my @1a` and `my $<a>`, given the declared variable from
 /// its sigil on. They can be read, not declared.
 // Cost: O(n), n = length of the digits or of the quoted words.
