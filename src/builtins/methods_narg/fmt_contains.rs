@@ -364,6 +364,32 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
     }
 }
 
+/// Whether only the interpreter has the text of `v`: an object that may have
+/// a `Str` of its own, a value whose `Str` warns or dies, or code to run.
+// Cost: O(1).
+fn fmt_text_needs_coercion(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Instance { class_name, .. } => {
+            crate::value::DispatchShape::from_instance_class(class_name).is_none()
+                || crate::builtins::methods_0arg::temporal::carries_formatter(v)
+        }
+        ValueView::Rat(_, d) | ValueView::FatRat(_, d) => d == 0,
+        ValueView::Package(..)
+        | ValueView::Nil
+        | ValueView::Mixin(..)
+        | ValueView::CustomType { .. }
+        | ValueView::CustomTypeInstance(_)
+        | ValueView::Regex(_)
+        | ValueView::RegexWithAdverbs(_)
+        | ValueView::Junction { .. }
+        | ValueView::Proxy { .. }
+        | ValueView::Sub(_)
+        | ValueView::WeakSub(_)
+        | ValueView::Routine { .. } => true,
+        _ => false,
+    }
+}
+
 /// Whether `.fmt` without a format meets a value whose text only the
 /// interpreter has: a user `.Str`, or the warning of an undefined value.
 // Cost: O(e), e = elements, nested lists included.
@@ -371,20 +397,20 @@ fn fmt_default_needs_coercion(target: &Value) -> bool {
     if let Some(entries) = associative_entries(target) {
         return entries
             .iter()
-            .any(|(k, v)| fmt_value_needs_coercion(k) || fmt_value_needs_coercion(v));
+            .any(|(k, v)| fmt_text_needs_coercion(k) || fmt_text_needs_coercion(v));
     }
     if let Some((k, v)) = pair_key_value(target) {
-        return fmt_value_needs_coercion(&k) || fmt_value_needs_coercion(&v);
+        return fmt_text_needs_coercion(&k) || fmt_text_needs_coercion(&v);
     }
     match target.as_list_items() {
         Some(items) if fmt_joinable_target(target) => items.iter().any(|item| {
             if is_fmt_nested_list(item) || pair_key_value(item).is_some() {
                 fmt_default_needs_coercion(item)
             } else {
-                fmt_value_needs_coercion(item)
+                fmt_text_needs_coercion(item)
             }
         }),
-        _ => !fmt_joinable_target(target) && fmt_value_needs_coercion(target),
+        _ => !fmt_joinable_target(target) && fmt_text_needs_coercion(target),
     }
 }
 
