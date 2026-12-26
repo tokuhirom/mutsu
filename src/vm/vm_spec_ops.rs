@@ -363,10 +363,10 @@ pub(super) enum SOp {
     /// attribute's Hash or Array itself (no container promotion applies).
     /// The call is body op `at` (the third field).
     AggAccessor(Symbol, u16, u16),
-    /// `$h{$k}` passed to a method (`IndexArgRef`): the element's value, as
-    /// the frame reads it while no method binds a positional to its
-    /// caller's container.
-    IndexArgKey,
+    /// `$h{$k}` passed to a method (`IndexArgRef`, body op `at`): the
+    /// element's value, as the frame reads it for a method that does not bind
+    /// that argument to its caller's container.
+    IndexArgKey(u16),
     /// A statement's value is sunk (`SinkPop*`): a plain value or an object
     /// whose class declares no `sink` and that is not a `Failure`.
     Sink,

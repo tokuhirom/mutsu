@@ -426,7 +426,7 @@ impl Interpreter {
         // `self.A::m(...)` replaying its recorded resolution
         // (`vm_qualified_method_lane`).
         if let Some(result) =
-            self.try_qualified_method_lane(name, arity, modifier_idx, quoted, arg_sources_idx)
+            self.try_qualified_method_lane(code, name, arity, modifier_idx, quoted, arg_sources_idx)
         {
             self.stack.push(result?);
             return Ok(());
