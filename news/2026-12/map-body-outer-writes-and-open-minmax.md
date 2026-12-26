@@ -23,3 +23,6 @@
   `(constant %M = a => 1, b => 2)` a Map.
 - In 6.e the `BUILD` and `TWEAK` of the roles that a role does run in Rakudo's
   order, the last one first.
+- That order is now the one `.^mro(:roles)` lists, turned round: a role reached
+  by two ways runs once, and the `TWEAK` of a role with type parameters no longer
+  runs before those of the roles it does.
