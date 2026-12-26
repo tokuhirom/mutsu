@@ -18,7 +18,7 @@ pub(super) fn parse_single_modifier<'a>(
         return parse_for_modifier(rest, stmt);
     }
     let r = keyword(word, rest).expect("the keyword just matched");
-    let (r, _) = ws1(r)?;
+    let r = operand_start(word, r)?;
     let operand_input = r;
     let expected = match kind {
         ModifierKind::Given => "expected topic expression after 'given'",
@@ -75,4 +75,26 @@ pub(super) fn parse_single_modifier<'a>(
         }
     }
     Ok(Some((r, StatementModifier { kind, expr, span })))
+}
+
+/// The start of the operand of the modifier `word`, whose text ends before
+/// `rest`. A modifier that nothing follows is refused here: no other reading
+/// of the word is left (#24595).
+// Cost: O(s), s = the white space.
+pub(super) fn operand_start<'a>(word: &str, rest: &'a str) -> Result<&'a str, PError> {
+    if rest.is_empty() || rest.starts_with([';', ')', ']', '}']) {
+        let message = format!("Whitespace required after keyword '{word}'");
+        return Err(PError::comp_adhoc_at(message, rest));
+    }
+    let (operand, _) = ws1(rest)?;
+    if operand.is_empty() || operand.starts_with(';') {
+        let message =
+            format!("X::Syntax::Confused: Missing expression for '{word}' statement modifier");
+        return Err(PError::fatal_at(message, rest));
+    }
+    if operand.starts_with([')', ']', '}']) {
+        let message = crate::parser::parse_result::UNEXPECTED_CLOSER.to_string();
+        return Err(PError::fatal_at(message, operand));
+    }
+    Ok(operand)
 }
