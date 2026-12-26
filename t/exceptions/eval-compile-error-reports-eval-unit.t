@@ -18,7 +18,7 @@ is $p.out.slurp(:close), "1\n", 'code before the EVAL ran; the EVAL text did not
 ok $p.exitcode != 0, 'the uncaught compile error fails the program';
 like $err, /'Error while compiling ' $($*CWD) '/EVAL_' \d+/, 'the report names the EVAL unit, under $*CWD';
 like $err, /'at ' $($*CWD) '/EVAL_' \d+ ':2'/, 'the line is the one within the EVAL text';
-like $err, /'my $y = 3' \s* '4'/, 'the excerpt is the EVAL text';
+like $err, /'my $y = 3<HERE> 4'/, 'the excerpt is the EVAL text';
 unlike $err, /'say 1;'/, 'the calling file is not quoted';
 
 # `Str.AST` parses its string as a unit of its own, the same way.
@@ -26,7 +26,7 @@ my $q = run $*EXECUTABLE, '-e', "say 1;\nQ[my \$x = 1 2].AST;", :err, :out;
 my $qerr = $q.err.slurp(:close);
 $q.out.slurp(:close);
 like $qerr, /'at ' $($*CWD) '/EVAL_' \d+ ':1'/, "a .AST parse failure names the string's unit";
-like $qerr, /'my $x = 1' \s* '2'/, "a .AST parse failure quotes the string's text";
+like $qerr, /'my $x = 1<HERE> 2'/, "a .AST parse failure quotes the string's text";
 
 # Leading blank lines of the EVAL text count toward the line (they used to be
 # trimmed off, shifting `.line` and the report).

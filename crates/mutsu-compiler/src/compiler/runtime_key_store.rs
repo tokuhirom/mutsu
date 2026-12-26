@@ -14,7 +14,7 @@ use crate::token_kind::TokenKind;
 use crate::value::Value;
 
 /// The start of the name of a slot that holds a stash key.
-pub(super) const KEY_SLOT: &str = "__mutsu_stash_key_";
+pub(super) const KEY_SLOT: &str = crate::opcode::STASH_KEY_SLOT;
 
 /// Whether `stash` starts at a caller frame.
 // Cost: O(1).
@@ -141,6 +141,7 @@ impl Compiler {
     // Cost: O(1), plus compiling `index`.
     pub(super) fn hold_stash_key(&mut self, index: &Expr) -> (u32, Expr) {
         let name = format!("{KEY_SLOT}{}", self.code.ops.len());
+        self.note_held_key(&name, index);
         self.compile_expr(index);
         let slot = self.alloc_local(&name);
         self.code.emit(OpCode::SetLocal(slot));

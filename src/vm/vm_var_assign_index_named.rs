@@ -6135,6 +6135,12 @@ impl Interpreter {
         let path_root = self.place_env_get_sym(place, var_sym).cloned();
         let key_objects =
             self.object_hash_path_keys(path_root, &indices_val, &positional_flags, &mut indices)?;
+        for (level, index) in indices_val.iter().enumerate() {
+            if !positional_flags[level] && key_objects[level].is_none() && Self::key_runs_str(index)
+            {
+                indices[level] = self.plain_hash_key(index)?;
+            }
+        }
         let instance_row = self.place_env_get_sym(place, var_sym).and_then(|root| {
             crate::vm::vm_storage_backed_instance::peek_row(
                 root,
