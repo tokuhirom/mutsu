@@ -128,10 +128,46 @@ impl Interpreter {
         Some(reference)
     }
 
+    /// [`OpCode::ListOfVariable`]: the receiver of `$x.list`.
+    // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback,
+    // L = locals of the frame.
+    pub(super) fn exec_list_of_variable_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: u32,
+    ) -> Result<(), RuntimeError> {
+        let plain = self.stack.last().is_some_and(|value| {
+            matches!(
+                value.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Rat(..)
+                    | ValueView::Str(_)
+                    | ValueView::Bool(_)
+            )
+        });
+        if !plain {
+            return Ok(());
+        }
+        self.exec_wrap_var_ref_op_fetching(
+            code,
+            (name_idx, slot, crate::opcode::NOT_A_LOCAL),
+            false,
+            false,
+            false,
+        )?;
+        self.exec_capture_var_cell_op(code);
+        let item = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.push(Value::array(vec![item]));
+        Ok(())
+    }
+
     /// `OpCode::HeldCells`: the value on top of the stack read for the
     /// containers of its elements.
-    // Cost: O(1); O(n) for a Buf of n elements, and for an Array of n wanted as
-    // a List.
+    // Cost: O(1); O(n) for a Buf of n elements, for the Pairs of a Hash of n,
+    // and for an Array of n wanted as a List.
     pub(crate) fn exec_held_cells_op(
         &mut self,
         cells: crate::opcode::HeldCells,
@@ -146,6 +182,7 @@ impl Interpreter {
         let bare = held.deref_container();
         let bare = bare.descalarize();
         let read = match bare.view() {
+            _ if cells == HeldCells::Pairs => container_pairs(bare),
             ValueView::Instance { .. }
                 if !matches!(cells, HeldCells::ArraySeq | HeldCells::ArrayList) =>
             {
@@ -161,6 +198,23 @@ impl Interpreter {
         };
         self.stack.push(read.unwrap_or(held));
         Ok(())
+    }
+
+    /// `OpCode::HasOwnMethod`: whether the program declares the method for the
+    /// value on top of the stack, which stays there.
+    // Cost: O(1) amortized for a list; O(r + m) for an object, r = roles, m = MRO depth.
+    pub(crate) fn exec_has_own_method_op(&mut self, code: &CompiledCode, name_idx: u32) {
+        let name = code.const_sym(name_idx);
+        let target = self.stack.last().cloned().unwrap_or(Value::NIL);
+        let target = target.deref_container();
+        let own = match target.view() {
+            ValueView::Instance { .. } | ValueView::Package(_) | ValueView::Mixin(..) => {
+                self.user_method_in_reach(&target, name)
+            }
+            // A list, unless the program augments its class.
+            _ => self.has_user_method_sym(crate::runtime::utils::value_type_name(&target), name),
+        };
+        self.stack.push(Value::truth(own));
     }
 
     /// Replace each element reference among the `n` values on top of the stack
@@ -220,6 +274,23 @@ impl Interpreter {
         };
         Some(Value::array(positions.into_iter().map(reference).collect()))
     }
+}
+
+/// The Pairs of the Hash `held`, which share the containers of its values.
+/// `None` for a Map, whose values have none, and for any other value.
+// Cost: O(n), n = entries.
+fn container_pairs(held: &Value) -> Option<Value> {
+    let ValueView::Hash(data) = held.view() else {
+        return None;
+    };
+    let is_plain = data
+        .declared_type
+        .as_deref()
+        .is_none_or(|declared| declared == "Hash" || declared.starts_with("Hash["));
+    if data.bare_values || !is_plain {
+        return None;
+    }
+    crate::builtins::method_table::hash_element_pairs(held).map(Value::array)
 }
 
 /// The item of the list `target` at `index`, when it is itself a reference to

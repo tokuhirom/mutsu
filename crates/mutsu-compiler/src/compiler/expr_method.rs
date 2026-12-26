@@ -118,6 +118,7 @@ impl Compiler {
     }
 
     /// Compile method call on variable target (needs writeback).
+    /// `lists_variable` says that the call is `$x.list`, not `@$x`.
     pub(super) fn compile_expr_method_on_var(
         &mut self,
         target: &Expr,
@@ -125,6 +126,7 @@ impl Compiler {
         args: &[Expr],
         modifier: &Option<char>,
         quoted: bool,
+        lists_variable: bool,
     ) {
         // `$bag.pairs` read for the containers: the variable is still the one
         // the weights are written back to.
@@ -208,7 +210,10 @@ impl Compiler {
         // A mutating call on `@OUTER::a` writes its result back to the binding
         // `OUTER::` names, which past a shadow is reached through its own key
         // (#10827, #10857).
+        let own_pad = self.own_pad_write(&target_name).is_some();
         let target_name = match self.outer_write_target(&target_name, false) {
+            // A receiver the scope lacks is read as `Nil`, not stored to.
+            Some(_) if own_pad && self.outer_write_undeclared(&target_name) => target_name,
             Some(outer) => outer,
             None => target_name,
         };
@@ -286,6 +291,13 @@ impl Compiler {
             }
         }
         self.compile_expr(target);
+        // `$x.list` of a value that is no list holds `$x` itself.
+        if lists_variable
+            && Self::is_plain_lexical_name(&target_name)
+            && !self.is_readonly_param_operand(target)
+        {
+            self.emit_list_of_variable(&target_name);
+        }
         let arity = args.len() as u32;
         let arg_sources_idx = self.add_arg_sources_constant(args);
         let mname = name.resolve();
@@ -683,7 +695,8 @@ impl Compiler {
         // same rejection. `@a.first({ $_ = 5 })` keeps writing through, unless
         // `@a` was itself `:=`-bound to a provably-bare Positional.
         matches!(mname, "map" | "grep" | "first")
-            && self.receiver_provably_yields_bare_items(target)
+            && self
+                .receiver_provably_yields_bare_items(super::list_item_cells::behind_pairs(target))
     }
 
     /// A receiver whose syntax says nothing about whether its elements are
@@ -695,6 +708,7 @@ impl Compiler {
     /// `(1, 2)` must refuse the write, as raku does).
     // Cost: O(1).
     pub(super) fn receiver_topic_decided_at_run_time(mut target: &Expr) -> bool {
+        target = super::list_item_cells::behind_pairs(target);
         while let Expr::Grouped(inner) = target {
             target = inner;
         }
@@ -832,6 +846,14 @@ impl Compiler {
         modifier: &Option<char>,
         quoted: bool,
     ) {
+        // A `.map` block in two forms (`list_item_cells.rs`): everything here
+        // goes by the block as written, and only its code is made twice.
+        let own_map = match args {
+            [arg] => super::list_item_cells::own_map_blocks(arg),
+            _ => None,
+        };
+        let args = own_map.map_or(args, |(block, _)| std::slice::from_ref(block));
+        let containers_block = own_map.map(|(_, containers)| containers);
         // Lower index :delete adverb to dedicated delete opcodes.
         if *name == crate::sym!("DELETE-KEY")
             && args.is_empty()
@@ -857,7 +879,7 @@ impl Compiler {
                 );
                 return;
             }
-            if let Some(var_name) = self.postfix_index_name(delete_target) {
+            if let Some(var_name) = self.written_container_name(delete_target) {
                 if Self::index_assign_target_requires_eval(delete_target) {
                     self.compile_expr(delete_target);
                     self.code.emit(OpCode::Pop);
@@ -929,7 +951,7 @@ impl Compiler {
                 self.compile_expr_exists(
                     &entry,
                     false,
-                    false,
+                    crate::ast::DeleteAdverb::Absent,
                     &None,
                     &crate::ast::ExistsAdverb::None,
                 );
@@ -1144,7 +1166,11 @@ impl Compiler {
             self.pending_topic_site_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
-            self.compile_method_arg_with_escape(arg, arg_esc);
+            if let Some(containers) = containers_block {
+                self.compile_own_map_block(&mname, arg, containers, arg_esc);
+            } else {
+                self.compile_method_arg_with_escape(arg, arg_esc);
+            }
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
             self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
@@ -1207,6 +1233,35 @@ impl Compiler {
             arg_sources_idx,
         });
         self.mark_bare_args_site(args);
+    }
+
+    /// Compile the block argument of `.map` for an invocant, already on the
+    /// stack, that may have a method `name` of its own: `block` for that one,
+    /// `containers` for the built-in one.
+    // Cost: O(n), n = AST nodes of the two blocks.
+    fn compile_own_map_block(
+        &mut self,
+        name: &str,
+        block: &Expr,
+        containers: &Expr,
+        escaping: bool,
+    ) {
+        let pending = (
+            self.pending_immutable_topic_block,
+            self.pending_topic_site_block,
+        );
+        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        self.code.emit(OpCode::HasOwnMethod(name_idx));
+        let to_containers = self.code.emit(OpCode::JumpIfFalse(0));
+        self.compile_method_arg_with_escape(block, escaping);
+        let to_end = self.code.emit(OpCode::Jump(0));
+        self.code.patch_jump(to_containers);
+        (
+            self.pending_immutable_topic_block,
+            self.pending_topic_site_block,
+        ) = pending;
+        self.compile_method_arg_with_escape(containers, escaping);
+        self.code.patch_jump(to_end);
     }
 
     /// Whether `target.name_expr` compiles as the call `name_expr(target)`.

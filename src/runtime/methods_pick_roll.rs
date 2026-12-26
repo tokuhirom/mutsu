@@ -99,7 +99,7 @@ pub(super) fn pick_roll_from_pool(
         ValueView::Int(i) if i > 0 => Some(i as usize),
         ValueView::Int(_) => Some(0),
         ValueView::Num(f) if f.is_nan() => {
-            return Err(RuntimeError::new("Cannot convert NaN to Int"));
+            return Err(RuntimeError::cannot_convert_number(f64::NAN, "Int"));
         }
         ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => None,
         ValueView::Num(f) if f < 0.0 => Some(0),

@@ -3398,6 +3398,7 @@ impl Compiler {
                 // A returned closure escapes the routine frame (escape analysis).
                 self.with_escape(true, |c| c.compile_expr(expr));
                 self.value_only_expr = value_only;
+                self.keep_returned_slice(expr);
                 // `return |EXPR` flattens the return value before it reaches
                 // the caller. Keep this distinct from returning a first-class
                 // `.Slip`/`slip(...)` value, which must remain a Slip.
@@ -4253,6 +4254,8 @@ impl Compiler {
                 if *is_unit {
                     // unit module/package — set package for the rest of the scope
                     self.current_package = qualified_name.clone();
+                    // An `EVAL`'d unit starts with its caller's package.
+                    self.enclosing_package = None;
                     self.in_unit_package = true;
                     self.enter_package_body_level(&[], false);
                     // A `grammar` body legitimately holds attributes; only
@@ -5768,6 +5771,7 @@ impl Compiler {
             Stmt::Expr(expr) => {
                 // Tail expression escapes the frame (implicit result).
                 self.with_escape(true, |c| c.with_stmt_root(|c| c.compile_expr(expr)));
+                self.keep_returned_slice(expr);
             }
             Stmt::Call { name, args, .. } => {
                 self.compile_tail_stmt_call_value(*name, args);

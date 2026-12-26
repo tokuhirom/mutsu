@@ -208,10 +208,12 @@ impl Interpreter {
         {
             return None;
         }
-        let base =
-            self.bind_closure_light(admitted.bind, args.len(), cc.locals.len(), |_, i| {
-                args[i].clone()
-            })?;
+        let base = self.bind_closure_light(
+            admitted.bind,
+            args.len(),
+            (cc.locals.len(), shape.first_param),
+            |_, i| args[i].clone(),
+        )?;
         Some(self.run_closure_light(data, cc, shape, &admitted, base, compiled_fns))
     }
 
@@ -335,14 +337,18 @@ impl Interpreter {
             return None;
         }
         let base = match &spread {
-            Some(args) => {
-                self.bind_closure_light(admitted.bind, args.len(), cc.locals.len(), |_, i| {
-                    args[i].clone()
-                })?
-            }
-            None => self.bind_closure_light(admitted.bind, arity, cc.locals.len(), |me, i| {
-                me.stack[start + i].clone()
-            })?,
+            Some(args) => self.bind_closure_light(
+                admitted.bind,
+                args.len(),
+                (cc.locals.len(), shape.first_param),
+                |_, i| args[i].clone(),
+            )?,
+            None => self.bind_closure_light(
+                admitted.bind,
+                arity,
+                (cc.locals.len(), shape.first_param),
+                |me, i| me.stack[start + i].clone(),
+            )?,
         };
         self.stack.truncate(keep);
         drop(spread);
@@ -451,7 +457,7 @@ impl Interpreter {
         }
         // A declared `my` lives in its slot alone only while nothing in the
         // process keeps something under its name (`env_free_decl_slot`).
-        for slot in args.len()..cc.locals.len() {
+        for slot in (0..cc.locals.len()).filter(|&s| shape.arg_of_slot(s as u32).is_none()) {
             if !self.env_free_name_checks(cc, &cc.locals[slot], slot, (false, false)) {
                 return None;
             }
@@ -750,7 +756,7 @@ impl Interpreter {
         &mut self,
         bind: LightBind<'_>,
         arity: usize,
-        num_locals: usize,
+        (num_locals, first_param): (usize, u32),
         arg_at: impl Fn(&Self, usize) -> Value,
     ) -> Option<crate::runtime::locals::CallerFrame> {
         let base = self.locals.push_frame(num_locals);
@@ -782,7 +788,7 @@ impl Interpreter {
                 self.locals.pop_frame(base);
                 return None;
             }
-            self.locals[i] = val;
+            self.locals[first_param as usize + i] = val;
         }
         Some(base)
     }
@@ -813,6 +819,8 @@ impl Interpreter {
         // bytecode JIT, which runs the whole body in this frame for less than
         // the tier's own entry costs.
         let tiered = !shape.routine
+            // The tier takes its parameters from the leading slots.
+            && shape.first_param == 0
             && shape.written_params == 0
             && !admitted.runs_wheres
             && !shape.uses_capture_env()
@@ -1095,7 +1103,8 @@ impl Interpreter {
             return false;
         };
         if ip + 2 != code.ops.len()
-            || (slot < shape.params as usize && shape.written_params & (1u64 << slot) == 0)
+            || (shape.arg_of_slot(slot as u32).is_some()
+                && shape.written_params & (1u64 << slot) == 0)
             || code.local_sym(slot) != Some(sym)
             || !self
                 .locals
@@ -1111,7 +1120,7 @@ impl Interpreter {
             // The shape admits untyped declarations only, but a parameter that
             // is a typed copy has its record in the frame's env tier
             // (`record_light_copy_types`), and its container knows the type.
-            let declared = (slot < shape.params as usize
+            let declared = (shape.arg_of_slot(slot as u32).is_some()
                 && crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym))
             .then(|| self.declared_scalar_type(&code.locals[slot]))
             .flatten();

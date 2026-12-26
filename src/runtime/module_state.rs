@@ -90,6 +90,9 @@ pub(crate) struct ModuleWorld {
     /// compunit-private and are never secluded.
     pub(crate) prelude_sub_names: WorldTable<HashSet<Symbol>>,
     pub(crate) loaded_modules: WorldTable<HashSet<String>>,
+    /// The modules loaded from a second file of one name
+    /// (`runtime::second_unit`).
+    pub(crate) second_units: crate::runtime::world_cell::WorldCell<super::second_unit::SecondUnits>,
     /// The lexical pad `CompUnit::Handle.unit` answers for each loaded unit,
     /// built on the first ask so every later ask returns the same `Hash` and
     /// the same Pod objects (`at-unit($cu, '$=pod')[0] === $pod`).
@@ -165,6 +168,9 @@ pub(crate) struct ModuleWorld {
     /// Repositories registered by name (`CompUnit::RepositoryRegistry.register-name`),
     /// answered by `repository-for-name` ahead of the built-in names.
     pub(crate) named_repositories: WorldTable<HashMap<String, Value>>,
+    /// The one `CompUnit::Repository::FileSystem` per class and canonical
+    /// prefix, which every `.new` for that directory answers.
+    pub(crate) file_system_repositories: WorldTable<HashMap<(Symbol, String), Value>>,
     pub(crate) need_hidden_classes: WorldTable<HashSet<String>>,
     /// Per loaded module, the classes, roles, enums and subsets registered
     /// while it loaded (its own declarations plus those of the modules it
@@ -298,6 +304,7 @@ impl ModuleWorld {
         Self {
             load_claims: Arc::clone(&self.load_claims),
             loaded_modules: self.loaded_modules.share(),
+            second_units: self.second_units.share(),
             loaded_unit_pads: self.loaded_unit_pads.share(),
             module_registered_functions: self.module_registered_functions.share(),
             module_registered_protos: self.module_registered_protos.share(),
@@ -306,6 +313,7 @@ impl ModuleWorld {
             prelude_declaring_units: self.prelude_declaring_units.share(),
             module_package_globals: self.module_package_globals.share(),
             named_repositories: self.named_repositories.share(),
+            file_system_repositories: self.file_system_repositories.share(),
             need_hidden_classes: self.need_hidden_classes.share(),
             module_registered_types: self.module_registered_types.share(),
             cur_repo: self.cur_repo.share(),

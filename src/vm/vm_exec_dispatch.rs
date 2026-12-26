@@ -3647,6 +3647,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback.
+            OpCode::ListOfVariable { name_idx, slot } => {
+                self.exec_list_of_variable_op(code, *name_idx, *slot)?;
+                *ip += 1;
+            }
+            // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback.
             OpCode::CaptureRwArgCell => {
                 self.exec_capture_rw_arg_cell_op(code);
                 *ip += 1;
@@ -5701,6 +5706,11 @@ impl Interpreter {
                     self.stack.pop();
                     self.stack.push(elements);
                 }
+                *ip += 1;
+            }
+            // Cost: see `exec_has_own_method_op`.
+            OpCode::HasOwnMethod(name_idx) => {
+                self.exec_has_own_method_op(code, *name_idx);
                 *ip += 1;
             }
             // Cost: O(1); O(n) for a Buf of n elements, and for an Array

@@ -141,6 +141,16 @@ impl Interpreter {
         self.type_name_binding_sym(name, Symbol::intern(name))
     }
 
+    /// The value a `name` written where a type goes stands for: a constant's
+    /// (`constant K = 5; sub f(K $x)`) or an enum value (`sub f(Less $x)`).
+    /// `None` when it names a type, or nothing.
+    // Cost: as `type_name_binding`, plus one enum-key lookup on a miss.
+    pub(crate) fn constraint_value(&self, name: &str) -> Option<Value> {
+        self.type_name_binding(name)
+            .or_else(|| self.enum_bare_value(name))
+            .filter(|bound| !matches!(bound.view(), crate::value::ValueView::Package(_)))
+    }
+
     /// [`Self::type_name_binding`] for a caller that holds the name's symbol
     /// (`name_sym` interns exactly `name`).
     // Cost: as `type_name_binding`, without the intern.

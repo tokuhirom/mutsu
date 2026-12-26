@@ -1084,7 +1084,10 @@ impl Compiler {
             // What a non-rw routine hands back is decontainerized below.
             let decont = self.is_routine && !self.rw_tail;
             let value_only = self.note_value_only(decont.then_some(expr));
-            self.with_stmt_root(|c| c.compile_expr(expr));
+            if !self.compile_assigned_slice(expr) {
+                self.with_stmt_root(|c| c.compile_expr(expr));
+                self.keep_returned_slice(expr);
+            }
             self.value_only_expr = value_only;
             // A `.map` callback whose tail is a call (`{ { ...; $_ }($q) }`)
             // gets the callee's container back; the eager map would keep that

@@ -67,7 +67,7 @@ impl Interpreter {
         );
         // The sets lexically around the `EVAL` call, taken before the unit's
         // own frames exist; the unit's by-name lookups read them.
-        let eval_chain = self.eval_lexical_import_chain();
+        let eval_chain = self.eval_call_import_chain();
         let saved_eval_chain = self.module.eval_import_chain.replace(eval_chain);
         let eval_unit = self.executing_unit_sym();
         let saved_eval_unit = self.module.eval_import_unit.replace(eval_unit);

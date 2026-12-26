@@ -13,11 +13,16 @@
 //!   answers a one-item list literal of it, slipped: a list literal holds the
 //!   container of a variable (#23107), where a block's value is decontainerized.
 //!
+//! An object may have a `.map` of its own, which takes the block's value for what
+//! it is. Where the invocant is not known to be a list, the call carries the
+//! block as written beside the rewritten one ([`own_map_blocks`]), and the run
+//! time picks.
+//!
 //! The walks below follow one path (a method chain, a block's value position)
 //! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
 use super::deferred_slip::slip_operand;
-use crate::ast::{ContextKind, Expr, ParamDef, Stmt};
+use crate::ast::{ContextKind, Expr, ParamDef, RoutineDeclarator, Stmt};
 use crate::ast_visit::{Visit, walk_expr};
 use crate::opcode::HeldCells;
 use crate::symbol::Symbol;
@@ -29,6 +34,8 @@ use crate::token_kind::TokenKind;
 const CELLS: &str = "__mutsu_array_cells";
 /// [`CELLS`], as a List.
 const CELL_LIST: &str = "__mutsu_array_cell_list";
+/// The runtime routine answering the items of a list in containers of their own.
+const COPIES: &str = "__mutsu_item_copies";
 /// The calls standing for an [`OpCode::HeldCells`](crate::opcode::OpCode) of
 /// their argument.
 const HELD_BUF: &str = "__mutsu_held_buf_cells";
@@ -36,6 +43,7 @@ const HELD_SEQ: &str = "__mutsu_held_cells";
 const HELD_ARRAY: &str = "__mutsu_held_array_cells";
 const HELD_LIST: &str = "__mutsu_held_cell_list";
 const HELD_ARRAY_LIST: &str = "__mutsu_held_array_cell_list";
+const HELD_PAIRS: &str = "__mutsu_held_pairs";
 
 /// The hyper method a subscript operator `op` becomes when its results are
 /// written: `@a»[0]»++` steps the elements the subscripts name.
@@ -124,8 +132,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                 "map" | "flatmap" | "duckmap" => {
                     matches!(args.as_slice(), [block] if denotes_block(block))
                 }
-                // `.sort(&by)` hands out copies.
-                "sort" => args.is_empty(),
+                "sort" => sorts_items(args),
                 _ => true,
             };
             if !args_fit || !(takes_values(method) || keeps_containers(method)) {
@@ -162,7 +169,9 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             // A `.map` block that computes its value hands out no container,
             // whatever it was given.
             let new_args = match (method, args.as_slice()) {
-                ("map" | "flatmap" | "duckmap", [block]) => Some(vec![container_block(block)?]),
+                ("map" | "flatmap" | "duckmap", [block]) => {
+                    Some(vec![container_block_of(target, block)?])
+                }
                 _ => None,
             };
             if new_target.is_none() && new_args.is_none() {
@@ -237,7 +246,12 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         // (`own_list_routines.rs`).
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
-                ("reverse" | "sort" | "unique" | "squish", [list]) => vec![containers_arg(list)?],
+                ("reverse" | "sort" | "unique" | "squish" | "repeated", [list]) => {
+                    vec![containers_arg(list)?]
+                }
+                ("sort", [by, list]) if sorts_items(std::slice::from_ref(by)) => {
+                    vec![by.clone(), containers_arg(list)?]
+                }
                 // `for slip(@a) { $_++ }`, `for slip(|@a), 3 { $_++ }`.
                 ("slip", [list]) => {
                     let list = slip_operand(list).unwrap_or(list);
@@ -334,7 +348,20 @@ fn held_source(
         _ if link.kept => return None,
         _ => HeldCells::Buf,
     };
-    let held = below.unwrap_or_else(|| cells_of(target.peel_parens(), cells));
+    let held = below.unwrap_or_else(|| {
+        let held = target.peel_parens();
+        match cells_of(held, cells) {
+            Expr::Call {
+                name,
+                mut args,
+                listop,
+            } if is_variable_list(call) => {
+                args.push(Expr::Literal(crate::ast::Literal::TRUE));
+                Expr::Call { name, args, listop }
+            }
+            cells => cells,
+        }
+    });
     let mut call = call.clone();
     if let Expr::MethodCall {
         target,
@@ -345,7 +372,7 @@ fn held_source(
         **target = held;
         if let ("map" | "flatmap" | "duckmap", [block]) = (method, args) {
             // A block that computes its value hands out no container.
-            *new_args = vec![container_block(block)?];
+            *new_args = vec![either_block(block, container_block(block)?)];
         }
     }
     Some(if link.inner && method == "rotate" {
@@ -364,10 +391,63 @@ fn cells_of(held: &Expr, cells: HeldCells) -> Expr {
         HeldCells::ArraySeq => HELD_ARRAY,
         HeldCells::List => HELD_LIST,
         HeldCells::ArrayList => HELD_ARRAY_LIST,
+        HeldCells::Pairs => HELD_PAIRS,
         HeldCells::ListedSeq => CELLS,
         HeldCells::ListedList => CELL_LIST,
     };
     call_helper(name, held.clone())
+}
+
+/// `list`, the invocant or the operand of `method`, read as the Pairs that
+/// share the values' containers when it is a Hash at run time: `%h.sort` for
+/// `.value++ for %h.sort`. `None` when `method` hands out no item of its list,
+/// or `list` is no variable or element.
+// Cost: O(1), plus a copy of `list`.
+pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
+    let hands_out_items = matches!(
+        method,
+        "sort"
+            | "reverse"
+            | "first"
+            | "head"
+            | "tail"
+            | "skip"
+            | "min"
+            | "max"
+            | "rotate"
+            | "rotor"
+            | "batch"
+            | "pick"
+            | "roll"
+            | "unique"
+            | "squish"
+            | "map"
+            | "flatmap"
+            | "List"
+            | "Seq"
+            | "Slip"
+            | "flat"
+            | "Array"
+            | "classify"
+            | "categorize"
+    );
+    let list = list.peel_parens();
+    // What `containers_source` made of `$h`, which leaves a Hash as it is.
+    let held = match held_cells_call(list) {
+        Some((held, HeldCells::Seq | HeldCells::ArraySeq | HeldCells::Buf)) => held.peel_parens(),
+        _ => list,
+    };
+    (hands_out_items && matches!(held, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. }))
+        .then(|| cells_of(list, HeldCells::Pairs))
+}
+
+/// `target`, or the variable or element [`pairs_source`] made it of.
+// Cost: O(1).
+pub(super) fn behind_pairs(target: &Expr) -> &Expr {
+    match held_cells_call(target) {
+        Some((held, HeldCells::Pairs)) => held_cells_call(held).map_or(held, |(held, _)| held),
+        _ => target,
+    }
 }
 
 /// The value `held_cells_call` is compiled for, when `expr` is one of the calls
@@ -383,9 +463,42 @@ pub(super) fn held_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
         HELD_ARRAY => HeldCells::ArraySeq,
         HELD_LIST => HeldCells::List,
         HELD_ARRAY_LIST => HeldCells::ArrayList,
+        HELD_PAIRS => HeldCells::Pairs,
         _ => return None,
     };
     args.first().map(|held| (held, cells))
+}
+
+/// Whether `call` is `$x.list`, which lists the container `$x` when that holds
+/// one plain value. `@$x` and `@($x)` list its value.
+// Cost: O(1).
+fn is_variable_list(call: &Expr) -> bool {
+    matches!(
+        call,
+        Expr::MethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        } if *name == crate::sym!("list")
+            && args.is_empty()
+            && matches!(target.peel_parens(), Expr::Var(_))
+    )
+}
+
+/// The variable of [`is_variable_list`], when `expr` is a call [`held_source`]
+/// built for one.
+// Cost: O(1).
+pub(super) fn held_variable_list(expr: &Expr) -> Option<&str> {
+    let Expr::Call { args, .. } = expr else {
+        return None;
+    };
+    match args.as_slice() {
+        [Expr::Var(name), _] => Some(name),
+        _ => None,
+    }
 }
 
 /// The list `expr` reads the element containers of, when it is one of the calls
@@ -544,7 +657,7 @@ pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
         return None;
     };
     Some(Expr::Index {
-        target: Box::new(containers_source(target)?),
+        target: Box::new(containers_source(target).or_else(|| sorted_copies(target))?),
         index: index.clone(),
         is_positional: true,
         spelling: *spelling,
@@ -568,7 +681,7 @@ fn check_root(expr: &Expr) -> Option<()> {
             quoted: false,
             ..
         } if (keeps_containers(name.as_str()) || takes_values(name.as_str()))
-            && (name.as_str() != "sort" || args.is_empty()) =>
+            && (name.as_str() != "sort" || sorts_items(args)) =>
         {
             check_root(target)
         }
@@ -589,6 +702,7 @@ fn takes_values(method: &str) -> bool {
             | "flatmap"
             | "duckmap"
             | "unique"
+            | "repeated"
             | "squish"
             | "rotate"
             | "skip"
@@ -738,6 +852,62 @@ fn keeps_containers(method: &str) -> bool {
     )
 }
 
+/// Whether a `.sort` given `args` hands out the items it sorts: in their own
+/// order, or by a block that compares two. A block that maps one item to its
+/// key makes rakudo hand out copies ([`sorted_copies`]).
+// Cost: O(1).
+fn sorts_items(args: &[Expr]) -> bool {
+    match args {
+        [] => true,
+        [by] => block_params(by) == Some(2),
+        _ => false,
+    }
+}
+
+/// The number of parameters the block `by` declares, `None` when it declares
+/// none or is no block.
+// Cost: O(1).
+fn block_params(by: &Expr) -> Option<usize> {
+    match by {
+        Expr::AnonSubParams {
+            params,
+            is_whatever_code: false,
+            declarator: RoutineDeclarator::PointyBlock | RoutineDeclarator::Block,
+            ..
+        } => Some(params.len()),
+        _ => None,
+    }
+}
+
+/// `@a.sort(*.key)` or `sort *.key, @a` with each item of the answer in a
+/// container of its own, which a write changes instead of the array's.
+// Cost: O(n), n = AST nodes of `list`.
+pub(super) fn sorted_copies(list: &Expr) -> Option<Expr> {
+    let (by, sorted) = match list.peel_parens() {
+        Expr::MethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            ..
+        } if *name == crate::sym!("sort") => match args.as_slice() {
+            [by] => (by, target.as_ref()),
+            _ => return None,
+        },
+        Expr::Call { name, args, .. } if *name == crate::sym!("sort") => match args.as_slice() {
+            [by, sorted] => (by, sorted),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let maps = match block_params(by) {
+        Some(count) => count == 1,
+        None => denotes_block(by),
+    };
+    (maps && is_array_itself(sorted)).then(|| call_helper(COPIES, list.clone()))
+}
+
 /// `name(list)`, for the runtime routine `name`.
 // Cost: O(1).
 fn call_helper(name: &str, list: Expr) -> Expr {
@@ -755,6 +925,57 @@ fn containers_arg(list: &Expr) -> Option<Expr> {
         _ if is_array_itself(list) => Some(cells_of(array_behind(list), HeldCells::ListedSeq)),
         _ => containers_source(list),
     }
+}
+
+/// The call standing for the block of a `.map` whose invocant may be an object
+/// with a `.map` of its own: the block as written, and the one handing out
+/// containers.
+const OWN_MAP_BLOCK: &str = "__mutsu_own_map_block";
+
+// Cost: O(n), n = AST nodes of `block`.
+fn either_block(block: &Expr, containers: Expr) -> Expr {
+    Expr::Call {
+        name: Symbol::intern(OWN_MAP_BLOCK),
+        args: vec![block.clone(), containers],
+        listop: false,
+    }
+}
+
+/// The two blocks of a call [`either_block`] builds.
+// Cost: O(1).
+pub(super) fn own_map_blocks(arg: &Expr) -> Option<(&Expr, &Expr)> {
+    let Expr::Call { name, args, .. } = arg else {
+        return None;
+    };
+    match args.as_slice() {
+        [block, containers] if name.as_str() == OWN_MAP_BLOCK => Some((block, containers)),
+        _ => None,
+    }
+}
+
+/// [`container_block`] for the invocant `target`.
+// Cost: O(n), n = AST nodes of the block and of the chain.
+fn container_block_of(target: &Expr, block: &Expr) -> Option<Expr> {
+    let containers = container_block(block)?;
+    Some(if is_known_list(target) {
+        containers
+    } else {
+        either_block(block, containers)
+    })
+}
+
+/// Whether the chain `expr` starts at an array, a hash or a list literal, so no
+/// link of it is an object with methods of its own.
+// Cost: O(d), d = length of the chain.
+fn is_known_list(expr: &Expr) -> bool {
+    let mut link = expr.peel_parens();
+    while let Expr::MethodCall { target, .. } = link {
+        link = target.peel_parens();
+    }
+    matches!(
+        link,
+        Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::ArrayLiteral(_)
+    )
 }
 
 fn denotes_block(expr: &Expr) -> bool {

@@ -258,6 +258,69 @@ impl Interpreter {
         ))
     }
 
+    /// `.toggle(*@conditions, :$off)` streamed: the stream of `Any.toggle`, and
+    /// what the eager method runs to its end.
+    // Cost: O(a), a = arguments.
+    pub(crate) fn stream_toggle(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
+        let mut on = true;
+        // `*@conditions` flattens an iterable argument (`xx *`); its elements
+        // are pulled as the switch needs them.
+        let mut parts = Vec::new();
+        let mut run = Vec::new();
+        for arg in args {
+            match arg.view() {
+                ValueView::Pair(key, value) if key == "off" => on = !value.truthy(),
+                ValueView::Array(items, _) => run.extend(items.iter().cloned()),
+                ValueView::Seq(_) | ValueView::LazyList(_) => {
+                    if !run.is_empty() {
+                        parts.push(Value::array(std::mem::take(&mut run)));
+                    }
+                    parts.push(arg.clone());
+                }
+                _ => run.push(arg.clone()),
+            }
+        }
+        let tests = if parts.is_empty() {
+            Value::array(run)
+        } else {
+            if !run.is_empty() {
+                parts.push(Value::array(run));
+            }
+            Self::lazy_concat_pipe(parts)
+        };
+        let mut stage = LazyList::new_adaptor_pipe(
+            target.clone(),
+            Value::NIL,
+            PipeAdaptor::Toggle {
+                tests,
+                turn: 0,
+                current: None,
+                on,
+            },
+        );
+        // Not lazy, even over a list that is.
+        stage.unmark_lazy();
+        Some(Value::lazy_list(crate::gc::Gc::new(stage)))
+    }
+
+    /// `.flatmap(&mapper)` streamed: Rakudo's own `.map(&mapper).flat`.
+    // Cost: O(1).
+    pub(crate) fn stream_flatmap(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
+        let mapped = self
+            .dispatch_map_method(target.clone(), args.to_vec())
+            // The eager implementation reports it.
+            .ok()?;
+        let ValueView::LazyList(list) = mapped.view() else {
+            return None;
+        };
+        let mut flat = LazyList::new_index_pipe(mapped.clone(), IndexTransform::Flat);
+        // As lazy as the `.map` is.
+        if !list.is_genuinely_lazy() {
+            flat.unmark_lazy();
+        }
+        Some(Value::lazy_list(crate::gc::Gc::new(flat)))
+    }
+
     /// `.flat` with no argument streamed, as an index pipe over the receiver.
     // Cost: O(1).
     pub(crate) fn stream_flat(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
@@ -296,7 +359,7 @@ fn adaptor_pipe_value(source: Value, func: Value, adaptor: PipeAdaptor) -> Value
 }
 
 fn distinct_pipe(target: &Value, mode: DistinctMode, args: &[Value]) -> Value {
-    let (as_fn, with_fn) = crate::runtime::methods_collection_ops::distinct_adverbs(args);
+    let (as_fn, with_fn) = crate::runtime::methods_collection_ops::distinct_adverbs(mode, args);
     adaptor_pipe_value(
         target.clone(),
         Value::NIL,

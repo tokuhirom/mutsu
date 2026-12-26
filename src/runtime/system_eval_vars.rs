@@ -73,8 +73,11 @@ impl Interpreter {
             attrs.insert("placeholder".to_string(), Value::str(ph));
             // `X::AdHoc` holds its message as the payload.
             let text = if class == "X::AdHoc" { "payload" } else { "message" };
-            attrs.insert(text.to_string(), Value::str(message));
-            return Err(RuntimeError::typed(class, attrs));
+            attrs.insert(text.to_string(), Value::str(message.clone()));
+            let mut err = RuntimeError::typed(class, attrs);
+            err.message = message.into();
+            err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+            return Err(err);
         }
         if let Some(ph) = crate::ast::collect_undeclared_placeholders(stmts)
             .into_iter()

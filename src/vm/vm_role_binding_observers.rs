@@ -23,7 +23,8 @@
 //! What keeps the install (the answer is "observable"):
 //!
 //! - a body that creates closures (a closure captures the frame's env, the
-//!   bindings included), keeps an AST `stmt_pool`, or reads names reflectively
+//!   bindings included), declares a routine or a type of its own, whose
+//!   signature and body may name them (`my sub h(T $y)`, #24528), keeps an AST `stmt_pool`, or reads names reflectively
 //!   (`EVAL`, symbolic `::($n)`, pseudo-packages: `needs_reflective_capture`);
 //! - any chunk of the program that reads another frame's lexicals by name
 //!   (`CALLER::`, `OUTER::`, ...: the process-wide `non_eval_reflective_possible`
@@ -88,6 +89,7 @@ fn add_name_tokens(s: &str, out: &mut FxHashSet<Symbol>) {
 // Cost: O(c), c = the constants' total length (once per chunk).
 fn compute_body_name_tokens(code: &CompiledCode) -> Option<Box<FxHashSet<Symbol>>> {
     if !code.closure_compiled_codes.is_empty()
+        || !code.decl_plans.is_empty()
         || !code.stmt_pool.is_empty()
         || code.needs_reflective_capture
         || code.static_name_lookup

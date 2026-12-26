@@ -188,9 +188,6 @@ pub enum MetaNs {
     /// `__mutsu_outer::<name>` — the enclosing scope's value of `name`, snapped
     /// at closure capture so `$OUTER::name` can still see it.
     Outer,
-    /// `__mutsu_repo_fs::<canonical-prefix>` — a `CompUnit::Repository::FileSystem`
-    /// object, cached per canonicalized prefix path.
-    RepoFs,
     /// `__mutsu_shared_dirty::<name>` — the shared-store entry for `name` has
     /// been written by another thread and the local mirror must re-read it.
     SharedDirty,
@@ -230,6 +227,9 @@ pub enum MetaNs {
     /// `__mutsu_role_id__<role>` — the `RoleDef` id this application resolved
     /// to, which differs per parameterisation.
     RoleId,
+    /// `__mutsu_role_body_home__<role>` — the package that holds the role
+    /// body's lexicals of this composition, when it is not the role's own.
+    RoleBodyHome,
     /// `__mutsu_role_typeargs__<role>` — the type arguments a parameterised
     /// role was applied with.
     RoleTypeargs,
@@ -302,7 +302,6 @@ impl MetaNs {
         MetaNs::SharedState,
         MetaNs::MethodValue,
         MetaNs::Outer,
-        MetaNs::RepoFs,
         MetaNs::SharedDirty,
         MetaNs::VarMeta,
         MetaNs::VarDefault,
@@ -312,6 +311,7 @@ impl MetaNs {
         MetaNs::Role,
         MetaNs::RoleSeq,
         MetaNs::RoleId,
+        MetaNs::RoleBodyHome,
         MetaNs::RoleTypeargs,
         MetaNs::RoleParam,
         MetaNs::RoleGroup,
@@ -358,7 +358,6 @@ impl MetaNs {
             MetaNs::SharedState => "__mutsu_shared_state::",
             MetaNs::MethodValue => "__mutsu_method_value::",
             MetaNs::Outer => "__mutsu_outer::",
-            MetaNs::RepoFs => "__mutsu_repo_fs::",
             MetaNs::SharedDirty => "__mutsu_shared_dirty::",
             MetaNs::VarMeta => "__mutsu_var_meta::",
             MetaNs::VarDefault => crate::symbol::VAR_DEFAULT_KEY_PREFIX,
@@ -368,6 +367,7 @@ impl MetaNs {
             MetaNs::Role => "__mutsu_role__",
             MetaNs::RoleSeq => "__mutsu_role_seq__",
             MetaNs::RoleId => "__mutsu_role_id__",
+            MetaNs::RoleBodyHome => "__mutsu_role_body_home__",
             MetaNs::RoleTypeargs => "__mutsu_role_typeargs__",
             MetaNs::RoleParam => "__mutsu_role_param__",
             MetaNs::RoleGroup => "__mutsu_role_group__",
@@ -652,7 +652,6 @@ mod tests {
             (MetaNs::MethodValue, "__mutsu_method_value::@a"),
             (MetaNs::SharedState, "__mutsu_shared_state::@a"),
             (MetaNs::Outer, "__mutsu_outer::@a"),
-            (MetaNs::RepoFs, "__mutsu_repo_fs::@a"),
             (MetaNs::SharedDirty, "__mutsu_shared_dirty::@a"),
             (MetaNs::VarMeta, "__mutsu_var_meta::@a"),
             (MetaNs::VarDefault, "__mutsu_var_default::@a"),
@@ -662,6 +661,7 @@ mod tests {
             (MetaNs::Role, "__mutsu_role__@a"),
             (MetaNs::RoleSeq, "__mutsu_role_seq__@a"),
             (MetaNs::RoleId, "__mutsu_role_id__@a"),
+            (MetaNs::RoleBodyHome, "__mutsu_role_body_home__@a"),
             (MetaNs::RoleTypeargs, "__mutsu_role_typeargs__@a"),
             (MetaNs::RoleParam, "__mutsu_role_param__@a"),
             (MetaNs::RoleGroup, "__mutsu_role_group__@a"),

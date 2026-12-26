@@ -79,6 +79,7 @@ mod key_syms {
         enum_member => super::ENUM_MEMBER_KEY;
         proto_boundary => super::PROTO_BOUNDARY_KEY;
         native_int => "int";
+        native_uint => "uint";
         native_num => "num";
         native_str => "str";
         // A NUL cannot occur in a Raku type name, so the marker never reads
@@ -436,6 +437,11 @@ impl Interpreter {
             // winner (#13776). Key the mask after unwrapping every argument.
             if literal_native
                 && let Some(native) = match a.view() {
+                    ValueView::Int(_)
+                        if crate::opcode::marks_unsigned_native(literal_native_args, pos_idx) =>
+                    {
+                        Some(key_syms::native_uint())
+                    }
                     ValueView::Int(_) => Some(key_syms::native_int()),
                     ValueView::Num(_) => Some(key_syms::native_num()),
                     ValueView::Str(_) => Some(key_syms::native_str()),

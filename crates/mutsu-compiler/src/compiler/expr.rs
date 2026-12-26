@@ -230,6 +230,10 @@ impl Compiler {
             Expr::Host(v) => self.compile_constant_value(v.value()),
             // Grouped (parenthesized) expression — transparent wrapper
             Expr::Grouped(inner) => {
+                // `my $l = (@a[0, 1] = 3, 4)`: a List of the elements.
+                if self.compile_assigned_slice(inner) {
+                    return;
+                }
                 self.compile_expr(inner);
                 if !self.suppress_list_var_alias {
                     self.mark_trailing_slip_as_cells(inner);
@@ -1056,9 +1060,22 @@ impl Compiler {
             Expr::Call { .. } if super::list_item_cells::held_cells_call(expr).is_some() => {
                 if let Some((held, cells)) = super::list_item_cells::held_cells_call(expr) {
                     self.compile_expr(held);
+                    if let Some(name) = super::list_item_cells::held_variable_list(expr)
+                        && Self::is_plain_lexical_name(name)
+                        && !self.is_readonly_param_operand(held)
+                    {
+                        self.emit_list_of_variable(name);
+                    }
                     // A slice is the `List` of the elements' own cells.
                     self.mark_trailing_index_as_invocant_ref(held, false, true, false);
                     self.code.emit(OpCode::HeldCells(cells));
+                }
+            }
+            // A `.map` block with its value handed out as a container, beside
+            // the block as written; `compile_expr_method_generic` picks.
+            Expr::Call { .. } if super::list_item_cells::own_map_blocks(expr).is_some() => {
+                if let Some((block, _)) = super::list_item_cells::own_map_blocks(expr) {
+                    self.compile_expr(block);
                 }
             }
             Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
@@ -1104,6 +1121,19 @@ impl Compiler {
                 let lowered =
                     Self::lower_infix_assign_call(name.as_str(), args[0].clone(), args[1].clone());
                 self.compile_expr(&lowered);
+            }
+            Expr::Call { name, args, listop }
+                if self.unit_writes.pair_values
+                    && matches!(name.as_str(), "sort" | "reverse")
+                    && let [list @ Expr::HashVar(_)] = args.as_slice()
+                    && let Some(pairs) =
+                        super::list_item_cells::pairs_source(list, name.as_str()) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args: vec![pairs],
+                    listop: *listop,
+                });
             }
             Expr::Call { name, args, .. }
                 if let Some(call) = self.assign_operator_call(name.as_str(), args) =>
@@ -1231,6 +1261,7 @@ impl Compiler {
                 if args.first().is_some_and(|target| {
                     matches!(target.peel_parens(), Expr::CompoundAssign { .. })
                         || Self::assigns_to_element(target)
+                        || Self::assigns_through_accessor(target)
                 }) && let Some(source) = self.symbolic_container_source(expr) =>
             {
                 self.compile_expr(&source);
@@ -1291,6 +1322,27 @@ impl Compiler {
                 && let Some(body) = protect_region::in_place_body(args) =>
             {
                 self.compile_protect_region(expr, target, &args[0], body);
+            }
+            // `.value++ for %h.sort`: the Pairs share the values' containers.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar,
+            } if self.unit_writes.pair_values
+                && let Some(pairs) =
+                    super::list_item_cells::pairs_source(target, name.as_str()) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(pairs),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
             }
             Expr::MethodCall {
                 target,
@@ -1401,14 +1453,20 @@ impl Compiler {
                 quoted: false,
                 sugar: false,
             } if args.is_empty() && *name == crate::sym!("list") => {
-                self.compile_expr(&Expr::MethodCall {
-                    target: target.clone(),
-                    name: *name,
-                    args: Vec::new(),
-                    modifier: None,
-                    quoted: false,
-                    sugar: true,
-                });
+                if matches!(target.as_ref(), Expr::Var(_))
+                    && !self.is_readonly_loop_param_var(target)
+                {
+                    self.compile_expr_method_on_var(target, name, args, &None, false, true);
+                } else {
+                    self.compile_expr(&Expr::MethodCall {
+                        target: target.clone(),
+                        name: *name,
+                        args: Vec::new(),
+                        modifier: None,
+                        quoted: false,
+                        sugar: true,
+                    });
+                }
                 self.insert_accessor_ref_marker(OpCode::ConsumeReifiedSeq);
             }
             // `.defined` on the topic or on a `with`'s once-evaluated temp
@@ -1606,7 +1664,7 @@ impl Compiler {
                 || Self::assigned_scalar_name(target).is_some()
                 || Self::is_any_type_literal(target) =>
             {
-                self.compile_expr_method_on_var(target, name, args, modifier, *quoted);
+                self.compile_expr_method_on_var(target, name, args, modifier, *quoted, false);
             }
             // Method call on indexed target with mutating method -- needs writeback.
             Expr::MethodCall {

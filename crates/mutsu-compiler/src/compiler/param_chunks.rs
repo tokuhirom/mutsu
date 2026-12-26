@@ -110,12 +110,16 @@ impl Compiler {
     }
 
     /// The registered name of the type of a package that the bare word `name`
-    /// names in this scope (`CompiledCode::package_type_words`).
+    /// names in this scope (`CompiledCode::package_type_words`), with the
+    /// smiley `name` is written with: `C:D` is a type of its own.
     // Cost: O(s), s = scope frames.
     pub(super) fn package_type_word(&self, name: &str) -> Option<String> {
-        self.written_param_type(name)
-            .filter(|registered| crate::qualified::is_qualified_str(registered))
-            .map(str::to_string)
+        let registered = self
+            .written_param_type(name)
+            .filter(|registered| crate::qualified::is_qualified_str(registered))?;
+        let (_, smiley) = crate::value::missing_param::strip_type_smiley(name);
+        let smiley = smiley.filter(|smiley| *smiley != ":_").unwrap_or_default();
+        Some(format!("{registered}{smiley}"))
     }
 
     /// [`Self::written_param_type`] for a routine's return type

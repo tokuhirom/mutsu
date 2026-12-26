@@ -11,8 +11,8 @@
 //! A bind-only step binds through the very code the fast binder runs
 //! (`bind_named_param_fast`, the fast binders' shared named arm), and only when
 //! the fast-path gate admits the call, so the attributes end up exactly as
-//! the frame would have left them; any call the gate refuses (a typed or
-//! defaulted parameter, a `Mu` argument, ...)
+//! the frame would have left them; any call the gate refuses (a value the
+//! attribute's type refuses, a `Mu` argument, ...)
 //! takes the full path. What the frame would have done besides binding is
 //! nothing: the body has no ops, so it reads nothing, calls nothing and
 //! returns `Nil`, which the return spec the plan admits (none, or `--> Nil`)
@@ -23,7 +23,7 @@ use super::*;
 /// Whether `def` (pinned for a phase step of `owner`) is bind-only: its
 /// compiled body has no ops and every parameter is the invocant, the implicit
 /// `*%_`, or an optional, untyped, trait-less attributive named parameter
-/// with no default. Decided once at plan build.
+/// with no default or a constant one. Decided once at plan build.
 // Cost: O(p), p = parameters.
 pub(super) fn phase_step_bind_only(def: &MethodDef) -> bool {
     let Some(cc) = def.compiled_code.as_ref() else {
@@ -35,7 +35,7 @@ pub(super) fn phase_step_bind_only(def: &MethodDef) -> bool {
             .return_type
             .as_deref()
             .is_none_or(|spec| spec == "Nil")
-        && def.param_defs.iter().all(|pd| {
+        && def.param_defs.iter().enumerate().all(|(idx, pd)| {
             if pd.is_invocant {
                 return pd.implicit_invocant && pd.type_constraint.is_none();
             }
@@ -46,7 +46,7 @@ pub(super) fn phase_step_bind_only(def: &MethodDef) -> bool {
                 && crate::value::attr_twigil_base(&pd.name).is_some()
                 && Interpreter::named_param_fast_match_key(pd).is_some()
                 && !pd.required
-                && pd.default.is_none()
+                && (pd.default.is_none() || def.attributive_fill(idx).is_some())
                 && pd.type_constraint.is_none()
                 && pd.where_constraint.is_none()
                 && pd.sub_signature.is_none()

@@ -46,32 +46,120 @@ thread_local! {
     /// The `:my multi …` and `:my proto …` clauses of the regex parse(s) in
     /// flight, in order, for [`with_multi_candidates`].
     static ENCLOSING_REGEX_MULTIS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// What was declared in the parses in flight, in order, for a parse memo:
+    /// `(name, is it a :my one)` (see [`declared_since`]).
+    static ENCLOSING_REGEX_DECLS: RefCell<Vec<DeclaredName>> = const { RefCell::new(Vec::new()) };
+    /// How many parses (see [`EnclosingRegexVarsGuard`]) are in flight.
+    static REGEX_PARSE_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Restores [`ENCLOSING_REGEX_VARS`] to its entry state, so a sub-pattern's own
-/// declarations do not leak back out to the pattern that contains it.
-pub struct EnclosingRegexVarsGuard(
-    std::collections::HashSet<String>,
-    std::collections::HashSet<String>,
-    usize,
-);
+/// A name a pattern declares, and whether an in-regex `:my` declares it (see
+/// [`ENCLOSING_REGEX_MY_VARS`]).
+pub type DeclaredName = (String, bool);
+
+/// How many names the parses in flight have declared.
+// Cost: O(1).
+pub fn declared_mark() -> usize {
+    ENCLOSING_REGEX_DECLS.with(|s| s.borrow().len())
+}
+
+/// The names declared since `mark`: what a memoized sub-pattern has to
+/// declare again when it is not parsed anew ([`redeclare`]).
+// Cost: O(k), k = those names; O(1) when there are none.
+pub fn declared_since(mark: usize) -> Box<[DeclaredName]> {
+    ENCLOSING_REGEX_DECLS.with(|s| s.borrow().get(mark..).unwrap_or_default().into())
+}
+
+/// Declare the names of a memoized sub-pattern to what follows it.
+// Cost: O(k), k = the names.
+pub fn redeclare(names: &[DeclaredName]) {
+    for (name, is_my) in names {
+        if *is_my {
+            declare_enclosing_regex_my_var(name);
+        } else {
+            declare_enclosing_regex_var(name);
+        }
+    }
+}
+
+/// Does `test` hold for a name the pattern(s) being parsed declare (a scalar
+/// without its sigil, an array with it)?
+// Cost: O(d) calls of `test`, d = the declared names.
+pub fn any_enclosing_regex_var(test: impl FnMut(&String) -> bool) -> bool {
+    ENCLOSING_REGEX_VARS.with(|s| s.borrow().iter().any(test))
+}
+
+/// One parse of a pattern or of a sub-pattern. A declaration in a sub-pattern (a
+/// group, a branch, a lookaround body) is one of the whole pattern: what follows
+/// the group sees it, as rakudo's `:my` declares in the rule and not in the
+/// group. So only the outermost parse restores the names on its way out.
+pub struct EnclosingRegexVarsGuard(());
 
 impl EnclosingRegexVarsGuard {
-    /// Snapshot the enclosing declarations; the returned set is what a nested
-    /// parse should start its own `declared_regex_vars` from.
-    pub fn enter() -> (Self, std::collections::HashSet<String>) {
-        let snapshot = ENCLOSING_REGEX_VARS.with(|s| s.borrow().clone());
-        let my_snapshot = ENCLOSING_REGEX_MY_VARS.with(|s| s.borrow().clone());
-        let multis = ENCLOSING_REGEX_MULTIS.with(|s| s.borrow().len());
-        (Self(snapshot.clone(), my_snapshot, multis), snapshot)
+    /// Enter a parse.
+    // Cost: O(1).
+    pub fn enter() -> Self {
+        REGEX_PARSE_DEPTH.with(|depth| depth.set(depth.get() + 1));
+        Self(())
     }
 }
 
 impl Drop for EnclosingRegexVarsGuard {
+    // Cost: O(1) amortized: each declared name is dropped once.
     fn drop(&mut self) {
-        ENCLOSING_REGEX_VARS.with(|s| *s.borrow_mut() = std::mem::take(&mut self.0));
-        ENCLOSING_REGEX_MY_VARS.with(|s| *s.borrow_mut() = std::mem::take(&mut self.1));
-        ENCLOSING_REGEX_MULTIS.with(|s| s.borrow_mut().truncate(self.2));
+        let left = REGEX_PARSE_DEPTH.with(|depth| {
+            depth.set(depth.get() - 1);
+            depth.get()
+        });
+        if left == 0 {
+            ENCLOSING_REGEX_VARS.with(|s| s.borrow_mut().clear());
+            ENCLOSING_REGEX_MY_VARS.with(|s| s.borrow_mut().clear());
+            ENCLOSING_REGEX_MULTIS.with(|s| s.borrow_mut().clear());
+            ENCLOSING_REGEX_DECLS.with(|s| s.borrow_mut().clear());
+        }
+    }
+}
+
+/// The parse of a regex of its own in the middle of another pattern's (a value
+/// it interpolates): what it declares is not that pattern's. Holds the names
+/// set aside; with no parse in flight there are none.
+pub struct OwnRegexVarsGuard(Option<Box<EnclosingNames>>);
+
+struct EnclosingNames {
+    vars: std::collections::HashSet<String>,
+    my_vars: std::collections::HashSet<String>,
+    multis: Vec<String>,
+    decls: Vec<DeclaredName>,
+    depth: usize,
+}
+
+impl OwnRegexVarsGuard {
+    /// Set the names of the pattern being parsed aside.
+    // Cost: O(1).
+    pub fn enter() -> Self {
+        if REGEX_PARSE_DEPTH.with(|depth| depth.get()) == 0 {
+            return Self(None);
+        }
+        Self(Some(Box::new(EnclosingNames {
+            vars: ENCLOSING_REGEX_VARS.with(|s| s.take()),
+            my_vars: ENCLOSING_REGEX_MY_VARS.with(|s| s.take()),
+            multis: ENCLOSING_REGEX_MULTIS.with(|s| s.take()),
+            decls: ENCLOSING_REGEX_DECLS.with(|s| s.take()),
+            depth: REGEX_PARSE_DEPTH.with(|depth| depth.replace(0)),
+        })))
+    }
+}
+
+impl Drop for OwnRegexVarsGuard {
+    // Cost: O(1).
+    fn drop(&mut self) {
+        let Some(names) = self.0.take() else { return };
+        let names = *names;
+        ENCLOSING_REGEX_VARS.with(|s| s.replace(names.vars));
+        ENCLOSING_REGEX_MY_VARS.with(|s| s.replace(names.my_vars));
+        ENCLOSING_REGEX_MULTIS.with(|s| s.replace(names.multis));
+        ENCLOSING_REGEX_DECLS.with(|s| s.replace(names.decls));
+        REGEX_PARSE_DEPTH.with(|depth| depth.set(names.depth));
     }
 }
 
@@ -84,6 +172,11 @@ pub fn is_dynamic_regex_var_key(key: &str) -> bool {
 
 /// Publish a `:my`/`:let` scalar name to the sub-pattern parses that follow it.
 pub fn declare_enclosing_regex_var(name: &str) {
+    declare(name, false);
+}
+
+fn declare(name: &str, is_my: bool) {
+    ENCLOSING_REGEX_DECLS.with(|s| s.borrow_mut().push((name.to_string(), is_my)));
     ENCLOSING_REGEX_VARS.with(|s| {
         s.borrow_mut().insert(name.to_string());
     });
@@ -92,7 +185,7 @@ pub fn declare_enclosing_regex_var(name: &str) {
 /// Publish a scalar an in-regex `:my`/`:let` declares (see
 /// [`ENCLOSING_REGEX_MY_VARS`]).
 pub fn declare_enclosing_regex_my_var(name: &str) {
-    declare_enclosing_regex_var(name);
+    declare(name, true);
     ENCLOSING_REGEX_MY_VARS.with(|s| {
         s.borrow_mut().insert(name.to_string());
     });
@@ -111,6 +204,8 @@ pub fn with_multi_candidates(clause: String) -> String {
     if !is_multi {
         return clause;
     }
+    // Neither is the text of this pattern alone.
+    super::parse::regex_parser::RegexParser::note_regex_parse_ambient_read();
     ENCLOSING_REGEX_MULTIS.with(|s| {
         let mut multis = s.borrow_mut();
         multis.push(clause);

@@ -162,6 +162,7 @@ impl OpCode {
             | OpCode::IndirectSymbolBind(..) => FrameOpClass::NameWrite,
             OpCode::LoadRegexClosure { .. }
             | OpCode::CaptureVarCell
+            | OpCode::ListOfVariable { .. }
             | OpCode::MakeGather(..)
             | OpCode::MakeAnonSub(..)
             | OpCode::MakeAnonSubParams(..)
@@ -440,6 +441,7 @@ impl OpCode {
             | OpCode::MultiDimIndexBindRef { .. }
             | OpCode::ForElementSource(..)
             | OpCode::ForBufElements
+            | OpCode::HasOwnMethod(..)
             | OpCode::HeldCells(..)
             | OpCode::HyperSlice(..)
             | OpCode::StringConcat(..)

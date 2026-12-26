@@ -641,10 +641,11 @@ pub fn refuse_stray_placeholder(stmts: &[Stmt]) -> Result<(), ParseFailure> {
         &[
             ("placeholder", ErrAttr::str(placeholder)),
             ("line", ErrAttr::int(finder.line)),
-            (text, ErrAttr::str(message)),
+            (text, ErrAttr::str(message.clone())),
         ],
     );
     let mut failure = ParseFailure::typed(error);
+    failure.message = message.into();
     failure.set_code(Some(RuntimeErrorCode::ParseGeneric));
     failure.set_line(usize::try_from(finder.line).ok().filter(|line| *line > 0));
     Err(failure)

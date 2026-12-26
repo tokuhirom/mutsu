@@ -143,7 +143,7 @@ impl Compiler {
                     ..
                 } = expr
                 {
-                    if let Some(name) = self.postfix_index_name(target) {
+                    if let Some(name) = self.written_container_name(target) {
                         self.compile_expr(index);
                         let target_slot = self
                             .local_map
@@ -240,7 +240,7 @@ impl Compiler {
                     ..
                 } = expr
                 {
-                    if let Some(name) = self.postfix_index_name(target) {
+                    if let Some(name) = self.written_container_name(target) {
                         self.compile_expr(index);
                         let target_slot = self
                             .local_map

@@ -106,6 +106,7 @@ impl Interpreter {
             | OpCode::ContainerEqNamed { .. }
             | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
+            | OpCode::ListOfVariable { .. }
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkArrayShareSource(..)
             | OpCode::MarkBindContext
@@ -275,6 +276,7 @@ impl Interpreter {
             | OpCode::DeleteIndexNamed(..)
             | OpCode::ForBufElements
             | OpCode::ForElementSource(..)
+            | OpCode::HasOwnMethod(..)
             | OpCode::HeldCells(..)
             | OpCode::HyperSlice(..)
             | OpCode::Index { .. }

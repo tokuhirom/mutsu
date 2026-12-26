@@ -12,6 +12,7 @@
 //! eager op would have built.
 
 use super::Compiler;
+use super::container_choice::Choice;
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
 use crate::value::LiteralValueExt;
@@ -151,6 +152,50 @@ impl Compiler {
         self.code.ops.pop();
         self.code.op_lines.pop();
         wrap
+    }
+
+    /// `$x` for a scalar in parentheses, `($x)`; else `expr` itself.
+    // Cost: O(d), d = parentheses around `expr`.
+    pub(super) fn ungrouped_variable(expr: &Expr) -> &Expr {
+        match expr.peel_parens() {
+            variable @ Expr::Var(_) => variable,
+            _ => expr,
+        }
+    }
+
+    /// Whether the named argument with the value `right` travels as its Pair,
+    /// which holds the container `right` answers. So does an assignment to an
+    /// element or through an accessor, and a value with a container that one
+    /// of the arguments `later` can write: `f(a => ($x = 3), b => ($x = 7))`.
+    /// A plain variable has its own way there.
+    // Cost: O(l + a), l = `later`, a = operands `right` chooses from.
+    pub(super) fn named_value_needs_pair(&self, right: &Expr, later: &[Expr]) -> bool {
+        let value = right.peel_parens();
+        let names_container = match value {
+            Expr::Literal(_)
+            | Expr::StringInterpolation(_)
+            | Expr::ArrayVar(_)
+            | Expr::HashVar(_)
+            | Expr::BracketArray(..)
+            | Expr::Hash(..)
+            | Expr::Var(_) => return false,
+            Expr::Binary { .. } => self.is_container_choice(value),
+            _ => true,
+        };
+        if !names_container {
+            return false;
+        }
+        later.iter().any(|arg| !Self::cannot_write_variables(arg))
+            || Self::assigns_to_element(value)
+            || Self::assigns_through_accessor(value)
+            || matches!(value, Expr::CompoundAssign { target, .. }
+                if !matches!(target.peel_parens(), Expr::Var(_)))
+            || Choice::of(value).is_some_and(|choice| {
+                choice
+                    .arms()
+                    .iter()
+                    .any(|arm| Self::is_accessor_shaped_source(arm.peel_parens()))
+            })
     }
 
     /// Whether evaluating the argument `arg` can write no variable: a
