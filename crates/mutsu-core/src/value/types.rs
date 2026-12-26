@@ -896,6 +896,15 @@ pub fn allomorph_under_mixin(value: &Value) -> Option<Value> {
     Some(Value::mixin(inner.as_ref().clone(), plain))
 }
 
+/// Whether `value` is an allomorph with nothing mixed into it (`<42>`).
+// Cost: O(1).
+pub fn is_plain_allomorph(value: &Value) -> bool {
+    // Tag-probed: `view()` of a lazy Match would materialize it.
+    value.is_mixin_value()
+        && matches!(value.view(), ValueView::Mixin(inner, mixins)
+            if mixins.len() == 1 && allomorph_type_name(inner, mixins).is_some())
+}
+
 /// Whether a mixed-in key makes the value do the type of that name. An
 /// allomorph is its `Str` half; a value mixed in with `but` only adds a method.
 // Cost: O(1).

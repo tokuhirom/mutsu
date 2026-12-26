@@ -172,6 +172,11 @@ impl Compiler {
                 && left_op == op
                 && !matches!(op, TokenKind::Ident(name) if name == "does" || name == "but")
             {
+                if matches!(op, TokenKind::SetDiff | TokenKind::SetSymDiff)
+                    || matches!(op, TokenKind::Ident(name) if name == "∖" || name == "⊖")
+                {
+                    return self.compile_set_chain(op, left, right);
+                }
                 // Collect all operands from the left-recursive chain
                 let mut operands = Vec::new();
                 let mut current: &Expr = expr;
