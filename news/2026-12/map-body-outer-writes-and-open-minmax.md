@@ -10,3 +10,7 @@
   and a method composed from a role by the role.
 - `$(Nil)`, `Nil.item` and `item(Nil)` are `Any`: the new container leaves Nil at
   its default. `my @a = $(Nil), 1` no longer keeps a `Nil`.
+- A `sub` declared in a closure reads and writes that closure's variables of any
+  type when it is called from a block that runs later:
+  `my &f = -> Bool $v { my sub get { $v }; my &g = { get() }; &g }; f(True)()` was
+  `Any`. So were an untyped `is copy` parameter and a parameter given `Nil`.
