@@ -2,6 +2,7 @@
 //! unit's own `sub` or `multi` candidates ([`callees`]), or the `sub` a
 //! nested scope around the call declared ([`Survey::inner_callee`]).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Expr, ParamDef, Stmt};
@@ -46,7 +47,7 @@ impl<'ast> Survey<'ast> {
                 here.iter().map(|sub| judgeable_sub(sub.stmt)).collect();
             if judged
                 .iter()
-                .any(|j| j.is_none_or(|(multi, _, traited)| multi || traited))
+                .any(|j| j.as_ref().is_none_or(|(multi, _, traited)| *multi || *traited))
             {
                 return Some(None);
             }
@@ -54,7 +55,7 @@ impl<'ast> Survey<'ast> {
                 continue;
             }
             return Some(match judged.as_slice() {
-                [Some((false, declared, false))] => Some(*declared),
+                [Some((false, declared, false))] => Some(declared.clone()),
                 _ => None,
             });
         }
@@ -211,6 +212,23 @@ pub(super) fn callees<'ast>(
     found
 }
 
+/// The parameters a routine is judged by: the written ones, or those its
+/// placeholders (`$^a`, `$:b`) and its reads of `@_` and `%_` stand for.
+// Cost: O(1), or O(n) without a written signature, n = size of `body`.
+fn judged_params<'ast>(
+    names: &[String],
+    defs: &'ast [ParamDef],
+    body: &[Stmt],
+) -> Cow<'ast, [ParamDef]> {
+    if !defs.is_empty() {
+        Cow::Borrowed(defs)
+    } else if !names.is_empty() {
+        Cow::Owned(crate::ast::placeholder_params(names, false))
+    } else {
+        Cow::Owned(crate::ast::implicit_slurpy_params(body))
+    }
+}
+
 /// A `sub` declaration the pass can judge, as whether it is a `multi`, its
 /// signature, and whether it has a user trait: a plain name, one signature,
 /// and only core parameter traits. A user trait runs at BEGIN time and can
@@ -218,10 +236,12 @@ pub(super) fn callees<'ast>(
 /// did not (ADR-18874); `__` traits are mutsu's internal markers. A user
 /// parameter trait (Deps' `is injected`, which makes its parameter optional)
 /// is not judged at all.
-// Cost: O(t + p), t = traits, p = parameters.
+// Cost: O(t + p + n), t = traits, p = parameters, n = size of the body of a
+// routine without a written signature.
 pub(super) fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
     let Stmt::SubDecl {
         name_expr: None,
+        params,
         param_defs,
         return_type,
         signature_alternates,
@@ -237,9 +257,8 @@ pub(super) fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
     let traited = custom_traits.iter().any(|(t, _)| !is_core_trait(t));
     plain.then_some({
         let declared = Declared {
-            params: param_defs,
+            params: judged_params(params, param_defs, body),
             return_type: return_type.as_deref(),
-            body: Some(body),
         };
         (*multi, declared, traited)
     })
