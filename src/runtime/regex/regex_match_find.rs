@@ -112,7 +112,7 @@ impl Interpreter {
         text: &str,
         from: usize,
     ) -> Vec<RegexCaptures> {
-        self.regex_match_captures_impl(pattern, text, false, false, from)
+        self.regex_match_captures_kept(pattern, text, false, false, from)
     }
 
     /// The first way `pattern` matches at each position of `text` from the
@@ -124,7 +124,7 @@ impl Interpreter {
         text: &str,
         from: usize,
     ) -> Vec<RegexCaptures> {
-        self.regex_match_captures_impl(pattern, text, true, false, from)
+        self.regex_match_captures_kept(pattern, text, true, false, from)
     }
 
     /// The non-overlapping matches of `pattern` in `text`, scanning from the
@@ -153,7 +153,26 @@ impl Interpreter {
         text: &str,
         from: usize,
     ) -> Vec<RegexCaptures> {
-        self.regex_match_captures_impl(pattern, text, true, true, from)
+        self.regex_match_captures_kept(pattern, text, true, true, from)
+    }
+
+    /// [`Self::regex_match_captures_impl`], after which the variables the
+    /// pattern declares hold what the last match gave them.
+    // Cost: as `regex_match_captures_impl`.
+    fn regex_match_captures_kept(
+        &mut self,
+        pattern: &str,
+        text: &str,
+        canonical_only: bool,
+        skip_covered: bool,
+        min_start: usize,
+    ) -> Vec<RegexCaptures> {
+        let found =
+            self.regex_match_captures_impl(pattern, text, canonical_only, skip_covered, min_start);
+        if let Some(last) = found.last() {
+            self.persist_embedded_my_decls(last, &HashSet::new());
+        }
+        found
     }
 
     // Cost: O(n + r log r) plus engine work, n = chars of `text`, r = matches
@@ -399,6 +418,7 @@ impl Interpreter {
         let search_start = if parsed.anchor_start { 0 } else { min_pos };
         let starts = regex_scan_positions(self, parsed, orig_chars, search_start, pkg);
         let (start, end, caps) = self.rx_scan_first(parsed, orig_chars, starts, pkg)?;
+        self.persist_embedded_my_decls(&caps, &HashSet::new());
         // `<( … )>` narrows the reported match to the marked region even
         // though the pattern consumed more, exactly as the other match
         // entry points do. `.subst`'s native fast path spans a
@@ -416,8 +436,15 @@ impl Interpreter {
 
     pub(crate) fn regex_find_first(&mut self, pattern: &str, text: &str) -> Option<(usize, usize)> {
         let parsed = self.parse_regex_for_match(pattern)?;
-        let pkg = self.current_package_sym();
         let target = MatchTarget::new(text);
+        // A pattern with code may declare variables, which only the captures
+        // carry.
+        if super::rx::pattern_contains_code(&parsed) {
+            return self
+                .regex_match_parsed_from_target(&parsed, &target, 0)
+                .map(|caps| (caps.from, caps.to));
+        }
+        let pkg = self.current_package_sym();
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
 
         // When :m (ignoremark) is set, strip combining marks from both text and

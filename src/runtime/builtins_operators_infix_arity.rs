@@ -20,7 +20,7 @@ fn takes_exactly_two(op: &str) -> bool {
     matches!(
         op,
         "cmp" | "leg" | "<=>" | "coll" | "unicmp" | "~~" | "!~~" | "div" | "mod" | "=>"
-            | ".." | "..^" | "^.." | "^..^" | "...^" | "^...^"
+            | ".." | "..^" | "^.." | "^..^" | "...^"
             | "(elem)" | "∈" | "∉" | "(cont)" | "∋" | "∌"
             | "(<)" | "⊂" | "⊄" | "(>)" | "⊃" | "⊅"
             | "(<=)" | "⊆" | "⊈" | "(>=)" | "⊇" | "⊉"
@@ -183,6 +183,8 @@ impl Interpreter {
                 }
                 Ok(Some(Value::seq(elements)))
             }
+            // A lone operand has nothing between its two excluded ends.
+            ("^...^", [_]) => Ok(Some(Value::seq(Vec::new()))),
             _ => Ok(None),
         }
     }

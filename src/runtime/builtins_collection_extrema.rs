@@ -377,21 +377,30 @@ where
     Ok(best)
 }
 
+/// Whether the value of a `:by` can be called.
+// Cost: O(1).
+fn by_is_callable(by: &Value) -> bool {
+    crate::runtime::refused_argument::may_be_callable(by.deref_container().descalarize())
+}
+
 /// Extract named adverbs (:k, :v, :kv, :p) from args for min/max.
 pub(crate) fn extract_extrema_adverbs(args: &[Value]) -> (Option<String>, Vec<Value>) {
     let mut adverb = None;
     let mut positional = Vec::new();
-    let mut by_found = false;
     for arg in args {
         match arg.view() {
-            ValueView::Pair(name, _) if name == "by" => {
-                by_found = true;
-                positional.push(arg.clone()); // keep by pair for later extraction
+            // A `:by` that is no `Callable` is no `:&by`, so the candidate
+            // without one takes the call.
+            ValueView::Pair(name, value) if name == "by" => {
+                if by_is_callable(value) {
+                    positional.push(arg.clone()); // keep by pair for later extraction
+                }
             }
-            ValueView::ValuePair(key, _) if matches!(key.view(), ValueView::Str(name) if name.as_str() == "by") =>
+            ValueView::ValuePair(key, value) if matches!(key.view(), ValueView::Str(name) if name.as_str() == "by") =>
             {
-                by_found = true;
-                positional.push(arg.clone());
+                if by_is_callable(value) {
+                    positional.push(arg.clone());
+                }
             }
             // `:k`/`:v`/`:kv`/`:p` select what the extremum reports. A negated
             // form (`:!k`, Bool false) means "the value" (the default), but in
@@ -410,6 +419,5 @@ pub(crate) fn extract_extrema_adverbs(args: &[Value]) -> (Option<String>, Vec<Va
             _ => positional.push(arg.clone()),
         }
     }
-    let _ = by_found;
     (adverb, positional)
 }

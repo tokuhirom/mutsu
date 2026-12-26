@@ -168,6 +168,7 @@ mod immediate_call;
 mod infix_func;
 pub(crate) mod inline_block_var;
 mod mixin_value;
+pub(crate) mod pattern_declarations;
 mod sink_propagation;
 mod type_capture_ctor;
 pub use infix_func::{add_colonpair, is_reducible_flip_flop};
