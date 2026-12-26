@@ -76,9 +76,11 @@ impl Interpreter {
         reason: Value,
     ) -> Result<(), RuntimeError> {
         // A block's `whenever` hears of the quit when the handler that is
-        // running has returned.
+        // running has returned. A block's own emitter, which is its own group
+        // once a `share`d block is tapped, is no such source: its quit comes
+        // from that handler, and the block has ended by the time that returns.
         let block = supplier_serialize_group(supplier_id);
-        if let Some(emitter_id) = block {
+        if let Some(emitter_id) = block.filter(|id| *id != supplier_id) {
             let event = SetupEvent::SourceQuit {
                 supplier_id,
                 reason: reason.clone(),

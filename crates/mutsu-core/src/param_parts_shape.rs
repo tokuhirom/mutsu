@@ -140,7 +140,10 @@ fn slot_of(pd: &ParamDef, params: &mut Vec<LightDefParam>) -> Option<Option<usiz
         whole
     } else {
         // A user type is checked by the parameter's place in the signature.
-        light_call_param(pd).filter(|param| param.user_type().is_none())?
+        light_call_param(pd).filter(|param| {
+            // A typed copy's record is read off the signature's own parameters.
+            param.user_type().is_none() && !(param.copy() && param.nominal().is_some())
+        })?
     };
     params.push(param);
     Some(Some(params.len() - 1))

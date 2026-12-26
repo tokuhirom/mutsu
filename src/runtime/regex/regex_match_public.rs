@@ -48,6 +48,17 @@ impl Interpreter {
             {
                 continue;
             }
+            // A variable the regex closed over is shared by its cell. One of
+            // `:our` comes as the package variable's own cell.
+            let bound = matches!(value.view(), ValueView::ContainerRef(_));
+            let cell = match self.env.get(name).map(Value::view) {
+                Some(ValueView::ContainerRef(cell)) if !bound => Some(cell.clone()),
+                _ => None,
+            };
+            if let Some(cell) = cell {
+                crate::vm::store_declared_by_regex(name, &cell, value);
+                continue;
+            }
             self.env.insert(name.clone(), value.clone());
             if let Some(set) = self.coherence.carrier_writes.as_mut() {
                 set.insert(name.clone());

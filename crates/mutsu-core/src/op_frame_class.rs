@@ -440,6 +440,7 @@ impl OpCode {
             | OpCode::MultiDimIndexBindRef { .. }
             | OpCode::ForElementSource(..)
             | OpCode::ForBufElements
+            | OpCode::HasOwnMethod(..)
             | OpCode::HeldCells(..)
             | OpCode::HyperSlice(..)
             | OpCode::StringConcat(..)
@@ -479,6 +480,7 @@ impl OpCode {
             | OpCode::BoundAggregateStore { .. }
             | OpCode::AssignThroughLocal(..)
             | OpCode::LocalHoldsContainer(..)
+            | OpCode::LocalHasElementContainers(..)
             | OpCode::StepThroughLocal { .. }
             | OpCode::MarkSigillessBindSource
             | OpCode::MarkSigillessBind { .. }

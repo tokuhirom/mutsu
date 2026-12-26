@@ -71,6 +71,8 @@ impl Interpreter {
         let op_sym = op;
         let op = op.as_str();
         let op_shape = crate::compiled_operator::InfixShape::lower(op);
+        // A sequence operator takes a row of `Z` or `X` whole.
+        let rows_whole = Self::is_sequence_infix(op);
         let result = match meta {
             // `[op]=` compound assignment (e.g. `$x [+]= 6`) lowers to a "reduce"
             // meta-op: reducing the base op over the two operands is just the base
@@ -140,7 +142,12 @@ impl Interpreter {
                                 Vec::with_capacity(left_list.len() * right_list.len());
                             for l in &left_list {
                                 for r in &right_list {
-                                    results.push(self.eval_infix_shape(op_shape.as_ref(), l, r)?);
+                                    results.push(if rows_whole {
+                                        let row = vec![l.clone(), r.clone()];
+                                        self.combine_row(&meta_row_combine(op_sym, false), row)?
+                                    } else {
+                                        self.eval_infix_shape(op_shape.as_ref(), l, r)?
+                                    });
                                 }
                             }
                             Value::seq(results)
@@ -180,6 +187,11 @@ impl Interpreter {
                                 let k =
                                     self.pair_key_fetching_proxy(it.next().unwrap_or(Value::NIL))?;
                                 results.push(Value::value_pair(k, it.next().unwrap_or(Value::NIL)));
+                            }
+                        } else if rows_whole {
+                            let combine = meta_row_combine(op_sym, true);
+                            for row in rows {
+                                results.push(self.combine_row(&combine, row)?);
                             }
                         } else {
                             for row in rows {

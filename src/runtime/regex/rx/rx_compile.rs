@@ -292,7 +292,7 @@ pub(super) fn pattern_contains_backref(pattern: &RegexPattern) -> bool {
 /// Does `pattern` hold a code atom (`{ … }`, `<?{ … }>`, `:my …;`) at its own
 /// capture level — that is, not inside a lookaround, which matches in a nested
 /// run of its own?
-pub(super) fn pattern_contains_code(pattern: &RegexPattern) -> bool {
+pub(in crate::runtime::regex) fn pattern_contains_code(pattern: &RegexPattern) -> bool {
     pattern.tokens.iter().any(|t| {
         matches!(t.quant, RegexQuant::RepeatCode(_))
             || t.separator
