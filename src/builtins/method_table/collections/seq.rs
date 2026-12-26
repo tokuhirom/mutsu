@@ -262,7 +262,7 @@ fn fresh_element(item: &Value) -> Value {
 
 /// `Any` for a `Nil`, else the value itself.
 // Cost: O(1).
-fn nil_to_any(value: Value) -> Value {
+pub(crate) fn nil_to_any(value: Value) -> Value {
     if value.is_nil() {
         Value::package(crate::symbol::wk::any())
     } else {

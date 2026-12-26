@@ -331,7 +331,7 @@ impl Interpreter {
                 | ValueView::Nil
                 | ValueView::Pair(..)
                 | ValueView::ValuePair(..)
-        );
+        ) || target.is_regex_shape();
         if !one_element
             && !matches!(
                 target.view(),
@@ -417,6 +417,11 @@ impl Interpreter {
             } else if let Some(text) = self.wrapped_rendering(&v, crate::sym!("Str")) {
                 match text {
                     Ok(text) => resolved.push(Value::str(text)),
+                    Err(error) => return Some(Err(error)),
+                }
+            } else if let Some(name) = self.regex_str_coercion(&v) {
+                match name {
+                    Ok(name) => resolved.push(name),
                     Err(error) => return Some(Err(error)),
                 }
             } else if matches!(v.view(), ValueView::Instance { .. } | ValueView::Mixin(..))

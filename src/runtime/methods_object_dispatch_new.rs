@@ -455,6 +455,19 @@ impl Interpreter {
                 return self.dispatch_new(Value::package(Symbol::intern(class)), args);
             }
         }
+        // ... and any other core value: `$seq.new` is `Seq.new`.
+        if matches!(
+            target.view(),
+            ValueView::Seq(_)
+                | ValueView::Slip(_)
+                | ValueView::Whatever
+                | ValueView::HyperWhatever
+                | ValueView::Sub(_)
+        ) || target.is_regex_shape()
+        {
+            let class = crate::value::types::what_type_name(&target);
+            return self.dispatch_new(Value::package(Symbol::intern(&class)), args);
+        }
         // Calling .new() on a Mixin(Instance{..}, ..) delegates to the class constructor
         if let ValueView::Mixin(inner, _) = target.view()
             && let ValueView::Instance { class_name, .. } = inner.as_ref().view()

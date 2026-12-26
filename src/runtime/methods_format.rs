@@ -191,7 +191,8 @@ impl Interpreter {
         Some(self.fmt_with_format_inner(target, &fmt, count, args))
     }
 
-    /// `<value>.fmt($format)` where `$format` is a plain `Str` (the common
+    /// `<value>.fmt`, `.fmt($format)` and `.fmt($format, $separator)` where
+    /// `$format` is a plain `Str` (the common
     /// case, as opposed to `dispatch_fmt_with_format`'s `Format` object arg)
     /// and the target's keys/values/items include an `Instance`/`Package`/
     /// role-mixin that the pure formatter can't coerce on its own
@@ -205,11 +206,34 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let format_arg = args.first()?;
-        if args.len() != 1 || is_format_instance(format_arg) {
+        let (given, separator) = match args {
+            [] => (None, None),
+            [fmt] => (Some(fmt), None),
+            [fmt, separator] => (Some(fmt), Some(separator.to_string_value())),
+            _ => return None,
+        };
+        if given.is_some_and(is_format_instance) {
             return None;
         }
-        let fmt = format_arg.to_string_value();
+        // Only a collection takes a separator.
+        if separator.is_some()
+            && !crate::builtins::fmt_joinable_target(target)
+            && crate::builtins::associative_entries(target).is_none()
+        {
+            return None;
+        }
+        let entry_sep = separator.as_deref().unwrap_or("\n");
+        let item_sep = separator.as_deref().unwrap_or(" ");
+        // Without a format, an entry or a Pair is `%s\t%s`, anything else `%s`.
+        let is_pair_like = |v: &Value| {
+            crate::builtins::pair_key_value(v).is_some()
+                || crate::builtins::associative_entries(v).is_some()
+        };
+        let fmt = match given {
+            Some(fmt) => fmt.to_string_value(),
+            None if is_pair_like(target) => "%s\t%s".to_string(),
+            None => "%s".to_string(),
+        };
 
         let format_pair = |me: &mut Self, k: Value, v: Value| -> Result<String, RuntimeError> {
             let mut vals = [k, v];
@@ -233,7 +257,7 @@ impl Interpreter {
                         .into_iter()
                         .map(|(k, _)| format_one(self, k))
                         .collect::<Result<Vec<_>, _>>()?;
-                    return Ok(Value::str(lines.join("\n")));
+                    return Ok(Value::str(lines.join(entry_sep)));
                 }
                 if !entries.is_empty() {
                     super::sprintf::validate_sprintf_directives(&fmt, 2)?;
@@ -242,7 +266,7 @@ impl Interpreter {
                     .into_iter()
                     .map(|(k, v)| format_pair(self, k, v))
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok(Value::str(lines.join("\n")))
+                Ok(Value::str(lines.join(entry_sep)))
             }
             _ => {
                 if let Some((k, v)) = crate::builtins::pair_key_value(target) {
@@ -256,13 +280,27 @@ impl Interpreter {
                     };
                     let mut parts = Vec::with_capacity(items.len());
                     for item in items {
-                        if crate::builtins::is_fmt_nested_list(&item)
-                            || crate::builtins::fmt_item_iterates(&fmt, &item)
+                        // A `List` item takes the separator along; another
+                        // `Iterable` has its own default one, and a Pair met
+                        // without a format its own default format.
+                        let nested_args = if crate::builtins::is_fmt_nested_list(&item) {
+                            Some(args)
+                        } else if given.is_some()
+                            && crate::builtins::fmt_item_iterates(&fmt, &item)
                         {
-                            // Same one-argument form as this call, so the
-                            // nested call cannot decline.
+                            Some(&args[..1])
+                        } else if given.is_none()
+                            && crate::builtins::pair_key_value(&item).is_some()
+                        {
+                            Some(args)
+                        } else {
+                            None
+                        };
+                        if let Some(nested_args) = nested_args {
+                            // The same forms as this call, so the nested call
+                            // cannot decline.
                             let nested = self
-                                .dispatch_fmt_with_user_coercion(&item, args)
+                                .dispatch_fmt_with_user_coercion(&item, nested_args)
                                 .unwrap_or_else(|| Err(RuntimeError::new("fmt declined")))?;
                             parts.push(nested.to_string_value());
                             continue;
@@ -273,7 +311,7 @@ impl Interpreter {
                         };
                         parts.push(rendered);
                     }
-                    return Ok(Value::str(parts.join(" ")));
+                    return Ok(Value::str(parts.join(item_sep)));
                 }
                 crate::builtins::validate_one_fmt_argument(&fmt, target)?;
                 Ok(Value::str(format_one(self, target.clone())?))
