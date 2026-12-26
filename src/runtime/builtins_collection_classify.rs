@@ -118,6 +118,15 @@ impl Interpreter {
             if path.is_empty() {
                 return Ok(());
             }
+            // The bucket of most items is there already.
+            if let [only] = path
+                && let ValueView::Str(key) = only.view()
+                && let Some(entry) = buckets.get_mut(key.as_str())
+                && matches!(entry.view(), ValueView::Array(..))
+            {
+                entry.with_array_mut(|values, _| crate::gc::Gc::make_mut(values).push(item));
+                return Ok(());
+            }
             let key = path[0].to_string_value();
             if path.len() == 1 {
                 let entry = buckets
@@ -346,10 +355,13 @@ impl Interpreter {
         let mut expected_level: Option<usize> = None;
         let mut expected_multi_level: Option<bool> = None;
 
+        let mut light_test = self.light_mapper(Some(&mapper));
+        let mut light_as = self.light_mapper(as_mapper.as_ref());
+
         for item in &items {
             let mapped = match mapper.view() {
                 ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => {
-                    self.call_classify_callable(mapper.clone(), callable_item(item), bare_items)?
+                    self.call_classify_callable(&mapper, &mut light_test, callable_item(item), bare_items)?
                 }
                 // `classify(*)` / `categorize(*)` classify on the *identity* of
                 // each element (documented under `multi method classify(Whatever)`;
@@ -407,7 +419,7 @@ impl Interpreter {
             self.reify_gather_seq(&mapped)?;
 
             let mapped_item = if let Some(as_fn) = &as_mapper {
-                self.call_classify_callable(as_fn.clone(), callable_item(item), bare_items)?
+                self.call_classify_callable(as_fn, &mut light_as, callable_item(item), bare_items)?
             } else {
                 item.clone()
             };
@@ -585,14 +597,19 @@ impl Interpreter {
     /// `Any` invocant and `.key` failed (Acme::Insult::Lala's
     /// `.flat.classify(*.key, as => *.value)`).
     ///
+    /// `light`: `func` for the light call, which is asked first.
     /// `bare`: an `arg` that is no container was not in one.
     fn call_classify_callable(
         &mut self,
-        func: Value,
+        func: &Value,
+        light: &mut crate::vm::LightMapper,
         arg: Value,
         bare: bool,
     ) -> Result<Value, RuntimeError> {
-        if let Some(result) = self.try_native_call_closure_light(&func, std::slice::from_ref(&arg))
+        if let Some(result) = self.call_light_mapper(light, &arg) {
+            return result;
+        }
+        if let Some(result) = self.try_native_call_closure_light(func, std::slice::from_ref(&arg))
         {
             return result;
         }
@@ -607,10 +624,10 @@ impl Interpreter {
             };
             // The value, as `call_sub_value` answers: every call of a mapper
             // that stores into an outer variable answers that one container.
-            self.vm_call_on_value_at(func, vec![arg], None, site)
+            self.vm_call_on_value_at(func.clone(), vec![arg], None, site)
                 .map(|v| v.deref_container())
         } else {
-            self.call_sub_value(func, vec![arg])
+            self.call_sub_value(func.clone(), vec![arg])
         };
         match saved_topic {
             Some(v) => self.env.insert("_".to_string(), v),
