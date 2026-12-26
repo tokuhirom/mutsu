@@ -539,8 +539,15 @@ impl Compiler {
             // sink, copy on assignment" idiom (`($b + 1) does role { method
             // sink { $b++ } }` as the body of a routine) runs through the
             // routine's result, which `SinkPopCall` sinks.
-            Expr::Binary { op, .. } => {
-                matches!(op, crate::token_kind::TokenKind::Ident(name) if name == "but")
+            Expr::Binary {
+                left, op, right, ..
+            } => super::sunk_tail::binary_value_may_user_sink(left, op, right),
+            // `try EXPR`, `try { ... }` and `do { ... }` carry the value of
+            // their last statement.
+            Expr::Try { body, .. } | Expr::DoBlock { body, .. } => {
+                crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers).is_some_and(
+                    |stmt| matches!(stmt, Stmt::Expr(e) if Self::stmt_value_may_user_sink(e)),
+                )
             }
             Expr::Grouped(inner) => Self::stmt_value_may_user_sink(inner),
             Expr::DoStmt(inner) => match inner.as_ref() {
@@ -949,7 +956,8 @@ impl Compiler {
                 // An element bind (`%h<k> := $seq;`) is never sunk either: its
                 // value is the bound value itself (#18260), and rakudo leaves
                 // a bound Seq unconsumed.
-                if Self::stmt_is_pointy_bind_call(expr) {
+                if Self::stmt_is_pointy_bind_call(expr) || super::sunk_tail::is_unsunk_choice(expr)
+                {
                     self.code.emit(OpCode::Pop);
                 } else if Self::stmt_value_is_index_bind(expr)
                     || Self::stmt_value_is_assignment(expr)

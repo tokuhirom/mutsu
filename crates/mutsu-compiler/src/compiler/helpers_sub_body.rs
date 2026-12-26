@@ -1266,7 +1266,7 @@ impl Compiler {
             for stmt in body {
                 // Every statement is sunk here, which keeps the stack clean for
                 // the Nil below.
-                sub_compiler.compile_stmt_discarding_value(stmt);
+                sub_compiler.compile_stmt_of_sunk_block(stmt);
             }
             let nil_idx = sub_compiler.code.add_constant(Value::NIL);
             sub_compiler.code.emit(OpCode::LoadConst(nil_idx));

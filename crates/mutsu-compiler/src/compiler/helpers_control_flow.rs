@@ -1360,7 +1360,7 @@ impl Compiler {
         }
         self.with_succeed_barrier(stmts, false, |c| {
             for stmt in stmts {
-                c.compile_stmt_discarding_value(stmt);
+                c.compile_stmt_of_sunk_block(stmt);
             }
         });
     }
@@ -1415,7 +1415,11 @@ impl Compiler {
                 // to `if .defined { given ... }`) leaks its block value past the
                 // `if`, shadowing the enclosing block's real tail value on the
                 // `eval_block_value` (stack.last()) call path.
-                self.compile_stmt_discarding_value(s);
+                if tail_as_value {
+                    self.compile_stmt_discarding_value(s);
+                } else {
+                    self.compile_stmt_of_sunk_block(s);
+                }
             }
             if tail_as_value && stmts.is_empty() {
                 // An empty body still owes the frame a value to judge.
@@ -1880,7 +1884,7 @@ impl Compiler {
                     if catch_value {
                         self.compile_stmt(stmt);
                     } else {
-                        self.compile_stmt_discarding_value(stmt);
+                        self.compile_stmt_of_sunk_block(stmt);
                     }
                 }
             }
@@ -1898,7 +1902,7 @@ impl Compiler {
         // Compile control block.
         if let Some(ref control_body) = control_stmts {
             for stmt in control_body {
-                self.compile_stmt_discarding_value(stmt);
+                self.compile_stmt_of_sunk_block(stmt);
             }
             // control result is Nil
             self.code.emit(OpCode::LoadNil);

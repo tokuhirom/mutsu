@@ -4,7 +4,7 @@ use Test;
 # #24766: the value of the last statement of a block whose own value is dropped
 # is sunk like that of any other statement.
 
-plan 24;
+plan 27;
 
 my @log;
 class Sunk { has $.name; method sink { @log.push: $!name } }
@@ -32,6 +32,10 @@ is log-of({ sunk($_) given 'mod'; Nil }), 'mod', 'statement modifier given';
 is log-of({ given 1 { if 1 { sunk 'if' } }; Nil }), 'if', 'if at the end of a given';
 is log-of({ my $r = do given 1 { sunk 'v' }; Nil }), '', 'do given keeps its value';
 is log-of({ my $r = sunk 'v'; given 1 { $r }; Nil }), '', 'a bare variable is not sunk';
+
+is log-of({ for 1, 2 { when 1 { sunk 'first' }; Nil }; Nil }), 'first', 'when in the body of a loop';
+is log-of({ my $r = do given 1 { when 1 { sunk 'v' }; 5 }; Nil }), '', 'a when keeps the value of a do given';
+is log-of({ sub f($_) { when 1 { sunk 'v' }; 5 }; my $r = f(1); Nil }), '', 'and that of a routine';
 
 # CATCH
 is log-of({ { die 'x'; CATCH { default { sunk 'c' } } }; Nil }), 'c', 'default in a CATCH';

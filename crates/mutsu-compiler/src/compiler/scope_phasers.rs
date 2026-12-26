@@ -43,7 +43,7 @@ impl Compiler {
             }
             for stmt in body {
                 // A phaser body is sunk (#15613).
-                c.compile_stmt_discarding_value(stmt);
+                c.compile_stmt_of_sunk_block(stmt);
             }
         });
     }
@@ -61,7 +61,7 @@ impl Compiler {
                 return c.compile_implicit_try(body);
             }
             for stmt in rest {
-                c.compile_stmt_discarding_value(stmt);
+                c.compile_stmt_of_sunk_block(stmt);
             }
             match last {
                 // The value outlives the phaser's scope.

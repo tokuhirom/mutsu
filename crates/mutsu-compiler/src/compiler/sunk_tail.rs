@@ -10,6 +10,7 @@
 
 use super::Compiler;
 use crate::ast::{Expr, Literal, Stmt, TailSkip, last_value_stmt};
+use crate::token_kind::TokenKind;
 
 /// `body` with its value sunk, or `None` when it is as it should be: it ends in
 /// a statement whose value has nothing to sink.
@@ -31,24 +32,24 @@ pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
     Some(sunk)
 }
 
-/// `stmt`, a statement whose value is dropped, with the blocks that give it
-/// that value sunk; `None` for one that needs no change.
+/// The `given` `stmt`, whose value is dropped, with its block sunk; `None` for
+/// one that needs no change and for any other statement.
 // Cost: as `sunk_body`.
-fn sunk_stmt(stmt: &Stmt) -> Option<Stmt> {
-    if let Stmt::Given { body, .. } = stmt {
-        let sunk = sunk_body(body)?;
-        let mut stmt = stmt.clone();
-        if let Stmt::Given { body, .. } = &mut stmt {
-            *body = sunk;
-        }
-        return Some(stmt);
+fn sunk_given(stmt: &Stmt) -> Option<Stmt> {
+    let Stmt::Given { body, .. } = stmt else {
+        return None;
+    };
+    let sunk = sunk_body(body)?;
+    let mut stmt = stmt.clone();
+    if let Stmt::Given { body, .. } = &mut stmt {
+        *body = sunk;
     }
-    sunk_clause(stmt)
+    Some(stmt)
 }
 
 /// A `when`/`default` of a block whose value is dropped, wherever it stands: it
-/// ends that block with its own value. Also one inside an `if`.
-// ast-walkers: allow -- a spine: follows the statements that end the block
+/// ends that block with its own value.
+// Cost: as `sunk_body`.
 fn sunk_clause(stmt: &Stmt) -> Option<Stmt> {
     match stmt {
         Stmt::When { body, .. } | Stmt::Default(body) => {
@@ -98,20 +99,72 @@ fn expr_may_sink(expr: &Expr) -> bool {
     }
 }
 
+/// Whether `left OP right` hands on a fresh value of an operand, whose user
+/// `sink` method then runs, or composes one (`$x but R`).
+// Cost: O(d), d = nesting depth of the operands.
+pub(super) fn binary_value_may_user_sink(left: &Expr, op: &TokenKind, right: &Expr) -> bool {
+    match op {
+        TokenKind::Ident(name) => name == "but",
+        // The left operand is the value only where it is false or undefined.
+        TokenKind::AndAnd | TokenKind::AndWord | TokenKind::AndThen => {
+            Compiler::stmt_value_may_user_sink(right)
+        }
+        TokenKind::OrOr | TokenKind::OrWord | TokenKind::SlashSlash | TokenKind::OrElse => {
+            one_of_may_user_sink(left, right)
+        }
+        _ => false,
+    }
+}
+
+/// Whether an operator that answers `a` or `b` answers a value whose user
+/// `sink` method runs. Not where one of the two may be a container (`$x`),
+/// which is not sunk: the answer does not say which it was.
+// Cost: O(d), d = nesting depth of `a` and `b`.
+fn one_of_may_user_sink(a: &Expr, b: &Expr) -> bool {
+    let (a_sinks, b_sinks) = (
+        Compiler::stmt_value_may_user_sink(a),
+        Compiler::stmt_value_may_user_sink(b),
+    );
+    (a_sinks || matches!(a, Expr::Literal(_)))
+        && (b_sinks || matches!(b, Expr::Literal(_)))
+        && (a_sinks || b_sinks)
+}
+
+/// Whether `expr` is a `COND ?? A !! B` whose value rakudo drops without
+/// sinking it: one it cannot decide at compile time, written without
+/// parentheses (measured on rakudo 2026.11).
+// Cost: O(1).
+pub(super) fn is_unsunk_choice(expr: &Expr) -> bool {
+    matches!(expr, Expr::Ternary { cond, .. } if !matches!(cond.as_ref(), Expr::Literal(_)))
+}
+
 impl Compiler {
     /// Compile `stmt` as one whose value nobody reads: sink it, and pop the
     /// value of a statement that nets one (see
     /// [`Compiler::stmt_nets_a_stack_value`]), or it parks at the frame's stack
     /// base and wins over the real tail value of the enclosing unit
     /// (`EVAL 'package P { enum E <A B> }; 42'` answered the enum's `Map`).
+    ///
+    /// The value of a `when`/`default` is not sunk: it ends the enclosing block
+    /// with that value, which somebody may take
+    /// ([`Compiler::compile_stmt_of_sunk_block`] is for a block nobody does).
+    // Cost: O(n), n = size of `stmt`.
     pub(super) fn compile_stmt_discarding_value(&mut self, stmt: &Stmt) {
-        if !Self::stmt_nets_a_stack_value(stmt) {
-            return self.compile_stmt(stmt);
+        self.compile_sunk_or(stmt, sunk_given(stmt));
+    }
+
+    /// As [`Compiler::compile_stmt_discarding_value`], for a statement of a
+    /// block whose own value nobody takes.
+    // Cost: O(n), n = size of `stmt`.
+    pub(super) fn compile_stmt_of_sunk_block(&mut self, stmt: &Stmt) {
+        self.compile_sunk_or(stmt, sunk_given(stmt).or_else(|| sunk_clause(stmt)));
+    }
+
+    // Cost: O(n), n = size of `stmt`.
+    fn compile_sunk_or(&mut self, stmt: &Stmt, sunk: Option<Stmt>) {
+        self.compile_stmt(sunk.as_ref().unwrap_or(stmt));
+        if Self::stmt_nets_a_stack_value(stmt) {
+            self.code.emit(crate::opcode::OpCode::Pop);
         }
-        match sunk_stmt(stmt) {
-            Some(sunk) => self.compile_stmt(&sunk),
-            None => self.compile_stmt(stmt),
-        }
-        self.code.emit(crate::opcode::OpCode::Pop);
     }
 }
