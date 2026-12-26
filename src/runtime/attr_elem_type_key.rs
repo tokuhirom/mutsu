@@ -217,7 +217,12 @@ impl Interpreter {
                     || self.class_does_role(class_text, storage.as_str()));
             }
         }
-        self.type_matches_value_memo(constraint, value, memo)
+        // A name that a type of the running scope hides (`P::I` beside a `my
+        // package P`) is the declaring scope's.
+        match self.type_object_spelling(constraint) {
+            Some(own) => self.type_matches_value_checked(&own, value),
+            None => self.type_matches_value_memo(constraint, value, memo),
+        }
     }
 
     /// Debug builds: a memo answer for a recorded element type agrees with
