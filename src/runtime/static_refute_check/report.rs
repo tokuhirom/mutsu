@@ -88,7 +88,7 @@ pub(super) fn refutation_error(
         Rules::Only | Rules::Multi | Rules::Proto => candidates
             .iter()
             .map(|declared| {
-                Interpreter::build_signature_string(declared.params, declared.return_type, None)
+                Interpreter::build_signature_string(&declared.params, declared.return_type, None)
             })
             .collect(),
     };

@@ -152,9 +152,8 @@ fn judgeable_proto(stmt: &Stmt) -> Option<(Declared<'_>, bool)> {
     plain.then(|| {
         (
             Declared {
-                params: param_defs,
+                params: std::borrow::Cow::Borrowed(param_defs.as_slice()),
                 return_type: return_type.as_deref(),
-                body: None,
             },
             crate::runtime::lexical_imports::proto_body_only_dispatches(body),
         )
@@ -163,8 +162,6 @@ fn judgeable_proto(stmt: &Stmt) -> Option<(Declared<'_>, bool)> {
 
 impl Interpreter {
     /// Whether `args` can never bind to a proto with the parameters `params`.
-    /// A proto written without parameters takes no arguments, where a `sub`
-    /// written so takes what its body reads.
     // Cost: as `only_refutes`.
     pub(crate) fn proto_refutes(
         &mut self,
@@ -172,9 +169,6 @@ impl Interpreter {
         args: &[Value],
         user_types: &std::collections::HashSet<String>,
     ) -> bool {
-        if params.is_empty() {
-            return !args.is_empty();
-        }
         self.only_refutes(params, args, user_types)
     }
 }

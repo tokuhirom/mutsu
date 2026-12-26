@@ -257,9 +257,12 @@ impl Interpreter {
     }
 
     /// Compile a lane unit with the thread's shared compiler. `None` when that
-    /// compiler is in use.
+    /// compiler is in use, or the unit names a scope around it.
     // Cost: O(n), n = size of `stmts`.
     fn compile_lane_unit(&mut self, stmts: &[Stmt]) -> Option<(CompiledCode, CompiledFns)> {
+        if Compiler::names_outer_scope(stmts) {
+            return None;
+        }
         let _unit =
             crate::unit_source_file::UnitSourceFileGuard::enter(self.current_source_file_sym());
         let mut compiler = COMPILER

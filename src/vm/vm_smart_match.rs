@@ -703,8 +703,7 @@ impl Interpreter {
         let finite = if ll.lazy_pipe.is_some() {
             ll.pipe_bottoms_out_finite()
         } else {
-            !ll.is_genuinely_lazy()
-                && (ll.coroutine.is_some() || !ll.body.is_empty() || ll.compiled_code.is_some())
+            !ll.is_genuinely_lazy() && (ll.coroutine.is_some() || ll.compiled_code.is_some())
         };
         if !finite {
             return None;

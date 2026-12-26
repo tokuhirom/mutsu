@@ -71,7 +71,16 @@ pub fn strip_param_sigil(name: &str) -> &str {
         .unwrap_or(name)
 }
 
-/// Collect the variables a named parameter's sub-signature declares.
+/// Whether the parser made `name` up for a parameter without one: an anonymous
+/// one, a bare `|`, or the pattern of a `for` block (`-> [[$b]]`).
+// Cost: O(1).
+fn is_generated_name(name: &str) -> bool {
+    name.starts_with("__ANON_")
+        || name == "_capture"
+        || name.starts_with(crate::parser::stmt::control::FOR_UNPACK)
+}
+
+/// Collect the variables a parameter's sub-signature declares.
 ///
 /// Placeholders that only hold a pattern (`__subsig__`, an anonymous `@`/`%`
 /// as in `:out([$a?, :pass($p) = True])`) declare nothing themselves; a nested
@@ -87,7 +96,9 @@ fn collect_sub_signature_vars(sub_params: &[ParamDef], out: &mut Vec<String>) {
             || sp.is_parens()
             || sp.is_literal()
             || sp.is_type_only()
-            || bare.starts_with("__ANON_"));
+            // A type capture (`::T`) may be written twice.
+            || name.starts_with(crate::ast::TYPE_CAPTURE_PREFIX)
+            || is_generated_name(bare));
         if declares {
             let display = if name.starts_with(['@', '%', '&']) || sp.sigilless {
                 name.to_string()
@@ -116,9 +127,16 @@ pub fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> {
     for p in params {
         let name = &p.name;
         let name_without_sigil = strip_param_sigil(name);
+        // What a positional parameter unpacks into (`($a, $b)`, `@a [$b]`) are
+        // variables of the same scope (#24325).
+        if !p.named
+            && let Some(sub_params) = &p.sub_signature
+        {
+            collect_sub_signature_vars(sub_params, &mut all_var_names);
+        }
         if name.is_empty()
             || matches!(name.as_str(), "@" | "%" | "&")
-            || name_without_sigil.starts_with("__ANON_")
+            || is_generated_name(name_without_sigil)
             // A bare `::T` is a placeholder too, but it declares `T`: two of
             // them are a redeclaration.
             || p.is_type_only()
@@ -152,7 +170,7 @@ pub fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> {
         // that follows, which is also the error rakudo reports for a repeat.
         if !p.named_alias && !seen.insert(display_name.clone()) {
             let msg = format!(
-                "X::Redeclaration: Redeclaration of symbol '{}'",
+                "X::Redeclaration: Redeclaration of symbol '{}'.",
                 display_name
             );
             let mut attrs = crate::ast::compile_error::ErrAttrs::new();
@@ -256,7 +274,7 @@ pub fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> {
     let mut var_seen = std::collections::HashSet::new();
     for vn in &all_var_names {
         if !var_seen.insert(vn.clone()) {
-            let msg = format!("X::Redeclaration: Redeclaration of symbol '{}'", vn);
+            let msg = format!("X::Redeclaration: Redeclaration of symbol '{}'.", vn);
             let mut attrs = crate::ast::compile_error::ErrAttrs::new();
             attrs.insert(
                 "symbol",

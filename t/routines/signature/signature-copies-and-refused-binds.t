@@ -3,7 +3,7 @@ use Test;
 # #24380: binds, loops and declarations rakudo refuses that mutsu took, or
 # refused with another error. Every expectation is rakudo 2026.11's.
 
-plan 33;
+plan 31;
 
 sub message(Str $code) {
     CATCH { default { return .message.lines.head } }
