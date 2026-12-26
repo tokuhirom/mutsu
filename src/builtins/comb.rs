@@ -19,10 +19,25 @@
 
 use crate::value::{RuntimeError, StrIterMode, Value, ValueView, str_iter_seq};
 
+/// The limit argument of `.comb`, `None` for `*`. A text that is no number is
+/// refused beside a needle or a regex; a chunk size takes it as 0.
+// Cost: O(n), n = length of a Str limit; O(1) otherwise.
+pub(crate) fn comb_limit(matcher: &Value, limit: &Value) -> Result<Option<i64>, RuntimeError> {
+    if matches!(limit.view(), ValueView::Whatever | ValueView::HyperWhatever) {
+        return Ok(None);
+    }
+    let chunks =
+        matches!(matcher.view(), ValueView::Int(_)) || matcher.as_str().is_some_and(str::is_empty);
+    if !(chunks && limit.as_str().is_some()) {
+        crate::builtins::split::require_limit_number(limit)?;
+    }
+    Ok(Some(limit.to_f64() as i64))
+}
+
 /// Pure `.comb` for no matcher, the `Int` (chunk) matcher and the `Str`
 /// (fixed needle) matcher, as a lazy `Seq` over `target`'s string.
 ///
-/// A non-positive `limit` yields an empty Seq whatever the matcher. Returns
+/// A non-positive `limit` yields an empty Seq, except a negative one with a needle. Returns
 /// `None` for any other matcher (`Regex`, `Sub`, a bare value to be
 /// reinterpreted as a regex), signalling the caller to fall back to the
 /// interpreter's regex path.
@@ -33,8 +48,10 @@ pub(crate) fn comb_pure(
     matcher: Option<&Value>,
     limit: Option<i64>,
 ) -> Option<Value> {
-    // A non-positive limit yields empty regardless of matcher (mirrors the
-    // interpreter's early return before matching).
+    // Rakudo counts a limit down to 0 for a needle, so a negative one never
+    // ends the search. Any other matcher yields nothing.
+    let needle = matcher.is_some_and(|m| m.as_str().is_some_and(|s| !s.is_empty()));
+    let limit = limit.filter(|&lim| !(needle && lim < 0));
     let limit = match limit {
         Some(lim) if lim <= 0 => return Some(Value::seq(Vec::new())),
         Some(lim) => Some(lim as usize),
@@ -76,7 +93,10 @@ pub(crate) fn native_comb_method(
     }
 
     let limit: Option<i64> = if positional.len() >= 2 {
-        Some(positional[1].to_f64() as i64)
+        match comb_limit(positional[0], positional[1]) {
+            Ok(limit) => limit,
+            Err(error) => return Some(Err(error)),
+        }
     } else {
         None
     };
