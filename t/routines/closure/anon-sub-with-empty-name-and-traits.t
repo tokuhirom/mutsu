@@ -15,7 +15,7 @@ plan 9;
     is plain(), 7, 'no trait';
 }
 {
-    my &typed = sub :: returns Int { @*ARGS.elems ?? 'a' !! 7 };
+    my &typed = sub :: returns Int { 7 };
     is typed(), 7, 'a return type';
     is-deeply &typed.returns, Int, '... is kept';
 }
