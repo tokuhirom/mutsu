@@ -257,12 +257,11 @@ pub(crate) fn flat_store_indices<'a>(
     }
     let target = path.fold(root.cloned(), |level, key| {
         let level = level?.deref_container();
-        let element = match level.descalarize().view() {
+        match level.descalarize().view() {
             ValueView::Array(items, _) => items.get(usize::try_from(key.as_int()?).ok()?).cloned(),
             ValueView::Hash(map) => map.get(&key.to_string_value()).cloned(),
             _ => None,
-        };
-        element
+        }
     });
     // A missing element is an empty array.
     let target = target.unwrap_or_else(|| Value::array(Vec::new()));
