@@ -2004,7 +2004,10 @@ impl Compiler {
         }
         if let Expr::CodeVar(name) = target {
             self.fold_lexical_sub_free_vars_for_code_var(name);
-            let arg_sources_idx = self.add_typed_arg_sources_constant(&source_args);
+            // A block's own multi ranks a native argument as one; the call of
+            // another code value keeps its sources plain, which the closure
+            // kernels ask for.
+            let arg_sources_idx = self.add_arg_sources(&source_args, by_name);
             // ADR-0067's argument producer: `&g($c.v)` has no callee on the
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.

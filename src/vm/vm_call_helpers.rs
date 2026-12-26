@@ -903,19 +903,7 @@ pub(super) fn native_args_mask(code: &CompiledCode, arg_sources_idx: Option<u32>
     if decode.has_slip {
         return 0;
     }
-    decode
-        .names
-        .natives()
-        .iter()
-        .filter(|(at, _)| *at < crate::opcode::LITERAL_MASK_SHIFT)
-        .map(|&(at, native)| {
-            if native.with_str(crate::runtime::native_types::native_family) == Some("uint") {
-                crate::opcode::unsigned_native_bits(at as usize)
-            } else {
-                1 << at
-            }
-        })
-        .fold(0, |mask, bits| mask | bits)
+    crate::runtime::call_site::native_sources_mask(&decode.names)
 }
 
 /// The site's decoded argument-source list, decoded once per constant.

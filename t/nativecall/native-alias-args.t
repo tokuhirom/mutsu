@@ -4,7 +4,7 @@ use Test;
 # A native variable or element read through another name is still a native
 # argument, so `multi b(int)` takes it before `multi b(Int)` (#23866).
 
-plan 34;
+plan 36;
 
 multi b(int $x) { "int" }
 multi b(Int $x) { "Int" }
@@ -75,4 +75,14 @@ is (do given $n -> \x { b(x) }), 'int', 'and its raw parameter';
     is @t.map({ f($_) }).join(' '), 'str str', 'a str array';
     my class A { multi method b(int $x) { "int" }; multi method b(Int $x) { "Int" } }
     is @n.map({ A.b($_) }).join(' '), 'int int', 'a multi method';
+}
+
+{
+    multi g(int $x) { "int" }
+    multi g(Int $x) { "Int" }
+    my $c = {
+        is (3, 4).map({ g($_) }).join(' '), 'Int Int', 'boxed topics in a called block';
+        is @n.map({ g($_) }).join(' '), 'int int', 'and native ones after them';
+    };
+    $c();
 }
