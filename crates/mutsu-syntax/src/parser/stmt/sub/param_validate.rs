@@ -3,7 +3,9 @@ use super::*;
 /// Known valid parameter traits for `is <trait>` in signatures.
 /// `encoded` is a NativeCall string-marshalling trait (`Str $s is encoded('utf8')`)
 /// that carries a parenthesized argument; see `skip_optional_trait_arg`.
-const VALID_PARAM_TRAITS: &[&str] = &["rw", "readonly", "copy", "required", "raw", "encoded"];
+const VALID_PARAM_TRAITS: &[&str] = &[
+    "rw", "readonly", "copy", "required", "raw", "encoded", "item", "onearg",
+];
 
 /// After a parameter trait name, parse an optional argument such as the
 /// `('utf8')` in `is encoded('utf8')` or the `<!>` in `is option<!>`. Balances

@@ -46,6 +46,7 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             let decl = if routine { "sub" } else { "block" };
             non_placeholder_error(&variable, &placeholder, decl, line)
         }
+        ScopeDiagnostic::ItemTrait(param, line) => build_item_trait_error(&param, line),
         ScopeDiagnostic::OurMulti(line) => build_our_multi_error(line),
         ScopeDiagnostic::RedeclaredMethod(name, line) => {
             let message = format!("Redeclaration of method '{name}'.");
@@ -57,6 +58,23 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             build_redeclaration_error(&name, "routine", "", message, line)
         }
     }
+}
+
+/// The `X::Comp::Trait::Invalid` of `is item` on the scalar or code parameter
+/// `param`.
+// Cost: O(n), n = length of the name.
+fn build_item_trait_error(param: &str, line: i64) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr};
+    let (message, mut attrs) = CompileError::item_trait_attrs(param);
+    let mut err = ParseFailure::new(message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        attrs.insert("line", ErrAttr::int(line));
+        err.set_line(Some(line as usize));
+    }
+    let class = crate::symbol::Symbol::intern("X::Comp::Trait::Invalid");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
 }
 
 /// The `X::Declaration::Scope::Multi` of an `our multi` without a `proto`.

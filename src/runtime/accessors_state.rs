@@ -1576,9 +1576,9 @@ impl Interpreter {
         for ((owner, def), takes) in expansion.iter().zip(&matched) {
             // A candidate that ties with an `is default` one of its class is
             // out of the chain (`yields_to_default` is the same for subs).
+            use super::resolution_method_rank::method_rank_params;
             if !def.is_default
                 && defaults.iter().any(|&i| {
-                    use super::resolution_method_rank::method_rank_params;
                     let (at, default) = &expansion[i];
                     at == owner
                         && self.tie_without_conditions(
@@ -1587,6 +1587,18 @@ impl Interpreter {
                         )
                 })
             {
+                continue;
+            }
+            // So is one that ties with the candidate its `is item` picks.
+            let outpicked = expansion.iter().zip(&matched).any(|((at, other), takes)| {
+                let (one, two) = (method_rank_params(other), method_rank_params(def));
+                *takes
+                    && at == owner
+                    && !def.is_default
+                    && self.item_traits_pick(&one, &two, args)
+                    && self.tie_without_conditions(&one, &two)
+            });
+            if outpicked {
                 continue;
             }
             below &= called.is_some_and(|(called, _)| called != *owner);
