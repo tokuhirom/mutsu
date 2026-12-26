@@ -684,6 +684,20 @@ impl VisitMut for Ctx {
             } => self.in_begin(|c| c.topic_scoped(|c| walk_expr_mut(c, expr))),
             // A desugaring's block: a placeholder in it is the enclosing
             // block's.
+            // The statements of `$( ... )` stand in the scope around it.
+            Expr::Contextualizer { inner, .. }
+                if matches!(
+                    inner.as_ref(),
+                    Expr::DoBlock {
+                        origin: crate::ast::DoBlockOrigin::Desugar,
+                        ..
+                    }
+                ) =>
+            {
+                if let Expr::DoBlock { body, .. } = inner.as_mut() {
+                    self.visit_stmts_mut(body);
+                }
+            }
             Expr::DoBlock {
                 origin: crate::ast::DoBlockOrigin::Desugar,
                 ..

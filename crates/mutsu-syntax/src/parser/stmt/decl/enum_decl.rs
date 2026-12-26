@@ -47,6 +47,25 @@ pub fn enum_value_names(variants: &[(String, Option<Expr>)]) -> Vec<String> {
     }
 }
 
+/// Whether [`enum_value_names`] gives every name of the enum: a computed body
+/// can have ones that only running it tells (`<a b> Z=> 0..*`).
+// Cost: O(v), v = variants (elements of a computed body).
+pub fn enum_value_names_are_complete(variants: &[(String, Option<Expr>)]) -> bool {
+    let [(name, Some(body))] = variants else {
+        return true;
+    };
+    if name != "__DYNAMIC__" || static_enum_strings(body).is_some() {
+        return true;
+    }
+    let Expr::ArrayLiteral(items) = body.peel_parens() else {
+        return false;
+    };
+    items.iter().all(|item| {
+        matches!(item.peel_parens(), Expr::Call { name, .. } if name.resolve() == "slip")
+            || enum_variant_from_expr(item.clone()).is_some()
+    })
+}
+
 fn register_dynamic_enum_values(body: &Expr) {
     for name in dynamic_enum_value_names(body) {
         super::super::simple::register_user_enum_value(&name);

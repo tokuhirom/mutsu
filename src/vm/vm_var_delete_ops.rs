@@ -418,7 +418,7 @@ impl Interpreter {
             .map(|v| matches!(v.deref_container().view(), ValueView::Array(..)))
             .unwrap_or(false);
         if target_is_array && crate::vm::vm_var_ops::is_type_object_index(&idx) {
-            return Err(crate::vm::vm_var_ops::type_object_index_error());
+            return Err(self.type_object_index_error(&idx, None, Some(&var_name)));
         }
         let idx = if target_is_array {
             let array = self
@@ -719,10 +719,8 @@ impl Interpreter {
         // For object hashes, convert index to WHICH-based key format
         let is_obj_hash_del = loan_env!(self, var_hash_key_constraint(&var_name)).is_some();
         let idx = if is_obj_hash_del
-            && !matches!(
-                idx.view(),
-                ValueView::Whatever | ValueView::Nil | ValueView::Array(..)
-            ) {
+            && !matches!(idx.view(), ValueView::Whatever | ValueView::Array(..))
+        {
             // Convert index value to a Str containing the WHICH key
             let which = self.which_key(&idx);
             // Check if the hash uses WHICH keys or encoded keys
@@ -972,7 +970,7 @@ impl Interpreter {
         if matches!(target.view(), ValueView::Array(..))
             && crate::vm::vm_var_ops::is_type_object_index(&idx)
         {
-            return Err(crate::vm::vm_var_ops::type_object_index_error());
+            return Err(self.type_object_index_error(&idx, Some(&target), None));
         }
         // An object reached through an expression (`$m.num1<k>:delete`,
         // `make()<k>:delete`) that declares the subscript protocol itself.

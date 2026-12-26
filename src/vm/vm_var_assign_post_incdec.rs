@@ -376,7 +376,7 @@ impl Interpreter {
             .as_deref()
             .is_some_and(|t| t == "SetHash");
         if is_positional {
-            self.positional_store_index_on_top()?;
+            self.positional_store_index_on_top(Some(&name))?;
         }
         let idx_val = self.stack.pop().unwrap_or(Value::NIL);
         // Read the base container for the `$c[i]++` / `$h<k>++` mutation. Prefer

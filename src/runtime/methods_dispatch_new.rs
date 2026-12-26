@@ -258,6 +258,13 @@ impl Interpreter {
         {
             return Err(err);
         }
+        if let ValueView::Package(name) = target.view()
+            && self.types.is_subset_type_name(name.as_str())
+        {
+            return Err(RuntimeError::constrained_type_instantiation(
+                &crate::value::user_facing_type_name(name.as_str()),
+            ));
+        }
         let match_args = self.match_class_args(target, &args);
         let mut instance = self.dispatch_bless_unallocated(target, args, user_hook)?;
         // `self.bless` inside a role's method, called on the role's type

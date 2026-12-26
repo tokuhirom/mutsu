@@ -495,7 +495,9 @@ impl Interpreter {
                                 double_slurpy: false,
                                 onearg: false,
                                 sigilless: false,
-                                type_constraint: None,
+                                type_constraint: (data.name.as_str()
+                                    == crate::value::signature_where::CONSTRAINT_BLOCK)
+                                    .then(|| "Mu".to_string()),
                                 literal_value: None,
                                 sub_signature: None,
                                 where_constraint: None,

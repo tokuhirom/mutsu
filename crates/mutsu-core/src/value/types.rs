@@ -559,6 +559,33 @@ fn role_mixin_suffix_entry(mixins: &crate::value::MixinOverrides, role_name: &st
     format!("{display}[{}]", rendered.join(","))
 }
 
+/// The roles of `mixins` applied with a value among their arguments
+/// (`5 but R[3]`), by the name [`mixin_roles_applied_last_first`] lists them
+/// under, with those arguments: the name spells their types only.
+// Cost: O(m), m = marker entries of the composition.
+pub fn mixin_role_values(mixins: &MixinOverrides) -> Vec<(String, Vec<Value>)> {
+    let role_names = mixins
+        .keys()
+        .filter_map(|key| key.strip_prefix("__mutsu_role__"));
+    role_names
+        .filter_map(|role| {
+            let args = mixins.get(MetaNs::RoleTypeargs.str_key_for_str(role))?;
+            let ValueView::Array(items, _) = args.view() else {
+                return None;
+            };
+            let args = items.items().to_vec();
+            args.iter()
+                .any(|arg| {
+                    !matches!(
+                        arg.view(),
+                        ValueView::Package(_) | ValueView::ParametricRole { .. }
+                    )
+                })
+                .then(|| (role_mixin_suffix_entry(mixins, role), args))
+        })
+        .collect()
+}
+
 /// Build the stable composition key for a role-mixed value's `.WHAT` identity
 /// (ADR-0060): the base type name plus the sorted set of
 /// `(role_name, role_id, typeargs)` triples this `Mixin`'s `overrides`

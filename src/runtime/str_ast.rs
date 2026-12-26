@@ -213,10 +213,13 @@ impl<'ast> crate::ast_visit::Visit<'ast> for NestedUse {
 
 /// What `Str.AST` checks on the parsed unit beyond the frontend's own
 /// checks: a term used before its declaration (ADR-15760 Amendment 1, 1c).
+/// Nothing here knows what a loaded module brings in, so a unit with one is not
+/// judged.
 fn str_ast_unit_check(
     stmts: &[crate::ast::Stmt],
 ) -> Result<(), crate::ast::parse_failure::ParseFailure> {
-    crate::runtime::undeclared_routines::check_terms_in_source_order(stmts).map_err(Into::into)
+    crate::runtime::undeclared_routines::check_terms_in_source_order(stmts, |_| true)
+        .map_err(Into::into)
 }
 
 impl Interpreter {
