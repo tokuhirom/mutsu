@@ -300,6 +300,10 @@ impl crate::runtime::type_state::TypeState {
                     continue;
                 }
             }
+            if let Some(base) = crate::value::signature::builtin_subset_base(&current) {
+                current = base.to_string();
+                continue;
+            }
             return current;
         }
     }
