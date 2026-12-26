@@ -69,10 +69,10 @@ impl Interpreter {
         self.user_method_in_reach(target, wk::perl())
     }
 
-    /// Whether a user-declared method `perl` or `raku` (a class's, a composed
+    /// Whether a user-declared method `method` (a class's, a composed
     /// or mixed-in role's, an `augment`'s or a `.wrap` of one) answers a call
     /// of that name on `target`.
-    fn user_method_in_reach(&mut self, target: &Value, method: Symbol) -> bool {
+    pub(crate) fn user_method_in_reach(&mut self, target: &Value, method: Symbol) -> bool {
         // A `.wrap` of the method (`Mu.perl`'s included) runs before it.
         // A stale `true` after an unwrap only costs the general path.
         if self.types.registry().method_name_ever_wrapped(method.as_str()) {

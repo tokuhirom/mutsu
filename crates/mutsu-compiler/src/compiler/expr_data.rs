@@ -327,6 +327,17 @@ impl Compiler {
     /// Compile Hash literal.
     pub(super) fn compile_expr_hash(&mut self, pairs: &[(String, Option<Expr>)]) {
         let n = pairs.len() as u32;
+        let values: Vec<&Expr> = pairs
+            .iter()
+            .filter_map(|(_, value)| value.as_ref())
+            .collect();
+        // `{ a => $x, b => ($x = 2) }` reads `$x` once the entries ran.
+        let whole = values.len() == pairs.len();
+        let late = if whole {
+            self.expect_late_writes(&values)
+        } else {
+            Vec::new()
+        };
         for (key, val_opt) in pairs {
             // Push key as string constant
             let key_idx = self.code.add_constant(Value::str(key.clone()));
@@ -338,6 +349,12 @@ impl Compiler {
             } else {
                 self.code.emit(OpCode::LoadTrue);
             }
+        }
+        if whole {
+            self.with_escape(true, |c| {
+                c.reread_late_written_entries(&values, 2, |c, value, _| c.compile_expr(value));
+            });
+            self.emit_late_entry_values(&late, values.len(), 2);
         }
         self.code.emit(OpCode::MakeHash(n));
     }

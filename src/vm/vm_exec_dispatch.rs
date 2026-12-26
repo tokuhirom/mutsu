@@ -5703,6 +5703,11 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: see `exec_has_own_method_op`.
+            OpCode::HasOwnMethod(name_idx) => {
+                self.exec_has_own_method_op(code, *name_idx);
+                *ip += 1;
+            }
             // Cost: O(1); O(n) for a Buf of n elements, and for an Array
             // wanted as a List.
             OpCode::HeldCells(cells) => {
@@ -8738,6 +8743,12 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(c), c = binding cells in front of the container.
+            OpCode::LocalHasElementContainers(slot) => {
+                let has = self.local_has_element_containers(*slot);
+                self.stack.push(Value::truth(has));
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::LocalHoldsContainer(slot) => {
                 let holds = self.local_holds_container(*slot);
                 self.stack.push(Value::truth(holds));

@@ -1504,6 +1504,17 @@ pub(super) fn cell_store_preserving_container_identity(
     cell_store_keeping_identity(name, arc, CellContents::Shared(val));
 }
 
+/// Store what a match gave the variable `name`, which its regex declares
+/// (`:my $x = 1;`), into the cell the regex shares with the block around it.
+// Cost: as `cell_store_preserving_container_identity`.
+pub(crate) fn store_declared_by_regex(
+    name: &str,
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+    val: &Value,
+) {
+    cell_store_preserving_container_identity(name, cell, val);
+}
+
 /// [`cell_store_preserving_container_identity`] of a value the caller gives
 /// up: the entries of a Hash nobody else holds are moved, not copied
 /// ([`hash_inplace_refill`]).

@@ -13,6 +13,11 @@
 //!   answers a one-item list literal of it, slipped: a list literal holds the
 //!   container of a variable (#23107), where a block's value is decontainerized.
 //!
+//! An object may have a `.map` of its own, which takes the block's value for what
+//! it is. Where the invocant is not known to be a list, the call carries the
+//! block as written beside the rewritten one ([`own_map_blocks`]), and the run
+//! time picks.
+//!
 //! The walks below follow one path (a method chain, a block's value position)
 //! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
@@ -162,7 +167,9 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             // A `.map` block that computes its value hands out no container,
             // whatever it was given.
             let new_args = match (method, args.as_slice()) {
-                ("map" | "flatmap" | "duckmap", [block]) => Some(vec![container_block(block)?]),
+                ("map" | "flatmap" | "duckmap", [block]) => {
+                    Some(vec![container_block_of(target, block)?])
+                }
                 _ => None,
             };
             if new_target.is_none() && new_args.is_none() {
@@ -345,7 +352,7 @@ fn held_source(
         **target = held;
         if let ("map" | "flatmap" | "duckmap", [block]) = (method, args) {
             // A block that computes its value hands out no container.
-            *new_args = vec![container_block(block)?];
+            *new_args = vec![either_block(block, container_block(block)?)];
         }
     }
     Some(if link.inner && method == "rotate" {
@@ -755,6 +762,57 @@ fn containers_arg(list: &Expr) -> Option<Expr> {
         _ if is_array_itself(list) => Some(cells_of(array_behind(list), HeldCells::ListedSeq)),
         _ => containers_source(list),
     }
+}
+
+/// The call standing for the block of a `.map` whose invocant may be an object
+/// with a `.map` of its own: the block as written, and the one handing out
+/// containers.
+const OWN_MAP_BLOCK: &str = "__mutsu_own_map_block";
+
+// Cost: O(n), n = AST nodes of `block`.
+fn either_block(block: &Expr, containers: Expr) -> Expr {
+    Expr::Call {
+        name: Symbol::intern(OWN_MAP_BLOCK),
+        args: vec![block.clone(), containers],
+        listop: false,
+    }
+}
+
+/// The two blocks of a call [`either_block`] builds.
+// Cost: O(1).
+pub(super) fn own_map_blocks(arg: &Expr) -> Option<(&Expr, &Expr)> {
+    let Expr::Call { name, args, .. } = arg else {
+        return None;
+    };
+    match args.as_slice() {
+        [block, containers] if name.as_str() == OWN_MAP_BLOCK => Some((block, containers)),
+        _ => None,
+    }
+}
+
+/// [`container_block`] for the invocant `target`.
+// Cost: O(n), n = AST nodes of the block and of the chain.
+fn container_block_of(target: &Expr, block: &Expr) -> Option<Expr> {
+    let containers = container_block(block)?;
+    Some(if is_known_list(target) {
+        containers
+    } else {
+        either_block(block, containers)
+    })
+}
+
+/// Whether the chain `expr` starts at an array, a hash or a list literal, so no
+/// link of it is an object with methods of its own.
+// Cost: O(d), d = length of the chain.
+fn is_known_list(expr: &Expr) -> bool {
+    let mut link = expr.peel_parens();
+    while let Expr::MethodCall { target, .. } = link {
+        link = target.peel_parens();
+    }
+    matches!(
+        link,
+        Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::ArrayLiteral(_)
+    )
 }
 
 fn denotes_block(expr: &Expr) -> bool {

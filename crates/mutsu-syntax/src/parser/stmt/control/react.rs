@@ -74,7 +74,7 @@ pub fn whenever_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("whenever", input).ok_or_else(|| PError::expected("whenever block"))?;
     let (rest, _) = ws1(rest)?;
     // `whenever 1, 2 { }` taps the list (#22962).
-    let (rest, supply) = header_expr(rest, parse_comma_or_expr)?;
+    let (rest, supply) = block_header(rest, parse_comma_or_expr)?;
     let (rest, _) = ws(rest)?;
     // A pointy block (`-> $x`, `-> Int $x`, `-> \row`, `-> ($cmd, $arg?)`,
     // `-> $a, $b`, ...) is parsed by the ordinary pointy-block parser, so a
