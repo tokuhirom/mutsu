@@ -134,9 +134,10 @@ pub(super) fn split_package_decl(stmt: Stmt) -> (Stmt, Option<Stmt>) {
 
 /// A stub body (`class A { ... }`) is a declaration only.
 fn splittable_body(body: &[Stmt]) -> bool {
-    !body.iter().filter(|s| !s.is_marker()).all(
-        |s| matches!(s, Stmt::Expr(Expr::Call { name, .. }) if is_internal_call(name.as_str())),
-    )
+    !crate::ast::stub::is_stub_package_body(body)
+        && !body.iter().filter(|s| !s.is_marker()).all(
+            |s| matches!(s, Stmt::Expr(Expr::Call { name, .. }) if is_internal_call(name.as_str())),
+        )
 }
 
 /// Split a body into its BEGIN-time statements and its run-time ones. When
@@ -307,8 +308,10 @@ fn is_var_trait_stmt(stmt: &Stmt) -> bool {
     matches!(stmt, Stmt::VarTrait { .. })
 }
 
-/// A call the parser synthesizes as a marker (`__MUTSU_EXPORT_TYPE__`,
-/// `__mutsu_stub_die`, ...), which is part of a declaration.
+/// A call the parser synthesizes as a marker (`__MUTSU_EXPORT_TYPE__`, ...),
+/// which is part of a declaration. A `...` is not: in a body that is no stub
+/// it runs where it stands.
 fn is_internal_call(name: &str) -> bool {
-    name.starts_with("__mutsu") || name.starts_with("__MUTSU")
+    (name.starts_with("__mutsu") || name.starts_with("__MUTSU"))
+        && !crate::ast::stub::is_marker(name)
 }

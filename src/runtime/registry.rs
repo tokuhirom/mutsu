@@ -2012,6 +2012,11 @@ impl Registry {
     /// the flattened copy on the composing class, so this must only be consulted
     /// as an explicit fallback by confirmed-safe non-winner-selection call sites,
     /// never by `resolve_method_with_owner_impl`/`resolve_methods_per_mro_level`.
+    ///
+    /// Not the methods a core role only requires (`Iterator`'s `pull-one`):
+    /// the receiver is then a built-in object of that type, which implements
+    /// them natively.
+    // Cost: O(c), c = the role's candidates of the name.
     pub(crate) fn role_method_overloads(
         &self,
         role_name: &str,
@@ -2021,6 +2026,10 @@ impl Registry {
             .get(role_name)
             .and_then(|role_def| role_def.methods.get(method_name))
             .filter(|overloads| !overloads.is_empty())
+            .filter(|overloads| {
+                !(overloads.iter().all(crate::runtime::registration::is_stub_method_def)
+                    && crate::runtime::types::is_builtin_role_name(role_name))
+            })
             .cloned()
     }
 

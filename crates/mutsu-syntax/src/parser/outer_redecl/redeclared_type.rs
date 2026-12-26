@@ -77,7 +77,7 @@ fn install(types: &mut HashMap<String, DeclaredType>, name: String, now: Declare
     false
 }
 
-/// Whether `body` is a stub's (`{ ... }`).
+/// Whether `body` is a stub role's (`{ ... }`).
 // Cost: O(b), b = the statements of `body`.
 fn is_stub(body: &[Stmt]) -> bool {
     body.iter().any(|stmt| {
@@ -140,7 +140,10 @@ impl Ctx {
                 marks,
                 decl_id,
                 ..
-            } if !marks.anon => (name, Kind::Class, *is_lexical, is_stub(body), *decl_id),
+            } if !marks.anon => {
+                let stub = crate::ast::stub::is_stub_package_body(body);
+                (name, Kind::Class, *is_lexical, stub, *decl_id)
+            }
             Stmt::RoleDecl {
                 name,
                 is_lexical,
@@ -156,7 +159,10 @@ impl Ctx {
                 body,
                 decl_id,
                 ..
-            } => (name, Kind::Module, *is_my, is_stub(body), *decl_id),
+            } => {
+                let stub = crate::ast::stub::is_stub_package_body(body);
+                (name, Kind::Module, *is_my, stub, *decl_id)
+            }
             Stmt::EnumDecl {
                 name,
                 is_my,

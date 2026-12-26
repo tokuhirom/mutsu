@@ -4,7 +4,7 @@ use Test;
 # traits of the second declaration, on the line it ends. `my $x .= new` declares
 # a variable like any other declaration.
 
-plan 14;
+plan 15;
 
 sub worry(Str $code) {
     my $file = $*TMPDIR.add("redeclaration-worry-{$*PID}-{$++}.raku");
@@ -32,6 +32,7 @@ for (
     'my Int $x .= new; my $x = 1'           => 'line 1 | my Int $x .= new; my $x<HERE> = 1',
     'my Int $x .= new; { my Int $x .= new }' => '',
     'my $x = 1; { my $x is default(3) }'    => '',
+    'my $x = 1; my $y = $(my $x = 2; 3)'    => 'line 1 | my $x = 1; my $y = $(my $x<HERE> = 2; 3)',
 ) {
     is worry(.key), .value, .key.lines.join(' ');
 }

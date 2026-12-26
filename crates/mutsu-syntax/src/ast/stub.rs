@@ -25,6 +25,16 @@ pub fn is_marker(name: &str) -> bool {
     name == FAIL || name == DIE || name == WARN
 }
 
+/// Whether a class or module body is a stub: `{ ... }` alone. One with a
+/// message (`{ ... "x" }`) or with another statement is a body that runs.
+// Cost: O(m), m = markers before the first two statements.
+pub fn is_stub_package_body(body: &[Stmt]) -> bool {
+    is_stub_body(body)
+        && body
+            .iter()
+            .any(|stmt| matches!(stmt, Stmt::Expr(Expr::Call { args, .. }) if args.is_empty()))
+}
+
 /// Whether a routine's body is a stub alone: `{...}`, `{!!!}` or `{???}`.
 // Cost: O(m), m = markers before the first two statements.
 pub fn is_stub_body(body: &[Stmt]) -> bool {
