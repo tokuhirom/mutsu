@@ -58,15 +58,18 @@ impl Interpreter {
                 .find(|part| crate::qualified::package_parent(*part) == Some(package))?;
             (crate::qualified::unqualified_part(top), own)
         };
-        let head = head.as_str();
         // A lexical type is bound under its storage name; a constant is a term.
         // A captured binding is held in a cell.
+        // The types of a lexical package have a storage name too: a binding of
+        // the package's own one hides nothing.
         let hides = |bound: &Value| match bound.deref_container().view() {
-            ValueView::Package(ty) => ty.as_str().contains('\u{0}'),
+            ValueView::Package(ty) => {
+                ty.as_str().contains('\u{0}') && ty != crate::qualified::qualified(package, head)
+            }
             _ => true,
         };
-        let hidden = self.env.get(head).is_some_and(hides)
-            || self.term_binding(head).as_ref().is_some_and(hides);
+        let hidden = self.env.get_sym(head).is_some_and(hides)
+            || self.term_binding(head.as_str()).as_ref().is_some_and(hides);
         (hidden && self.has_type_direct(own.as_str())).then_some(own)
     }
 
