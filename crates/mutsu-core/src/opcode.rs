@@ -1470,6 +1470,10 @@ pub enum HeldCells {
     ListedList,
 }
 
+/// The start of the name of a slot that holds a subscript key, which is read
+/// again after the store it was evaluated for.
+pub const STASH_KEY_SLOT: &str = "__mutsu_stash_key_";
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -11437,6 +11441,15 @@ impl CompiledCode {
         if names.iter().any(Option::is_some) {
             self.numeric_operand_names
                 .push((self.ops.len() as u32, names));
+        }
+    }
+
+    /// [`Self::note_numeric_operand_names`] for the op emitted last.
+    // Cost: O(1).
+    pub fn note_last_op_operand_names(&mut self, names: [Option<Symbol>; 2]) {
+        if names.iter().any(Option::is_some) {
+            self.numeric_operand_names
+                .push((self.ops.len() as u32 - 1, names));
         }
     }
 

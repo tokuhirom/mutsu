@@ -209,8 +209,29 @@ impl Compiler {
     /// [`Self::note_coercion_receiver`] for the key of the element op that is
     /// about to be emitted: `%h{$key}` with an undefined `$key`.
     pub(super) fn note_subscript_key(&mut self, index: &Expr, is_positional: bool) {
-        if !is_positional && let Some(name) = self.interpolation_part_name(index.peel_parens()) {
-            self.code.note_interp_part_names(vec![Some(name)]);
+        if !is_positional {
+            let name = self.subscript_key_name(index);
+            self.code.note_interp_part_names(vec![name]);
+        }
+    }
+
+    /// What the source calls the key `index`; a temporary that holds a key is
+    /// called what the key was.
+    // Cost: as `interpolation_part_name`.
+    fn subscript_key_name(&self, index: &Expr) -> Option<Symbol> {
+        match index.peel_parens() {
+            Expr::Var(held) if held.starts_with("__mutsu_") => {
+                self.held_key_names.get(held.as_str()).copied()
+            }
+            key => self.interpolation_part_name(key),
+        }
+    }
+
+    /// The temporary `held` is about to take the value of the key `index`.
+    // Cost: as `interpolation_part_name`.
+    pub(super) fn note_held_key(&mut self, held: &str, index: &Expr) {
+        if let Some(name) = self.subscript_key_name(index) {
+            self.held_key_names.insert(held.to_string(), name);
         }
     }
 
@@ -289,6 +310,27 @@ impl Compiler {
             self.interpolation_part_name(right),
         ];
         self.code.note_numeric_operand_names(names);
+    }
+
+    /// [`Self::note_numeric_operands`] for the fused string comparison that
+    /// was emitted last.
+    // Cost: as `interpolation_part_name`.
+    pub(super) fn note_fused_operands(&mut self, left: &Expr, right: &Expr) {
+        let names = [
+            self.interpolation_part_name(left),
+            self.interpolation_part_name(right),
+        ];
+        self.code.note_last_op_operand_names(names);
+    }
+
+    /// [`Self::note_coercion_receiver`] for the one argument of the `put` or
+    /// `print` that is about to be emitted.
+    // Cost: as `interpolation_part_name`.
+    pub(super) fn note_printed_operand(&mut self, args: &[Expr]) {
+        if let [arg] = args {
+            let name = self.interpolation_part_name(arg.peel_parens());
+            self.code.note_interp_part_names(vec![name]);
+        }
     }
 
     /// The encoded path (`mutsu_core::operand_path`) of an element operand

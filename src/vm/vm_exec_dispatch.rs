@@ -5112,13 +5112,17 @@ impl Interpreter {
             // Cost: O(t), t = total `.Str` length (see render_output).
             OpCode::Put(n) => {
                 self.sync_source_line(code, *ip);
-                self.exec_output_op(OutputKind::Put, *n)?;
+                self.with_named_operand_site(code, *ip, |vm| {
+                    vm.exec_output_op(OutputKind::Put, *n)
+                })?;
                 *ip += 1;
             }
             // Cost: O(t), t = total `.Str` length.
             OpCode::Print(n) => {
                 self.sync_source_line(code, *ip);
-                self.exec_output_op(OutputKind::Print, *n)?;
+                self.with_named_operand_site(code, *ip, |vm| {
+                    vm.exec_output_op(OutputKind::Print, *n)
+                })?;
                 *ip += 1;
             }
             // Cost: O(t), t = rendered size (see render_output).
@@ -5607,7 +5611,9 @@ impl Interpreter {
                 if *is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
-                self.exec_index_tail_elem_op(*is_positional)?;
+                self.with_key_site(code, *ip, 0, |vm| {
+                    vm.exec_index_tail_elem_op(*is_positional)
+                })?;
                 *ip += 1;
             }
             // Cost: O(1) amortized for a single index/key; O(k) for a slice (see
@@ -8056,6 +8062,10 @@ impl Interpreter {
                     | ValueView::ValuePair(..)
                     | ValueView::Enum { .. }
                     | ValueView::Nil => Value::array(vec![val]),
+                    // `eager @lazy` is `@lazy.eager`.
+                    ValueView::Array(_, crate::value::ArrayKind::Lazy) => {
+                        self.lazy_tail_mut_receiver(val.clone(), "eager", &[])?
+                    }
                     _ => val,
                 };
                 self.stack.push(result);
