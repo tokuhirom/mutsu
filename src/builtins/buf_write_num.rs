@@ -15,15 +15,6 @@ pub(crate) fn write_num_size(method: &str) -> Option<usize> {
     }
 }
 
-/// Decode an Endian enum / int into the canonical 0=Native / 1=LE / 2=BE.
-pub(crate) fn decode_endian(value: &Value) -> i64 {
-    match value.view() {
-        ValueView::Enum { value, .. } => value.as_i64(),
-        ValueView::Int(i) => i,
-        _ => 0,
-    }
-}
-
 /// Convert an arbitrary numeric Value into f64. Used for write-num input.
 pub(crate) fn to_f64_value(value: &Value) -> f64 {
     match value.view() {

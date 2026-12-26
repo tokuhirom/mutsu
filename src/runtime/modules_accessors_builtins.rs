@@ -19,7 +19,7 @@ mod any_cool_method_gate;
 pub(crate) mod core_sub_candidates_fit;
 pub(crate) mod count_argument;
 mod object_argument;
-mod refused_argument;
+pub(crate) mod refused_argument;
 mod io_path_subclass;
 mod attr_build_defaults;
 mod default_trait_check;

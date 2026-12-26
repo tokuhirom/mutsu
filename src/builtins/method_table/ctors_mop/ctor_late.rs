@@ -2,6 +2,7 @@
 //! They were the by-name match of `dispatch_new_and_constructors`.
 //!
 //! - `Range.new($min, $max)`;
+//! - `Capture.from-args(|args)`;
 //! - `IO::ArgFiles.new(@files)`;
 //! - `Failure.handled`, read or set;
 //! - `new-from-pairs` of the `Set`/`Mix` kinds (`Bag`'s rows are in
@@ -11,8 +12,8 @@
 //!
 //! Each is `OWNER_ONLY`. `call_method_with_values` reaches them by walking
 //! the receiver's MRO for a late row, after the by-name cascades declined.
-//! `Range.new` and `IO::ArgFiles.new` answer their own type object only; a
-//! subclass is `Mu.new`'s.
+//! `Range.new` and `IO::ArgFiles.new` answer their own type object only (and
+//! `Range.new` a range); a subclass is `Mu.new`'s.
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
@@ -46,6 +47,7 @@ macro_rules! late {
 
 pub(super) static ROWS: &[MethodRow] = &[
     late!("Range", "new", range_new),
+    late!("Capture", "from-args", capture_from_args),
     late!("IO::ArgFiles", "new", argfiles_new),
     MethodRow {
         owner: "Failure",
@@ -147,7 +149,17 @@ fn is_type(target: &Value, name: &str) -> bool {
 
 // Cost: O(a), a = arguments of the call.
 fn range_new(_: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    is_type(t, "Range").then(|| Interpreter::range_new_late(&joined(args, named)))
+    (is_type(t, "Range") || t.is_range()).then(|| Interpreter::range_new_late(&joined(args, named)))
+}
+
+/// `Capture.from-args(|args)`: the arguments of the call.
+// Cost: O(a), a = arguments of the call.
+fn capture_from_args(_: &mut Interpreter, _: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    let named = named.pairs().iter().filter_map(|pair| match pair.view() {
+        ValueView::Pair(name, value) => Some((name.to_string(), value.clone())),
+        _ => None,
+    });
+    Some(Ok(Value::capture(args.to_vec(), named.collect())))
 }
 
 // Cost: O(f), f = files named.
