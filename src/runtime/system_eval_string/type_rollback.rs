@@ -386,13 +386,9 @@ impl Interpreter {
 /// lexical type spelled `name`.
 // Cost: O(n), n = length of the key.
 fn is_site_key_of(storage: Symbol, name: Symbol) -> bool {
-    storage.with_str(|storage| {
-        storage.split_once('\u{0}').is_some_and(|(spelled, _)| {
-            name.with_str(|name| {
-                spelled
-                    .strip_suffix(name)
-                    .is_some_and(|owner| owner.is_empty() || owner.ends_with("::"))
-            })
-        })
-    })
+    storage.with_str(|text| text.contains('\u{0}'))
+        && crate::qualified::unqualified_part(storage)
+            .as_str()
+            .split_once('\u{0}')
+            .is_some_and(|(spelled, _)| name.with_str(|name| name == spelled))
 }
