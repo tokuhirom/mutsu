@@ -640,8 +640,8 @@ impl Interpreter {
                 ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
                 _ => index.clone(),
             };
-            self.call_method_with_values(current.clone(), "ASSIGN-KEY", vec![key, value.clone()])?;
-            return Ok(value);
+            // The assignment's value is the weight as the container keeps it.
+            return self.call_method_with_values(current.clone(), "ASSIGN-KEY", vec![key, value]);
         }
 
         // Save Arc pointers before modifying (for shared container propagation)
@@ -1277,6 +1277,31 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // `$obj.m++` stores the stepped value here when `m` answered no
+        // container. A refusal is the operator's then, not the assignment's.
+        let operator = self
+            .dispatch
+            .pending_call_arg_sources()
+            .and_then(|sources| {
+                sources
+                    .iter()
+                    .flatten()
+                    .find_map(|name| crate::ast::call_result::step_operator(name))
+            })
+            .map(str::to_string);
+        self.assign_method_lvalue(args).map_err(|err| match operator {
+            Some(operator) if is_assignment_ro(&err) => {
+                super::incdec_rw_sub::incdec_requires_mutable_error(
+                    &operator,
+                    args.get(3).map(|v| v.unwrap_varref()),
+                )
+            }
+            _ => err,
+        })
+    }
+
+    // Cost: that of [`Self::builtin_assign_method_lvalue`].
+    fn assign_method_lvalue(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let Some(crate::lvalue_call_values::ValueLvalueCall::AssignMethod(call)) =
             crate::lvalue_call_values::classify_values(crate::lvalue_call::ASSIGN_METHOD, args)
         else {
@@ -1374,6 +1399,13 @@ impl Interpreter {
             preserve_hash_entries,
         )
     }
+}
+
+/// Whether `err` is an `X::Assignment::RO`.
+// Cost: O(1).
+fn is_assignment_ro(err: &RuntimeError) -> bool {
+    matches!(err.exception_value().view(), ValueView::Instance { class_name, .. }
+        if class_name == crate::sym!("X::Assignment::RO"))
 }
 
 pub(super) fn deref_lvalue_value(mut value: Value) -> Value {

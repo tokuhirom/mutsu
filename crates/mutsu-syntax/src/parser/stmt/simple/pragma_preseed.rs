@@ -70,6 +70,22 @@ pub fn nqp_pragma() -> bool {
     SCOPES.with(|s| s.borrow().last().is_some_and(|scope| scope.nqp_pragma))
 }
 
+/// Note `use isms` (or `no isms`) for Perl 5 words for the rest of the scope.
+// Cost: O(1).
+pub fn set_perl5_isms(on: bool) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.perl5_isms = on;
+        }
+    });
+}
+
+/// Whether `use isms` allows Perl 5's calls without arguments.
+// Cost: O(1).
+pub fn perl5_isms() -> bool {
+    SCOPES.with(|s| s.borrow().last().is_some_and(|scope| scope.perl5_isms))
+}
+
 /// Register the type a routine's signature captures (`::T`) in its body.
 // Cost: O(1).
 pub fn register_type_capture(name: &str) {

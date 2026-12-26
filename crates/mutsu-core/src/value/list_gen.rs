@@ -51,7 +51,8 @@ pub enum ListGen {
         pos: usize,
         /// `.keys` counts the elements there were at the call (Rakudo's
         /// `Array.keys` is a count-only iterator over `self.elems`); the other
-        /// views re-read the live length on every pull.
+        /// views re-read the live length on every pull, and stop here at the
+        /// latest (`.head(n)`).
         end: Option<usize>,
         /// `.kv`'s element half, when a pull stopped between an index and
         /// its element.
@@ -137,6 +138,21 @@ impl ListGen {
             cells,
             pos: 0,
             end,
+            pending: None,
+        }
+    }
+
+    /// The elements of the live Array `array` from index `from` up to `to`
+    /// (exclusive; `None` for the rest), as containers: `.head(n)`,
+    /// `.skip(n)`.
+    // Cost: O(1).
+    pub fn window(array: Value, from: usize, to: Option<usize>) -> Self {
+        ListGen::Positional {
+            array,
+            mode: PositionalMode::Values,
+            cells: true,
+            pos: from,
+            end: to,
             pending: None,
         }
     }
@@ -316,7 +332,9 @@ impl ListGen {
                     return Some(v);
                 }
                 let len = match (*end, array.view()) {
-                    (Some(end), _) => end,
+                    (Some(end), _) if *mode == PositionalMode::Keys => end,
+                    (Some(end), ValueView::Array(items, _)) => end.min(items.len()),
+                    (Some(_), _) => 0,
                     (None, ValueView::Array(items, _)) => items.len(),
                     (None, _) => 0,
                 };

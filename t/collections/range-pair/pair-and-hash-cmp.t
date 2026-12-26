@@ -3,7 +3,7 @@ use Test;
 # `cmp` of two Pairs compares the keys, then the values; a Hash is the list of
 # its Pairs beside a Hash or a list.
 
-plan 31;
+plan 37;
 
 is-deeply (a => 2) cmp (a => 10), Less, 'values that are numbers';
 is-deeply (a => 10) cmp (a => 9), More, 'and the other way';
@@ -37,3 +37,11 @@ is-deeply ({a => 10}, {a => 2}).sort.map(*<a>).List, (2, 10), 'sort of hashes';
 is-deeply max({a => 10}, {a => 2}), {a => 10}, 'max of hashes';
 is-deeply (a => {b => 2}) cmp (a => {b => 10}), Less, 'a hash as the value';
 is-deeply %(a => 10) cmp %(a => 9), More, 'the other way';
+
+# The order the entries were stored in does not count.
+is-deeply {a => 1, b => 2} cmp {b => 2, a => 1}, Same, 'equal hashes built in another order';
+is-deeply set(<a b c>) cmp set(<c b a>), Same, 'and equal sets';
+is-deeply $({a => 1}) cmp $({a => 2}), Less, 'itemized hashes';
+is-deeply $({a => 1}) cmp (a => 2,), Less, 'an itemized hash beside a list';
+is-deeply bag(2) cmp bag(10), Less, 'bags';
+is-deeply (set(10), set(9)).sort.map(*.keys.head).List, (9, 10), 'sort of sets';

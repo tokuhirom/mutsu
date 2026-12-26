@@ -297,7 +297,7 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
         return std::cmp::Ordering::Greater;
     }
 
-    if let Some((left, right)) = crate::value::compare::hashes_as_lists(left, right) {
+    if let Some((left, right)) = crate::value::compare::as_pair_lists(left, right) {
         return cmp_values(&left, &right);
     }
     if let Some(order) = crate::value::compare::compare_as_text(left, right) {
@@ -1026,7 +1026,7 @@ fn unordered_elems_len(value: &Value) -> Option<usize> {
 /// `Range.Numeric` is `.elems`: a Range meeting a number in a numeric
 /// comparison (`5 == 3..7`, `5 <=> 3..7`) compares by its element count.
 /// `None` for any other value.
-// Cost: O(e), e = elements (expanded to count them).
+// Cost: O(1) for numeric endpoints, O(e) for a string range, e = elements.
 fn range_numeric_len(v: &Value) -> Option<Value> {
     matches!(
         v.view(),
@@ -1036,5 +1036,5 @@ fn range_numeric_len(v: &Value) -> Option<Value> {
             | ValueView::RangeExclBoth(..)
             | ValueView::GenericRange { .. }
     )
-    .then(|| Value::int(crate::runtime::utils::list_items_len(v) as i64))
+    .then(|| Interpreter::range_as_number(v))
 }

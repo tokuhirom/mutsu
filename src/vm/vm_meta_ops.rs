@@ -492,7 +492,11 @@ impl Interpreter {
                 match Self::lazy_zip_pipe(&operands, combine.clone()) {
                     Some(pipe) => pipe,
                     None => {
-                        let rows = self.zip_rows_bounded(&operands)?;
+                        let rows = if matches!(combine, crate::value::RowCombine::List) {
+                            self.zip_rows_with_element_containers(&operands)?
+                        } else {
+                            self.zip_rows_bounded(&operands)?
+                        };
                         let mut results: Vec<Value> = Vec::with_capacity(rows.len());
                         for row in rows {
                             results.push(self.combine_row(&combine, row)?);

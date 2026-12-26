@@ -116,7 +116,7 @@ impl Interpreter {
             type_constraint: decl
                 .type_constraint
                 .as_ref()
-                .map(|tc| tc.replace("::?CLASS", class_name)),
+                .map(|tc| self.lexical_type_storage_name(tc.replace("::?CLASS", class_name))),
             where_constraint: None,
             declared_shape,
             source_line: decl.decl_line,

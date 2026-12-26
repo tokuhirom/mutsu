@@ -253,8 +253,7 @@ impl Interpreter {
         if threaded {
             return Ok(());
         }
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let (left, right) = self.pop_fetched_operands()?;
         let result = self.before_after_values(is_before, left, right)?;
         self.stack.push(result);
         Ok(())
@@ -405,7 +404,7 @@ impl Interpreter {
             }
             return self.cmp_value(a_value.deref_container(), b_value.deref_container());
         }
-        if let Some((left, right)) = crate::value::compare::hashes_as_lists(&left, &right) {
+        if let Some((left, right)) = crate::value::compare::as_pair_lists(&left, &right) {
             return self.cmp_value(left, right);
         }
         // An object of a list class is compared as the list it holds.
@@ -632,8 +631,8 @@ impl Interpreter {
         if self.thread_infix("infix:<cmp>", Self::exec_cmp_op)? {
             return Ok(());
         }
-        let right = self.stack.pop().unwrap().hllize_operand();
-        let left = self.stack.pop().unwrap().hllize_operand();
+        let (left, right) = self.pop_fetched_operands()?;
+        let (left, right) = (left.hllize_operand(), right.hllize_operand());
         // `cmp` also has user multi candidates. An exported first-class
         // operator value (for example Version::Semverish's custom family)
         // must take precedence over the structural/numeric fallback below.
@@ -650,8 +649,7 @@ impl Interpreter {
         if self.thread_infix("infix:<coll>", Self::exec_coll_op)? {
             return Ok(());
         }
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let (left, right) = self.pop_fetched_operands()?;
         // A declared `multi infix:<coll>` is a candidate of the core operator.
         if let Some(value) = self.try_user_infix("infix:<coll>", &left, &right)? {
             self.stack.push(value);
@@ -675,8 +673,7 @@ impl Interpreter {
         if self.thread_infix("infix:<unicmp>", Self::exec_unicmp_op)? {
             return Ok(());
         }
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let (left, right) = self.pop_fetched_operands()?;
         // A declared `multi infix:<unicmp>` is a candidate of the core operator.
         if let Some(value) = self.try_user_infix("infix:<unicmp>", &left, &right)? {
             self.stack.push(value);

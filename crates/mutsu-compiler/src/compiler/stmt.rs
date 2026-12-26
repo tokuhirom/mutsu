@@ -916,7 +916,20 @@ impl Compiler {
                 );
                 let saved_suppress = self.suppress_list_var_alias;
                 self.suppress_list_var_alias |= sunk_var_list;
-                self.with_stmt_root(|c| c.compile_condition_expr(expr));
+                // `regex { a };` is a routine: sunk, it matches nothing.
+                let tree = match expr {
+                    Expr::RegexLiteral { tree, .. } => Some(tree),
+                    Expr::Literal(lit) => lit.as_regex().and_then(|regex| regex.source_tree()),
+                    _ => None,
+                };
+                let declared = tree.is_some_and(|tree| tree.declaration_kind.is_some());
+                self.with_stmt_root(|c| {
+                    if declared {
+                        c.compile_expr(expr);
+                    } else {
+                        c.compile_condition_expr(expr);
+                    }
+                });
                 self.suppress_list_var_alias = saved_suppress;
                 self.sunk_list_assign_result = false;
                 // Rakudo 6.c never reported a sunk `start` whose exception nobody
@@ -936,9 +949,11 @@ impl Compiler {
                 // An element bind (`%h<k> := $seq;`) is never sunk either: its
                 // value is the bound value itself (#18260), and rakudo leaves
                 // a bound Seq unconsumed.
-                if Self::stmt_is_pointy_bind_call(expr) || Self::stmt_value_is_index_bind(expr) {
+                if Self::stmt_is_pointy_bind_call(expr) {
                     self.code.emit(OpCode::Pop);
-                } else if Self::stmt_value_is_assignment(expr) {
+                } else if Self::stmt_value_is_index_bind(expr)
+                    || Self::stmt_value_is_assignment(expr)
+                {
                     self.code.emit(OpCode::SinkPopAssign);
                 } else if let Expr::Call { name, .. } = expr {
                     // A routine call's value: whether its `sink` runs depends on
@@ -5051,13 +5066,26 @@ impl Compiler {
                 if self.decl_scope_depth > 0 {
                     self.note_block_lexsubs(std::slice::from_ref(stmt));
                 }
-                let own = match stmt {
-                    Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
-                        Some(crate::symbol::amp_sym(*name))
-                    }
-                    _ => None,
-                };
-                let mut captures = self.token_decl_regex_captures(body, own);
+                if let Stmt::TokenDecl {
+                    name, is_my: true, ..
+                }
+                | Stmt::RuleDecl {
+                    name, is_my: true, ..
+                } = stmt
+                {
+                    self.note_scope_rule(*name);
+                }
+                let mut captures = self.token_decl_regex_captures(body);
+                // A recursive rule's `<name>` is the rule being declared, and a
+                // parameter is the rule's own: neither is a name of a scope
+                // around it.
+                if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
+                    captures = Self::without_own_names(captures, *name, params);
+                }
+                if let Some(captures) = &captures {
+                    self.note_token_reads(captures);
+                    self.note_regex_lexsubs(captures);
+                }
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);
                 if !qq_thunks.is_empty() {
                     let mut all = captures.as_deref().cloned().unwrap_or_default();
