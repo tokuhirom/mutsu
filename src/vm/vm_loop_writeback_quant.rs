@@ -90,10 +90,10 @@ impl Interpreter {
         rw_param_names: &[String],
         param_name: &Option<String>,
         idx: usize,
-        kv_mode: bool,
+        batch: Option<&Value>,
         hash_keys: &Option<Vec<String>>,
     ) -> Result<(), RuntimeError> {
-        if kv_mode {
+        if let Some(batch) = batch {
             // `.kv -> \k, \v`: the key is the first param, the value the second.
             if rw_param_names.len() < 2 {
                 return Ok(());
@@ -103,7 +103,16 @@ impl Interpreter {
             // itself. A QuantHash weight is not a stored element container
             // (ADR-0036 §2.4), so this arm wants the VALUE -- handing the cell to
             // `quanthash_set_weight_elem` set every weight to 1.
-            let Some(value) = self.env().get(&rw_param_names[1]).cloned() else {
+            // The cell is the one the batch holds; a sigilless parameter is not
+            // in the env.
+            let held = match batch.view() {
+                ValueView::Array(items, _) => items.get(1).cloned(),
+                _ => None,
+            };
+            let Some(value) = held
+                .filter(Value::is_container_ref)
+                .or_else(|| self.env().get(&rw_param_names[1]).cloned())
+            else {
                 return Ok(());
             };
             let value = value.deref_container();

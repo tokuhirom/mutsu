@@ -7,6 +7,7 @@
 //! the scopes and their variables are known, and the name picks one of them.
 
 use super::Compiler;
+use super::dynamic_key_choice::{plain_names_are_lexical, spells_dynamic};
 use super::runtime_key_store::KEY_SLOT;
 use super::symbolic_name_store::{SymbolicName, symbolic_name};
 use crate::ast::{BinaryForm, Expr, IndexSpelling, Literal};
@@ -619,7 +620,7 @@ impl Compiler {
     /// [`Self::symbolic_container_source`] of a name that is only read.
     // Cost: as `symbolic_container_source`.
     fn symbolic_variable_source(&mut self, expr: &Expr) -> Option<Expr> {
-        let (stash, key, sigil) = match expr.peel_parens() {
+        let (mut stash, key, sigil) = match expr.peel_parens() {
             Expr::SymbolicDeref { sigil, expr } if sigil == "$" && !is_held(expr) => {
                 match symbolic_name(sigil, expr)? {
                     SymbolicName::Entry { stash, key } => (stash, key, ""),
@@ -644,8 +645,14 @@ impl Compiler {
             }
             _ => return None,
         };
+        let mut may_be_dynamic = false;
         if stash == "DYNAMIC::" {
-            return Some(self.dynamic_variable_source(&key));
+            // Up to 6.d a key that spells no dynamic names a lexical.
+            may_be_dynamic = !matches!(key, Expr::Literal(_)) && plain_names_are_lexical();
+            if !may_be_dynamic {
+                return Some(self.dynamic_variable_source(&key));
+            }
+            stash = "LEXICAL::".to_string();
         }
         if let Expr::Literal(lit) = &key {
             let key = lit.as_str()?;
@@ -693,6 +700,14 @@ impl Compiler {
                 else_expr: Box::new(rest),
             }
         });
+        if may_be_dynamic {
+            let dynamic = self.dynamic_variable_source(&held);
+            return Some(Expr::Ternary {
+                cond: Box::new(spells_dynamic(&held)),
+                then_expr: Box::new(dynamic),
+                else_expr: Box::new(choice),
+            });
+        }
         Some(choice)
     }
 
@@ -708,6 +723,12 @@ impl Compiler {
         arg: &Expr,
         compile: &dyn Fn(&mut Self, &Expr),
     ) -> bool {
+        if let Some(first) = self.begin_late_hoist(arg) {
+            if !self.compile_choice_arg(callee, positional, below, &first, compile) {
+                compile(self, &first);
+            }
+            return true;
+        }
         if self.compile_late_cell(arg) {
             return true;
         }

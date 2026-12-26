@@ -327,6 +327,17 @@ impl Compiler {
     /// Compile Hash literal.
     pub(super) fn compile_expr_hash(&mut self, pairs: &[(String, Option<Expr>)]) {
         let n = pairs.len() as u32;
+        let values: Vec<&Expr> = pairs
+            .iter()
+            .filter_map(|(_, value)| value.as_ref())
+            .collect();
+        // `{ a => $x, b => ($x = 2) }` reads `$x` once the entries ran.
+        let whole = values.len() == pairs.len();
+        let late = if whole {
+            self.expect_late_writes(&values)
+        } else {
+            Vec::new()
+        };
         for (key, val_opt) in pairs {
             // Push key as string constant
             let key_idx = self.code.add_constant(Value::str(key.clone()));
@@ -338,6 +349,12 @@ impl Compiler {
             } else {
                 self.code.emit(OpCode::LoadTrue);
             }
+        }
+        if whole {
+            self.with_escape(true, |c| {
+                c.reread_late_written_entries(&values, 2, |c, value, _| c.compile_expr(value));
+            });
+            self.emit_late_entry_values(&late, values.len(), 2);
         }
         self.code.emit(OpCode::MakeHash(n));
     }
@@ -352,6 +369,22 @@ impl Compiler {
         adverb: &crate::ast::ExistsAdverb,
     ) {
         use crate::ast::ExistsAdverb;
+        if let Expr::Index {
+            target: stash,
+            index,
+            is_positional: false,
+            ..
+        } = target
+            && self.compile_dynamic_key_choice(stash, index, |entry| Expr::Exists {
+                target: Box::new(entry),
+                negated,
+                delete,
+                arg: arg.clone(),
+                adverb: *adverb,
+            })
+        {
+            return;
+        }
         let adverb_bits: u32 = match adverb {
             ExistsAdverb::None => 0,
             ExistsAdverb::Kv => 1,
@@ -818,6 +851,14 @@ impl Compiler {
             },
             _ => target,
         };
+        if !is_positional
+            && !self.scalar_bind_autovivify
+            && (self.compile_dynamic_key_choice(target, index, |entry| entry)
+                || self.compile_declared_lexical_entry(target, index)
+                || self.compile_later_lexical_choice(target, index))
+        {
+            return;
+        }
         // When in scalar bind context (`:=`), emit IndexAutovivifyLazy so that
         // binding alone doesn't autovivify (deferred until assignment).
         let use_autovivify = self.scalar_bind_autovivify;
