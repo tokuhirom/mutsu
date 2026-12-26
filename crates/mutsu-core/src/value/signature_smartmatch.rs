@@ -159,8 +159,9 @@ fn param_accepts(p1: &SigParam, p2: &SigParam, user_type: &mut UserTypeCheck<'_>
     if !param_type_accepts(p1, p2, user_type) {
         return false;
     }
-    let is_rw = |p: &SigParam| p.traits.iter().any(|t| t == "rw");
-    if (is_rw(p1) && !is_rw(p2)) || (is_omittable(p2) && !is_omittable(p1)) {
+    let has = |p: &SigParam, name: &str| p.traits.iter().any(|t| t == name);
+    let demands = |name: &str| has(p1, name) && !has(p2, name);
+    if demands("rw") || demands("item") || (is_omittable(p2) && !is_omittable(p1)) {
         return false;
     }
     if p1.named {

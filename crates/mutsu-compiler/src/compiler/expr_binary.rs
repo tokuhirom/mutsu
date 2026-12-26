@@ -172,6 +172,11 @@ impl Compiler {
                 && left_op == op
                 && !matches!(op, TokenKind::Ident(name) if name == "does" || name == "but")
             {
+                if matches!(op, TokenKind::SetDiff | TokenKind::SetSymDiff)
+                    || matches!(op, TokenKind::Ident(name) if name == "∖" || name == "⊖")
+                {
+                    return self.compile_set_chain(op, left, right);
+                }
                 // Collect all operands from the left-recursive chain
                 let mut operands = Vec::new();
                 let mut current: &Expr = expr;
@@ -1121,7 +1126,7 @@ impl Compiler {
     /// user trait or `state`: the anonymous scalar whose container a Pair
     /// keeps. Internal `__` markers do not count.
     // Cost: O(1).
-    fn is_untyped_anon_scalar_decl(expr: &Expr) -> bool {
+    pub(super) fn is_untyped_anon_scalar_decl(expr: &Expr) -> bool {
         let Expr::DoStmt(stmt) = expr else {
             return false;
         };
@@ -1130,7 +1135,7 @@ impl Compiler {
             crate::ast::Stmt::VarDecl {
                 anonymous: true,
                 name,
-                type_constraint: None,
+                type_constraint,
                 is_state: false,
                 is_our: false,
                 is_dynamic: false,
@@ -1138,7 +1143,8 @@ impl Compiler {
                 where_constraint: None,
                 ..
             } if !name.starts_with(['@', '%', '&'])
-                && custom_traits.iter().all(|(t, _)| t.starts_with("__"))
+                && type_constraint.as_deref().is_none_or(|tc| matches!(tc, "Any" | "Mu"))
+                && custom_traits.iter().all(|(t, _)| t.starts_with("__") || t == "default")
         )
     }
 }

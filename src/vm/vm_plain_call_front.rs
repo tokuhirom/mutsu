@@ -432,7 +432,7 @@ impl Interpreter {
         {
             let name_sym = _code.const_sym(_name_idx);
             assert!(
-                name_sym != super::vm_index_assign_method_site::index_assign_method_sym(),
+                super::vm_index_assign_method_site::index_assign_method_form(name_sym).is_none(),
                 "ADR-23021: plain call front taken for the index-assign builtin",
             );
             #[cfg(feature = "jit")]

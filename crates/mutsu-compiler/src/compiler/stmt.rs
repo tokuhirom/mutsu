@@ -5144,9 +5144,16 @@ impl Compiler {
                 self.code.emit(OpCode::SetPragma(name_idx));
             }
             // `use experimental :pack` lets this file call `pack` / `unpack`
-            // (#13346): recorded when the `use` runs, see `experimental_pragma`.
+            // (#13346), and the other two let the code it gives to `EVAL` use
+            // the trait: recorded when the `use` runs, see `experimental_pragma`.
             Stmt::Use { module, tags, .. }
-                if module == "experimental" && tags.iter().any(|t| t == "pack") =>
+                if module == "experimental"
+                    && tags.iter().any(|t| {
+                        matches!(
+                            t.as_str(),
+                            "pack" | "cached" | crate::ast::will_complain::TAG
+                        )
+                    }) =>
             {
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 let entries = tags.iter().cloned().map(Value::str).collect::<Vec<Value>>();
@@ -5548,6 +5555,10 @@ impl Compiler {
                     None => &stmt,
                 };
                 let idx = self.add_class_decl_plan(stmt, Default::default());
+                if let (Some(split), Some(plan)) = (&inline, self.code.class_decl_plans.last_mut())
+                {
+                    plan.inline_lexicals = split.lexicals();
+                }
                 self.code.emit(OpCode::RegisterDecl(idx));
                 // #10999: bound this frame's env-sync set by what the class
                 // registration actually reads by name, instead of every local.

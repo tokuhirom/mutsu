@@ -103,6 +103,11 @@ impl Interpreter {
         let mut results: Vec<Value> = if scan { vec![acc.clone()] } else { Vec::new() };
         // For the remaining thunks, check acc before evaluating.
         for thunk in thunks.into_iter().skip(1) {
+            // The first defined operand ends a `notandthen`; the value is Empty.
+            if op == "notandthen" && runtime::types::value_is_defined(&acc) {
+                acc = Value::slip(Vec::new());
+                break;
+            }
             let should_short_circuit = match op {
                 "&&" | "and" => !acc.truthy(),
                 "||" | "or" => acc.truthy(),

@@ -171,4 +171,37 @@ impl Interpreter {
         }))?;
         Some(self.hyper_list_result(left, right, results))
     }
+
+    /// [`Self::hyper_numeric_lists`] when an operand is itemized or read out
+    /// of an element's container (`%h<a> <<+>> @b`): the lists they hold, and
+    /// a result itemized as `exec_hyper_op` itemizes it.
+    // Cost: as `hyper_numeric_lists`.
+    pub(super) fn hyper_numeric_items(
+        &mut self,
+        op: InfixRef<'_>,
+        left: &Value,
+        right: &Value,
+        dwim_left: bool,
+        dwim_right: bool,
+    ) -> Option<Value> {
+        use super::vm_hyper_ops::{deitemize_hyper_operand, is_itemized_operand, is_listy};
+        let held = |v: &Value| {
+            let in_container = v.is_container_ref() && !v.is_proxy_value();
+            in_container || is_itemized_operand(v)
+        };
+        NumericOp::of(op.as_plain()?)?;
+        if !held(left) && !held(right) {
+            return None;
+        }
+        let item_left = is_itemized_operand(left);
+        let item_right = is_itemized_operand(right);
+        let left = deitemize_hyper_operand(left);
+        let right = deitemize_hyper_operand(right);
+        let result = self.hyper_numeric_lists(op, &left, &right, dwim_left, dwim_right)?;
+        Some(if item_left || (!is_listy(&left) && item_right) {
+            Self::itemize_value(result)
+        } else {
+            result
+        })
+    }
 }

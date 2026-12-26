@@ -246,7 +246,6 @@ fn is_generic_trait_name(name: &str) -> bool {
                 | "equiv"
                 | "tighter"
                 | "looser"
-                | "readonly"
                 | "hidden-from-backtrace"
                 | "nodal"
                 | "pure"

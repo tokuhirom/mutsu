@@ -678,6 +678,8 @@ impl Interpreter {
         {
             let inner = &spec[open + 1..spec.len() - 1];
             let (inner_base, _) = super::types::strip_type_smiley(inner);
+            // A pin names the package's type, whose own name is the plain one.
+            let inner_base = inner_base.strip_prefix("CORE::").unwrap_or(inner_base);
             let ok = match self.types.container_type_metadata(&checked) {
                 Some(meta) if !meta.value_type.is_empty() => {
                     let (mvt_base, _) = super::types::strip_type_smiley(&meta.value_type);

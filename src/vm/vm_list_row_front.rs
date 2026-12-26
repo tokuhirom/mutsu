@@ -141,12 +141,43 @@ impl Interpreter {
         Some(Self::hllize_value(value))
     }
 
-    /// The pure, effect-free row of a 0-argument `@!attr.METHOD` or
+    /// `@!attr.clone` or `EXPR.clone` on a plain list, for the specializing
+    /// tier: the `clone` row's copy, which touches nothing but itself.
+    // Cost: O(e), e = elements of the list.
+    pub(super) fn spec_list_clone(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        target: &Value,
+    ) -> Option<Value> {
+        self.attr_receiver_row(code, ip, target)?;
+        let copy = method_table::collection_clone::container_clone(target)?;
+        Some(match self.types.container_type_metadata(target) {
+            Some(info) => self.tag_container_metadata(copy, info),
+            None => copy,
+        })
+    }
+
+    /// [`Self::attr_receiver_row`] when that row is pure and effect-free.
+    // Cost: as `attr_receiver_row`.
+    fn attr_receiver_pure_row(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        target: &Value,
+    ) -> Option<method_table::RowId> {
+        let row = self.attr_receiver_row(code, ip, target)?;
+        let entry = method_table::row(row);
+        (entry.handler.is_pure() && !entry.flags.contains(method_table::RowFlags::EFFECTS))
+            .then_some(row)
+    }
+
+    /// The built-in row of a 0-argument `@!attr.METHOD` or
     /// `EXPR.METHOD` call at `code.ops[ip]` on the list `target`, checked as the site
     /// lane resolves one (`resolve_method_site_lane`) plus
     /// [`Self::list_row_front_row`]'s receiver checks.
     // Cost: O(1): a name match and one table lookup.
-    fn attr_receiver_pure_row(
+    fn attr_receiver_row(
         &mut self,
         code: &CompiledCode,
         ip: usize,
@@ -201,11 +232,7 @@ impl Interpreter {
         }
         let method_sym = code.const_sym(name_idx);
         let row = method_table::resolve(receiver, method_sym, 0)?;
-        let entry = method_table::row(row);
-        if !entry.handler.is_pure() || entry.flags.contains(method_table::RowFlags::EFFECTS) {
-            return None;
-        }
-        let facts = entry.name_facts();
+        let facts = method_table::row(row).name_facts();
         if facts & method_table::name_fact::VAR != 0
             || crate::runtime::proxy_store::row_owes_element_fetch(facts, target)
             || self.native_lever_a_user_override_sym(target, method_sym)

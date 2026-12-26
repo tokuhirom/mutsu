@@ -20,6 +20,7 @@ pub(in crate::parser) mod param_validate;
 mod prec_traits;
 mod return_type;
 mod routine_spans;
+pub(in crate::parser) mod signature_place;
 mod sub_decl;
 mod sub_name;
 mod trait_target_value;

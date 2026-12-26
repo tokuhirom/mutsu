@@ -120,9 +120,10 @@ impl Interpreter {
     /// because `default`, declared `is default`, takes its place: the call
     /// accepts it, the two tie, and nothing but the trait decides between
     /// them. Rakudo keeps the default alone then, so its `nextsame` goes past
-    /// the other one.
-    // Cost: O(p) plus one signature match, p = parameters; O(1) unless
-    // `default` carries the trait.
+    /// the other one. The same for a `default` that `is item` picks out of the
+    /// tie (`dispatch_item_traits`).
+    // Cost: O(p * a) plus one signature match, p = parameters, a = arguments;
+    // O(p) unless `default` carries the trait or a candidate has an `is item`.
     pub(super) fn yields_to_default(
         &mut self,
         cand: &FunctionDef,
@@ -130,8 +131,17 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<bool, RuntimeError> {
         use crate::runtime::dispatch::dispatch_visible_params;
-        Ok(default.is_default
-            && !cand.is_default
+        let picked = if default.is_default {
+            !cand.is_default
+        } else {
+            !cand.is_default
+                && self.item_traits_pick(
+                    &dispatch_visible_params(default),
+                    &dispatch_visible_params(cand),
+                    args,
+                )
+        };
+        Ok(picked
             && self.tie_without_conditions(
                 &dispatch_visible_params(cand),
                 &dispatch_visible_params(default),

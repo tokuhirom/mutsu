@@ -18,11 +18,11 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
     if let Ok((r, params)) = &written
         && ws(r).is_ok_and(|(r, _)| r.starts_with('{'))
     {
-        validate_for_params(params)?;
+        validate_for_params(params, input)?;
         return written;
     }
     if let Some(general) = general_for_params(input) {
-        validate_for_params(&general.1)?;
+        validate_for_params(&general.1, input)?;
         return Ok(general);
     }
     // `for 1 -> $x 5 { }`; a `;` is a missing block, which the caller reports.
@@ -38,13 +38,16 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
 
 /// [`crate::parser::stmt::sub::validate_pointy_params`] for what [`parse_for_params`] read.
 // Cost: O(p), p = parameters.
-fn validate_for_params((_, def, _, defs, _, _): &ForParams) -> Result<(), PError> {
+fn validate_for_params((_, def, _, defs, _, _): &ForParams, input: &str) -> Result<(), PError> {
     let defs = if defs.is_empty() {
         def.as_slice()
     } else {
         defs.as_slice()
     };
-    crate::parser::stmt::sub::validate_pointy_params(defs)
+    crate::parser::stmt::sub::validate_pointy_params(
+        defs,
+        crate::parser::stmt::sub::signature_place::after_arrow(input),
+    )
 }
 
 /// Pointy parameters the dedicated reader below does not know

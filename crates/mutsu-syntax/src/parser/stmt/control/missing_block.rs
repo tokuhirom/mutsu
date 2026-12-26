@@ -28,6 +28,30 @@ pub(super) fn require_block(input: &str, header: &Expr, rest: &str) -> Result<()
     Err(missing_block_error(gobbler, next))
 }
 
+/// Refuses a routine literal whose name, at the start of `input`, is followed by
+/// a word that starts no trait. A trait follows a name or a signature, so in
+/// `sub is rw { }` the name is `is` and its block is missing.
+// Cost: O(n), n = length of the name.
+pub fn refuse_word_after_routine_name(input: &str) -> Result<(), PError> {
+    let Ok((after, name)) = crate::parser::stmt::ident(input) else {
+        return Ok(());
+    };
+    let (next, _) = ws(after)?;
+    let trait_word = [
+        "is", "does", "will", "of", "returns", "handles", "trusts", "hides",
+    ]
+    .iter()
+    .any(|word| crate::parser::stmt::keyword(word, next).is_some());
+    if next.len() == after.len()
+        || name.contains(':')
+        || trait_word
+        || !next.starts_with(char::is_alphabetic)
+    {
+        return Ok(());
+    }
+    Err(missing_block_error(None, after))
+}
+
 /// The routine `header` calls by name.
 // Cost: O(1).
 fn called_by_name(input: &str, header: &Expr) -> Option<String> {

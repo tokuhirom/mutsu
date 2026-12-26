@@ -1,10 +1,11 @@
+use super::is_clause::TypeHeader;
 use super::*;
 
 use crate::ast::Stmt;
 use crate::symbol::Symbol;
 
 use super::package_unit_meta::{header_adverbs, name_only_spans, with_header};
-use crate::parser::helpers::{parse_trait_angle_arg, skip_balanced_parens, ws, ws1};
+use crate::parser::helpers::{skip_balanced_parens, ws, ws1};
 use crate::parser::parse_result::{PError, PResult, opt_char};
 use crate::parser::stmt::{keyword, qualified_ident};
 
@@ -85,17 +86,9 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
         let (r, _) = ws(r)?;
         let header = header_adverbs(traits);
         // Parse `is Parent` and `does Role` clauses before the semicolon
-        let mut parents = Vec::new();
+        let mut head = TypeHeader::default();
         let mut does_parents = Vec::new();
-        let mut class_is_rw = false;
-        let mut is_hidden = false;
         let mut hidden_parents = Vec::new();
-        let mut parent_args: Vec<(String, Vec<crate::ast::Expr>)> = Vec::new();
-        let mut is_repr: Option<String> = None;
-        let mut custom_traits: Vec<(String, Option<crate::ast::Expr>)> = Vec::new();
-        let mut export_tags: Option<Vec<String>> = None;
-        // The header traits as written, for a parse that keeps spellings.
-        let mut written: Vec<crate::ast::routine_trait::RoutineTrait> = Vec::new();
         let mut r = r;
         loop {
             // A slang's own trait (`trait_mod:sym<for>`) is tried first (#13370).
@@ -105,118 +98,14 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             if let Some(r2) = crate::parser::stmt::will_complain::header_clause(
                 r,
                 "a class",
-                &mut written,
-                Some(&mut custom_traits),
+                &mut head.written,
+                Some(&mut head.custom_traits),
             )? {
                 r = r2;
                 continue;
             }
             if let Some(r2) = keyword("is", r) {
-                let (r2, _) = ws1(r2)?;
-                let (r2, parent) = if let Some(stripped) = r2.strip_prefix("::") {
-                    let (r3, ident_part) = qualified_ident(stripped)?;
-                    (r3, format!("::{}", ident_part))
-                } else {
-                    qualified_ident(r2)?
-                };
-                if parent == "rw" {
-                    if std::mem::replace(&mut class_is_rw, true) {
-                        crate::parser::stmt::decl::warn_duplicate_trait("rw", name_start);
-                    }
-                    super::class_decl::note_is(&mut written, &parent, None);
-                    let (r2, _) = ws(r2)?;
-                    r = r2;
-                    continue;
-                } else if parent == "hidden" {
-                    is_hidden = true;
-                    super::class_decl::note_is(&mut written, &parent, None);
-                    let (r2, _) = ws(r2)?;
-                    r = r2;
-                    continue;
-                } else if parent == "repr" {
-                    // `unit class Foo is repr('CStruct');` / `is repr<CStruct>;`
-                    if r2.starts_with('<') {
-                        let (r3, repr_val) = parse_trait_angle_arg(r2)?;
-                        is_repr = Some(repr_val);
-                        let (r3, _) = ws(r3)?;
-                        r = r3;
-                        continue;
-                    }
-                    if let Some(inner) = r2.strip_prefix('(') {
-                        let end = inner.find(')').unwrap_or(inner.len());
-                        let repr_val = inner[..end].trim().trim_matches('\'').trim_matches('"');
-                        is_repr = Some(repr_val.to_string());
-                    }
-                    let r2 = skip_balanced_parens(r2);
-                    let (r2, _) = ws(r2)?;
-                    r = r2;
-                    continue;
-                } else if parent.starts_with(|c: char| c.is_ascii_uppercase())
-                    || parent.starts_with("::")
-                {
-                    // Uppercase / indirect name is a superclass (possibly
-                    // parametric, e.g. `is Foo[Int]`).
-                    let (r2, bracket_suffix) = parse_optional_bracket_suffix(r2)?;
-                    let full_name = format!("{}{}", parent, bracket_suffix);
-                    if let Some(exprs) = super::class_decl::parse_bracket_arg_exprs(bracket_suffix)
-                    {
-                        parent_args.push((full_name.clone(), exprs));
-                    }
-                    super::class_decl::note_parent(
-                        &mut written,
-                        crate::ast::routine_trait::ParentKind::Is,
-                        &full_name,
-                        &parent_args,
-                    );
-                    parents.push(full_name);
-                    let (r2, _) = ws(r2)?;
-                    r = r2;
-                    continue;
-                }
-                // A lowercase `is` name on a `unit class` is a trait
-                // (`export`, `DEPRECATED`, `ctype<...>`, a custom trait_mod,
-                // ...), NOT a parent class. Record name + angle/paren
-                // argument (if any) as a custom trait rather than mis-recording
-                // it as a superclass.
-                if r2.starts_with('<') {
-                    let (r3, arg) = parse_trait_angle_arg(r2)?;
-                    super::class_decl::note_is(
-                        &mut written,
-                        &parent,
-                        Some(crate::ast::routine_trait::TraitArgument::Words(arg.clone())),
-                    );
-                    custom_traits.push((
-                        parent.clone(),
-                        Some(crate::parser::helpers::trait_angle_arg_expr(&arg)),
-                    ));
-                    let (r3, _) = ws(r3)?;
-                    r = r3;
-                    continue;
-                }
-                // `unit class A::B::C is export;` publishes the short name `C`
-                // to the importer; carry the marker the module loader reads.
-                if parent == "export" && name.contains("::") {
-                    let mut tags = Vec::new();
-                    super::class_decl::push_export_tags(r2, &mut tags)?;
-                    export_tags = Some(tags);
-                }
-                // A header trait the declaration has no field for: kept in the
-                // record with its written argument, which the parser then skips.
-                if parent != "export" {
-                    let (_, argument) = super::class_decl::trait_argument(r2);
-                    crate::ast::routine_trait::note(&mut written, || match argument {
-                        Ok(argument) => crate::ast::routine_trait::RoutineTrait::Is {
-                            name: parent.clone(),
-                            argument,
-                        },
-                        Err(()) => crate::ast::routine_trait::RoutineTrait::Unsupported(format!(
-                            "is {parent}(...)"
-                        )),
-                    });
-                }
-                let r2 = skip_balanced_parens(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
+                r = head.is_clause(r2, &name, name_start)?;
                 continue;
             }
             if let Some(r2) = keyword("does", r) {
@@ -226,15 +115,15 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                 let (r2, bracket_suffix) = parse_optional_bracket_suffix(r2)?;
                 let full_name = format!("{}{}", role_name, bracket_suffix);
                 if let Some(exprs) = super::class_decl::parse_bracket_arg_exprs(bracket_suffix) {
-                    parent_args.push((full_name.clone(), exprs));
+                    head.parent_args.push((full_name.clone(), exprs));
                 }
                 super::class_decl::note_parent(
-                    &mut written,
+                    &mut head.written,
                     crate::ast::routine_trait::ParentKind::Does,
                     &full_name,
-                    &parent_args,
+                    &head.parent_args,
                 );
-                parents.push(full_name.clone());
+                head.parents.push(full_name.clone());
                 does_parents.push(full_name);
                 let (r2, _) = ws(r2)?;
                 r = r2;
@@ -247,15 +136,15 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                 let (r2, bracket_suffix) = parse_optional_bracket_suffix(r2)?;
                 let full_name = format!("{}{}", parent, bracket_suffix);
                 if let Some(exprs) = super::class_decl::parse_bracket_arg_exprs(bracket_suffix) {
-                    parent_args.push((full_name.clone(), exprs));
+                    head.parent_args.push((full_name.clone(), exprs));
                 }
                 super::class_decl::note_parent(
-                    &mut written,
+                    &mut head.written,
                     crate::ast::routine_trait::ParentKind::Hides,
                     &full_name,
-                    &parent_args,
+                    &head.parent_args,
                 );
-                parents.push(full_name.clone());
+                head.parents.push(full_name.clone());
                 hidden_parents.push(full_name);
                 let (r2, _) = ws(r2)?;
                 r = r2;
@@ -263,6 +152,21 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             break;
         }
+        let TypeHeader {
+            parents,
+            parent_args,
+            custom_traits,
+            is_rw: class_is_rw,
+            is_hidden,
+            repr: is_repr,
+            is_export,
+            export_tags,
+            written,
+            ..
+        } = head;
+        // `unit class A::B::C is export;` publishes the short name `C` to the
+        // importer; carry the marker the module loader reads.
+        let export_tags = (is_export && name.contains("::")).then_some(export_tags);
         let (r, _) = opt_char(r, ';');
         let mut body: Vec<Stmt> = Vec::new();
         crate::ast::routine_trait::attach(&mut body, written);
@@ -413,31 +317,25 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                     let r2 = skip_balanced_parens(r2);
                     let (r2, _) = ws(r2)?;
                     r = r2;
-                } else if r2.starts_with('<') {
-                    // `is repr<CStruct>` / `is ctype<long>` — angle-bracket
-                    // trait argument (no dedicated field on RoleDecl, so it
-                    // is recorded via custom_traits like an unrecognized
-                    // `is` trait with a parenthesized argument).
-                    let (r3, arg) = parse_trait_angle_arg(r2)?;
-                    super::class_decl::note_is(
-                        &mut written,
+                } else if trait_name == "DEPRECATED" {
+                    r = super::class_decl::skip_deprecation(r2)?;
+                } else if r2.starts_with(['<', '(']) {
+                    // `is repr<CStruct>` / `is ctype<long>` / `is mine(1)`:
+                    // no dedicated field on RoleDecl, so it is recorded via
+                    // custom_traits.
+                    let (r3, ()) = super::class_decl::parse_custom_is_trait(
+                        r2,
                         &trait_name,
-                        Some(crate::ast::routine_trait::TraitArgument::Words(arg.clone())),
-                    );
-                    custom_traits.push((
-                        trait_name,
-                        Some(crate::parser::helpers::trait_angle_arg_expr(&arg)),
-                    ));
+                        &mut written,
+                        &mut custom_traits,
+                    )?;
                     let (r3, _) = ws(r3)?;
                     r = r3;
                 } else {
-                    // Unknown lowercase trait: skip any parenthesized argument.
                     // An uppercase bare name would be a parent role, but a
                     // `unit role` with parents almost always spells them with
-                    // `does`, so treat everything else as a skipped trait_mod.
-                    let has_parens = r2.starts_with('(');
-                    let r2 = skip_balanced_parens(r2);
-                    if !has_parens && trait_name.starts_with(|c: char| c.is_ascii_uppercase()) {
+                    // `does`, so treat everything else as a trait_mod.
+                    if trait_name.starts_with(|c: char| c.is_ascii_uppercase()) {
                         super::class_decl::note_parent(
                             &mut written,
                             crate::ast::routine_trait::ParentKind::Is,
@@ -446,18 +344,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                         );
                         parent_roles.push((trait_name, None, true));
                     } else {
-                        crate::ast::routine_trait::note(&mut written, || {
-                            if has_parens {
-                                crate::ast::routine_trait::RoutineTrait::Unsupported(format!(
-                                    "is {trait_name}(...)"
-                                ))
-                            } else {
-                                crate::ast::routine_trait::RoutineTrait::Is {
-                                    name: trait_name.clone(),
-                                    argument: None,
-                                }
-                            }
-                        });
+                        super::class_decl::note_is(&mut written, &trait_name, None);
                         custom_traits.push((trait_name, None));
                     }
                     let (r2, _) = ws(r2)?;
@@ -531,12 +418,11 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
         let (r, _) = ws(r)?;
         let header = header_adverbs(traits);
         let mut r = r;
-        let mut parents = Vec::new();
         let mut does_parents = Vec::new();
-        let mut is_parent_count = 0usize;
-        let mut written: Vec<crate::ast::routine_trait::RoutineTrait> = Vec::new();
-        let mut custom_traits: Vec<(String, Option<crate::ast::Expr>)> = Vec::new();
-        let parent_args: Vec<(String, Vec<crate::ast::Expr>)> = Vec::new();
+        let mut head = TypeHeader {
+            is_grammar: true,
+            ..Default::default()
+        };
         loop {
             // A slang's own trait (`trait_mod:sym<for>`) is tried first (#13370).
             if let Some(e) = crate::parser::stmt::simple::trait_mod_hook(r) {
@@ -545,42 +431,25 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             if let Some(r2) = crate::parser::stmt::will_complain::header_clause(
                 r,
                 "a grammar",
-                &mut written,
-                Some(&mut custom_traits),
+                &mut head.written,
+                Some(&mut head.custom_traits),
             )? {
                 r = r2;
                 continue;
             }
             if let Some(r2) = keyword("is", r) {
-                let (r2, _) = ws1(r2)?;
-                let (r2, parent) = if let Some(stripped) = r2.strip_prefix("::") {
-                    let (r3, ident_part) = qualified_ident(stripped)?;
-                    (r3, format!("::{}", ident_part))
-                } else {
-                    qualified_ident(r2)?
-                };
-                super::class_decl::note_parent(
-                    &mut written,
-                    crate::ast::routine_trait::ParentKind::Is,
-                    &parent,
-                    &parent_args,
-                );
-                parents.push(parent);
-                is_parent_count += 1;
-                let (r2, _) = ws(r2)?;
-                r = r2;
+                r = head.is_clause(r2, &name, name_start)?;
                 continue;
             }
             if let Some(r2) = keyword("does", r) {
                 let (r2, _) = ws1(r2)?;
                 let (r2, role_name) = qualified_ident(r2)?;
                 super::class_decl::note_parent(
-                    &mut written,
+                    &mut head.written,
                     crate::ast::routine_trait::ParentKind::Does,
                     &role_name,
-                    &parent_args,
+                    &head.parent_args,
                 );
-                parents.push(role_name.clone());
                 does_parents.push(role_name);
                 let (r2, _) = ws(r2)?;
                 r = r2;
@@ -588,6 +457,19 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             break;
         }
+        let TypeHeader {
+            mut parents,
+            parent_args,
+            custom_traits,
+            is_rw,
+            is_hidden,
+            repr,
+            is_export,
+            export_tags,
+            written,
+            ..
+        } = head;
+        let export_tags = (is_export && name.contains("::")).then_some(export_tags);
         // Default parent is Grammar if no `is` clause. A module-local
         // `grammar Grammar` (qualified to `Mod::Grammar`) must still inherit the
         // built-in Grammar; only a genuine top-level `grammar Grammar` that IS
@@ -595,10 +477,11 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
         // (see the self-parent filter in `exec_register_class_op`). A composed
         // role is not an `is` parent, so `unit grammar G does R;` must still
         // inherit Grammar.
-        let implicit_grammar_parent = is_parent_count == 0;
+        let implicit_grammar_parent = parents.is_empty();
         if implicit_grammar_parent {
             parents.push("Grammar".to_string());
         }
+        parents.extend(does_parents.iter().cloned());
         let (r, _) = opt_char(r, ';');
         // A `unit grammar` also captures the remainder of the compilation unit
         // as its body; register its name before that body is parsed.
@@ -616,23 +499,23 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                     name: Symbol::intern(&name),
                     name_expr: None,
                     parents,
-                    class_is_rw: false,
-                    is_hidden: false,
+                    class_is_rw: is_rw,
+                    is_hidden,
                     is_lexical: false,
                     hidden_parents: vec![],
                     does_parents,
-                    repr: None,
+                    repr,
                     body,
                     language_version: super::super::simple::current_language_version(),
                     custom_traits,
                     is_unit: true,
                     is_native: false,
-                    export_tags: None,
+                    export_tags,
                     marks: Default::default(),
                     implicit_grammar_parent,
                     is_grammar: true,
                     decl_id: crate::ast::next_class_decl_id(),
-                    parent_args: Vec::new(),
+                    parent_args,
                     body_parents: Vec::new(),
                 },
             ),

@@ -82,7 +82,8 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
             // After a separator we need another element or a closing `]`.
             // Hitting unparseable/end-of-input here means the array composer
             // was never closed (e.g. `[1,`): X::Comp::FailGoal.
-            let (r, next) = parse_array_element(r).map_err(|_| array_fail_goal(start, r))?;
+            let (r, next) =
+                parse_array_element(r).map_err(|error| unclosed_unless_fatal(error, start, r))?;
             items.push(next);
             rest = r;
         } else if r.starts_with(';') {
@@ -106,7 +107,8 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
                     finalize_array_sections(sections, items, saw_semicolon, false),
                 ));
             }
-            let (r, next) = parse_array_statement(r).map_err(|_| array_fail_goal(start, r))?;
+            let (r, next) =
+                parse_array_statement(r).map_err(|error| unclosed_unless_fatal(error, start, r))?;
             items.push(next);
             rest = r;
         } else if !r.starts_with(']') && crate::parser::stmt_ending_brace::at_stmt_ending_brace(r) {
@@ -156,6 +158,17 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
                 finalize_array_sections(sections, items, saw_semicolon, false),
             ));
         }
+    }
+}
+
+/// Why no element was read at `rest`: the element's own compile error, else that
+/// the composer starting at `start` is not closed.
+// Cost: O(n), n = length of the source before `rest`.
+fn unclosed_unless_fatal(error: PError, start: &str, rest: &str) -> PError {
+    if error.is_fatal() {
+        error
+    } else {
+        array_fail_goal(start, rest)
     }
 }
 

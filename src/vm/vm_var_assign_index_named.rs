@@ -4445,7 +4445,7 @@ impl Interpreter {
         .then(|| inner_idx.clone());
         let inner_key = match &inner_object_key {
             Some(obj) => crate::runtime::utils::value_which_key(obj),
-            None if !inner_positional && Self::key_is_code(&inner_idx) => {
+            None if !inner_positional && Self::key_runs_str(&inner_idx) => {
                 self.plain_hash_key(&inner_idx)?
             }
             None => inner_idx.to_string_value(),
@@ -4478,7 +4478,7 @@ impl Interpreter {
         } else {
             outer_idx
         };
-        let outer_key = if !outer_positional && Self::key_is_code(&outer_idx) {
+        let outer_key = if !outer_positional && Self::key_runs_str(&outer_idx) {
             self.plain_hash_key(&outer_idx)?
         } else {
             outer_idx.to_string_value()
@@ -5669,7 +5669,11 @@ impl Interpreter {
             // through.
             self.env_mut().insert(var_name.to_string(), root.clone());
         }
-        if matches!(root.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+        // The chain steps through an element of a Seq (`store_below_seq`).
+        if matches!(
+            root.view(),
+            ValueView::Array(..) | ValueView::Hash(..) | ValueView::Seq(_) | ValueView::LazyList(_)
+        ) {
             return None;
         }
         // ADR-0067 slice 5: an object that serves subscripts through its own
@@ -5917,6 +5921,13 @@ impl Interpreter {
             let index = self.stack.pop().unwrap_or(Value::NIL);
             let positional = flags_for_token.get(level).copied().unwrap_or(true);
             indices_val.push(self.itemized_as_single_subscript(index, positional)?);
+        }
+        if indices_val.iter().any(Self::index_runs_str) {
+            let root = self
+                .place_env_get_sym(place, var_sym)
+                .cloned()
+                .unwrap_or(Value::NIL);
+            self.chain_as_stored_keys(&root, &mut indices_val, &flags_for_token)?;
         }
         // indices_val[0] = innermost, indices_val[depth-1] = outermost
         // `@a[0][0][1..2] = 8, 9` is the slice `[1, 2]`, as at two levels.
@@ -6915,6 +6926,12 @@ hash.insert(
         {
             self.stack.push(result);
             return Ok(());
+        }
+        if Self::is_bind_index_value(&raw_val)
+            && let Some(refusal) =
+                Self::element_bind_refusal(&target.deref_container(), is_positional)
+        {
+            return Err(refusal);
         }
         // A Range (including one held in an itemized Scalar) is Positional but
         // immutable.  Reject a computed-target element write before the generic

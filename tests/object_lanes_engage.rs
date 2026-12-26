@@ -1,0 +1,45 @@
+//! Short paths for plain objects whose output is the same with or without
+//! them: the store of a plain `is rw` accessor (`vm_accessor_write_lane.rs`),
+//! which until 2026-12 a variable on the right side silently missed, and
+//! `Mu.clone` (`vm_clone_lane.rs`). Only the counters tell that they run.
+
+use std::process::Command;
+
+fn outcome(code: &str, counter: &str) -> u64 {
+    let output = Command::new(env!("CARGO_BIN_EXE_mutsu"))
+        .args(["-e", code])
+        .env("MUTSU_VM_STATS", "1")
+        .output()
+        .expect("failed to spawn mutsu");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "program failed: {stderr}");
+    stderr
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix(counter)?.strip_prefix('='))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
+
+#[test]
+fn a_variable_on_the_right_side_takes_the_accessor_store_lane() {
+    let code = r#"
+class P { has $.any is rw; has P $.next is rw }
+my $p = P.new;
+my $q = P.new;
+for ^50 { $p.any = $_; $p.any = 1; $p.any = $q; $p.next = $q; $p.any = P }
+"#;
+    let stores = outcome(code, "accessor-store:lane");
+    assert!(stores >= 240, "only {stores} of 250 stores took the lane");
+}
+
+#[test]
+fn clone_of_a_plain_object_takes_the_clone_lane() {
+    let code = r#"
+class P { has $.a; has @.b }
+my $p = P.new(a => 1, b => [1, 2]);
+sub f($o) { $o.clone.clone }
+for ^50 { $p.clone; f($p); $p.clone(:a(2)) }
+"#;
+    let clones = outcome(code, "callmethod:clone-lane");
+    assert!(clones >= 190, "only {clones} of 200 clones took the lane");
+}

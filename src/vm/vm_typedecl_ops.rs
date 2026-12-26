@@ -361,6 +361,7 @@ impl Interpreter {
             method_name_chunks,
             method_decls,
             method_outer_lexical_slots,
+            inline_lexicals,
             body_bind_source_slots,
             declared_static_names,
             body_names,
@@ -431,15 +432,15 @@ impl Interpreter {
                 // live (a block's `sub infix:«>»`, #20165).
                 let adopted =
                     self.adopt_unit_compiled_methods(&qualified_name, method_decls, compiled_fns);
-                if self.capture_declared_method_envs(
-                    code,
+                let around = self.slots_around_class_body(
                     &qualified_name,
                     method_outer_lexical_slots,
-                ) || adopted
-                {
+                    inline_lexicals,
+                );
+                if self.capture_declared_method_envs(code, &qualified_name, &around) || adopted {
                     self.types.registry_mut().bump_method_generation();
                 }
-                self.capture_declared_token_envs(code, &qualified_name, method_outer_lexical_slots);
+                self.capture_declared_token_envs(code, &qualified_name, &around);
                 self.types.last_registered_class_key = Some(qualified_name);
                 return Ok(());
             }
@@ -771,23 +772,7 @@ impl Interpreter {
             // bare identifier as written, so a name that is not itself a representation
             // is resolved as a constant holding the representation's name.
             let resolved_repr: Option<String> = repr.as_ref().map(|r| {
-                const KNOWN: [&str; 14] = [
-                    "P6opaque",
-                    "CUnion",
-                    "CStruct",
-                    "CPPStruct",
-                    "CPointer",
-                    "CArray",
-                    "Uninstantiable",
-                    "NativeCall",
-                    "CStr",
-                    "ConcBlockingQueue",
-                    "AsyncTask",
-                    "VMArray",
-                    "VMHash",
-                    "P6int",
-                ];
-                if KNOWN.contains(&r.as_str())
+                if crate::ast::repr_name::known_repr(r).is_some()
                     || !r
                         .chars()
                         .next()
@@ -829,17 +814,19 @@ impl Interpreter {
                         .registry_mut()
                         .cstr_classes
                         .insert(storage_name.to_string());
-                } else if let Some(repr) = ["ConcBlockingQueue", "AsyncTask"]
-                    .into_iter()
-                    .find(|r| *r == repr_name)
-                {
-                    self.types
-                        .registry_mut()
-                        .async_repr_classes
-                        .insert(storage_name.to_string(), repr);
-                } else if repr_name == "VMArray" || repr_name == "VMHash" {
-                    self.types
-                        .register_vm_storage_class(&storage_name, repr_name == "VMHash");
+                } else {
+                    if repr_name == "VMArray" || repr_name == "VMHash" {
+                        self.types
+                            .register_vm_storage_class(&storage_name, repr_name == "VMHash");
+                    }
+                    if let Some(repr) = crate::ast::repr_name::known_repr(repr_name)
+                        && repr != "P6opaque"
+                    {
+                        self.types
+                            .registry_mut()
+                            .named_repr_classes
+                            .insert(storage_name.to_string(), repr);
+                    }
                 }
             }
             // TODO: Detect redeclaration of package-scoped classes across

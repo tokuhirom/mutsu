@@ -118,6 +118,9 @@ impl Interpreter {
             return calls;
         }
         self.check_eval_all(stmts, imports_unseen)?;
+        if !imports_unseen {
+            self.check_eval_unknown_traits(stmts)?;
+        }
         self.check_type_capture_inheritance(stmts)
     }
 
@@ -152,13 +155,15 @@ impl Interpreter {
         super::static_default_check::check_static_defaults(stmts)?;
         self.check_eval_undeclared_vars(stmts)?;
         self.check_eval_outer_binds(stmts)?;
+        // Before the undeclared calls: `PDG.new; my class PDG { }` names a type
+        // that is declared too late, not a routine that is missing.
+        crate::rakuast::post_declared::check(stmts, &crate::scope::NameScope::default())?;
         if !imports_unseen {
             self.check_eval_undeclared_names(stmts)?;
             self.check_eval_undeclared_routines(stmts)?;
             self.check_eval_terms_in_source_order(stmts)?;
         }
         crate::runtime::eval_routine_magicals::check_eval_routine_magicals(stmts)?;
-        crate::rakuast::post_declared::check(stmts, &crate::scope::NameScope::default())?;
         self.check_eval_param_type_constraints(stmts)
     }
 
@@ -445,8 +450,10 @@ impl Interpreter {
         // `$*CU` while it compiles: it skips the retention.
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter(may_read_compunit);
         let outside_classes = src.contains('!') && !self.in_class_package();
+        let experimental = crate::runtime::experimental_pragma::traits_enabled(self.executing_source_file_sym());
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parse_dispatch::parse_retaining_unit_syntax(src, || {
+                crate::parser::set_eval_experimental(experimental);
                 if outside_classes {
                     crate::parser::set_eval_outside_classes();
                 }
@@ -545,26 +552,8 @@ impl Interpreter {
         let prerun_region =
             crate::compiler::Compiler::has_use_stmt(&stmts).then(|| self.open_import_region());
         let ran = self.run_eval_hook_uses(stmts).and_then(|stmts| {
-            // The preludes the unit asks for are part of it when it is judged:
-            // its names include the classes they declare. Only the judged copy
-            // carries them; the unit gets them where it runs
-            // (`run_eval_unit_stmts_body`), as it always did.
-            let mut prelude = Vec::new();
-            crate::runtime::run_prelude::inject_unit_preludes(
-                &crate::runtime::source_code_text::CodeText::from_unit(&stmts),
-                &mut prelude,
-            );
-            // A prelude type an earlier unit declared is already known.
-            self.types.drop_declared_prelude_types(&mut prelude);
-            let judged;
-            let to_judge: &[Stmt] = if prelude.is_empty() {
-                &stmts
-            } else {
-                prelude.extend(stmts.iter().cloned());
-                judged = prelude;
-                &judged
-            };
-            let validated = self.validate_eval_source_with(to_judge, imports_unseen);
+            let judged = self.types.with_unit_preludes(&stmts);
+            let validated = self.validate_eval_source_with(&judged, imports_unseen);
             self.module.eval_prerun_modules.clear();
             self.module.eval_prerun_sets.clear();
             // An undeclared routine or name is a CHECK-time report.
@@ -1143,6 +1132,26 @@ pub(super) fn adopt_rewritten_restart_toplevel_decls(stmts: &mut Vec<Stmt>) {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// The unit as it is judged: with the preludes it asks for, whose classes
+    /// its names include. Only the judged copy carries them; the unit gets them
+    /// where it runs (`run_eval_unit_stmts_body`).
+    // Cost: O(g * n), g = number of prelude gates, n = size of the unit's AST;
+    // one clone of the unit when it asks for a prelude.
+    pub(super) fn with_unit_preludes<'s>(&self, stmts: &'s [Stmt]) -> std::borrow::Cow<'s, [Stmt]> {
+        let mut judged = Vec::new();
+        crate::runtime::run_prelude::inject_unit_preludes(
+            &crate::runtime::source_code_text::CodeText::from_unit(stmts),
+            &mut judged,
+        );
+        // A prelude type an earlier unit declared is already known.
+        self.drop_declared_prelude_types(&mut judged);
+        if judged.is_empty() {
+            return stmts.into();
+        }
+        judged.extend(stmts.iter().cloned());
+        judged.into()
+    }
+
     /// Drop the class and role declarations of the judged copy's prelude that
     /// the interpreter already holds: judging them again would call the second
     /// declaration a redeclaration.

@@ -48,6 +48,17 @@ pub const UNEXPECTED_CLOSER: &str = "X::Syntax::Confused: Unexpected closing bra
 pub const TWO_TERMS_ACROSS_LINES: &str =
     "Confused. Two terms in a row across lines (missing semicolon or comma?)";
 
+/// What an optional production read: `None` when it does not match here. A
+/// compile error inside it (a fatal one) is no mismatch and stays an error.
+// Cost: O(1).
+pub(super) fn matched<T>(read: Result<T, PError>) -> Result<Option<T>, PError> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.is_fatal() => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
 impl PError {
     /// Check if this is a fatal (non-recoverable) parse error.
     pub fn is_fatal(&self) -> bool {

@@ -41,7 +41,8 @@ fn assign_lane_excluded_name(method: &str) -> bool {
 
 /// Whether `value` is a plain item the accessor store keeps as it is: no
 /// container, Proxy, aggregate, lazy list or `Nil` (each of which the
-/// builtin treats specially on the way in).
+/// builtin treats specially on the way in). A type object, an enum value and
+/// a routine or block are items like any other.
 // Cost: O(1).
 fn plain_store_value(value: &Value) -> bool {
     match value.view() {
@@ -53,7 +54,10 @@ fn plain_store_value(value: &Value) -> bool {
         | ValueView::Rat(..)
         | ValueView::FatRat(..)
         | ValueView::BigRat(..)
-        | ValueView::Complex(..) => true,
+        | ValueView::Complex(..)
+        | ValueView::Package(_)
+        | ValueView::Enum { .. }
+        | ValueView::Sub(_) => true,
         ValueView::Instance { .. } => !value.is_proxy_value(),
         _ => false,
     }
@@ -152,10 +156,10 @@ impl Interpreter {
         {
             return None;
         }
-        // The builtin stores an rvalue: a variable's own (non-itemized) cell
-        // is read through; an itemized share keeps its cell (ADR-0097) and
-        // takes the general path.
-        let value = &args[3];
+        // The builtin stores an rvalue: a variable on the right arrives as its
+        // VarRef, and its own (non-itemized) cell is read through; an itemized
+        // share keeps its cell (ADR-0097) and takes the general path.
+        let value = args[3].as_varref().map_or(&args[3], |(_, held, _)| held);
         let value = match value.view() {
             ValueView::ContainerRef(_) if !value.container_ref_is_itemized() => {
                 value.deref_container()
@@ -208,6 +212,7 @@ impl Interpreter {
         };
         let stored = Self::itemize_attr_store_value('$', checked);
         attributes.write_keys(vec![(method_sym, Some(stored.clone()))]);
+        super::vm_stats::record_dispatch_entry_outcome("accessor-store", "lane");
         self.stack.truncate(base);
         self.stack.push(stored);
         Some(Ok(()))

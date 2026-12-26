@@ -1224,7 +1224,7 @@ pub(crate) fn compile_method_def_in_place_with_dist(
 }
 
 fn compile_methods_for_map(
-    methods: &mut HashMap<String, Vec<super::MethodDef>>,
+    methods: &mut super::declared_map::DeclaredMap<Vec<super::MethodDef>>,
     package_name: &str,
     distribution: Option<Value>,
 ) {

@@ -415,7 +415,7 @@ fn sub_decl_body_parsed(
         let sig_from = r;
         let (r, (pd, rt)) = super::parse_routine_params(r)?;
         signature_start = Some((sig_from, r));
-        validate_signature_params(&pd)?;
+        validate_signature_params(&pd, sig_from)?;
         reject_invocant_in_sub(&pd)?;
         reject_attr_params_in_sub(&pd)?;
         let (r, _) = ws(r)?;
@@ -452,8 +452,9 @@ fn sub_decl_body_parsed(
             }
             let (r4, _) = parse_char(r3, '(')?;
             let (r4, _) = ws(r4)?;
+            let alternate = r4;
             let (r4, alt_param_defs) = parse_param_list(r4)?;
-            validate_signature_params(&alt_param_defs)?;
+            validate_signature_params(&alt_param_defs, alternate)?;
             let (r4, _) = ws(r4)?;
             let (r4, _) = parse_char(r4, ')')?;
             let alt_params: Vec<String> = alt_param_defs.iter().map(|p| p.name.clone()).collect();

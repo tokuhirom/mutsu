@@ -62,29 +62,25 @@ impl Interpreter {
     /// (`class Outer { class Inner { }; class Sub is Inner { } }`).
     fn resolve_deferred_body_parent(&self, class_name: &str, parent: &str) -> Option<String> {
         let user_facing = crate::value::user_facing_type_name(class_name);
-        let own_scope = if crate::qualified::is_qualified_str(parent) {
+        let inner = if crate::qualified::is_qualified_str(parent) {
             // The parser spells a body-declared type `Short::Inner`
             // (`Short` being this class's own last segment); inside a nested
             // package the registered name is `Enclosing::Short::Inner`.
-            let short = crate::qualified::last_segment(crate::qualified::known_symbol(&user_facing))
-                .as_str()
-                .to_string();
+            let short = crate::qualified::last_segment(crate::qualified::known_symbol(&user_facing));
             crate::qualified::split_first(crate::qualified::known_symbol(parent))
                 .filter(|(head, rest)| *head == short.as_str() && !rest.is_empty())
-                .map(|(_, rest)| {
-                    crate::qualified::qualified_text(&user_facing, rest)
-                        .as_str()
-                        .to_string()
-                })
+                .map(|(_, rest)| rest)
         } else {
-            Some(
-                crate::qualified::qualified_text(&user_facing, parent)
-                    .as_str()
-                    .to_string(),
-            )
+            Some(parent)
         };
+        // A lexical class's own types are registered under its storage name.
+        let own_scope = inner.map(|inner| {
+            [class_name, &*user_facing]
+                .map(|scope| crate::qualified::qualified_text(scope, inner).as_str().to_string())
+        });
         let candidates = own_scope
             .iter()
+            .flatten()
             .map(String::as_str)
             .chain(std::iter::once(parent));
         for candidate in candidates {

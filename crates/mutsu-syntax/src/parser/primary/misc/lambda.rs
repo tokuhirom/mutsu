@@ -99,11 +99,12 @@ fn general_arrow_lambda(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("arrow lambda"));
     };
     let (r, _) = ws(&input[starter_len..])?;
+    let signature = r;
     let (r, mut param_defs) = crate::parser::stmt::parse_param_list_pub(r)?;
     if param_defs.is_empty() || param_defs.iter().any(|p| p.is_invocant) {
         return Err(PError::expected("pointy block signature"));
     }
-    crate::parser::stmt::sub::validate_pointy_params(&param_defs)?;
+    crate::parser::stmt::sub::validate_pointy_params(&param_defs, signature)?;
     let (r, _) = ws(r)?;
     let (r, return_type) = skip_pointy_return_type(r)?;
     let (r, body) = parse_block_body_with_sigilless(&param_defs, r)?;
@@ -238,6 +239,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
         ));
     }
     // Parse params
+    let signature = r;
     let (r, first) = crate::parser::stmt::parse_pointy_param_pub(r)?;
     let (r, _) = ws(r)?;
     // A `:` invocant marker (`-> $a: { ... }`) is only valid in a method
@@ -271,7 +273,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             }
             r = r2;
         }
-        crate::parser::stmt::sub::validate_pointy_params(&param_defs)?;
+        crate::parser::stmt::sub::validate_pointy_params(&param_defs, signature)?;
         refuse_after_parameter(r)?;
         let (r, return_type) = skip_pointy_return_type(r)?;
         let (r, mut body) = parse_block_body_with_sigilless(&param_defs, r)?;
@@ -306,7 +308,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
         if is_rw_block {
             inject_rw_trait(std::slice::from_mut(&mut first));
         }
-        crate::parser::stmt::sub::validate_pointy_params(std::slice::from_ref(&first))?;
+        crate::parser::stmt::sub::validate_pointy_params(std::slice::from_ref(&first), signature)?;
         refuse_after_parameter(r)?;
         let (r, return_type) = skip_pointy_return_type(r)?;
         let (r, mut body) = parse_block_body_with_sigilless(std::slice::from_ref(&first), r)?;

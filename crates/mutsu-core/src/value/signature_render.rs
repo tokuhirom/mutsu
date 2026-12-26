@@ -152,6 +152,8 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
             "+"
         } else if p.slurpy {
             "*"
+        } else if p.traits.iter().any(|t| t == "onearg") {
+            "+"
         } else {
             ""
         });
@@ -226,10 +228,18 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
     } else if p.required && p.named {
         out.push('!');
     }
-    for t in &p.traits {
+    // rakudo's order, whatever the written one.
+    let mut traits: Vec<&String> = p.traits.iter().collect();
+    traits.sort_by_key(|t| match t.as_str() {
+        "rw" | "copy" => 0,
+        "item" => 1,
+        _ => 2,
+    });
+    for t in traits {
         // A sigilless parameter is raw by construction, and says no `is raw`.
-        // `is readonly` is what a parameter is anyway.
-        if p.sigilless && t == "raw" || t == "readonly" {
+        // `is readonly` is what a parameter is anyway, and `is onearg` shows as
+        // the `+`.
+        if p.sigilless && t == "raw" || t == "readonly" || t == "onearg" {
             continue;
         }
         out.push_str(" is ");

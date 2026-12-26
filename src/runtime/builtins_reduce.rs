@@ -164,12 +164,39 @@ impl Interpreter {
             {
                 items.push(arg.clone());
             } else {
-                items.extend(crate::runtime::value_to_list(arg));
+                items.extend(self.reduced_items(&callable, arg));
             }
         } else {
             items.extend(args.iter().skip(1).cloned());
         }
         self.reduce_list(callable, items)
+    }
+
+    /// The items of `list` for the reducer `callable`: the elements' containers
+    /// when it writes to its arguments (`@a.reduce(&[+=])`, #24594), so that an
+    /// ordinary reduction does not box the elements.
+    // Cost: O(e + p), e = elements, p = parameters of the callable.
+    pub(crate) fn reduced_items(&self, callable: &Value, list: &Value) -> Vec<Value> {
+        // `is rw` parameters: `@a.reduce(-> $a is rw, $b { $a += $b })`, and those
+        // of a declared sub.
+        let binds_containers = || match callable.view() {
+            ValueView::Sub(data) => data.param_defs.iter().any(takes_rw),
+            ValueView::Routine {
+                name,
+                is_regex: false,
+                ..
+            } => {
+                !name.as_str().starts_with("infix:")
+                    && self.callable_signature(callable).1.iter().any(takes_rw)
+            }
+            _ => false,
+        };
+        if (Self::combiner_needs_element_cells(callable) || binds_containers())
+            && let Some(cells) = Self::zip_column_element_cells(&list.deref_container())
+        {
+            return cells;
+        }
+        crate::runtime::value_to_list(list)
     }
 
     /// The reduction of a list, as `.reduce` and `reduce` answer it: a routine
@@ -541,7 +568,7 @@ impl Interpreter {
             if matches!(arg.view(), ValueView::Hash(_)) || arg.is_quanthash() {
                 items.push(arg.clone());
             } else {
-                items.extend(crate::runtime::value_to_list(arg));
+                items.extend(self.reduced_items(&callable, arg));
             }
         }
         let out = self.eval_produce_over_items(callable, items)?;
@@ -606,6 +633,12 @@ impl Interpreter {
             ValueView::Sub(data) => {
                 crate::runtime::callback_containers::callback_needs_element_cells(&data)
             }
+            // `&[+=]` assigns to its first argument.
+            ValueView::Routine { name, .. } => name
+                .as_str()
+                .strip_prefix("infix:<")
+                .and_then(|rest| rest.strip_suffix('>'))
+                .is_some_and(mutsu_syntax::rakuast::function_meta::is_assignment_op),
             _ => false,
         }
     }
@@ -761,6 +794,12 @@ impl Interpreter {
     }
 
 
+}
+
+/// Whether `param` is a positional `is rw` or `is raw` one.
+// Cost: O(t), t = traits.
+fn takes_rw(param: &crate::ast::ParamDef) -> bool {
+    !param.named && param.traits.iter().any(|t| t == "rw" || t == "raw")
 }
 
 fn is_thunky_reduce_op(callable: &Value) -> bool {

@@ -366,7 +366,7 @@ fn merge_expected_messages_strips_prefix_consistently() {
 fn statement_modifier_reports_missing_condition() {
     let base = Stmt::Expr(Expr::Literal(crate::ast::Literal::int(1)));
     let err = parse_statement_modifier(" if ", base).unwrap_err();
-    assert!(err.message().contains("after 'if'"));
+    assert!(err.message().contains("Missing expression for 'if'"));
 }
 
 #[test]

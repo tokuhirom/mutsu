@@ -1308,7 +1308,9 @@ fn raku_value_node(v: &Value) -> String {
                         }
                 )
             {
-                return format!("^{}", raku_value(end));
+                // By its short name (`^Less`), unlike elsewhere.
+                let name = raku_value(end);
+                return format!("^{}", name.rsplit("::").next().unwrap_or(&name));
             }
             let start_repr = match start.view() {
                 ValueView::Whatever | ValueView::HyperWhatever => "-Inf".to_string(),

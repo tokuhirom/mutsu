@@ -99,16 +99,58 @@ pub(super) fn caller_variable_as_subscript(expr: &Expr) -> Option<Expr> {
     })
 }
 
+/// The variable (`x`, `@a`) that `name`, spelled `LEXICAL::x` or `@LEXICAL::a`,
+/// names in the nearest scope that declares it. `None` for a dynamic one and
+/// for a package's (`LEXICAL::P::x`).
+// Cost: O(l), l = the length of the name.
+pub(super) fn plain_lexical_name(name: &str) -> Option<String> {
+    let (sigil, rest) = split_sigil(name);
+    let bare = rest.strip_prefix("LEXICAL::")?;
+    (sigil != "&" && !bare.is_empty() && !bare.starts_with('*') && !bare.contains("::"))
+        .then(|| format!("{sigil}{bare}"))
+}
+
+/// The variable expression for `name` (`x`, `@a`, `%h`).
+// Cost: O(l), l = the length of the name.
+pub(super) fn variable_named(name: &str) -> Expr {
+    match name.split_at_checked(1) {
+        Some(("@", name)) => Expr::ArrayVar(name.to_string()),
+        Some(("%", name)) => Expr::HashVar(name.to_string()),
+        _ => Expr::Var(name.to_string()),
+    }
+}
+
+/// `$LEXICAL::x` as the `LEXICAL::<$x>` it stands for, which finds a variable
+/// declared further down and, in an `EVAL`, one of the scopes around it.
+// Cost: O(l), l = the length of the name.
+pub(super) fn lexical_variable_as_subscript(name: &str) -> Option<Expr> {
+    let plain = plain_lexical_name(name)?;
+    let key = if plain.starts_with(['@', '%']) {
+        plain
+    } else {
+        format!("${plain}")
+    };
+    Some(Expr::Index {
+        target: Box::new(Expr::PseudoStash("LEXICAL::".to_string())),
+        index: Box::new(Expr::Literal(crate::ast::Literal::str(key))),
+        is_positional: false,
+        spelling: IndexSpelling::Angle,
+    })
+}
+
 /// `$DYNAMIC::x = value` (`:=` when `binds`) as the `DYNAMIC::<$x> = value` it
-/// stands for. `None` for a name that is in no `DYNAMIC::`, or spells a `$*x`.
+/// stands for, `$LEXICAL::x = value` alike. `None` for a name that is in
+/// neither, or spells a `$*x`.
 // Cost: O(n), n = size of `value` (it is copied), O(1) for any other name.
 pub(super) fn dynamic_name_store(name: &str, value: &Expr, binds: bool) -> Option<Expr> {
-    let bare = name.strip_prefix("DYNAMIC::")?;
+    let (stash, bare) = ["DYNAMIC::", "LEXICAL::"]
+        .iter()
+        .find_map(|stash| Some((*stash, name.strip_prefix(stash)?)))?;
     if binds || bare.starts_with('*') || bare.contains("::") {
         return None;
     }
     Some(Expr::IndexAssign {
-        target: Box::new(Expr::PseudoStash("DYNAMIC::".to_string())),
+        target: Box::new(Expr::PseudoStash(stash.to_string())),
         index: Box::new(Expr::Literal(crate::ast::Literal::str(format!("${bare}")))),
         value: Box::new(value.clone()),
         is_positional: false,
@@ -311,6 +353,44 @@ impl Compiler {
         declared_later.then(|| format!("{sigil}OUTERS::{bare}"))
     }
 
+    /// The variable that `operand` (`$LEXICAL::x`, `LEXICAL::<$x>`, `::<$x>`,
+    /// `$MY::x`) names, when a scope known here declares it.
+    // Cost: O(s * n), s = scopes in the chain, n = names each declares.
+    pub(super) fn declared_lexical_variable(&mut self, operand: &Expr) -> Option<Expr> {
+        let (own_pad, name) = match operand.peel_parens() {
+            Expr::Index { target, index, .. } => {
+                let Expr::PseudoStash(stash) = target.as_ref() else {
+                    return None;
+                };
+                if !matches!(stash.as_str(), "LEXICAL::" | "::" | "MY::") {
+                    return None;
+                }
+                (stash == "MY::", qualified_name(stash, index)?)
+            }
+            Expr::Var(name) => match name.strip_prefix("MY::") {
+                Some(bare) if !bare.contains("::") => (true, bare.to_string()),
+                _ => (false, plain_lexical_name(name)?),
+            },
+            Expr::ArrayVar(name) => (false, plain_lexical_name(&format!("@{name}"))?),
+            Expr::HashVar(name) => (false, plain_lexical_name(&format!("%{name}"))?),
+            _ => return None,
+        };
+        let (_, bare) = split_sigil(&name);
+        if !bare.starts_with(|c: char| c.is_alphabetic()) {
+            return None;
+        }
+        if own_pad {
+            return self
+                .local_scopes
+                .last()
+                .is_some_and(|scope| scope.contains_key(&name))
+                .then(|| variable_named(&name));
+        }
+        let name = self.lexical_name_to_store(name)?;
+        self.code.names_enclosing_scope = true;
+        Some(variable_named(&name))
+    }
+
     /// `X::<$x> .= meth`: the store of `meth`'s result to the variable. `true`
     /// when it was compiled.
     // Cost: as `compile_pseudo_stash_store`.
@@ -344,10 +424,6 @@ impl Compiler {
     /// compilation knows it.
     // Cost: O(1).
     pub(super) fn unit_scope_depth(&self) -> Option<usize> {
-        // A method body is compiled without the scopes around it.
-        if self.lexically_in_method {
-            return None;
-        }
         let chain_len = self.enclosing_scopes.len() + self.local_scopes.len();
         chain_len.checked_sub(self.unit_root_index() + 1)
     }
@@ -448,7 +524,12 @@ impl Compiler {
     pub(super) fn scope_name_step_target(&mut self, expr: &Expr) -> Option<Expr> {
         let named = match scalar_subscript_as_variable(expr) {
             Some(Expr::Var(name)) => Some(Expr::Var(self.lexical_name_to_store(name)?)),
-            _ => None,
+            _ => match expr {
+                Expr::Var(name) => plain_lexical_name(name)
+                    .and_then(|name| self.lexical_name_to_store(name))
+                    .map(Expr::Var),
+                _ => None,
+            },
         };
         let variable = named.as_ref().unwrap_or(expr);
         let Expr::Var(name) = variable else {

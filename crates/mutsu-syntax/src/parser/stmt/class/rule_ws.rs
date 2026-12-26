@@ -5,6 +5,15 @@
 /// either side only where one is not already present. Returns the number of
 /// bytes inserted, so a caller applying this at several offsets left-to-right
 /// can keep the later ones in sync (see [`propagate_ws_to_alt_branches`]).
+/// Where the pattern of the lookaround at `start` stands, up to its closing
+/// `>`.
+// Cost: O(n), n = length of the assertion.
+fn lookaround_body(chars: &[char], start: usize) -> Option<std::ops::Range<usize>> {
+    let body = crate::regex_atom_extent::lookaround_body_start(chars, start)?;
+    let end = crate::regex_atom_extent::lookaround_end(chars, body)?;
+    (body < end).then_some(body..end)
+}
+
 fn insert_ws_marker(out: &mut String, pos: usize) -> usize {
     let mut marker = String::new();
     if !out[..pos].ends_with(' ') {
@@ -111,13 +120,13 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
         )
     }
 
+    // A comment is a blank, significant like any other.
+    let pattern = crate::regex_comments::blank_comments(pattern);
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
     let mut i = 0usize;
     let mut in_single = false;
     let mut in_double = false;
-    // `(start, end)` of the line comment most recently copied into `out`.
-    let mut line_comment: Option<(usize, usize)> = None;
     let mut escaped = false;
     let mut in_charclass = false;
     let mut brace_depth = 0usize;
@@ -210,50 +219,41 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
             i += 1;
             continue;
         }
-        // A line comment is regex syntax, not pattern layout.  Preserve its
-        // text and terminating newline while adding rule whitespace: dropping
-        // the newline makes the comment consume every following atom in the
-        // generated pattern (for example `rule ruleset { <!after '@'> # ...
-        // <selectors> ... }`).  Embedded `#` backtick comments end at their
-        // matching delimiter and may be followed by more pattern text.
-        if c == '#' && !in_single && !in_double && brace_depth == 0 && angle_depth == 0 {
-            let comment_start = out.len();
-            out.push(c);
-            i += 1;
-            if chars.get(i) == Some(&'`') {
-                out.push('`');
-                i += 1;
-                if let Some(&open) = chars.get(i)
-                    && let Some(close) = crate::parser::helpers::matching_bracket(open)
-                {
-                    let mut depth = 1usize;
-                    out.push(open);
-                    i += 1;
-                    while i < chars.len() {
-                        let ch = chars[i];
-                        out.push(ch);
-                        i += 1;
-                        if ch == open {
-                            depth += 1;
-                        } else if ch == close {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                    }
-                }
-            } else {
-                while i < chars.len() {
-                    let ch = chars[i];
-                    out.push(ch);
-                    i += 1;
-                    if ch == '\n' {
-                        break;
-                    }
-                }
-                line_comment = Some((comment_start, out.len()));
+        if !in_single && !in_double && brace_depth == 0 && angle_depth == 0 {
+            // `$( … )` / `@( … )` holds code, whose blanks are not layout of
+            // the pattern.
+            if matches!(c, '$' | '@') && chars.get(i + 1) == Some(&'(') {
+                let end = crate::regex_atom_extent::atom_end(&chars, i).min(chars.len());
+                out.extend(chars[i..end].iter());
+                i = end;
+                continue;
             }
+            // `<(` and `)>` mark where the match starts and ends, `<<` and `>>`
+            // are word boundaries; they open no assertion and no group.
+            if matches!(
+                (c, chars.get(i + 1)),
+                ('<', Some('(' | '<')) | (')' | '>', Some('>'))
+            ) {
+                out.extend(chars[i..i + 2].iter());
+                i += 2;
+                continue;
+            }
+        }
+        // The body of a lookaround is a pattern of its own, in which the
+        // blanks count too: `<?before a b>` looks for "a b", not for "ab".
+        if c == '<'
+            && sigspace
+            && !in_single
+            && !in_double
+            && brace_depth == 0
+            && angle_depth == 0
+            && let Some(body) = lookaround_body(&chars, i)
+        {
+            out.extend(chars[i..body.start].iter());
+            let source: String = chars[body.clone()].iter().collect();
+            out.push_str(&inject_implicit_rule_ws(&source));
+            out.push('>');
+            i = body.end + 1;
             continue;
         }
         // Track brace depth to skip ws injection inside code blocks { ... }
@@ -397,12 +397,7 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
                 i = j;
                 continue;
             }
-            // Text of a line comment that ends `out` is not pattern: a `?` or
-            // `*` closing it is not a quantifier, and the term before it is
-            // still the previous atom.
-            let after_comment = line_comment.filter(|&(_, end)| end == out.len());
-            let scan_end = after_comment.map_or(out.len(), |(start, _)| start);
-            let prev = out[..scan_end].chars().rev().find(|ch| !ch.is_whitespace());
+            let prev = out.chars().rev().find(|ch| !ch.is_whitespace());
             // `should_insert`'s prev-position rules recognize `|`, `(`, `[`,
             // `{`, `^`, `<`, `%` as syntax that suppresses the following
             // `<.ws>`. When the character we just read from `out` was
@@ -413,14 +408,15 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
             // which matches none of `should_insert`'s next-position arms.
             let prev = prev.map(|p| {
                 if matches!(p, '|' | '(' | '[' | '{' | '^' | '<' | '%' | '=')
-                    && last_char_is_escaped(&out)
+                    && (last_char_is_escaped(&out) || out.trim_end().ends_with("<<"))
                 {
                     'x'
                 } else {
                     p
                 }
             });
-            let next = chars[j..].iter().copied().find(|ch| !ch.is_whitespace());
+            // A `>` here starts a `>>`, an atom like any other.
+            let next = chars.get(j).map(|&ch| if ch == '>' { 'x' } else { ch });
             if let Some(p) = prev {
                 // Whitespace before any `$` is significant and becomes `<.ws>`:
                 // before a term (`$<name>=…`, `$0`, `$var`) as before any atom,
@@ -433,15 +429,11 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
                 // consume trailing input whitespace exactly like the `<.ws>`
                 // between 'a' and 'b' does.
                 let n = next.unwrap_or('\0');
-                if after_comment.is_none()
-                    && super::rule_ws_quantified::is_quantifier_start(next)
+                if super::rule_ws_quantified::is_quantifier_start(next)
                     && super::rule_ws_quantified::wrap_last_atom_with_ws(&mut out)
                 {
                     // `<item> +`: the whitespace repeats with the atom.
-                } else if after_comment.is_none()
-                    && out.trim_end().ends_with("**")
-                    && !last_char_is_escaped(&out)
-                {
+                } else if out.trim_end().ends_with("**") && !last_char_is_escaped(&out) {
                     // `a ** 1..3`: the whitespace between `**` and its count
                     // is layout inside the quantifier, not sigspace.
                     if !out.ends_with(' ') {
@@ -455,11 +447,7 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
                     out.push(' ');
                 } else if should_insert(p, n) {
                     let escaped = last_char_is_escaped(&out);
-                    if after_comment.is_none() {
-                        super::rule_ws_quantified::mark_backtracking_before_ws(
-                            &mut out, next, escaped,
-                        );
-                    }
+                    super::rule_ws_quantified::mark_backtracking_before_ws(&mut out, next, escaped);
                     if !out.ends_with(' ') && !out.is_empty() {
                         out.push(' ');
                     }

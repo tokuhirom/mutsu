@@ -107,26 +107,17 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
                 let r = skip_balanced_parens(r);
                 let (r, _) = ws(r)?;
                 rest = r;
-            } else if matches!(
-                trait_name.as_str(),
-                "ok" | "required"
-                    | "readonly"
-                    | "repr"
-                    | "default"
-                    | "raw"
-                    | "built"
-                    | "copy"
-                    | "DEPRECATED"
-                    | "nodal"
-                    | "pure"
-            ) {
-                // Known lowercase trait keywords are skipped (RoleDecl has no
+            } else if matches!(trait_name.as_str(), "repr" | "DEPRECATED") {
+                // These two are skipped (RoleDecl has no
                 // dedicated `repr` field, unlike ClassDecl — this only makes
                 // `is repr<...>`/`is repr(...)` parse, matching the
                 // pre-existing paren-only behaviour of silently discarding
                 // the value rather than newly wiring it into trait_mod:<is>
                 // dispatch, which would misfire on unrelated user-defined
                 // trait_mod:<is> candidates that don't accept a `:$repr`).
+                if trait_name == "repr" {
+                    super::class_decl::repr_name(r)?;
+                }
                 let r = if r.starts_with('<') {
                     parse_trait_angle_arg(r)?.0
                 } else {

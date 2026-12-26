@@ -48,6 +48,23 @@ const ENUM_AND_SUBSET_TRAITS: &[&str] = &[
     "implementation-detail",
 ];
 
+/// The `is` traits rakudo's setting takes on a class, grammar, role, module or
+/// package, or refuses for another reason than being unknown.
+const PACKAGE_TRAITS: &[&str] = &[
+    "rw",
+    "hidden",
+    "export",
+    "DEPRECATED",
+    "implementation-detail",
+    "repr",
+    "ctype",
+    "unsigned",
+    "nativesize",
+    "array_type",
+    "leading_docs",
+    "trailing_docs",
+];
+
 /// The `is` traits NativeCall takes on a routine.
 const NATIVE_TRAITS: &[&str] = &["native", "symbol", "nativeconv", "encoded", "mangled"];
 
@@ -92,6 +109,9 @@ struct Handlers {
     /// A handler may come from where the walk cannot see, or takes any trait.
     open: bool,
     uses_test: bool,
+    /// A candidate asks for no trait by name: a trait may be its positional
+    /// argument.
+    positional: bool,
     /// The trait names the unit's own candidates take, wherever declared.
     taken: HashSet<String>,
 }
@@ -100,6 +120,13 @@ impl Handlers {
     /// Note the traits a candidate with the parameters `params` takes.
     // Cost: O(p), p = parameters, nested aliases included.
     fn add(&mut self, params: &[ParamDef]) {
+        self.positional |= !params.iter().any(|param| param.named && param.required);
+        self.add_names(params);
+    }
+
+    /// Note the names `params` binds, those of nested aliases too.
+    // Cost: O(p), p = parameters, nested aliases included.
+    fn add_names(&mut self, params: &[ParamDef]) {
         for param in params {
             if param.slurpy || param.double_slurpy {
                 self.open = true;
@@ -108,7 +135,7 @@ impl Handlers {
                 let name = param.name.trim_start_matches(['$', '@', '%', '&']);
                 self.taken.insert(name.to_string());
                 if let Some(aliases) = &param.sub_signature {
-                    self.add(aliases);
+                    self.add_names(aliases);
                 }
             }
         }
@@ -175,10 +202,40 @@ struct UnknownTraits<'a> {
     interp: &'a Interpreter,
     handlers: Handlers,
     declared: Handlers,
+    /// For the code of an `EVAL`: the handlers the code around it can reach,
+    /// gathered when a trait is not one of the unit's.
+    outer: Option<std::cell::OnceCell<Handlers>>,
     /// The types the unit declares.
     own_types: HashSet<String>,
     line: i64,
     found: Option<RuntimeError>,
+}
+
+/// The metaclass of a type declaration.
+#[derive(Clone, Copy)]
+enum TypeHow {
+    Class,
+    Grammar,
+    Role,
+    Module,
+    Package,
+    Enum,
+    Subset,
+}
+
+impl TypeHow {
+    // Cost: O(1).
+    fn name(self) -> &'static str {
+        match self {
+            TypeHow::Class => "Metamodel::ClassHOW",
+            TypeHow::Grammar => "Metamodel::GrammarHOW",
+            TypeHow::Role => "Metamodel::ParametricRoleHOW",
+            TypeHow::Module => "Metamodel::ModuleHOW",
+            TypeHow::Package => "Metamodel::PackageHOW",
+            TypeHow::Enum => "Metamodel::EnumHOW",
+            TypeHow::Subset => "Metamodel::SubsetHOW",
+        }
+    }
 }
 
 impl UnknownTraits<'_> {
@@ -203,7 +260,100 @@ impl UnknownTraits<'_> {
             && !name.starts_with("DEPRECATED:")
             && !crate::qualified::is_qualified_str(name)
             && !self.own_types.contains(name)
-            && !(name.starts_with(char::is_uppercase) && self.interp.may_name_declaration_type(name))
+            && !((self.outer.is_some() || name.starts_with(char::is_uppercase))
+                && self.interp.may_name_declaration_type(name))
+            && !self.outer_takes(name)
+    }
+
+    /// Whether a handler of the code around an `EVAL` may take the trait.
+    // Cost: O(1), once O(f) to gather them, f = registered routines.
+    fn outer_takes(&self, name: &str) -> bool {
+        let Some(outer) = &self.outer else {
+            return false;
+        };
+        let outer = outer.get_or_init(|| self.interp.reachable_is_handlers());
+        // NativeCall's own traits are applied without a handler.
+        outer.open || outer.taken.contains(name) || NATIVE_TRAITS.contains(&name)
+    }
+
+    /// An unknown trait of a type is taken for a parent.
+    // Cost: O(t), t = the type's traits.
+    fn check_type(&mut self, name: Symbol, traits: &[(String, Option<Expr>)], core: &[&str]) {
+        for (parent, _) in traits {
+            if !core.contains(&parent.as_str())
+                && !crate::ast::will_complain::is_entry(parent)
+                && self.is_unknown(parent)
+            {
+                self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
+            }
+        }
+    }
+
+    /// Refuses a trait rakudo's setting knows and the metaobject `how` of the
+    /// type `name` has no method for (`module M is rw`). `built_in` are the
+    /// names of the traits it takes.
+    // Cost: O(t), t = the type's traits; O(f) once in an `EVAL`, f =
+    // registered routines.
+    fn check_unsupported(
+        &mut self,
+        name: Symbol,
+        traits: &[(String, Option<Expr>)],
+        how: TypeHow,
+    ) {
+        for (written, _) in traits {
+            let written = written.as_str();
+            if self.may_take(written) {
+                continue;
+            }
+            let packagelike = !matches!(how, TypeHow::Class | TypeHow::Grammar | TypeHow::Role);
+            let method = match written {
+                // An enum's values may be marked.
+                "rw" if matches!(how, TypeHow::Enum) => continue,
+                "rw" | "hidden" | "ctype" | "unsigned" | "nativesize"
+                    if packagelike || !matches!(written, "rw" | "hidden") =>
+                {
+                    format!("set_{written}")
+                }
+                "repr" => {
+                    let kind = match how {
+                        TypeHow::Module => "module",
+                        TypeHow::Package => "package",
+                        _ => continue,
+                    };
+                    self.report(RuntimeError::new(format!(
+                        "'{kind}' does not support custom representations"
+                    )));
+                    continue;
+                }
+                _ if packagelike
+                    && written.starts_with(char::is_uppercase)
+                    && written != "DEPRECATED"
+                    && (self.own_types.contains(written)
+                        || self.interp.may_name_declaration_type(written)) =>
+                {
+                    "add_parent".to_string()
+                }
+                _ => continue,
+            };
+            self.report(match how {
+                TypeHow::Enum if method == "add_parent" => {
+                    RuntimeError::new(format!("Base type has already been set for {name}"))
+                }
+                _ => RuntimeError::meta_method_not_found(&method, how.name()),
+            });
+        }
+    }
+
+    /// Whether a handler of the program may take the trait `name`, one the
+    /// setting knows too.
+    // Cost: as `outer_takes`.
+    fn may_take(&self, name: &str) -> bool {
+        let takes = |handlers: &Handlers| handlers.positional || handlers.taken.contains(name);
+        takes(&self.declared)
+            || self.outer.as_ref().is_some_and(|outer| {
+                let outer = outer.get_or_init(|| self.interp.reachable_is_handlers());
+                outer.open || takes(outer)
+            })
     }
 
     fn check_routine<'n>(&mut self, traits: impl IntoIterator<Item = &'n String>, declaring: &str) {
@@ -250,7 +400,10 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                     // `box_target` is read by the class's composition, and
                     // `has $.b is buf8` names a type.
                     let buffer = *sigil == '$' && crate::known_types::buf_type_alias(name).is_some();
-                    if kind == "is" && !buffer && name != "box_target" && self.is_unknown(name) {
+                    if kind == "is"
+                        && !buffer
+                        && !matches!(name.as_str(), "box_target" | "leading_docs")
+                        && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, "an attribute"));
                     }
                 }
@@ -270,26 +423,56 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                     }
                 }
             }
-            // An unknown trait of a type is taken for a parent.
             Stmt::EnumDecl {
                 name, custom_traits, ..
             }
             | Stmt::SubsetDecl {
                 name, custom_traits, ..
             } => {
-                for (parent, _) in custom_traits {
-                    if !ENUM_AND_SUBSET_TRAITS.contains(&parent.as_str()) && self.is_unknown(parent)
-                    {
-                        self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
-                    }
-                }
+                let how = match stmt {
+                    Stmt::EnumDecl { .. } => TypeHow::Enum,
+                    _ => TypeHow::Subset,
+                };
+                self.check_unsupported(*name, custom_traits, how);
+                self.check_type(*name, custom_traits, ENUM_AND_SUBSET_TRAITS);
+            }
+            Stmt::RoleDecl {
+                name, custom_traits, ..
+            } => {
+                self.check_unsupported(*name, custom_traits, TypeHow::Role);
+                self.check_type(*name, custom_traits, PACKAGE_TRAITS);
+            }
+            Stmt::Package {
+                name,
+                custom_traits,
+                kind,
+                ..
+            } => {
+                let how = match kind {
+                    crate::ast::PackageKind::Module => TypeHow::Module,
+                    crate::ast::PackageKind::Package => TypeHow::Package,
+                    crate::ast::PackageKind::Grammar => TypeHow::Grammar,
+                };
+                self.check_unsupported(*name, custom_traits, how);
+                self.check_type(*name, custom_traits, PACKAGE_TRAITS);
             }
             Stmt::ClassDecl {
                 name,
                 parents,
                 does_parents,
+                custom_traits,
+                is_native,
+                is_grammar,
                 ..
             } => {
+                if !is_native {
+                    let how = match is_grammar {
+                        true => TypeHow::Grammar,
+                        false => TypeHow::Class,
+                    };
+                    self.check_unsupported(*name, custom_traits, how);
+                }
+                self.check_type(*name, custom_traits, PACKAGE_TRAITS);
                 let mut seen = HashSet::new();
                 for parent in parents {
                     // A trait whose handler comes later names a parent here.
@@ -301,8 +484,10 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                     {
                         self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
                     }
-                    // A role may be composed again.
-                    if !seen.insert(parent) && !does_parents.contains(parent) {
+                    // A role may be composed again, and a trait applied again.
+                    let is_type = self.own_types.contains(parent)
+                        || self.interp.may_name_declaration_type(parent);
+                    if !seen.insert(parent) && is_type && !does_parents.contains(parent) {
                         self.report(super::registration_class_parents::repeated_parent_error(
                             &name.resolve(),
                             parent,
@@ -349,6 +534,48 @@ impl Interpreter {
     /// Refuses a mainline with a trait nothing takes, at its declaration.
     // Cost: O(n), n = size of the unit's AST.
     pub(crate) fn check_mainline_unknown_traits(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
+        self.check_unknown_traits(stmts, false)
+    }
+
+    /// The same for the code of an `EVAL`, which reaches the handlers of the
+    /// code around it too (#24578).
+    // Cost: O(n), n = size of the unit's AST; O(f) more, f = registered
+    // routines, when a trait is not one of the unit's or of the setting.
+    pub(super) fn check_eval_unknown_traits(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
+        self.check_unknown_traits(stmts, true)
+    }
+
+    /// The `trait_mod:<is>` handlers registered now, by the traits they take.
+    /// One the registry does not hold (an import bound in a block, or by a
+    /// `sub EXPORT`) may take any.
+    // Cost: O(f), f = registered routines.
+    fn reachable_is_handlers(&self) -> Handlers {
+        let family = crate::sym!("trait_mod:<is>");
+        let mut handlers = Handlers {
+            open: self.imported_trait_dispatcher(family.as_str()).is_some()
+                || self.lexical_trait_dispatcher(family).is_some(),
+            ..Default::default()
+        };
+        for (key, def) in self.types.routines().functions.iter_materialized() {
+            if dispatch_resolve::function_key_base_sym(*key) == family {
+                handlers.add(&def.param_defs);
+            }
+        }
+        handlers
+    }
+
+    /// The `is` traits a declaration in the code of an `EVAL` may name, or
+    /// `None` when they are not all known.
+    // Cost: O(n + f), n = size of the unit's AST, f = registered routines.
+    pub(super) fn eval_is_traits(&self, stmts: &[Stmt]) -> Option<HashSet<String>> {
+        let mut taken = unit_is_traits(stmts)?;
+        let outer = self.reachable_is_handlers();
+        taken.extend(outer.taken);
+        (!outer.open).then_some(taken)
+    }
+
+    // Cost: as its two callers.
+    fn check_unknown_traits(&self, stmts: &[Stmt], in_eval: bool) -> Result<(), RuntimeError> {
         let mut handlers = Handlers::default();
         walk_stmts(&mut handlers, stmts);
         if handlers.open {
@@ -358,6 +585,7 @@ impl Interpreter {
             interp: self,
             handlers,
             declared: Handlers::default(),
+            outer: in_eval.then(Default::default),
             own_types: crate::runtime::eval_check::unit_declared_types(stmts).types,
             line: 0,
             found: None,

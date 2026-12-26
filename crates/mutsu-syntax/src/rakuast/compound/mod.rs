@@ -26,7 +26,6 @@ pub static TMP_INDEX_COUNTER: AtomicUsize = AtomicUsize::new(0);
 use expansion::*;
 pub(super) use expansion::{hoist_dimensions, hoist_inner_subscripts, subscript_declaration};
 use op::*;
-use set::*;
 
 /// A compound-lowering failure as the runtime error `EVAL` raises.
 // Cost: O(n), n = length of the message.
@@ -39,12 +38,8 @@ pub fn runtime_error(error: PError) -> ParseFailure {
 /// scalar form, or the general expansion.
 // Cost: O(n), n = size of the target and source.
 pub fn expand_compound_assign_expr(lhs: Expr, op: &str, rhs: Expr) -> Result<Expr, String> {
-    let Some(op) = compound_assign_op_from_name(op) else {
-        // `%h<a> ∪= $set`: a set operator has no `CompoundAssignOp`.
-        return set_op_from_spelling(op)
-            .map(|tok| build_set_compound_assign_expr(lhs, tok, rhs))
-            .ok_or_else(|| format!("unknown compound operator: {op}"));
-    };
+    let op = CompoundAssignOp::from_op_name(op)
+        .ok_or_else(|| format!("unknown compound operator: {op}"))?;
     if let Expr::Var(name) = &lhs
         && let Some(short) = short_circuit_compound_assign_expr(name, lhs.clone(), op, rhs.clone())
     {

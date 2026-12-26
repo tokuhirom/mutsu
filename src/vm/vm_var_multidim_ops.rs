@@ -58,6 +58,7 @@ impl Interpreter {
             return Ok(());
         }
         let dims = self.multi_dim_subscript(dims, is_positional)?;
+        let dims = self.dims_as_stored_keys(&target, dims, is_positional)?;
 
         if !is_positional && let Some(result) = self.keyless_multi_dim_read(&target, &dims) {
             self.stack.push(result);
@@ -83,8 +84,7 @@ impl Interpreter {
         // A user class (or a role's pun) with its own `AT-POS` is read the
         // same way: `r[1;2]` is `r.AT-POS(1, 2)` (Dan's `DataFrame`, #21477).
         if is_positional
-            && (matches!(target.view(), ValueView::Mixin(..))
-                || self.instance_has_user_at_pos(&target))
+            && (reads_through_at_pos(&target) || self.instance_has_user_at_pos(&target))
         {
             let result = self.multi_dim_mixin_index_read(&target, &dims)?;
             self.stack.push(result);
@@ -298,6 +298,7 @@ impl Interpreter {
             return Ok(());
         }
         let dims = self.multi_dim_subscript(dims, is_positional)?;
+        let dims = self.dims_as_stored_keys(&target, dims, is_positional)?;
         // A shaped hash (#19283) reads the entry the key list names.
         if !is_positional && let Some(value) = self.shaped_hash_subscript(&target, &dims)? {
             self.stack.push(value);
@@ -314,7 +315,7 @@ impl Interpreter {
         // already dispatches its AT-POS protocol method; call arguments use
         // this bind-capable opcode as well, even when the eventual parameter
         // is not writable, so they must retain the same value semantics.
-        if matches!(target.view(), ValueView::Mixin(..))
+        if reads_through_at_pos(&target)
             || (is_positional && self.instance_has_user_at_pos(&target))
         {
             let result = self.multi_dim_mixin_index_read(&target, &dims)?;
@@ -1265,6 +1266,12 @@ impl Interpreter {
         let dims = self.multi_dim_subscript(dims, is_positional)?;
         let value = self.stack.pop().unwrap_or(Value::NIL);
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        let dims = if !is_positional && dims.iter().any(Self::index_runs_str) {
+            let root = self.subscripted_variable(code, &var_name);
+            self.dims_as_stored_keys(&root, dims, is_positional)?
+        } else {
+            dims
+        };
         // `%h{'a';1}` of a shaped hash names one entry (#19283).
         let shaped_hash = !is_positional
             && self
@@ -2564,6 +2571,15 @@ fn missing_multi_dim_read(rest: &[Value], is_positional: bool) -> Value {
         Some(count) => Value::array((0..count).map(|_| any()).collect()),
         None => any(),
     }
+}
+
+/// Whether a multi-dimensional subscript asks the `AT-POS` of `target`, a
+/// value with a role mixed in. An allomorph is a mixin only in how it is
+/// stored: it is read as the scalar it is.
+// Cost: O(1).
+fn reads_through_at_pos(target: &Value) -> bool {
+    matches!(target.view(), ValueView::Mixin(..))
+        && !crate::value::types::is_plain_allomorph(target)
 }
 
 /// What the dimensions `rest` read below a hash's value that does not do

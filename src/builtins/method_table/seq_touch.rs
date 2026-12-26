@@ -292,7 +292,7 @@ fn lazy(
     }
     // A `.map` / `.grep` nothing has read yet runs its callback as the lazy
     // Seq is read (#24307).
-    if let Some(stream) = interp.map_grep_stream(body) {
+    if let Some(stream) = Interpreter::map_grep_pipe(body) {
         return Some(Ok(stream));
     }
     body.unpulled_iterator()

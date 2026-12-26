@@ -699,6 +699,15 @@ impl Interpreter {
         // the element its FETCH answers, as the read side already does.
         self.fetch_proxy_on_top()?;
         self.seq_subscript_on_top()?;
+        if self.stack.len() >= 2
+            && Self::is_bind_index_value(&self.stack[self.stack.len() - 2])
+            && let Some(refusal) = target_slot
+                .and_then(|slot| self.locals.get(slot as usize))
+                .or_else(|| self.env().get_sym(code.const_sym(name_idx)))
+                .and_then(|root| Self::element_bind_refusal(&root.deref_container(), is_positional))
+        {
+            return Err(refusal);
+        }
         // A user `postcircumfix` candidate decides which element is addressed.
         self.remap_index_through_user_postcircumfix(code, name_idx, is_positional, target_slot)?;
         // A `Failure` key is coerced with `.Str` by `postcircumfix:<{ }>`,
@@ -713,17 +722,13 @@ impl Interpreter {
         // (#13293), the key the read side looks up.
         if !is_positional
             && let Some(last) = self.stack.last()
-            && (Self::key_is_code(last)
-                || matches!(
-                    last.view(),
-                    ValueView::Instance { .. } | ValueView::Mixin(..)
-                ))
+            && Self::index_runs_str(last)
             && let Some(hash) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
         {
             let key = self.stack.pop().unwrap_or(Value::NIL);
-            let key = self.hash_key_through_user_str(&hash, key)?;
+            let key = self.key_to_store(&hash, key)?;
             self.stack.push(key);
         }
         // `self[...] = ...` in a role method names the implicit invocant, not

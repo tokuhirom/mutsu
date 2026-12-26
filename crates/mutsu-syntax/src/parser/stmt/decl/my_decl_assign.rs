@@ -374,7 +374,7 @@ pub(super) fn my_decl_assign_or_default<'a>(
 fn set_compound_assign_op(input: &str) -> Option<(&str, String)> {
     crate::rakuast::compound::set::SET_COMPOUND_OPS
         .iter()
-        .find_map(|(spelling, _)| {
+        .find_map(|(spelling, ..)| {
             let rest = input.strip_prefix(spelling)?.strip_prefix('=')?;
             (!rest.starts_with(['=', '>'])).then(|| (rest, (*spelling).to_string()))
         })

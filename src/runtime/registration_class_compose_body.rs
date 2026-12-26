@@ -657,8 +657,7 @@ impl Interpreter {
         // lexical package for `sub`/`proto` declarations so a bare call from
         // the composed method can find the helper.
         //
-        // `role.methods` is a `HashMap`, so which method comes first differs
-        // from run to run, and a method the runtime synthesizes (a `handles`
+        // A role lists its methods in the order of its body, and a method the runtime synthesizes (a `handles`
         // delegate) carries GLOBAL as its lexical package. Take the first
         // method BY NAME that was declared in some package, and GLOBAL only
         // when every method is: otherwise the body's `sub` declarations ran
@@ -1278,7 +1277,7 @@ impl Interpreter {
                             cx.class_def.attributes.push(attr.clone());
                         }
                     }
-                    for (mname, overloads) in &parent_role.methods {
+                    for (mname, overloads) in parent_role.methods.iter() {
                         // Skip methods declared with `my` scope -- role-private
                         let non_my_overloads: Vec<&MethodDef> =
                             overloads.iter().filter(|md| !md.is_my).collect();

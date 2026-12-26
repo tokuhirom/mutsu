@@ -80,7 +80,12 @@ impl Interpreter {
         args: &[Value],
         positional: bool,
     ) -> Result<Value, RuntimeError> {
-        if let Some(stored) = self.try_accessor_hash_elem_store_lane(args) {
+        let stored = if positional {
+            self.try_accessor_array_elem_store_lane(args)
+        } else {
+            self.try_accessor_hash_elem_store_lane(args)
+        };
+        if let Some(stored) = stored {
             return stored;
         }
         let Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call)) =

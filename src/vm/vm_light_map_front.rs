@@ -34,7 +34,8 @@ impl Interpreter {
     /// Map the elements of `src` through `data` (`arity` elements a call) as
     /// light calls, into `out`. The answer: the first element the loop has to
     /// go on from, or `None` when the map has ended. The caller has already
-    /// sent the callbacks that need a real call elsewhere.
+    /// sent the callbacks that need a real call elsewhere. `elements`: the
+    /// array `src` was read from and the index of its first element there.
     // Cost: O(s + n), s = the block's top-level statements, n = its ops, plus
     // a light call per element; O(1) once this Seq has seen the block decline.
     pub(crate) fn light_map_front(
@@ -44,6 +45,7 @@ impl Interpreter {
         src: &mut LoopSource<'_>,
         slot: &mut MapGrepPlanSlot,
         out: &mut PullOut,
+        elements: Option<&(Value, usize)>,
     ) -> Result<Option<usize>, RuntimeError> {
         let origin = crate::runtime::map_grep_plan::sub_origin(data);
         if slot.light_front == Some((origin, false)) {
@@ -60,6 +62,30 @@ impl Interpreter {
         {
             return Ok(Some(0));
         }
+        // The element a map around this one is at.
+        let outer = block
+            .lists_topic()
+            .then(|| self.topic_state.topic_element.take());
+        let front = self.light_map_items(&mut block, arity, src, out, elements);
+        if let Some(outer) = outer {
+            self.topic_state.topic_element = outer;
+        }
+        if !block.is_live() {
+            slot.light_front = Some((origin, false));
+        }
+        front
+    }
+
+    /// The loop of [`Self::light_map_front`].
+    // Cost: a light call per element.
+    fn light_map_items(
+        &mut self,
+        block: &mut super::vm_closure_light_item::LightItemBlock,
+        arity: usize,
+        src: &mut LoopSource<'_>,
+        out: &mut PullOut,
+        elements: Option<&(Value, usize)>,
+    ) -> Result<Option<usize>, RuntimeError> {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
         let mut i = 0usize;
@@ -72,16 +98,17 @@ impl Interpreter {
             // (#12048).
             out.consumed = consumed_base + i + arity;
             let items = &src.buf[i..i + arity];
-            match self.light_map_item(&mut block, items, &mut out.produced) {
+            block.bind_element(
+                &mut self.topic_state,
+                elements.map(|(array, first)| (array, first + i)),
+            );
+            match self.light_map_item(block, items, &mut out.produced) {
                 Some(last) => {
                     if last? {
                         return Ok(None);
                     }
                 }
-                None => {
-                    slot.light_front = Some((origin, false));
-                    return Ok(Some(i));
-                }
+                None => return Ok(Some(i)),
             }
             i += arity;
         }

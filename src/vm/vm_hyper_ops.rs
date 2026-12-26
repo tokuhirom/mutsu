@@ -248,6 +248,12 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        if let Some(result) =
+            self.hyper_numeric_items(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)
+        {
+            self.stack.push(result);
+            return Ok(());
+        }
         // An object that is `Positional` but not `Iterable` (a NativeCall `CArray`)
         // ties rakudo's three `Hyper` candidates against any other listy operand
         // (`X::Multi::Ambiguous`); against a plain scalar it expands as its `.list`.

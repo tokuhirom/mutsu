@@ -10,7 +10,7 @@ use crate::parser::helpers::{
 use crate::parser::parse_result::{PError, PResult, merge_expected_messages, parse_char};
 use crate::parser::primary::current_line_number;
 use crate::parser::primary::ident::anon_sub::{
-    make_anon_method, parse_anon_method_with_params, parse_anon_sub_with_params, set_anon_sub_rw,
+    make_anon_method, parse_anon_method_with_params, parse_anon_sub_with_params,
 };
 use crate::parser::primary::ident::bare_core_routine::{bare_routine_error, names_core_routine};
 use crate::parser::primary::ident::listop::{
@@ -1603,6 +1603,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // inside a package body it installs `TOP` as a method there,
                 // and the expression evaluates to the method object.
                 return Ok((r_decl, Expr::DoStmt(Box::new(stmt))));
+            } else {
+                crate::parser::stmt::control::refuse_word_after_routine_name(r)?;
             }
         }
         "proto" => {
@@ -3364,25 +3366,7 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         };
         return Ok(Some((r_decl, expr)));
     }
-    if r.starts_with("is ") || r.starts_with("returns ") || r.starts_with("of ") {
-        let at = r;
-        let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
-        crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, at);
-        crate::parser::stmt::sub::refuse_on_non_operator(&traits, "sub", "", at)?;
-        let (r, mut body) = parse_block_body_routine(r)?;
-        crate::ast::routine_trait::attach(&mut body, traits.source_traits);
-        let mut expr = Expr::AnonSub {
-            body,
-            is_rw: traits.is_rw,
-            is_raw: traits.is_raw,
-            is_block: false,
-            doc: Default::default(),
-        };
-        if traits.is_rw {
-            expr = set_anon_sub_rw(expr, true);
-        }
-        return Ok(Some((r, expr)));
-    }
+    crate::parser::stmt::control::refuse_word_after_routine_name(r)?;
     // sub with params: sub ($x, $y) { ... }
     if r.starts_with('(') {
         match parse_anon_sub_with_params(r) {

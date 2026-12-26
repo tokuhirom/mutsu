@@ -96,8 +96,8 @@ impl<'ast> Visit<'ast> for DeclaresSelf {
 // Cost: O(n), n = size of the unit's AST.
 pub(crate) fn check_objectless_self(stmts: &[Stmt]) -> Result<(), RuntimeError> {
     // `$.x` is a call on `self`, but named by the variable.
-    if let Some(variable) = attr_twigils::mainline_attr_twigil(stmts) {
-        return Err(super::system_eval_vars::no_self_error(variable));
+    if let Some((variable, line)) = attr_twigils::mainline_attr_twigil(stmts) {
+        return Err(super::system_eval_vars::no_self_error_at(variable, line));
     }
     let mut scan = ObjectlessSelf::default();
     scan.visit_stmts(stmts);

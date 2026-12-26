@@ -35,6 +35,7 @@ impl Compiler {
                 OutsideScope {
                     names,
                     no_block: frame.no_block,
+                    type_body: frame.type_body.clone(),
                 }
             })
             .collect()
@@ -86,6 +87,7 @@ impl Compiler {
                     .map(|(name, _)| (name.clone(), None))
                     .collect();
                 frame.no_block = scope.no_block;
+                frame.type_body.clone_from(&scope.type_body);
                 Rc::new(frame)
             })
             .collect();

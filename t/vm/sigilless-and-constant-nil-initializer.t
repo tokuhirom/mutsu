@@ -28,7 +28,7 @@ constant $c = Nil;
 is $c.raku, 'Nil', 'constant $c = Nil is Nil';
 
 constant \q = Nil;
-is q.raku, 'Nil', 'constant \q = Nil is Nil';
+is q.raku, 'Nil', 'constant q = Nil is Nil';
 
 # The untouched paths keep their own defaults.
 my $plain;

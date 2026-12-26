@@ -65,8 +65,23 @@ fn str_(target: &Value, _args: &[Value]) -> Answer {
 /// row above and the string-context coercion of `~` / `eq`
 /// (`coerce_stringy_operand`), which used to reach it only through a full
 /// method dispatch (#17331).
-// Cost: O(n), n = chars of the identity text.
+// Cost: O(1) when the text is held as a `Str`; else O(n), n = its chars.
 pub(crate) fn objat_str(target: &Value) -> Option<Value> {
+    // The text as the instance holds it: shared, not copied.
+    if let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = target.view()
+    {
+        let map = attributes.as_map();
+        if map.is_objat_instance(class_name.as_str())
+            && let Some(text) = map.get(crate::sym!("WHICH"))
+            && text.is_str_value()
+        {
+            return Some(text.clone());
+        }
+    }
     let (class, which) = objat(target)?;
     Some(Value::str(which.unwrap_or_else(|| format!("{class}()"))))
 }

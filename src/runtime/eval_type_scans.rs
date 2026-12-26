@@ -638,12 +638,21 @@ impl<'a> TypeArgs<'a> {
         scan
     }
 
-    /// Judges the parents of the classes of the mainline `stmts` too. The
-    /// code of an `EVAL` may reach trait handlers outside it, so its parents
-    /// are judged when its classes are registered.
+    /// Judges the parents of the classes of the mainline `stmts` too.
     // Cost: O(n), n = size of the unit's AST.
     pub(super) fn judging_parents(mut self, stmts: &[Stmt]) -> Self {
         self.class_traits = super::unknown_traits::unit_is_traits(stmts);
+        self
+    }
+
+    /// [`Self::judging_parents`] for the code of an `EVAL`, which may reach
+    /// trait handlers outside it (#24578).
+    // Cost: O(n), n = size of the unit's AST; O(f) more, f = registered
+    // routines, when the unit declares a type.
+    pub(super) fn judging_eval_parents(mut self, stmts: &[Stmt]) -> Self {
+        if !self.pending.is_empty() {
+            self.class_traits = self.interp.eval_is_traits(stmts);
+        }
         self
     }
 

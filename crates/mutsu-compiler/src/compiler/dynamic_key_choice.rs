@@ -150,11 +150,7 @@ impl Compiler {
         let Some(name) = self.lexical_name_to_store(name) else {
             return false;
         };
-        let variable = match name.split_at_checked(1) {
-            Some(("@", name)) => Expr::ArrayVar(name.to_string()),
-            Some(("%", name)) => Expr::HashVar(name.to_string()),
-            _ => Expr::Var(name),
-        };
+        let variable = super::pseudo_stash_store::variable_named(&name);
         self.code.names_enclosing_scope = true;
         self.compile_expr(&variable);
         true

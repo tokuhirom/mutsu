@@ -50,7 +50,7 @@ pub(crate) struct SecondUnits {
     need_only: HashSet<String>,
     /// The packages of `GLOBAL` whose name `merge-symbols` gave to a second
     /// unit's.
-    replaced: HashSet<Symbol>,
+    pub(super) replaced: HashSet<Symbol>,
 }
 
 /// The `GLOBAL` routines [`Interpreter::hide_first_unit_routines`] set aside.
@@ -395,6 +395,7 @@ impl Interpreter {
                     .write_guard()
                     .replaced
                     .insert(name);
+                self.publish_merged_package_name(name);
             }
             self.bind_package_stash_entry(
                 parent.as_str(),
@@ -403,6 +404,22 @@ impl Interpreter {
             );
         }
         Some(Ok(Value::NIL))
+    }
+
+    /// Let `name` resolve in the code that runs `merge-symbols`: the first
+    /// unit's load published the name as its own, and nothing merged that
+    /// unit.
+    // Cost: O(1) expected, plus the tables' copy-on-write.
+    fn publish_merged_package_name(&mut self, name: Symbol) {
+        let importer = self.executing_unit_sym_for_module_load();
+        let mut visibility = self.module.world.module_visibility.write_guard();
+        if visibility.module_name_providers.contains_key(&name) {
+            crate::runtime::cow_table_mut(&mut visibility.module_name_providers).remove(&name);
+        }
+        crate::runtime::cow_table_mut(&mut visibility.compunit_visible_packages)
+            .entry(importer)
+            .or_default()
+            .insert(name.resolve().to_string());
     }
 }
 

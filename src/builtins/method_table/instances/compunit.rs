@@ -260,10 +260,9 @@ fn globalish_package(
     } else {
         package
     };
-    // A file-system unit's GLOBAL is the program's: the stash also names the
-    // unit, so merging it publishes that unit's symbols (`merge_module_globalish`).
-    if symbols.is_none()
-        && let Some(Some(unit)) = attr(target, "unit-name")
+    // The stash also names the unit, so merging it publishes that unit's
+    // symbols (`merge_module_globalish`).
+    if let Some(Some(unit)) = attr(target, "unit-name")
         && let ValueView::Instance { attributes, .. } = package.view()
     {
         attributes.insert("globalish-module", unit);

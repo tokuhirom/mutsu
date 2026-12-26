@@ -837,7 +837,14 @@ impl Compiler {
             .collect();
         names.sort_unstable();
         names.dedup();
+        let type_terms = names
+            .iter()
+            .filter_map(|name| crate::term_names::term_spelling(name))
+            .filter(|term| self.bareword_names_type(&Expr::BareWord(term.to_string())))
+            .map(str::to_string)
+            .collect();
         let site = crate::opcode::EvalScope {
+            type_terms,
             code_vars: self.code_vars_called_by_name(&names),
             names,
             routines: self.lexsubs_in_scope(),
