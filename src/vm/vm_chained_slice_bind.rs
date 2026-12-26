@@ -72,19 +72,18 @@ impl Interpreter {
             return Ok(ChainedSliceBind::NotASlice);
         };
         // A missing container comes into being with the bind.
-        let takes_bind =
-            container.is_none_or(|c| match c.deref_container().descalarize().view() {
-                ValueView::Nil | ValueView::Package(_) => true,
-                ValueView::Array(_, kind) => {
-                    positional
-                        && !matches!(
-                            kind,
-                            crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
-                        )
-                }
-                ValueView::Hash(_) => !positional,
-                _ => false,
-            });
+        let takes_bind = container.is_none_or(|c| match c.deref_container().descalarize().view() {
+            ValueView::Nil | ValueView::Package(_) => true,
+            ValueView::Array(_, kind) => {
+                positional
+                    && !matches!(
+                        kind,
+                        crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+                    )
+            }
+            ValueView::Hash(_) => !positional,
+            _ => false,
+        });
         if !takes_bind {
             return Ok(ChainedSliceBind::Refused);
         }

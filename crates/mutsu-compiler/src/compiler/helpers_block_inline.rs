@@ -575,8 +575,7 @@ impl Compiler {
                     // the bound variable back as the block's value.
                     Stmt::VarDecl {
                         name, marks, bind, ..
-                    } if (marks.bound || bind.is_some()) && !name.starts_with(['@', '%']) =>
-                    {
+                    } if (marks.bound || bind.is_some()) && !name.starts_with(['@', '%']) => {
                         self.compile_stmt(stmt);
                         self.emit_get_named_var(name);
                         self.pop_dynamic_scope_lexical(saved);

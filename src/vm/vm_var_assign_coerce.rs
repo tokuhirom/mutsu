@@ -686,9 +686,7 @@ impl Interpreter {
                 build_items(self, items.iter().cloned().collect(), nil_value)?
             }
             // `my %h = 1..3` has three elements, as `my %h = 1, 2, 3` does.
-            _ if let Some(list) =
-                crate::vm::vm_var_assign_index_named::finite_int_range_as_list(&value) =>
-            {
+            _ if let Some(list) = runtime::utils::finite_range_list(&value) => {
                 build_items(self, runtime::utils::value_to_list(&list), nil_value)?
             }
             // A single bare scalar, type object or `Nil` assigned to a hash is
