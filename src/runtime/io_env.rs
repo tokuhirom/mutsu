@@ -707,41 +707,56 @@ impl Interpreter {
     /// result, no warning). All other values use the ordinary
     /// `to_string_value` encoding. Object hashes (typed keys) do NOT reach here
     /// — they key by `.WHICH` and keep the type object. `Nil` and a code object
-    /// warn too: the first is the empty string, the second its name.
+    /// warn too: the first is the empty string, the second its name. An object
+    /// whose class or role has a `Str` of its own is named by that.
     // Cost: O(n), n = chars of the key, plus the user's `.Str`.
     pub(crate) fn plain_hash_key(
         &mut self,
         val: &Value,
     ) -> Result<String, RuntimeError> {
+        Ok(match self.coerced_hash_key(val)? {
+            Some(word) => word,
+            None => val.to_string_value(),
+        })
+    }
+
+    /// [`Self::plain_hash_key`] for a key whose `.Str` runs code or warns;
+    /// `None` for one that renders as any value does.
+    // Cost: O(n), n = chars of the key, plus the user's `.Str`.
+    pub(crate) fn coerced_hash_key(
+        &mut self,
+        val: &Value,
+    ) -> Result<Option<String>, RuntimeError> {
         if let ValueView::Package(name) = val.view() {
             let cn = name.resolve();
             if self.has_user_method(&cn, "Stringy")
                 && let Ok(r) = self.call_method_with_values(val.clone(), "Stringy", vec![])
             {
-                return Ok(r.to_string_value());
+                return Ok(Some(r.to_string_value()));
             }
             if self.has_user_method(&cn, "Str")
                 && let Ok(r) = self.call_method_with_values(val.clone(), "Str", vec![])
             {
-                return Ok(r.to_string_value());
+                return Ok(Some(r.to_string_value()));
             }
-            return Ok(self
-                .warn_type_object_string_context(&cn, false)?
-                .to_string_value());
+            return Ok(Some(
+                self.warn_type_object_string_context(&cn, false)?
+                    .to_string_value(),
+            ));
         }
         if val.is_nil() {
             let word = self.raise_resumable_warning(
                 "Use of Nil in string context",
                 Value::str_from(""),
             )?;
-            return Ok(word.to_string_value());
+            return Ok(Some(word.to_string_value()));
         }
         if Self::key_is_code(val)
             && let Some(word) = self.code_str(val)
         {
-            return Ok(word?.to_string_value());
+            return Ok(Some(word?.to_string_value()));
         }
-        Ok(val.to_string_value())
+        Ok(self.object_key_str(val)?.map(|word| word.to_string_value()))
     }
 
     /// Whether a hash key is a code object, a regex included.
@@ -754,7 +769,11 @@ impl Interpreter {
     /// its `.Str` may run code or warn.
     // Cost: O(1).
     pub(crate) fn key_runs_str(key: &Value) -> bool {
-        matches!(key.view(), ValueView::Package(_)) || key.is_nil() || Self::key_is_code(key)
+        matches!(
+            key.view(),
+            ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Mixin(..)
+        ) || key.is_nil()
+            || Self::key_is_code(key)
     }
 
     /// Build a `Hash` from a flat item list (`my %h = (...)`, `%(...)`, `Hash(...)`),
@@ -780,14 +799,15 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let items = Self::expand_hash_subclasses(items);
         crate::runtime::utils::build_hash_from_items_with_key_coercion(items, nil_value, |kk| {
-            if Self::key_runs_str(kk) {
-                Ok((self.plain_hash_key(kk)?, false))
-            } else {
-                Ok((
-                    Value::hash_key_encode(kk),
-                    !matches!(kk.view(), ValueView::Str(_)),
-                ))
+            if Self::key_runs_str(kk)
+                && let Some(word) = self.coerced_hash_key(kk)?
+            {
+                return Ok((word, false));
             }
+            Ok((
+                Value::hash_key_encode(kk),
+                !matches!(kk.view(), ValueView::Str(_)),
+            ))
         })
     }
 

@@ -441,6 +441,19 @@ impl Interpreter {
                 None => bound.clone(),
             })
         };
+        let inherited = role
+            .ancestor_arguments
+            .iter()
+            .map(|(ancestor, arguments)| {
+                let filled = fill_role_arguments(arguments, &parent_names, &parent_values);
+                (ancestor.clone(), filled)
+            });
+        cx.role_def.ancestor_arguments.extend(
+            (!bound.is_empty())
+                .then(|| (base_role_name.to_string(), bound.clone()))
+                .into_iter()
+                .chain(inherited),
+        );
         for attr in &role.attributes {
             if cx
                 .role_def
@@ -552,8 +565,7 @@ impl Interpreter {
             };
             cx.role_def
                 .methods
-                .entry(mname)
-                .or_default()
+                .or_default(&mname)
                 .extend(composed);
         }
         Ok(())

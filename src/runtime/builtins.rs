@@ -256,6 +256,16 @@ impl Interpreter {
         if let Some(op) = name.strip_prefix("nqp::") {
             return self.dispatch_nqp_op(op, &args);
         }
+        if self.types.has_any_wrap_chains()
+            && !args
+                .iter()
+                .any(|arg| matches!(arg.view(), ValueView::Pair(..)))
+            && !self.has_function(name)
+            && let Some(result) =
+                self.call_wrapped_method_of_core_sub(crate::symbol::Symbol::intern(name), args.clone())
+        {
+            return result;
+        }
         self.call_function_arms(name, args, Some(site))
     }
 

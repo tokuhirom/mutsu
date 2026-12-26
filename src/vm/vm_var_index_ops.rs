@@ -463,7 +463,7 @@ impl Interpreter {
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
         let index = if is_positional {
             self.itemized_as_single_subscript(index, true)?
-        } else if matches!(index.view(), ValueView::Instance { .. }) || Self::key_is_code(&index) {
+        } else if Self::index_runs_str(&index) {
             // An object is the key its `.Str` names, as on the plain read.
             self.hash_key_through_user_str(&target, index)?
         } else {
@@ -1273,15 +1273,12 @@ impl Interpreter {
         {
             return Err(RuntimeError::cannot_lazy("elems"));
         }
-        // `$parts[*]` lists the three part pairs, although `.elems` is 1.
         if is_positional
             && matches!(index.view(), ValueView::Whatever)
-            && matches!(target.view(), ValueView::Instance { class_name, .. }
-                if class_name == crate::sym!("IO::Path::Parts"))
-            && let Some(pairs) =
-                crate::builtins::method_table::io_concurrency::io_path_parts::all_pairs(&target)
+            && matches!(target.view(), ValueView::Instance { .. })
+            && let Some(elements) = self.iterated_whatever_slice(&target)?
         {
-            self.stack.push(Value::array(pairs));
+            self.stack.push(elements);
             return Ok(());
         }
         // `Pkg::{*}` / `$stash{*}`: a stash is a Map of its symbols, so the
@@ -1734,6 +1731,12 @@ impl Interpreter {
             )
         } else {
             index
+        };
+        // The keys a lazy or deferred list yielded just now.
+        let index = if is_positional || !matches!(index.view(), ValueView::Array(..)) {
+            index
+        } else {
+            self.hash_key_through_user_str(&target, index)?
         };
         // Itemized arrays ($[...]) used as indices should be numified (for
         // positional access) or stringified (for associative access) rather

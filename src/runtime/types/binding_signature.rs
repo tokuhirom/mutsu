@@ -1871,7 +1871,7 @@ impl Interpreter {
                                 format!("@{}", pd.name)
                             };
                             self.bind_param_value(&key, lazy_value.clone());
-                            self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
+                            self.bind_param_type_constraint(&key, self.param_container_type(pd).as_deref());
                         }
                     }
                     self.check_where_constraint_against_value(pd, &lazy_value)?;
@@ -2102,7 +2102,7 @@ impl Interpreter {
                     };
                     let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
                     self.bind_param_value(&key, assigned);
-                    self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
+                    self.bind_param_type_constraint(&key, self.param_container_type(pd).as_deref());
                 }
                 // `+@a where ...` / `+a where ...` (WhereList): the constraint
                 // sees the collected list, as for a `*@a` slurpy.
@@ -2199,7 +2199,7 @@ impl Interpreter {
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
-                            pd.assignment_type_constraint(),
+                            self.param_container_type(pd).as_deref(),
                         );
                         // A Capture is a value: `c = 5` has nothing to store
                         // into, as for a `\x` bound to a value.
@@ -2311,7 +2311,7 @@ impl Interpreter {
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
-                            pd.assignment_type_constraint(),
+                            self.param_container_type(pd).as_deref(),
                         );
                     }
                     // Enforce a `where` constraint on the slurpy hash itself
@@ -2382,7 +2382,7 @@ impl Interpreter {
                         let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
                         self.bind_param_value(&key, assigned);
                         self.env.insert(key.clone(), slurpy_value.clone());
-                        self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
+                        self.bind_param_type_constraint(&key, self.param_container_type(pd).as_deref());
                     }
                 } else if !pd.name.starts_with('@') {
                     // *$x -- slurpy scalar: captures what would otherwise be the
@@ -2409,7 +2409,7 @@ impl Interpreter {
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
-                            pd.assignment_type_constraint(),
+                            self.param_container_type(pd).as_deref(),
                         );
                     }
                 } else {
@@ -2482,7 +2482,7 @@ impl Interpreter {
                             self.bind_param_value(&slurpy_key, slurpy_value.clone());
                             self.bind_param_type_constraint(
                                 &slurpy_key,
-                                pd.assignment_type_constraint(),
+                                self.param_container_type(pd).as_deref(),
                             );
                         }
                         if let Some(sub_params) = &pd.sub_signature {
@@ -2747,7 +2747,7 @@ impl Interpreter {
                         };
                         let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
                         self.bind_param_value(&key, assigned);
-                        self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
+                        self.bind_param_type_constraint(&key, self.param_container_type(pd).as_deref());
                     }
                     // Check where constraint for slurpy params
                     if let Some(where_expr) = &pd.where_constraint {
@@ -3212,7 +3212,7 @@ impl Interpreter {
                                 self.bind_param_type_constraint_sym(
                                     binding_name,
                                     pd_name_sym(),
-                                    pd.assignment_type_constraint(),
+                                    self.param_container_type(pd).as_deref(),
                                 );
                                 // The value is taken apart once its own `where`
                                 // accepted it.
@@ -3240,7 +3240,7 @@ impl Interpreter {
                             self.bind_param_type_constraint_sym(
                                 binding_name,
                                 pd_name_sym(),
-                                pd.assignment_type_constraint(),
+                                self.param_container_type(pd).as_deref(),
                             );
                         }
                         // `:x($r) (Str $a, Int $b)` / `:rule(%) (:$kw!)`: the
@@ -3354,7 +3354,7 @@ impl Interpreter {
                             self.bind_param_type_constraint_sym(
                                 binding_name,
                                 pd_name_sym(),
-                                pd.assignment_type_constraint(),
+                                self.param_container_type(pd).as_deref(),
                             );
                         }
                     } else if !pd.name.is_empty() && !is_rename {
@@ -3363,7 +3363,7 @@ impl Interpreter {
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
-                            pd.assignment_type_constraint(),
+                            self.param_container_type(pd).as_deref(),
                         );
                     }
                     // For renamed named params like :foo($y) = $x, also bind the
@@ -3413,7 +3413,7 @@ impl Interpreter {
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
-                            pd.assignment_type_constraint(),
+                            self.param_container_type(pd).as_deref(),
                         );
                     }
                     // A `:color(:$colour)` alias chain declares its inner
@@ -4220,10 +4220,7 @@ impl Interpreter {
                         source_type_constraint
                             .clone()
                             .map(std::borrow::Cow::Owned)
-                            .or_else(|| {
-                                pd.assignment_type_constraint()
-                                    .map(std::borrow::Cow::Borrowed)
-                            });
+                            .or_else(|| self.param_container_type(pd));
                     let mut value = unwrap_varref_value(raw_arg.clone());
                     // A `%`-sigil parameter binds the Associative itself, never
                     // an itemized holder of one: `sub f(%h) {…}; f(%outer<a>)`
@@ -4965,7 +4962,7 @@ impl Interpreter {
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
-                            pd.assignment_type_constraint(),
+                            self.param_container_type(pd).as_deref(),
                         );
                     }
                     if let Some(sub_params) = &pd.sub_signature {
@@ -4998,7 +4995,7 @@ impl Interpreter {
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
-                            pd.assignment_type_constraint(),
+                            self.param_container_type(pd).as_deref(),
                         );
                     }
                 }

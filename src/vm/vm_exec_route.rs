@@ -135,7 +135,7 @@ impl Interpreter {
             | OpCode::ResolveAttrRwCandidate(..)
             | OpCode::StashVarDeclInit { .. }
             | OpCode::WrapScalar
-            | OpCode::WrapTypedContainer(..)
+            | OpCode::WrapTypedContainer { .. }
             | OpCode::WrapVarRef { .. } => self.exec_ops_group_04(code, ip, compiled_fns),
             OpCode::After
             | OpCode::Before

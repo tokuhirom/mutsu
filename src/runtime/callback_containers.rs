@@ -4,7 +4,7 @@
 //! Handing out a container turns the array's element into a cell for good, so
 //! a body that only reads the parameter's value keeps getting values.
 
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::token_kind::TokenKind;
 use crate::value::{SubData, Value, ValueView};
@@ -264,6 +264,28 @@ pub(crate) fn kept_result(callable: &Value, result: Value) -> Value {
     result
 }
 
+/// Whether the callback `data` answers the container of a variable around it
+/// ([`CompiledCode::answers_read_capture`]): `$_++ for @a.map({ $k })` writes
+/// `$k`. The inline loops compile the body to a value, so they leave such a
+/// callback to a real call. A `NEXT` phaser runs in the inline loops only.
+///
+/// [`CompiledCode::answers_read_capture`]: crate::opcode::CompiledCode::answers_read_capture
+// Cost: O(k), k = the body's ops.
+pub(crate) fn hands_out_capture(data: &SubData) -> bool {
+    data.compiled_code
+        .as_ref()
+        .is_some_and(|cc| cc.answers_read_capture())
+        && !data.body.iter().any(|stmt| {
+            matches!(
+                stmt,
+                Stmt::Phaser {
+                    kind: PhaserKind::Next,
+                    ..
+                }
+            )
+        })
+}
+
 impl crate::runtime::Interpreter {
     /// Call `callable`, a block whose `$_` is the element, on `element`: the
     /// result, and what the block left in an element that had no container of
@@ -281,9 +303,15 @@ impl crate::runtime::Interpreter {
             return (self.call_sub_value(callable, vec![element]), None);
         }
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(element));
-        let result = self
-            .call_sub_value(callable, vec![Value::container_ref(cell.clone())])
-            .map(|v| v.deref_container());
+        let hands_out = matches!(callable.view(), ValueView::Sub(data)
+            if hands_out_capture(&data));
+        let argument = vec![Value::container_ref(cell.clone())];
+        let result = if hands_out {
+            self.vm_call_on_value(callable, argument, None)
+        } else {
+            self.call_sub_value(callable, argument)
+                .map(|v| v.deref_container())
+        };
         (result, Some(cell.load()))
     }
 }
