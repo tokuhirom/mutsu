@@ -41,6 +41,12 @@ fn real_operand(value: &Value) -> Option<Value> {
         | ValueView::Bool(_) => Some(value.clone()),
         ValueView::Scalar(inner) => real_operand(inner),
         ValueView::Mixin(inner, _) => real_operand(inner),
+        ValueView::Instance { .. }
+            if super::temporal::is_duration(value)
+                || super::temporal::instance_instant_value(value).is_some() =>
+        {
+            Some(value.clone())
+        }
         _ => None,
     }
 }

@@ -142,7 +142,11 @@ impl Interpreter {
                         .flatten();
                     lists.push(match cells {
                         Some(cells) => cells,
-                        None if arg.is_quanthash() => vec![arg.clone()],
+                        None if arg.is_quanthash()
+                            || crate::vm::is_uniterable_list(arg) =>
+                        {
+                            vec![arg.clone()]
+                        }
                         None => super::utils::value_to_list(arg),
                     });
                 }
@@ -267,7 +271,7 @@ impl Interpreter {
     /// Cost: O(sum e_i), e_i = elements of the i-th stream (each copied into a
     /// Vec, then every round built eagerly). With an unbounded stream the
     /// result is a lazy stage costing O(n) pulls per round, n = streams.
-    pub(super) fn builtin_roundrobin(&self, raw_args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(crate) fn builtin_roundrobin(&self, raw_args: &[Value]) -> Result<Value, RuntimeError> {
         // Split off the `:slip` adverb (a `slip => Bool` named arg); the rest are
         // the lists-of-lists streams. With `:slip`, the tuples are concatenated
         // into one flat Seq instead of a Seq of tuples.

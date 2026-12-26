@@ -202,7 +202,9 @@ mod vm_upvalue_unit_memo;
 pub(crate) use vm_for_loop_items::for_live_array_item;
 use vm_frame_lexical::FrameLexicalCallSite;
 pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget};
-pub(crate) use vm_helpers_lazy_adaptor::{is_infinite_operand, is_unbounded_operand};
+pub(crate) use vm_helpers_lazy_adaptor::{
+    is_infinite_operand, is_unbounded_operand, is_uniterable_list,
+};
 pub(crate) use vm_helpers_lazy_adaptor_build::rotor_stage;
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
 pub(crate) use vm_lexsub_aliases::{
@@ -419,6 +421,7 @@ pub(crate) mod vm_flipflop_ops;
 mod vm_for_loop_alias;
 mod vm_for_loop_body;
 mod vm_for_loop_dispatch;
+mod vm_for_loop_growth;
 mod vm_for_loop_intrange;
 mod vm_for_loop_items;
 mod vm_for_loop_lazy;
@@ -737,6 +740,7 @@ mod vm_native_dispatch;
 mod vm_native_first;
 mod vm_native_floor_ceiling;
 mod vm_symbolic_name_miss;
+mod vm_unread_operands;
 pub(crate) use vm_native_floor_ceiling::try_native_floor_ceiling;
 mod vm_native_json;
 mod vm_native_map;
@@ -760,6 +764,7 @@ mod vm_proxy_subscript;
 mod vm_pseudo_stash_ops;
 mod vm_quanthash_autoviv;
 mod vm_rakudo_internals;
+mod vm_range_ends;
 mod vm_range_real_endpoint;
 mod vm_rebound_container_capture;
 mod vm_role_binding_observers;

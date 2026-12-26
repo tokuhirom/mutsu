@@ -702,7 +702,10 @@ fn written_group<'a>(
                 err
             })?;
             refuse_listed_twigil(r, scope)?;
-            let (r2, n) = crate::parser::stmt::lexical_var_name(r)?;
+            let (r2, n) = match crate::parser::stmt::unnameable_variable(r) {
+                Some((after, name)) => (after, name.to_string()),
+                None => crate::parser::stmt::lexical_var_name(r)?,
+            };
             if r2.starts_with('(') {
                 return Err(crate::parser::stmt::sub_param::reserved_shape(r2));
             }

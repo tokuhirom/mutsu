@@ -1228,7 +1228,9 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outer_words;
 mod outside_scopes;
+mod own_pad_write;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
@@ -2401,9 +2403,9 @@ pub struct Compiler {
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
     /// written out: taken by `compile_closure_body_of_kind`.
     next_body_is_pointy: bool,
-    /// The next closure body is a lowering's wrap of a loop used as a term,
-    /// whose scope is no block of the source: taken as `next_body_is_pointy`
-    /// is.
+    /// The scope of the next body is no block of the source: a lowering's wrap
+    /// of a loop used as a term, or the statement of a modifier (`return $x if
+    /// COND`). Taken by the body's compilation, as `next_body_is_pointy` is.
     next_body_wraps_construct: bool,
     /// Whether the body compiled next is that of a method whose signature does
     /// not write the `*%_` it has.
@@ -4552,7 +4554,8 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return;
         }
-        if self.try_emit_visible_outer_read(&bare, depth)
+        if self.emit_outer_scope_word(&bare, depth)
+            || self.try_emit_visible_outer_read(&bare, depth)
             || self.try_emit_outer_capture_read(&bare, depth)
             || self.emit_later_decl_read(&bare, depth)
         {
@@ -4587,6 +4590,9 @@ impl Compiler {
 
     pub(super) fn emit_outers_var_access(&mut self, bare: String) {
         self.code.names_enclosing_scope = true;
+        if self.outers_declaring_depth(&bare).is_none() && self.emit_outers_scope_word(&bare) {
+            return;
+        }
         self.emit_enclosing_params_access(bare);
     }
 
@@ -4620,6 +4626,9 @@ impl Compiler {
         // From a nested scope it is the `OUTER::` that many scopes out.
         if let Some(depth) = self.unit_scope_depth().filter(|depth| *depth > 0) {
             self.emit_outer_scope_read(bare, depth);
+            return;
+        }
+        if self.unit_scope_depth() == Some(0) && self.emit_outer_scope_word(&bare, 0) {
             return;
         }
         let res = lex_scope::resolve_unit(
@@ -5409,8 +5418,16 @@ impl Compiler {
             .enumerate()
             .take(crate::opcode::LITERAL_MASK_SHIFT as usize)
         {
-            if self.is_declared_native_arg(arg) || self.is_native_arithmetic_arg(arg) {
-                mask |= 1 << i;
+            if let Some(native) = self.native_arg_type(arg) {
+                // No `int` parameter takes a `uint`, so the mask tells them
+                // apart. Arithmetic on a `uint` and `$u++` answer a boxed value.
+                if crate::native_types::native_family(native) != Some("uint") {
+                    mask |= 1 << i;
+                } else if self.is_declared_native_arg(arg)
+                    && !matches!(Self::peel_assign_parens(arg), Expr::PostfixOp { .. })
+                {
+                    mask |= crate::opcode::unsigned_native_bits(i);
+                }
             } else if self.is_native_literal_arg(arg) {
                 mask |= 1 << (i as u32 + crate::opcode::LITERAL_MASK_SHIFT);
             }
@@ -6250,10 +6267,11 @@ impl Compiler {
             // a user-defined method of the same name is not affected.
             //
             // `.List` copies into an immutable `List`; `.keys`/`.pairs`/
-            // `.antipairs`/`.kv` mint fresh keys and `Pair`s. Deliberately NOT
+            // `.antipairs` mint fresh keys and `Pair`s. Deliberately NOT
             // here: `.list` and `.values`, which raku iterates through the
             // source's own containers (`for @a.list { $_ = 5 }` and
-            // `for %h.values { $_ = 5 }` both write through).
+            // `for %h.values { $_ = 5 }` both write through), and `.kv`, every
+            // other item of which is such a container.
             Expr::MethodCall {
                 target, name, args, ..
             } if args.is_empty()
@@ -6263,7 +6281,8 @@ impl Compiler {
                     || *name == crate::sym!("antipairs")
                     || *name == crate::sym!("kv")) =>
             {
-                matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+                *name != crate::sym!("kv")
+                    && matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
                     || (*name != crate::sym!("keys")
                         && *name != crate::sym!("List")
                         && Self::is_literal_list_receiver(target)
@@ -7004,7 +7023,7 @@ impl Compiler {
             return self.take_compiled();
         }
         if self.is_mainline
-            && let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
+            && let Some(ph) = crate::ast::collect_undeclared_placeholders(stmts)
                 .into_iter()
                 .next()
         {

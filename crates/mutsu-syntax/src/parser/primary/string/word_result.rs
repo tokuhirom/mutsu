@@ -57,7 +57,8 @@ pub fn word_quote_items(quotewords: bool, val: bool, text: &str) -> Option<Vec<W
             Some(super::quotewords::parse_quotewords_items(text, &flags).unwrap_or_default())
         }
         (false, _) => Some(
-            text.split_whitespace()
+            crate::parser::helpers::split_angle_words(text)
+                .into_iter()
                 .map(|w| {
                     WordItem::Expr(Expr::Literal(if val {
                         crate::parser::angle_word_literal(w)

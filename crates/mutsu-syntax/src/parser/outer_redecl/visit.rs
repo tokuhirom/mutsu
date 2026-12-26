@@ -364,7 +364,9 @@ impl VisitMut for Ctx {
             // accepts `has $.a = $y; my $y`).
             Stmt::HasDecl { .. } => {
                 self.check_attribute_literal(stmt);
-                self.check_attribute_default(stmt);
+                if !self.check_native_attribute_default(stmt) {
+                    self.check_attribute_default(stmt);
+                }
                 self.imply_bare_attribute(stmt);
                 // The argument of `is default(EXPR)` is evaluated in the
                 // class's own scope. It also stands in for an initializer that
@@ -565,6 +567,9 @@ impl VisitMut for Ctx {
                     if topic {
                         c.imply_topic();
                     }
+                    if !topic {
+                        c.mark_kind(ScopeKind::Pointy);
+                    }
                     if !*rw_block {
                         c.note_params(param_rebinds(param_def.iter().chain(params_def.iter())));
                     }
@@ -696,9 +701,10 @@ impl VisitMut for Ctx {
                     RoutineDeclarator::Method | RoutineDeclarator::Submethod
                 );
                 self.scoped(seeds, |c| {
-                    if transparent {
-                        c.mark_kind(ScopeKind::Transparent);
-                    }
+                    c.mark_kind(match transparent {
+                        true => ScopeKind::Transparent,
+                        false => ScopeKind::Pointy,
+                    });
                     if routine {
                         c.imply_routine_names();
                     }
@@ -719,9 +725,10 @@ impl VisitMut for Ctx {
                 let seeds = decl_key(param).into_iter().collect();
                 let (param, sigilless) = (param.clone(), *param_sigilless);
                 self.scoped(seeds, |c| {
-                    if transparent {
-                        c.mark_kind(ScopeKind::Transparent);
-                    }
+                    c.mark_kind(match transparent {
+                        true => ScopeKind::Transparent,
+                        false => ScopeKind::Pointy,
+                    });
                     if sigilless {
                         c.note_rebind(&param, true, Rebind::Term);
                     } else {

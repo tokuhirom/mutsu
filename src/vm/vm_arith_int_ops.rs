@@ -404,11 +404,13 @@ impl Interpreter {
     // element built eagerly, as Rakudo does for a finite count); above that or
     // for `xx *`, O(1) and a lazy stage building each repetition on pull.
     pub(super) fn exec_list_repeat_op(&mut self, fresh: bool) -> Result<(), RuntimeError> {
-        let threaded = if fresh {
-            self.thread_infix_right("infix:<xx>", |vm| vm.exec_list_repeat_op(true))?
-        } else {
-            self.thread_infix_right("infix:<xx>", |vm| vm.exec_list_repeat_op(false))?
-        };
+        // Only a Junction as the count threads; it takes one on the left along.
+        let threaded = self.stack.last().is_some_and(Value::is_junction_value)
+            && if fresh {
+                self.thread_infix("infix:<xx>", |vm| vm.exec_list_repeat_op(true))?
+            } else {
+                self.thread_infix("infix:<xx>", |vm| vm.exec_list_repeat_op(false))?
+            };
         if threaded {
             return Ok(());
         }

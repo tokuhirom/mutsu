@@ -482,6 +482,7 @@ impl Compiler {
             }
         } else if Self::body_mutates_topic(branch) {
             self.synthetic_block_body = true;
+            self.next_body_wraps_construct = is_statement_modifier;
             self.compile_stmt(&Stmt::Block(branch.to_vec()));
         } else if !is_statement_modifier
             && (Self::branch_declares_block_local(branch) || Self::branch_declares_routine(branch))

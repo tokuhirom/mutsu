@@ -55,6 +55,15 @@ pub(super) fn is_item_seq(v: &Value) -> bool {
         && matches!(v.view(), ValueView::Seq(body) if matches!(body.view(), crate::value::SeqView::ItemSeq))
 }
 
+/// Whether `v` holds elements and is no `Iterable`: a `Blob`, a `Uni`, a
+/// `Capture`. `X` takes it for one item, where `Z` reads its elements.
+// Cost: O(1).
+pub(crate) fn is_uniterable_list(v: &Value) -> bool {
+    let v = v.descalarize();
+    matches!(v.view(), ValueView::Capture { .. } | ValueView::Uni(..))
+        || crate::value::value_buf::buf_target(v).is_some()
+}
+
 /// Whether `v` is an operand a cross product may not finish: an infinite
 /// Range, a genuinely lazy list, or one whose source is still open (a gather,
 /// a closure sequence that has not met its end).
@@ -126,7 +135,7 @@ impl Interpreter {
     pub(crate) fn cross_operand_list(&mut self, v: &Value) -> Result<Vec<Value>, RuntimeError> {
         match v.view() {
             ValueView::LazyList(ll) => self.force_lazy_list_vm(&ll),
-            _ if is_item_seq(v) || v.is_quanthash() => Ok(vec![v.clone()]),
+            _ if is_item_seq(v) || v.is_quanthash() || is_uniterable_list(v) => Ok(vec![v.clone()]),
             _ => Ok(crate::runtime::value_to_list(v)),
         }
     }
@@ -529,6 +538,36 @@ impl Interpreter {
                     }
                     Err(e) => Err(e),
                 }
+            }
+            PipeAdaptor::Toggle {
+                tests,
+                turn,
+                current,
+                on,
+            } => {
+                if current.is_none() {
+                    *current = self.pull_source_element(tests, *turn)?;
+                }
+                // With no condition left the switch stays as it is, and
+                // nothing comes any more once it is off.
+                if current.is_none() && !*on {
+                    return Ok(AdaptorStep::finished(idx));
+                }
+                let Some(elem) = self.pull_source_element(source, idx)? else {
+                    return Ok(AdaptorStep::finished(idx));
+                };
+                if let Some(test) = current.clone() {
+                    let verdict = self.call_sub_value(test, vec![elem.clone()])?;
+                    // A block ending in a regex literal (`{ /foo/ }`) matches
+                    // it against its topic.
+                    let verdict = self.eval_predicate_truthy(&verdict)?;
+                    if verdict != *on {
+                        *on = verdict;
+                        *turn += 1;
+                        *current = None;
+                    }
+                }
+                Ok(one(if *on { vec![elem] } else { Vec::new() }, idx + 1))
             }
             PipeAdaptor::Zip { operands, combine } => {
                 // Every column is read in each round, also in the one that

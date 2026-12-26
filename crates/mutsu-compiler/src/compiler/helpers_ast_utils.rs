@@ -764,6 +764,17 @@ impl Compiler {
                         .note_type_ahead(&name, registered),
                 }
             }
+            if let Stmt::EnumDecl { name, variants, .. } = stmt
+                && !name.as_str().is_empty()
+            {
+                let frame = match self.pending_scope_frame.as_mut() {
+                    Some(frame) => frame,
+                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
+                };
+                for (key, _) in variants {
+                    frame.note_enum_key(key, format!("{name}::{key}"));
+                }
+            }
             if let Stmt::VarDecl { name, is_our, .. } = stmt {
                 match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame.note_predeclared(name, *is_our),
@@ -806,6 +817,7 @@ impl Compiler {
             names,
             routines: self.lexsubs_in_scope(),
             scopes: self.outside_scopes_here(),
+            import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
         };
         self.capture_hidden_names();
         // The unit can name any of them, so this body captures them all.

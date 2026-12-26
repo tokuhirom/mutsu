@@ -100,7 +100,7 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
         && let Some(end) = after_lt.find('>')
     {
         let content = &after_lt[..end];
-        let words: Vec<&str> = content.split_whitespace().collect();
+        let words: Vec<&str> = crate::parser::helpers::split_angle_words(content);
         let index = if words.len() <= 1 {
             Expr::Literal(literal_str(
                 words.first().copied().unwrap_or("").to_string(),

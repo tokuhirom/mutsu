@@ -9,8 +9,8 @@ mod bless_arity;
 impl Interpreter {
     /// `Range.new($min, $max)`, with the `:excludes-min` / `:excludes-max`
     /// adverbs: the same range `$min..$max` builds, spelled as a constructor.
-    // Cost: O(a), a = arguments of the call.
-    pub(crate) fn range_new_late(args: &[Value]) -> Result<Value, RuntimeError> {
+    // Cost: O(a), a = arguments of the call, plus `range_between`.
+    pub(crate) fn range_new_late(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let adverb = |key: &str| {
             args.iter().any(|a| match a.view() {
                 ValueView::Pair(k, v) => k == key && v.truthy(),
@@ -30,37 +30,12 @@ impl Interpreter {
                 args,
             ));
         }
-        if let Some(err) = crate::vm::vm_misc_typed_range::check_range_invalid_arg(
-            &positional[0],
-            &positional[1],
-        ) {
-            return Err(err);
-        }
-        let (excl_min, excl_max) = (adverb("excludes-min"), adverb("excludes-max"));
-        if positional.iter().any(|end| end.as_mixed_in_number().is_some()) {
-            return crate::vm::vm_misc_typed_range::range_of_endpoints(
-                positional[0].clone(),
-                positional[1].clone(),
-                excl_min,
-                excl_max,
-            );
-        }
-        if !excl_min && !excl_max {
-            return Ok(crate::runtime::builtins_collection_minmax::make_inclusive_range_value(
-                positional[0].clone(),
-                positional[1].clone(),
-            ));
-        }
-        // `Range.new(1, 7, :excludes-max)` is the value `1 ..^ 7` is.
-        if let (Some(a), Some(b)) = (positional[0].as_int(), positional[1].as_int()) {
-            return Ok(crate::builtins::arith::range::int_range(a, b, excl_min, excl_max));
-        }
-        Ok(Value::generic_range(
+        self.range_between(
             positional[0].clone(),
             positional[1].clone(),
-            excl_min,
-            excl_max,
-        ))
+            adverb("excludes-min"),
+            adverb("excludes-max"),
+        )
     }
 
     /// `IO::ArgFiles.new(@files)`: a cat handle over an explicit file list,

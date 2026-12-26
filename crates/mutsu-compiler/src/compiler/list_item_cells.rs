@@ -43,6 +43,7 @@ const HELD_SEQ: &str = "__mutsu_held_cells";
 const HELD_ARRAY: &str = "__mutsu_held_array_cells";
 const HELD_LIST: &str = "__mutsu_held_cell_list";
 const HELD_ARRAY_LIST: &str = "__mutsu_held_array_cell_list";
+const HELD_PAIRS: &str = "__mutsu_held_pairs";
 
 /// The hyper method a subscript operator `op` becomes when its results are
 /// written: `@a»[0]»++` steps the elements the subscripts name.
@@ -347,7 +348,20 @@ fn held_source(
         _ if link.kept => return None,
         _ => HeldCells::Buf,
     };
-    let held = below.unwrap_or_else(|| cells_of(target.peel_parens(), cells));
+    let held = below.unwrap_or_else(|| {
+        let held = target.peel_parens();
+        match cells_of(held, cells) {
+            Expr::Call {
+                name,
+                mut args,
+                listop,
+            } if is_variable_list(call) => {
+                args.push(Expr::Literal(crate::ast::Literal::TRUE));
+                Expr::Call { name, args, listop }
+            }
+            cells => cells,
+        }
+    });
     let mut call = call.clone();
     if let Expr::MethodCall {
         target,
@@ -377,10 +391,63 @@ fn cells_of(held: &Expr, cells: HeldCells) -> Expr {
         HeldCells::ArraySeq => HELD_ARRAY,
         HeldCells::List => HELD_LIST,
         HeldCells::ArrayList => HELD_ARRAY_LIST,
+        HeldCells::Pairs => HELD_PAIRS,
         HeldCells::ListedSeq => CELLS,
         HeldCells::ListedList => CELL_LIST,
     };
     call_helper(name, held.clone())
+}
+
+/// `list`, the invocant or the operand of `method`, read as the Pairs that
+/// share the values' containers when it is a Hash at run time: `%h.sort` for
+/// `.value++ for %h.sort`. `None` when `method` hands out no item of its list,
+/// or `list` is no variable or element.
+// Cost: O(1), plus a copy of `list`.
+pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
+    let hands_out_items = matches!(
+        method,
+        "sort"
+            | "reverse"
+            | "first"
+            | "head"
+            | "tail"
+            | "skip"
+            | "min"
+            | "max"
+            | "rotate"
+            | "rotor"
+            | "batch"
+            | "pick"
+            | "roll"
+            | "unique"
+            | "squish"
+            | "map"
+            | "flatmap"
+            | "List"
+            | "Seq"
+            | "Slip"
+            | "flat"
+            | "Array"
+            | "classify"
+            | "categorize"
+    );
+    let list = list.peel_parens();
+    // What `containers_source` made of `$h`, which leaves a Hash as it is.
+    let held = match held_cells_call(list) {
+        Some((held, HeldCells::Seq | HeldCells::ArraySeq | HeldCells::Buf)) => held.peel_parens(),
+        _ => list,
+    };
+    (hands_out_items && matches!(held, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. }))
+        .then(|| cells_of(list, HeldCells::Pairs))
+}
+
+/// `target`, or the variable or element [`pairs_source`] made it of.
+// Cost: O(1).
+pub(super) fn behind_pairs(target: &Expr) -> &Expr {
+    match held_cells_call(target) {
+        Some((held, HeldCells::Pairs)) => held_cells_call(held).map_or(held, |(held, _)| held),
+        _ => target,
+    }
 }
 
 /// The value `held_cells_call` is compiled for, when `expr` is one of the calls
@@ -396,9 +463,42 @@ pub(super) fn held_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
         HELD_ARRAY => HeldCells::ArraySeq,
         HELD_LIST => HeldCells::List,
         HELD_ARRAY_LIST => HeldCells::ArrayList,
+        HELD_PAIRS => HeldCells::Pairs,
         _ => return None,
     };
     args.first().map(|held| (held, cells))
+}
+
+/// Whether `call` is `$x.list`, which lists the container `$x` when that holds
+/// one plain value. `@$x` and `@($x)` list its value.
+// Cost: O(1).
+fn is_variable_list(call: &Expr) -> bool {
+    matches!(
+        call,
+        Expr::MethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        } if *name == crate::sym!("list")
+            && args.is_empty()
+            && matches!(target.peel_parens(), Expr::Var(_))
+    )
+}
+
+/// The variable of [`is_variable_list`], when `expr` is a call [`held_source`]
+/// built for one.
+// Cost: O(1).
+pub(super) fn held_variable_list(expr: &Expr) -> Option<&str> {
+    let Expr::Call { args, .. } = expr else {
+        return None;
+    };
+    match args.as_slice() {
+        [Expr::Var(name), _] => Some(name),
+        _ => None,
+    }
 }
 
 /// The list `expr` reads the element containers of, when it is one of the calls

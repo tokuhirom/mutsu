@@ -253,8 +253,8 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
 
     let (rest, type_name) = parse_of_type_constraint_chain(rest, type_name)?;
 
-    let (r2, _) = ws(rest).ok()?;
-    if let Some(after_open) = r2.strip_prefix('(') {
+    // Tight behind the type: `my Int (Str)` declares a list.
+    if let Some(after_open) = rest.strip_prefix('(') {
         let (after_ws, _) = ws(after_open).ok()?;
         if let Some(r3) = after_ws.strip_prefix(')') {
             let (r3, _) = ws(r3).ok()?;

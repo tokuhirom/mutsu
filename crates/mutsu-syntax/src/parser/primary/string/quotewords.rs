@@ -52,7 +52,7 @@ pub fn parse_quotewords_items(
 
 pub fn trim_quotewords_ws_and_comments(mut input: &str) -> Result<&str, PError> {
     loop {
-        let trimmed = input.trim_start_matches(|c: char| c.is_whitespace());
+        let trimmed = input.trim_start_matches(crate::parser::helpers::is_word_space);
         if trimmed.len() != input.len() {
             input = trimmed;
             continue;
@@ -150,7 +150,7 @@ pub fn find_quotewords_atom_end(
             continue;
         }
         if ch == '\\' {
-            escaped = !input[idx + 1..].starts_with(char::is_whitespace);
+            escaped = !input[idx + 1..].starts_with(crate::parser::helpers::is_word_space);
             continue;
         }
         if let Some(after) = flags.word_interpolation_end(&input[idx..]) {
@@ -164,7 +164,7 @@ pub fn find_quotewords_atom_end(
         {
             return idx;
         }
-        if ch.is_whitespace()
+        if crate::parser::helpers::is_word_space(ch)
             || matches!(
                 ch,
                 '#' | '"' | '\'' | '“' | '”' | '„' | '‘' | '’' | '‚' | '｢'
@@ -273,7 +273,7 @@ pub fn quotewords_spelled_parts(
             && content[..pos]
                 .chars()
                 .next_back()
-                .is_none_or(char::is_whitespace)
+                .is_none_or(crate::parser::helpers::is_word_space)
             && let Some((len, pair)) = colonpair_atom(rest)
         {
             flush(&mut parts, run_start, pos)?;
@@ -314,7 +314,8 @@ fn colonpair_atom(text: &str) -> Option<(usize, Expr)> {
     let (next, pair) = crate::parser::primary::colonpair_expr(text).ok()?;
     let len = text[..text.len() - next.len()].trim_end().len();
     let after = &text[len..];
-    (len > 1 && (after.is_empty() || after.starts_with(char::is_whitespace))).then_some((len, pair))
+    (len > 1 && (after.is_empty() || after.starts_with(crate::parser::helpers::is_word_space)))
+        .then_some((len, pair))
 }
 
 /// Remove comments between quote-words while keeping quoted atoms verbatim.

@@ -715,10 +715,20 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             return Err(super::super::sub::typed_slurpy_error(kind, Some(rest)));
         }
 
-        // Check for coercion type: Int() or Int(Rat)
-        // Also handles sub-signature: Type (inner-params)
+        // A sub-signature: Type (inner-params). `Int()` and `Int(Rat)` with the
+        // parentheses tight behind the type are coercions.
         if let Some(after_open) = r2.strip_prefix('(') {
             let (after_ws, _) = ws(after_open)?;
+            let tight = r.len() == r2.len();
+            // `Int (Str) $x`
+            if !tight && spaced_coercion_names_parameter(after_ws)? {
+                return Err(PError::raw_with_what(
+                    "X::Syntax::Malformed: Malformed parameter".to_string(),
+                    after_ws.find(')').map(|at| after_ws.len() - at - 1),
+                    "X::Syntax::Malformed",
+                    "parameter",
+                ));
+            }
             // Coercion type: Int() — empty parens
             if let Some(r3) = after_ws.strip_prefix(')') {
                 let (r3, _) = ws(r3)?;
@@ -1394,6 +1404,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 "X::Syntax::Malformed",
                 "parameter",
             ));
+        } else if let Some((after, name)) = super::super::unnameable_variable(rest) {
+            (after, name.to_string())
         } else {
             let (after, name) = super::super::var_name(rest)?;
             // rakudo keeps the backslash of `&infix:<\<>` in the name of a
@@ -1668,4 +1680,19 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     p.code_signature = code_sig;
     p.shape_constraints = shape_constraints;
     Ok((rest, p))
+}
+
+/// Whether the parentheses `inner` is the inside of hold nothing or one type,
+/// and a variable follows them (`Int (Str) $x`): neither a coercion nor a
+/// sub-signature.
+// Cost: that of the parse of the type.
+fn spaced_coercion_names_parameter(inner: &str) -> Result<bool, PError> {
+    let inside = match super::type_constraint::parse_type_constraint_expr(inner) {
+        Some((after, _)) => ws(after)?.0,
+        None => inner,
+    };
+    let Some(after) = inside.strip_prefix(')') else {
+        return Ok(false);
+    };
+    Ok(ws(after)?.0.starts_with(['$', '@', '%', '&', ':']))
 }
