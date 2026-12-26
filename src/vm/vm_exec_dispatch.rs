@@ -751,7 +751,7 @@ impl Interpreter {
                 // `@!x = <list>` of an untyped attribute, see
                 // `vm_attr_array_store_lane`.
                 if matches!(code.ops[*ip], OpCode::SetGlobal(..))
-                    && self.exec_set_global_attr_array_fast(code, *name_idx)?
+                    && self.exec_set_global_attr_array_fast(code, *name_idx, false)?
                 {
                     *ip += 1;
                     return Ok(());
@@ -6407,8 +6407,12 @@ impl Interpreter {
             // -- Assignment as expression --
             // Cost: O(1) for a scalar; O(e) for a whole @/% assignment, e = elements assigned.
             OpCode::AssignExpr(name_idx, dot_twigil_rmw) => {
-                if *dot_twigil_rmw || !self.exec_lexsub_free_store(code, *name_idx, true)? {
+                if *dot_twigil_rmw
+                    || !(self.exec_lexsub_free_store(code, *name_idx, true)?
+                        || self.exec_set_global_attr_array_fast(code, *name_idx, true)?)
+                {
                     self.exec_assign_expr_op(code, *name_idx, *dot_twigil_rmw)?;
+                    self.note_attr_array_expr_site(code, *name_idx);
                 }
                 *ip += 1;
             }
@@ -8199,9 +8203,9 @@ impl Interpreter {
             }
             // Cost: O(1) preload-scope snapshot plus the first load and its O(F) rollback, F =
             // registered routines; runs once per site.
-            OpCode::PreloadModule(name_idx) => {
+            OpCode::PreloadModule { name_idx, required } => {
                 self.sync_source_line(code, *ip);
-                self.exec_preload_module_op(code, *name_idx);
+                self.exec_preload_module_op(code, *name_idx, *required)?;
                 *ip += 1;
             }
             // Cost: O(p), p = repository specs added to the search path.

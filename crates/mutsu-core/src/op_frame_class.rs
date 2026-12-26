@@ -208,7 +208,7 @@ impl OpCode {
             | OpCode::ImportModule { .. }
             | OpCode::NoModule(..)
             | OpCode::NeedModule(..)
-            | OpCode::PreloadModule(..)
+            | OpCode::PreloadModule { .. }
             | OpCode::UseLibPath
             | OpCode::SetPragma(..)
             | OpCode::GetCallerVar { .. }

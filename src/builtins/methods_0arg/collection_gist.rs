@@ -132,7 +132,8 @@ fn gist_route(v: &Value) -> GistRoute {
                 | ValueView::Sub(..)
                 | ValueView::WeakSub(..)
                 | ValueView::Routine { .. }
-        ) {
+        ) || crate::runtime::Interpreter::quanthash_needs_element_dispatch(v)
+        {
             return Some(GistRoute::Dispatch);
         }
         let id = container_id(v);

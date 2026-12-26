@@ -441,6 +441,20 @@ impl Interpreter {
         if let ValueView::Instance { class_name, .. } = target.view() {
             return self.dispatch_new(Value::package(class_name), args);
         }
+        // ... and so does an immutable collection: `bag(1).new(2)` is a `Bag`.
+        if matches!(
+            target.view(),
+            ValueView::Array(..)
+                | ValueView::Hash(_)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+        ) {
+            let class = self.dispatch_owner_name(&target);
+            if matches!(class, "List" | "Map" | "Set" | "Bag" | "Mix") {
+                return self.dispatch_new(Value::package(Symbol::intern(class)), args);
+            }
+        }
         // Calling .new() on a Mixin(Instance{..}, ..) delegates to the class constructor
         if let ValueView::Mixin(inner, _) = target.view()
             && let ValueView::Instance { class_name, .. } = inner.as_ref().view()

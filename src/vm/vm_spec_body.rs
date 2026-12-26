@@ -68,11 +68,13 @@ impl SpecBody {
         (cc, body): (&CompiledCode, &CompiledCode),
         args: &[Value],
         (skip, in_loop): (&[usize], &mut Option<usize>),
+        region: &super::vm_spec_body_finish::SpecRegion,
     ) -> Option<Self> {
         let def = target.def;
-        let n = body.ops.len();
+        // The ops compiled: the routine's, or those of one loop of it.
+        let (from, n) = (region.at, region.end);
         let ret = spec_return_of(def)?;
-        if n == 0 || n > MAX_SPEC_OPS {
+        if n == 0 || n - from > MAX_SPEC_OPS {
             if super::vm_spec_tier::spec_tier_why() {
                 eprintln!("[mutsu spec-tier] declined: {n} ops");
             }
@@ -126,8 +128,23 @@ impl SpecBody {
         let mut topics: Vec<SpecTopic> = Vec::new();
         // The last of `givens` is being compiled.
         let mut in_given = false;
-        let mut i = 0usize;
-        while i < n {
+        if region.running {
+            // The frame's variables come first among the run's.
+            for &(slot, stores) in &region.held {
+                declared.push(slot);
+                if !stores {
+                    loop_params.push(slot);
+                }
+                if super::vm_spec_body_typed::decl_type_constant(body, slot).is_some() {
+                    typed.push(slot);
+                }
+            }
+            if declared.len() > MAX_SPEC_LOCALS {
+                return None;
+            }
+        }
+        let mut i = from;
+        while i < n || (i == n && open_loop.is_some()) {
             // The end of a `do given`: its `default` clause falls through
             // with the topic below its value.
             if in_given && givens.last()?.end == i {
@@ -163,6 +180,9 @@ impl SpecBody {
                 let next = close_loop(&mut loops, l, (depth, ops.len()))?;
                 ops.push(next);
                 src_ip.push(at);
+            }
+            if i == n {
+                break;
             }
             // The end of a `while` condition: its test, then the body.
             if let Some((l, _)) = open_loop
@@ -519,7 +539,8 @@ impl SpecBody {
                     SOp::Upvalue(u16::try_from(*index).ok()?)
                 }
                 OpCode::GetLexFree { .. }
-                    if !target.closure
+                    if !region.running
+                        && !target.closure
                         && !target.receiver
                         && let Some(i) = super::vm_spec_free::free_read_index(op, &mut frees) =>
                 {
@@ -539,6 +560,9 @@ impl SpecBody {
                 }
                 OpCode::GetLocal(idx) if declared.contains(idx) => {
                     SOp::LocalGet(local_index(&declared, *idx)?)
+                }
+                OpCode::GetLocal(idx) if region.running => {
+                    SOp::Upvalue(u16::try_from(region.cells.iter().position(|s| s == idx)?).ok()?)
                 }
                 OpCode::GetLocal(idx) => match plan.locals.get(*idx as usize)? {
                     LocalInit::Param(p)
@@ -878,11 +902,11 @@ impl SpecBody {
                     }
                 }
                 // As the body's last op its value is the result anyway.
-                OpCode::Return if i + 1 == n => {
+                OpCode::Return if i + 1 == n && !region.running => {
                     i += 1;
                     continue;
                 }
-                OpCode::Return if depth == 1 => SOp::Ret,
+                OpCode::Return if depth == 1 && !region.running => SOp::Ret,
                 OpCode::GivenEnter { .. }
                     if let Some((slot, leave)) = topic_region(body, i)
                         && (declared.contains(&slot)
@@ -1018,14 +1042,16 @@ impl SpecBody {
             return None;
         }
         src_ip.push(u16::try_from(n).ok()?);
-        start_of[n] = Some(u16::try_from(ops.len()).ok()?);
+        if !region.running {
+            start_of[n] = Some(u16::try_from(ops.len()).ok()?);
+        }
         // Not live at the end: every path returned or left the body to the
         // frame.
         let joined =
             super::vm_method_kernel_stack::join_depths(&mut at_target, n, &mut depth, &mut live);
         if (!joined && live)
             || !at_target.is_empty()
-            || (live && depth != 1)
+            || (live && depth != usize::from(!region.running))
             || max_depth > MAX_SPEC_STACK
         {
             if super::vm_spec_tier::spec_tier_why() {
@@ -1106,6 +1132,7 @@ impl SpecBody {
                 .filter_map(|s| local_index(&declared, *s))
                 .fold(0u16, |m, k| m | (1 << k)),
             seeds: seeds.into_boxed_slice(),
+            running: region.running,
             stored_seeds,
             givens: givens.into_boxed_slice(),
             tries: tries.into_boxed_slice(),

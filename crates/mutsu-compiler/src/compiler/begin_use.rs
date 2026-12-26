@@ -27,15 +27,16 @@
 //!   BEGIN-time effect that a hoisted load may depend on. Adding a path already
 //!   in the chain is a no-op, so the `use lib` at its own position still behaves
 //!   as before.
-//! - A preload that cannot find its module is silently discarded. Nothing in the
-//!   source asked for the module *here*, so a never-run block naming an absent
-//!   module must stay as non-fatal as it is today; the in-position `UseModule`
-//!   still reports the failure if control reaches it.
+//! - A preload that cannot find its module refuses the unit, as rakudo does,
+//!   when the search path is known ahead of the run ([`search_path_is_known`]).
+//!   Otherwise code of the unit may still add the place that holds the module:
+//!   the failure is discarded, and the in-position `UseModule` reports it if
+//!   control reaches it.
 //!
 //! See GH-8201.
 
 use super::Compiler;
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::opcode::OpCode;
 use crate::value::Value;
@@ -99,6 +100,7 @@ impl UnitUseCtx {
 /// so hoisting the load ahead of it would run `EXPORT` against the wrong input.
 pub fn preloadable_module(stmt: &Stmt) -> Option<&str> {
     match stmt {
+        Stmt::Need { module } => Some(module),
         Stmt::Use {
             module,
             tags,
@@ -236,6 +238,48 @@ pub fn literal_lib_paths(stmts: &[Stmt]) -> Vec<String> {
     scan.0
 }
 
+/// Whether nothing the unit runs can change where its modules are searched
+/// but the `use lib` specs of [`literal_lib_paths`]: every `use lib` has
+/// literal arguments, and there is no `BEGIN`.
+// Cost: O(n), n = size of the unit's AST.
+pub fn search_path_is_known(stmts: &[Stmt]) -> bool {
+    struct Unknown(bool);
+    impl<'ast> Visit<'ast> for Unknown {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            match stmt {
+                Stmt::Phaser {
+                    kind: PhaserKind::Begin,
+                    ..
+                } => self.0 = true,
+                Stmt::Use {
+                    module,
+                    arg: Some(arg),
+                    ..
+                } if module == "lib" => {
+                    let args = crate::parser::use_lib_args(arg);
+                    self.0 |= !args.into_iter().all(|arg| lib_path(arg).is_some());
+                }
+                _ => {}
+            }
+            walk_stmt(self, stmt);
+        }
+
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            if let Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                ..
+            } = expr
+            {
+                self.0 = true;
+            }
+            walk_expr(self, expr);
+        }
+    }
+    let mut scan = Unknown(false);
+    walk_stmts(&mut scan, stmts);
+    !scan.0
+}
+
 /// The walk of [`literal_lib_paths`], in source order.
 struct LibPaths(Vec<String>);
 
@@ -262,19 +306,25 @@ impl<'ast> Visit<'ast> for LibPaths {
 /// see too (CompUnit::Util's tests, #15371); any other expression is not.
 fn push_literals(expr: &Expr, out: &mut Vec<String>) {
     for arg in crate::parser::use_lib_args(expr) {
-        let path = match arg {
-            Expr::Literal(v) => match v.view() {
-                crate::ast::LitView::Str(s) => Some(s.to_string()),
-                _ => None,
-            },
-            other => crate::parser::fold_use_lib_path(other, None, None),
-        };
-        if let Some(path) = path
+        if let Some(path) = lib_path(arg)
             && !path.is_empty()
             && !out.contains(&path)
         {
             out.push(path);
         }
+    }
+}
+
+/// The repository spec one argument of a `use lib` names, if it is known at
+/// compile time.
+// Cost: O(l), l = length of the spec or path chain.
+fn lib_path(arg: &Expr) -> Option<String> {
+    match arg {
+        Expr::Literal(v) => match v.view() {
+            crate::ast::LitView::Str(s) => Some(s.to_string()),
+            _ => None,
+        },
+        other => crate::parser::fold_use_lib_path(other, None, None),
     }
 }
 
@@ -294,7 +344,10 @@ impl Compiler {
         }
         for module in std::mem::take(&mut self.begin_preloads) {
             let idx = self.code.add_constant(Value::str(module));
-            self.code.emit(OpCode::PreloadModule(idx));
+            self.code.emit(OpCode::PreloadModule {
+                name_idx: idx,
+                required: self.begin_preloads_required,
+            });
         }
     }
 
