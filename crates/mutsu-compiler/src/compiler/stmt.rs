@@ -243,8 +243,8 @@ impl Compiler {
             .then(|| list_item_cells::answering_kept_slices(expr))
             .flatten();
         self.with_escape(true, |c| c.compile_expr(kept.as_ref().unwrap_or(expr)));
-        if keeps_slice && list_item_cells::is_slice(expr) {
-            self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
+        if keeps_slice || name.starts_with('@') && list_item_cells::is_nested_slice(expr) {
+            self.keep_slice_containers(expr);
         }
         self.emit_array_target_itemize(name, expr);
     }
@@ -4269,13 +4269,8 @@ impl Compiler {
             } => {
                 let qualified_name = self.qualify_package_name(name.as_str());
                 // Detect stub body: `module Foo { ... }` — body is a stub operator
-                // Filter out SetLine when checking, since the parser now emits
-                // line tracking statements in all block bodies.
-                let non_setline_body: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
                 self.shadow_term_with_type(name.as_str(), *is_my);
-                let is_stub_body = non_setline_body.len() == 1
-                    && matches!(non_setline_body[0], Stmt::Expr(Expr::Call { name: fn_name, .. })
-                        if crate::ast::stub::is_marker(&fn_name.resolve()));
+                let is_stub_body = Self::is_stub_class_body(body);
                 if *is_unit {
                     // unit module/package — set package for the rest of the scope
                     self.current_package = qualified_name.clone();
@@ -4490,7 +4485,9 @@ impl Compiler {
                     self.compile_stmt(s);
                 }
             }
-            Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
+            Stmt::Phaser {
+                kind, bare, body, ..
+            } if !kind.shares_parameters(*bare) && self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---
             // These are extracted before compilation by extract_check_init_phasers()
             // and run in the correct order. If one remains (e.g. inside a sub body),
@@ -5088,6 +5085,7 @@ impl Compiler {
                     captures = Self::without_own_names(captures, *name, params);
                 }
                 if let Some(captures) = &captures {
+                    self.note_token_reads(captures);
                     self.note_regex_lexsubs(captures);
                 }
                 let qq_thunks = self.compile_token_decl_qq_thunks(params, body);
@@ -5099,6 +5097,11 @@ impl Compiler {
                 let idx = self
                     .code
                     .add_token_decl_plan(stmt, self.last_source_line, captures);
+                if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt
+                    && self.is_scope_rule(*name)
+                {
+                    self.code.mark_scoped_token_decl();
+                }
                 self.code.emit(OpCode::RegisterDecl(idx));
             }
             Stmt::ProtoDecl { .. } => {
@@ -5469,7 +5472,7 @@ impl Compiler {
                     self.code.my_declared_enum_sym.insert(sym);
                     self.hide_term(variant);
                 }
-                let idx = self.code.add_stmt(stmt.clone());
+                let idx = self.code.add_stmt(self.with_known_enum_values(stmt));
                 self.code.emit(OpCode::RegisterEnum(idx));
                 self.emit_enum_traits(stmt, None);
             }
@@ -5965,7 +5968,7 @@ impl Compiler {
                 // (extracted from the enclosing block's statement list by
                 // `compile_phaser_block_scope` before `compile_stmt` ever
                 // sees the wrapping `Stmt::Phaser`), so the check lives here.
-                if compiler.emit_block_placeholder_die(body) {
+                if !bare && compiler.emit_block_placeholder_die(body) {
                     continue;
                 }
                 compiler.compile_phaser_body_value(body, *bare);
@@ -5992,7 +5995,7 @@ impl Compiler {
             {
                 // ADR-0048 Phase 2: `POST {}` does not take a signature in
                 // raku — same reasoning as `compile_pre_phasers` above.
-                if compiler.emit_block_placeholder_die(body) {
+                if !bare && compiler.emit_block_placeholder_die(body) {
                     continue;
                 }
                 compiler.compile_phaser_body_value(body, *bare);

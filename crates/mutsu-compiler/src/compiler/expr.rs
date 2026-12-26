@@ -489,6 +489,15 @@ impl Compiler {
                 // `my Hash[Num, Str] $x .= new` calls the type by its name.
                 let canonical = crate::ast::keyed_hash::canonical_name(written);
                 let name = &canonical.into_owned();
+                if let Some(error) = self.shared_body_enum_key(name) {
+                    self.emit_deferred_error(error);
+                    return;
+                }
+                if let Some(member) = self.written_package_member(name) {
+                    let name_idx = self.code.add_constant(Value::str(member));
+                    self.emit_bare_word(name_idx);
+                    return;
+                }
                 if self.emit_my_stash_read("", name)
                     || self.emit_core_revision_name(name)
                     || self.emit_pseudo_chain_bareword(name)
@@ -591,7 +600,7 @@ impl Compiler {
                         let idx = self.code.add_constant(ty);
                         self.code.emit(OpCode::LoadConst(idx));
                     } else {
-                        let name_idx = self.code.add_package_type_word(name, &registered);
+                        let name_idx = self.code.add_written_type_word(name, &registered);
                         self.emit_bare_word(name_idx);
                     }
                     return;
@@ -602,6 +611,9 @@ impl Compiler {
                             .code
                             .add_constant(Value::package(Symbol::intern(&registered)));
                         self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
+                    if self.emit_written_type(name) {
                         return;
                     }
                     let key = crate::term_names::lexical_type_key(name);
@@ -616,6 +628,9 @@ impl Compiler {
                     && !self.sigilless_locals.contains(name.as_str())
                     && !self.enclosing_sigilless.contains(name.as_str())
                 {
+                    if self.emit_written_type(name) {
+                        return;
+                    }
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.emit_lexical_type_read(name_idx);
                     return;
@@ -747,12 +762,12 @@ impl Compiler {
                     // so the same-named local of an ENCLOSING frame is a
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    let name_idx = match self.written_type_word(name) {
+                        Some(registered) => self.code.add_written_type_word(name, &registered),
+                        None => self.code.add_constant(Value::str(name.clone())),
+                    };
                     self.emit_bare_word_over_scalar(name_idx);
-                } else if let Some(registered) = self.package_type_word(name) {
-                    let name_idx = self.code.add_package_type_word(name, &registered);
-                    self.emit_bare_word(name_idx);
-                } else {
+                } else if !self.emit_written_type(name) {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is
                     // a call of it (ADR-8751); the RakuAST lowering spells an
@@ -988,7 +1003,23 @@ impl Compiler {
                 self.code.emit(OpCode::MakeArray(elems.len() as u32));
             }
             Expr::BracketArray(elems, trailing_comma) => {
-                self.compile_expr_bracket_array(elems, *trailing_comma);
+                match elems.as_slice() {
+                    [Expr::ArrayLiteral(items)]
+                        if !trailing_comma
+                            && let Some(items) = super::list_item_cells::stored_items(items) =>
+                    {
+                        self.compile_expr_bracket_array(&[Expr::ArrayLiteral(items)], false);
+                    }
+                    // The slice alone in `[ ]` is taken apart.
+                    [_] if !trailing_comma => {
+                        self.compile_expr_bracket_array(elems, *trailing_comma);
+                    }
+                    _ => {
+                        let kept = super::list_item_cells::stored_items(elems);
+                        let elems = kept.as_ref().unwrap_or(elems);
+                        self.compile_expr_bracket_array(elems, *trailing_comma);
+                    }
+                }
             }
             Expr::CaptureLiteral(items, _) => {
                 self.with_escape(true, |c| {
@@ -1107,10 +1138,21 @@ impl Compiler {
                     self.compile_expr(block);
                 }
             }
+            // `push @c, @a[0, 1]`: as the method call.
+            Expr::Call { name, args, listop }
+                if (*name == crate::sym!("push") || *name == crate::sym!("unshift"))
+                    && let Some(args) = super::list_item_cells::stored_items(args) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args,
+                    listop: *listop,
+                });
+            }
             Expr::Call { .. } if super::list_item_cells::kept_slice(expr).is_some() => {
                 if let Some(slice) = super::list_item_cells::kept_slice(expr) {
                     self.compile_expr(slice);
-                    self.mark_trailing_index_as_invocant_ref(slice, false, true, false);
+                    self.keep_slice_containers(slice);
                 }
             }
             Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
@@ -1331,6 +1373,11 @@ impl Compiler {
                         quoted: false,
                         sugar: false,
                     })
+                } else if *kind == crate::ast::ContextKind::Item
+                    && let Some(kept) = super::list_item_cells::stored_item(inner)
+                {
+                    // `$(@a[0, 1])` holds the elements' containers.
+                    Box::new(kept)
                 } else {
                     inner.clone()
                 };
@@ -1428,6 +1475,27 @@ impl Compiler {
                     target: Box::new(target),
                     name: *name,
                     args: args.clone(),
+                    modifier: *modifier,
+                    quoted: *quoted,
+                    sugar: *sugar,
+                });
+            }
+            // `@c.push(@a[0, 1])`: the item is the List of the elements'
+            // containers.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                sugar,
+            } if (*name == crate::sym!("push") || *name == crate::sym!("unshift"))
+                && let Some(args) = super::list_item_cells::stored_items(args) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: target.clone(),
+                    name: *name,
+                    args,
                     modifier: *modifier,
                     quoted: *quoted,
                     sugar: *sugar,
@@ -1591,6 +1659,22 @@ impl Compiler {
             } if *name == crate::sym!("VAR")
                 && args.is_empty()
                 && self.compile_var_of_choice(target) => {}
+            // A type and a compile-time variable (`::?CLASS`) have no container.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && self.is_term_without_container(target) =>
+            {
+                self.compile_expr(target);
+                self.code
+                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            }
             // `@a.map({ $_ })[0].VAR` is the Array element's container.
             Expr::MethodCall {
                 target,
@@ -2350,6 +2434,7 @@ impl Compiler {
             }
             Expr::Itemize(inner) => {
                 self.compile_expr(inner);
+                self.keep_slice_containers(inner);
                 self.code.emit(OpCode::Itemize);
             }
             Expr::DeitemizeForBind(inner) => {
@@ -2457,6 +2542,10 @@ impl Compiler {
                 spelling,
             } => {
                 let start = self.code.ops.len();
+                let kept = (!Self::for_index_is_slice(index.peel_parens()))
+                    .then(|| super::list_item_cells::stored_item(value))
+                    .flatten();
+                let value = kept.as_ref().unwrap_or(value);
                 self.compile_expr_index_assign(target, index, value, *is_positional, *spelling);
                 // A subscript held in a temporary is a compound assignment's
                 // (`@a[f()] += 1`, `@a[0] .= succ`).

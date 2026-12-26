@@ -232,8 +232,12 @@ impl Interpreter {
         // neither does this.
         // A role mixed in again is a layer of its own (#20004): the outer
         // layer's roles come first.
+        let mut mixed_arguments = self.types.mixed_in_role_arguments(&class_name);
         if let ValueView::Mixin(..) = args[0].view() {
             let (_, layers) = crate::value::peel_mixins(&args[0]);
+            for mixins in &layers {
+                mixed_arguments.extend(crate::value::types::mixin_role_values(mixins));
+            }
             let mut mixed: Vec<String> = layers
                 .iter()
                 .rev()
@@ -244,10 +248,24 @@ impl Interpreter {
             mixed.append(&mut roles);
             roles = mixed;
         }
+        // The class itself, its ancestors, and the roles in the list: each
+        // recorded the arguments it passes on.
+        let has_arguments = roles.iter().any(|role| role.contains('['));
+        let mro = if has_arguments { self.types.roles_walk_mro(&class_name) } else { [].into() };
+        let composers: Vec<&str> = std::iter::once(class_name.as_str())
+            .chain(mro.iter().map(|class| class.as_str()))
+            .chain(roles.iter().map(|role| role.as_str()).filter(|_| has_arguments))
+            .collect();
         Ok(Value::array(
             roles
-                .into_iter()
-                .map(|r| Value::package(Symbol::intern(&r)))
+                .iter()
+                .map(|r| match mixed_arguments.iter().find(|(name, _)| name == r) {
+                    Some((_, args)) => {
+                        let base = r.split(['[', '\0']).next().unwrap_or(r);
+                        Value::parametric_role(Symbol::intern(base), args.clone())
+                    }
+                    None => self.types.composed_role_value(&composers, r),
+                })
                 .collect(),
         ))
     }
@@ -472,6 +490,7 @@ impl Interpreter {
             .map(|(b, _)| b)
             .unwrap_or(role_name);
         for p in self.types.specialize_role_parents(role_name, self.types.role_only_parents_of(base)) {
+            let p = super::composed_role_values::with_joined_arguments(&p);
             if seen.insert(p.clone()) {
                 result.push(p.clone());
                 self.collect_transitive_roles(&p, result, seen);
@@ -693,6 +712,10 @@ impl crate::runtime::type_state::TypeState {
                 let mut word = String::new();
                 let flush = |word: &mut String, out: &mut String| {
                     if let Some(i) = params.iter().position(|p| p == word) {
+                        // `P[$n]` passes the parameter `$n` on, sigil and all.
+                        if out.ends_with(['$', '@', '%', '&']) {
+                            out.pop();
+                        }
                         out.push_str(args[i]);
                     } else {
                         out.push_str(word);

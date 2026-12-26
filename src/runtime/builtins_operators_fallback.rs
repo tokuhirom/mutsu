@@ -296,6 +296,21 @@ impl Interpreter {
             }
             return Ok(enum_no_value_failure(enum_name, first));
         }
+        // `Int:D(Str)` names a coercion type too, `Int:D("5")` coerces.
+        if let (base, Some(smiley)) = crate::type_smiley::split_type_smiley(name)
+            && (self.has_type(base) || crate::runtime::utils::is_known_type_constraint(base))
+        {
+            let named = if smiley == '_' { base } else { name };
+            if site.static_args.type_name_arg
+                && let [arg] = args
+                && let Some(literal) = coercion_type_literal(named, arg)
+            {
+                return Ok(literal);
+            }
+            if let Some(called) = self.call_definite_type(name, args) {
+                return called;
+            }
+        }
         // Calling a type with a written type name names a coercion type
         // (`Str(Any)`, `Child(Parent)`), even when the type declares `CALL-ME`
         // (`roast/S13-overloading/typecasting-long.t`). A type object from
@@ -423,14 +438,10 @@ impl Interpreter {
             return self.call_method_with_values(target.clone(), "substr", rest.to_vec());
         }
         if name == "substr-rw"
-            && let Some((_target, rest)) = args.split_first()
+            && let Some((target, rest)) = args.split_first()
         {
-            // The VM hands the source variable's shared cell: alias it.
-            if args[0].is_container_ref() {
-                return self.make_substr_rw_proxy(args[0].clone(), rest);
-            }
-            // No variable name available, just return the substring
-            return self.call_method_with_values(args[0].clone(), "substr-rw", rest.to_vec());
+            // The VM hands the source variable's shared cell, if there is one.
+            return self.make_substr_rw_proxy(target.clone(), rest);
         }
         // `subbuf-rw($b, ...)` outside an assignment: the same write-through
         // Proxy as the method form (#9216).
@@ -966,6 +977,7 @@ impl crate::runtime::type_state::TypeState {
             None => (package, "&"),
         };
         let known = self.is_known_package(package);
+        let package = super::lexical_package_keys::written_package_name(package);
         let qualified = if package.is_empty() {
             "GLOBAL".to_string()
         } else if known {
@@ -1323,7 +1335,7 @@ pub(crate) fn enum_no_value_failure(enum_name: &str, value: Value) -> Value {
     let msg = format!(
         "No value '{}' found in enum {}",
         value.to_string_value(),
-        enum_name
+        crate::value::type_arg_display_name(enum_name)
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg));

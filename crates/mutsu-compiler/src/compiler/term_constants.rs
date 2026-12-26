@@ -182,6 +182,7 @@ impl Compiler {
     // Cost: O(|name|).
     pub(super) fn shadow_constant_with_lexical_type(&mut self, name: &str) {
         if self.hide_term(name) {
+            self.types_over_terms.insert(name.to_string());
             self.lexical_type_shadows.insert(name.to_string());
         }
     }
@@ -259,6 +260,42 @@ impl Compiler {
         (self.constant_vars_in_scope.contains(name) || self.outer_constant_names.contains(name))
             && !self.sigilless_locals.contains(name)
             && !self.enclosing_sigilless.contains(name)
+    }
+
+    /// The enum declaration `stmt` with each value that names a constant of the
+    /// scopes around it (`enum E (a => c)`) replaced by what that holds: the
+    /// registration evaluates the values in the scope of whoever runs it.
+    // Cost: O(d), d = the size of the declaration.
+    pub(super) fn with_known_enum_values(&self, stmt: &crate::ast::Stmt) -> crate::ast::Stmt {
+        let mut stmt = stmt.clone();
+        if let crate::ast::Stmt::EnumDecl { variants, .. } = &mut stmt {
+            for value in variants.iter_mut().filter_map(|(_, value)| value.as_mut()) {
+                if let crate::ast::Expr::BareWord(name) = value
+                    && let Some(known) = self.constant_value(name)
+                {
+                    *value = crate::ast::Expr::Literal(known.clone().into());
+                }
+            }
+        }
+        stmt
+    }
+
+    /// Whether the class or role whose body is being compiled may declare the
+    /// term `name` itself: a constant, a sigil-less variable, a parameter of the
+    /// role or a key of an enum. A `$name` counts too, as the two are not told
+    /// apart here.
+    // Cost: O(|name| + p), p = the role's type parameters.
+    pub(super) fn type_body_declares_term(&self, name: &str) -> bool {
+        self.type_body_scope.as_ref().is_some_and(|frame| {
+            frame.contains_key(name) || frame.contains_key(&crate::term_names::term_key(name))
+        }) || self.role_type_param_names.iter().any(|param| {
+            param
+                .strip_prefix(crate::term_names::TERM_PREFIX)
+                .unwrap_or(param)
+                == name
+        }) || self
+            .class_body_types
+            .contains_key(&super::class_body_types::enum_key_entry(name))
     }
 
     /// Whether the bareword `name` reads a sigil-less constant declared in an

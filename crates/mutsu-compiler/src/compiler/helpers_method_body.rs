@@ -161,6 +161,7 @@ impl Compiler {
             self.sigilless_locals
                 .iter()
                 .chain(self.enclosing_sigilless.iter())
+                .filter(|name| !self.type_body_declares_term(name))
                 .cloned(),
         );
         // A `use`d constant among them names what it holds: `Pointer[uint8]` is
@@ -192,9 +193,21 @@ impl Compiler {
             self.local_map.keys().filter(in_scope).filter_map(|key| {
                 key.strip_prefix(crate::term_names::TERM_PREFIX)
                     .filter(|name| !name.is_empty())
-                    .filter(|name| !shadows(name))
+                    .filter(|name| !shadows(name) && !self.type_body_declares_term(name))
                     .map(str::to_string)
             }),
+        );
+        // A constant whose value is known is that value in the method, as it is
+        // in a sub, and one of a scope further out is read by its term key.
+        method_compiler.outer_constant_values = self.visible_constant_values();
+        method_compiler
+            .outer_constant_values
+            .retain(|name, _| !shadows(&name.as_str()));
+        method_compiler.enclosing_term_constants.extend(
+            self.enclosing_term_constants
+                .iter()
+                .filter(|name| !shadows(&name.as_str()) && !self.type_body_declares_term(name))
+                .cloned(),
         );
         method_compiler.class_body_static_code_vars = self.class_body_static_code_vars.clone();
         method_compiler.native_attributes = std::sync::Arc::clone(&self.native_attributes);
@@ -203,6 +216,7 @@ impl Compiler {
         // A `my class NAME` shadowing an outer `constant NAME` is what a bare
         // `NAME` in its own methods means too (#11517).
         method_compiler.lexical_type_shadows = self.lexical_type_shadows.clone();
+        method_compiler.types_over_terms = self.types_over_terms.clone();
         // So is every lexical type of an enclosing scope: the method reads it
         // by name, which puts it in its declaration-time capture (#13014).
         method_compiler
@@ -564,6 +578,18 @@ impl Compiler {
                     }
                 }
             };
+            // A `my \v` or `my &v` is told from a bare word or a routine only by
+            // the chunk, which was compiled in its scope.
+            for sym in &chunk.code.free_var_syms {
+                let captured = sym.with_str(|name| {
+                    name.starts_with([crate::term_names::TERM_PREFIX, '&'])
+                        && !bound.iter().any(|b| b == name)
+                        && !code.locals.iter().any(|l| l == name)
+                });
+                if captured && !code.free_var_syms.contains(sym) {
+                    code.free_var_syms.push(*sym);
+                }
+            }
             fold(&chunk.code.free_var_writes, &mut code.free_var_writes);
             fold(
                 &chunk.code.free_var_container_writes,

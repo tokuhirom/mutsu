@@ -15,5 +15,5 @@ use TagExp;
 
 is always(), "always", 'a default-tagged export is imported by a plain `use`';
 
-my $leaked = (try internal("nope")).defined;
+my $leaked = (try EVAL 'internal("nope")').defined;
 nok $leaked, 'a :tag-only export is NOT imported by a plain `use`';

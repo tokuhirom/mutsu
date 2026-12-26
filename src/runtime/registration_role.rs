@@ -7,7 +7,7 @@
 
 use super::registration_class::{
     ResolvedRoleCandidate, builtin_role_def, looks_like_type_arg_expr, parse_role_type_args,
-    should_treat_role_arg_as_type_expr,
+    is_spelled_like_type,
 };
 use super::registration_role_decl::RoleDeclCx;
 use super::*;
@@ -51,6 +51,39 @@ impl Interpreter {
         self.set_current_package(saved.1);
     }
 
+    /// Whether the role argument `arg` is a type expression, which stands for
+    /// itself, and not an expression to evaluate. What is spelled like a type
+    /// is one unless its head is a routine and no type: `Str(Cool)` is a
+    /// coercion type, `f(3)` a call.
+    // Cost: O(|arg|) and a few hash lookups.
+    pub(super) fn role_arg_names_type(&self, arg: &str) -> bool {
+        if !is_spelled_like_type(arg) {
+            return false;
+        }
+        let Some((head, _)) = arg.trim().split_once('(') else {
+            return true;
+        };
+        if head.contains(['[', ' ']) || self.has_type_direct(head) {
+            return true;
+        }
+        !(self.has_declared_function(head) || self.env.get(&format!("&{head}")).is_some())
+    }
+
+    /// Whether an argument of the role application `role` (`R[Str:D(Numeric)]`)
+    /// is a type expression. Such an application reads all its arguments from
+    /// their text ([`Self::eval_role_arg_values`]): compiled as expressions,
+    /// a coercion type would be a call.
+    // Cost: O(|role|) and a few hash lookups per argument.
+    pub(super) fn role_has_type_argument(&self, role: &str) -> bool {
+        role.split_once('[')
+            .and_then(|(_, args)| args.strip_suffix(']'))
+            .is_some_and(|args| {
+                parse_role_type_args(args)
+                    .iter()
+                    .any(|arg| self.role_arg_names_type(arg))
+            })
+    }
+
     pub(super) fn eval_role_arg_values(&mut self, arg_exprs: &[String]) -> Result<Vec<Value>, RuntimeError> {
         let mut values = Vec::with_capacity(arg_exprs.len());
         for expr in arg_exprs {
@@ -59,21 +92,17 @@ impl Interpreter {
                     "X::Syntax::Malformed: cannot use ::T in role application".to_string(),
                 ));
             }
-            if should_treat_role_arg_as_type_expr(expr) {
-                // A plain qualified name (`Type::Connect`, no brackets/parens)
-                // may be an *enum value* rather than a type — an enum value used
-                // as a role type argument (`class C does Packet[Type::Connect]`)
-                // must bind to a typed param (`role Packet[Type $t]`) as the value,
-                // not as a `Package` type object (which would fail the type check
-                // and yield "No matching candidate found for the parametric role").
-                // Try evaluating it; use the result only if it is an enum value.
+            if self.role_arg_names_type(expr) {
+                // A plain qualified name (`P::T`, no brackets) may also be an
+                // enum value or a constant: the parameter is then bound to
+                // that value, not to a type object of the name.
                 let trimmed = expr.trim();
                 if !trimmed.contains(['[', '(', ' '])
                     && crate::qualified::is_qualified_str(trimmed)
                     && let Ok(value) = crate::parse_dispatch::parse_fragment(expr)
                         .map_err(RuntimeError::from)
                         .and_then(|(stmts, _)| self.eval_block_value(&stmts))
-                    && matches!(value.view(), ValueView::Enum { .. })
+                    && is_value_of_name(&value, trimmed)
                 {
                     values.push(value);
                     continue;
@@ -313,13 +342,7 @@ impl Interpreter {
             if let Some(err) = default_eval_error {
                 return Err(RuntimeError::role_instantiation(base_role_name, err));
             }
-            return Err(RuntimeError::typed_msg(
-                "X::Role::Parametric::NoSuchCandidate",
-                format!(
-                    "No appropriate parametric role variant available for '{}'",
-                    crate::value::user_facing_type_name(base_role_name)
-                ),
-            ));
+            return Err(self.no_role_candidate(base_role_name, &arg_values));
         }
 
         matches.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
@@ -381,6 +404,12 @@ impl Interpreter {
             return Err(crate::runtime::role_our_scope_check::our_scope_in_role(decl));
         }
         let type_param_defs = &*self.resolve_role_type_params(type_param_defs)?;
+        if crate::runtime::method_type_decls::methods_declare_types(method_decls) {
+            self.types
+                .registry_mut()
+                .classes_with_method_type_decls
+                .insert(name.to_string());
+        }
 
         // If this is a stub declaration (body is `...`, `!!!`, or `???`)
         // and a real (non-stub) role already exists under this name, treat
@@ -473,6 +502,17 @@ impl Interpreter {
             prev_parents,
         );
         Ok(())
+    }
+}
+
+/// Whether evaluating the qualified name `name` gave a value it stands for,
+/// and not a type object or, for a name nothing declares, the name itself.
+// Cost: O(|name|).
+fn is_value_of_name(value: &Value, name: &str) -> bool {
+    match value.view() {
+        ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Nil => false,
+        ValueView::Str(s) => s.as_str() != name,
+        _ => !crate::runtime::types::is_failure_value(value),
     }
 }
 

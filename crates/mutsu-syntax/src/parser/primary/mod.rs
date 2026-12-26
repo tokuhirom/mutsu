@@ -1977,7 +1977,7 @@ mod tests {
     #[test]
     fn primary_reports_invalid_anon_sub_params() {
         let err = primary("sub ($x,)").unwrap_err();
-        assert!(err.message().contains("anonymous sub parameter list/body"));
+        assert!(err.message().contains("Missing block"));
     }
 
     #[test]

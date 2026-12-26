@@ -1362,6 +1362,25 @@ pub enum PhaserKind {
 }
 
 impl PhaserKind {
+    /// Whether a placeholder in a phaser of this kind written over a bare
+    /// statement (`LEAVE say $^a`) is a parameter of the block around it. A
+    /// phaser's own block takes none, and a `FIRST` or `QUIT` refuses it in
+    /// both forms.
+    // Cost: O(1).
+    pub fn shares_parameters(&self, bare: bool) -> bool {
+        bare && matches!(
+            self,
+            Self::Enter
+                | Self::Leave
+                | Self::Keep
+                | Self::Undo
+                | Self::Next
+                | Self::Last
+                | Self::Pre
+                | Self::Post
+        )
+    }
+
     /// Whether `name` is a phaser's keyword (`BEGIN`, `INIT`, `CLOSE`, ...):
     /// in call form (`BEGIN(1)`) it is a routine call, not the phaser.
     // Cost: O(1).
@@ -4194,6 +4213,7 @@ pub enum AssignOp {
 }
 
 pub mod anon_state;
+mod attribute_refinement;
 pub mod closure_literals;
 pub mod compile_error;
 pub mod compile_error_typed;

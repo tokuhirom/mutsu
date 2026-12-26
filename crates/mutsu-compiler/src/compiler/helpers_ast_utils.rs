@@ -809,6 +809,33 @@ impl Compiler {
                         .note_type_ahead(&name, registered),
                 }
             }
+            // A package is no type, but hides one of a scope around it.
+            if let Some(Stmt::Package {
+                name,
+                is_unit: false,
+                is_my,
+                decl_id,
+                ..
+            }) = crate::ast::package_header::declaration(stmt)
+                && !crate::qualified::is_qualified(*name)
+            {
+                // Inside another package the storage name has that one's too.
+                let storage = (*is_my
+                    && *decl_id != 0
+                    && self.runtime_current_package() == "GLOBAL"
+                    && !self.in_unit_package)
+                    .then(|| format!("{name}\u{0}{decl_id}"));
+                let frame = match self.pending_scope_frame.as_mut() {
+                    Some(frame) => frame,
+                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
+                };
+                if !frame.names_type(name.as_str()) {
+                    frame.note_type_ahead(name.as_str(), None);
+                    if let Some(storage) = storage {
+                        frame.note_lexical_package(name.as_str(), storage);
+                    }
+                }
+            }
             if let Stmt::EnumDecl { name, variants, .. } = stmt
                 && !name.as_str().is_empty()
             {
@@ -1178,10 +1205,7 @@ impl Compiler {
 
     /// Check if a class body is a stub (contains only `...`, `!!!`, or `???`).
     pub fn is_stub_class_body(body: &[Stmt]) -> bool {
-        let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
-        filtered.len() == 1
-            && matches!(filtered[0], Stmt::Expr(Expr::Call { name, .. })
-                if crate::ast::stub::is_marker(name.as_str()))
+        crate::ast::stub::is_stub_package_body(body)
     }
 
     /// Reorder statements so that when a stub class is followed later by its

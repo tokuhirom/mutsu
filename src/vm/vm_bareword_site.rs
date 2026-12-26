@@ -78,7 +78,11 @@ impl Interpreter {
         let generation = self.types.registry_write_generation();
         let sites = code.constants.len();
         let idx = name_idx as usize;
-        if let Some(own) = self.package_type_of_word(code, name_idx)
+        if let Some(key) = self.enum_key_of_written_word(code, name_idx) {
+            self.stack.push(key);
+            return Ok(());
+        }
+        if let Some(own) = self.type_of_written_word(code, name_idx)
             // A `my enum` key of the routine is nearer.
             && self
                 .lexical_enum_key_value(
@@ -261,13 +265,13 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The type of its package that the bare word of `name_idx` names where it
-    /// is written (`CompiledCode::package_type_words`), once that is declared
-    /// and unless something other than a type of the unit around is bound to
-    /// the name here.
+    /// The type that the bare word of `name_idx` names where it is written
+    /// (`CompiledCode::written_type_words`), once that is declared and unless
+    /// a type capture or a term of that spelling is bound here. A `my` type of
+    /// the scope that called this code is not the one meant (#24597).
     // Cost: O(w), w = such words of the chunk, plus hashed probes.
-    fn package_type_of_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Symbol> {
-        let own = code.package_type_word(name_idx)?;
+    fn type_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Symbol> {
+        let own = code.written_type_word(name_idx)?;
         let (base, smiley) = crate::runtime::types::strip_type_smiley(own);
         if !self.has_type_direct(base) {
             return None;
@@ -278,8 +282,33 @@ impl Interpreter {
             Some(_) => Symbol::intern(crate::runtime::types::strip_type_smiley(name.as_str()).0),
             None => name,
         };
-        self.env_leaves_type_name_as(word, Symbol::intern(base))
+        // Under the plain name the env may hold a `$`-scalar of the spelling or
+        // a type of the scope that called this code. Neither is what the word
+        // names; a type capture or a term may be.
+        let hidden = || {
+            !word.with_str(|w| self.has_type_capture_binding(w))
+                && self
+                    .env()
+                    .get_sym(crate::runtime::term_names::term_key_sym(word))
+                    .is_none()
+        };
+        (self.env_leaves_type_name_as(word, Symbol::intern(base)) || hidden())
             .then(|| Symbol::intern(own))
+    }
+
+    /// The key of a `my enum` that the bare word of `name_idx` names where it is
+    /// written (`E\0<id>::a` in `CompiledCode::written_type_words`), as
+    /// [`Self::type_of_written_word`] for a type.
+    // Cost: O(w + v), w = such words of the chunk, v = the enum's keys, plus
+    // hashed probes.
+    fn enum_key_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+        let own = code.written_type_word(name_idx)?;
+        let (ty, key) = crate::qualified::split_qualified(Symbol::intern(own))
+            .map(|(ty, key)| (ty.as_str(), key.as_str()))
+            .filter(|(ty, _)| ty.contains('\u{0}'))?;
+        // The compiler saw every nearer term of the spelling: one the env has
+        // is of a scope further out, or of the caller.
+        self.types.enum_variant_value(ty, key)
     }
 
     /// For a type-smiley spelling (`Str:D`), whether `env` leaves its base
@@ -415,6 +444,17 @@ impl Interpreter {
         name_idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        if let Some(key) = self.enum_key_of_written_word(code, name_idx) {
+            self.stack.push(key);
+            return Ok(());
+        }
+        // The binding under the name is the scalar's, or another scope's type.
+        if let Some(own) = code.written_type_word(name_idx)
+            && self.has_type_direct(crate::runtime::types::strip_type_smiley(own).0)
+        {
+            self.stack.push(Value::package(Symbol::intern(own)));
+            return Ok(());
+        }
         if self.main_type_hidden_in_code(code, code.const_sym(name_idx)) {
             return self.push_hidden_type_name(
                 crate::vm::vm_value_helpers::const_str(code, name_idx),

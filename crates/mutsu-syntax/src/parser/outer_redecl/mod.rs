@@ -56,6 +56,7 @@ mod heredoc;
 mod item_trait;
 mod literal_type;
 mod native_default;
+mod numeric_lineage;
 mod placeholder;
 mod rebind;
 mod redeclared;
@@ -155,7 +156,8 @@ pub enum ScopeDiagnostic {
     /// `X::Syntax::Heredoc::AmbiguousName` for `(sigil+name, line)`.
     HeredocAmbiguousName(String, i64),
     /// `X::Redeclaration` of the variable `(sigil+name, line)`.
-    RedeclaredSymbol(String, i64),
+    /// The place is that of the second declaration, when it is known.
+    RedeclaredSymbol(String, i64, Option<u32>),
     /// `X::Redeclaration` of a variable by `(placeholder, line)`.
     RedeclaredByPlaceholder(String, i64),
     /// `X::Placeholder::NonPlaceholder`; `routine` in a `sub`.

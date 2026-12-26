@@ -522,7 +522,7 @@ pub(crate) struct Registry {
     /// leading package is a `module`/`package` (Badger's `my module AST {}`);
     /// see `Interpreter::my_scoped_type_visible_here`.
     pub(crate) namespaced_lexical_types: CowTable<HashSet<String>>,
-    /// Classes with a method whose body declares a class or role (see
+    /// Classes and roles with a method whose body declares a type (see
     /// `runtime::method_type_decls`). Method dispatch anchors
     /// `current_package` to the owner of such a method so the nested type is
     /// named under it (`Q::X`).
@@ -875,6 +875,11 @@ pub(crate) struct Registry {
         CowTable<HashMap<(String, String), super::registration_class_body_attr_shell::ShellAttrTraits>>,
     /// Bound role type parameters per class: class -> (param name -> value).
     pub(crate) class_role_param_bindings: Sharded<String, HashMap<String, Value>>,
+    /// The arguments of the roles a class or role composes with a value among
+    /// them (`does R[3]`), by the composed role's registered name: that name
+    /// alone (`R[3]`) does not give the value back
+    /// (`runtime::composed_role_values`).
+    pub(crate) composed_role_values: Sharded<String, Vec<(String, Vec<Value>)>>,
     /// Anonymous type-object identity cache for a role-mixed value's `.WHAT`
     /// (ADR-0060): composition key
     /// (`crate::value::types::mixin_composition_key`) -> the shared
@@ -2012,6 +2017,11 @@ impl Registry {
     /// the flattened copy on the composing class, so this must only be consulted
     /// as an explicit fallback by confirmed-safe non-winner-selection call sites,
     /// never by `resolve_method_with_owner_impl`/`resolve_methods_per_mro_level`.
+    ///
+    /// Not the methods a core role only requires (`Iterator`'s `pull-one`):
+    /// the receiver is then a built-in object of that type, which implements
+    /// them natively.
+    // Cost: O(c), c = the role's candidates of the name.
     pub(crate) fn role_method_overloads(
         &self,
         role_name: &str,
@@ -2021,6 +2031,10 @@ impl Registry {
             .get(role_name)
             .and_then(|role_def| role_def.methods.get(method_name))
             .filter(|overloads| !overloads.is_empty())
+            .filter(|overloads| {
+                !(overloads.iter().all(crate::runtime::registration::is_stub_method_def)
+                    && crate::runtime::types::is_builtin_role_name(role_name))
+            })
             .cloned()
     }
 

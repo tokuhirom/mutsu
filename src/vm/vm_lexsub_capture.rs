@@ -170,6 +170,9 @@ impl Interpreter {
             .or_else(|| self.env().get_sym(amp).cloned())
             .map(|val| val.deref_container())
             .filter(|val| !val.is_nil())
+            // A named sub called where it is declared holds no bindings: the
+            // rule is one of the scope that still runs.
+            .or_else(|| self.scoped_rule_value(name.as_str()))
     }
 
     /// Bind `&name` in the env for each routine of the running `code` that a

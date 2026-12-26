@@ -304,6 +304,17 @@ impl Interpreter {
                 }
                 Ok(Value::hash(resolved))
             }
+            ValueView::Capture { positional, named } => {
+                let positional = positional
+                    .iter()
+                    .map(|v| self.resolve_proxies_in_value(v))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let mut resolved = ValueMap::default();
+                for (k, v) in named.iter() {
+                    resolved.insert(k.clone(), self.resolve_proxies_in_value(v)?);
+                }
+                Ok(Value::capture(positional, resolved))
+            }
             ValueView::Pair(k, v) => {
                 let rv = self.resolve_proxies_in_value(v)?;
                 Ok(Value::pair(k.clone(), rv))
@@ -474,13 +485,13 @@ impl Interpreter {
                 };
                 let coerced = match key_type {
                     Some(key_type) => {
-                        let built = self.coerce_object_to_hash(value.clone());
+                        let built = self.coerce_object_to_hash(value.clone())?;
                         let tagged = crate::runtime::object_hash_assign::retag_assigned_object_hash(
                             built, &value, &key_type,
                         );
                         self.checked_attr_hash_keys(None, "", &key_type, tagged)?
                     }
-                    None => self.coerce_object_to_hash(value),
+                    None => self.coerce_object_to_hash(value)?,
                 };
                 if let ValueView::Hash(map) = coerced.view() {
                     let values: Vec<Value> = map.values().cloned().collect();
@@ -701,8 +712,7 @@ impl Interpreter {
         }
 
         // substr-rw as a function: substr-rw($str, from, len) = $value
-        // Cost: O(n + r) for `assign_substr_rw` when the call site names the
-        // variable; O(V + n + r) otherwise, V = env entries scanned for it.
+        // Cost: as `assign_substr_rw`.
         if name == "substr-rw" && !call_args.is_empty() {
             let target = call_args[0].clone();
             let method_args = call_args[1..].to_vec();
@@ -712,16 +722,7 @@ impl Interpreter {
             if target.is_container_ref() {
                 return self.assign_substr_rw(target_var_hint.as_deref(), target, method_args, value);
             }
-            let target_var = target_var_hint.clone().or_else(|| {
-                let mut found = None;
-                for (k, v) in self.env.iter() {
-                    if crate::runtime::values_identical(v, &target) && !k.starts_with("__") {
-                        found = Some(k.resolve());
-                        break;
-                    }
-                }
-                found
-            });
+            let target_var = target_var_hint.clone();
             // Single-store coherence: `assign_method_lvalue_with_values` writes
             // the mutated string back into `env[target_var]` but not the caller's
             // local slot. The default build's blanket reconcile carried this;
@@ -1355,6 +1356,10 @@ fn value_has_proxy_seen(
         }
         ValueView::Seq(items) => items.iter().any(|v| value_has_proxy_seen(v, seen)),
         ValueView::Slip(items) => items.iter().any(|v| value_has_proxy_seen(v, seen)),
+        ValueView::Capture { positional, named } => positional
+            .iter()
+            .chain(named.values())
+            .any(|v| value_has_proxy_seen(v, seen)),
         ValueView::Hash(map) => {
             let ptr = enter!(map);
             let _read = ContainerStructGuard::acquire_for(None, value);

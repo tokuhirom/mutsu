@@ -100,13 +100,20 @@ impl<'ast> Survey<'ast> {
             .any(|r| r.scope == 0 && r.name == site.name && r.order < site.order)
     }
 
+    /// Whether a `&name` reference to the `multi` `name` may add candidates to
+    /// it.
+    // Cost: O(|name|).
+    pub(super) fn reference_may_add(&self, name: &str) -> bool {
+        self.adds_dispatchees && self.code_refs.contains(name)
+    }
+
     /// Whether the scope `scope` holds every routine of the name `name` the
     /// unit declares, all `sub`s, and neither the core's candidates nor a
     /// `&name` reference can add to them.
     // Cost: O(r), r = routines of the unit.
     pub(super) fn whole_family(&self, name: &str, scope: u32) -> bool {
         !self.imports
-            && !self.code_refs.contains(name)
+            && !self.reference_may_add(name)
             && !Interpreter::is_builtin_function(name)
             && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
             && !Interpreter::is_test_function_name(name)

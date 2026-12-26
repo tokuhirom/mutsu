@@ -468,7 +468,7 @@ impl Interpreter {
         } else {
             self.render_str_value_checked(&held)?
         };
-        let sized = undefined && method.is_full() && !self.type_matches_value("Str", &held);
+        let sized = !held.is_nil() && method.is_full() && !self.type_matches_value("Str", &held);
         Ok((Value::str(text), sized.then_some(held)))
     }
 

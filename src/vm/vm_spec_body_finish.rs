@@ -171,6 +171,7 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::HashRowStore(_)
                 | SOp::AttrElemStore(_)
                 | SOp::AttrHashStore(_)
+                | SOp::CArrayStore(_)
                 | SOp::FreePush(_)
                 | SOp::FreeHashStore(_)
         )
@@ -194,6 +195,7 @@ pub(super) fn ops_ask_names(ops: &[SOp]) -> bool {
                 | SOp::Make { .. }
                 | SOp::BareWord(_)
                 | SOp::ImportWord { .. }
+                | SOp::CArrayNew { .. }
                 | SOp::NoOpImport { .. }
                 | SOp::ReduceSlip { .. }
                 | SOp::PairOf { .. }

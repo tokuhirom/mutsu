@@ -1,7 +1,7 @@
 use Test;
 plan 3;
 
-proto sub foo($x);
+proto sub foo($x) {*}
 multi sub foo(Int $x) { $x + 1 }
 multi sub foo(Str $x) { $x ~ "!" }
 

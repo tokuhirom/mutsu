@@ -7471,6 +7471,11 @@ pub struct CompiledClassDeclPlan {
     /// before its declaration is reached considers only top-scope ones
     /// (`Interpreter::running_code_lexical_type`, #22010).
     pub in_nested_scope: bool,
+    /// The types of enclosing routines and of the unit that the declaration
+    /// names, each with its registered name (`Compiler::outer_types_named`).
+    /// The routine that runs the declaration may be called from a block with
+    /// a type of the same spelling (#24597).
+    pub outer_types: Vec<(String, String)>,
     /// The export tags of an `is export` class published without an export statement
     /// (`ast::Stmt::ClassDecl::export_tags`).
     pub export_tags: Option<Vec<String>>,
@@ -8194,6 +8199,11 @@ pub struct CompiledRoleDeclPlan {
     pub is_rw: bool,
     /// A `my role`: stored under its declaration-site storage name.
     pub is_lexical: bool,
+    /// The types of enclosing routines and of the unit that the declaration
+    /// names, each with its registered name (`Compiler::outer_types_named`).
+    /// The routine that runs the declaration may be called from a block with
+    /// a type of the same spelling (#24597).
+    pub outer_types: Vec<(String, String)>,
     pub language_version: String,
     /// The `EXPORTHOW` declarator keyword (`ast::PackageMarks::declarator`).
     pub declarator: Option<String>,
@@ -8374,6 +8384,10 @@ pub struct CompiledTokenDeclPlan {
     /// (`.^methods`, `G.foo`, `<G::foo>` do not see it), but an unqualified
     /// `<foo>` in the package's rules calls it, as rakudo's lexical `&foo`.
     pub is_my: bool,
+    /// The declaration ends with a block or a routine body, whose regexes hold
+    /// the rule they call: it is not registered where a `<foo>` written
+    /// elsewhere looks (#24596). Set by the compiler.
+    pub scoped: bool,
     /// The lexicals the declaration's embedded regex value must close over
     /// (name, defining-frame local slot or [`NOT_A_LOCAL`]), mirroring
     /// `OpCode::LoadRegexClosure`'s own `captures` field — see
@@ -8474,6 +8488,7 @@ fn build_token_decl_plan(
         is_export,
         export_tags,
         is_our,
+        scoped: false,
         is_my,
         regex_captures,
         qq_thunk_chunks: Vec::new(),
@@ -8822,10 +8837,11 @@ pub struct CompiledCode {
     /// (#23111). `None` for every other chunk.
     pub return_written_type: Option<String>,
     /// The type a bare word of this chunk names where it is written, by the
-    /// index of the word's constant, for a type the unit declares in a package:
-    /// `R` in `unit module M; class R { }` is `M::R`, whatever `R` the program
-    /// around the running call declares (#24231).
-    pub package_type_words: Vec<(u32, String)>,
+    /// index of the word's constant, for a type the unit declares in a package
+    /// or in a scope around this chunk's frame: `R` in
+    /// `unit module M; class R { }` is `M::R`, whatever `R` the program around
+    /// the running call declares (#24231, #24597).
+    pub written_type_words: Vec<(u32, String)>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -11141,7 +11157,7 @@ impl CompiledCode {
             lexically_in_routine: false,
             method_fatal_pragma: false,
             return_written_type: None,
-            package_type_words: Vec::new(),
+            written_type_words: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,
@@ -15193,11 +15209,12 @@ impl CompiledCode {
             }
         }
         // The code variables a regex literal's code calls (`{ v() }` under a
-        // `my &v`) are named by the capture list only.
+        // `my &v`) and the terms it reads (`<{ c }>` under a `my \c`) are named
+        // by the capture list only.
         for op in &self.ops {
             if let OpCode::LoadRegexClosure { captures, .. } = op {
                 for (sym, slot) in captures.iter() {
-                    if *slot == LEXSUB_BINDING || !sym.with_str(|s| s.starts_with('&')) {
+                    if *slot == LEXSUB_BINDING || !sym.with_str(|s| s.starts_with(['&', '\\'])) {
                         continue;
                     }
                     if sym.with_str(|s| own.contains(s)) {
@@ -17166,27 +17183,27 @@ impl CompiledCode {
         }
     }
 
-    /// The constant of the bare word `name` that names the package's type
-    /// `registered` ([`Self::package_type_words`]).
+    /// The constant of the bare word `name` that names, where it is written, the type
+    /// `registered` ([`Self::written_type_words`]).
     // Cost: O(w), w = such words of the chunk.
-    pub fn add_package_type_word(&mut self, name: &str, registered: &str) -> u32 {
+    pub fn add_written_type_word(&mut self, name: &str, registered: &str) -> u32 {
         let known = self
-            .package_type_words
+            .written_type_words
             .iter()
             .find(|(_, own)| own == registered);
         if let Some((idx, _)) = known {
             return *idx;
         }
         let idx = self.add_unshared_constant(Value::str(name.to_string()));
-        self.package_type_words.push((idx, registered.to_string()));
+        self.written_type_words.push((idx, registered.to_string()));
         idx
     }
 
-    /// The package's type the bare word of the constant `name_idx` names.
+    /// The type the bare word of the constant `name_idx` names.
     // Cost: O(w), w = such words of the chunk.
-    pub fn package_type_word(&self, name_idx: u32) -> Option<&str> {
+    pub fn written_type_word(&self, name_idx: u32) -> Option<&str> {
         let (_, registered) = self
-            .package_type_words
+            .written_type_words
             .iter()
             .find(|(idx, _)| *idx == name_idx)?;
         Some(registered)
@@ -17394,6 +17411,16 @@ impl CompiledCode {
         self.proto_decl_plans[*plan_idx as usize].compiled_routine_key = key;
     }
 
+    /// Mark the rule declared last as one of a block or routine body
+    /// ([`CompiledTokenDeclPlan::scoped`]). A rule with a user trait stays an
+    /// ordinary one: the trait finds the declaration by its name.
+    // Cost: O(1).
+    pub fn mark_scoped_token_decl(&mut self) {
+        if let Some(plan) = self.token_decl_plans.last_mut() {
+            plan.scoped = plan.is_lexical_binding() && plan.custom_traits.is_empty();
+        }
+    }
+
     /// The declaration-site fingerprint recorded for a sub plan, absent when the
     /// declaration's name is resolved at runtime (`sub ::($name)`).
     pub fn sub_decl_plan_fingerprint(&self, decl_idx: u32) -> Option<u64> {
@@ -17523,7 +17550,7 @@ impl CompiledCode {
         };
         debug_assert_eq!(name_chunk.is_some(), name_expr.is_some());
         let plan_traits = zip_decl_trait_args(custom_traits, trait_args);
-        let is_stub = is_stub_routine_body(body);
+        let is_stub = crate::ast::stub::is_stub_package_body(body);
         let trusts = body
             .iter()
             .filter_map(|s| match s {
@@ -17568,6 +17595,7 @@ impl CompiledCode {
             is_grammar: *is_grammar,
             implicit_grammar_parent: *implicit_grammar_parent,
             in_nested_scope: false,
+            outer_types: Vec::new(),
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
             parent_spellings: marks.parent_spellings.clone(),
@@ -17666,6 +17694,7 @@ impl CompiledCode {
         }
         let plan_idx = self.role_decl_plans.len() as u32;
         self.role_decl_plans.push(CompiledRoleDeclPlan {
+            outer_types: Vec::new(),
             name: *name,
             name_is_prequalified,
             type_params: type_params.clone(),

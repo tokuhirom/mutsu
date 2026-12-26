@@ -1,12 +1,13 @@
 //! `@!a = e` from a compiled body (ADR-22739): a whole-container assignment
-//! to an untyped `@` attribute of the receiver, as the `copy` methods of
+//! to an untyped `@` attribute of the receiver, or one with a nominal element
+//! type every new element is exactly of, as the `copy` methods of
 //! Math::NIntegrate make one per attribute.
 //!
 //! The store is the frame's own lane's (`vm_attr_array_store_lane`), which
 //! refills the Array the attribute already holds, so every holder of that
-//! Array sees the new contents. A typed, traited or shared attribute, a role
-//! method, an itemized or lazy right-hand side and a `Nil` element are the
-//! frame's.
+//! Array sees the new contents. A traited or shared attribute, an element of
+//! another type, a role method, an itemized or lazy right-hand side and a
+//! `Nil` element are the frame's.
 
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_run::SpecStores;

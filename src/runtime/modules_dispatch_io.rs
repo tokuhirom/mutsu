@@ -87,6 +87,7 @@ pub(crate) mod incdec_rw_sub;
 pub(crate) mod inline_package_subs;
 mod io;
 mod io_doc;
+pub(crate) mod coerced_paths;
 mod io_env;
 mod io_handles;
 mod io_pod;

@@ -141,7 +141,7 @@ pub(super) fn never_binds_array(arg: &Value) -> bool {
 }
 
 /// Core traits, which leave the signature as written.
-const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
+const CORE_TRAITS: &[&str] = &["DEPRECATED", "default", "test-assertion", "implementation-detail"];
 const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly", "item", "onearg"];
 
 /// Whether the routine trait `name` leaves the signature as written: a core
@@ -223,7 +223,7 @@ pub(super) fn callees<'ast>(
                 !candidates.is_empty()
                     && protos <= 1
                     && !survey.imports
-                    && !survey.code_refs.contains(*name)
+                    && !survey.reference_may_add(name)
                     && !Interpreter::is_builtin_function(name)
                     && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
                     && !Interpreter::is_test_function_name(name)

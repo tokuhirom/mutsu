@@ -2,7 +2,6 @@
 //! `also does Role` arm of the class-body walk. Pure mechanical extraction
 //! from `registration_class_decl.rs` — no behavior change.
 
-use super::registration_class::{parse_role_type_args, should_treat_role_arg_as_type_expr};
 use super::registration_class_body::{ClassBodyCx, ClassBodyFlow, PendingAttrCompose};
 use super::registration_class_compose::{RoleCompositionCx, RoleCompositionOutcome};
 use super::*;
@@ -49,15 +48,7 @@ impl Interpreter {
                 .record_builtin_role(cx.name, &mut cx.class_def, &role_name_str);
             return Ok(ClassBodyFlow::SkipTail);
         }
-        let has_type_expr_arg = role_name_str
-            .find('[')
-            .map(|start| {
-                let args_str = &role_name_str[start + 1..role_name_str.len() - 1];
-                parse_role_type_args(args_str)
-                    .iter()
-                    .any(|arg| should_treat_role_arg_as_type_expr(arg))
-            })
-            .unwrap_or(false);
+        let has_type_expr_arg = self.role_has_type_argument(&role_name_str);
         let pre_args = if has_type_expr_arg {
             None
         } else if let Some(chunks) = arg_chunks {
@@ -70,7 +61,8 @@ impl Interpreter {
             None
         };
         let resolved = self
-            .resolve_role_candidate_with_args(&role_name_str, pre_args.as_deref())?
+            .resolve_role_candidate_with_args(&role_name_str, pre_args.as_deref())
+            .map_err(|err| super::role_candidate_errors::composed_into(err, cx.name))?
             .ok_or_else(|| self.types.unknown_role_error(&role_name_str))?;
 
         let old_composed = self

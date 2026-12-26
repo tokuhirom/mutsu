@@ -531,6 +531,12 @@ impl Interpreter {
         elem_type: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        // `shaped_attr_value` has checked and typed a shaped array already.
+        if let ValueView::Array(items, crate::value::ArrayKind::Shaped) = value.view()
+            && items.value_type.as_deref() == Some(elem_type)
+        {
+            return Ok(value);
+        }
         // The attribute's elements are containers: a `Proxy` among them (a
         // `do while` over a NativeCall `CArray` yields them) is FETCHed on the
         // way in, so the element type check sees what it yields.

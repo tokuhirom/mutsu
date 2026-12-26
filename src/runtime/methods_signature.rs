@@ -11,10 +11,9 @@ impl Interpreter {
     /// instead of degrading to a single stringified key.
     ///
     /// A plain object without a custom list interface has `.list` == `(self,)`,
-    /// which coerces to the same scalar fallback as the object itself, so this
-    /// is safe for any Instance. `Match` keeps its dedicated `%(...)` handling
+    /// one key without a value, which is refused. `Match` keeps its dedicated `%(...)` handling
     /// in `coerce_to_hash`.
-    pub(crate) fn coerce_object_to_hash(&mut self, value: Value) -> Value {
+    pub(crate) fn coerce_object_to_hash(&mut self, value: Value) -> Result<Value, RuntimeError> {
         let value = value.into_descalarized();
         // `%hash = map { ... }, @items` is eager in Raku, even when the map
         // itself is represented by a deferred Seq.  The ordinary assignment
@@ -29,7 +28,7 @@ impl Interpreter {
         if let ValueView::Mixin(inner, _) = value.view()
             && matches!(inner.view(), ValueView::Hash(_))
         {
-            return crate::runtime::utils::coerce_to_hash(inner.as_ref().clone());
+            return Ok(crate::runtime::utils::coerce_to_hash(inner.as_ref().clone()));
         }
         // A user class that is `Iterable` through its own `iterator` (and has
         // no `list`) contributes what that iterator yields: `Any.list` would
@@ -48,16 +47,19 @@ impl Interpreter {
                 && matches!(self.is_lazy_user_iterator(&iterator), Ok(false))
                 && let Ok((items, _)) = self.drive_iterator_value_items(iterator)
             {
-                return crate::runtime::utils::coerce_to_hash(Value::real_array(
+                return hash_of_items(Value::real_array(
                     items.into_iter().map(Self::containerize_pair_item).collect(),
                 ));
             }
         }
         if let ValueView::Instance { .. } = value.view()
             && !value.is_match_instance()
-            && let Ok(listed) = self.call_method_with_values(value.clone(), "list", Vec::new())
         {
-            return crate::runtime::utils::coerce_to_hash(listed);
+            return match self.call_method_with_values(value.clone(), "list", Vec::new()) {
+                Ok(listed) => hash_of_items(listed),
+                Err(error) if crate::runtime::types::is_failure_value(&value) => Err(error),
+                Err(_) => Err(crate::builtins::map_hash_coerce::odd_number_error(1, Some(&value))),
+            };
         }
         // A lazy sequence (e.g. `%h = gather { take ... }` or `%h = ....map(...)`)
         // must be reified before it can be split into key/value pairs. Without
@@ -67,14 +69,36 @@ impl Interpreter {
         if let ValueView::LazyList(ll) = value.view()
             && let Ok(items) = self.force_lazy_list(&ll)
         {
-            return crate::runtime::utils::coerce_to_hash(Value::seq(items));
+            return hash_of_items(Value::seq(items));
         }
-        crate::runtime::utils::coerce_to_hash(value)
+        if matches!(
+            value.view(),
+            ValueView::Package(_)
+                | ValueView::Version { .. }
+                | ValueView::Promise(_)
+                | ValueView::Channel(_)
+                | ValueView::Complex(..)
+                | ValueView::Enum { .. }
+        ) || crate::builtins::map_hash_coerce::is_code_or_regex(&value)
+        {
+            return Err(crate::builtins::map_hash_coerce::odd_number_error(1, Some(&value)));
+        }
+        hash_of_items(value)
     }
+}
 
-
-
-
+/// The hash the items of `items` make; refused when the last key has no value.
+// Cost: O(n), n = items.
+fn hash_of_items(items: Value) -> Result<Value, RuntimeError> {
+    let odd = match items.view() {
+        // Read where the hash is built.
+        ValueView::Seq(seq) if seq.has_deferred_source() => None,
+        _ => crate::builtins::map_hash_coerce::hash_coercion_odd_error(&items),
+    };
+    match odd {
+        Some(odd) => Err(odd),
+        None => Ok(crate::runtime::utils::coerce_to_hash(items)),
+    }
 }
 
 /// [`coerce_attr_value_by_sigil`] for a
@@ -118,7 +142,9 @@ pub(crate) fn coerce_provided_attr_value_by_sigil(val: Value, sigil: char) -> Va
 /// travel with it (`has @.c` holds a plain `Array`). A typed attribute
 /// re-tags the container afterwards (`finalize_typed_container_attr`).
 fn strip_array_type_meta(val: Value) -> Value {
+    // A shaped array was built for the attribute (`shaped_attr_value`).
     if let ValueView::Array(arc, kind) = val.view()
+        && kind != crate::value::ArrayKind::Shaped
         && (arc.value_type.is_some() || arc.key_type.is_some() || arc.declared_type.is_some())
     {
         let mut data = (**arc).clone();

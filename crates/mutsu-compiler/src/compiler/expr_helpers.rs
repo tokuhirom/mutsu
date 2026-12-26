@@ -1127,6 +1127,16 @@ impl Compiler {
         None
     }
 
+    /// Record the variables that the pattern of a rule declared in this frame
+    /// names, for the frame's own capture set: a rule has no code that reads
+    /// them here (`CompiledCode::nested_routine_free_reads`).
+    // Cost: O(c), c = `captures`, the names of its pattern.
+    pub(super) fn note_token_reads(&mut self, captures: &[(Symbol, u32)]) {
+        self.code
+            .nested_routine_free_reads
+            .push(captures.iter().map(|(name, _)| *name).collect());
+    }
+
     pub(super) fn compile_match_regex(&mut self, v: &Value) {
         self.compile_match_regex_topic(v, true);
     }
@@ -1135,7 +1145,18 @@ impl Compiler {
     /// operator warns about, and still matches against, an undefined `$_`,
     /// where a bare `/.../` never starts a match (see
     /// `Interpreter::implicit_topic_is_undefined`).
+    ///
+    /// A `token { ... }`, `regex { ... }` or `rule { ... }` has no topic, so it
+    /// stands for itself here.
     pub(super) fn compile_match_regex_topic(&mut self, v: &Value, bare: bool) {
+        let declared = v
+            .regex_source_tree()
+            .is_some_and(|tree| tree.declaration_kind.is_some());
+        if declared {
+            let idx = self.code.add_constant(v.clone());
+            self.code.emit(OpCode::LoadConst(idx));
+            return;
+        }
         // Load $_ as the LHS
         self.emit_variable_read_by_name("_");
         // SmartMatchExpr will set $_ to LHS, run RHS, then smartmatch

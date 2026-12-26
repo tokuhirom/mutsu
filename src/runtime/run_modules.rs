@@ -963,7 +963,9 @@ impl Interpreter {
                 }
                 // A term used before its declaration, judged in source order,
                 // before the BEGIN-time effects move to the head.
-                crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts)?;
+                crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name| {
+                    self.module.module_toplevel.enum_keys.read().contains_name(name)
+                })?;
                 crate::runtime::undeclared_routines::check_begin_time_order(&stmts)?;
                 // The module's BEGIN-time effects run first, in source order (ADR-0134).
                 let order = |stmts: &mut Vec<crate::ast::Stmt>| {

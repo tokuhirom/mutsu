@@ -93,6 +93,24 @@ impl Compiler {
         // An attribute's default calls the routines of the scopes around the
         // type through their bindings (`bind_attr_default_lexsubs` in the VM).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        // The terms of those scopes are variables the declaring frame captures.
+        chunk_compiler.enclosing_sigilless.extend(
+            self.sigilless_locals
+                .iter()
+                .chain(self.enclosing_sigilless.iter())
+                .filter(|name| !self.type_body_declares_term(name))
+                .cloned(),
+        );
+        chunk_compiler.enclosing_term_constants.extend(
+            self.constant_vars_in_scope
+                .iter()
+                .chain(self.enclosing_term_constants.iter())
+                .filter(|name| !self.type_body_declares_term(name))
+                .cloned(),
+        );
+        chunk_compiler
+            .class_body_types
+            .clone_from(&self.class_body_types);
         chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         // ADR-0021 I2/I3: a bareword-keyed fat-arrow (or colonpair, same AST
         // shape) written directly as a declaration-time trait/role argument
@@ -201,8 +219,14 @@ impl Compiler {
 
     /// Compile parts of the class or role body `body` with `f`, the names the
     /// body declares known to the `EVAL` calls in them, and its types known.
+    /// `class` is the name a class is registered under, where that is known.
     // Cost: O(b), b = the body's top-level statements, plus `f`.
-    fn within_type_body_scope<R>(&mut self, body: &[Stmt], f: impl FnOnce(&mut Self) -> R) -> R {
+    fn within_type_body_scope<R>(
+        &mut self,
+        body: &[Stmt],
+        class: Option<&str>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let mut frame = super::lex_scope::ScopeFrame::new();
         for name in Self::package_body_runtime_lexical_names(body)
             .iter()
@@ -211,7 +235,9 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
-        let result = self.within_body_types(body, None, f);
+        // What a type of a role is stored as depends on the type being composed:
+        // it is only known to be nearer than one of the scopes around.
+        let result = self.within_body_types(body, class, f);
         self.declaring_scopes.pop();
         result
     }
@@ -257,10 +283,11 @@ impl Compiler {
     }
 
     /// Take over what the statements of a class body reach through `OUTER::`
-    /// outside the body.
+    /// outside the body. Returns the lexicals around it that its closures read.
     // Cost: O(n), n = `ops`.
-    fn absorb_body_plan_captures(&mut self, ops: &[crate::opcode::ClassBodyOp]) {
+    fn absorb_body_plan_captures(&mut self, ops: &[crate::opcode::ClassBodyOp]) -> Vec<Symbol> {
         use crate::opcode::ClassBodyOp as Op;
+        let mut closure_reads = Vec::new();
         for op in ops {
             let (chunk, hoist_chunk) = match op {
                 Op::ClassSub {
@@ -274,8 +301,33 @@ impl Compiler {
             };
             for chunk in chunk.iter().chain(hoist_chunk) {
                 self.absorb_outer_captures(&chunk.code);
+                closure_reads.extend(self.share_reads_of_nested_closures(&chunk.code));
             }
         }
+        closure_reads
+    }
+
+    /// Box the lexicals around a type body that a closure its statement `code`
+    /// builds reads, as the attribute expressions' are
+    /// ([`Self::bubble_attr_decl_captures`]): the closure (a `my $c = { $limit
+    /// }`, the predicate of a `subset`) stays in the type and has to see the
+    /// declaring scope's later writes. Returns their names.
+    // Cost: O(c * n), c = closures of the statement, n = names each reads.
+    fn share_reads_of_nested_closures(&mut self, code: &CompiledCode) -> Vec<Symbol> {
+        let mut reads: Vec<Symbol> = Vec::new();
+        for closure in &code.closure_compiled_codes {
+            for sym in &closure.free_var_syms {
+                if sym.with_str(crate::env::is_plain_user_lexical) && !reads.contains(sym) {
+                    reads.push(*sym);
+                }
+            }
+        }
+        if !reads.is_empty() {
+            self.code
+                .named_sub_captures
+                .push((reads.clone(), Vec::new()));
+        }
+        reads
     }
 
     // Cost: O(n), n = size of `stmts`.
@@ -467,6 +519,9 @@ impl Compiler {
             is_lexical,
             decl_id,
             marks,
+            parents,
+            does_parents,
+            hidden_parents,
             ..
         } = stmt
         else {
@@ -487,8 +542,17 @@ impl Compiler {
         let saved_body_scope = self
             .type_body_scope
             .replace(Self::type_body_frame(body, *name, *decl_id));
-        let attr_decls =
-            self.within_type_body_scope(body, |compiler| compiler.compile_class_attr_decls(body));
+        let stored_as = (name_expr.is_none() && !self.in_role_body).then(|| {
+            self.declared_class_storage_name(
+                name.as_str(),
+                self.decl_name_is_prequalified(),
+                *is_lexical,
+                *decl_id,
+            )
+        });
+        let attr_decls = self.within_type_body_scope(body, stored_as.as_deref(), |compiler| {
+            compiler.compile_class_attr_decls(body)
+        });
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
         let parent_arg_chunks = self.compile_parent_arg_chunks(parent_args);
@@ -562,12 +626,21 @@ impl Compiler {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
         self.type_body_scope = saved_body_scope;
-        self.absorb_body_plan_captures(&body_plan);
+        let closure_reads = self.absorb_body_plan_captures(&body_plan);
         super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
         self.class_body_our_code_vars = saved_our_code_vars;
         self.fatalize_calls = saved_fatalize_calls;
         self.type_body_constants = saved_constants;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
+        let outer_types = self.outer_types_named(
+            name.as_str(),
+            parents
+                .iter()
+                .chain(does_parents)
+                .chain(hidden_parents)
+                .map(String::as_str),
+            body,
+        );
         let plan_idx = self.code.add_class_decl_plan(
             stmt,
             name_expr.is_none() && self.decl_name_is_prequalified(),
@@ -583,7 +656,9 @@ impl Compiler {
         );
         if let Some(plan) = self.code.class_decl_plans.last_mut() {
             plan.in_nested_scope = self.decl_scope_depth > 0;
+            plan.outer_types = outer_types;
             plan.box_outer_slots(&attr_reads);
+            plan.box_outer_slots(&closure_reads);
         }
         plan_idx
     }
@@ -960,6 +1035,18 @@ impl Compiler {
                 }
                 continue;
             }
+            if let Stmt::TokenDecl {
+                name, params, body, ..
+            }
+            | Stmt::RuleDecl {
+                name, params, body, ..
+            } = stmt
+                && !is_hoisted_shell
+                && let Some(captures) =
+                    Self::without_own_names(self.token_decl_regex_captures(body), *name, params)
+            {
+                self.note_token_reads(&captures);
+            }
             let Stmt::MethodDecl {
                 name,
                 params,
@@ -1248,8 +1335,9 @@ impl Compiler {
             }
             self.type_body_scope.replace(std::rc::Rc::new(frame))
         };
-        let attr_decls =
-            self.within_type_body_scope(body, |compiler| compiler.compile_role_attr_decls(body));
+        let attr_decls = self.within_type_body_scope(body, None, |compiler| {
+            compiler.compile_role_attr_decls(body)
+        });
         self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
@@ -1296,7 +1384,15 @@ impl Compiler {
         let saved_fatalize_calls = std::mem::replace(&mut self.fatalize_calls, false);
         let saved_role_type_params = std::mem::replace(
             &mut self.role_type_param_names,
-            type_param_defs.iter().map(|p| p.name.clone()).collect(),
+            type_param_defs
+                .iter()
+                .map(|p| p.name.clone())
+                // `R[::T]`: the word `T`, not a `$T`.
+                .chain(type_param_defs.iter().filter_map(|p| {
+                    let capture = p.type_capture.as_deref()?;
+                    Some(crate::term_names::term_key(capture))
+                }))
+                .collect(),
         );
         // A type of a parametric role's body may differ by composition.
         let storage_name = type_param_defs.is_empty().then(|| {
@@ -1352,12 +1448,22 @@ impl Compiler {
         for op in &deferred_body_ops {
             if let Some(chunk) = &op.chunk {
                 self.absorb_outer_captures(&chunk.code);
+                self.share_reads_of_nested_closures(&chunk.code);
+            } else if let Stmt::SubsetDecl {
+                predicate: Some(predicate),
+                ..
+            } = &op.raw
+            {
+                // Compiled for each composition.
+                let reads = self.decl_time_expr_free_var_syms(predicate);
+                self.code.named_sub_captures.push((reads, Vec::new()));
             }
         }
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();
-        self.code.add_role_decl_plan(
+        let outer_types = self.outer_types_named(name.as_str(), std::iter::empty(), body);
+        let plan_idx = self.code.add_role_decl_plan(
             stmt,
             self.decl_name_is_prequalified(),
             trait_args,
@@ -1368,7 +1474,11 @@ impl Compiler {
             method_outer_lexical_slots,
             deferred_body_ops,
             pass,
-        )
+        );
+        if let Some(plan) = self.code.role_decl_plans.last_mut() {
+            plan.outer_types = outer_types;
+        }
+        plan_idx
     }
 
     /// The names a statement chunk of the package body `body` resolves as

@@ -21,6 +21,7 @@ impl Interpreter {
         if outer_lexical_slots.is_empty()
             && code.sub_decl_plans.is_empty()
             && code.lexsub_refs.is_empty()
+            && code.nested_routine_free_reads.is_empty()
             && code.token_decl_plans.is_empty()
         {
             return;
@@ -97,6 +98,22 @@ impl Interpreter {
                         .map(|value| (sym.resolve().to_string(), value.clone()))
                 })
                 .collect();
+            // In a routine, also what the routine captured itself.
+            if !self.routine_stack().is_empty() {
+                let owner = crate::qualified::package_parent(key).map_or("GLOBAL", |p| p.as_str());
+                for name in patterns
+                    .iter()
+                    .flat_map(|pattern| pattern_variables(pattern))
+                {
+                    let sym = Symbol::intern(&name);
+                    if entries.iter().any(|(bound, _)| *bound == name) {
+                        continue;
+                    }
+                    if let Some(value) = self.captured_variable_of_owner(sym, owner) {
+                        entries.push((name, value));
+                    }
+                }
+            }
             entries.extend(self.token_lexsub_bindings(code, patterns, outer_lexical_slots));
             entries.extend(self.hold_rules_around_type(code, key, patterns));
             if entries.is_empty() {
@@ -223,4 +240,25 @@ pub(crate) fn qualified_subrule_heads(pattern: &str) -> Vec<&str> {
         i = j.max(i + 1);
     }
     heads
+}
+
+/// The env keys of the variables that `pattern` names: `b` for `$b`, `@a` for
+/// `@a`, `\c` for a word `c` of a pattern with code.
+// Cost: O(p), p = the pattern's length.
+fn pattern_variables(pattern: &str) -> Vec<String> {
+    let mut names = CompiledCode::regex_closure_var_names(pattern);
+    names.extend(CompiledCode::regex_kebab_var_names(pattern));
+    names.retain(|name| crate::env::is_plain_user_lexical(name));
+    // A term (`constant c`, `my \c`) that the pattern's code names has no
+    // sigil to know it by: any word may be one.
+    if pattern.contains(['{', '(']) {
+        let words =
+            pattern.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'')));
+        names.extend(
+            words
+                .filter(|word| word.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+                .map(crate::runtime::term_names::term_key),
+        );
+    }
+    names
 }
