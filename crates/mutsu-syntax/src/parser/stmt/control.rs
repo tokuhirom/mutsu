@@ -125,7 +125,17 @@ fn condition_expr_inner(input: &str) -> PResult<'_, Expr> {
             }
             Ok((rest, cond))
         }
-        Err(_) => super::assign::try_parse_assign_expr(input),
+        Err(error) => more_specific(error, super::assign::try_parse_assign_expr(input)),
+    }
+}
+
+/// The second reading of a condition whose first failed with `error`. Where both
+/// fail, a compile error the first one found (`if "\d" { }`) is the message.
+// Cost: O(1).
+fn more_specific<'a>(error: PError, second: PResult<'a, Expr>) -> PResult<'a, Expr> {
+    match second {
+        Err(other) if error.is_fatal() && !other.is_fatal() => Err(error),
+        second => second,
     }
 }
 
@@ -180,6 +190,7 @@ mod given_when;
 mod labeled_loop;
 mod loop_repeat;
 mod missing_block;
+pub use missing_block::refuse_word_after_routine_name;
 pub mod parsed_block;
 pub use parsed_block::{finish, parsed_block};
 mod pointy_param;

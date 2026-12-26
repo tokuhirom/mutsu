@@ -10,6 +10,10 @@ use crate::symbol::Symbol;
 mod static_names;
 use static_names::{collect_dynamic_enum_value_names, register_enum_values, static_enum_strings};
 
+/// What rakudo says of an enum without a value list.
+pub(super) const NO_VALUES: &str =
+    "An enum must supply an expression using <>, \u{ab}\u{bb}, or ()";
+
 /// The words of a constant's initializer when they are certain without
 /// running it (a word list, a literal range, a string cross product), for a
 /// later enum body that names the constant (#22121).
@@ -142,9 +146,14 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
         (r, variants, form)
     } else if input.starts_with('(') {
         let (r, body) = parse_paren_enum_body(input)?;
-        let variants = enum_variants_from_body(&body)
-            .ok_or_else(|| PError::expected("anonymous enum variants"))?;
-        (r, variants, pair_list_form(&body))
+        match enum_variants_from_body(&body) {
+            Some(variants) => (r, variants, pair_list_form(&body)),
+            None => (
+                r,
+                vec![("__DYNAMIC__".to_string(), Some(body))],
+                EnumVariantForm::Computed,
+            ),
+        }
     } else {
         return Err(PError::expected("anonymous enum variants"));
     };
@@ -500,7 +509,9 @@ pub(super) fn parse_enum_decl_body_with_type(
             }
         }
     } else {
-        (rest, Vec::new(), EnumVariantForm::Words)
+        let read = &input[..input.len() - rest.len()];
+        let end = read.trim_end().len();
+        return Err(PError::comp_adhoc_at(NO_VALUES.to_string(), &input[end..]));
     };
 
     let (rest, _) = ws(rest)?;

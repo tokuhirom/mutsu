@@ -64,7 +64,9 @@ impl RegexParser<'_> {
         out.push(Self::NON_DECLARATIVE_INTERP_MARK);
     }
 
-    /// Split a regex pattern on top-level `|` or `||` alternation operators.
+    /// Split a regex pattern on its top-level `||` alternation operators, or on
+    /// `|` where it has none. `||` is the looser one: a branch between two of
+    /// them keeps its `|`, for the parse of that branch to split.
     /// Respects grouping: `(...)`, `[...]`, `{...}`, `<...>` and escapes.
     pub fn split_top_level_alternation(pattern: &str) -> (Vec<String>, bool) {
         let mut parts = Vec::new();
@@ -79,6 +81,8 @@ impl RegexParser<'_> {
         // pairs be skipped too -- see `regex_quote_closer`.
         let mut quote: Option<char> = None;
         let mut is_sequential = false;
+        // The branches between two `||`, once there is one.
+        let mut sequence: Vec<String> = Vec::new();
         // One entry per open `<...>`: whether it is a lookaround, whose body
         // is a nested regex where a quote IS a delimiter. `<!before '>' | '~'>`
         // (DOM::Tiny's CSS `join-op`) otherwise closed the assertion at the
@@ -213,19 +217,26 @@ impl RegexParser<'_> {
                     if chars.peek() == Some(&'|') {
                         chars.next();
                         is_sequential = true;
+                        parts.push(std::mem::take(&mut current));
+                        sequence.push(std::mem::take(&mut parts).join("|"));
                         if chars.peek() == Some(&'|') {
                             chars.next();
                         }
+                    } else {
+                        parts.push(std::mem::take(&mut current));
                     }
-                    parts.push(std::mem::take(&mut current));
                 }
                 _ => current.push(ch),
             }
         }
-        if !current.is_empty() || !parts.is_empty() {
+        if !current.is_empty() || !parts.is_empty() || is_sequential {
             parts.push(current);
         }
-        (parts, is_sequential)
+        if is_sequential {
+            sequence.push(parts.join("|"));
+            return (sequence, true);
+        }
+        (parts, false)
     }
 
     /// Split a regex pattern on top-level `&` (conjunction) or `&&`.

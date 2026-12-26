@@ -15,7 +15,7 @@ plan 7;
     }
     class C does R { }
 
-    is C.^methods.map(*.name).sort.join(","), "STORE",
+    is C.^methods.map(*.name).sort.join(","), "POPULATE,STORE",
         'public STORE survives composition alongside private !STORE';
     is C.new.STORE(1, 2, 3), "priv:3",
         'public STORE dispatches and can call the private !STORE';

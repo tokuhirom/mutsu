@@ -702,7 +702,7 @@ impl Interpreter {
         let base_role = base_role.to_string();
         let base_role = base_role.as_str();
         // Collect this role's methods plus every parent role's methods.
-        let mut all_methods: HashMap<String, Vec<MethodDef>> = role_def.methods.clone();
+        let mut all_methods: super::declared_map::DeclaredMap<Vec<MethodDef>> = role_def.methods.clone();
         let mut all_attributes = role_def.attributes.clone();
         let mut composed = vec![base_role.to_string()];
         if let Some(parent_names) = self.types.registry().role_parents.get(base_role).cloned() {
@@ -713,10 +713,9 @@ impl Interpreter {
                 }
                 composed.push(parent.clone());
                 if let Some(parent_role) = self.types.registry().roles.get(&parent).cloned() {
-                    for (mname, mdefs) in &parent_role.methods {
+                    for (mname, mdefs) in parent_role.methods.iter() {
                         all_methods
-                            .entry(mname.clone())
-                            .or_default()
+                            .or_default(mname)
                             .extend(mdefs.clone());
                     }
                     for attr in &parent_role.attributes {
@@ -1063,7 +1062,7 @@ impl Interpreter {
         // Collect attributes and methods from the role itself and all composed parent roles
         let mut all_attributes = role_def.attributes.clone();
         let mut attribute_built = role_def.attribute_built.clone();
-        let mut all_methods: HashMap<String, Vec<MethodDef>> = role_def
+        let mut all_methods: super::declared_map::DeclaredMap<Vec<MethodDef>> = role_def
             .methods
             .iter()
             .map(|(name, defs)| (name.clone(), tag_role_origin(role_name, defs)))
@@ -1097,10 +1096,13 @@ impl Interpreter {
                         for (attr_name, &built) in &parent_role.attribute_built {
                             attribute_built.entry(attr_name.clone()).or_insert(built);
                         }
-                        for (method_name, method_defs) in &parent_role.methods {
-                            all_methods
-                                .entry(method_name.clone())
-                                .or_insert_with(|| tag_role_origin(&parent_role_name, method_defs));
+                        for (method_name, method_defs) in parent_role.methods.iter() {
+                            if !all_methods.contains_key(method_name) {
+                                all_methods.insert(
+                                    method_name.clone(),
+                                    tag_role_origin(&parent_role_name, method_defs),
+                                );
+                            }
                         }
                         for wh in &parent_role.wildcard_handles {
                             if !all_wildcard_handles.contains(wh) {

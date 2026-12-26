@@ -112,6 +112,28 @@ impl RegexParser<'_> {
         !ignore_mark
     }
 
+    /// Whether a group `body` opens by switching `:s` on (`[ :s a | b ]`): its
+    /// leading modifiers hold in every branch, so the body is parsed as one
+    /// pattern.
+    // Cost: O(m), m = the length of the body's leading modifiers.
+    pub fn group_opens_sigspace(body: &str) -> bool {
+        let (mut ratchet, mut ignore_case, mut ignore_mark, mut sigspace) =
+            (false, false, false, false);
+        let mut rest = body.trim_start();
+        while let Some(after_colon) = rest.strip_prefix(':')
+            && let Some(after) = Self::try_parse_inline_modifier(
+                after_colon,
+                &mut ratchet,
+                &mut ignore_case,
+                &mut ignore_mark,
+                &mut sigspace,
+            )
+        {
+            rest = after.trim_start();
+        }
+        sigspace
+    }
+
     /// ADR-0022 Slice 5: toggles `RegexToken::from_runtime_interpolation` in
     /// the tokenizer that runs immediately after this interpolation pass,
     /// within the same `parse_regex_uncached` call. Wrapping a substituted

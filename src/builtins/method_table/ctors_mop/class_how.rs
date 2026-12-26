@@ -584,6 +584,13 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     row!(
         "Metamodel::ClassHOW",
+        "role_typecheck_list",
+        1,
+        true,
+        |interp, _target, args, _named| Some(interp.mop_role_typecheck_list(args.to_vec()))
+    ),
+    row!(
+        "Metamodel::ClassHOW",
         "submethod_table",
         1,
         true,

@@ -272,7 +272,8 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
     // conditional `?? !!`, so the RHS parses a ternary too.
     if let Some((after_op, op)) = parse_compound_assign_op(r) {
         let (after_ws, _) = ws(after_op)?;
-        if let Ok((r2, rhs)) = call_arg_ternary_expr(after_ws)
+        if let Some((r2, rhs)) =
+            crate::parser::parse_result::matched(call_arg_ternary_expr(after_ws))?
             && let Ok(compound) = crate::parser::stmt::assign::written_compound_assignment(
                 expr.clone(),
                 op,
@@ -286,7 +287,9 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
     if let Some((after_op, spelling)) = crate::parser::stmt::assign::parse_set_compound_assign_op(r)
     {
         let (after_ws, _) = ws(after_op)?;
-        if let Ok((r2, rhs)) = call_arg_ternary_expr(after_ws) {
+        if let Some((r2, rhs)) =
+            crate::parser::parse_result::matched(call_arg_ternary_expr(after_ws))?
+        {
             let compound = crate::parser::stmt::assign::written_set_assignment(expr, spelling, rhs);
             return Ok((r2, crate::parser::expr::wrap_finished_expr(compound)));
         }
@@ -295,7 +298,9 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
     // `say $c ⚛+= 1`: the atomic update is an item assignment too (#23182).
     if let Some((after_op, negate)) = crate::parser::stmt::assign::strip_atomic_compound_assign(r) {
         let (after_ws, _) = ws(after_op)?;
-        if let Ok((r2, rhs)) = call_arg_ternary_expr(after_ws) {
+        if let Some((r2, rhs)) =
+            crate::parser::parse_result::matched(call_arg_ternary_expr(after_ws))?
+        {
             return Ok((
                 r2,
                 crate::parser::stmt::assign::atomic_compound_call(expr, rhs, negate),

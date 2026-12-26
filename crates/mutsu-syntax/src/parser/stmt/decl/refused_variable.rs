@@ -50,7 +50,7 @@ pub(super) fn refuse_listed_twigil(variable: &str, scope: &str) -> Result<(), PE
 }
 
 /// Refuses the attribute `variable` (from its sigil on) that has no name, or a
-/// number for one: `has $`, `has $.0`, `has $!0`. In a list (`has ($.a, $.0)`)
+/// number for one: `has $`, `has @!`, `has $.0`, `has $!0`. In a list (`has ($.a, $.0)`)
 /// it is read as a parameter.
 // Cost: O(1).
 pub(super) fn refuse_nameless_attribute(variable: &str, listed: bool) -> Result<(), PError> {
@@ -58,10 +58,22 @@ pub(super) fn refuse_nameless_attribute(variable: &str, listed: bool) -> Result<
     let twigil = after.starts_with(['.', '!']);
     let numbered = twigil && after[1..].starts_with(char::is_numeric);
     let bare = {
-        let next = after.trim_start();
+        // `has @!`, `has &.`
+        let next = match variable.as_bytes()[0] {
+            b'%' => after.trim_start_matches('.'),
+            b'@' | b'&' => after.trim_start_matches(['.', '!']),
+            _ => after,
+        }
+        .trim_start();
         next.is_empty() || next.starts_with([';', '}', ')', ',', '='])
     };
-    if !numbered && !bare {
+    // `has $.` and `has %!` read Perl's special variables.
+    let perl5 = !listed
+        && (variable.starts_with("$.") || variable.starts_with("%!"))
+        && !after[1..].starts_with(|c: char| {
+            crate::parser::helpers::is_raku_identifier_start(c) || c.is_numeric() || c == ':'
+        });
+    if !numbered && !bare && !perl5 {
         return Ok(());
     }
     let private = numbered && after.starts_with('!');
@@ -81,6 +93,19 @@ pub(super) fn refuse_nameless_attribute(variable: &str, listed: bool) -> Result<
             "Cannot use 'has' with variable declaration",
             &[("scope", "has"), ("declaration", "variable")],
             variable,
+        ));
+    }
+    if perl5 {
+        let hint = match variable.as_bytes()[0] {
+            b'$' => "; in Raku please use the .kv method on e.g. .lines",
+            _ => "",
+        };
+        return Err(PError::fatal_at(
+            format!(
+                "X::Syntax::Perl5Var: Unsupported use of {} variable{hint}",
+                &variable[..2]
+            ),
+            &after[1..],
         ));
     }
     Err(PError::comp_adhoc_at(

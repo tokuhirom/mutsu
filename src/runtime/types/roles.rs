@@ -1127,7 +1127,7 @@ impl Interpreter {
         let mut current_target = target;
         // Run BUILD first, then TWEAK (same order as class construction)
         for submethod_name in &["BUILD", "TWEAK"] {
-            let methods = role.methods.get(*submethod_name).cloned();
+            let methods = role.methods.get(submethod_name).cloned();
             if let Some(overloads) = methods {
                 for def in overloads {
                     // is_my is set to true for submethods in role method registration

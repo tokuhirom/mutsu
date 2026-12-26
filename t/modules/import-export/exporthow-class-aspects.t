@@ -63,14 +63,11 @@ plan 8;
     is $fired, 1, 'the wrapper installed by .^methods(...).wrap actually fired';
 }
 
-# --- native add_parent is idempotent (does not duplicate an existing parent) --
+# --- native add_parent refuses a composed class ------------------------------
 {
     my class Base { method kind { 'base' } }
     my class Sub is Base { }
-    # Re-adding an already-present parent through the metamodel must be a no-op,
-    # not a duplicate that corrupts the MRO.
-    Sub.HOW.add_parent(Sub, Base);
-    is Sub.new.kind, 'base', 'add_parent is idempotent for an existing parent';
+    dies-ok { Sub.HOW.add_parent(Sub, Base) }, 'add_parent refuses a composed class';
     is-deeply Sub.^parents(:local).map(*.^name), ('Base',),
-        'no duplicate parent after a redundant add_parent';
+        '... and its parents stay as they were';
 }
