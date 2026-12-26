@@ -52,7 +52,7 @@ impl<'ast> Visit<'ast> for PureScan {
         // `require Foo` declares a stub package on entry to the unit
         // (`compiler::require_stubs`): not a pure expression.
         if let Expr::Call { name, .. } = expr
-            && name.resolve() == "require"
+            && name.as_str() == "require"
         {
             self.0 = false;
         }

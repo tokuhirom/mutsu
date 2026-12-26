@@ -2,6 +2,7 @@
 use super::*;
 use crate::core_ext::CompiledClassDeclPlanRegistrationClassSiteExt;
 use crate::meta_ns::MetaNs;
+use crate::runtime::registration_class_site::ClassBodyRun;
 use crate::runtime::registration_sub::EnumSite;
 use crate::symbol::Symbol;
 
@@ -1065,7 +1066,12 @@ impl Interpreter {
                     {
                         self.types.registry_mut().bump_method_generation();
                     }
-                    self.reenter_class_decl(&storage_name, modifiers)?;
+                    let body_run = if body_runs {
+                        ClassBodyRun::ComposedAtParse
+                    } else {
+                        ClassBodyRun::Reentered
+                    };
+                    self.reenter_class_decl(&storage_name, modifiers, body_run)?;
                 }
                 Vec::new()
             } else {
@@ -1309,6 +1315,12 @@ impl Interpreter {
                     .register_package_block_type(qualified_sym, Symbol::intern(&storage_name));
             }
             if qualified_name != resolved_name && !resolved_is_qualified && parent_is_class {
+                // Its methods name the type's own routines (`In::f()`) through
+                // the class they run for.
+                if qualified_name != storage_name {
+                    self.types
+                        .register_package_block_type(qualified_sym, Symbol::intern(&storage_name));
+                }
                 self.types.suppress_name(&resolved_name);
                 // ... and remember the short name permanently, so a later
                 // same-named type in an unrelated module (which clears the

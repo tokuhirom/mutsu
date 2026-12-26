@@ -17,7 +17,7 @@ impl Compiler {
     /// `false` (with nothing emitted) for any other routine or target.
     pub(super) fn try_compile_atomic_elem_call(&mut self, name: &Symbol, args: &[Expr]) -> bool {
         // (op, constant delta for inc/dec, whether the operand is negated)
-        let (op, delta, negate) = match (name.resolve().as_str(), args.len()) {
+        let (op, delta, negate) = match (name.as_str(), args.len()) {
             ("atomic-fetch", 1) => ("fetch", None, false),
             ("atomic-assign", 2) => ("store", None, false),
             ("atomic-fetch-inc", 1) => ("fetch-add", Some(1), false),

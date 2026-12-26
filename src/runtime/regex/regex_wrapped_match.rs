@@ -80,6 +80,9 @@ impl Interpreter {
         if !self.types.has_any_wrap_chains() {
             return None;
         }
+        // A wrapped regex does `Routine::Wrapped`, so it is under a role.
+        let regex = value.clone().without_regex_roles();
+        let value = &regex;
         let (package, key, name) = match value.view() {
             ValueView::Routine {
                 is_regex: true,

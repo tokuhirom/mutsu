@@ -485,7 +485,7 @@ impl Interpreter {
         // the bounds, on the plain read; the deferred container path below
         // never visits that check (`sub f() is rw { %h{'foo'} }` on `%h{Int}`).
         // Run the plain read first for those receivers and keep its error.
-        if !lazy_index_selects_many(&index) {
+        if !lazy_index_selects_many(&index, is_positional) {
             let inner = target.deref_container();
             let checked = self.hash_key_type(inner.descalarize()).is_some()
                 || (matches!(inner.view(), ValueView::Array(..))
@@ -507,7 +507,7 @@ impl Interpreter {
         // settle a list index themselves. This is what lets a nested subscript
         // argument with a *computed* index (`g(%h{@k[$i]}<z>)`) be compiled in
         // container mode (#10044): only the run-time value can tell.
-        if lazy_index_selects_many(&index) {
+        if lazy_index_selects_many(&index, is_positional) {
             if raw_list_elem
                 && terminal
                 && let Some(slice) = Self::deferred_slice(&target, &index, is_positional)
@@ -1832,10 +1832,8 @@ impl Interpreter {
                 }
             }
             if let Some(key_type) = self.hash_key_type(&hash_val)
-                && !matches!(
-                    index.view(),
-                    ValueView::Whatever | ValueView::Nil | ValueView::Sub(..)
-                )
+                && !matches!(index.view(), ValueView::Whatever | ValueView::Nil)
+                && !(is_positional && matches!(index.view(), ValueView::Sub(..)))
             {
                 // `Any`/`Mu` key types accept every object (including a Junction
                 // key, which `type_matches_value` would otherwise autothread and
@@ -1986,6 +1984,7 @@ impl Interpreter {
                     | ValueView::FatRat(..)
                     | ValueView::Regex(_)
                     | ValueView::RegexWithAdverbs(_)
+                    | ValueView::Sub(_)
             ) || index.is_regex_code_payload())
             && self.has_user_method_including_role(class_name.as_str(), "AT-KEY")
         {
@@ -2414,7 +2413,12 @@ impl Interpreter {
             (ValueView::Hash(items), ValueView::Nil) => Value::hash_with_data(items.clone()),
             (ValueView::Hash(items), ValueView::Array(keys, ..)) => {
                 let source = Value::hash_with_data(items.clone());
-                let default = self.typed_container_default(&source);
+                // A symbol a pseudo-stash lacks is `Nil`, in a slice as alone.
+                let default = if items.declared_type.as_deref() == Some("PseudoStash") {
+                    Value::NIL
+                } else {
+                    self.typed_container_default(&source)
+                };
                 Value::array(
                     keys.iter()
                         .map(|k| {
@@ -4333,11 +4337,13 @@ fn slice_bind_indices(index: &Value) -> Option<Vec<usize>> {
 
 /// Whether a lazy (bind/container-mode) subscript's run-time index selects
 /// more than one element: a slice list, a range, a `Seq`, a `Junction`, a
-/// `*`, or a `WhateverCode` (an `Array` target resolves the last to one
+/// `*`, or a `WhateverCode` in `[...]` (an `Array` target resolves it to one
 /// position first). An itemized list `$(1,2)` is a single key.
-fn lazy_index_selects_many(index: &Value) -> bool {
+fn lazy_index_selects_many(index: &Value, is_positional: bool) -> bool {
     match index.view() {
-        ValueView::Junction { .. } | ValueView::Whatever | ValueView::Sub(_) => true,
+        ValueView::Junction { .. } | ValueView::Whatever => true,
+        // Between braces a code object is one key (#24405).
+        ValueView::Sub(_) => is_positional,
         _ => super::vm_hyper_method_ops::hyper_subscript_index_is_slice(index),
     }
 }

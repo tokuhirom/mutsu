@@ -424,7 +424,7 @@ fn by_kind_body(
     handle: HandleFn,
     sub: SubFn,
 ) -> Answer {
-    match target.view() {
+    let answer = match target.view() {
         ValueView::Routine {
             name,
             package,
@@ -439,7 +439,14 @@ fn by_kind_body(
             sub(interp, target, &data, op, args)
         }
         _ => other_kind(interp, target, op, args),
+    };
+    if op == CodeOp::Wrap
+        && let Some(Ok(_)) = &answer
+        && let Err(error) = interp.compose_wrapped_role(target)
+    {
+        return Some(Err(error));
     }
+    answer
 }
 
 /// The body for a method object or a regex value, the kinds that answer by
