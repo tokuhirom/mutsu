@@ -274,6 +274,16 @@ impl Interpreter {
         }
         rhs_run?;
         let right = self.stack.pop().unwrap_or(Value::NIL);
+        let left = match lhs {
+            Some(SmartMatchLhs::Written { name, slot }) => {
+                let held = slot
+                    .and_then(|slot| self.locals.get(slot as usize))
+                    .or_else(|| self.env().get(name))
+                    .map_or(left, Value::deref_container);
+                loan_env!(self, auto_fetch_proxy(&held))?
+            }
+            _ => left,
+        };
         // The match reads its RHS the way it reads its LHS: a `Proxy` is
         // FETCHed (`"ab" ~~ $p` with `$p := Proxy.new(FETCH => { /b/ })` asks
         // the regex FETCH answers, as in Rakudo) and a lazy thunk is forced

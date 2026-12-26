@@ -431,6 +431,27 @@ impl Interpreter {
         self.reset_nil_untyped_scalar(name, init)
     }
 
+    /// What `state \x = EXPR` binds `x` to, given the value of `EXPR`: the
+    /// Scalar of a `$` variable, else the value, with no Scalar of its own.
+    // Cost: O(1) with the compiler's slot hint; O(l) else, l = frame locals.
+    fn state_term_binding(&mut self, code: &CompiledCode, source: Value) -> Value {
+        if !source.is_varref() {
+            return source;
+        }
+        let holds_scalar = source
+            .as_varref()
+            .is_some_and(|(name, _, _)| !name.with_str(|n| n.starts_with(['@', '%', '&', '\\'])));
+        self.stack.push(source);
+        if holds_scalar {
+            self.exec_capture_rw_arg_cell_op(code);
+        }
+        let bound = self.stack.pop().unwrap_or(Value::NIL);
+        match bound.as_varref() {
+            Some((_, inner, _)) => inner.clone(),
+            None => bound,
+        }
+    }
+
     pub(super) fn exec_state_var_init_op(
         &mut self,
         code: &CompiledCode,
@@ -445,6 +466,19 @@ impl Interpreter {
         // The slot's interned name, so the steady state below probes the env by
         // symbol instead of re-hashing the text for each probe.
         let name_sym = state_slot_name_sym(code, slot_idx);
+        if name.starts_with('\\') {
+            let bound = match self.lexicals.get_state_var(scoped_key).cloned() {
+                Some(bound) => bound,
+                None => {
+                    let bound = self.state_term_binding(code, init_val);
+                    self.set_state_var(scoped_key, bound.clone());
+                    bound
+                }
+            };
+            self.env_mut().insert_sym_noting(name_sym, bound.clone());
+            self.locals[slot_idx] = bound;
+            return Ok(());
+        }
         // The first entry stores the initializer: a Seq that has not run yet
         // (`state @p = @t.grep(*.so)`) runs now, as for `my @p = ...`, or the
         // coercion below would copy out nothing.

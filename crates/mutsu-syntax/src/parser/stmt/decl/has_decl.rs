@@ -424,6 +424,11 @@ fn attribute<'a>(
             if !member && (r2.starts_with("method") || r2.starts_with("submethod")) {
                 return has_type_method_decl(r2, &tc);
             }
+            // `has foo(3)`: tight behind a type, the brackets hold the type it
+            // coerces from, and it was not read as one.
+            if r.starts_with('(') && !member {
+                return Err(super::unreadable::unreadable_declaration("has", rest));
+            }
             if (r2.starts_with('(') && !member) || r2.starts_with(['$', '@', '%', '&']) {
                 if crate::parser::stmt::sub_param::smiley_after_type_arguments(rest, r).is_some() {
                     return Err(super::my_decl::malformed_scope("has", rest));
@@ -466,7 +471,15 @@ fn attribute<'a>(
     let mut hash_key_type_expr = None;
 
     let declared = rest;
+    if !rest.starts_with(['$', '@', '%', '&']) {
+        return Err(if member || rest.starts_with("=>") {
+            PError::expected("sigil ($, @, %, &)")
+        } else {
+            super::unreadable::unreadable_declaration(if is_embedded { "HAS" } else { "has" }, rest)
+        });
+    }
     refuse_match_variable(rest)?;
+    super::refused_variable::refuse_nameless_attribute(rest, member)?;
     let sigil = rest.as_bytes().first().copied().unwrap_or(0);
     let (rest, _) = if sigil == b'$' || sigil == b'@' || sigil == b'%' || sigil == b'&' {
         (&rest[1..], ())

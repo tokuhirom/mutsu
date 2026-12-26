@@ -1251,6 +1251,7 @@ pub use hoist_nested_types::{is_plain_value, nested_type_decls};
 pub use method_sub_forms::is_method_sub_form_mark;
 pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
+mod late_hoists;
 pub(crate) mod late_writes;
 mod own_list_routines;
 mod param_chunks;
@@ -2251,6 +2252,8 @@ pub struct Compiler {
     /// The operands [`Self::expect_late_writes`] noted, by address, until they
     /// are compiled.
     late_cells: Vec<*const Expr>,
+    /// The operands below a call that a later operand writes ([`late_hoists`]).
+    late_hoists: Vec<late_hoists::HoistedOperand>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2917,6 +2920,7 @@ impl Compiler {
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
             late_cells: Vec::new(),
+            late_hoists: Vec::new(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
@@ -5195,6 +5199,7 @@ impl Compiler {
     /// that demotes a top-level Slip value to a Seq, dodging the op's
     /// Slip-flatten pass; `|EXPR` args (already a `MakeSlip`) are left to flatten.
     fn compile_slurpy_out_args(&mut self, exprs: &[Expr]) {
+        self.expect_late_writes_in(exprs);
         for expr in exprs {
             // These statement-form listops have the same `**@` / `**%`
             // split as their routine forms.  Preserve the in-band named
@@ -6485,6 +6490,10 @@ impl Compiler {
         match iterable {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => iterable.container_var_key(),
             Expr::ArrayLiteral(items) if items.len() == 1 => items[0].container_var_key(),
+            // `for ($s)` is `for $s`.
+            Expr::Grouped(inner) if matches!(inner.as_ref(), Expr::Var(_)) => {
+                inner.container_var_key()
+            }
             // The items of `@a.pairs.reverse` are pairs, not elements of `@a`:
             // written back, they replaced the elements.
             Expr::MethodCall { target, .. }

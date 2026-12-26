@@ -14,7 +14,7 @@ pub(super) fn parse_loop(input: &str, is_until: bool, label: Option<String>) -> 
     let rest = keyword(if is_until { "until" } else { "while" }, input)
         .ok_or_else(|| PError::expected("while/until statement"))?;
     let (rest, _) = ws1(rest)?;
-    let (rest, cond) = condition_expr(rest)?;
+    let (rest, cond) = block_condition(rest)?;
     let (rest, _) = ws(rest)?;
     let start = rest;
     let (rest, params) = if rest.starts_with("->") || rest.starts_with("<->") {

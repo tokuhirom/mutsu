@@ -56,6 +56,16 @@ pub(crate) struct RoutineViewSave {
     previous: Option<bool>,
 }
 
+impl crate::runtime::lexical_state::LexicalState {
+    /// Whether a live mainline block shadows a unit-level routine or extends
+    /// its `multi` family.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn has_block_routine_shadows(&self) -> bool {
+        !self.block_routine_shadows.is_empty()
+    }
+}
+
 impl Interpreter {
     /// Note, before `key` is registered by a mainline block, the unit-level
     /// definition the registration replaces; [`Self::note_block_routine_installed`]
@@ -205,9 +215,28 @@ impl Interpreter {
             .retain(|_| it.next().unwrap_or(false));
     }
 
+    /// Whether a live block's `multi` joined a family of the running module,
+    /// which the block imported (`share_block_family_with`, #23099): the
+    /// module's own calls see the block's candidate, so its routines keep the
+    /// block view.
+    // Cost: O(1) for the main script's code; else O(s * j), s = live records,
+    // j = joined families.
+    fn block_joined_running_unit(&self) -> bool {
+        let unit = self.current_unit;
+        let joined = &self.lexicals.block_joined_families;
+        !joined.is_empty()
+            && unit != crate::runtime::main_unit()
+            && self
+                .lexicals
+                .block_routine_shadows
+                .iter()
+                .any(|rec| rec.unit_def.is_none() && joined.contains(&(rec.base, unit)))
+    }
+
     /// Enter the registry view the routine running `code` sees: the unit's
     /// definitions for a unit-level routine while a mainline block shadows
-    /// one, else the registry as it stands.
+    /// one, else the registry as it stands. The caller has entered the
+    /// routine's compilation unit (`enter_compilation_unit`).
     // Cost: O(1) when no mainline block shadows a unit-level routine;
     // otherwise O(s) on a change of view, s = live records.
     #[inline]
@@ -218,7 +247,8 @@ impl Interpreter {
         if self.lexicals.block_routine_shadows.is_empty() {
             return RoutineViewSave::default();
         }
-        self.enter_routine_view_outlined(is_unit_level_routine(code))
+        let unit = is_unit_level_routine(code) && !self.block_joined_running_unit();
+        self.enter_routine_view_outlined(unit)
     }
 
     #[inline(never)]

@@ -7,7 +7,7 @@ pub fn with_stmt(input: &str) -> PResult<'_, Stmt> {
         .or_else(|| keyword("without", input))
         .ok_or_else(|| PError::expected("with/without statement"))?;
     let (rest, _) = ws1(rest)?;
-    let (rest, condition) = condition_expr(rest)?;
+    let (rest, condition) = block_condition(rest)?;
     let (rest, _) = ws(rest)?;
     // An optional pointy block: -> $param { ... }, -> \param { ... }, or
     // -> (SIGNATURE) { ... } (sub-signature destructuring).

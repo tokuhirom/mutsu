@@ -479,6 +479,7 @@ impl OpCode {
             | OpCode::BoundAggregateStore { .. }
             | OpCode::AssignThroughLocal(..)
             | OpCode::LocalHoldsContainer(..)
+            | OpCode::LocalHasElementContainers(..)
             | OpCode::StepThroughLocal { .. }
             | OpCode::MarkSigillessBindSource
             | OpCode::MarkSigillessBind { .. }
