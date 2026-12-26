@@ -29,6 +29,7 @@ impl Interpreter {
                 self.exec_ops_group_01(code, ip, compiled_fns)
             }
             OpCode::CheckDynamicVarDeclared(..)
+            | OpCode::CompletePseudoStash(..)
             | OpCode::GetBareWord(..)
             | OpCode::GetBareWordOverScalar(..)
             | OpCode::GetCallTempRaw(..)
@@ -37,7 +38,6 @@ impl Interpreter {
             | OpCode::GetOurVar(..)
             | OpCode::GetPseudoStash(..)
             | OpCode::GetPseudoStashKeyed(..)
-            | OpCode::CompletePseudoStash(..)
             | OpCode::GetShadowableTerm { .. }
             | OpCode::GetTypeCapture(..)
             | OpCode::PushLastRegisteredClass

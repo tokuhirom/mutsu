@@ -914,7 +914,7 @@ impl Compiler {
         if let Expr::PseudoStash(stash) = target
             && matches!(stash.as_str(), "::" | "LEXICAL::")
             && modifier.is_none()
-            && let [key @ Expr::Literal(_)] = &args[..]
+            && let [key @ Expr::Literal(_)] = args
             && (*name == crate::sym!("EXISTS-KEY") || *name == crate::sym!("AT-KEY"))
         {
             let entry = Expr::Index {

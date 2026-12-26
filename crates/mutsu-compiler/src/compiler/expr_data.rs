@@ -1136,7 +1136,10 @@ impl Compiler {
             && !is_positional
             && let Some(name) = super::pseudo_stash_store::qualified_name(stash, index)
             && !name.starts_with(['@', '%', '&'])
-            && self.full_scope_chain().iter().any(|scope| scope.contains_key(&name))
+            && self
+                .full_scope_chain()
+                .iter()
+                .any(|scope| scope.contains_key(&name))
         {
             self.compile_expr(&Expr::Var(name));
             self.bind_terminal = saved_terminal;
