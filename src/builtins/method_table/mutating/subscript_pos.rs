@@ -117,6 +117,10 @@ pub(super) fn assign_pos(
                 Err(e) => return Some(Err(e)),
             },
             Ok(false) => {
+                let at = shape.is_none().then_some(index);
+                if let Some(refusal) = interp.native_element_refusal(constraint, &value, at) {
+                    return Some(Err(refusal));
+                }
                 let var_name = interp.array_binding_name(&items);
                 return Some(Err(
                     interp.type_check_element_failure(&var_name, constraint, &value)
