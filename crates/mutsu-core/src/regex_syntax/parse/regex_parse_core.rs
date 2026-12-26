@@ -2142,8 +2142,10 @@ impl RegexParser<'_> {
                             declared_regex_vars.insert(name);
                         }
                         crate::regex_syntax::parse_state::note_regex_code_lowered();
+                        let code =
+                            crate::regex_syntax::parse_state::with_multi_candidates(decl_code);
                         tokens.push(RegexToken {
-                            atom: RegexAtom::VarDecl { code: decl_code },
+                            atom: RegexAtom::VarDecl { code },
                             quant: RegexQuant::One,
                             named_capture: pending_named_capture.take(),
                             hash_capture: None,

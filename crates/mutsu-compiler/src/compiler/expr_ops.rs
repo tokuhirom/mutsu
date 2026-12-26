@@ -18,8 +18,12 @@ impl Compiler {
                 x,
                 start,
                 replacement_thunk,
-                tree: _,
+                tree,
             } => {
+                self.compile_subst_replacement_thunk(
+                    replacement_thunk.as_deref().map(|t| &t.expr),
+                    tree.as_deref(),
+                );
                 self.compile_expr_subst(
                     pattern,
                     replacement,
@@ -31,7 +35,7 @@ impl Compiler {
                     nth,
                     x,
                     start,
-                    replacement_thunk.as_deref().map(|t| &t.expr),
+                    replacement_thunk.is_some(),
                 );
             }
             Expr::NonDestructiveSubst {
@@ -46,8 +50,12 @@ impl Compiler {
                 x,
                 start,
                 replacement_thunk,
-                tree: _,
+                tree,
             } => {
+                self.compile_subst_replacement_thunk(
+                    replacement_thunk.as_deref().map(|t| &t.expr),
+                    tree.as_deref(),
+                );
                 self.compile_expr_nondestructive_subst(
                     pattern,
                     replacement,
@@ -59,7 +67,7 @@ impl Compiler {
                     nth,
                     x,
                     start,
-                    replacement_thunk.as_deref().map(|t| &t.expr),
+                    replacement_thunk.is_some(),
                 );
             }
             Expr::Transliterate {
@@ -145,10 +153,8 @@ impl Compiler {
         nth: &Option<Box<Expr>>,
         x: &Option<Box<Expr>>,
         start: &Option<Box<crate::ast::SubstStart>>,
-        replacement_thunk: Option<&Expr>,
+        replacement_thunk: bool,
     ) {
-        self.compile_subst_replacement_thunk(replacement_thunk);
-        let replacement_thunk = replacement_thunk.is_some();
         let pattern_idx = self.code.add_constant(Value::str(pattern.to_string()));
         let replacement_idx = self.code.add_constant(Value::str(replacement.to_string()));
         let (nth, x) = self.compile_subst_adverb_args(nth, x);
@@ -210,10 +216,8 @@ impl Compiler {
         nth: &Option<Box<Expr>>,
         x: &Option<Box<Expr>>,
         start: &Option<Box<crate::ast::SubstStart>>,
-        replacement_thunk: Option<&Expr>,
+        replacement_thunk: bool,
     ) {
-        self.compile_subst_replacement_thunk(replacement_thunk);
-        let replacement_thunk = replacement_thunk.is_some();
         let pattern_idx = self.code.add_constant(Value::str(pattern.to_string()));
         let replacement_idx = self.code.add_constant(Value::str(replacement.to_string()));
         let (nth, x) = self.compile_subst_adverb_args(nth, x);
