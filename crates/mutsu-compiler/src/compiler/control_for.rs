@@ -657,7 +657,17 @@ impl Compiler {
                         super::list_item_cells::containers_source,
                     )
                 })
-                .flatten();
+                .flatten()
+                .or_else(|| {
+                    (writes_items && (has_rw || super::body_scans::writes_topic(body)))
+                        .then(|| {
+                            self.core_list_cells(
+                                &normalized_iterable,
+                                super::list_item_cells::sorted_copies,
+                            )
+                        })
+                        .flatten()
+                });
             // `for do { $x } { $_++ }`: the variable the block answers.
             let through_block = writes_items
                 && cells.is_none()

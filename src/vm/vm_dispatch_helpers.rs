@@ -190,8 +190,11 @@ impl Interpreter {
         // `0` rather than reading through to the value it holds.
         // An undefined operand warns, or is refused, exactly as in `$a + $b`.
         if numifies_operands(normalized_op)
-            && (is_undefined_operand(left) || is_undefined_operand(right))
+            && (left.with_deref(is_undefined_operand) || right.with_deref(is_undefined_operand))
         {
+            let (left, right) = (&left.deref_container(), &right.deref_container());
+            // Taken first: a user's candidate runs operators of its own.
+            let names = self.element_operand_names.take();
             let infix_name = format!("infix:<{normalized_op}>");
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
                 return Ok(v);
@@ -200,7 +203,7 @@ impl Interpreter {
                 normalized_op,
                 left.clone(),
                 right.clone(),
-                [None, None],
+                names.map_or([None, None], |names| *names),
             )?;
             let (l, r) = self.coerce_numeric_bridge_pair(l, r)?;
             return Interpreter::apply_reduction_op(normalized_op, &l, &r);

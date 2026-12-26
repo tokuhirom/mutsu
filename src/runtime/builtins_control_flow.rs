@@ -630,8 +630,8 @@ impl Interpreter {
             match value.view() {
                 ValueView::Array(items, kind) => {
                     let mut mapped = Vec::with_capacity(items.len());
-                    for item in items.iter() {
-                        mapped.push(apply_hyper_prefix(interp, routine, item.clone())?);
+                    for (at, item) in items.iter().enumerate() {
+                        mapped.push(apply_to_element(interp, routine, &value, item, at)?);
                     }
                     // `++«@a` steps a nested array where it is stored, so
                     // every other holder of that array sees it.
@@ -659,6 +659,24 @@ impl Interpreter {
                 _ => interp.call_function(routine, vec![value.clone()]),
             }
         }
+        /// [`apply_hyper_prefix`] for `item`, the element at `at` of `source`,
+        /// which a warning about an undefined one names.
+        fn apply_to_element(
+            interp: &mut Interpreter,
+            routine: &str,
+            source: &Value,
+            item: &Value,
+            at: usize,
+        ) -> Result<Value, RuntimeError> {
+            if item.with_deref(Value::is_package_value) {
+                let name =
+                    crate::vm::vm_element_operand_name::list_element_name(source, item, at);
+                interp.element_operand_names = Some(Box::new([name, None]));
+            }
+            let result = apply_hyper_prefix(interp, routine, item.clone());
+            interp.element_operand_names = None;
+            result
+        }
         // Auto-increment/decrement prefix hyper ops mutate the operand in place,
         // so the original container variable must be written back (e.g.
         // `--<<%h` and `--<<@a` both decrement the stored elements). Negation
@@ -669,7 +687,7 @@ impl Interpreter {
             let mut result_map = ValueMap::default();
             let mut stored = ValueMap::default();
             for (k, v) in map.iter() {
-                let new_val = apply_hyper_prefix(self, &routine, v.clone())?;
+                let new_val = apply_to_element(self, &routine, &args[1], v, 0)?;
                 if mutating {
                     let kept = matches!(v.view(), ValueView::ContainerRef(_));
                     stored.insert(k.clone(), if kept { v.clone() } else { new_val.clone() });
@@ -687,8 +705,8 @@ impl Interpreter {
         // the original variable for auto-increment/decrement.
         if let ValueView::Array(items, kind) = args[1].view() {
             let mut results = Vec::with_capacity(items.len());
-            for item in items.iter() {
-                results.push(apply_hyper_prefix(self, &routine, item.clone())?);
+            for (at, item) in items.iter().enumerate() {
+                results.push(apply_to_element(self, &routine, &args[1], item, at)?);
             }
             if mutating {
                 let stored = Value::array_with_kind(stepped_elements(&items, &results), kind);

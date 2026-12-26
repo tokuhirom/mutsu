@@ -104,6 +104,7 @@ impl Interpreter {
             handler_fns_snapshot: None,
             current_code: 0,
             numeric_op_site: (0, 0),
+            element_operand_names: None,
             resume_ip: None,
             #[cfg(feature = "jit")]
             jit_error: None,

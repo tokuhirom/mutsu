@@ -87,7 +87,7 @@ impl Interpreter {
                 }
                 let base = items.descriptor_name.as_deref().unwrap_or("element");
                 let at = self.operand_key_text(key).and_then(|key| key.parse().ok());
-                let exists = at.map_or(*key == OperandKey::FromEnd, |at: usize| at < items.len());
+                let exists = at.map_or(*key == OperandKey::FromEnd, |at: usize| !items.hole_at(at));
                 (base.to_string(), exists)
             }
             ValueView::Hash(map) => {
@@ -129,6 +129,48 @@ impl Interpreter {
         })
     }
 
+    /// Apply `op` to two elements of the lists `sources`, a warning about an
+    /// undefined one naming the element as the plain infix would name it.
+    /// `at` gives each element's index in its source.
+    // Cost: O(1) over the operator when both elements are defined.
+    pub(super) fn eval_infix_on_elements(
+        &mut self,
+        op: crate::compiled_operator::InfixRef<'_>,
+        pair: [&Value; 2],
+        sources: [&Value; 2],
+        at: [usize; 2],
+    ) -> Result<Value, RuntimeError> {
+        self.note_element_operands(op, pair, sources, at);
+        let result = self.eval_infix_shape(op, pair[0], pair[1]);
+        self.element_operand_names = None;
+        result
+    }
+
+    /// Note the names of the elements `pair` for the operator that numifies
+    /// them, when one is undefined (`Interpreter::element_operand_names`). The
+    /// caller clears the note once the operator has run.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn note_element_operands(
+        &mut self,
+        op: crate::compiled_operator::InfixRef<'_>,
+        pair: [&Value; 2],
+        sources: [&Value; 2],
+        at: [usize; 2],
+    ) {
+        if !pair.iter().any(|element| {
+            element.is_package_value()
+                || element.is_container_ref() && element.deref_container().is_package_value()
+        }) || !op
+            .as_plain()
+            .is_some_and(crate::vm::vm_undefined_operands::numifies_operands)
+        {
+            return;
+        }
+        let name = |side: usize| list_element_name(sources[side], pair[side], at[side]);
+        self.element_operand_names = Some(Box::new([name(0), name(1)]));
+    }
+
     /// `value` out of its containers.
     // Cost: O(1).
     fn operand_value(value: Value) -> Value {
@@ -150,5 +192,28 @@ impl Interpreter {
             }
             OperandKey::FromEnd => None,
         }
+    }
+}
+
+/// The name rakudo's descriptor gives `element`, the one at `index` of `source`:
+/// the variable a list literal's element is, the array (or, for an element
+/// nothing was assigned to, `@a[index]`), or the hash. `source` is the element
+/// itself for an operand that is no list (`@a »+» $v`).
+// Cost: O(n), n = length of the name.
+pub(crate) fn list_element_name(source: &Value, element: &Value, index: usize) -> Option<String> {
+    match source.view() {
+        ValueView::Array(items, kind) if kind.is_real_array() => {
+            let base = items.descriptor_name.as_deref().unwrap_or("element");
+            Some(if items.hole_at(index) {
+                format!("{base}[{index}]")
+            } else {
+                base.to_string()
+            })
+        }
+        ValueView::Hash(map) => map.descriptor_name.as_deref().map(str::to_string),
+        _ => match element.view() {
+            ValueView::ContainerRef(cell) => cell.descriptor_name().map(|name| name.resolve()),
+            _ => None,
+        },
     }
 }

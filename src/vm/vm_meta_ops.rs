@@ -138,9 +138,14 @@ impl Interpreter {
                         } else {
                             let mut results =
                                 Vec::with_capacity(left_list.len() * right_list.len());
-                            for l in &left_list {
-                                for r in &right_list {
-                                    results.push(self.eval_infix_shape(op_shape.as_ref(), l, r)?);
+                            for (i, l) in left_list.iter().enumerate() {
+                                for (j, r) in right_list.iter().enumerate() {
+                                    results.push(self.eval_infix_on_elements(
+                                        op_shape.as_ref(),
+                                        [l, r],
+                                        [&left, &right],
+                                        [i, j],
+                                    )?);
                                 }
                             }
                             Value::seq(results)
@@ -182,11 +187,17 @@ impl Interpreter {
                                 results.push(Value::value_pair(k, it.next().unwrap_or(Value::NIL)));
                             }
                         } else {
-                            for row in rows {
+                            let [left, right] = &columns;
+                            for (i, row) in rows.into_iter().enumerate() {
                                 let mut it = row.into_iter();
                                 let l = it.next().unwrap_or(Value::NIL);
                                 let r = it.next().unwrap_or(Value::NIL);
-                                results.push(self.eval_infix_shape(op_shape.as_ref(), &l, &r)?);
+                                results.push(self.eval_infix_on_elements(
+                                    op_shape.as_ref(),
+                                    [&l, &r],
+                                    [left, right],
+                                    [i, i],
+                                )?);
                             }
                         }
                         // `Z` is a Seq (so `.^name` is Seq, `.raku` shows `.Seq`).
