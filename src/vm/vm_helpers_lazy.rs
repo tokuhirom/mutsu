@@ -2274,6 +2274,11 @@ pub(super) fn index_list_needed(index: &Value) -> Option<usize> {
             (end.is_finite() && end < i64::MAX as f64)
                 .then(|| index_leaf_needed(end.trunc() as i64))
         }
+        // `True`, an enum value, `<1>`, `1 but R`.
+        ValueView::Mixin(inner, _) => index_list_needed(inner),
+        ValueView::Bool(_) | ValueView::Enum { .. } => {
+            index_list_needed(&crate::builtins::method_table::index_arg::int_of(index)?)
+        }
         _ => {
             let items = index.as_list_items()?;
             let mut max = 0usize;

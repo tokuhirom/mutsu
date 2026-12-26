@@ -995,7 +995,9 @@ impl<'a> TypeArgs<'a> {
                 ..
             } => {
                 let parameter =
-                    marks.pointy_param || marks.pointy_native_param || marks.pointy_copy;
+                    marks.pointy_param || marks.pointy_native_param || marks.pointy_copy
+                        // `my ($a, Foo $x)` declares by a signature.
+                        || marks.type_in_signature;
                 // `my Foo &f` constrains what the routine returns.
                 let returned = name
                     .starts_with('&')

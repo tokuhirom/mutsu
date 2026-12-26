@@ -17,7 +17,7 @@ plan 6;
 # elements against the predicate instead of deducing a new pattern from the
 # realized prefix (which would throw X::Sequence::Deduction on 2,3,5).
 {
-    my @s = 2, 3, 5, 7, 11 ... *;   # arithmetic-ish, but lazy/infinite
+    my @s = 2, 3, 5, -> $p { $p + 2 } ... *;   # lazy/infinite
     is (@s ...^ * > 6).join(','), '2,3,5', 'lazy-list LHS of ...^ walks its elements';
 }
 

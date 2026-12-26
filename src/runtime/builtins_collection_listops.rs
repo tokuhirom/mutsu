@@ -64,6 +64,9 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if let Some(answer) = self.routine_by_its_method(name, args) {
+            return Some(answer);
+        }
         let (list, method_args) = match (name, args) {
             ("sum" | "reverse" | "list" | "sort", [list]) => (list, Vec::new()),
             ("produce", [with, list]) => (list, vec![with.clone()]),
@@ -572,6 +575,9 @@ impl Interpreter {
         {
             return Ok(Self::lazy_flat_gather(seq));
         }
+        if let Some(seq) = self.flat_around_streams(args)? {
+            return Ok(seq);
+        }
         for arg in args {
             // The sole operand is un-itemized before it is flattened (see
             // below), so a `$`-held Seq is read too.
@@ -604,6 +610,41 @@ impl Interpreter {
         let mut result = Vec::new();
         crate::builtins::flat_val(&list, &mut result, true);
         Ok(Value::seq(result))
+    }
+
+    /// `flat(1, gather {...})`: a `Seq` of the flattened arguments that reads
+    /// each gather among them as it is read itself, so one without an end is
+    /// no obstacle. `None` when no argument is a streamed gather.
+    // Cost: O(n), n = elements the other arguments flatten to.
+    pub(crate) fn flat_around_streams(
+        &mut self,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let streams = |arg: &Value| match arg.view() {
+            ValueView::LazyList(list) => list.seq_stream_source().is_some(),
+            _ => Self::is_gather_seq(arg),
+        };
+        if !args.iter().any(streams) {
+            return Ok(None);
+        }
+        let mut parts = Vec::new();
+        for run in args.chunk_by(|a, b| !streams(a) && !streams(b)) {
+            parts.push(if streams(&run[0]) {
+                let stream = self.gather_stream(run[0].clone());
+                let source = match stream.view() {
+                    ValueView::LazyList(list) => list.seq_stream_source(),
+                    _ => None,
+                };
+                self.gather_stream(Self::lazy_flat_gather(
+                    source.unwrap_or_else(|| run[0].clone()),
+                ))
+            } else {
+                self.builtin_flat(&[Value::array(run.to_vec())])?
+            });
+        }
+        Ok(Some(Value::seq_deferred(crate::value::SeqSource::Gather(
+            Self::lazy_concat_pipe(parts),
+        ))))
     }
 
     pub(super) fn builtin_slip(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

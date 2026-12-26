@@ -364,7 +364,26 @@ impl Interpreter {
         {
             return None;
         }
-        Some(self.core_subscript(target.clone(), idx.clone(), true))
+        let index = match idx.view() {
+            ValueView::Nil => {
+                return Some(Err(RuntimeError::new("Cannot use 'Nil' as an index")));
+            }
+            ValueView::Package(name) => {
+                return Some(Err(RuntimeError::new(format!(
+                    "Cannot use '{}' as an index",
+                    crate::value::user_facing_type_name(name.as_str())
+                ))));
+            }
+            // One index, not the slice that `[ ]` reads from a list.
+            _ if idx.is_range() || matches!(idx.view(), ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)) => {
+                match self.call_method_with_values(idx.clone(), "Int", Vec::new()) {
+                    Ok(int) => int,
+                    Err(err) => return Some(Err(err)),
+                }
+            }
+            _ => idx.clone(),
+        };
+        Some(self.core_subscript(target.clone(), index, true))
     }
 
 
