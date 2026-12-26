@@ -854,6 +854,7 @@ impl Interpreter {
                 }) || !data.assumed_positional.is_empty()
                     || !data.assumed_named.is_empty()
                     || sub_reads_block_var(&data)
+                    || super::callback_containers::hands_out_capture(&data)
                     || sub_declares_named_routines(&data));
             // A routine callback (`map $f, @xs` / `@xs.map($f)` where `$f` is a
             // `sub`) must run through the real call path so a `return` in its
@@ -936,6 +937,7 @@ impl Interpreter {
                     let called = if !data.assumed_positional.is_empty()
                         || !data.assumed_named.is_empty()
                         || super::resolution_map_grep::block_keeps_outer_topic(&data)
+                        || super::callback_containers::hands_out_capture(&data)
                     {
                         self.with_bare_call(bare, |vm| vm.vm_call_on_value(callable, chunk, None))
                     } else {

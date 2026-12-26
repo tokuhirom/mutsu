@@ -1,3 +1,4 @@
+use super::element_callback::ElementSlot;
 use super::quanthash_map::{WeightMap, quanthash_hyper_kind};
 use super::*;
 use crate::gc::Gc;
@@ -525,8 +526,9 @@ impl Interpreter {
                 let child_itemize = !kind.is_real_array();
                 let mut result = Vec::new();
                 let live = crate::vm::LiveItems::of_node(&items, kind);
-                for item in (0..).map_while(|i| live.get(i)) {
-                    match self.duckmap_element(block, &item, child_itemize) {
+                for (i, item) in (0..).map_while(|i| Some((i, live.get(i)?))) {
+                    let slot = ElementSlot::of_item(&live, i);
+                    match self.duckmap_element(block, &item, child_itemize, slot) {
                         Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_next() => continue,
                         Err(e) if e.is_last() => break,
@@ -542,7 +544,7 @@ impl Interpreter {
             ValueView::Seq(items) => {
                 let mut result = Vec::new();
                 for item in items.iter() {
-                    match self.duckmap_element(block, item, true) {
+                    match self.duckmap_element(block, item, true, ElementSlot::Value) {
                         Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_next() => continue,
                         Err(e) if e.is_last() => break,
@@ -559,7 +561,7 @@ impl Interpreter {
                 }
                 let mut result = ValueMap::default();
                 for (k, v) in &hash_entries(&map) {
-                    match self.duckmap_element(block, v, true) {
+                    match self.duckmap_element(block, v, true, ElementSlot::of_key(&map, k)) {
                         Ok(mapped) => {
                             // The result is a real Hash, so each value goes in
                             // as a Hash element does (a raw Boolean renders
@@ -574,7 +576,7 @@ impl Interpreter {
                 Ok(Value::hash_with_data(mapped_hash(&map, result)))
             }
             // Single non-iterable value: try the block on it directly
-            _ => self.duckmap_element(block, target, false),
+            _ => self.duckmap_element(block, target, false, ElementSlot::Value),
         }
     }
 
@@ -602,37 +604,17 @@ impl Interpreter {
         self.deepmap_iterate_inner(block, target, false)
     }
 
-    /// Call the deepmap block on a leaf element through a transient
-    /// `ContainerRef` cell, so a mutating callable (`++*`, `*--`, `$_++`)
-    /// writes through — Raku's `deepmap` passes each leaf as a *container*
-    /// and mutations are visible in the source structure. Returns the
-    /// block's (decontainerized) result plus the cell's post-call value for
-    /// the caller to write back into the source slot.
-    ///
-    /// The leaf goes in DECONTAINERIZED. A source element that was already
-    /// promoted to a cell by an earlier `:=` bind or `is rw` descent would
-    /// otherwise be boxed a second time, and the block's `$_` would be a
-    /// container around a container — which every method dispatched on the raw
-    /// `$_` then misses: `my %h = :a(:b(1)); my $x := %h<a>;
-    /// %h.deepmap({ .clone })` died with "No such method 'clone' for invocant
-    /// of type 'Pair'". Writing back is unaffected: the caller stores this
-    /// cell's post-call value into the source slot itself.
+    /// Call the deepmap block on a leaf, which lives in `slot`: the value it
+    /// answers.
+    // Cost: O(1) beyond the call.
     fn deepmap_leaf_call(
         &mut self,
         block: &Value,
         leaf: &Value,
-    ) -> Result<(Value, Value), RuntimeError> {
-        // A leaf that is a variable's own container is handed over as it is.
-        if leaf.is_container_ref() {
-            let res = self.call_sub_value(block.clone(), vec![leaf.clone()])?;
-            return Ok((res.deref_container(), leaf.clone()));
-        }
-        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(leaf.clone()));
-        let res = self.call_sub_value(
-            block.clone(),
-            vec![Value::container_ref(cell.clone())])?;
-        let new_val = cell.load();
-        Ok((res.deref_container(), new_val))
+        slot: ElementSlot<'_>,
+    ) -> Result<Value, RuntimeError> {
+        self.call_on_element(block, leaf, slot)
+            .map(|v| v.deref_container())
     }
 
     /// Inner recursive helper. `itemize_result` is true for nested calls
@@ -675,7 +657,7 @@ impl Interpreter {
         match target.view() {
             // A type object is one item, never iterated (`Array.deepmap(&op)`
             // calls `op` on `Array` itself, as Rakudo does).
-            ValueView::Package(_) => self.deepmap_leaf_call(block, target).map(|(v, _)| v),
+            ValueView::Package(_) => self.deepmap_leaf_call(block, target, ElementSlot::Value),
             ValueView::Array(items, kind) => {
                 // A sublist is itemized (wrapped in a Scalar container) only when
                 // its *parent* is a List, not when the parent is a real Array.
@@ -688,16 +670,8 @@ impl Interpreter {
                     let item = &item;
                     let is_leaf = deepmap_element_is_leaf(item);
                     if is_leaf {
-                        match self.deepmap_leaf_call(block, item) {
-                            Ok((v, new_src)) => {
-                                if new_src != *item {
-                                    // Write the mutated leaf back into the source
-                                    // array in place so all holders of the Arc see
-                                    // it (Raku container semantics).
-                                    live.replace(idx, new_src);
-                                }
-                                push_duckmapped(&mut result, v);
-                            }
+                        match self.deepmap_leaf_call(block, item, ElementSlot::of_item(&live, idx)) {
+                            Ok(v) => push_duckmapped(&mut result, v),
                             Err(e) if e.is_next() => continue,
                             // `last` ends this level's iteration (a nested list ends only
                             // itself), keeping what was mapped so far.
@@ -779,23 +753,12 @@ impl Interpreter {
                 for (k, v) in &hash_entries(&map) {
                     let is_leaf = deepmap_element_is_leaf(v);
                     if is_leaf {
-                        match self.deepmap_leaf_call(block, v) {
-                            Ok((val, new_src)) => {
+                        match self.deepmap_leaf_call(block, v, ElementSlot::of_key(&map, k)) {
+                            Ok(val) => {
                                 if let ValueView::Slip(items) = val.view()
                                     && items.is_empty()
                                 {
                                     continue;
-                                }
-                                if new_src != *v {
-                                    // Write the mutated leaf back into the source
-                                    // hash in place (see the Array arm).
-                                    // SAFETY: aliased in-place mutation of a shared
-                                    // container; see `gc_contents_mut`. A key the
-                                    // block deleted stays deleted.
-                                    let data = unsafe { crate::value::gc_contents_mut(&map) };
-                                    if let Some(slot) = data.map.get_mut(k) {
-                                        *slot = new_src;
-                                    }
                                 }
                                 // A real Hash element store (see `duckmap`'s Hash arm).
                                 result.insert(k.clone(), mapped_hash_value(&map, val));
@@ -844,7 +807,7 @@ impl Interpreter {
             }
             // Leaf value: apply the block (through a transient container so
             // mutating callables write through to a bare top-level leaf too).
-            _ => self.deepmap_leaf_call(block, target).map(|(v, _)| v),
+            _ => self.deepmap_leaf_call(block, target, ElementSlot::Value),
         }
     }
 
@@ -883,8 +846,9 @@ impl Interpreter {
             ValueView::Array(items, kind) => {
                 let mut result = Vec::new();
                 let live = crate::vm::LiveItems::of_node(&items, kind);
-                for item in (0..).map_while(|i| live.get(i)) {
-                    match self.call_sub_value(block.clone(), vec![item]) {
+                for (i, item) in (0..).map_while(|i| Some((i, live.get(i)?))) {
+                    let slot = ElementSlot::of_item(&live, i);
+                    match self.call_on_element(block, &item, slot) {
                         Ok(v) => result.push(v),
                         Err(e) if e.is_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
@@ -914,9 +878,10 @@ impl Interpreter {
             ValueView::Hash(map) => {
                 let mut result = ValueMap::default();
                 for (k, v) in &hash_entries(&map) {
-                    match self.call_sub_value(block.clone(), vec![v.clone()]) {
+                    match self.call_on_element(block, v, ElementSlot::of_key(&map, k)) {
                         Ok(mapped) => {
                             // A real Hash element store (see `duckmap`'s Hash arm).
+                            let mapped = mapped.deref_container();
                             result.insert(k.clone(), mapped_hash_value(&map, mapped));
                         }
                         Err(e) if e.is_next() => continue,
@@ -946,6 +911,7 @@ impl Interpreter {
         block: &Value,
         value: &Value,
         itemize: bool,
+        slot: ElementSlot<'_>,
     ) -> Result<Value, RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
@@ -967,8 +933,8 @@ impl Interpreter {
             )
         };
         // Try to call the block with this value
-        match self.call_sub_value(block.clone(), vec![value.clone()]) {
-            Ok(result) => Ok(result),
+        match self.call_on_element(block, value, slot) {
+            Ok(result) => Ok(result.deref_container()),
             Err(e) if e.is_next() || e.is_last() || e.is_redo() => {
                 // Propagate loop control signals (next, last, redo)
                 Err(e)
@@ -979,7 +945,7 @@ impl Interpreter {
                 if let Some(list) = range_as_list(value) {
                     let mut result = Vec::new();
                     for item in list.as_list_items().unwrap_or_default() {
-                        push_duckmapped(&mut result, self.duckmap_element(block, item, true)?);
+                        push_duckmapped(&mut result, self.duckmap_element(block, item, true, ElementSlot::Value)?);
                     }
                     return Ok(with_kind(result, list_kind(itemize)));
                 }
@@ -989,8 +955,10 @@ impl Interpreter {
                         let child_itemize = !kind.is_real_array();
                         let mut result = Vec::new();
                         let live = crate::vm::LiveItems::of_node(&items, kind);
-                        for item in (0..).map_while(|i| live.get(i)) {
-                            push_duckmapped(&mut result, self.duckmap_element(block, &item, child_itemize)?);
+                        for (i, item) in (0..).map_while(|i| Some((i, live.get(i)?))) {
+                            let slot = ElementSlot::of_item(&live, i);
+                            let mapped = self.duckmap_element(block, &item, child_itemize, slot)?;
+                            push_duckmapped(&mut result, mapped);
                         }
                         let arr_kind = if kind.is_real_array() {
                             if itemize {
@@ -1006,7 +974,7 @@ impl Interpreter {
                     ValueView::Seq(items) => {
                         let mut result = Vec::new();
                         for item in items.iter() {
-                            push_duckmapped(&mut result, self.duckmap_element(block, item, true)?);
+                            push_duckmapped(&mut result, self.duckmap_element(block, item, true, ElementSlot::Value)?);
                         }
                         // A Seq descend comes back as a List (rakudo itemizes
                         // it into an itemized *List*, not a Seq).
@@ -1018,7 +986,7 @@ impl Interpreter {
                         }
                         let mut result = ValueMap::default();
                         for (k, v) in &hash_entries(&map) {
-                            result.insert(k.clone(), self.duckmap_element(block, v, true)?);
+                            result.insert(k.clone(), self.duckmap_element(block, v, true, ElementSlot::of_key(&map, k))?);
                         }
                         let hash = Value::hash_with_data(mapped_hash(&map, result));
                         if itemize {

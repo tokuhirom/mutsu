@@ -35,4 +35,37 @@ impl CompiledCode {
             _ => false,
         })
     }
+
+    /// Whether the body only computes a value and may hand out the container of
+    /// a captured scalar, which it does not write: `{ $k }`,
+    /// `{ $_ == 1 ?? $a !! 0 }`. Nothing it runs can change the variable
+    /// between two calls, so a loop may collect the containers.
+    // Cost: O(k), k = the body's opcodes.
+    pub fn answers_read_capture(&self) -> bool {
+        self.ops.windows(2).any(|pair| {
+            matches!(
+                pair,
+                [
+                    OpCode::WrapVarRef { slot: u32::MAX, .. },
+                    OpCode::CaptureVarCell,
+                ]
+            )
+        }) && self.ops.iter().all(|op| {
+            crate::light_closure_shape::LightClosureShape::op_is_pure(op)
+                || matches!(
+                    op,
+                    OpCode::GetUpvalue { .. }
+                        | OpCode::GetLocal(_)
+                        | OpCode::GetGlobal(..)
+                        | OpCode::WrapVarRef { .. }
+                        | OpCode::CaptureVarCell
+                        | OpCode::Jump(_)
+                        | OpCode::JumpIfFalse(_)
+                        | OpCode::JumpIfTrue(_)
+                        | OpCode::SetVarDynamic { .. }
+                        | OpCode::MarkArrayShareSource(_)
+                        | OpCode::SetLocalDecl { .. }
+                )
+        })
+    }
 }
