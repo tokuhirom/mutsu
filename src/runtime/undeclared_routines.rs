@@ -433,7 +433,8 @@ pub(crate) fn scope_blind_declared_names(stmts: &[Stmt]) -> HashSet<String> {
 pub(crate) fn check_undeclared_routines_without_interpreter(
     stmts: &[Stmt],
 ) -> Result<(), RuntimeError> {
-    check_terms_in_source_order(stmts, |_| false)?;
+    // What a loaded module brings in is unknown here.
+    check_terms_in_source_order(stmts, |_| true)?;
     check_begin_time_order(stmts)?;
     let Some(found) = unexplained_calls(stmts, ScanMode::Mainline) else {
         return Ok(());

@@ -319,7 +319,7 @@ fn typed_push(
         }
     }
     if let Some(vc) = &value_constraint
-        && vc.ends_with(')')
+        && interp.types.coercion_of(vc).is_some()
     {
         for (_, v) in &mut kv_pairs {
             *v = interp.coerced_element(vc, v.clone())?;
