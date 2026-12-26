@@ -181,11 +181,9 @@ impl Parser {
         }
 
         // `<$(EXPR)>`, `<@(EXPR)>` and `<%(EXPR)>`: the same interpolation over a
-        // contextualized expression.
-        if !explicit
-            && let Some(node) = self.parse_assertion_contextualizer(sequential_interpolation)
-        {
-            return Some(node);
+        // contextualized expression, `<?@(EXPR)>` a lookahead over it.
+        if let Some(node) = self.parse_assertion_contextualizer(sequential_interpolation) {
+            return Some(under_lookahead(node, explicit, negated));
         }
 
         // `<$name>`, `<@name>`, and `<%name>` interpolate the current lexical
