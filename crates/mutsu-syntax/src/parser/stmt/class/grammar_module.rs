@@ -147,9 +147,10 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     )?
     .map(|mut tree| {
         tree.declaration_kind = Some(regex_kind);
-        tree.name_written = name_written
-            .as_deref()
-            .map_or_else(crate::regex_tree::no_written_name, crate::symbol::Symbol::intern);
+        tree.name_written = name_written.as_deref().map_or_else(
+            crate::regex_tree::no_written_name,
+            crate::symbol::Symbol::intern,
+        );
         tree
     });
     pattern = source_pattern;
