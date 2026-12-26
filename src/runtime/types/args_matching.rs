@@ -1602,7 +1602,12 @@ impl Interpreter {
         // nor a `num` parameter.
         match self.native_source_type(args, arg_idx) {
             Some(source) => crate::runtime::native_types::native_family(&source) == family,
-            None => self.native_source_arg(args, arg_idx, site),
+            // A marked argument of no known type is no unsigned one
+            // (`Compiler::literal_native_args_mask`).
+            None => {
+                family != Some("uint")
+                    && self.native_source_arg(args, arg_idx, site)
+            }
         }
     }
 
