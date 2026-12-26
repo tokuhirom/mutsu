@@ -8868,6 +8868,10 @@ pub struct CompiledCode {
     /// `Interpreter::capture_readonly_state`). A top-level routine's free
     /// variables belong to no running frame. Set by the sub-body compile.
     pub declared_in_routine: bool,
+    /// This chunk is a routine written in a role's body, at any depth: it runs
+    /// in the scope of the composition whose code calls it, not in the package
+    /// it compiled for (`Interpreter::composition_scope_of`).
+    pub declared_in_role: bool,
     /// A named routine body declared outside every routine and closure body:
     /// its lexical outer is the program scope, so its frame's by-name lookups
     /// of lexicals skip the caller frames (ADR-12529 phase 3,
@@ -10999,6 +11003,7 @@ impl CompiledCode {
             declarator_doc: None,
             writes_topic: false,
             declared_in_routine: false,
+            declared_in_role: false,
             outer_is_unit: false,
             unit_mainline: false,
             owed_arg_masks: Vec::new(),

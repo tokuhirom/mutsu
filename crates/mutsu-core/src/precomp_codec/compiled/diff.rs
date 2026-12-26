@@ -138,6 +138,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         topic_site_decided,
         writes_topic,
         declared_in_routine,
+        declared_in_role,
         outer_is_unit,
         unit_mainline,
         owed_arg_masks,
