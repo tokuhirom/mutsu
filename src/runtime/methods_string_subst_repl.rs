@@ -32,6 +32,21 @@ pub(super) struct SubstCaseTransforms {
 }
 
 impl SubstCaseTransforms {
+    /// Take the adverb `key` when it is one of these; `false` leaves it to the
+    /// caller.
+    // Cost: O(1).
+    pub(super) fn read_adverb(&mut self, key: &str, value: &Value) -> bool {
+        let field = match key {
+            "samecase" | "ii" => &mut self.samecase,
+            "samemark" | "mm" => &mut self.samemark,
+            "samespace" | "ss" => &mut self.samespace,
+            "sigspace" | "s" => &mut self.sigspace,
+            _ => return false,
+        };
+        *field = value.truthy();
+        true
+    }
+
     fn any(&self) -> bool {
         // `:sigspace`/`:samespace` imply `:samemark` (see
         // `apply_subst_case_transforms`), so a bare `:s` still needs the transform.
@@ -244,7 +259,7 @@ impl Interpreter {
     /// `$replacement.count`. A closure's own parameter list answers without a
     /// signature read; an `.assuming` closure's does not describe the call.
     // Cost: O(1) for a closure with parameters; one `.count` read otherwise.
-    fn subst_sub_takes_match(&mut self, callable: &Value) -> Result<bool, RuntimeError> {
+    pub(super) fn subst_sub_takes_match(&mut self, callable: &Value) -> Result<bool, RuntimeError> {
         let count = match callable.view() {
             ValueView::Sub(data) => {
                 let assumed = !data.assumed_positional.is_empty() || !data.assumed_named.is_empty();

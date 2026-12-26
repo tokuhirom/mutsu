@@ -107,7 +107,7 @@ impl Registry {
     /// [`DISPATCHER_WRAP_IDX`], else its declaration-less method's. `None`
     /// until the first wrap makes it ([`Self::method_entry_wrap_cell_mut`]).
     // Cost: O(1) expected, one hash probe.
-    fn method_entry_wrap_cell(
+    pub(crate) fn method_entry_wrap_cell(
         &self,
         class_name: &str,
         method_name: &str,
@@ -126,7 +126,7 @@ impl Registry {
 
     /// [`Self::method_entry_wrap_cell`], made if it is not yet.
     // Cost: O(1) expected, one hash probe.
-    fn method_entry_wrap_cell_mut(
+    pub(crate) fn method_entry_wrap_cell_mut(
         &mut self,
         class_name: &str,
         method_name: &str,

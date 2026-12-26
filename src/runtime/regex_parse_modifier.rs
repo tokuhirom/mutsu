@@ -835,7 +835,7 @@ fn regex_quote_in_dq(chars: &[char], at: usize) -> bool {
 
 impl Interpreter {
     /// The elements an interpolated array alternates over, each regex among
-    /// them (a named one, or one with roles) as its plain `Regex` value.
+    /// them (a named one, or one with roles) as `listed_regex_value` says.
     // Cost: O(e), e = elements.
     fn interpolated_elements(&self, value: Value) -> Vec<Value> {
         let items = match value.view() {
@@ -846,7 +846,7 @@ impl Interpreter {
         };
         items
             .into_iter()
-            .map(|item| self.interpolated_regex_value(item))
+            .map(|item| self.listed_regex_value(item))
             .collect()
     }
 }

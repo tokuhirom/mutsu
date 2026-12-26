@@ -235,7 +235,7 @@ pub(super) fn my_decl_assign_or_default<'a>(
         s.is_array,
         s.is_hash,
         s.shape_dims.as_deref(),
-        s.type_constraint.as_deref(),
+        super::seed_type(s.type_constraint.as_deref(), &s.custom_traits),
     );
     let stmt = Stmt::VarDecl {
         anonymous: s.anonymous,
@@ -424,7 +424,7 @@ fn handle_compound_assign(stripped: &str, s: MyDeclState, op: DeclCompoundOp) ->
             s.is_array,
             s.is_hash,
             s.shape_dims.as_deref(),
-            s.type_constraint.as_deref(),
+            super::seed_type(s.type_constraint.as_deref(), &s.custom_traits),
         ),
         type_constraint: s.type_constraint.clone(),
         is_state: s.is_state,

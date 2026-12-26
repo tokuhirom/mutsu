@@ -1167,10 +1167,13 @@ impl Compiler {
                 // readonly `my \x`, registered before its declaration, or a
                 // multi-parameter `for` loop's `-> \k`, which the parser already
                 // spells by its term key): it binds the value itself, with no
-                // Scalar container.
-                let binds_term = self
-                    .sigilless_locals
-                    .contains(spelled.strip_prefix('\\').unwrap_or(spelled));
+                // Scalar container. A `my $x` beside such an `x` is a variable
+                // of its own, which has one (#24385).
+                let binds_term =
+                    (declares_term || marks.sigilless_decl || spelled.starts_with('\\'))
+                        && self
+                            .sigilless_locals
+                            .contains(spelled.strip_prefix('\\').unwrap_or(spelled));
                 // The declaration's own `:=` bind: a mark on THIS declaration,
                 // so the RHS compiled below cannot hand it to a nested `my`
                 // (e.g. `@state` in `my @x := do { my uint8 @state = 0..255;
@@ -4275,6 +4278,7 @@ impl Compiler {
                 // Filter out SetLine when checking, since the parser now emits
                 // line tracking statements in all block bodies.
                 let non_setline_body: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
+                self.shadow_term_with_type(&name.resolve(), *is_my);
                 let is_stub_body = non_setline_body.len() == 1
                     && matches!(non_setline_body[0], Stmt::Expr(Expr::Call { name: fn_name, .. })
                         if crate::ast::stub::is_marker(&fn_name.resolve()));
@@ -5444,6 +5448,8 @@ impl Compiler {
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
                     self.shadow_constant_with_enum_or_subset(&name.resolve());
+                } else {
+                    self.shadow_term_with_type(&name.resolve(), false);
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5535,8 +5541,8 @@ impl Compiler {
                 // `unit module`/`unit class` body so that the runtime
                 // registers it under the correct nested package
                 // (e.g. `class D` inside `unit module A::B` → `A::B::D`).
+                self.shadow_term_with_type(&name.resolve(), *is_lexical);
                 if *is_lexical {
-                    self.shadow_constant_with_lexical_type(&name.resolve());
                     self.lexical_types_in_scope.insert(name.resolve());
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
@@ -5603,8 +5609,8 @@ impl Compiler {
                 {
                     return;
                 }
+                self.shadow_term_with_type(&name.resolve(), *is_lexical);
                 if *is_lexical {
-                    self.shadow_constant_with_lexical_type(&name.resolve());
                     self.lexical_types_in_scope.insert(name.resolve());
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);

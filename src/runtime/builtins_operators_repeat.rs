@@ -126,7 +126,8 @@ impl Interpreter {
             | ValueView::Range(..)
             | ValueView::RangeExcl(..)
             | ValueView::RangeExclStart(..)
-            | ValueView::RangeExclBoth(..) => Self::parse_repeat_count(
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. } => Self::parse_repeat_count(
                 &crate::value::radix_numeric::coerce_to_numeric(current.clone()),
             ),
             ValueView::Package(_) => Ok(Some(0)),
@@ -170,6 +171,7 @@ impl Interpreter {
         {
             self.warn_uninitialized_repeat_count(name.as_str())?;
         }
+        self.read_unread_seq(right)?;
         // The count of an object is its `.Num`, which a class without a
         // number does not have.
         let counted;
@@ -186,6 +188,7 @@ impl Interpreter {
         } else {
             right
         };
+        crate::vm::vm_undefined_operands::refuse_lazy_operand(right)?;
         let count = Self::parse_repeat_count(right)?;
         match count {
             Some(n) if n <= 0 => Ok(Value::seq(Vec::new())),
@@ -295,7 +298,9 @@ impl Interpreter {
         if !matches!(right.view(), ValueView::Whatever) {
             crate::runtime::require_coercion_candidate(&right, "Int")?;
         }
+        crate::vm::vm_undefined_operands::refuse_lazy_operand(&right)?;
         if !matches!(right.view(), ValueView::Instance { .. }) {
+            self.read_unread_seq(&right)?;
             return Ok(right);
         }
         let caller_code = self.current_code;
@@ -306,6 +311,15 @@ impl Interpreter {
             Some(err) => Err(err),
             None => Ok(count),
         }
+    }
+
+    /// Read the Seq `value` that nothing has read yet (`.map`, `.grep`,
+    /// `gather`), for an operator that looks at its elements through pure code:
+    /// before it is read, it holds none. A no-op for any other value.
+    // Cost: O(1) for any other value, else reads the whole Seq.
+    pub(crate) fn read_unread_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        self.reify_gather_seq(value)?;
+        self.reify_map_grep_seq_args(std::slice::from_ref(value))
     }
 
     pub(crate) fn call_repeat_infix(

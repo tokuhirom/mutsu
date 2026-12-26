@@ -325,6 +325,16 @@ impl Interpreter {
             // It is a compile-time error, which `X::Comp.gist` reports as
             // `===SORRY!===` with its position (#19994).
             attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
+            if let (Some(line), Some(column)) = (e.line(), e.column())
+                && !attributes.contains_key("pre")
+                && !attributes.contains_key("post")
+            {
+                let start = crate::runtime::type_name_place::line_offset(code, line);
+                let pos = code[..start].chars().count() + column.saturating_sub(1);
+                let (pre, post) = crate::source_excerpt::prepost_of_pos(code, pos);
+                attributes.insert("pre".to_string(), Value::str(pre));
+                attributes.insert("post".to_string(), Value::str(post));
+            }
             // rakudo's compile failure carries the backtrace of the `EVAL`
             // call that compiled it (under the compiler's own frames), so
             // `.backtrace` is defined; it is not a runtime one (#19242).

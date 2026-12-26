@@ -68,6 +68,9 @@ impl Given {
             (true, false) => {}
         }
         self.name == expected
+            // The catalog has no ancestry of the setting's exceptions.
+            || is_core_exception(&self.name)
+                && (expected == "Exception" || expected.starts_with("X::"))
             || builtin_type_is_a(&self.name, expected)
             || builtin_role_ancestors(&self.name).contains(&expected)
     }
@@ -85,6 +88,12 @@ fn is_judged_core_type(name: &str) -> bool {
         _ if name.starts_with(|c: char| c.is_ascii_lowercase()) => false,
         _ => builtin_type_mro_strs(name).is_some() || !builtin_role_ancestors(name).is_empty(),
     }
+}
+
+/// Whether `name` is an exception class of the setting (`X::AdHoc`).
+// Cost: O(n), n = length of the name.
+fn is_core_exception(name: &str) -> bool {
+    name.starts_with("X::") && crate::known_compound_types::is_known_compound_type(name)
 }
 
 /// The `.raku` of a constant, as far as this check spells it.
@@ -157,6 +166,7 @@ impl Ctx {
             Some((declared, _)) if declared.is_plain_class() => true,
             Some(_) => return None,
             None if name != "Mu" && self.is_core_type(name) => false,
+            None if is_core_exception(name) => false,
             None => return None,
         };
         Some(Given {
@@ -228,7 +238,13 @@ impl Ctx {
             let given = match arg {
                 Expr::Literal(literal) => match literal.view() {
                     LitView::Bool(_) => Given::value("Bool", Some(literal.clone())),
-                    LitView::Nil => return Some(("Nil".to_string(), literal.clone())),
+                    // The type object of a `Cool`, not a missing value.
+                    LitView::Nil => Given {
+                        name: "Nil".to_string(),
+                        defined: false,
+                        plain_class: false,
+                        value: Some(literal.clone()),
+                    },
                     _ => self.given(arg)?,
                 },
                 _ => self.given(arg)?,

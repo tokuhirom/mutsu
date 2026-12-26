@@ -37,9 +37,19 @@ impl Interpreter {
     }
 
     /// The storage name (`tmp\0<id>`) of the lexical package `head` is bound
-    /// to in the running scope, when it is one.
+    /// to in the running scope, or in the block of the running package or one
+    /// around it, when it is one.
+    // Cost: O(1) expected, one env probe; without a binding O(d), d = depth of
+    // the running package.
+    pub(crate) fn lexical_package_storage(&self, head: Symbol) -> Option<Symbol> {
+        self.bound_lexical_package(head)
+            .or_else(|| self.resolve_package_block_type(head.as_str()))
+    }
+
+    /// The storage name of the lexical package `head` that the environment
+    /// binds, when it does.
     // Cost: O(1) expected, one env probe.
-    fn lexical_package_storage(&self, head: Symbol) -> Option<Symbol> {
+    fn bound_lexical_package(&self, head: Symbol) -> Option<Symbol> {
         // The env binding only: the package-chain fallback of
         // `lexical_type_binding_sym` reads `our` variables, which ask here.
         let env = self.env();
@@ -130,6 +140,16 @@ impl Interpreter {
             .insert(short.as_str().to_string(), value.clone());
         if let ValueView::Package(storage) = value.view() {
             self.types.register_package_block_type(name_sym, storage);
+            // Its package may be a lexical one, whose routines run under the
+            // storage name (`A\0<id>::In`).
+            if let Some(package) = crate::qualified::package_parent(storage)
+                && package != parent
+            {
+                self.types.register_package_block_type(
+                    crate::qualified::qualified(package, short),
+                    storage,
+                );
+            }
         }
     }
 
@@ -146,7 +166,15 @@ impl Interpreter {
         if crate::qualified::is_qualified(short) {
             return None;
         }
-        crate::qualified::package_ancestors(self.current_package_sym())
+        // A method runs under its caller's package or `GLOBAL`: the block it is
+        // written in is its class's.
+        let method_class = self.types.method_class_stack_top_str().map(Symbol::intern);
+        method_class
+            .into_iter()
+            .flat_map(crate::qualified::package_ancestors)
+            .chain(crate::qualified::package_ancestors(
+                self.current_package_sym(),
+            ))
             .filter(|pkg| !crate::qualified::is_global_package(*pkg))
             .find_map(|pkg| {
                 self.types

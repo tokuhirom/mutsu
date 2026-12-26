@@ -29,9 +29,10 @@ impl Interpreter {
             .unwrap_or("");
         let checked = value.clone().deref_container();
         let fits = if checked.is_nil() {
-            // Only `Mu` takes a `Nil`, and a subset of it that says so
-            // (`subset IntOrNil of Any where Int | Nil`).
-            let holds_nil = |name: &str| matches!(name, "Mu" | "Any");
+            // Only a type `Nil` is a kind of takes it, and a subset of one
+            // that says so (`subset IntOrNil of Any where Int | Nil`).
+            let holds_nil =
+                |name: &str| crate::builtin_types::ancestry::builtin_type_is_a("Nil", name);
             holds_nil(&own)
                 || (self.types.is_subset_type_name(&own)
                     && holds_nil(&self.types.resolve_subset_base_type(&own))

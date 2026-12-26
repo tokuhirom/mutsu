@@ -84,7 +84,9 @@ struct LightAdmission<'a> {
     upvalues: Cow<'a, [Option<Value>]>,
     /// The closure has a return spec, to check on the way out.
     returns: bool,
-    /// The body calls a method that needs the frame's own env tier.
+    /// The call needs an env tier of its own that holds its parameters: the
+    /// body calls a method that looks at names, or the caller holds a
+    /// container under a parameter's name.
     needs_names: bool,
 }
 
@@ -273,40 +275,19 @@ impl Interpreter {
         if kinds.named && (fill.is_none() || kinds.slip) {
             return None;
         }
-        // A `|slip` argument (`f(|$A[1..3])`) is spread into positionals
-        // exactly as the ordinary value call spreads it
-        // (`spread_call_args_by_syntax`), into a copy: the stack stays as it
-        // was until the call is admitted. A spread item the slip marked as a
-        // named argument (a Pair) declines.
-        // A call that leaves parameters out, or names them, is filled into one
-        // argument per parameter.
-        let spread = if kinds.slip {
-            Some(SpreadArgs::of(
-                code,
-                arg_sources_idx,
-                &self.stack[start..end],
-            )?)
-        } else if let Some(fill) = fill {
-            Some(SpreadArgs::fill(
-                fill,
-                code,
-                arg_sources_idx,
-                &self.stack[start..end],
-            )?)
-        } else {
-            None
-        };
-        // A call that takes an argument apart gets one per part as well.
-        let spread = match &param_syms.light_parts_params {
-            Some(parts) => Some(SpreadArgs::parts(
-                parts,
-                spread.as_deref().unwrap_or(&self.stack[start..end]),
-            )?),
-            None => spread,
-        };
+        // An argument spread, filled in, taken apart or packed goes into a
+        // copy: the stack stays as it was until the call is admitted.
+        let spread = SpreadArgs::lay_out(
+            self,
+            code,
+            param_syms,
+            (start, end),
+            (kinds.slip, arg_sources_idx),
+        )?;
         let laid_out = match (fill, &param_syms.light_parts_params) {
             (Some(fill), _) if !kinds.slip => Some(&*fill.params),
             (None, Some(parts)) => Some(&*parts.params),
+            (None, None) => param_syms.light_slurpy_params.as_ref().map(|s| &*s.params),
             _ => None,
         };
         let sources_any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
@@ -325,7 +306,7 @@ impl Interpreter {
             && let LightBind::Def(params) = admitted.bind
             && params
                 .iter()
-                .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep)
+                .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep && p.aggregate().is_none())
         {
             return None;
         }
@@ -455,13 +436,7 @@ impl Interpreter {
         if needs_names && shape.topic_param && !Self::topic_methods_stay_light(cc, shape) {
             return None;
         }
-        // The outer scope of these is not the capture alone
-        // (`call_compiled_closure_in_unit`).
-        if (shape.uses_capture_env() || needs_names)
-            && (cc.static_name_lookup
-                || data.env.is_activation_capture()
-                || data.env.is_eval_unit_capture())
-        {
+        if (shape.uses_capture_env() || needs_names) && !self.light_params_can_be_named(data, cc) {
             return None;
         }
         if shape.reads_self && !data.fixtures.as_ref().is_some_and(|f| f.invocant.is_some()) {
@@ -561,6 +536,13 @@ impl Interpreter {
         if arity != args.len() {
             return None;
         }
+        // The body runs on the caller's env overlay, so a container the caller
+        // holds under a parameter's name (a `for @a` loop's `$_` cell, under a
+        // WhateverCode's `_`; a caller's own `$n` handed to `-> $n`) is one this
+        // frame's slot does not hold: the env/slot invariant `GetLocal` reads
+        // the slot under (ADR-0097 §15) would not hold. Naming the parameters
+        // in an env tier of the call's own hides it.
+        let mut names_params = false;
         // A block's topic slot has a name of its own, which no env holds.
         for i in (0..arity).filter(|_| !shape.topic_param) {
             let sym = match bind {
@@ -570,18 +552,20 @@ impl Interpreter {
             if cc.local_sym(i) != Some(sym) {
                 return None;
             }
-            // The body runs on the caller's env overlay, so a container the
-            // caller holds under the parameter's name (a `for @a` loop's `$_`
-            // cell, under a WhateverCode's `_`) is one this frame's slot does
-            // not hold: the env/slot invariant `GetLocal` reads the slot under
-            // (ADR-0097 §15) would not hold.
             if self.env().overlay_get_sym(sym).is_some_and(|v| {
                 matches!(
                     v.view(),
                     ValueView::ContainerRef(_) | ValueView::Proxy { .. }
                 )
             }) {
-                return None;
+                // One the body stores into would leave the tier's entry behind.
+                if cc.is_whatever_code
+                    || shape.written_params & (1u64 << i) != 0
+                    || !self.light_params_can_be_named(data, cc)
+                {
+                    return None;
+                }
+                names_params = true;
             }
         }
         if shape.written_params != 0 && !self.light_copies_take_stores(cc, shape, &bind) {
@@ -598,9 +582,23 @@ impl Interpreter {
             // checks no implicit `Any` (a block's), as `self` handed to a
             // pointy block does.
             LightBind::Def(params) => {
-                params.iter().zip(args).all(|(p, a)| {
+                let types = if params.iter().any(|p| p.user_type().is_some()) {
+                    Some(self.light_closure_type_keys(data, cc)?)
+                } else {
+                    None
+                };
+                params.iter().zip(args).enumerate().all(|(i, (p, a))| {
                     if p.copy() && a.unwrap_varref().is_nil() {
                         return false;
+                    }
+                    // The parameters are the signature's, in order
+                    // (`light_call_param`).
+                    if p.user_type().is_some() {
+                        return (light_def_arg_is_object(a) || light_def_arg_is_plain_value(a))
+                            && types
+                                .as_ref()
+                                .and_then(|keys| keys.get(i)?.as_ref())
+                                .is_some_and(|key| self.light_nominal_arg_admitted(key, a));
                     }
                     if let Some(sigil) = p.aggregate() {
                         return self.light_call_takes_aggregate(p, sigil, a);
@@ -643,8 +641,18 @@ impl Interpreter {
             bind,
             upvalues,
             returns,
-            needs_names,
+            needs_names: needs_names || names_params,
         })
+    }
+
+    /// Whether the call may run in an env tier of its own over the closure's
+    /// capture: the outer scope of these closures is not the capture alone
+    /// (`call_compiled_closure_in_unit`).
+    // Cost: O(1).
+    fn light_params_can_be_named(&self, data: &crate::value::SubData, cc: &CompiledCode) -> bool {
+        !(cc.static_name_lookup
+            || data.env.is_activation_capture()
+            || data.env.is_eval_unit_capture())
     }
 
     /// Whether each parameter the body stores into is an `is copy` one whose
@@ -715,7 +723,14 @@ impl Interpreter {
                     super::vm_light_aggregate_params::light_aggregate_value(arg)
                 }
                 LightBind::Def(params) => {
-                    crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(params[i].bind(), arg)
+                    let mode = match params[i].user_type() {
+                        Some(name) if self.user_type_skips_item_wrap_sym(name) => {
+                            crate::vm::ScalarParamBind::Decont
+                        }
+                        Some(_) => crate::vm::ScalarParamBind::Itemize,
+                        None => params[i].bind(),
+                    };
+                    crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(mode, arg)
                 }
                 LightBind::Placeholders => Self::itemize_scalar_store_value(arg),
                 LightBind::Legacy => Self::itemize_scalar_store_value(

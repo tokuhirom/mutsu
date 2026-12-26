@@ -15,6 +15,15 @@ pub(super) fn match_result_value(slash: Value) -> Value {
     slash
 }
 
+/// Whether an operand, read through its container, is a list that `.is-lazy`.
+// Cost: O(1), plus the pipe stages of a lazy list.
+fn operand_is_lazy(value: &Value) -> bool {
+    if value.is_container_ref() {
+        return operand_is_lazy(&value.deref_container());
+    }
+    crate::builtins::methods_0arg::is_lazy_count_source(value.descalarize())
+}
+
 impl Interpreter {
     pub(crate) fn eval_binary_with_junctions(
         &mut self,
@@ -76,6 +85,51 @@ impl Interpreter {
         // Force LazyList values before arithmetic/comparison operations
         let left = self.force_lazy_if_needed(left)?;
         let right = self.force_lazy_if_needed(right)?;
+        f(self, left, right)
+    }
+
+    /// [`Self::eval_binary_with_junctions`] of an operator that does not read a
+    /// list that `.is-lazy`: a numeric one, which asks
+    /// for its `.elems`, or `(elem)`. The list is not run but handed to
+    /// `f` as it is, which answers a Failure.
+    // Cost: as `eval_binary_with_junctions`.
+    pub(crate) fn eval_counting_with_junctions(
+        &mut self,
+        left: Value,
+        right: Value,
+        f: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
+        if !operand_is_lazy(&left) && !operand_is_lazy(&right) {
+            return self.eval_binary_with_junctions(left, right, f);
+        }
+        // The other operand may be a junction or a list that is run.
+        if let ValueView::Junction { kind, values } = left.view() {
+            let results: Result<Vec<Value>, RuntimeError> = values
+                .iter()
+                .cloned()
+                .map(|v| self.eval_counting_with_junctions(v, right.clone(), f))
+                .collect();
+            return Ok(Value::junction(kind, results?));
+        }
+        if let ValueView::Junction { kind, values } = right.view() {
+            let results: Result<Vec<Value>, RuntimeError> = values
+                .iter()
+                .cloned()
+                .map(|v| self.eval_counting_with_junctions(left.clone(), v, f))
+                .collect();
+            return Ok(Value::junction(kind, results?));
+        }
+        let mut read = |value: Value| {
+            let value = loan_env!(self, auto_fetch_proxy(&value))?;
+            let value = value.into_deref().into_descalarized().hllize_operand();
+            if operand_is_lazy(&value) {
+                Ok(value)
+            } else {
+                self.force_lazy_if_needed(value)
+            }
+        };
+        let left = read(left)?;
+        let right = read(right)?;
         f(self, left, right)
     }
 
@@ -179,7 +233,22 @@ impl Interpreter {
             let junction = Value::junction(kind, results);
             return Ok(Value::truth(junction.truthy()));
         }
-        self.smart_match_op(left, right, rhs_is_match_regex)
+        // One eigenstate against a type object: `@rows.all ~~ (Array:D | List:D)`
+        // asks the same few questions of every row, which the type lane's memo
+        // answers for a built-in scalar or container.
+        let kind_and_type = right
+            .package_symbol()
+            .filter(|_| left.is_builtin_scalar() || Self::builtin_container_kind(&left).is_some());
+        let Some(type_name) = kind_and_type else {
+            return self.smart_match_op(left, right, rhs_is_match_regex);
+        };
+        if let Some(matched) = self.remembered_scalar_type_match(&left, type_name) {
+            return Ok(Value::truth(matched));
+        }
+        self.arm_type_lane_witness();
+        let answer = self.smart_match_op(left.clone(), right, rhs_is_match_regex)?;
+        self.remember_scalar_type_match(&left, type_name, answer.truthy());
+        Ok(answer)
     }
 
     pub(crate) fn smart_match_op(

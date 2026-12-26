@@ -41,8 +41,8 @@ mod ternary;
 // ---- Re-exports preserving each public function's original visibility ----
 pub(super) use chain_cmp::range_expr;
 pub(super) use custom_infix::{
-    is_declared_custom_infix_word, parse_custom_infix_word, redeclared_core_infix,
-    try_custom_infix_word, undeclared_spelling,
+    declared_membership_glyph, is_declared_custom_infix_word, parse_custom_infix_word,
+    redeclared_core_infix, try_custom_infix_word, undeclared_spelling,
 };
 pub(in crate::parser) use list_infix::{
     declared_sequence_call, declared_sequence_op, top_list_infix,

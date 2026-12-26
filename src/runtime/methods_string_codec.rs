@@ -120,14 +120,20 @@ pub(super) fn char_is_encodable(
     matches!(chars.next(), Some(c) if c == ch) && chars.next().is_none()
 }
 
+/// The table codec of an encoding rakudo knows, by its registered name; the
+/// other labels `encoding_rs` has (`big5`, `koi8-r`, ...) are unknown names.
+// Cost: O(1).
 pub(super) fn lookup_encoding_rs_codec(
     encoding: &str,
 ) -> Option<&'static encoding_rs::Encoding> {
-    let label = match encoding {
-        "windows-932" => "shift_jis",
-        _ => encoding,
-    };
-    encoding_rs::Encoding::for_label(label.as_bytes())
+    Some(match encoding {
+        "windows-932" => encoding_rs::SHIFT_JIS,
+        "windows-1251" => encoding_rs::WINDOWS_1251,
+        "windows-1252" => encoding_rs::WINDOWS_1252,
+        "gb2312" => encoding_rs::GBK,
+        "gb18030" => encoding_rs::GB18030,
+        _ => return None,
+    })
 }
 
 pub(super) fn encode_single_byte_with_encoding_rs(

@@ -95,6 +95,9 @@ impl Interpreter {
                 .as_map()
                 .get(crate::sym!("is_dispatcher"))
                 .is_some_and(|value| value.truthy())
+            && !attributes
+                .as_map()
+                .contains_key(super::methods_code_render::BUILT_IN_METHOD)
         {
             let candidates = attributes
                 .as_map()

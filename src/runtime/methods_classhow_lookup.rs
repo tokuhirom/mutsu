@@ -645,7 +645,7 @@ impl Interpreter {
             attrs.remove("__mutsu_lookup_method");
             attrs.remove("__mutsu_lookup_candidate_idx");
         }
-        Value::make_instance(class_name, attrs)
+        self.method_with_mixed_in_roles(Value::make_instance(class_name, attrs))
     }
 
 

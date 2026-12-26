@@ -306,8 +306,8 @@ impl Value {
     }
 }
 
-/// A promise node's `Value` edges are its resolved `result` and its bound
-/// user `scheduler` (ADR-0105 D1). Its queued
+/// A promise node's `Value` edges are its resolved `result`, its bound
+/// user `scheduler` (ADR-0105 D1) and its `dynamic_scope`. Its queued
 /// `waiters` are boxed `FnOnce` closures — opaque to a visitor (they may capture
 /// `Value`s, but those are unreachable through this node until the callback runs
 /// and are dropped when the promise resolves), so they are not traced.
@@ -318,6 +318,9 @@ impl Trace for (Mutex<PromiseState>, Condvar) {
             state.result.gc_trace(visit);
             if let Some(scheduler) = &state.scheduler {
                 scheduler.gc_trace(visit);
+            }
+            if let Some(scope) = &state.dynamic_scope {
+                scope.gc_trace(visit);
             }
             // A parked task's frame (#19819): a promise only that frame
             // references is a cycle through its subscriber list.
@@ -330,6 +333,7 @@ impl Trace for (Mutex<PromiseState>, Condvar) {
         if let Ok(state) = self.0.get_mut() {
             state.result = Value::Nil;
             state.scheduler = None;
+            state.dynamic_scope = None;
             // Dropped once the collect has released the world: a parked
             // task's drop takes its whole interpreter down.
             super::promise_wake::detach_subscribers(std::mem::take(&mut state.waiters));
@@ -954,6 +958,9 @@ impl SharedPromise {
             visitor.visit_value(&state.result);
             if let Some(scheduler) = &state.scheduler {
                 visitor.visit_value(scheduler);
+            }
+            if let Some(scope) = &state.dynamic_scope {
+                visitor.visit_value(scope);
             }
         }
         // `waiters` are boxed `FnOnce` closures — opaque to a visitor (design

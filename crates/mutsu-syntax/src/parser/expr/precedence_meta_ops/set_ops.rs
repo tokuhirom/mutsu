@@ -460,7 +460,8 @@ pub fn set_relation_tail<'a>(
     if !is_iffy_set_op(&tok) {
         return Ok(None);
     }
-    let spelling = crate::parser::expr::precedence::undeclared_spelling(r, len);
+    let spelling = crate::parser::expr::precedence::undeclared_spelling(r, len)
+        .or_else(|| crate::parser::expr::precedence::declared_membership_glyph(r, len));
     let r = &r[len..];
     let (r, _) = ws(r)?;
     let (r, right) = rhs(r).map_err(|err| {
@@ -468,6 +469,7 @@ pub fn set_relation_tail<'a>(
     })?;
     let l = left.take().expect("left operand");
     // `3 ∈ $s` with an `infix:<(elem)>` declared: the core operator, by name.
+    // With an `infix:<∈>` declared, that one: its opcode is `(elem)`'s.
     if let Some(name) = spelling {
         *left = Some(Expr::InfixFunc {
             name: name.to_string(),
