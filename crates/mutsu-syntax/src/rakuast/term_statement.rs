@@ -31,14 +31,9 @@ pub(super) fn lvalue_call(
     args: &[Expr],
 ) -> Result<RakuAstNode, ParseFailure> {
     match (form, args) {
-        (
-            LvalueCallForm::AssignCallable,
-            [
-                target,
-                Expr::ArrayLiteral(call_args),
-                value,
-            ],
-        ) if call_args.is_empty() => {
+        (LvalueCallForm::AssignCallable, [target, Expr::ArrayLiteral(call_args), value])
+            if call_args.is_empty() =>
+        {
             assignment_around(names, view_expr(names, target)?, false, value)
         }
         _ => Err(unsupported(&format!(
