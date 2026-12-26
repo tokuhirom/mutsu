@@ -851,7 +851,8 @@ impl Compiler {
             });
             return;
         }
-        // Binding (`:=`) to a WhateverCode subscript (`@a[*-1] := 42`) is illegal:
+        // Binding (`:=`) to a Whatever or WhateverCode subscript (`@a[*] := 42`,
+        // `@a[*-1] := 42`) is illegal:
         // the index is a computed slice, not a fixed container slot, so rakudo
         // throws X::Bind::Slice ("Cannot bind to Array slice"). A slice bind
         // (`@a[0,1] := ...`) and a plain variable-index bind (`@a[$i] := ...`)
@@ -866,7 +867,8 @@ impl Compiler {
                 // directly rather than the built closure the parser used to
                 // produce eagerly. (The `Lambda` arm is kept as a
                 // belt-and-suspenders match; only reachable pre-ADR-0033.)
-                Expr::WhateverCurry(..)
+                Expr::Whatever
+                    | Expr::WhateverCurry(..)
                     | Expr::Lambda {
                         is_whatever_code: true,
                         ..
@@ -1119,6 +1121,7 @@ impl Compiler {
                         concat_append: true,
                         element_share: false,
                     },
+                    index,
                 );
                 return;
             }
@@ -1136,6 +1139,7 @@ impl Compiler {
                     concat_append: false,
                     element_share: share_value.is_some(),
                 },
+                index,
             );
         } else if let Some((name, chain)) = self
             .index_assign_deep_nested_target(target)
@@ -1235,6 +1239,7 @@ impl Compiler {
                     concat_append: false,
                     element_share: false,
                 },
+                index,
             );
         } else if let Expr::ArrayLiteral(elements) = target {
             // List construction container assignment:

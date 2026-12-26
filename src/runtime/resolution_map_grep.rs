@@ -374,6 +374,9 @@ pub(crate) fn push_map_value(result: &mut Vec<Value>, val: Value) {
     // result holds what the entry reads as (`Any`, the hash's default).
     let val = if val.is_hash_entry_ref_value() {
         val.hash_entry_read()
+    } else if val.is_container_ref() && val.with_deref(|v| matches!(v.view(), ValueView::Slip(_))) {
+        // A block that answers a variable: the Slip it holds is spread.
+        val.deref_container()
     } else {
         val
     };
@@ -854,6 +857,7 @@ impl Interpreter {
                 }) || !data.assumed_positional.is_empty()
                     || !data.assumed_named.is_empty()
                     || sub_reads_block_var(&data)
+                    || super::callback_containers::hands_out_capture(&data)
                     || sub_declares_named_routines(&data));
             // A routine callback (`map $f, @xs` / `@xs.map($f)` where `$f` is a
             // `sub`) must run through the real call path so a `return` in its
@@ -942,6 +946,7 @@ impl Interpreter {
                     let called = if !data.assumed_positional.is_empty()
                         || !data.assumed_named.is_empty()
                         || super::resolution_map_grep::block_keeps_outer_topic(&data)
+                        || super::callback_containers::hands_out_capture(&data)
                     {
                         self.with_bare_call(bare, |vm| vm.vm_call_on_value(callable, chunk, None))
                     } else {

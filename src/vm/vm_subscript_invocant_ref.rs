@@ -124,6 +124,9 @@ impl Interpreter {
             self.stack.push(Value::junction(kind, elems));
             return Ok(());
         }
+        if vivify && !is_positional {
+            self.hash_key_on_top_through_str()?;
+        }
         // A vivifying method name takes the element's location even when it is
         // missing (the deferred token), so `CallMethod` can store a fresh
         // container into it; any other receiver only needs an existing cell,
@@ -318,8 +321,12 @@ impl Interpreter {
                 true,
             );
         }
-        if !self.missing_symbol_on_top()
-            && self.index_arg_callee_binds_container(code, mark)
+        let binds =
+            !self.missing_symbol_on_top() && self.index_arg_callee_binds_container(code, mark);
+        if binds && !mark.is_positional {
+            self.hash_key_on_top_through_str()?;
+        }
+        if binds
             && let Some(cell) = match self.take_subscript_element_cell(mark.is_positional, true) {
                 Some(cell) => Some(cell),
                 None => self

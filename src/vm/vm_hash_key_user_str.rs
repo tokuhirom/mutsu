@@ -34,6 +34,67 @@ fn element_runs_str(key: &Value) -> bool {
 }
 
 impl Interpreter {
+    /// `index` as the `Str` the plain hash `target` is asked for, when reading
+    /// it runs code or warns: a type object, `Nil` or a code object. Rakudo
+    /// asks once more for an entry that is not there yet and is about to be
+    /// made, so an undefined key warns twice then.
+    // Cost: O(1) unless the key is such a value; then two `.Str` calls.
+    pub(crate) fn hash_key_through_str(
+        &mut self,
+        target: &Value,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !Self::key_runs_str(&index) || !holds_str_keys(target) {
+            return Ok(index);
+        }
+        let word = self.plain_hash_key(&index)?;
+        let probe = target.deref_container();
+        if let ValueView::Hash(entries) = probe.descalarize().view()
+            && !entries.contains_key(&word)
+        {
+            return Ok(Value::str(self.plain_hash_key(&index)?));
+        }
+        Ok(Value::str(word))
+    }
+
+    /// The undefined key on top of the stack as the empty string it names in the
+    /// plain hash below it, with no warning; a class with its own `Str` is left.
+    // Cost: O(d), d = the MRO of the key's class.
+    pub(crate) fn undefined_key_on_top_as_text(&mut self) {
+        let [.., target, key] = self.stack.as_slice() else {
+            return;
+        };
+        let key = key.deref_container();
+        let ValueView::Package(name) = key.view() else {
+            return;
+        };
+        if holds_str_keys(target)
+            && !self.has_user_method(name.as_str(), "Str")
+            && !self.has_user_method(name.as_str(), "Stringy")
+            && let Some(top) = self.stack.last_mut()
+        {
+            *top = Value::str_from("");
+        }
+    }
+
+    /// [`Self::hash_key_through_str`] for the key on top of the stack, with
+    /// the hash below it.
+    // Cost: as `hash_key_through_str`.
+    pub(crate) fn hash_key_on_top_through_str(&mut self) -> Result<(), RuntimeError> {
+        let [.., target, key] = self.stack.as_slice() else {
+            return Ok(());
+        };
+        if !Self::key_runs_str(key) {
+            return Ok(());
+        }
+        let (target, key) = (target.clone(), key.clone());
+        let word = self.hash_key_through_str(&target, key)?;
+        if let Some(top) = self.stack.last_mut() {
+            *top = word;
+        }
+        Ok(())
+    }
+
     /// `index` with a user object key replaced by its `.Str`, when `target` is
     /// a plain (not object) `Hash` and the key's class defines its own `Str`.
     /// So are the keys of a slice (`%h{$obj, "a"}`), type objects included.

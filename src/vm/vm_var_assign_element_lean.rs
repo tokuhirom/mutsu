@@ -31,7 +31,8 @@
 //!   or an index a little past the end of an untyped array,
 //!   a hash entry that is absent or a plain value);
 //! - the value and index on the stack (a non-negative `Int` index, or a `Str`
-//!   or `Int` key; a plain scalar value).
+//!   or `Int` key; a plain scalar value, an object, or an ordinary Array, List
+//!   or Hash).
 //!
 //! The container is looked at and written under its lane guard
 //! (`vm_container_lane`), so the lane serves a program that has run threads.
@@ -40,6 +41,10 @@
 //! the unchanged general store, which stays the authority on semantics.
 
 use super::vm_container_lane::LeanLane;
+pub(super) use super::vm_lean_store_value::{
+    lean_store_value_is_aggregate, lean_store_value_is_object, lean_store_value_is_plain,
+    stores_itself,
+};
 use super::*;
 use crate::value::container_lane::LaneGuard;
 
@@ -242,7 +247,9 @@ impl Interpreter {
             return false;
         }
         let node = crate::gc::Gc::as_ptr(&items) as usize;
-        if !self.lean_store_alias_agrees(code.const_sym(name_idx), node, slot_cell.as_ref()) {
+        if stores_itself(&self.stack[ops.value_at], node)
+            || !self.lean_store_alias_agrees(code.const_sym(name_idx), node, slot_cell.as_ref())
+        {
             return false;
         }
         // ---- commit ----
@@ -388,7 +395,9 @@ impl Interpreter {
             None => false,
         };
         let node = crate::gc::Gc::as_ptr(&hash) as usize;
-        if !self.lean_store_alias_agrees(code.const_sym(name_idx), node, slot_cell.as_ref()) {
+        if stores_itself(&self.stack[ops.value_at], node)
+            || !self.lean_store_alias_agrees(code.const_sym(name_idx), node, slot_cell.as_ref())
+        {
             return None;
         }
         Some((guard, hash, present))
@@ -427,7 +436,10 @@ impl Interpreter {
             (n - 2, n - 1)
         };
         let value = &self.stack[value_at];
-        if !(lean_store_value_is_plain(value) || lean_store_value_is_object(value)) {
+        if !(lean_store_value_is_plain(value)
+            || lean_store_value_is_object(value)
+            || lean_store_value_is_aggregate(value))
+        {
             return None;
         }
         let constraint = self.lean_store_variable_constraint(code, place.slot(), name_idx)?;
@@ -652,36 +664,6 @@ fn lean_element_cell(element: &Value) -> Option<crate::gc::Gc<crate::value::Cont
         && !crate::value::cell_descriptor_hook::is_hooked(&cell)
         && cell.lock().ok()?.is_plain_scalar_store_slot();
     plain.then(|| crate::gc::Gc::clone(&cell))
-}
-
-/// A value the lane stores as is: an immutable scalar (not a container, a
-/// list, a lazy value, a bind token or a boot box).
-// Cost: O(1).
-pub(super) fn lean_store_value_is_plain(val: &Value) -> bool {
-    matches!(
-        val.view(),
-        ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Str(_)
-            | ValueView::Bool(_)
-            | ValueView::Rat(..)
-            | ValueView::FatRat(..)
-            | ValueView::BigRat(..)
-            | ValueView::Complex(..)
-            | ValueView::Enum { .. }
-            | ValueView::Version { .. }
-    )
-}
-
-/// A user object the element lanes store as is: a plain instance (not a
-/// mixin, a container or a Proxy, which have tags of their own), other than
-/// a raw BOOT scalar box, which an element store turns into its high-level
-/// value (#12881). An element store keeps the object itself, itemized as any
-/// scalar value.
-// Cost: O(1) (a tag probe and up to three symbol compares).
-pub(super) fn lean_store_value_is_object(val: &Value) -> bool {
-    matches!(val.view(), ValueView::Instance { .. }) && !val.is_boot_scalar_box()
 }
 
 /// Whether the container's element type and the variable's constraint let
