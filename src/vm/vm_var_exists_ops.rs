@@ -14,7 +14,7 @@ fn holds_plain_key(target: &Value, index: &Value) -> bool {
 
 /// What `%h<key>:exists` with the adverb of `adverb_bits` answers for one key.
 /// Asked alone, a `:p` or `:kv` leaves out what the `:exists` denies; together
-/// with a `:delete`, a key that was not there.
+/// with a `:delete` or a `:!delete`, a key that was not there.
 // Cost: O(1).
 pub(super) fn single_key_exists(
     key: Value,
@@ -706,17 +706,23 @@ impl Interpreter {
                             } else {
                                 Value::hash_key_encode(&idx)
                             }
-                        } else if matches!(idx.view(), ValueView::Package(_)) {
+                        } else if Self::key_runs_str(&idx) {
                             // A bare type object key coerces to "" (warning /
                             // user .Str), matching the store/read paths.
-                            self.coerce_type_object_hash_key(&idx)?
+                            self.plain_hash_key(&idx)?
                         } else {
                             idx.to_string_value()
                         };
                         let exists = map.contains_key(&lookup_key);
                         let key = idx.clone();
-                        let result =
-                            single_key_exists(key, exists, effective_negated, adverb_bits, deletes);
+                        let beside_delete = flags & crate::opcode::EXISTS_BESIDE_DELETE != 0;
+                        let result = single_key_exists(
+                            key,
+                            exists,
+                            effective_negated,
+                            adverb_bits,
+                            deletes || beside_delete,
+                        );
                         self.stack.push(result);
                         return Ok(());
                     }
@@ -887,8 +893,8 @@ impl Interpreter {
                     }
                     // A bare type object key coerces to "" (warning / user .Str)
                     // before lookup, matching the store/read paths.
-                    let pkg_key = if matches!(idx.view(), ValueView::Package(_)) {
-                        Some(self.coerce_type_object_hash_key(&idx)?)
+                    let pkg_key = if Self::key_runs_str(&idx) {
+                        Some(self.plain_hash_key(&idx)?)
                     } else {
                         None
                     };

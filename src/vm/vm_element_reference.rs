@@ -130,8 +130,8 @@ impl Interpreter {
 
     /// `OpCode::HeldCells`: the value on top of the stack read for the
     /// containers of its elements.
-    // Cost: O(1); O(n) for a Buf of n elements, and for an Array of n wanted as
-    // a List.
+    // Cost: O(1); O(n) for a Buf of n elements, for the Pairs of a Hash of n,
+    // and for an Array of n wanted as a List.
     pub(crate) fn exec_held_cells_op(
         &mut self,
         cells: crate::opcode::HeldCells,
@@ -146,6 +146,7 @@ impl Interpreter {
         let bare = held.deref_container();
         let bare = bare.descalarize();
         let read = match bare.view() {
+            _ if cells == HeldCells::Pairs => container_pairs(bare),
             ValueView::Instance { .. }
                 if !matches!(cells, HeldCells::ArraySeq | HeldCells::ArrayList) =>
             {
@@ -237,6 +238,23 @@ impl Interpreter {
         };
         Some(Value::array(positions.into_iter().map(reference).collect()))
     }
+}
+
+/// The Pairs of the Hash `held`, which share the containers of its values.
+/// `None` for a Map, whose values have none, and for any other value.
+// Cost: O(n), n = entries.
+fn container_pairs(held: &Value) -> Option<Value> {
+    let ValueView::Hash(data) = held.view() else {
+        return None;
+    };
+    let is_plain = data
+        .declared_type
+        .as_deref()
+        .is_none_or(|declared| declared == "Hash" || declared.starts_with("Hash["));
+    if data.bare_values || !is_plain {
+        return None;
+    }
+    crate::builtins::method_table::hash_element_pairs(held).map(Value::array)
 }
 
 /// The item of the list `target` at `index`, when it is itself a reference to

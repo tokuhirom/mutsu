@@ -129,6 +129,25 @@ fn scanners_agree_with_the_regexes_on_edge_spellings() {
 }
 
 #[test]
+fn an_export_hook_may_follow_another_statement_on_its_line() {
+    for code in [
+        "class C { }; sub EXPORT(|) { { a => 1 } }",
+        "class C { method m { 1 } } my sub EXPORT { }",
+        "class C {\n    has $.a;\n}; sub EXPORT() { }",
+    ] {
+        assert!(declares_export_sub_mid_line(code), "{code:?}");
+    }
+    for code in [
+        "class C { has $.a; sub EXPORT { } }",
+        "    has $.a; sub EXPORT { }",
+        "my $a; sub EXPORTS { }",
+        "my $a; EXPORT();",
+    ] {
+        assert!(!declares_export_sub_mid_line(code), "{code:?}");
+    }
+}
+
+#[test]
 fn pod_and_heredoc_bodies_are_not_code() {
     let source = "\
 my $doc = q:to/END/;

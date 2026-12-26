@@ -1462,7 +1462,7 @@ impl Interpreter {
                 // when the declaration runs, not on the hoisting pass, which
                 // precedes the statements the expression may read.
                 match arg {
-                    Some(arg) if !pass.hoisted && !is_lexical_hoist => {
+                    Some(arg) if !pass.hoisted => {
                         let value = self.eval_decl_trait_arg(arg)?;
                         deprecated_message = Some(
                             if value.is_nil() || matches!(value.view(), ValueView::Package(_)) {

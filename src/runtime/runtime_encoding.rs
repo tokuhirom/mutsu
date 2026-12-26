@@ -849,6 +849,32 @@ impl crate::runtime::type_state::TypeState {
         crate::runtime::cow_table_mut(&mut self.our_scoped_package_items).insert(fq_name);
     }
 
+    /// Take the scope marks of `fq_name` off, for a declaration of the same
+    /// name that is another unit's; [`Self::set_package_item_scope`] puts them
+    /// back.
+    // Cost: O(1) expected, plus the tables' copy-on-write.
+    pub(crate) fn take_package_item_scope(&mut self, fq_name: &str) -> super::type_state::PackageItemScope {
+        super::type_state::PackageItemScope {
+            is_my: crate::runtime::cow_table_mut(&mut self.my_scoped_package_items).remove(fq_name),
+            is_our: crate::runtime::cow_table_mut(&mut self.our_scoped_package_items)
+                .remove(fq_name),
+        }
+    }
+
+    /// Give `fq_name` exactly the marks `scope`.
+    // Cost: O(1) expected, plus the tables' copy-on-write.
+    pub(crate) fn set_package_item_scope(&mut self, fq_name: &str, scope: super::type_state::PackageItemScope) {
+        self.take_package_item_scope(fq_name);
+        if scope.is_my {
+            crate::runtime::cow_table_mut(&mut self.my_scoped_package_items)
+                .insert(fq_name.to_string());
+        }
+        if scope.is_our {
+            crate::runtime::cow_table_mut(&mut self.our_scoped_package_items)
+                .insert(fq_name.to_string());
+        }
+    }
+
     /// Check if a fully-qualified name is `my`-scoped within its parent package.
     pub(crate) fn is_my_scoped_package_item(&self, fq_name: &str) -> bool {
         self.my_scoped_package_items.contains(fq_name)

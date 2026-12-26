@@ -160,7 +160,11 @@ fn handle(target: &Value, _args: &[Value]) -> Answer {
     if let Some(syms) = attributes.get("globalish-symbols") {
         handle_attrs.insert("globalish-symbols".to_string(), syms.clone());
     }
-    if let Some(name) = attributes.get("short-name") {
+    // A second unit of one module name has a unit name of its own.
+    if let Some(name) = attributes
+        .get("unit-name")
+        .or_else(|| attributes.get("short-name"))
+    {
         handle_attrs.insert("unit-name".to_string(), name.clone());
     }
     Some(Ok(Value::make_instance(
@@ -242,10 +246,20 @@ fn globalish_package(
     if let Some(unit) = stash_unit(target) {
         return Some(Ok(unit));
     }
+    if let Some(Some(unit)) = attr(target, "unit-name")
+        && let Some(globalish) = interp.second_unit_globalish(&unit.to_string_value())
+    {
+        return Some(Ok(globalish));
+    }
     let symbols = attr(target, "globalish-symbols")?;
     // The loaded units' merged stash lists their routines (ADR-21203).
     interp.materialize_all_pending();
     let package = interp.make_globalish_package(symbols.as_ref());
+    let package = if symbols.is_none() {
+        interp.first_unit_globalish(package)
+    } else {
+        package
+    };
     // A file-system unit's GLOBAL is the program's: the stash also names the
     // unit, so merging it publishes that unit's symbols (`merge_module_globalish`).
     if symbols.is_none()

@@ -208,7 +208,10 @@ impl Compiler {
         // A mutating call on `@OUTER::a` writes its result back to the binding
         // `OUTER::` names, which past a shadow is reached through its own key
         // (#10827, #10857).
+        let own_pad = self.own_pad_write(&target_name).is_some();
         let target_name = match self.outer_write_target(&target_name, false) {
+            // A receiver the scope lacks is read as `Nil`, not stored to.
+            Some(_) if own_pad && self.outer_write_undeclared(&target_name) => target_name,
             Some(outer) => outer,
             None => target_name,
         };
@@ -683,7 +686,8 @@ impl Compiler {
         // same rejection. `@a.first({ $_ = 5 })` keeps writing through, unless
         // `@a` was itself `:=`-bound to a provably-bare Positional.
         matches!(mname, "map" | "grep" | "first")
-            && self.receiver_provably_yields_bare_items(target)
+            && self
+                .receiver_provably_yields_bare_items(super::list_item_cells::behind_pairs(target))
     }
 
     /// A receiver whose syntax says nothing about whether its elements are
@@ -695,6 +699,7 @@ impl Compiler {
     /// `(1, 2)` must refuse the write, as raku does).
     // Cost: O(1).
     pub(super) fn receiver_topic_decided_at_run_time(mut target: &Expr) -> bool {
+        target = super::list_item_cells::behind_pairs(target);
         while let Expr::Grouped(inner) = target {
             target = inner;
         }
@@ -937,7 +942,7 @@ impl Compiler {
                 self.compile_expr_exists(
                     &entry,
                     false,
-                    false,
+                    crate::ast::DeleteAdverb::Absent,
                     &None,
                     &crate::ast::ExistsAdverb::None,
                 );

@@ -1229,6 +1229,7 @@ mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
 mod outside_scopes;
+mod own_pad_write;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
@@ -5409,8 +5410,16 @@ impl Compiler {
             .enumerate()
             .take(crate::opcode::LITERAL_MASK_SHIFT as usize)
         {
-            if self.is_declared_native_arg(arg) || self.is_native_arithmetic_arg(arg) {
-                mask |= 1 << i;
+            if let Some(native) = self.native_arg_type(arg) {
+                // No `int` parameter takes a `uint`, so the mask tells them
+                // apart. Arithmetic on a `uint` and `$u++` answer a boxed value.
+                if crate::native_types::native_family(native) != Some("uint") {
+                    mask |= 1 << i;
+                } else if self.is_declared_native_arg(arg)
+                    && !matches!(Self::peel_assign_parens(arg), Expr::PostfixOp { .. })
+                {
+                    mask |= crate::opcode::unsigned_native_bits(i);
+                }
             } else if self.is_native_literal_arg(arg) {
                 mask |= 1 << (i as u32 + crate::opcode::LITERAL_MASK_SHIFT);
             }
@@ -7004,7 +7013,7 @@ impl Compiler {
             return self.take_compiled();
         }
         if self.is_mainline
-            && let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
+            && let Some(ph) = crate::ast::collect_undeclared_placeholders(stmts)
                 .into_iter()
                 .next()
         {

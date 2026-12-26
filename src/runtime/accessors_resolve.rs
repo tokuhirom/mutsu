@@ -683,6 +683,16 @@ impl Interpreter {
         if let Some(real) = self.resolve_package_alias_prefix(name) {
             return self.resolve_code_var_scoped(&real, consult_env_amp);
         }
+        // `&X::f` of a lexical package `X`: the routine under its storage name.
+        if crate::qualified::is_qualified_str(name)
+            && let Some(own) = self.lexical_package_key(name)
+            && own.as_str() != name
+        {
+            let found = self.resolve_code_var_scoped(own.as_str(), consult_env_amp);
+            if !found.is_nil() {
+                return found;
+            }
+        }
         // Handle package-qualified names: strip pseudo-package prefixes and
         // resolve the bare function name.
         let bare_name = Self::strip_pseudo_packages(name);

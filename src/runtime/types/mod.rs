@@ -1380,7 +1380,12 @@ impl Interpreter {
         if let Some(target) = self.package_type_alias(constraint) {
             return std::borrow::Cow::Owned(target);
         }
-        std::borrow::Cow::Borrowed(constraint)
+        // A `constant` alias (`constant K = Int`) is a term, not a type
+        // capture's env entry.
+        match self.type_alias_target(constraint) {
+            Some(target) => std::borrow::Cow::Owned(target),
+            None => std::borrow::Cow::Borrowed(constraint),
+        }
     }
 
     /// The value a parameter's default binds, coerced and checked as an
