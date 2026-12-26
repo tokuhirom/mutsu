@@ -2,6 +2,7 @@
 //! bodies (ADR-22739 S3): `@point[0]` of an `@` parameter and
 //! `&!integrand($x)`, as the numerical-integration rule's step runs them.
 
+use super::vm_closure_light_spread::SpreadArgs;
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_run::SpecStores;
 use super::*;
@@ -233,7 +234,6 @@ impl Interpreter {
         effected: &mut bool,
     ) -> Option<Step> {
         let Some(OpCode::CallOnCodeVar {
-            name_idx,
             arg_sources_idx,
             bare_args,
             ..
@@ -249,29 +249,19 @@ impl Interpreter {
         {
             return None;
         }
-        let callable = match Self::spec_attr_code_memo_read(run, at) {
-            Some(v) => v,
-            None => {
-                let attr = crate::vm::vm_value_helpers::const_str(run.body, *name_idx)
-                    .strip_prefix('!')?;
-                self.spec_attr_code_read(run, at, Symbol::intern(attr))?
+        let callable = self.spec_attr_code_callee(run, at)?;
+        // `|@args`: a Pair among them is the frame's to pass.
+        let spread = match stack.top(n)? {
+            args if args.iter().any(|a| matches!(a.view(), ValueView::Slip(_))) => {
+                Some(SpreadArgs::of(run.body, *arg_sources_idx, args)?)
             }
+            _ => None,
         };
-        // A parameter bound to the caller's variable (`is rw`, `is raw`,
-        // `\x`) writes back into the frame's locals, which a compiled
-        // body does not have: leave the call to the frame.
-        let inner = crate::value::peel_mixins(&callable).0;
-        let ValueView::Sub(sub) = inner.view() else {
-            return None;
-        };
-        if sub.param_defs.iter().any(|pd| {
-            !pd.named && (pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
-        }) {
-            return None;
-        }
         // A small pure closure runs frameless, before any store commits.
         #[cfg(feature = "jit")]
-        if let Some(v) = self.try_spec_leaf_closure(&callable, stack.top(n)?) {
+        if let Some(v) =
+            self.try_spec_leaf_closure(&callable, spread.as_deref().unwrap_or(stack.top(n)?))
+        {
             stack.truncate(stack.len - n);
             stack.push(v)?;
             return Some(Step::Next);
@@ -314,7 +304,7 @@ impl Interpreter {
     /// the slot the last read found, when the receiver's own cell has that
     /// layout (and no undeclared entries); `None` otherwise.
     // Cost: O(1).
-    fn spec_attr_code_memo_read(run: &SpecRun<'_>, at: u16) -> Option<Value> {
+    pub(super) fn spec_attr_code_memo_read(run: &SpecRun<'_>, at: u16) -> Option<Value> {
         let memo = run
             .spec
             .attr_code_memo
@@ -339,7 +329,12 @@ impl Interpreter {
     /// the attribute lives in the receiver's own cell at a declared slot,
     /// the slot is memoized for the next read at site `at`.
     // Cost: O(m), m = mixin layers of the receiver (one keyed probe each).
-    fn spec_attr_code_read(&self, run: &SpecRun<'_>, at: u16, bare: Symbol) -> Option<Value> {
+    pub(super) fn spec_attr_code_read(
+        &self,
+        run: &SpecRun<'_>,
+        at: u16,
+        bare: Symbol,
+    ) -> Option<Value> {
         let own = match run.receiver.view() {
             ValueView::Instance { attributes, .. } => Some(attributes.clone()),
             _ => None,

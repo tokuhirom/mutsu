@@ -937,6 +937,11 @@ impl Interpreter {
             SOp::CallAttrCode { at, arity } => {
                 return self.spec_call_attr_code(run, (at, arity), stack, stores, effected);
             }
+            SOp::SlipCallee(at) => {
+                self.spec_attr_code_callee(run, at)?;
+            }
+            SOp::SlipArg => Self::spec_slip_arg(stack)?,
+            SOp::Nop => {}
             SOp::MatchValue(k) => {
                 let v = self.spec_match_value(stack.peek(0)?, k)?;
                 stack.set_top(v)?;

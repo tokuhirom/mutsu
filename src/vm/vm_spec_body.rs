@@ -380,6 +380,7 @@ impl SpecBody {
                     width = w;
                     s
                 }
+                _ if let Some(s) = super::vm_spec_slip_call::slip_call_op(body, i) => s,
                 _ if let Some((s, w)) = super::vm_spec_body_hash::hash_op(
                     body,
                     i,
