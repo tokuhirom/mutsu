@@ -664,39 +664,12 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        // For set operators, promote all elements to the highest set type before reducing.
-        // In Raku, [(-)] [Set, Set, Mix] first promotes all to Mix, then reduces.
-        if is_set_op && list.len() > 2 {
-            let set_level = |v: &Value| -> u8 {
-                match v.view() {
-                    ValueView::Mix(_, _) => 2,
-                    ValueView::Bag(_, _) => 1,
-                    _ => 0,
-                }
-            };
-            let max_level = list.iter().map(&set_level).max().unwrap_or(0);
-            if max_level > 0 {
-                for item in &mut list {
-                    let level = set_level(item);
-                    if level < max_level {
-                        let promoted = match max_level {
-                            2 => self
-                                .try_compiled_method_or_interpret(item.clone(), "Mix", vec![])
-                                .unwrap_or_else(|_| item.clone()),
-                            1 => self
-                                .try_compiled_method_or_interpret(item.clone(), "Bag", vec![])
-                                .unwrap_or_else(|_| item.clone()),
-                            _ => item.clone(),
-                        };
-                        *item = promoted;
-                    }
-                }
-            }
-        }
-        // Multi-arg symmetric difference is NOT a left-fold.
-        // For each key, the result weight = max_weight - second_max_weight.
-        if matches!(base_op, "(^)" | "⊖") && list.len() > 2 {
-            self.stack.push(runtime::set_sym_diff_multi(&list));
+        if list.len() > 2
+            && callable.is_none()
+            && let Some(op) = runtime::SetOp::from_op(base_op)
+        {
+            let result = self.set_op_chain(op, &list)?;
+            self.stack.push(result);
             return Ok(());
         }
         if list.is_empty() && matches!(assoc, ReductionAssoc::Chain) && callable.is_some() {
