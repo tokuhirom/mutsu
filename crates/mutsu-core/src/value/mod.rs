@@ -4858,6 +4858,10 @@ struct PromiseState {
     /// scheduler, which mutsu drives natively (deadline heap / worker pool)
     /// rather than through a `.cue` call.
     scheduler: Option<Value>,
+    /// The dynamic variables `nqp::bindattr($p, Promise, '$!dynamic_context',
+    /// nqp::ctx)` gave this promise: a Hash from name to container. Code whose
+    /// `$*PROMISE` is this promise finds them behind its own.
+    dynamic_scope: Option<Value>,
 }
 
 #[derive(Debug, Clone)]
