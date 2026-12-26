@@ -1964,7 +1964,7 @@ pub enum Expr {
     Exists {
         target: Box<Expr>,
         negated: bool,
-        delete: bool,
+        delete: DeleteAdverb,
         arg: Option<Box<Expr>>,
         adverb: ExistsAdverb,
     },
@@ -2363,6 +2363,18 @@ pub enum DoBlockOrigin {
     /// interpolation `"{ ... }"` is here too — measured against Rakudo, its
     /// block does not resolve a save either.
     Desugar,
+}
+
+/// The `:delete` adverb beside an `:exists`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DeleteAdverb {
+    /// Not written.
+    Absent,
+    /// `:!delete`: nothing is deleted, but a `:p` or `:kv` for one key answers
+    /// as it does with a `:delete`.
+    Off,
+    /// `:delete`.
+    On,
 }
 
 /// Secondary adverb on :exists subscript adverb
@@ -4270,8 +4282,8 @@ pub use placeholder_kind::{PlaceholderBodyKind, placeholder_body_kind_expr};
 pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
-    collect_where_assign_placeholders, implicit_placeholder_signature, implicit_slurpy_params,
-    placeholder_params,
+    collect_undeclared_placeholders, collect_where_assign_placeholders,
+    implicit_placeholder_signature, implicit_slurpy_params, placeholder_params,
 };
 pub use replayable_default::default_is_replayable;
 pub use scope_members::{scope_members, scope_members_mut};

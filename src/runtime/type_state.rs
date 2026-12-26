@@ -18,6 +18,13 @@ pub(crate) struct PendingLexicalClass {
     pub(crate) outer: Option<String>,
 }
 
+/// The scope marks of a package-qualified name
+/// ([`TypeState::take_package_item_scope`]).
+pub(crate) struct PackageItemScope {
+    pub(super) is_my: bool,
+    pub(super) is_our: bool,
+}
+
 pub(crate) struct TypeState {
     pub(crate) method_class_stack: Vec<MethodClassFrame>,
     /// The class whose instance is currently being constructed, set only while

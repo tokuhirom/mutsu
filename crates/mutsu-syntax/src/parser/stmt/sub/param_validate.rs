@@ -722,6 +722,7 @@ fn overriding_placeholder_error(
     };
     let declared: std::collections::HashSet<&str> =
         param_defs.iter().map(|p| p.name.as_str()).collect();
+    let undeclared = crate::ast::collect_undeclared_placeholders(body);
     let mut line: i64 = 0;
     for stmt in body {
         if let Stmt::SetLine(l, _) = stmt {
@@ -731,7 +732,10 @@ fn overriding_placeholder_error(
         if let Some(ph) = crate::ast::collect_unattached_placeholders(std::slice::from_ref(stmt))
             .into_iter()
             .find(|ph| {
-                !declared.contains(ph.as_str()) && !is_perl5_caret_special(ph) && !is_outer(ph)
+                !declared.contains(ph.as_str())
+                    && undeclared.contains(ph)
+                    && !is_perl5_caret_special(ph)
+                    && !is_outer(ph)
             })
         {
             let message = format!(

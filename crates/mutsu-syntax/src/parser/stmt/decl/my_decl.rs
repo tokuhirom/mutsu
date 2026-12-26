@@ -382,6 +382,9 @@ fn my_decl_hoisting<'a>(
         if type_constraint.is_some() && !before.ends_with(char::is_whitespace) {
             return Err(unreadable_declaration(scope_name, type_source));
         }
+        if type_constraint.is_some() {
+            super::unreadable::refuse_undeclared_type(scope_name, type_source)?;
+        }
         return crate::parser::unclosed::bracketed(
             crate::parser::unclosed::MALFORMED_PARAMETER,
             rest,

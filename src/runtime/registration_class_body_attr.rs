@@ -262,6 +262,7 @@ impl Interpreter {
         base: &str,
         val: &Value,
     ) -> Result<(), RuntimeError> {
+        // Of an unsigned type, too, this one says "integer".
         let what = match crate::native_types::native_family_name(base) {
             "str" => return Ok(()),
             "num" => "number",
@@ -272,10 +273,9 @@ impl Interpreter {
         }
         Err(RuntimeError::typed_msg(
             "X::Comp::AdHoc",
-            format!(
-                "This type cannot unbox to a native {what}: P6opaque, {}",
-                crate::value::what_type_name(val)
-            ),
+            crate::runtime::nqp_ops_coerce::cannot_unbox(what, val)
+                .message
+                .clone(),
         ))
     }
 
@@ -632,7 +632,10 @@ impl Interpreter {
                         .split_once('{')
                         .map(|(value_tc, _)| value_tc)
                         .unwrap_or(tc.as_str());
-                    let type_ok = if val.is_nil() {
+                    let type_ok = if crate::native_types::is_core_native_type_name(tc) {
+                        // Every value is boxed; only the type object fits.
+                        matches!(val.view(), ValueView::Package(name) if name.as_str() == tc)
+                    } else if val.is_nil() {
                         // `Nil` is a kind of `Cool`; a smiley or a type of
                         // another family refuses it.
                         crate::builtin_types::ancestry::builtin_type_is_a("Nil", tc)

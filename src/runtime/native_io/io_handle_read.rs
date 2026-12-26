@@ -1,6 +1,22 @@
 use super::io_handle_readiness::DEFAULT_READ_ELEMS;
 use super::*;
 
+/// What Rakudo's decoder answers when a byte order mark was all there was to
+/// read: the type object, not `Nil` or `""`.
+// Cost: O(1).
+fn str_after_bom() -> Value {
+    Value::package(crate::sym!("Str"))
+}
+
+/// The answer of a `.readchars` that read `chars`.
+// Cost: O(1).
+fn chars_read(chars: String, after_bom: bool) -> Value {
+    if chars.is_empty() && after_bom {
+        str_after_bom()
+    } else {
+        Value::str(chars)
+    }
+}
 
 impl Interpreter {
     // Cost: TODO
@@ -10,10 +26,12 @@ impl Interpreter {
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
         self.require_text_handle(target_val, "get")?;
-        Ok(self
-        .read_line_from_handle_value(target_val)?
-        .map(Value::str)
-        .unwrap_or(Value::NIL))
+        let after_bom = self.with_handle_mut(target_val, |state| state.skip_leading_bom())?;
+        Ok(match self.read_line_from_handle_value(target_val)? {
+            Some(line) => Value::str(line),
+            None if after_bom => str_after_bom(),
+            None => Value::NIL,
+        })
     }
 
     // Cost: TODO
@@ -23,6 +41,7 @@ impl Interpreter {
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
         self.require_text_handle(target_val, "getc")?;
+        self.with_handle_mut(target_val, |state| state.skip_leading_bom())?;
         let encoding =
             self.with_handle_mut(target_val, |state| Ok(state.encoding.clone()))?;
         let needs_decode = !encoding.is_empty()
@@ -77,17 +96,17 @@ impl Interpreter {
         } else {
             None
         };
+        let after_bom = self.with_handle_mut(target_val, |state| state.skip_leading_bom())?;
         // A bounded readchars reads that many GRAPHEMES (matching
         // `.getc`/NFG); an unbounded read (whole file) is the same string
         // either way. Non-file / non-utf8 handles fall back to codepoints.
         if let Some(n) = count
             && let Some(s) = self.read_grapheme_from_handle_value(target_val, n)?
         {
-            return Ok(Value::str(s));
+            return Ok(chars_read(s, after_bom && n > 0));
         }
-        Ok(Value::str(
-            self.read_chars_from_handle_value(target_val, count)?,
-        ))
+        let chars = self.read_chars_from_handle_value(target_val, count)?;
+        Ok(chars_read(chars, after_bom))
     }
 
     // Cost: TODO
@@ -380,8 +399,7 @@ impl Interpreter {
         if close {
             let _ = self.close_handle_value(target_val)?;
         }
-        self.dispatch_comb_with_args(Value::str(text), &comb_args)
-            .unwrap_or_else(|| Ok(Value::seq(Vec::new())))
+        self.call_method_with_values(Value::str(text), "comb", comb_args)
     }
 
     // Cost: TODO

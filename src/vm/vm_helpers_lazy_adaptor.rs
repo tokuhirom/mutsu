@@ -214,6 +214,12 @@ impl Interpreter {
             }
             RowCombine::SmartMatch => Ok(row.into_iter().next().unwrap_or(Value::NIL)),
             RowCombine::Infix(op) => {
+                // Rakudo hands `infix:<...>` the row as its one argument, so
+                // `1 Z... 3` is `(1 3)` and `1 X^... 3` leaves out the 1.
+                if Self::is_sequence_infix(op.as_str()) {
+                    let name = Self::normalize_unicode_infix(op.as_str());
+                    return self.call_infix_routine(name, &[Value::array(row)]);
+                }
                 let shape = crate::compiled_operator::InfixShape::lower(op.as_str());
                 if row.len() > 2 {
                     return self.combine_long_row(op.as_str(), shape.as_ref(), row);
@@ -523,6 +529,36 @@ impl Interpreter {
                     }
                     Err(e) => Err(e),
                 }
+            }
+            PipeAdaptor::Toggle {
+                tests,
+                turn,
+                current,
+                on,
+            } => {
+                if current.is_none() {
+                    *current = self.pull_source_element(tests, *turn)?;
+                }
+                // With no condition left the switch stays as it is, and
+                // nothing comes any more once it is off.
+                if current.is_none() && !*on {
+                    return Ok(AdaptorStep::finished(idx));
+                }
+                let Some(elem) = self.pull_source_element(source, idx)? else {
+                    return Ok(AdaptorStep::finished(idx));
+                };
+                if let Some(test) = current.clone() {
+                    let verdict = self.call_sub_value(test, vec![elem.clone()])?;
+                    // A block ending in a regex literal (`{ /foo/ }`) matches
+                    // it against its topic.
+                    let verdict = self.eval_predicate_truthy(&verdict)?;
+                    if verdict != *on {
+                        *on = verdict;
+                        *turn += 1;
+                        *current = None;
+                    }
+                }
+                Ok(one(if *on { vec![elem] } else { Vec::new() }, idx + 1))
             }
             PipeAdaptor::Zip { operands, combine } => {
                 // Every column is read in each round, also in the one that

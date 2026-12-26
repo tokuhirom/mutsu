@@ -168,7 +168,7 @@ pub(crate) fn lean_frame_eligible_with(
                 shapes == LeanShapes::GuardedMethod,
                 shapes != LeanShapes::PhaseStep,
             )
-                || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd))
+                || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(def, idx, pd))
                 || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
                     && lean_plain_named_ok(def, idx, pd))
                 || (shapes == LeanShapes::SlurpyMethod

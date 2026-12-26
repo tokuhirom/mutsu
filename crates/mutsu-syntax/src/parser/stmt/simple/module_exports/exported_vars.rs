@@ -171,6 +171,14 @@ pub fn scanned_exported_vars_complete(module: &str) -> Option<Rc<[ExportedVar]>>
     scanned_exported_vars(module)
 }
 
+/// Whether the scan of `module` found that it exports variables the scan
+/// cannot list: it has a `sub EXPORT`, or a computed export stash. A pragma
+/// and a module that was not scanned have none known.
+// Cost: O(n), n = length of `module`.
+pub fn exports_unlisted_vars(module: &str) -> bool {
+    INCOMPLETE_EXPORTED_VARS.with(|m| m.borrow().contains(module))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

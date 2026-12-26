@@ -276,7 +276,7 @@ impl Interpreter {
             let mut sequence = |items: &[Value]| -> Result<Value, RuntimeError> {
                 match items {
                     [_] if skip_first => Ok(Value::seq(Vec::new())),
-                    [_] if exclusive => Err(RuntimeError::new(
+                    [_] if exclusive && !skip_first => Err(RuntimeError::new(
                         "Too few positionals passed; expected 2 arguments but got 1",
                     )),
                     [only] => Ok(Value::seq(runtime::value_to_list(only))),
@@ -287,14 +287,7 @@ impl Interpreter {
                             (true, false) => "^...",
                             (true, true) => "^...^",
                         };
-                        let value = self.call_infix_routine(op, items)?;
-                        // A sequence is a `Seq`, as `a ... b` written out is.
-                        Ok(match value.view() {
-                            ValueView::Array(elems, kind) if !kind.is_itemized() => {
-                                Value::seq(elems.iter().cloned().collect())
-                            }
-                            _ => value,
-                        })
+                        self.call_infix_routine(op, items)
                     }
                 }
             };
@@ -393,6 +386,24 @@ impl Interpreter {
         // below apply the operator once per element and each of those used to
         // re-derive it.
         let op_shape = crate::compiled_operator::InfixShape::lower(base_op);
+        // The variable's array whose elements are folded: a warning about an
+        // undefined one names it.
+        let named_source = match list_value.view() {
+            ValueView::Array(items, kind)
+                if kind.is_real_array()
+                    && items.descriptor_name.is_some()
+                    && items.len() == list.len() =>
+            {
+                Some(&list_value)
+            }
+            _ => None,
+        };
+        let count = list.len();
+        // Where the elements `idx - 1` and `idx` of the fold are in the array.
+        let element_at = |idx: usize| match reverse {
+            true => [count - idx, count - 1 - idx],
+            false => [idx - 1, idx],
+        };
         let arity = callable
             .as_ref()
             .map(|c| self.reduction_callable_arity(c))
@@ -547,10 +558,12 @@ impl Interpreter {
                             let mut call_args = Vec::with_capacity(1 + step);
                             call_args.push(acc);
                             call_args.extend(list[idx..idx + step].iter().cloned());
-                            let v = self.reduction_step_with_args(
+                            let v = self.reduction_fold_step(
                                 op_shape.as_ref(),
                                 callable.as_ref(),
                                 call_args,
+                                named_source,
+                                element_at(idx),
                             )?;
                             acc = if negate { Value::truth(!v.truthy()) } else { v };
                             out.push(acc.clone());
@@ -867,10 +880,12 @@ impl Interpreter {
                             let mut call_args = Vec::with_capacity(1 + step);
                             call_args.push(acc);
                             call_args.extend(list[idx..idx + step].iter().cloned());
-                            let v = self.reduction_step_with_args(
+                            let v = self.reduction_fold_step(
                                 op_shape.as_ref(),
                                 callable.as_ref(),
                                 call_args,
+                                named_source,
+                                element_at(idx),
                             )?;
                             acc = if negate { Value::truth(!v.truthy()) } else { v };
                             // `notandthen` short-circuits to Empty once a defined LHS

@@ -164,63 +164,16 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
         ));
     }
     let header = rest;
-    let (rest, iterable) = header_expr(header, parse_comma_or_expr)?;
-    // Whether the iterable parsed a block term: the block-term parsers record
-    // where the last one ended (`parser::stmt_ending_brace`), rakudo's
-    // `$*BORG<block>`.
-    let iterable_gobbled_block = crate::parser::stmt_ending_brace::block_term_within(header, rest);
+    let (rest, iterable) = block_header(header, parse_comma_or_expr)?;
     let (rest, _) = ws(rest)?;
     let block_start = rest;
     let (rest, (param, param_def, params, params_def, rw_block, explicit_zero_params)) =
         parse_for_params(rest)?;
     let (rest, _) = ws(rest)?;
-    // A `for` loop always requires a brace block. Having parsed the iterable and
-    // any pointy parameters, if no `{` follows then the block is missing
-    // (`for 1, 2` → X::Syntax::Missing, what => 'block'). Fail fatally so the
+    // A `for` loop always requires a brace block. Fail fatally so the
     // statement dispatcher does not fall back to reparsing `for` as a term.
     if !rest.starts_with('{') {
-        let panic = crate::ast::compile_error::CompileError::make_exception(
-            "X::Syntax::Missing",
-            &[
-                (
-                    "what",
-                    crate::ast::compile_error::ErrAttr::str("block".to_string()),
-                ),
-                (
-                    "message",
-                    crate::ast::compile_error::ErrAttr::str("Missing block".to_string()),
-                ),
-            ],
-        );
-        // When the iterable expression parsed a block term (e.g.
-        // `for 1, 2, 3, { say 3 }`), the block was gobbled by the comma list, so
-        // raku reports an additional X::Syntax::BlockGobbled sorrow alongside the
-        // X::Syntax::Missing panic, bundled in an X::Comp::Group.
-        if iterable_gobbled_block {
-            let sorrow = crate::ast::compile_error::CompileError::make_exception(
-                "X::Syntax::BlockGobbled",
-                &[(
-                    "message",
-                    crate::ast::compile_error::ErrAttr::str(
-                        "Expression needs parens to avoid gobbling block".to_string(),
-                    ),
-                )],
-            );
-            let group = crate::ast::compile_error::CompileError::make_comp_group(
-                "Expression needs parens to avoid gobbling block\nMissing block (apparently claimed by expression)".to_string(),
-                Some(panic),
-                vec![sorrow],
-                vec![],
-            );
-            return Err(PError::fatal_with_exception(
-                "X::Comp::Group: Missing block".to_string(),
-                Box::new(group),
-            ));
-        }
-        return Err(PError::fatal_with_exception(
-            "X::Syntax::Missing: Missing block".to_string(),
-            Box::new(panic),
-        ));
+        return Err(super::missing_block::missing_block_error(None, rest));
     }
     // Collect &-sigil parameter names so they can be registered as user subs
     // inside the block scope — this prevents `m()` from being misread as `m//`

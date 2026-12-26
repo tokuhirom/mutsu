@@ -116,6 +116,19 @@ impl Interpreter {
         frame: &[(String, String)],
         direct_subset: bool,
     ) -> Option<String> {
+        // `K()` / `K(L)`: both types of a coercion are such spellings.
+        if let Some((target, source)) = crate::type_smiley::split_coercion(spelling) {
+            let new_target = self.declared_type_alias_target_inner(target, frame, direct_subset);
+            let new_source = self.declared_type_alias_target_inner(source, frame, direct_subset);
+            if new_target.is_none() && new_source.is_none() {
+                return None;
+            }
+            return Some(format!(
+                "{}({})",
+                new_target.as_deref().unwrap_or(target),
+                new_source.as_deref().unwrap_or(source)
+            ));
+        }
         let (base, smiley) = crate::runtime::types::strip_type_smiley(spelling);
         // `CArray[int32]` / `Pointer[void]`: the base and each type argument
         // are looked up where the routine is declared, like any other type.

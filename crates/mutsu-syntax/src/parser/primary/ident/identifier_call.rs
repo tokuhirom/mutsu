@@ -918,6 +918,18 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 ),
             ));
         }
+        // A statement prefix takes a statement, `use`, `no` and `need` among
+        // them: those act on the enclosing scope and answer `Nil`.
+        "try" | "quietly" | "eager" | "lazy" | "hyper" | "race" | "sink"
+            if super::predicates::starts_scope_statement(rest) =>
+        {
+            let (r, _) = ws(rest)?;
+            let (r_after, stmt) = crate::parser::stmt::statement_pub(r)?;
+            return Ok((
+                restore_statement_terminator(r, r_after),
+                Expr::spelled(Expr::DoStmt(Box::new(stmt)), || Spelling::BareStatement),
+            ));
+        }
         "try" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {

@@ -275,6 +275,7 @@ impl Interpreter {
             | OpCode::DeleteIndexNamed(..)
             | OpCode::ForBufElements
             | OpCode::ForElementSource(..)
+            | OpCode::HasOwnMethod(..)
             | OpCode::HeldCells(..)
             | OpCode::HyperSlice(..)
             | OpCode::Index { .. }
@@ -476,6 +477,7 @@ impl Interpreter {
             | OpCode::GetOuterCapture { .. }
             | OpCode::GetOuterVar { .. }
             | OpCode::GetScalarContainer { .. }
+            | OpCode::LocalHasElementContainers(..)
             | OpCode::LocalHoldsContainer(..)
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }

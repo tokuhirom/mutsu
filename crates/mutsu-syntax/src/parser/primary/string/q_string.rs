@@ -134,11 +134,13 @@ fn apply_plain_post_processing<'a>(
             && let crate::ast::LitView::Str(s) = lit.view()
         {
             let words: Vec<WordItem> = if flags.val {
-                s.split_whitespace()
+                crate::parser::helpers::split_angle_words(s)
+                    .into_iter()
                     .map(|w| WordItem::Expr(Expr::Literal(crate::parser::angle_word_literal(w))))
                     .collect()
             } else {
-                s.split_whitespace()
+                crate::parser::helpers::split_angle_words(s)
+                    .into_iter()
                     .map(|w| WordItem::Expr(Expr::Literal(literal_str(w.to_string()))))
                     .collect()
             };

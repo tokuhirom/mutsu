@@ -25,7 +25,7 @@ pub(crate) struct CallSite {
     /// The call op's `literal_native_args` mask (`OpCode::CallFunc`): bit `i`
     /// (`i < 16`) marks argument `i` as a declared native variable, bit
     /// `16 + i` ([`LITERAL_MASK_SHIFT`](super::LITERAL_MASK_SHIFT)) as written
-    /// as a literal. Multi dispatch and its cache key read it to rank a native
+    /// as a literal; both bits mark an unsigned native value. Multi dispatch and its cache key read it to rank a native
     /// candidate against a boxed one (`multi d(int)` / `multi d(Int)`).
     pub(crate) literal_native_args: u32,
     /// The dispatch already matched the callee against these arguments,

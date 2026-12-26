@@ -469,6 +469,13 @@ impl Interpreter {
                 units
             })
         });
+        // The package's name may name another package by now (`GLOBAL::<A> :=
+        // B`, `merge-symbols`): its routines are then not the ones the
+        // qualified names reach.
+        let names_other_package = !pkg_is_global
+            && self
+                .resolve_package_alias_prefix(&format!("{package_name}::_"))
+                .is_some();
         for (key, def) in &functions {
             let key_s = key.resolve();
             let Some(base) = self.routine_stash_member(&key_s, &package_name, true) else {
@@ -509,6 +516,22 @@ impl Interpreter {
                         self.sub_value_from_function_def((**def).clone())
                     }
                 });
+            } else if names_other_package {
+                let candidates: Vec<Arc<FunctionDef>> = functions
+                    .iter()
+                    .filter(|(key, _)| {
+                        self.routine_stash_member(key.as_str(), &package_name, true) == Some(base)
+                    })
+                    .map(|(_, def)| Arc::clone(def))
+                    .collect();
+                symbols.insert(
+                    format!("&{base}"),
+                    if candidates.len() > 1 {
+                        self.sub_value_from_multi_candidates(base, candidates)
+                    } else {
+                        self.sub_value_from_function_def((**def).clone())
+                    },
+                );
             } else {
                 let qualified = crate::qualified::qualified(def.package, def.name);
                 symbols.insert(

@@ -2714,12 +2714,12 @@ impl Interpreter {
                 let use_which = is_object_hash || target_quanthash;
                 let key = if use_which {
                     self.which_key(&idx)
-                } else if !is_object_hash && matches!(idx.view(), ValueView::Package(_)) {
+                } else if !is_object_hash && Self::key_runs_str(&idx) {
                     // A bare type object keyed into a plain (Str-keyed) hash
                     // coerces to the empty string with Rakudo's "uninitialized
                     // value of type X in string context" warning (a user
                     // `.Str`/`.Stringy` dispatches instead).
-                    self.coerce_type_object_hash_key(&idx)?
+                    self.plain_hash_key(&idx)?
                 } else {
                     idx.to_string_value()
                 };
@@ -4443,6 +4443,9 @@ impl Interpreter {
         .then(|| inner_idx.clone());
         let inner_key = match &inner_object_key {
             Some(obj) => crate::runtime::utils::value_which_key(obj),
+            None if !inner_positional && Self::key_is_code(&inner_idx) => {
+                self.plain_hash_key(&inner_idx)?
+            }
             None => inner_idx.to_string_value(),
         };
         // A WhateverCode array index (`%h<k>[*-0] = v` / `@a[0][*-1] = v`) must be
@@ -4473,7 +4476,11 @@ impl Interpreter {
         } else {
             outer_idx
         };
-        let outer_key = outer_idx.to_string_value();
+        let outer_key = if !outer_positional && Self::key_is_code(&outer_idx) {
+            self.plain_hash_key(&outer_idx)?
+        } else {
+            outer_idx.to_string_value()
+        };
 
         // ADR-0040 §9, seen from the DESTINATION side -- the chained twin of
         // the single-subscript probe in `vm_var_assign_element.rs`. An element
@@ -5910,6 +5917,12 @@ impl Interpreter {
             indices_val.push(self.itemized_as_single_subscript(index, positional)?);
         }
         // indices_val[0] = innermost, indices_val[depth-1] = outermost
+        // `@a[0][0][1..2] = 8, 9` is the slice `[1, 2]`, as at two levels.
+        if flags_for_token.get(depth - 1) == Some(&true)
+            && let Some(positions) = finite_int_range_as_list(&indices_val[depth - 1])
+        {
+            indices_val[depth - 1] = positions;
+        }
 
         let raw_val_for_junction = self.stack.pop().unwrap_or(Value::NIL);
         // ADR-0040's store boundary, Proxy half — see the two-level op. The
@@ -7836,6 +7849,23 @@ fn bind_slice_key_tree(
     }
 }
 
+/// Whether `value`, the end point of a range, is a number other than `Inf` and
+/// `NaN`, or a numeric string (`<1>`).
+// Cost: O(1), or O(l) for a string of length l.
+fn is_finite_number(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Num(n) => n.is_finite(),
+        ValueView::Rat(_, d) | ValueView::FatRat(_, d) => d != 0,
+        ValueView::Str(text) => {
+            crate::runtime::str_numeric::parse_raku_str_to_numeric(&text).is_some()
+        }
+        ValueView::Whatever => false,
+        _ => value.is_numeric(),
+    }
+}
+
+/// The positions a `[ ]` subscript that is a finite range of numbers names, as
+/// a List. `None` for any other subscript.
 // Cost: O(n), n = range length.
 pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
     let items: Vec<Value> = match idx.view() {
@@ -7843,6 +7873,15 @@ pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
         ValueView::RangeExcl(a, b) if b != i64::MAX => (a..b).map(Value::int).collect(),
         ValueView::RangeExclStart(a, b) if b != i64::MAX => ((a + 1)..=b).map(Value::int).collect(),
         ValueView::RangeExclBoth(a, b) if b != i64::MAX => ((a + 1)..b).map(Value::int).collect(),
+        // `<1>..2`, `1.5..3`: each element names the position its `Int` does.
+        ValueView::GenericRange { start, end, .. }
+            if is_finite_number(start) && is_finite_number(end) =>
+        {
+            crate::runtime::utils::value_to_list(idx)
+                .into_iter()
+                .map(crate::vm::vm_positional_index_key::positional_index_as_int)
+                .collect()
+        }
         _ => return None,
     };
     Some(Value::array_with_kind(

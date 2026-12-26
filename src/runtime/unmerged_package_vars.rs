@@ -58,7 +58,19 @@ impl Interpreter {
             .get(&top)
             && !crate::sym_in!(top, "EXPORT" | "EXPORTHOW")
         {
-            if self.unit_is_running(unit) {
+            // The declaring module's own code means its lexical package, also
+            // beside a global package of the spelling.
+            let is_own_code = self.unit_is_running(unit);
+            if is_own_code && let Some(own) = self.lexical_package_key(name.as_str()) {
+                return self
+                    .lexicals
+                    .our_table()
+                    .contains_key(own.as_str())
+                    .then_some(own);
+            }
+            // Any other code means the global package, when there is one: the
+            // lexical one's variables are stored apart from it.
+            if is_own_code || self.types.is_known_package(top.as_str()) {
                 return None;
             }
             let split = split_qualified_var(name)?;
@@ -106,6 +118,20 @@ impl Interpreter {
                 .lexical_package_units,
         )
         .insert(name, unit);
+    }
+
+    /// Whether `name` is qualified and some module declares its first package
+    /// lexically (`my package V`): what it means depends on the unit then.
+    // Cost: O(1) expected.
+    pub(crate) fn head_is_module_lexical(&self, name: Symbol) -> bool {
+        if !crate::qualified::is_qualified(name) {
+            return false;
+        }
+        let units = self.module.world.module_visibility.read();
+        !units.lexical_package_units.is_empty()
+            && units
+                .lexical_package_units
+                .contains_key(&crate::qualified::segments(name)[0])
     }
 
     /// Whether the running code belongs to `unit` (or to an `EVAL` of it),

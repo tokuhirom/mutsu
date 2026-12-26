@@ -42,7 +42,9 @@ impl NativeKind {
     // Cost: O(1).
     fn is_closed_under(self, op: &TokenKind) -> bool {
         match self {
-            Self::Int | Self::Uint => {
+            // `$u + 1` of a `uint` is an `Int`.
+            Self::Uint => false,
+            Self::Int => {
                 matches!(
                     op,
                     TokenKind::Plus
