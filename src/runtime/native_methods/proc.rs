@@ -23,16 +23,11 @@ pub(crate) fn proc_unsuccessful_sink_error(val: &Value) -> Option<RuntimeError> 
         return None;
     };
     let attrs = attributes.as_map();
-    let int_attr = |key: &str| match attrs.get(key).map(Value::view) {
-        Some(ValueView::Int(i)) => i,
-        _ => 0,
-    };
-    let exitcode = int_attr("exitcode");
     // A signal-killed child reports `exitcode = 0` (see `exit_status_parts`),
     // so the signal is the only evidence that it was unsuccessful.
-    let signal = int_attr("signal");
-    let is_live = matches!(attrs.get("live").map(Value::view), Some(ValueView::Bool(true)));
-    if (exitcode == 0 && signal == 0) || is_live {
+    let (exitcode, signal) = crate::value::proc_status::exit_status(&attrs);
+    let has_run = attrs.get("exitcode").is_some_and(|code| matches!(code.view(), ValueView::Int(_)));
+    if !has_run || (exitcode, signal) == (0, 0) {
         return None;
     }
     // Rakudo names the program (`$.proc.command[0]`), not the whole command line.
@@ -235,16 +230,23 @@ impl Interpreter {
             }
             ProcStream::Exitcode | ProcStream::Signal => {}
         }
-        finalize_live_proc(pid, true);
-        // Look up from finalized cache
-        let fmap = super::super::builtins_system::finalized_proc_map().lock().ok()?;
-        let finalized = fmap.get(&pid)?;
-        Some(match field {
-            ProcStream::Signal => Value::int(finalized.signal),
-            _ => Value::int(finalized.exitcode),
-        })
+        let (exitcode, signal) = reap_live_proc(pid)?;
+        Some(Value::int(match field {
+            ProcStream::Signal => signal,
+            _ => exitcode,
+        }))
     }
 
+}
+
+/// The exit code and the signal of the live child `pid`, reaped by the first
+/// call. `None` for a pid that is no live child's.
+// Cost: O(o), o = bytes of output collected by the first call, plus the wait.
+pub(crate) fn reap_live_proc(pid: i64) -> Option<(i64, i64)> {
+    finalize_live_proc(pid, true);
+    let reaped = super::super::builtins_system::finalized_proc_map().lock().ok()?;
+    let child = reaped.get(&pid)?;
+    Some((child.exitcode, child.signal))
 }
 
 /// Reap the live child `pid` once: collect its output and cache its status in

@@ -242,6 +242,25 @@ impl Interpreter {
         }
     }
 
+    /// The elements a native array takes from the `Buf`, `Blob` or `CArray`
+    /// assigned to it whole (`my uint8 @a; @a = $buf`), or `None` for any
+    /// other target or source: `array[uint8].STORE` reads the buffer, while a
+    /// boxed `@a = $buf` holds it as one element. `current` is the container
+    /// the assignment replaces.
+    // Cost: O(1) unless `raw` is such a buffer; else O(e), e = its elements.
+    pub(crate) fn native_array_buffer_elements(
+        &mut self,
+        decl: StoreDecl<'_>,
+        name: &str,
+        current: &Value,
+        raw: &Value,
+    ) -> Option<Value> {
+        let elements = crate::runtime::buf_elements::native_elements_array(raw)?;
+        self.assign_store_nil_default(decl, name, current)
+            .is_err()
+            .then_some(elements)
+    }
+
     /// A by-name list assignment (`@d = 1, Nil` from a closure, which
     /// compiles to `SetGlobal`) into a native array: `coerce_to_array` decays
     /// the `Nil` item to `Any` before any element type is known, so the

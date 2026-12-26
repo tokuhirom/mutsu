@@ -1456,6 +1456,17 @@ impl Interpreter {
                         let old = self.env().get(&name).cloned().unwrap_or(Value::NIL);
                         let coerced = runtime::coerce_to_array(raw_val);
                         self.array_assign_nil_container_default(&name, &old, coerced)
+                    } else if let Some(elements) = {
+                        // `@!x` lives in the invocant's attribute cell.
+                        let current = self
+                            .env()
+                            .get(&name)
+                            .cloned()
+                            .or_else(|| self.read_self_attr_cell(&name))
+                            .unwrap_or(Value::NIL);
+                        self.native_array_buffer_elements(None, &name, &current, &raw_val)
+                    } {
+                        elements
                     } else if let Some(decomposed) =
                         self.array_assign_decomposed_instance(&raw_val)?
                     {

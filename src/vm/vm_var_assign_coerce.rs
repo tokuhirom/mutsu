@@ -967,6 +967,10 @@ impl Interpreter {
         // (ADR-11678).
         self.reify_map_grep_prefix(val, needed)?;
         self.reify_hyper_stage(val)?;
+        // A slice assignment iterates its source, a `Buf` as well.
+        if let Some(elements) = crate::runtime::buf_elements::native_elements_array(val) {
+            return Ok(crate::runtime::utils::value_to_list(&elements));
+        }
         Ok(match val.view() {
             ValueView::Array(v, ..) => v.as_ref().clone().into_items(),
             ValueView::Seq(v) | ValueView::HyperSeq(v) | ValueView::RaceSeq(v) => {

@@ -1555,6 +1555,10 @@ impl Interpreter {
             return self.try_compiled_method_or_interpret(target, "CALL-ME", args);
         }
 
+        if let Some(result) = self.call_applied_role(&target, &args) {
+            return result;
+        }
+
         // Sub with empty body (no-op closure): call directly via interpreter's
         // call_sub_value, avoiding the eval_call_on_value indirection since we
         // already know the target is a Sub.

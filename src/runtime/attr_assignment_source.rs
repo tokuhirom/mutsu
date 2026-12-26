@@ -90,6 +90,15 @@ impl Interpreter {
                 None => Value::real_array(crate::runtime::value_to_list(&value)),
             });
         }
+        // A native array reads the elements of a buffer (`has uint8 @.a`).
+        if sigil == '@'
+            && let Some(elements) = crate::runtime::buf_elements::native_elements_array(&value)
+            && self
+                .get_attr_type_constraint(class, attr)
+                .is_some_and(|tc| crate::native_types::is_native_array_element_type(&tc))
+        {
+            return Ok(elements);
+        }
         if !holds_nil(&value, sigil) {
             return Ok(value);
         }
