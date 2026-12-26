@@ -17,6 +17,7 @@
 //! (`vm_cell_scalar_store.rs`) asks, plus the by-name path's own readonly
 //! check. Anything else returns `Ok(false)` with nothing consumed, and the
 //! dispatch arm runs the store as `SetGlobal(name_idx)`.
+use super::vm_cell_scalar_store::is_inert_cell_payload;
 use super::*;
 
 impl Interpreter {
@@ -27,7 +28,7 @@ impl Interpreter {
     /// - the upvalue array is not this closure's, or the entry is not a
     ///   plain (non-itemized) cell holding a plain scalar;
     /// - a store mark is pending (a bind, a declaration, an array share);
-    /// - the payload is not an inert plain scalar (an aggregate to itemize, a
+    /// - the payload is not inert (`is_inert_cell_payload`: an aggregate, a
     ///   Proxy to fetch, a lazy value, `Nil` and its default);
     /// - the name may carry by-name metadata the cascade acts on: an
     ///   escaping `our` capture, a package `our` scalar, a pending alias
@@ -81,11 +82,7 @@ impl Interpreter {
         if !self.mark_ctx.store_flags_clear() {
             return Ok(false);
         }
-        if !self
-            .stack
-            .last()
-            .is_some_and(|v| v.is_plain_scalar_store_payload() && v.is_inert_scalar_store_payload())
-        {
+        if !self.stack.last().is_some_and(is_inert_cell_payload) {
             return Ok(false);
         }
         if !self.captured_name_is_plain(name, sym) {
