@@ -425,6 +425,7 @@ impl Interpreter {
                 let item = item.deref_container();
                 crate::vm::vm_undefined_operands::is_undefined_operand(&item)
                     || pair_parts(&item).is_some_and(|(_, value)| holds_undefined(&value))
+                    || self.needs_dispatched_order(&item)
             })
         {
             for (a, b) in a.iter().zip(b) {

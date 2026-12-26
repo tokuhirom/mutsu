@@ -325,7 +325,7 @@ impl Interpreter {
     // Cost: up to two calls of `&by`.
     fn step_cmp(&mut self, by: &Value, a: &Value, b: &Value) -> Result<std::cmp::Ordering, RuntimeError> {
         if by.is_nil() {
-            return Ok(compare_values(a, b).cmp(&0));
+            return Ok(self.order_by_cmp(a, b)?.cmp(&0));
         }
         if self.extrema_callable_arity(by) >= 2 {
             let order = self.call_supply_callback(by.clone(), vec![a.clone(), b.clone()])?;
@@ -333,7 +333,7 @@ impl Interpreter {
         }
         let ka = self.call_supply_callback(by.clone(), vec![a.clone()])?;
         let kb = self.call_supply_callback(by.clone(), vec![b.clone()])?;
-        Ok(compare_values(&ka, &kb).cmp(&0))
+        Ok(self.order_by_cmp(&ka, &kb)?.cmp(&0))
     }
 
     /// One value through a tap's state: what the stage emits for it.

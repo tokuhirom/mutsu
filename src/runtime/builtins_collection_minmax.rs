@@ -4,7 +4,7 @@ impl Interpreter {
     /// Apply :k, :v, :kv, :p adverbs to min/max result.
     /// These return index/value/both/pair information about the extremum.
     pub(crate) fn apply_extrema_adverb(
-        &self,
+        &mut self,
         args: &[Value],
         result: Value,
         _want_max: bool,
@@ -28,42 +28,6 @@ impl Interpreter {
             .cloned()
             .collect();
 
-        // A Hash is its Pairs (`%h.max(:k)` answers the key of the extremal
-        // Pair, not an index); the :k/:v/:kv/:p answers then name keys.
-        if positional.len() == 1
-            && let ValueView::Hash(map) = positional[0].deref_container().view()
-        {
-            let pairs: Vec<(Value, Value)> = map
-                .as_ref()
-                .iter()
-                .map(|(k, v)| (map.typed_key(k), v.clone()))
-                .collect();
-            // `result` is the extremal Pair; every Pair with an equal VALUE
-            // is extremal as well (`%(a=>1, b=>5, c=>5).max(:k)` is `(b c)`).
-            let extremal_value = match result.view() {
-                ValueView::ValuePair(_, v) | ValueView::Pair(_, v) => (*v).clone(),
-                _ => result.clone(),
-            };
-            let best: Vec<&(Value, Value)> = pairs
-                .iter()
-                .filter(|(_, v)| crate::runtime::compare_values(v, &extremal_value) == 0)
-                .collect();
-            let mut out = Vec::new();
-            for (k, v) in best {
-                match adverb {
-                    "k" => out.push(k.clone()),
-                    "v" => out.push(v.clone()),
-                    "kv" => {
-                        out.push(k.clone());
-                        out.push(v.clone());
-                    }
-                    "p" => out.push(Value::value_pair(k.clone(), v.clone())),
-                    _ => return Ok(result),
-                }
-            }
-            return Ok(Value::array(out));
-        }
-
         // Flatten list items
         let items: Vec<Value> = if positional.len() == 1 {
             if let Some(list) = positional[0].as_list_items() {
@@ -82,8 +46,7 @@ impl Interpreter {
         // Find all indices matching the extremum
         let mut matching_indices = Vec::new();
         for (i, item) in items.iter().enumerate() {
-            let cmp = crate::runtime::compare_values(item, &result);
-            if cmp == 0 {
+            if self.order_by_cmp(item, &result)? == 0 {
                 matching_indices.push(i);
             }
         }
@@ -125,23 +88,7 @@ impl Interpreter {
     /// Cost: O(e) comparisons (or `:by` calls), e = elements of the flattened
     /// arguments (a Range argument contributes its two endpoints).
     pub(super) fn builtin_minmax(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let by = args.iter().find_map(|arg| match arg.view() {
-            ValueView::Pair(name, value) if name == "by" => Some(value.clone()),
-            ValueView::ValuePair(key, value)
-                if matches!(key.view(), ValueView::Str(name) if name.as_str() == "by") =>
-            {
-                Some(value.clone())
-            }
-            _ => None,
-        });
-        let mut positional: Vec<Value> = args
-            .iter()
-            .filter(|arg| {
-                !matches!(arg.view(), ValueView::Pair(name, _) if name == "by")
-                    && !matches!(arg.view(), ValueView::ValuePair(key, _) if matches!(key.view(), ValueView::Str(name) if name.as_str() == "by"))
-            })
-            .cloned()
-            .collect();
+        let (by, mut positional) = super::builtins_collection_extrema::split_by(args);
         // A lone `Seq` is the list of the values, one of several is a value.
         if let [only] = positional.as_slice()
             && only.is_seq_value()
@@ -151,7 +98,7 @@ impl Interpreter {
 
         // Resolve by-block arity before borrowing self mutably for the closure.
         let Some(by) = by else {
-            return crate::runtime::minmax_bounds::minmax_of(positional.iter());
+            return self.minmax_of(positional.iter());
         };
         let by_arity = self.extrema_callable_arity(&by);
         // `+args`: a lone list or Range is its elements, one in a `$` variable
@@ -168,7 +115,7 @@ impl Interpreter {
             if by_arity == 1 {
                 let left = self.call_sub_value(by.clone(), vec![left.clone()])?;
                 let right = self.call_sub_value(by.clone(), vec![right.clone()])?;
-                Ok(crate::runtime::compare_values(&left, &right))
+                self.order_by_cmp(&left, &right)
             } else {
                 let order = self.call_sub_value(by.clone(), vec![left.clone(), right.clone()])?;
                 Ok(order_to_int(&order))

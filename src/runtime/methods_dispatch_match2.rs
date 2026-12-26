@@ -614,6 +614,8 @@ impl Interpreter {
             return None;
         }
         let target = self.quanthash_extremum_source(target).ok()?;
+        let target = crate::runtime::utils::hashlike_receiver_as_pairs_list(&target, "minmax")
+            .unwrap_or(target);
         let mut call_args = vec![target];
         call_args.extend(extrema_by_args(args));
         Some(self.builtin_minmax(&call_args))
