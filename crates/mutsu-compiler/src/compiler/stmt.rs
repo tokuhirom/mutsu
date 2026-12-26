@@ -243,8 +243,8 @@ impl Compiler {
             .then(|| list_item_cells::answering_kept_slices(expr))
             .flatten();
         self.with_escape(true, |c| c.compile_expr(kept.as_ref().unwrap_or(expr)));
-        if keeps_slice && list_item_cells::is_slice(expr) {
-            self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
+        if keeps_slice || name.starts_with('@') && list_item_cells::is_nested_slice(expr) {
+            self.keep_slice_containers(expr);
         }
         self.emit_array_target_itemize(name, expr);
     }
