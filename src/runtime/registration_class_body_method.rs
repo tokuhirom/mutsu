@@ -25,7 +25,6 @@ impl Interpreter {
         let decl = cx
             .method_decls
             .get(chunk_idx)
-            .cloned()
             .expect("method_decls misaligned with class body walk");
         self.validate_private_access_in_stmts(cx.name, &decl.body, &cx.type_aliases)?;
         crate::runtime::registration_class_attr::validate_attr_declared_in_class(
@@ -140,10 +139,8 @@ impl Interpreter {
         // pool AND its params/param_defs match what THIS registration walk
         // just computed. `ParamDef` has no `PartialEq` (it embeds `Expr`,
         // which does not derive it either — adding that is a much larger,
-        // separate change), so structural equality is checked via `Debug`
-        // formatting, matching the comparison already used to pin
-        // main-pass/registration-time byte parity in the D3-8a test suite
-        // (`compiler/helpers_method_body.rs`). This is exact, not a
+        // separate change), so structural equality is checked through its
+        // `Hash` (`same_structure`). This is exact, not a
         // heuristic: both sides are derived from the SAME cloned
         // `decl.param_defs`/`decl.body` in this single process, so there is
         // no cross-run Symbol-id or closure-ordinal divergence to normalize
@@ -163,7 +160,10 @@ impl Interpreter {
                         .chain(effective_params.iter().cloned())
                         .collect();
                 cf.params.as_ref() == &expected_full_params
-                    && format!("{:?}", cf.param_defs) == format!("{raw_param_defs_for_key_check:?}")
+                    && crate::runtime::same_structure::same_structure(
+                        cf.param_defs.as_slice(),
+                        raw_param_defs_for_key_check.as_slice(),
+                    )
             });
         // mutsu mutsu#14870: an `is export` routine nested in a method body is
         // exported at compile time, like one nested in a `sub` body.
@@ -206,7 +206,7 @@ impl Interpreter {
             lexical_import_chain: Default::default(),
             params: (effective_params.clone()).into(),
             param_defs: (effective_param_defs.clone()).into(),
-            body: std::sync::Arc::new(decl.body.clone()),
+            body: decl.body.clone(),
             is_rw: decl.is_rw,
             is_raw: decl.is_raw,
             is_private: decl.is_private,

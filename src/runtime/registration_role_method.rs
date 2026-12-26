@@ -277,7 +277,10 @@ impl Interpreter {
                         .chain(effective_params.iter().cloned())
                         .collect();
                 cf.params.as_ref() == &expected_full_params
-                    && format!("{:?}", cf.param_defs) == format!("{effective_param_defs:?}")
+                    && crate::runtime::same_structure::same_structure(
+                        cf.param_defs.as_slice(),
+                        effective_param_defs.as_slice(),
+                    )
             });
         let installed_compiled_code =
             matched_compiled_fn.map(|cf| cf.code.clone());
@@ -319,7 +322,7 @@ impl Interpreter {
             lexical_import_chain: Default::default(),
             params: (effective_params).into(),
             param_defs: (effective_param_defs).into(),
-            body: std::sync::Arc::new(decl.body.clone()),
+            body: decl.body.clone(),
             is_rw: decl.is_rw,
             is_raw: decl.is_raw,
             is_private: decl.is_private,
