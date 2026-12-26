@@ -36,6 +36,9 @@ impl Interpreter {
         method: &str,
     ) -> Result<(), RuntimeError> {
         if method == "flat" {
+            if is_rows_of_leaves(value) {
+                return Ok(());
+            }
             let mut seen = SeenNodes::default();
             return self.reify_nested_map_grep_for_read_inner(value, false, &mut seen);
         }
@@ -169,7 +172,7 @@ impl Interpreter {
                     self.pull_seq_body(&body)?;
                 }
                 if seen.insert((0, body.identity())) {
-                    for item in body.iter() {
+                    for item in body.iter().filter(|item| reify_walk_may_descend(item)) {
                         self.reify_nested_map_grep_for_read_inner(item, true, seen)?;
                     }
                 }
@@ -260,6 +263,21 @@ fn reify_walk_may_descend(item: &Value) -> bool {
         ValueView::ContainerRef(cell) => cell.lock().is_ok_and(|held| !held.is_scalar_leaf()),
         _ => true,
     }
+}
+
+/// Whether `value` is a read `Seq` whose elements are scalar leaves or `List`s
+/// of them, as a `Z` answers: the nested-read walk finds nothing in it.
+// Cost: O(t), t = elements of the lists, up to the first one that is not a leaf.
+fn is_rows_of_leaves(value: &Value) -> bool {
+    let ValueView::Seq(body) = value.view() else {
+        return false;
+    };
+    body.holds_eager_elements()
+        && body.iter().all(|row| {
+            !reify_walk_may_descend(row)
+                || matches!(row.view(), ValueView::Array(items, crate::value::ArrayKind::List)
+                    if !items.iter().any(reify_walk_may_descend))
+        })
 }
 
 /// The containers one nested-read walk has visited, as (kind, address). Most

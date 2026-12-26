@@ -975,6 +975,14 @@ impl Compiler {
                     ));
                 }
             }
+            // `my \x = …` after a block that uses `x` (`parser::later_vars`):
+            // the slot is there, and this gives it what the term is.
+            Stmt::Assign {
+                name,
+                expr,
+                op: AssignOp::Bind,
+                target_is_sigilless: true,
+            } => self.compile_later_term_bind(name, expr),
             // Feed split for an assignment to an already-declared variable:
             // `@x = SOURCE ==> SINK` — the feed operator is at Sequencer precedence
             // (looser than `=`), so it parses as `(@x = SOURCE) ==> SINK`. Relocate

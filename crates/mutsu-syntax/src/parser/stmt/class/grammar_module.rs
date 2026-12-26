@@ -244,28 +244,70 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     let mut is_export = false;
     // The header traits as written, for a parse that keeps spellings.
     let mut written: Vec<RoutineTrait> = Vec::new();
-    // A slang's own trait (`trait_mod:sym<for>`) is tried first (#13370).
-    if let Some(e) = crate::parser::stmt::simple::trait_mod_hook(r) {
-        return Err(e);
-    }
-    if let Some(r2) = super::super::will_complain::header_clause(
-        r,
-        "a grammar",
-        &mut written,
-        Some(&mut custom_traits),
-    )? {
-        r = r2;
-    }
     let mut is_hidden = false;
     let mut is_rw = false;
-    while let Some(r2) = keyword("is", r) {
+    let mut repr = None;
+    let mut hidden_parents: Vec<String> = Vec::new();
+    let mut does_parents = Vec::new();
+    // The clauses in any order.
+    loop {
+        // A slang's own trait (`trait_mod:sym<for>`) is tried first (#13370).
+        if let Some(e) = crate::parser::stmt::simple::trait_mod_hook(r) {
+            return Err(e);
+        }
+        if let Some(r2) = super::super::will_complain::header_clause(
+            r,
+            "a grammar",
+            &mut written,
+            Some(&mut custom_traits),
+        )? {
+            r = r2;
+            continue;
+        }
+        let composed = keyword("does", r).map(|r2| (r2, ParentKind::Does));
+        if let Some((r2, kind)) =
+            composed.or_else(|| keyword("hides", r).map(|r2| (r2, ParentKind::Hides)))
+        {
+            let (r2, _) = ws1(r2)?;
+            let (r2, parent_name) = qualified_ident(r2)?;
+            let (r2, _) = ws(r2)?;
+            let (r2, bracket_suffix) =
+                crate::parser::stmt::class::parse_optional_bracket_suffix(r2)?;
+            let full_name = format!("{}{}", parent_name, bracket_suffix);
+            if let Some(exprs) = crate::parser::stmt::class::parse_bracket_arg_exprs(bracket_suffix)
+            {
+                parent_args.push((full_name.clone(), exprs));
+            }
+            super::class_decl::note_parent(&mut written, kind, &full_name, &parent_args);
+            if kind == ParentKind::Hides {
+                hidden_parents.push(full_name.clone());
+                parents.push(full_name);
+            } else {
+                does_parents.push(full_name);
+            }
+            r = ws(r2)?.0;
+            continue;
+        }
+        let Some(r2) = keyword("is", r) else {
+            break;
+        };
         let (r2, _) = ws1(r2)?;
         let (r2, parent_name) = qualified_ident(r2)?;
         if matches!(parent_name.as_str(), "hidden" | "rw") {
             is_hidden |= parent_name == "hidden";
             is_rw |= parent_name == "rw";
             super::class_decl::note_is(&mut written, &parent_name, None);
-            r = ws(r2)?.0;
+            r = super::class_decl::skip_trait_value(r2)?;
+            continue;
+        }
+        if parent_name == "DEPRECATED" {
+            r = super::class_decl::skip_deprecation(r2)?;
+            continue;
+        }
+        if parent_name == "repr" {
+            let (r2, name) = super::class_decl::repr_name(r2)?;
+            repr = name;
+            r = r2;
             continue;
         }
         // A built-in trait (`export`, `rw`, ...) or a name with an argument
@@ -318,40 +360,17 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     // built-in Grammar; only a genuine top-level `grammar Grammar` that IS the
     // built-in would self-parent, and that is dropped at registration (see the
     // self-parent filter in `exec_register_class_op`). Decided before the
-    // `does` clauses are read: a composed role is not an `is` parent, so
+    // `does` clauses are added: a composed role is not an `is` parent, so
     // `grammar G does R { }` must still inherit Grammar.
     let mut implicit_grammar_parent = parents.is_empty();
     if implicit_grammar_parent {
         parents.push("Grammar".to_string());
     }
-    let mut does_parents = Vec::new();
-    while let Some(r2) = keyword("does", r) {
-        let (r2, _) = ws1(r2)?;
-        let (r2, role_name) = qualified_ident(r2)?;
-        let (r2, _) = ws(r2)?;
-        let (r2, bracket_suffix) = crate::parser::stmt::class::parse_optional_bracket_suffix(r2)?;
-        let full_name = format!("{}{}", role_name, bracket_suffix);
-        if let Some(exprs) = crate::parser::stmt::class::parse_bracket_arg_exprs(bracket_suffix) {
-            parent_args.push((full_name.clone(), exprs));
-        }
-        // The role-composition loop in `register_class_decl` walks `parents`
-        // and uses `does_parents` only to tell composition from punning, so a
-        // `does` role must appear in both — otherwise the grammar composes
-        // nothing at all.
-        super::class_decl::note_parent(&mut written, ParentKind::Does, &full_name, &parent_args);
-        parents.push(full_name.clone());
-        does_parents.push(full_name);
-        let (r2, _) = ws(r2)?;
-        r = r2;
-    }
-    if let Some(r2) = super::super::will_complain::header_clause(
-        r,
-        "a grammar",
-        &mut written,
-        Some(&mut custom_traits),
-    )? {
-        r = r2;
-    }
+    // The role-composition loop in `register_class_decl` walks `parents` and
+    // uses `does_parents` only to tell composition from punning, so a `does`
+    // role must appear in both — otherwise the grammar composes nothing at all.
+    parents.extend(does_parents.iter().cloned());
+    super::package_syntax::require_definition(name_start, r, "grammar")?;
     let (rest, mut body) = {
         let _pkg = super::super::simple::push_package_path(&name);
         package_body_block(r)?
@@ -370,7 +389,6 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     // `class` body does; without this extraction the bare `is(also, Base)`
     // infix expression would reach the runtime as "two terms in a row".
     let mut body_parents: Vec<String> = Vec::new();
-    let mut hidden_parents: Vec<String> = Vec::new();
     written.extend(super::written_also_traits(&mut body));
     body.retain(|stmt| {
         if super::stmt_is_also_is_rw(stmt) {
@@ -413,7 +431,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         is_lexical,
         hidden_parents,
         does_parents,
-        repr: None,
+        repr,
         body,
         language_version: super::super::simple::current_language_version(),
         custom_traits,
@@ -445,7 +463,8 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
 
 /// Parse `module Name { ... }` declaration (non-unit form).
 pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
-    let rest = keyword("module", input).ok_or_else(|| PError::expected("module declaration"))?;
+    let header = keyword("module", input).ok_or_else(|| PError::expected("module declaration"))?;
+    let rest = header;
     let (rest, (name, name_span, is_anon)) = super::package_syntax::package_name_or_anon(
         rest,
         crate::anon_names::next_anon_module_name,
@@ -455,6 +474,7 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     // `module FcName is export { ... }` (FontConfig::Raw) publishes the module
     // to the enclosing compunit's importers, like `class ... is export`.
     let (rest, mut package_traits) = super::package_decl::parse_package_is_traits(rest)?;
+    super::package_syntax::require_definition(header, rest, "module")?;
     super::package_syntax::require_block(rest, "module")?;
     // A module is a type name: a same-named `sub` declared later does not
     // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
