@@ -51,7 +51,7 @@ impl Interpreter {
             text.push_str(&piece);
         }
         if count.is_some() && text.ends_with('\r') {
-            text.push_str(&self.take_line_feed(handle)?);
+            text.push_str(self.take_line_feed(handle)?);
         }
         Ok(Some(crate::runtime::utils::translate_nl_in(text)))
     }
