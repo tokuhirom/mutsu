@@ -164,23 +164,20 @@ impl Interpreter {
         right: &Value,
         fresh: bool,
     ) -> Result<Value, RuntimeError> {
-        let (count, right) = self.repeat_count(right)?;
+        let (count, right) = self.repeat_count(left, right)?;
         self.repeat_counted(left, &right, count, fresh)
     }
 
-    /// The count of an `xx`, `None` for an endless one, with the number `right`
-    /// stands for.
+    /// The count of `left xx right`, `None` for an endless one, with the number
+    /// `right` stands for.
     // Cost: O(1), plus the `.Num` of an object.
     pub(crate) fn repeat_count(
         &mut self,
+        left: &Value,
         right: &Value,
     ) -> Result<(Option<i64>, Value), RuntimeError> {
-        // Warn on uninitialized type object used as repeat count
-        if let ValueView::Package(name) = right.view()
-            && name == crate::sym!("Int")
-        {
-            self.warn_uninitialized_repeat_count(name.as_str())?;
-        }
+        let defined = self.undefined_repeat_count("xx", left, right.clone())?;
+        let right = &defined;
         self.read_unread_seq(right)?;
         // The count of an object is its `.Num`, which a class without a
         // number does not have.
@@ -366,16 +363,12 @@ impl Interpreter {
         for rhs in &args[1..] {
             match op {
                 "x" => {
-                    if let ValueView::Package(name) = rhs.view()
-                        && name == crate::sym!("Int")
-                    {
-                        self.warn_uninitialized_repeat_count(name.as_str())?;
-                    }
                     if matches!(rhs.view(), ValueView::Whatever) {
                         acc = self.make_x_whatevercode(acc);
                         continue;
                     }
-                    let rhs = self.repeat_count_operand(rhs.clone())?;
+                    let rhs = self.undefined_repeat_count("x", &acc, rhs.clone())?;
+                    let rhs = self.repeat_count_operand(rhs)?;
                     let Some(n_raw) = Self::parse_repeat_count(&rhs)? else {
                         // `'a' x Inf` is a Failure, not an exception (a lazy
                         // `Cat` would be needed to repeat without bound).

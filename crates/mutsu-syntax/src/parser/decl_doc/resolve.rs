@@ -77,8 +77,8 @@ fn trailing_owner(
 }
 
 /// Hand every comment to the declaration it documents (see the module docs).
-/// A trailing `#=` that documents nothing gets rakudo's "Missing declarand"
-/// worry, reported on the line the comment ends on -- in the program's own
+/// A comment that documents nothing gets rakudo's "Missing declarand" worry,
+/// a trailing one reported on the line it ends on -- in the program's own
 /// units only, see `set_parser_module_unit`.
 fn assign_comments(t: &Table) -> HashMap<usize, DeclDoc> {
     let mut leading: HashMap<usize, Vec<&Comment>> = HashMap::new();
@@ -86,6 +86,18 @@ fn assign_comments(t: &Table) -> HashMap<usize, DeclDoc> {
     // Where each owner's comments start and end.
     let mut spans: HashMap<usize, (usize, usize)> = HashMap::new();
     let mut last_line: HashMap<usize, i64> = HashMap::new();
+    // Rakudo reports the leading comments no declaration follows once, at the
+    // head of the unit.
+    if !crate::parser::stmt::simple::parser_module_unit()
+        && t.comments
+            .iter()
+            .any(|(&at, comment)| !comment.trailing && leading_owner(t, at, comment).is_none())
+    {
+        crate::parser::add_parse_warning(
+            "Potential difficulties:\n    Missing declarand for leading declarator doc".to_string(),
+            1,
+        );
+    }
     for (&at, comment) in &t.comments {
         let owner = if comment.trailing {
             let owner = trailing_owner(t, at, comment, &mut last_line);
