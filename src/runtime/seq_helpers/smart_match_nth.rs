@@ -112,7 +112,7 @@ impl Interpreter {
         &mut self,
         adverbs: &crate::value::RegexAdverbs,
         nth: &Value,
-        text: &str,
+        (left, text): (&Value, &str),
         start: ScanStart,
     ) -> bool {
         let candidates = self.multi_match_candidates(adverbs, text, start);
@@ -131,7 +131,7 @@ impl Interpreter {
                         hits += 1;
                         let cap = &candidates[n - 1];
                         picked.push(
-                            Value::make_match_object_full(
+                            Value::make_match_object_full_visible(
                                 cap.from as i64,
                                 cap.to as i64,
                                 &cap.positional,
@@ -168,7 +168,7 @@ impl Interpreter {
         if single {
             match selected.first() {
                 Some(cap) => {
-                    self.apply_single_regex_captures(cap);
+                    self.file_single_match(cap.clone(), left, text);
                     true
                 }
                 None => {

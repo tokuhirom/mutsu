@@ -235,6 +235,73 @@ impl Interpreter {
     }
 }
 
+/// Whether `item`, an item of a list no variable holds, is a value without a
+/// container: neither a container, nor the token of a missing element, nor a
+/// `Proxy`, which stores by itself.
+// Cost: O(1).
+pub(super) fn is_bare_item(item: &Value) -> bool {
+    !item.is_container_ref()
+        && !item.is_varref()
+        && !item.is_hash_entry_ref_value()
+        && !item.is_proxy_value()
+}
+
+impl Interpreter {
+    /// Bind-time access of the parameter `param` to `item`, pulled from a lazy
+    /// list: an `is rw` one refuses an item without a container, and a `\v` or
+    /// `is raw` one becomes read-only for it. The names of several parameters
+    /// are checked against their slots of the chunk `item`.
+    // Cost: O(p), p = parameters.
+    pub(super) fn check_lazy_loop_item(
+        &mut self,
+        spec: &ForLoopSpec,
+        param: Option<Symbol>,
+        item: &Value,
+    ) -> Result<(), RuntimeError> {
+        use super::vm_for_loop_body::for_param_display_name;
+        if !spec.do_writeback {
+            return Ok(());
+        }
+        let refusal = |name: &str, item: &Value| {
+            crate::runtime::utils::parameter_rw_not_container(&for_param_display_name(name), item)
+        };
+        if let Some(sym) = param {
+            let name = sym.as_str();
+            if name.starts_with(['@', '%', '&']) {
+                return Ok(());
+            }
+            if !is_bare_item(item) {
+                self.lexicals.unmark_readonly_sym(sym);
+            } else if spec.param_sigilless {
+                self.lexicals
+                    .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
+            } else if spec.param_raw {
+                self.lexicals
+                    .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::Immutable);
+            } else {
+                return Err(refusal(name, item));
+            }
+            return Ok(());
+        }
+        // A chunk too short fails the call before any parameter binds.
+        if let ValueView::Array(chunk, ..) = item.view()
+            && chunk.items().len() >= spec.multi_param_names.len()
+        {
+            for ((name, rw), slot) in spec
+                .multi_param_names
+                .iter()
+                .zip(&spec.multi_param_declared_rw)
+                .zip(chunk.items())
+            {
+                if *rw && !name.starts_with(['@', '%', '&']) && is_bare_item(slot) {
+                    return Err(refusal(name, slot));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Set the `%`-parameter names a bind preserves a QuantHash for, without
 /// reallocating when both the old and the new list are empty (the common
 /// case, every iteration of a loop with no `%` parameter).
