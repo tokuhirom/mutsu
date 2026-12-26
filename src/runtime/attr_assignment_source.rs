@@ -115,10 +115,10 @@ impl Interpreter {
             ));
         }
         // An attribute with a declared shape keeps it.
-        if sigil == '@' {
-            if let Some(dims) = self.attr_declared_shape(class, attr) {
-                return self.shaped_attr_value(class, attr, &dims, Some(&value));
-            }
+        if sigil == '@'
+            && let Some(dims) = self.attr_declared_shape(class, attr)
+        {
+            return self.shaped_attr_value(class, attr, &dims, Some(&value));
         }
         // A shaped array gives its elements to an attribute without a shape.
         if sigil == '@' && is_shaped(&value) {
