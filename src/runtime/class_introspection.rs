@@ -741,7 +741,7 @@ impl crate::runtime::type_state::TypeState {
 
     /// Whether the role named `name` declares a public method `method_name`.
     // Cost: O(c), c = the role's candidates of the name.
-    fn role_declares_public_method(&self, name: &str, method_name: &str) -> bool {
+    pub(crate) fn role_declares_public_method(&self, name: &str, method_name: &str) -> bool {
         self.registry()
             .roles
             .get(name)
