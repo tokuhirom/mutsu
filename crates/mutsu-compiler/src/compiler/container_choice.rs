@@ -626,6 +626,9 @@ impl Compiler {
     /// [`Self::symbolic_container_source`] of a name that is only read.
     // Cost: as `symbolic_container_source`.
     fn symbolic_variable_source(&mut self, expr: &Expr) -> Option<Expr> {
+        if let Some(variable) = self.declared_lexical_variable(expr) {
+            return Some(variable);
+        }
         let (mut stash, key, sigil) = match expr.peel_parens() {
             Expr::SymbolicDeref { sigil, expr } if sigil == "$" && !is_held(expr) => {
                 match symbolic_name(sigil, expr)? {
