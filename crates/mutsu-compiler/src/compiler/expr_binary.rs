@@ -1130,7 +1130,7 @@ impl Compiler {
             crate::ast::Stmt::VarDecl {
                 anonymous: true,
                 name,
-                type_constraint: None,
+                type_constraint,
                 is_state: false,
                 is_our: false,
                 is_dynamic: false,
@@ -1138,7 +1138,8 @@ impl Compiler {
                 where_constraint: None,
                 ..
             } if !name.starts_with(['@', '%', '&'])
-                && custom_traits.iter().all(|(t, _)| t.starts_with("__"))
+                && type_constraint.as_deref().is_none_or(|tc| matches!(tc, "Any" | "Mu"))
+                && custom_traits.iter().all(|(t, _)| t.starts_with("__") || t == "default")
         )
     }
 }
