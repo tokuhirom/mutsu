@@ -362,6 +362,9 @@ impl Interpreter {
         };
         for (key, val) in env_entries {
             let key_s = key.resolve();
+            if self.types.binds_lexical_type(&key_s, val) {
+                continue;
+            }
             match self.env_stash_member(&key_s, &package_name) {
                 Some(EnvStashMember::Value(stash_key)) => {
                     let stash_key = type_member_stash_key(val, &key_s, stash_key);
@@ -369,6 +372,10 @@ impl Interpreter {
                 }
                 Some(EnvStashMember::SubPackage(head)) => {
                     let qualified = Self::qualify_stash_name(&package_name, &head);
+                    // `E::a` of a `my enum E` is a name in a lexical type.
+                    if self.types.is_lexical_type(&qualified) {
+                        continue;
+                    }
                     symbols
                         .entry(head)
                         .or_insert_with(|| Value::package(Symbol::intern(&qualified)));
@@ -968,6 +975,28 @@ fn named_stash_candidates(package: &str) -> Vec<Symbol> {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// Whether the type registered as `name` is one declared with `my`.
+    // Cost: O(1), two probes.
+    fn is_lexical_type(&self, name: &str) -> bool {
+        self.is_my_scoped_package_item(name) || self.registry().enum_sites.contains_key(name)
+    }
+
+    /// Whether the entry `key` => `value` of the env is the binding of a type
+    /// or package declared with `my`, which no package stash lists.
+    // Cost: O(|key|), plus one probe of the `my`-scoped names.
+    fn binds_lexical_type(&self, key: &str, value: &Value) -> bool {
+        let ValueView::Package(sym) = value.view() else {
+            return false;
+        };
+        let registered = sym.as_str();
+        let (written, lexical) = match registered.split_once('\0') {
+            Some((written, _)) => (written, true),
+            None => (registered, self.is_lexical_type(registered)),
+        };
+        lexical && crate::qualified::last_segment(Symbol::intern(written))
+            == crate::qualified::last_segment(Symbol::intern(key))
+    }
+
     /// The `proto` declared for `name` in the package and source file
     /// `candidate` was declared in, if any.
     // Cost: O(1), one registry probe.
