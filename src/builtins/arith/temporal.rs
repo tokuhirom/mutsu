@@ -381,3 +381,13 @@ fn instant_of(parts: &DateTimeParts) -> Value {
     attrs.insert("value".to_string(), seconds);
     Value::make_instance(crate::sym!("Instant"), attrs)
 }
+
+/// A `DateTime` as an operand of `*`, `/`, `%`, `**` or a prefix `-`: the Num
+/// its `Instant` bridges to. Any other value as it is.
+// Cost: O(l) for a `DateTime`, l = leap seconds (a table of 28); O(1) otherwise.
+pub(crate) fn datetime_as_num(value: Value) -> Value {
+    match instance_datetime_parts(&value) {
+        Some(parts) => Value::num(seconds_of_nanos(datetime_to_tai_nanos(&parts)).to_f64()),
+        None => value,
+    }
+}
