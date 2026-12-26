@@ -107,6 +107,7 @@ pub(crate) use mutsu_syntax::predicate_shape;
 pub(crate) use mutsu_syntax::qualified;
 pub(crate) mod qualified_tail_index;
 use mutsu_core::rakuast_model;
+pub(crate) use mutsu_core::regex_sym;
 pub(crate) use mutsu_core::regex_syntax;
 use mutsu_syntax::rakuast;
 pub(crate) use mutsu_syntax::regex_code_nested;

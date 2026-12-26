@@ -1,15 +1,20 @@
 //! Anonymous regex declarators retain signatures, trees and written source.
+use crate::ast::Expr;
 use crate::ast::regex_lit::RegexLit;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::parser::primary::regex::stray_closer::declaration_error;
+use crate::parser::stmt::class::token_body::{
+    names_sym, parse_raw_braced_regex_body, parse_token_like_name,
+};
+use crate::symbol::Symbol;
 
 /// The optional `<signature>` of an anonymous `token`/`regex`/`rule` term
 /// (`token ( Str:D $text! where { … } ) { … }`). Mirrors the named
 /// declarator's signature parse in `grammar_module::token_decl`; the caller
 /// only commits to the declarator reading once a `{` body follows, so a
 /// parse failure here simply falls through to the ordinary term handling.
-pub(super) fn parse_anon_regex_signature(input: &str) -> PResult<'_, Vec<crate::ast::ParamDef>> {
+fn parse_anon_regex_signature(input: &str) -> PResult<'_, Vec<crate::ast::ParamDef>> {
     let (r, _) = parse_char(input, '(')?;
     let (r, _) = ws(r)?;
     let (r, param_defs) = crate::parser::stmt::parse_param_list_pub(r)?;
@@ -19,6 +24,70 @@ pub(super) fn parse_anon_regex_signature(input: &str) -> PResult<'_, Vec<crate::
     Ok((r, param_defs))
 }
 
+/// The term `token NAME { ... }`: a declaration as a statement is, whose value
+/// is the regex. `None` when no name or no body follows.
+// Cost: O(n), n = the text of the declaration.
+pub(super) fn named_regex_term<'a>(
+    input: &'a str,
+    rest: &'a str,
+) -> Result<Option<(&'a str, Expr)>, PError> {
+    let (named, _) = ws(rest)?;
+    let Ok((after, _)) = parse_token_like_name(named) else {
+        return Ok(None);
+    };
+    if !ws(after)?.0.starts_with(['{', '(', 'i']) {
+        return Ok(None);
+    }
+    match crate::parser::stmt::token_decl_pub(input) {
+        Ok((after, stmt)) => Ok(Some((after, Expr::DoStmt(Box::new(stmt))))),
+        Err(error) if error.is_fatal() => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
+/// The anonymous declarator term `token { ... }`, and — since rakudo's
+/// `regex_def` is `<deflongname>? <signature>? '{' <p6regex> '}'`, with the
+/// name and the signature independently optional — `token ( $x ) { ... }` too.
+/// The signature rides on the produced Regex value (there is no named
+/// `token_defs` entry to hang it on), so a `<&$re('a')>` subrule reference can
+/// bind it. The name of `anon token a { }` installs nothing (#22962); it is
+/// the value's `.name`. `None` when no body follows.
+// Cost: O(n), n = the text of the term.
+pub(super) fn anon_regex_term<'a>(
+    input: &'a str,
+    declarator: &str,
+    rest: &'a str,
+) -> Result<Option<(&'a str, Expr)>, PError> {
+    let kind = match declarator {
+        "rule" => crate::regex_tree::RegexDeclKind::Rule,
+        "regex" => crate::regex_tree::RegexDeclKind::Regex,
+        _ => crate::regex_tree::RegexDeclKind::Token,
+    };
+    let (r, _) = ws(rest)?;
+    let (r, name) = match r.strip_prefix("::") {
+        Some(after) => (ws(after)?.0, None),
+        None => match parse_token_like_name(r) {
+            Ok((after, name)) => (ws(after)?.0, Some(name)),
+            Err(_) => (r, None),
+        },
+    };
+    let (r, params) = match r.starts_with('(').then(|| parse_anon_regex_signature(r)) {
+        Some(Ok((after, params))) => (after, Some(params)),
+        _ => (r, None),
+    };
+    if !r.starts_with('{') {
+        return Ok(None);
+    }
+    let (after, pattern) = parse_raw_braced_regex_body(r)?;
+    let has_sym = name.as_deref().is_some_and(names_sym);
+    let mut value = anon_regex_value(input, r, after, &pattern, kind, params, has_sym)?;
+    if let Some(name) = name {
+        value = value.with_name(Symbol::intern(&name));
+    }
+    let literal = crate::ast::Literal::regex_lit(value);
+    Ok(Some((after, Expr::Literal(literal))))
+}
+
 /// The execution pattern of an anonymous `token`/`regex`/`rule` term: the
 /// body normalized the way a named declarator's is, then given that
 /// declarator's implicit `rule` whitespace and ratchet semantics.
@@ -26,13 +95,14 @@ pub(super) fn parse_anon_regex_signature(input: &str) -> PResult<'_, Vec<crate::
 /// input at the body's `{` and `after` what follows its `}`, which locate the
 /// body in the unit; the value carries the source tree (with the declarator
 /// kind) so the RakuAST frontend can render it as a declaration.
-pub(super) fn anon_regex_value(
+fn anon_regex_value(
     declaration_region: &str,
     body_region: &str,
     after: &str,
     raw_body: &str,
     kind: crate::regex_tree::RegexDeclKind,
     params: Option<Vec<crate::ast::ParamDef>>,
+    has_sym: bool,
 ) -> Result<RegexLit, PError> {
     use crate::parser::stmt::class::token_body::normalize_token_pattern;
     let body_source = source_prefix(body_region, after.len()).ok_or_else(|| {
@@ -53,7 +123,7 @@ pub(super) fn anon_regex_value(
     // reads, where `$?LINE` keeps its spelling (#18291). It is parsed at its
     // place in the unit, so its own `$?LINE` already reads that line.
     let source = normalize_token_pattern(raw_body);
-    crate::parse_hooks::validate_regex_declaration(&source, false).map_err(|error| {
+    crate::parse_hooks::validate_regex_declaration(&source, has_sym).map_err(|error| {
         let word = match kind {
             crate::regex_tree::RegexDeclKind::Rule => "rule",
             crate::regex_tree::RegexDeclKind::Regex => "regex",
@@ -169,7 +239,8 @@ mod tests {
                     after,
                     "",
                     crate::regex_tree::RegexDeclKind::Token,
-                    None
+                    None,
+                    false
                 )
                 .is_err()
             );

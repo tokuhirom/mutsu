@@ -710,7 +710,7 @@ impl Interpreter {
                     _ => value.to_string_value(),
                 };
                 if let Some(names) = runtime_params {
-                    let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(def.name.as_str());
+                    let sym_val = crate::regex_sym::extract_sym_adverb(def.name.as_str());
                     out.push((
                         super::regex_rule_params::mark_rule_params(names, &pattern),
                         def.package,
@@ -739,7 +739,7 @@ impl Interpreter {
                     interp.bake_bound_params_into_regex_code_blocks(&pattern, &param_names);
                 let pattern = interp.interpolate_bound_regex_scalars(&pattern);
                 let instantiated = interp.bake_bound_params_into_regex_arguments(&pattern, &param_names);
-                let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(def.name.as_str());
+                let sym_val = crate::regex_sym::extract_sym_adverb(def.name.as_str());
                 let code_package = interp.types.rule_code_package(def);
                 out.push((instantiated, def.package, code_package, sym_val));
             }

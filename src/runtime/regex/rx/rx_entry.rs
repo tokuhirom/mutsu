@@ -117,6 +117,39 @@ pub(super) fn program_for(pattern: &RegexPattern) -> Option<&Arc<RxProgram>> {
         .as_ref()
 }
 
+/// The program one candidate of a proto runs as over the subject `chars`:
+/// its own, or for a whole-`:m` candidate the mark-stripped one over a subject
+/// without marks and the markless one ([`RxProgram::markless`]) otherwise.
+/// `None` for a `:m` candidate the markless compile does not cover, and for a
+/// pattern with no program.
+// Cost: O(1) once compiled (and once the target's stripped view exists); the
+// first call strips and compiles, O(t), t = tokens.
+pub(super) fn candidate_program_for(
+    pattern: &RegexPattern,
+    chars: &[char],
+) -> Option<Arc<RxProgram>> {
+    if !pattern.ignore_mark {
+        return program_for(pattern).cloned();
+    }
+    let stripped = super::super::regex_helpers::strip_marks_keep_exact_or_all(pattern);
+    if super::rx_call::subject_has_no_marks(chars) {
+        program_for(&stripped).cloned()
+    } else {
+        markless_program_for(&stripped).cloned()
+    }
+}
+
+/// Whether [`candidate_program_for`] has a program for `pattern` over every
+/// subject, so a call can run it as a frame.
+// Cost: as `candidate_program_for`.
+pub(super) fn candidate_runs_as_frame(pattern: &RegexPattern) -> bool {
+    if !pattern.ignore_mark {
+        return program_for(pattern).is_some();
+    }
+    let stripped = super::super::regex_helpers::strip_marks_keep_exact_or_all(pattern);
+    program_for(&stripped).is_some() && markless_program_for(&stripped).is_some()
+}
+
 /// The subject a `:m` match maps its stripped positions over: the published
 /// match target, or, for a match outside any (an internal caller's), one built
 /// from `chars`.

@@ -360,17 +360,14 @@ pub fn regex_node(names: &NameScope, node: &RegexNode) -> Result<RakuAstNode, Pa
     })
 }
 
-/// The `Name` of a named assertion: `<statement:if>` keeps its bare
+/// The `Name` of a named assertion: `<statement:if>` keeps its
 /// colonpairs on the name, as Raku's `deflongname` does.
 // Cost: O(n), n = length of the name.
 fn subrule_name_node(name: &str) -> RakuAstNode {
-    let Some((base, keys)) = super::regex_sym::split_true_colonpairs(name) else {
+    let Some((base, colonpairs)) = super::regex_sym::split_colonpairs(name) else {
         return name_from_identifier(name);
     };
     let mut node = name_from_identifier(base);
-    node.fields.push(RakuAstField {
-        name: Some("colonpairs"),
-        value: RakuAstFieldValue::List(super::regex_sym::true_colonpairs(&keys)),
-    });
+    node.fields.push(colonpairs);
     node
 }

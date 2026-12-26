@@ -121,6 +121,7 @@ fn method_decl_body_with_my(
     } else {
         (rest, false)
     };
+    let rest = super::super::sub::after_leading_name_colons(rest);
     let name_start = rest;
     let (rest, name, name_expr) = if rest.starts_with("::") {
         let (rest, (name, expr)) = super::super::sub::parse_indirect_decl_name(rest)?;

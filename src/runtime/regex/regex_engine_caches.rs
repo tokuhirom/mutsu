@@ -58,6 +58,11 @@ pub(crate) struct PatternEngineCaches {
     /// (`rx_compile::compile_markless`), or `None` when it declines.
     pub(crate) rx_markless_program:
         std::sync::OnceLock<Option<Arc<RxProgram>>>,
+    /// The NFA of this pattern as a `:m` region of a larger NFA, with the
+    /// package and inherited `:i` it was built for. Only for a pattern that
+    /// mentions no rule name: its NFA depends on nothing else.
+    pub(super) stripped_region_nfa:
+        std::sync::OnceLock<(crate::symbol::Symbol, bool, Arc<super::regex_ltm_nfa::LtmNfa>)>,
 }
 
 /// One package's entry in [`PatternEngineCaches::prefilter_in_pkg`].

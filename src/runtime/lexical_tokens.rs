@@ -372,6 +372,26 @@ impl Interpreter {
     }
 }
 
+impl Interpreter {
+    /// The declarations that the code variable `&name` answers: the rule
+    /// `name` calls, else, for `&A::x`, the `our token x` of `A`'s body. The
+    /// latter is no method of `A`, so `<A::x>` does not find it (#24695).
+    // Cost: as `resolve_token_defs`, plus O(|name|) and four registry probes.
+    pub(crate) fn code_variable_token_defs(
+        &self,
+        name: &str,
+    ) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
+        self.resolve_token_defs(name).or_else(|| {
+            let symbol = crate::qualified::known_symbol(name);
+            let (package, token) = crate::qualified::split_qualified(symbol)?;
+            let declared = self.types.routines().our_tokens.contains(&symbol);
+            declared
+                .then(|| self.types.regex_routine_defs(package, token))
+                .flatten()
+        })
+    }
+}
+
 impl crate::runtime::type_state::TypeState {
     /// The declarations behind a `&name` regex value that answers `package`
     /// as its package: a rule of the package, a lexical rule of its body, or

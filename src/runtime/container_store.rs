@@ -23,7 +23,18 @@ impl Interpreter {
         values: &Value,
     ) -> Result<Value, RuntimeError> {
         let items = crate::runtime::utils::value_to_list(values);
-        let built = self.build_hash_from_items_warning(items)?;
+        let mut built = self.build_hash_from_items_warning(items)?;
+        // An object hash files its entries under the `.WHICH` of their keys:
+        // re-keyed before they reach the node, which keeps its identity (a
+        // later re-key of the shared node would copy it, #24720).
+        if gc.key_type.is_some() {
+            built.with_hash_mut(|new_gc| {
+                let data = crate::gc::Gc::make_mut(new_gc);
+                data.key_type = gc.key_type.clone();
+                data.declared_type = gc.declared_type.clone();
+                crate::runtime::utils::ensure_object_hash_which_keys(new_gc);
+            });
+        }
         let ValueView::Hash(new_gc) = built.view() else {
             return Ok(built);
         };
@@ -45,14 +56,25 @@ impl Interpreter {
         let ValueView::Hash(new_gc) = built.view() else {
             return Ok(built);
         };
-        let pairs: Vec<(String, Value)> = new_gc
+        // The method gets the key objects of an object hash.
+        let object_keys = gc
+            .key_type
+            .is_some()
+            .then(|| new_gc.original_keys.as_ref())
+            .flatten();
+        let pairs: Vec<(Value, Value)> = new_gc
             .iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
+            .map(|(k, v)| {
+                let key = object_keys
+                    .and_then(|keys| keys.get(k).cloned())
+                    .unwrap_or_else(|| Value::str(k.to_string()));
+                (key, v.clone())
+            })
             .collect();
         let empty = crate::gc::Gc::new(crate::value::HashData::default());
         Self::hash_inplace_reassign_inheriting_meta(gc, &empty);
         for (key, value) in pairs {
-            self.call_method_with_values(target.clone(), "STORE_AT_KEY", vec![Value::str(key), value])?;
+            self.call_method_with_values(target.clone(), "STORE_AT_KEY", vec![key, value])?;
         }
         Ok(target.clone())
     }

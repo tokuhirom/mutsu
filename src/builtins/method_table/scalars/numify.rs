@@ -8,14 +8,32 @@
 //! through the same function, so there is one implementation however the call
 //! arrives.
 
-use crate::value::{Value, ValueView};
+use crate::value::{RuntimeError, Value, ValueView};
 use std::borrow::Cow;
+
+/// The error of a computing method (`.sqrt`, `.round`, ...) whose receiver or
+/// argument [`numify`] could not read. Only the conversions (`.Int`, `.Num`)
+/// answer the `Failure` itself: `Cool.sqrt` calls `.sqrt` on it, which throws.
+// Cost: O(1), plus the message.
+pub(super) fn thrown(failure: Value) -> RuntimeError {
+    failure.mark_failure_handled();
+    let error = match failure.view() {
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .get(crate::sym!("exception"))
+            .cloned()
+            .map(RuntimeError::from_exception_value),
+        _ => None,
+    };
+    error.unwrap_or_else(|| RuntimeError::new("Died"))
+}
 
 /// The number `target` stands for in a `Cool` numeric method: the receiver
 /// itself when it is a number, the parsed value of a `Str`, the element count
 /// of a `List`, `Array`, `Seq` or `Hash`, the seconds of an `Instant` or
 /// `Duration`. A `Str` that is not numeric is the
-/// `Failure` the method answers.
+/// `Failure` in `Err`: a conversion answers it, any other method throws it
+/// ([`thrown`]).
 // Cost: O(n) for a Str, n = chars (the parse); O(1) otherwise.
 pub(crate) fn numify(target: &Value) -> Result<Cow<'_, Value>, Value> {
     if let ValueView::Str(s) = target.view() {

@@ -1526,7 +1526,7 @@ impl Interpreter {
                                 let is_same = if let Some(ref func) = with_fn {
                                     self.call_supply_callback(
                                         func.clone(),
-                                        vec![seen.clone(), key.clone()])?
+                                        vec![key.clone(), seen.clone()])?
                                     .truthy()
                                 } else {
                                     values_identical(seen, &key)
