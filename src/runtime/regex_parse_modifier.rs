@@ -764,12 +764,14 @@ impl Interpreter {
 /// The variables the text of a pattern reads, by sigil and name (twigil
 /// included), outside its literals, character classes, comments and code. A
 /// compile-time constant (`$?LINE`, #16603) and a `%` that separates the
-/// repetitions of the atom before it are none.
-// Cost: O(n), n = length of the pattern.
+/// repetitions of the atom before it are none. Nor is a variable that a
+/// `:my ...;` clause before it declares.
+// Cost: O(n * d), n = length of the pattern, d = variables it declares.
 fn pattern_variables(pattern: &str) -> Vec<(char, String)> {
     let chars: Vec<char> = pattern.chars().collect();
     let is_word = |ch: &char| ch.is_alphanumeric() || matches!(ch, '_' | '-');
     let mut found = Vec::new();
+    let mut declared: Vec<(char, String)> = Vec::new();
     let mut before = '|';
     let mut i = 0;
     while let Some(&ch) = chars.get(i) {
@@ -783,6 +785,18 @@ fn pattern_variables(pattern: &str) -> Vec<(char, String)> {
                 end += 1;
             }
             '{' => end = matching_close(&chars, i, '}').map_or(end, |at| at + 1),
+            ':' if mutsu_syntax::regex_source_scan::declares_at(&chars, i) => {
+                end = crate::regex_code_nested::decl_clause_end(&chars, i);
+                // What is left of the `=` are the names, the rest is code.
+                let clause = &chars[i..end];
+                let names = clause.iter().position(|c| *c == '=').unwrap_or(clause.len());
+                for (at, sigil) in clause[..names].iter().enumerate() {
+                    if matches!(sigil, '$' | '@' | '%') {
+                        let name = clause[at + 1..names].iter().take_while(|c| is_word(c));
+                        declared.push((*sigil, name.collect()));
+                    }
+                }
+            }
             '<' if matches!(chars.get(end), Some('[' | '-' | '+')) => {
                 while chars.get(end).is_some_and(|c| *c != '>') {
                     end += if chars[end] == '\\' { 2 } else { 1 };
@@ -797,8 +811,10 @@ fn pattern_variables(pattern: &str) -> Vec<(char, String)> {
                 let separates = ch == '%' && !matches!(before, '|' | '&' | '[' | '(');
                 if chars.get(start).is_some_and(|c| c.is_alphabetic() || *c == '_') {
                     let len = chars[start..].iter().take_while(|c| is_word(c)).count();
-                    if twigil != Some(&'?') && !separates {
-                        found.push((ch, chars[end..start + len].iter().collect()));
+                    let name: String = chars[end..start + len].iter().collect();
+                    let variable = (ch, name);
+                    if twigil != Some(&'?') && !separates && !declared.contains(&variable) {
+                        found.push(variable);
                     }
                     end = start + len;
                 }

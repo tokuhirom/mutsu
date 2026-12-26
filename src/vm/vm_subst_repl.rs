@@ -176,20 +176,12 @@ impl Interpreter {
         let saved_topic = self.env().get("_").cloned();
         let mut args = vec![match_obj];
         if let ValueView::Sub(data) = thunk.view() {
-            args.extend(data.params.iter().skip(1).map(|name| {
-                let vars = caps
-                    .spans
-                    .as_ref()
-                    .map(crate::runtime::RegexCaptures::regex_vars);
-                // A constant is kept under its spelling.
-                vars.and_then(|vars| {
-                    vars.get(name).or_else(|| {
-                        crate::term_names::term_spelling(name).and_then(|term| vars.get(term))
-                    })
-                })
-                .cloned()
-                .unwrap_or_else(|| Value::package(crate::sym!("Any")))
-            }));
+            args.extend(
+                data.params
+                    .iter()
+                    .skip(1)
+                    .map(|name| self.pattern_variable_value(caps.spans.as_ref(), name)),
+            );
         }
         let result = self.call_value(thunk.clone(), args);
         if let Some(topic) = saved_topic {
