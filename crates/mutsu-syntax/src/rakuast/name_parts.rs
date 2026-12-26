@@ -426,7 +426,8 @@ pub(super) fn finish_rule(
     tree: &crate::regex_tree::RegexTree,
     body: &[crate::ast::Stmt],
 ) {
-    if let Some(written) = tree.name_written.map(|name| name.as_str()) {
+    let written = tree.name_written.as_str();
+    if !written.is_empty() {
         set_written_name(names, node, &name.resolve(), written);
     }
     super::regex_declaration::retain_source(node, body);
