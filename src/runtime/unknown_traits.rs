@@ -189,6 +189,9 @@ struct UnknownTraits<'a> {
     interp: &'a Interpreter,
     handlers: Handlers,
     declared: Handlers,
+    /// For the code of an `EVAL`: the handlers the code around it can reach,
+    /// gathered when a trait is not one of the unit's.
+    outer: Option<std::cell::OnceCell<Handlers>>,
     /// The types the unit declares.
     own_types: HashSet<String>,
     line: i64,
@@ -217,7 +220,20 @@ impl UnknownTraits<'_> {
             && !name.starts_with("DEPRECATED:")
             && !crate::qualified::is_qualified_str(name)
             && !self.own_types.contains(name)
-            && !(name.starts_with(char::is_uppercase) && self.interp.may_name_declaration_type(name))
+            && !((self.outer.is_some() || name.starts_with(char::is_uppercase))
+                && self.interp.may_name_declaration_type(name))
+            && !self.outer_takes(name)
+    }
+
+    /// Whether a handler of the code around an `EVAL` may take the trait.
+    // Cost: O(1), once O(f) to gather them, f = registered routines.
+    fn outer_takes(&self, name: &str) -> bool {
+        let Some(outer) = &self.outer else {
+            return false;
+        };
+        let outer = outer.get_or_init(|| self.interp.reachable_is_handlers());
+        // NativeCall's own traits are applied without a handler.
+        outer.open || outer.taken.contains(name) || NATIVE_TRAITS.contains(&name)
     }
 
     /// An unknown trait of a type is taken for a parent.
@@ -378,6 +394,48 @@ impl Interpreter {
     /// Refuses a mainline with a trait nothing takes, at its declaration.
     // Cost: O(n), n = size of the unit's AST.
     pub(crate) fn check_mainline_unknown_traits(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
+        self.check_unknown_traits(stmts, false)
+    }
+
+    /// The same for the code of an `EVAL`, which reaches the handlers of the
+    /// code around it too (#24578).
+    // Cost: O(n), n = size of the unit's AST; O(f) more, f = registered
+    // routines, when a trait is not one of the unit's or of the setting.
+    pub(super) fn check_eval_unknown_traits(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
+        self.check_unknown_traits(stmts, true)
+    }
+
+    /// The `trait_mod:<is>` handlers registered now, by the traits they take.
+    /// One the registry does not hold (an import bound in a block, or by a
+    /// `sub EXPORT`) may take any.
+    // Cost: O(f), f = registered routines.
+    fn reachable_is_handlers(&self) -> Handlers {
+        let family = crate::sym!("trait_mod:<is>");
+        let mut handlers = Handlers {
+            open: self.imported_trait_dispatcher(family.as_str()).is_some()
+                || self.lexical_trait_dispatcher(family).is_some(),
+            ..Default::default()
+        };
+        for (key, def) in self.types.routines().functions.iter_materialized() {
+            if dispatch_resolve::function_key_base_sym(*key) == family {
+                handlers.add(&def.param_defs);
+            }
+        }
+        handlers
+    }
+
+    /// The `is` traits a declaration in the code of an `EVAL` may name, or
+    /// `None` when they are not all known.
+    // Cost: O(n + f), n = size of the unit's AST, f = registered routines.
+    pub(super) fn eval_is_traits(&self, stmts: &[Stmt]) -> Option<HashSet<String>> {
+        let mut taken = unit_is_traits(stmts)?;
+        let outer = self.reachable_is_handlers();
+        taken.extend(outer.taken);
+        (!outer.open).then_some(taken)
+    }
+
+    // Cost: as its two callers.
+    fn check_unknown_traits(&self, stmts: &[Stmt], in_eval: bool) -> Result<(), RuntimeError> {
         let mut handlers = Handlers::default();
         walk_stmts(&mut handlers, stmts);
         if handlers.open {
@@ -387,6 +445,7 @@ impl Interpreter {
             interp: self,
             handlers,
             declared: Handlers::default(),
+            outer: in_eval.then(Default::default),
             own_types: crate::runtime::eval_check::unit_declared_types(stmts).types,
             line: 0,
             found: None,

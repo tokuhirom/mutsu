@@ -118,6 +118,9 @@ impl Interpreter {
             return calls;
         }
         self.check_eval_all(stmts, imports_unseen)?;
+        if !imports_unseen {
+            self.check_eval_unknown_traits(stmts)?;
+        }
         self.check_type_capture_inheritance(stmts)
     }
 

@@ -11,3 +11,6 @@ program's own `trait_mod:<is>` or class of such a name is used (#24573).
 - `unit class C is foo;` no longer ignores the trait, and
   `unit grammar G is export;` (or `is rw`, `is hidden`, `is repr(...)`) works.
 - `class C is Marked(3) { }` parses: a capitalized trait may take an argument.
+- The code of an `EVAL` is judged too, before it starts. It used to accept
+  `method f is foo { }` in a class, and to refuse the other unknown traits and
+  parents only when their declaration ran (#24578).
