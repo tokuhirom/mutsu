@@ -67,8 +67,8 @@ pub fn classify_base_op(op: &str) -> OpPrecedence {
         s = rest;
     }
     match s {
-        "*" | "/" | "%" | "gcd" | "lcm" | "~&" => OpPrecedence::Multiplicative,
-        "+" | "-" | "~|" | "~^" => OpPrecedence::Additive,
+        "*" | "/" | "%" | "gcd" | "lcm" | "~&" | "?&" => OpPrecedence::Multiplicative,
+        "+" | "-" | "~|" | "~^" | "?|" | "?^" => OpPrecedence::Additive,
         "~" => OpPrecedence::Concatenation,
         "==" | "!=" | "=:=" | "!=:=" | "<" | ">" | "<=" | ">=" | "<=>" | "===" | "eq" | "ne"
         | "lt" | "gt" | "le" | "ge" | "leg" | "cmp" | "coll" | "unicmp" | "~~" | "%%" => {

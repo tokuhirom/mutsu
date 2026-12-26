@@ -584,9 +584,9 @@ fn try_custom_infix_word_plain<'a>(
     Ok(Some(rest))
 }
 
-/// Parse a comma-separated list of range_expr, returning (rest, items).
+/// Parse a comma-separated list of structural_expr, returning (rest, items).
 pub fn parse_comma_list_of_range_raw<'a>(input: &'a str) -> PResult<'a, Vec<Expr>> {
-    let (r, first) = range_expr(input)
+    let (r, first) = structural_expr(input)
         .map_err(|err| enrich_expected_error(err, "expected expression", input.len()))?;
     let mut items = vec![first];
     let mut r = r;
@@ -600,7 +600,7 @@ pub fn parse_comma_list_of_range_raw<'a>(input: &'a str) -> PResult<'a, Vec<Expr
         if r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']']) {
             break;
         }
-        if let Ok((r3, next)) = range_expr(r2) {
+        if let Ok((r3, next)) = structural_expr(r2) {
             items.push(next);
             r = r3;
         } else {
@@ -610,11 +610,11 @@ pub fn parse_comma_list_of_range_raw<'a>(input: &'a str) -> PResult<'a, Vec<Expr
     Ok((r, items))
 }
 
-/// Parse a comma-separated list of range_expr, returning `(rest, Vec<Expr>)`.
+/// Parse a comma-separated list of structural_expr, returning `(rest, Vec<Expr>)`.
 /// The precedence level at which a list-infix operator (Z/X/meta/`...`) parses
 /// its operands.
 ///
-/// - `Range`: the historical tight level (`range_expr`). Used for list-infix in
+/// - `Range`: the historical tight level (`structural_expr`). Used for list-infix in
 ///   call-argument / feed contexts, where the loosest binding is handled by the
 ///   post-parse comma lift instead.
 /// - `Item(mode)`: the correct "item" level (`item_expr` at `mode`), i.e.
@@ -631,7 +631,7 @@ impl ListInfixOperand {
     /// Parse a single list-infix operand at this level.
     pub fn parse_single<'a>(self, input: &'a str) -> PResult<'a, Expr> {
         match self {
-            ListInfixOperand::Range => range_expr(input),
+            ListInfixOperand::Range => structural_expr(input),
             ListInfixOperand::Item(mode) => super::assign::item_assignment_rhs(input, mode),
         }
     }

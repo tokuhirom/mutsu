@@ -60,8 +60,8 @@ mod redeclared_type;
 mod visit;
 
 pub use errors::{
-    NO_BIND_TARGET, core_term_rebind, non_placeholder_error, scope_diagnostic_error,
-    term_rebind_error,
+    NO_BIND_TARGET, core_term_rebind, infix_after_routine_error, non_placeholder_error,
+    scope_diagnostic_error, term_rebind_error,
 };
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
