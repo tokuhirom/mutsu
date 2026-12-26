@@ -381,7 +381,9 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     if bits & name_bits::SECOND != 0
         && args.len() > 1
         && let Some(second) = positional(args, 1)
-        && (matches!(second.view(), ValueView::Whatever) || is_list(&second))
+        // The length of `.substr($from, *)` may be a `Whatever`.
+        && (matches!(second.view(), ValueView::Whatever) && has_position(method)
+            || is_list(&second))
     {
         return true;
     }
@@ -464,7 +466,7 @@ impl Interpreter {
             return None;
         }
         // A `Supply`'s methods are its own, not multis.
-        if self.type_matches_value("Supply", target) {
+        if !target.is_str_value() && self.type_matches_value("Supply", target) {
             return (crate::sym_in!(method, "max" | "min" | "minmax")
                 && !self.type_matches_value("Callable", &first))
             .then(|| self.typecheck_binding_parameter_failure("&by", "Callable", &first));

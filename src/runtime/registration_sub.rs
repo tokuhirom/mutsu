@@ -358,12 +358,28 @@ impl Interpreter {
     /// (#16686, #16694).
     // Cost: O(d), d = routine-stack depth.
     pub(crate) fn in_block_of_eval_unit(&self) -> bool {
-        self.env
+        if !self
+            .env
             .get("__mutsu_in_eval")
             .is_some_and(|v| v.truthy())
-            && (!self.routine_stack.is_empty()
-                || self.block_scope_depth > self.module.eval_unit_block_depth)
-            && self.routine_stack.iter().all(|f| f.is_block)
+            || (self.routine_stack.is_empty()
+                && self.block_scope_depth <= self.module.eval_unit_block_depth)
+        {
+            return false;
+        }
+        let depth = self.module.eval_unit_routine_depth;
+        let mut frames = self.routine_stack.iter();
+        // The block that calls `EVAL` counts by where it is written: a routine
+        // may run it (`w({ EVAL ... })`, #24254).
+        let written_at_mainline = self.routine_stack.len() > depth
+            && depth
+                .checked_sub(1)
+                .and_then(|caller| frames.clone().nth(caller))
+                .is_some_and(|caller| caller.is_block && caller.outer_id == 0);
+        if written_at_mainline {
+            return frames.skip(depth).all(|f| f.is_block);
+        }
+        frames.all(|f| f.is_block)
     }
 
     /// Whether the running code is the top level of an `EVAL` unit (not a block

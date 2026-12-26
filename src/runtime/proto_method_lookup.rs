@@ -110,6 +110,92 @@ impl Interpreter {
         !(proto.body.is_empty() || super::dispatch_proto_rewrite::is_only_star_block(&proto.body))
     }
 
+    /// Runs the `proto method` `method` that `class` or its MRO declares, for a
+    /// call that starts at `class` and not at the invocant's own class
+    /// (`callsame`, `.*m`, `.Parent::m`). `None` when no proto governs the
+    /// candidates there or it has no body of its own.
+    // Cost: O(1) when no proto method of the name exists; otherwise the call.
+    pub(super) fn run_proto_from_class(
+        &mut self,
+        invocant: &Value,
+        class: &str,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (owner, proto) = self.lookup_proto_method(class, method)?;
+        if !Self::proto_has_own_body(&proto) {
+            return None;
+        }
+        Some(self.run_proto_method(
+            invocant.clone(),
+            class,
+            &owner,
+            method,
+            args.to_vec(),
+            proto,
+        ))
+    }
+
+    /// The class whose `proto method` with a body of its own governs the
+    /// `multi` candidate `def` of `owner`.
+    // Cost: O(1) when no proto method of the name exists (memoized lookup).
+    fn proto_body_owner(&mut self, owner: Symbol, def: &MethodDef, method: &str) -> Option<String> {
+        if !def.is_multi {
+            return None;
+        }
+        let (proto_owner, proto) = self.lookup_proto_method(owner.as_str(), method)?;
+        Self::proto_has_own_body(&proto).then_some(proto_owner)
+    }
+
+    /// Puts the candidates of a deferral chain that another `proto method` than
+    /// the winner's governs behind that proto ([`DeferralEntry::Proto`]).
+    // Cost: O(1) when no proto method of the name exists; otherwise O(c),
+    // c = candidates of the chain.
+    pub(super) fn put_candidates_behind_protos(
+        &mut self,
+        winner: Option<&(Symbol, Arc<MethodDef>)>,
+        method: &str,
+        chain: Vec<DeferralEntry>,
+    ) -> Vec<DeferralEntry> {
+        if !self
+            .types
+            .registry()
+            .has_proto_method_named(Symbol::intern(method))
+        {
+            return chain;
+        }
+        let mut running =
+            winner.and_then(|(owner, def)| self.proto_body_owner(*owner, def, method));
+        let mut out: Vec<DeferralEntry> = Vec::with_capacity(chain.len());
+        let mut behind = false;
+        for entry in chain {
+            let DeferralEntry::Candidate { owner, def, .. } = &entry else {
+                out.push(entry);
+                behind = false;
+                continue;
+            };
+            let owner = *owner;
+            let governing = self.proto_body_owner(owner, def, method);
+            if governing != running {
+                running = governing.clone();
+                behind = governing.is_some();
+                if behind {
+                    out.push(DeferralEntry::Proto {
+                        class: owner,
+                        name: method.to_string(),
+                        candidates: vec![entry],
+                    });
+                    continue;
+                }
+            }
+            match out.last_mut() {
+                Some(DeferralEntry::Proto { candidates, .. }) if behind => candidates.push(entry),
+                _ => out.push(entry),
+            }
+        }
+        out
+    }
+
     /// How a call of the `proto method` `method_name` that `class_name`'s MRO
     /// finds proceeds. It is transparent when a call through it dispatches exactly as the multi
     /// candidates would without it, so the call may take the ordinary multi

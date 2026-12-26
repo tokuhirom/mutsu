@@ -1601,7 +1601,7 @@ impl RegexParser<'_> {
                         let mut token = span_tokens.pop().unwrap();
                         token.quant = quant;
                         token.frugal = frugal;
-                        token.ratchet = commits.unwrap_or(token.ratchet);
+                        token.ratchet = commits.unwrap_or(token.ratchet && !frugal);
                         token.separator = separator;
                         tokens.push(token);
                     } else if !span_tokens.is_empty() {
@@ -1619,7 +1619,7 @@ impl RegexParser<'_> {
                             hash_capture: None,
                             secondary_named_capture: None,
                             force_list_capture: false,
-                            ratchet: commits.unwrap_or(ratchet),
+                            ratchet: commits.unwrap_or(ratchet && !frugal),
                             frugal,
                             separator,
                             from_runtime_interpolation: true,
@@ -4615,7 +4615,9 @@ impl RegexParser<'_> {
                                                                     hash_capture: None,
                                                                     secondary_named_capture: None,
                                                                     force_list_capture: false,
-                                                                    ratchet: false,
+                                                                    // `ident` is a token: it gives no
+                                                                    // character back.
+                                                                    ratchet: true,
                                                                     frugal: false,
                                                                     separator: None,
                                                                     from_runtime_interpolation:
@@ -5299,7 +5301,9 @@ impl RegexParser<'_> {
                     };
                     colon_mark = Some(commits);
                     commits
-                } else if explicit_greedy {
+                } else if explicit_greedy || (token_frugal && !starstar_ratchet) {
+                    // A written `!` or `?` is the term's own backtracking
+                    // mark, stronger than the `:ratchet` around it.
                     false
                 } else if starstar_ratchet {
                     true

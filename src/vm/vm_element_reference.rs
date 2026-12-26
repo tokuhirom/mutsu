@@ -115,6 +115,42 @@ impl Interpreter {
         self.element_reference(target, index, is_positional)
     }
 
+    /// Replace an unshaped Array and the plain `Int` position of one of its
+    /// elements on top of the stack by the element's container; `false` with
+    /// nothing changed for any other target and index.
+    // Cost: O(1).
+    pub(super) fn take_array_element_cell(&mut self) -> bool {
+        let [.., target, index] = self.stack.as_slice() else {
+            return false;
+        };
+        let ValueView::Int(position) = index.view() else {
+            return false;
+        };
+        let ValueView::Array(items, kind) = target.view() else {
+            return false;
+        };
+        let Ok(position) = usize::try_from(position) else {
+            return false;
+        };
+        // A lazy array is read as far as it has got: a position in it is there.
+        // Another thread may be moving the items, which the general path locks.
+        if kind.is_immutable_list()
+            || crate::value::container_lock::multi_mutator_threads_live()
+            || items
+                .get(position)
+                .is_none_or(crate::runtime::native_pos_ref::is_native_pos_ref)
+            || crate::value::shaped_array::is_shaped_array(target)
+        {
+            return false;
+        }
+        let Some(cell) = target.array_slot_ref(position, true) else {
+            return false;
+        };
+        self.stack.truncate(self.stack.len() - 2);
+        self.stack.push(cell);
+        true
+    }
+
     /// [`Self::element_reference`] of the target and the index on top of the
     /// stack, which it takes when it answers one.
     // Cost: as `element_reference`.

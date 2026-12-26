@@ -68,6 +68,7 @@ impl Interpreter {
             | OpCode::Itemize
             | OpCode::ItemizeArg
             | OpCode::ItemizeVar { .. }
+            | OpCode::ListInfixItem { .. }
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
             | OpCode::MakeListSlip(..)

@@ -215,7 +215,14 @@ impl Interpreter {
                 let (root, mut mixed) = if local || non_transitive {
                     (class_name.clone(), Vec::new())
                 } else {
-                    self.types.mixin_class_walk_receiver(class_name.clone())
+                    let mut root = class_name.clone();
+                    let mut mixed = Vec::new();
+                    while let Some(mut recipe) = self.types.published_mixins.lookup(&root) {
+                        recipe.roles.reverse();
+                        self.push_mixed_in_roles(recipe.roles, &[], false, &mut mixed);
+                        root = recipe.base;
+                    }
+                    (root, mixed)
                 };
                 let mut base = self.collect_roles_for_class(&root, local, non_transitive, is_instance);
                 mixed.append(&mut base);
@@ -238,13 +245,12 @@ impl Interpreter {
             for mixins in &layers {
                 mixed_arguments.extend(crate::value::types::mixin_role_values(mixins));
             }
-            let mut mixed: Vec<String> = layers
-                .iter()
-                .rev()
-                .flat_map(|mixins| {
-                    crate::value::types::mixin_roles_applied_last_first(mixins, &class_name)
-                })
-                .collect();
+            let mut mixed: Vec<String> = Vec::new();
+            for mixins in layers.iter().rev() {
+                let direct = crate::value::types::mixin_roles_applied_last_first(mixins, &class_name);
+                let keys = super::methods_mixin_dispatch::mixin_roles_newest_first(mixins);
+                self.push_mixed_in_roles(direct, &keys, local || non_transitive, &mut mixed);
+            }
             mixed.append(&mut roles);
             roles = mixed;
         }
@@ -478,6 +484,33 @@ impl Interpreter {
     }
 
 
+
+    /// Adds the roles `direct` of one mixin to `roles`, each followed by the
+    /// roles it does unless `direct_only`. `keys` are the names the registry
+    /// has for those in `direct` that are written as the program names them.
+    // Cost: O(r + d * k), r = the roles reachable from `direct`, d and k = the
+    // lengths of `direct` and `keys`.
+    fn push_mixed_in_roles(
+        &self,
+        direct: Vec<String>,
+        keys: &[String],
+        direct_only: bool,
+        roles: &mut Vec<String>,
+    ) {
+        if direct_only {
+            roles.extend(direct);
+            return;
+        }
+        for role in direct {
+            let mut seen = std::collections::HashSet::from([role.clone()]);
+            let key = keys.iter().find(|key| {
+                key.contains('\0') && crate::value::user_facing_type_name(key) == role.as_str()
+            });
+            let key = key.unwrap_or(&role).clone();
+            roles.push(role);
+            self.collect_transitive_roles(&key, roles, &mut seen);
+        }
+    }
 
     fn collect_transitive_roles(
         &self,

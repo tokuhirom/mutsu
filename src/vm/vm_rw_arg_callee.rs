@@ -214,6 +214,8 @@ impl Interpreter {
                     }
                     // The core `pair($key, \value)` keeps the container.
                     _ if name == "pair" => index == 1,
+                    // The rows of `zip(@a[0], 5)` hold the element's container.
+                    _ if crate::vm::vm_zip_rows::reads_columns(&name) => true,
                     Some(callee) => code_value_binds_container_at(&callee, positional),
                     None => false,
                 }

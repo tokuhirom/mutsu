@@ -87,6 +87,36 @@ impl Interpreter {
         Ok(Self::itemize_attr_store_value(attr.sigil, value))
     }
 
+    /// What the `@` or `%` attribute `attr` of the role `role_name` holds once
+    /// its default gave `value`: an Array or a Hash of its own, of the declared
+    /// element type `constraint`.
+    // Cost: O(e), e = elements of `value`.
+    pub(super) fn role_default_container(
+        &mut self,
+        role_name: &str,
+        attr: &ClassAttributeDef,
+        constraint: Option<String>,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let sigil = attr.sigil;
+        // The declaration made the array of a declared shape already.
+        if attr.declared_shape.is_some() {
+            return Ok(value);
+        }
+        let source = self.class_attr_assignment_source(constraint.as_deref(), sigil, value)?;
+        let contents = crate::runtime::methods_signature::coerce_attr_value_by_sigil(source, sigil);
+        match constraint {
+            Some(constraint) => self.finalize_typed_container_attr(
+                Some(Symbol::intern(role_name)),
+                &attr.name,
+                sigil,
+                &constraint,
+                contents,
+            ),
+            None => Ok(contents),
+        }
+    }
+
     /// `value` as an assignment to the accessor of the attribute `attr`, which
     /// the role `role_name` mixed in, stores it (`$n.x = value`).
     // Cost: as [`Self::role_supplied_attr_value`]; O(e) for an `@` attribute
