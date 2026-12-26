@@ -189,9 +189,21 @@ impl Compiler {
             self.local_map.keys().filter(in_scope).filter_map(|key| {
                 key.strip_prefix(crate::term_names::TERM_PREFIX)
                     .filter(|name| !name.is_empty())
-                    .filter(|name| !shadows(name))
+                    .filter(|name| !shadows(name) && !self.type_body_declares_term(name))
                     .map(str::to_string)
             }),
+        );
+        // A constant whose value is known is that value in the method, as it is
+        // in a sub, and one of a scope further out is read by its term key.
+        method_compiler.outer_constant_values = self.visible_constant_values();
+        method_compiler
+            .outer_constant_values
+            .retain(|name, _| !shadows(&name.as_str()));
+        method_compiler.enclosing_term_constants.extend(
+            self.enclosing_term_constants
+                .iter()
+                .filter(|name| !shadows(&name.as_str()) && !self.type_body_declares_term(name))
+                .cloned(),
         );
         method_compiler.class_body_static_code_vars = self.class_body_static_code_vars.clone();
         method_compiler.native_attributes = std::sync::Arc::clone(&self.native_attributes);

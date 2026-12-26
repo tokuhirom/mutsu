@@ -243,13 +243,15 @@ impl Compiler {
         names
     }
 
-    /// The routines and code variables of the scopes around a regex literal
-    /// that its code may call, by `&name`: the code is compiled when it first
+    /// The routines, code variables and terms (`constant c`, `my \c`) of the
+    /// scopes around a regex literal that its code may name, the former by
+    /// `&name` and a term by its key: the code is compiled when it first
     /// runs, wherever the regex is matched, so the literal holds their
     /// bindings as a closure would. A name the pattern merely mentions is
     /// captured too, which costs an entry and changes nothing.
     // Cost: O(1) for a pattern without a block or an interpolation, else
-    // O(n * p), n = the routines and code variables in scope, p = `pattern`.
+    // O(n * p), n = the routines, code variables and terms in scope, p =
+    // `pattern`.
     pub(super) fn regex_code_routine_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
         if !pattern.contains(['{', '(']) {
             return Vec::new();
@@ -275,8 +277,25 @@ impl Compiler {
                 captures.push((Symbol::intern(&amp), crate::opcode::LEXSUB_BINDING));
             }
         }
+        let terms = [
+            &self.sigilless_locals,
+            &self.enclosing_sigilless,
+            &self.constant_vars_in_scope,
+            &self.enclosing_term_constants,
+        ];
+        for name in terms.into_iter().flatten() {
+            if contains_word(pattern, name) {
+                let key = crate::term_names::term_key(name);
+                let slot = self.local_map.get(key.as_str()).copied();
+                captures.push((
+                    Symbol::intern(&key),
+                    slot.unwrap_or(crate::opcode::NOT_A_LOCAL),
+                ));
+            }
+        }
         // A set's order must not reach the compiled code.
-        captures.sort_by_key(|(amp, _)| amp.as_str());
+        captures.sort_by_key(|(name, _)| name.as_str());
+        captures.dedup();
         captures
     }
 

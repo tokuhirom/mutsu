@@ -42,7 +42,7 @@ impl Interpreter {
     /// sub keeps it in a table of its own, a closure or a method in the env
     /// tier of its frame.
     // Cost: O(f), f = the routine's captured cells.
-    fn captured_variable(&self, name: Symbol) -> Option<Value> {
+    pub(super) fn captured_variable(&self, name: Symbol) -> Option<Value> {
         let cell = self.lexsub_call_cell(name).cloned().or_else(|| {
             let (_, cells) = self.active_unit_lexical_entry()?;
             cells.get(name.as_str()).cloned()
@@ -59,7 +59,9 @@ impl Interpreter {
             }
             None => return None,
         };
-        cell.is_container_ref().then_some(cell)
+        // A term (`constant c`, `my \c`) never changes, so its plain value is
+        // as good as a cell.
+        (cell.is_container_ref() || name.as_str().starts_with('\\')).then_some(cell)
     }
 
     /// [`Self::captured_variable`] for a method of the package `owner`, `None`

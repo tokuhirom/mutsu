@@ -303,7 +303,9 @@ impl Interpreter {
     // hashed probes.
     fn enum_key_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
         let own = code.written_type_word(name_idx)?;
-        let (ty, key) = own.rsplit_once("::").filter(|(ty, _)| ty.contains('\u{0}'))?;
+        let (ty, key) = own
+            .rsplit_once("::")
+            .filter(|(ty, _)| ty.contains('\u{0}'))?;
         let term = crate::runtime::term_names::term_key_sym(code.const_sym(name_idx));
         if self.env().get_sym(term).is_some() {
             return None;

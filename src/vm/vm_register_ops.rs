@@ -198,6 +198,12 @@ impl Interpreter {
             // routine's own compunit are authoritative over `env`, which does
             // not hold them once the declaring block (or module load) is done.
             let Some(v) = from_local
+                // A term is the one the running routine captured, not that of
+                // a block which calls the routine.
+                .or_else(|| {
+                    name.starts_with(crate::term_names::TERM_PREFIX)
+                        .then(|| self.captured_variable(*sym))?
+                })
                 .or_else(|| {
                     self.escaping_our_read(name.as_str())
                         .filter(|v| !v.is_nil())

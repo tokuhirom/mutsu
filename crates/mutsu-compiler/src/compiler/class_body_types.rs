@@ -198,7 +198,11 @@ impl Compiler {
             // The chunk of an attribute's or a parameter's default has the
             // scopes around it apart.
             let apart = self.enclosing_scopes.len() < declared.frames_around;
-            let around = if apart { self.declaring_scopes.as_slice() } else { &[] };
+            let around = if apart {
+                self.declaring_scopes.as_slice()
+            } else {
+                &[]
+            };
             if around.len() + self.enclosing_scopes.len() < declared.frames_around {
                 return None;
             }

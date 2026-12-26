@@ -262,6 +262,40 @@ impl Compiler {
             && !self.enclosing_sigilless.contains(name)
     }
 
+    /// The enum declaration `stmt` with each value that names a constant of the
+    /// scopes around it (`enum E (a => c)`) replaced by what that holds: the
+    /// registration evaluates the values in the scope of whoever runs it.
+    // Cost: O(d), d = the size of the declaration.
+    pub(super) fn with_known_enum_values(&self, stmt: &crate::ast::Stmt) -> crate::ast::Stmt {
+        let mut stmt = stmt.clone();
+        if let crate::ast::Stmt::EnumDecl { variants, .. } = &mut stmt {
+            for value in variants.iter_mut().filter_map(|(_, value)| value.as_mut()) {
+                if let crate::ast::Expr::BareWord(name) = value
+                    && let Some(known) = self.constant_value(name)
+                {
+                    *value = crate::ast::Expr::Literal(known.clone().into());
+                }
+            }
+        }
+        stmt
+    }
+
+    /// Whether the class or role whose body is being compiled may declare the
+    /// term `name` itself: a constant, a sigil-less variable, a parameter of the
+    /// role or a key of an enum. A `$name` counts too, as the two are not told
+    /// apart here.
+    // Cost: O(|name| + p), p = the role's type parameters.
+    pub(super) fn type_body_declares_term(&self, name: &str) -> bool {
+        self.type_body_scope.as_ref().is_some_and(|frame| {
+            frame.contains_key(name) || frame.contains_key(&crate::term_names::term_key(name))
+        }) || self.role_type_param_names.iter().any(|param| {
+            param
+                .strip_prefix(crate::term_names::TERM_PREFIX)
+                .unwrap_or(param)
+                == name
+        }) || self.written_enum_key(name).is_some()
+    }
+
     /// Whether the bareword `name` reads a sigil-less constant declared in an
     /// enclosing scope (and not in this one): no binding of this scope takes
     /// the term over — a sigil-less local, a sigil-less binding of an
