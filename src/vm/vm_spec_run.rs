@@ -360,7 +360,8 @@ impl Interpreter {
     /// kind it has not passed yet, and remembers a kind that decides it;
     /// `None` (a bail, so the frame reports the failure) when the check
     /// fails or the kind does not decide it.
-    // Cost: O(1) for a remembered kind; the frame's return check otherwise.
+    // Cost: O(1) for a remembered kind; the frame's return check otherwise
+    // (each time for a spec that names a value).
     pub(super) fn spec_return_value(
         &mut self,
         spec: &SpecBody,
@@ -384,11 +385,15 @@ impl Interpreter {
         if spec.ret_kinds.iter().any(|k| k.load(Relaxed) == kind) {
             return Some(v);
         }
-        let root = target
-            .def
-            .return_type
-            .as_deref()
-            .and_then(|t| t.split(':').next())?;
+        let declared = target.def.return_type.as_deref()?;
+        // `--> True`, `--> Red` (an enum value): the result is that value
+        // whatever the body's is, so the body's kind says nothing.
+        if self.is_definite_return_spec(declared) {
+            return self
+                .finalize_planned_return(cc, target.def, target.owner, Ok(v))
+                .ok();
+        }
+        let root = declared.split(':').next()?;
         if !(kind_fixes_type_check(kind) || aggregate_kind_fixes_return(kind, root))
             || super::vm_spec_body_typed::value_decides_type(root)
             || self.types.registry().subsets.contains_key(root)

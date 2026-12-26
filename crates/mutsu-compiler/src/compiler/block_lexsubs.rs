@@ -305,7 +305,9 @@ impl Compiler {
         !self.enclosing_lexsubs.is_empty()
             && self.enclosing_lexsubs.contains(&name)
             && !self.scope_routine_decls.iter().any(|(_, d)| *d == name)
-            && !name.with_str(|n| self.local_map.contains_key(format!("&{n}").as_str()))
+            && !self
+                .local_map
+                .contains_key(crate::symbol::amp_sym(name).as_str())
     }
 
     /// Note that this chunk reads the enclosing block's routine `name`

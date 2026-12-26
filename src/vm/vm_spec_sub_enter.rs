@@ -114,7 +114,11 @@ impl Interpreter {
                 compiled_fns,
                 (name.as_str(), name),
                 None,
-                (true, resume),
+                super::vm_call_light::LightEntry {
+                    entered: true,
+                    spec_resume: resume,
+                    activation: None,
+                },
             );
         self.stack.truncate(base);
         Some(done)

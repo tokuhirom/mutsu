@@ -2,6 +2,7 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
+use crate::ast::RoutineDeclarator;
 use crate::light_closure_loops::slot_only_loop_variable;
 use crate::light_closure_methods::{
     LightMethodSite, captured_aggregate, captured_arg_sources, frame_free_builtin,
@@ -97,6 +98,11 @@ pub struct LightClosureShape {
     /// The body boxes a variable of its own under its name, which must not
     /// land in the caller's env.
     pub boxes_slots: bool,
+    /// The parameter slots the body stores into, one bit each. Each must be
+    /// an `is copy` parameter's.
+    pub written_params: u64,
+    /// The body makes closures, which capture the frame's env.
+    pub makes_closures: bool,
     /// Those of [`Self::named_captures`] the body writes. Each must be
     /// captured as a shared cell, so the store reaches the variable itself
     /// and nothing has to be copied back.
@@ -121,6 +127,33 @@ fn plain_routine_name(name: &str) -> bool {
         && (frame_free_builtin(name)
             || !(mutsu_syntax::builtin_functions::is_builtin_function(name)
                 || mutsu_syntax::core_routine_names::is_core_routine(name)))
+}
+
+/// The slot the op at `ip` stores into, or names on the way to a store by the
+/// op after it, for the scalar stores a light body may make.
+// Cost: O(1).
+fn param_store(cc: &CompiledCode, ip: usize) -> Option<u32> {
+    let (name_idx, slot) = match &cc.ops[ip] {
+        OpCode::PostIncrement(name_idx, Some(slot))
+        | OpCode::PostDecrement(name_idx, Some(slot))
+        | OpCode::PreIncrement(name_idx, Some(slot))
+        | OpCode::PreDecrement(name_idx, Some(slot)) => (*name_idx, *slot),
+        OpCode::CheckReadOnly(name_idx) | OpCode::CheckReadOnlyModify(name_idx) => {
+            let Some(OpCode::SetLocal(slot)) = cc.ops.get(ip + 1) else {
+                return None;
+            };
+            (*name_idx, *slot)
+        }
+        OpCode::SetLocal(slot) | OpCode::GetLocalMetaAssign { slot, .. } => {
+            let plain = cc
+                .local_sym(*slot as usize)
+                .is_some_and(|name| name.with_str(plain_scalar_name));
+            return plain.then_some(*slot);
+        }
+        _ => return None,
+    };
+    (names_slot(cc, name_idx, slot) && cc.const_sym(name_idx).with_str(plain_scalar_name))
+        .then_some(slot)
 }
 
 impl LightClosureShape {
@@ -168,7 +201,7 @@ impl LightClosureShape {
             || cc.eval_mainline_closure
             || cc.reads_args_array
             || cc.reads_args_hash
-            || (cc.reads_topic && !topic_is_param)
+            || (cc.reads_topic && !topic_is_param && names_own_topic(cc))
             || cc.locals.len() > 64
         {
             return None;
@@ -198,6 +231,10 @@ impl LightClosureShape {
         let mut named_captures = Vec::new();
         let mut reads_self = false;
         let (mut wraps_slot, mut boxes_slots) = (false, false);
+        let mut written_params = 0u64;
+        let (mut makes_closures, mut named_decls) = (false, false);
+        // Where the `given` blocks opened so far end.
+        let mut given_end = 0usize;
         let mut written_captures = Vec::new();
         // The slots declared so far, those an op named while they were not,
         // and the furthest target of the forward jumps so far.
@@ -254,6 +291,25 @@ impl LightClosureShape {
                 {
                     declared |= 1u64 << slot;
                 }
+                // One a closure of the body captures, or `my &g`: it has a
+                // home in the frame's tier as well, which such a body has.
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    dynamic: false,
+                    local_slot: Some(slot),
+                    type_follows: false,
+                    bind_declaration: false,
+                    reset: DeclReset::Fresh | DeclReset::SeedIfUnbound,
+                    ..
+                } if ip >= jump_target
+                    && names_slot(cc, *name_idx, *slot)
+                    && cc
+                        .const_sym(*name_idx)
+                        .with_str(|n| plain_scalar_name(n.strip_prefix('&').unwrap_or(n))) =>
+                {
+                    declared |= 1u64 << slot;
+                    named_decls = true;
+                }
                 // `my @b` and `my %h`, whose only home is the slot too.
                 OpCode::SetVarDynamic {
                     name_idx,
@@ -292,6 +348,63 @@ impl LightClosureShape {
                     needs_names = true;
                 }
                 OpCode::MakeHash(0) => {}
+                // `given $x { when 1 { ... } default { ... } }` over a parameter
+                // or a `my`. Its `$_` is a name in the frame's own tier.
+                OpCode::TagContainerRef(name_idx, Some(slot))
+                    if names_slot(cc, *name_idx, *slot)
+                        && matches!(
+                            cc.ops.get(ip + 1),
+                            Some(OpCode::Given { .. } | OpCode::DoGivenExpr { .. })
+                        ) => {}
+                OpCode::Given {
+                    body_end,
+                    pointy_param_idx: None,
+                    restore_outer_topic: false,
+                    has_pointy_topic_binding: false,
+                    topic_slot: None,
+                    ..
+                }
+                | OpCode::DoGivenExpr {
+                    body_end,
+                    restore_outer_topic: false,
+                    topic_slot: None,
+                    ..
+                } if !topic_param => {
+                    needs_names = true;
+                    given_end = given_end.max(*body_end as usize);
+                }
+                OpCode::When { .. } | OpCode::Default { .. } if ip < given_end => {}
+                OpCode::GetGlobal(name_idx, _)
+                    if ip < given_end && cc.const_sym(*name_idx).with_str(|n| n == "_") => {}
+                // A closure made by the body captures the frame's tier, which
+                // then answers lexicals as the full call's does. One with a
+                // `state` keys it by a scope this frame does not open.
+                OpCode::MakeLambda(_, Some(idx), _)
+                | OpCode::MakeBlockClosure(_, Some(idx))
+                | OpCode::MakeAnonSub(_, Some(idx), true)
+                | OpCode::MakeAnonSubParams(
+                    _,
+                    Some(idx),
+                    _,
+                    _,
+                    RoutineDeclarator::Block | RoutineDeclarator::PointyBlock,
+                ) if !topic_param
+                    && cc
+                        .closure_compiled_codes
+                        .get(*idx as usize)
+                        .is_some_and(|inner| inner.state_locals.is_empty()) =>
+                {
+                    makes_closures = true;
+                    needs_names = true;
+                }
+                // A store into a parameter's slot, which only an `is copy`
+                // parameter takes.
+                _ if let Some(slot) = param_store(cc, ip)
+                    && !slot_in(declared, slot) =>
+                {
+                    undeclared |= 1u64 << slot;
+                    written_params |= 1u64 << slot;
+                }
                 OpCode::SetLocalDecl { slot, .. } | OpCode::SetLocal(slot)
                     if slot_in(declared, *slot) => {}
                 OpCode::CheckReadOnly(name_idx) | OpCode::CheckReadOnlyModify(name_idx)
@@ -387,7 +500,15 @@ impl LightClosureShape {
                 // the assignment that may follow the call.
                 OpCode::MarkReadonlyRwTail => {}
                 OpCode::CaptureVarCell
-                    if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) => {}
+                    if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) =>
+                {
+                    // Handing out a slot's container puts its cell into the
+                    // env under the variable's name.
+                    boxes_slots |= matches!(
+                        cc.ops[ip - 1],
+                        OpCode::WrapVarRef { slot, .. } if slot != u32::MAX
+                    );
+                }
                 OpCode::Jump(target)
                 | OpCode::JumpIfFalse(target)
                 | OpCode::JumpIfTrue(target)
@@ -433,6 +554,13 @@ impl LightClosureShape {
                     upvalues.push(*index);
                     code_var_upvalues.push((*index, *name_idx));
                 }
+                // `&g(...)` on a `my &g` of the body.
+                OpCode::CallOnCodeVar {
+                    upvalue: None,
+                    local_slot: Some(slot),
+                    arg_sources_idx,
+                    ..
+                } if slot_in(declared, *slot) && call_args_unsourced(cc, *arg_sources_idx) => {}
                 // `&!name(...)` reads the attribute from the captured `self`.
                 OpCode::CallOnCodeVar {
                     name_idx,
@@ -457,6 +585,8 @@ impl LightClosureShape {
                     }
                 }
                 OpCode::Return if routine => {}
+                // The value of a routine that ends with a call.
+                OpCode::DerefContainer => {}
                 // The enclosing method's `self`.
                 OpCode::GetBareWordOverScalar(name_idx, _)
                     if cc.const_sym(*name_idx) == crate::sym!("self")
@@ -470,6 +600,14 @@ impl LightClosureShape {
                 OpCode::IndexArgRef(mark) => match &mark.mark.callee {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    // The call that follows resolves the same name.
+                    RwArgCallee::Named { name_idx }
+                        if cc.const_sym(*name_idx).with_str(plain_routine_name) =>
+                    {
+                        named_calls = true;
+                    }
+                    // The invocant is on the stack.
+                    RwArgCallee::Method { .. } => {}
                     // The binding of the `CallOnCodeVar` that follows.
                     RwArgCallee::CodeVar {
                         upvalue: Some(index),
@@ -485,6 +623,14 @@ impl LightClosureShape {
                 OpCode::SlipArgCells(slip) => match &slip.mark.callee {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    // The call that follows resolves the same name.
+                    RwArgCallee::Named { name_idx }
+                        if cc.const_sym(*name_idx).with_str(plain_routine_name) =>
+                    {
+                        named_calls = true;
+                    }
+                    // The invocant is on the stack.
+                    RwArgCallee::Method { .. } => {}
                     // The binding of the `CallOnCodeVar` that follows.
                     RwArgCallee::CodeVar {
                         upvalue: Some(index),
@@ -619,6 +765,16 @@ impl LightClosureShape {
         {
             return None;
         }
+        // `return` in a closure the body makes ends the routine it is written
+        // in, which the full call identifies.
+        if makes_closures && (routine || written_params != 0) || named_decls && !makes_closures {
+            return None;
+        }
+        // A block the body makes may read this frame's `$_`, which is there by
+        // name once the closure's capture is.
+        if cc.reads_topic && !topic_is_param && !makes_closures {
+            return None;
+        }
         upvalues.sort_unstable();
         upvalues.dedup();
         Some(LightClosureShape {
@@ -639,6 +795,8 @@ impl LightClosureShape {
             named_captures: named_captures.into_boxed_slice(),
             reads_self,
             boxes_slots,
+            written_params,
+            makes_closures,
             written_captures: written_captures.into_boxed_slice(),
             bare,
             routine,
@@ -781,4 +939,13 @@ fn plain_bare_word(name: &str) -> bool {
         && !name
             .split("::")
             .any(|part| part.is_empty() || part.contains(':'))
+}
+
+/// Whether `cc`'s own ops name `$_`, rather than those of a block nested in it
+/// ([`CompiledCode::reads_topic`] is set by either).
+// Cost: O(c), c = constants.
+fn names_own_topic(cc: &CompiledCode) -> bool {
+    cc.constants
+        .iter()
+        .any(|c| c.as_str().is_some_and(|s| s == "_"))
 }

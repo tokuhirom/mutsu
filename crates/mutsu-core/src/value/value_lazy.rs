@@ -228,29 +228,6 @@ impl LazyList {
         self.cat_pull.is_some()
     }
 
-    /// Whether iterating this list could hang or be unsafe to consume twice
-    /// right now (a live generator with no complete cache yet) — as opposed
-    /// to `is_genuinely_lazy()`, which answers `.is-lazy` and is also True for
-    /// an explicitly `lazy`-marked but ALREADY fully-cached, finite list
-    /// (`lazy 3,4,5`, or `(lazy ^2).cache`). `eqv` on two such same-type lazy
-    /// operands must throw ONLY when forcing could actually hang/misbehave —
-    /// a cache-only list (no coroutine/sequence_spec/etc, regardless of the
-    /// `lazy` marker) is safe to compare (roast S03-operators/eqv.t: "eqv
-    /// between identical lazy Seqs does not die" after `.cache`).
-    /// A `.map`/`.grep` pipe is only unsafe when its source chain does NOT
-    /// provably bottom out in a finite source: `gather { ... }.map(*+1)` is a
-    /// perfectly finite list, and raku answers `eqv` on two of them `True`
-    /// rather than throwing (measured). `pipe_bottoms_out_finite()` is the
-    /// same predicate the forcing dispatch paths already use to decide a pipe
-    /// is safe to drive to completion.
-    pub fn eqv_would_hang(&self) -> bool {
-        self.sequence_spec.is_some()
-            || (self.lazy_pipe.is_some() && !self.pipe_bottoms_out_finite())
-            || self.closure_seq.is_some()
-            || self.scan_spec.is_some()
-            || ((self.coroutine.is_some() || self.compiled_code.is_some()) && self.is_lazy_marked())
-    }
-
     /// Whether this list was produced from a `gather` block (carries the
     /// `__mutsu_lazylist_from_gather` env marker).
     pub fn is_from_gather(&self) -> bool {
@@ -352,8 +329,8 @@ impl LazyList {
         }
     }
 
-    /// Whether this list draws its elements from a gather that has not run
-    /// to its end: the gather itself, or a single-source pipe stage above
+    /// Whether this list draws its elements from a gather (or a `.map` /
+    /// `.grep`) that has not run to its end: the gather itself, or a single-source pipe stage above
     /// one. Such a list may never end (`gather { take $_ for 1..* }`), so a
     /// streaming method stages over it instead of forcing it (#22017).
     /// Multi-operand adaptors (zip, cross, concat, ...) answer `false`.
@@ -370,7 +347,7 @@ impl LazyList {
         drop(spec);
         match source.view() {
             ValueView::LazyList(ll) => ll.draws_on_open_gather(),
-            ValueView::Seq(body) => body.is_gather_source(),
+            ValueView::Seq(body) => body.is_gather_source() || body.is_map_grep_source(),
             _ => false,
         }
     }
@@ -601,7 +578,8 @@ impl LazyList {
     /// Whether this list is a `.cache`-returned view whose sink is a no-op
     /// (see the `cached_no_sink` field doc on `LazyList`).
     pub fn is_cached_no_sink(&self) -> bool {
-        self.cached_no_sink
+        // Neither does a `List` over an endless sequence (`(1..*).list`).
+        self.cached_no_sink || (self.list_context && self.sequence_spec.is_some())
     }
 
     /// Return a clone tagged as a `.cache`-returned view (no-op on sink).
