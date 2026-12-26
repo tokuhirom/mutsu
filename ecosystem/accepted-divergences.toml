@@ -149,19 +149,19 @@ is then False and test 6 takes the :all path. mutsu does not reproduce the cache
 [[divergence]]
 dist = "Jupyter::Chatbook"
 file = "t/05-autocomplete.rakutest"
-shape = { verdict = "die", ok = 10, nok = 0, first_failure = "X::InvalidCodepoint: Invalid surrogate codepoint 55296" }
+shape = { verdict = "die", ok = 10, nok = 0, first_failure = "An operation first awaited:" }
 issue = 14416
 reason = """the sandbox's autocomplete builds its candidate table with `(1 .. 0x1ffff).map({.chr})` \
 and filters the surrogates out afterwards by `.uniprop` (category Cs). rakudo keeps the surrogate \
 in a `Str` (`chr(0xD800).ord` is 55296); mutsu does not keep a surrogate in a `Str`, and \
-`chr(0xD800)` raises `X::InvalidCodepoint` at construction, as roast's `ord_and_chr.t` \
-(`dies-ok {chr(0xD800)}`) and S15 specify (ADR-12640 rejected, maintainer decision 2026-10-21, \
+`chr(0xD800)` raises `X::InvalidCodepoint` at construction (inside a `start` the test awaits), as \
+roast's `ord_and_chr.t` (`dies-ok {chr(0xD800)}`) and S15 specify (ADR-12640 rejected, maintainer decision 2026-10-21, \
 #14416)."""
 
 [[divergence]]
 dist = "Jupyter::Kernel"
 file = "t/05-autocomplete.rakutest"
-shape = { verdict = "die", ok = 10, nok = 0, first_failure = "X::InvalidCodepoint: Invalid surrogate codepoint 55296" }
+shape = { verdict = "die", ok = 10, nok = 0, first_failure = "An operation first awaited:" }
 issue = 14416
 reason = """same as Jupyter::Chatbook t/05-autocomplete.rakutest: the candidate table is built with \
 `(1 .. 0x1ffff).map({.chr})`, which includes the surrogates rakudo keeps in a `Str` and mutsu \
