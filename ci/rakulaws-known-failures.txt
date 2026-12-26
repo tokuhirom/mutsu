@@ -4,9 +4,6 @@
 #! too, else the issue of the cause (`-` when none is filed yet). A law that gave no result
 #! because its file ended early is listed like a broken one.
 both	S02-lexical-conventions/programs	pod markers may have unspace in them, when the pod stands in an unspace
-#24491	S02-lexical-conventions/spacing	a sub with the name of a statement: with parentheses it is called, before white space it is the statement
-#24491	S02-lexical-conventions/spacing	but not at a no-break space, nor at a character that only looks like one
-#24491	S02-lexical-conventions/spacing	unspace before (...), [...], {...}, <...> and a method, after a name, a long name or a type
 both	S02-literals/allomorph-use	<n/-d> is a Str: only the numerator takes a sign
 both	S02-literals/data-block	$=DATA is the same block, read line by line
 both	S02-literals/data-block	$=pod<DATA> is there, and gives its line
@@ -18,9 +15,11 @@ both	S02-magicals/compile-time	and described in words
 both	S02-magicals/compile-time	its name is one of those that the language knows
 both	S02-magicals/compile-time	whatever names the parts of a running program is signed: its signature is a Blob with bytes in it
 both	S02-magicals/variables-in-use	$*RAKU lists the kernels, distros and VMs it knows, the running ones among them
+#24603	S02-names-vars/names	a lexical: $x, ::<$x>, MY::<$x>, $MY::x, ::("\$x") and $::("x")
 both	S02-names-vars/names-in-use	and the metaobject itself when it is run
 both	S02-names-vars/names-in-use	or with a postcircumfix:<[ ]> method
 #23520	S02-names-vars/names-in-use	set in a BEGIN block, its first value is the one from there
+#24603	S02-names/default	CALLER::CALLER:: goes two callers up, DYNAMIC:: as far as needed
 both	S02-names/lookup	MY:: finds the built-ins too: the same routine
 both	S02-names/more-lookups	$*DYNAMIC::x is $*x, wherever it was declared, and undefined when it was not
 both	S02-names/more-lookups	$::{"bear"} and $::<bear> are $bear, as ::<$bear> is
@@ -33,12 +32,15 @@ both	S02-names/more-lookups	and MY::.{q[$*k]} finds and binds the dynamic variab
 both	S02-names/more-lookups	import PROCESS <%ENV> brings the environment in under its plain name
 both	S02-names/more-lookups	under 6.d MY:: in a block finds the variables and classes around it, by name and by key
 both	S02-names/programs	DYNAMIC:: by its name in a string finds a variable without the star, and the process variables with it
+both	S02-names/programs	DYNAMIC:: in a block in the spelling $DYNAMIC::x looks at the one who calls the block
 both	S02-names/programs	MY:: in an inner block binds a variable of the block around it
 #24491	S02-names/programs	OUTER:: and OUTERS:: go by the text and not by the caller
 both	S02-names/programs	binding through DYNAMIC:: binds in GLOBAL:: if the name is there, else in PROCESS::, and reads them in that order
 both	S02-names/programs	no strict holds in an EVAL inside it
 both	S02-names/pseudo-packages	DYNAMIC:: in a block looks at its callers and not at the scopes around it
+#24603	S02-names/pseudo-packages	DYNAMIC:: keeps x and $*x apart, and gives nothing for a name that is not there
 both	S02-names/pseudo-packages	DYNAMIC:: with the twigil goes on to GLOBAL:: and PROCESS::, without it not
+#24603	S02-names/six-e	a symbol put in OUR:: is seen from the root, with its value, and is one of the keys
 both	S02-types/allomorph	arithmetic uses the number, and gives a plain number
 both	S02-types/arrays-more	the exception for an index that is Inf or NaN is an X::Item that names it
 both	S02-types/list-cases	a negative number in a variable as a subscript
@@ -55,11 +57,10 @@ both	S02-types/more-types	for an optional one it stands for nothing: the type or
 #23589	S02-types/more-types	two Sets have no order, so » « between them is refused
 both	S02-types/native	a native array stores as a native variable does
 both	S02-types/native	negation wraps around
-#24491	S02-types/native-int	the types Roast declares variables of are all there
+both	S02-types/quanthash-cases-2	a bag or a mix: -Inf draws nothing
 #24491	S02-types/quanthash-cases-2	hyper operators with a set on one side refuse a list that has an order
 both	S02-types/quanthash-cases-2	nothing can be grabbed from an empty one: Nil
 both	S02-types/subset	a Capture is both Positional and Associative
-#24491	S02-types/type-cases	a deprecated sub and method are run, and the report names them
 both	S02-types/types-more	a Capture does Associative
 both	S02-types/types-more	a Capture does Positional
 #23516	S02-types/which	a package's Stash holds what is our, by name with sigil
@@ -129,6 +130,8 @@ both	S04-statements/leave-in-full	next and last end a do block, which then has n
 both	S04-statements/leave-in-full	redo begins the block again
 both	S04-statements/leave-in-full	so they do by its label
 both	S04-statements/leave-in-full	the LEAVE phasers run
+both	S04-statements/leave-in-full	with several it leaves them all
+both	S04-statements/leave-in-full	without a value it leaves nothing in a list
 #24491	S04-statements/programs	loops that are refused, with the type of the exception
 both	S05-capture/alias	@x= puts the matches into a variable, declared with my or our, and captures nothing
 both	S05-capture/captures	a block that writes to another name leaves an alias as it is
@@ -189,10 +192,7 @@ both	S06-multi/candidates-in-full	an inner multi with the signature of an outer 
 both	S06-multi/candidates-in-full	candidates that coerce to Complex, Num, Rat and Int take a string by what is written in it
 both	S06-multi/multi-in-full	a native variable goes to the int is rw candidate, a literal to the other
 both	S06-multi/multi-in-full	a proto of a reduction is called by the reduction, with all that follows it
-#24491	S06-multi/named-and-arity	candidates are told apart by positionals and required names
 both	S06-multi/proto	the signature of the proto is checked too
-#24491	S06-operator-overloading/circumfix	a postcircumfix stands after its operand, before every infix
-#24491	S06-operator-overloading/exported	what a module exports as an operator is one where the module is used, and only there
 both	S06-operator-overloading/odd-names	a prefix and a postfix that bind equally tight: assoc<left> takes the prefix first, assoc<right> the postfix
 both	S06-operator-overloading/odd-names	an infix named # is an operator where it is declared, and # is a comment elsewhere
 both	S06-operator-overloading/operators-in-full	and to the left without a trait
@@ -226,14 +226,9 @@ both	S09-typed-arrays/lists-of-type	@a.values of an array of a type is of that t
 #24491	S10-packages/basic	subsets and enums take long names too
 #24491	S10-packages/files	a class from a file is made, read, written and augmented as any other
 #24491	S10-packages/files	a package in a file: its subs by the long name, its exports by the short one, its our packages and not its my ones
-#24491	S10-packages/files	what a file exports is seen by the block that uses it and by no other
 #24491	S10-packages/precompiled	every module that does not forbid it is compiled ahead, with all the modules it needs
-#24491	S11-modules/files	sub EXPORT names what is brought, a type too
-#24491	S11-modules/files	what comes in a block goes with it: subs and classes
 both	S11-modules/inline-import	import (module B { ... }) imports what the module exports, and nothing else
-#24491	S11-modules/module	a unit module gives the rest of the file its name
 both	S12-attributes/inside	an array or hash attribute that is not rw cannot be assigned whole through its accessor
-#24491	S12-attributes/more	a method made outside the class reaches no private attribute
 both	S12-attributes/more	an array or hash attribute that is not rw refuses an assignment and keeps its elements
 both	S12-attributes/one-engine	a class that another one trusts reads and sets its private attributes as $object!Class::name
 both	S12-class/inside	the type object of an anonymous class is written as ()
@@ -272,6 +267,7 @@ both	S13-overloading/one-engine	there is one body: its state variable counts the
 #24491	S14-roles/composition	a lexical of a role is seen by its methods
 both	S14-roles/one-engine	what stands behind ;; in the parameters of a role is no part of its type
 both	S14-roles/parameterized	a role that names itself with its parameter
+#24603	S14-roles/six-e	those of a module keep the revision of the module, whatever program uses them
 both	S15-nfg/graphemes	and with a combining mark between the two
 both	S15-nfg/graphemes	emoji, flags, conjuncts, Hangul and prepended marks break as UAX #29 says
 both	S15-nfg/graphemes	every pair of classes breaks, or does not, as UAX #29 says
@@ -294,8 +290,6 @@ both	S16-filehandles/one-engine	a file that is younger than the program has an a
 both	S16-filehandles/one-engine	one that was there before has the age that its time gives, in days
 #24491	S16-io/dirs	indir runs a block with $*CWD there, gives its value, and comes back
 #24491	S16-io/junctions-and-slices	print, printf and sprintf of a Junction are done once for each of its states, and ask each for its Str once
-#24491	S16-io/lines	a byte order mark at the start of UTF-8 is taken off
-#24491	S16-io/words-split-comb	a file of pieces joined by a separator: split gives the pieces, comb the separators
 both	S16-unfiled/rebindstdhandles	once $*OUT is bound back, a lexical one is seen by what is called, as before
 both	S16-unfiled/rebindstdhandles	what is noted or warned goes where $*ERR is bound
 both	S16-unfiled/rebindstdhandles	what is printed goes where $*OUT is bound, and to the old place once it is bound back
@@ -305,10 +299,7 @@ both	S17-supply/limits	throttle with a limit of 0 holds everything until the con
 both	S17-supply/live	rotor wants to be told a size
 both	S17-supply/map	first(:end) is the last value
 both	S17-supply/map	first(test, :end) is the last that passes
-#24491	S22-package-format/local	a repository of the directory . has the path of $*CWD
 #24491	S22-package-format/local	need of a module that is not there is an error that names it
-#24491	S22-package-format/local	there is one repository for a directory
-#24491	S22-package-format/local	two directories that have a module of one name each give their own
 both	S24-testing/programs	force_todo names the tests that may fail: they are marked TODO, and the run is good
 both	S24-testing/programs	ok with :todo is a test that is to be done: it may fail, and the run is good
 both	S26-documentation/blocks	any number of blank lines, also with spaces in them, divides two paragraphs
@@ -333,6 +324,8 @@ both	S32-container/cat	several lists, divided by commas or by ;, follow one anot
 #24491	S32-exceptions/run-time-errors	values that do not fit, as they are declared, returned and stored
 both	S32-hash/adverbs	a hash of Cool keys that names no type for its values gives Mu for a key that is not there
 #24491	S32-hash/adverbs	each subscript refuses two forms at once and adverbs it does not know, on each of the four
+both	S32-hash/adverbs	one key, with :exists and :kv or :p, one of them negated: the key and the answer
+both	S32-hash/exists-delete	:exists with :!kv and :!p gives the key with the answer, always
 both	S32-io/chdir-indir	chdir with any checks goes to a directory whose mode allows them, and otherwise fails and stays
 both	S32-io/chdir-indir	indir with any checks runs its block there and gives its value, or fails without running it; the directory outside is as it was
 both	S32-io/child-secure	a child that is there or could be made is the path, cleaned
@@ -378,7 +371,12 @@ both	S32-list/by-hand-in-order	the last step of produce is what reduce gives, al
 #23482	S32-list/by-hand-in-order	unique, repeated and squish, plain, with :as, with :with and with both, as method, as sub and with .=
 #24491	S32-list/by-hand-in-order	what classify gives is bound to two named arrays
 both	S32-list/cases	a block after a colon is the argument of grep
-both	S32-list/grep	grep with a type, junction, regex or range, under each adverb
+both	S32-list/combinations	Pascal: with the first element or without it
+both	S32-list/combinations	combinations of a range of sizes
+both	S32-list/combinations	each combination has k elements, in the order of the list, none twice
+both	S32-list/combinations	more than there are, or fewer than none, gives nothing
+both	S32-list/combinations	the sub form counts from zero
+both	S32-list/combinations	there are n-choose-k combinations of k from n
 #23482	S32-list/reduce	a chaining operator asks about every two neighbours
 #23482	S32-list/reduce	an operator of three operands that is right associative starts from the last three
 #23482	S32-list/reduce	produce and reduce with / go on through a division by zero
@@ -429,5 +427,6 @@ both	S32-str/sprintf	%e has one digit before the point, also when rounding carri
 #23571	S32-str/sprintf-flags	%g and %G: so many digits that count, the e form below 0.0001 and from the precision up
 both	S32-str/sprintf-flags	%g has no exponent from 0.0001 up, also with few digits
 both	S32-str/sprintf-flags	a mantissa that rounds up to ten is one, with the next power
+#24535	S32-temporal/DateTime	Duration arithmetic is the arithmetic of its seconds
 both	S32-temporal/moments	times gives the seconds of work of the program, user and system, which only grow
 both	S32-trig/hyperbolic	near zero sinh, tanh, asinh and atanh are x

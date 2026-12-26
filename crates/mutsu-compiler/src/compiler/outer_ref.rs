@@ -61,6 +61,7 @@ impl OuterWriteScan {
         if let Some((name, _)) = Compiler::split_outer_name(target)
             .or_else(|| Compiler::split_outers_name(target).map(|name| (name, 0)))
             .or_else(|| split_enclosing_name(target).map(|name| (name, 0)))
+            .or_else(|| super::pseudo_stash_store::plain_lexical_name(target).map(|name| (name, 0)))
             && !name.starts_with('&')
         {
             *self.names.entry(name).or_default() |= rebinds;
@@ -155,7 +156,7 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
             // A read of `$OUTER::x` finds a variable declared further down
             // through its cell only.
             Expr::Var(name)
-                if ["OUTER::", "OUTERS::", "UNIT::"]
+                if ["OUTER::", "OUTERS::", "UNIT::", "LEXICAL::"]
                     .iter()
                     .any(|scope| name.starts_with(scope)) =>
             {

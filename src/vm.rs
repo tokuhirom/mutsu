@@ -1013,7 +1013,7 @@ mod vm_var_delete_ops;
 mod vm_var_elem_mutate;
 mod vm_var_exists_ops;
 mod vm_var_get_ops;
-mod vm_var_index_ops;
+pub(crate) mod vm_var_index_ops;
 mod vm_var_index_tracking;
 pub(crate) mod vm_var_multidim_helpers;
 mod vm_var_multidim_ops;
