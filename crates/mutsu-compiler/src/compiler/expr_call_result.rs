@@ -192,7 +192,7 @@ impl Compiler {
         self.code.patch_jump(to_method);
         // Step a copy of the value, then assign it through the method.
         let n = self.code.constants.len();
-        let stepped = format!("__mutsu_call_result_step_{n}");
+        let stepped = call_result::step_name(label, n);
         let answer = format!("__mutsu_call_result_answer_{n}");
         let stepped_idx = self.code.add_constant(Value::str(stepped.clone()));
         let answer_idx = self.code.add_constant(Value::str(answer.clone()));

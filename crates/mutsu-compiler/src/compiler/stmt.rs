@@ -936,9 +936,11 @@ impl Compiler {
                 // An element bind (`%h<k> := $seq;`) is never sunk either: its
                 // value is the bound value itself (#18260), and rakudo leaves
                 // a bound Seq unconsumed.
-                if Self::stmt_is_pointy_bind_call(expr) || Self::stmt_value_is_index_bind(expr) {
+                if Self::stmt_is_pointy_bind_call(expr) {
                     self.code.emit(OpCode::Pop);
-                } else if Self::stmt_value_is_assignment(expr) {
+                } else if Self::stmt_value_is_index_bind(expr)
+                    || Self::stmt_value_is_assignment(expr)
+                {
                     self.code.emit(OpCode::SinkPopAssign);
                 } else if let Expr::Call { name, .. } = expr {
                     // A routine call's value: whether its `sink` runs depends on
