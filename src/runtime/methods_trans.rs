@@ -185,7 +185,13 @@ impl Interpreter {
     /// a list, as its string.
     // Cost: O(k) tag tests for k elements, plus the `Str` calls.
     fn trans_operand_texts(&mut self, operand: Value) -> Result<Value, RuntimeError> {
-        let is_object = |v: &Value| matches!(v.view(), ValueView::Instance { .. });
+        // `($c, "c")` keeps the item container of `$c`.
+        let is_object = |v: &Value| {
+            matches!(
+                v.clone().deitemize_element().view(),
+                ValueView::Instance { .. }
+            )
+        };
         if is_object(&operand) {
             return if self.type_matches_value("Cool", &operand) {
                 self.text_of_object(&operand)
@@ -199,6 +205,7 @@ impl Interpreter {
         };
         let mut texts = Vec::with_capacity(items.len());
         for item in items {
+            let item = item.deitemize_element();
             texts.push(if is_object(&item) && self.type_matches_value("Cool", &item) {
                 self.text_of_object(&item)?
             } else {
