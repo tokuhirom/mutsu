@@ -27,11 +27,15 @@ impl crate::runtime::type_state::TypeState {
     /// package-qualified name is `base`: the name itself, or, for a `my enum`
     /// whose name another declaration's type holds already, a key of its own
     /// site (`E\u{0}<decl_id>`, like a `my class`), so that it neither
-    /// replaces that type nor counts as it (#23541).
-    // Cost: O(1) hash probes.
+    /// replaces that type nor counts as it (#23541). A core type's name is
+    /// always taken: `{ my enum Str ... }` must leave `Str` alone (#24384).
+    // Cost: O(n) for a `my enum`, n = length of the name; hash probes.
     pub(crate) fn enum_storage_key(&self, base: String, is_my: bool, decl_id: u64) -> String {
         if !is_my || decl_id == 0 || base.is_empty() {
             return base;
+        }
+        if crate::ast::core_named_type::is_core_type_name(&base) {
+            return format!("{base}\u{0}{decl_id}");
         }
         let registry = self.registry();
         let taken = match registry.enum_sites.get(base.as_str()) {

@@ -134,11 +134,7 @@ impl Compiler {
         self.begin_block_lexical_routines(stmts);
         // A `proto` first: registering it clears its family (#20907).
         self.hoist_protos(stmts);
-        for s in stmts.iter() {
-            if let Stmt::SubDecl { .. } = s {
-                self.hoist_one_sub_decl(s, true);
-            }
-        }
+        self.hoist_subs_in_order(stmts, true);
         // Raku's `my TYPE $x` is in effect for the WHOLE block, not
         // just from its textual position, so an earlier statement
         // that reaches the name (an `EVAL '$x = ...'`, a nested sub
