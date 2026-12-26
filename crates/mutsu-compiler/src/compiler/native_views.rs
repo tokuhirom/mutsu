@@ -54,6 +54,7 @@ impl Compiler {
 
     /// The native type of the container `source` names.
     // Cost: O(d), d = dimensions of a subscript.
+    // ast-walkers: allow -- a spine: the one container a bind names
     fn viewed_native_type(&self, source: &Expr) -> Option<String> {
         match source.peel_parens() {
             source @ (Expr::Var(_)
