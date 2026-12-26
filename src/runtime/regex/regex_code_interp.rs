@@ -137,6 +137,10 @@ impl Interpreter {
         } else {
             self.interpolated_regex_value(value.into_deref())
         };
+        // `Nil` matches nothing, not even the empty string.
+        if !list && matches!(value.view(), ValueView::Nil) {
+            return Some(("<!>".to_string(), None));
+        }
         let mut scope = None;
         if list {
             let (alternation, regexes) = self.listed_interpolation_source(value, as_regex, case)?;
@@ -357,6 +361,8 @@ pub(in crate::runtime) fn regex_alternation_sources(
     };
     let listed = |elt: &Value| match elt.view() {
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => render(elt),
+        // An undefined element is the empty string.
+        ValueView::Nil | ValueView::Package(_) if !as_regex => "''".to_string(),
         _ if as_regex => format!("[{}]", render(elt)),
         _ => render(elt),
     };
