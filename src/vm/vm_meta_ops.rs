@@ -7,6 +7,30 @@ fn is_slip(value: &Value) -> bool {
     !value.is_lazy_match_value() && matches!(value.view(), ValueView::Slip(_))
 }
 
+/// The `X` or `Z` operator that `op`, the operator under an `R`, spells and the
+/// operator under that one: `Z-` is `Z` over `-`.
+// Cost: O(1) plus interning the rest of the name.
+fn reversed_list_meta(op: &str) -> Option<(MetaKind, Symbol)> {
+    let meta = match op.as_bytes().first()? {
+        b'X' => MetaKind::Cross,
+        b'Z' => MetaKind::Zip,
+        _ => return None,
+    };
+    Some((meta, Symbol::intern(&op[1..])))
+}
+
+/// Whether `value` can be an operand that [`Interpreter::rows_over_unread`]
+/// reads as its rows are read.
+// Cost: O(1).
+fn may_be_read_late(value: &Value) -> bool {
+    value.is_seq_value()
+        || (!value.is_lazy_match_value()
+            && matches!(
+                value.view(),
+                ValueView::Instance { .. } | ValueView::Package(_)
+            ))
+}
+
 impl Interpreter {
     pub(super) fn exec_meta_op(&mut self, meta: MetaKind, op: Symbol) -> Result<(), RuntimeError> {
         self.settle_item_list_operands(2)?;
@@ -35,7 +59,7 @@ impl Interpreter {
         }
         // A `.map` / `.grep` nothing has read runs as the rows are read.
         if matches!(meta, MetaKind::Zip | MetaKind::Cross)
-            && (left.is_seq_value() || right.is_seq_value())
+            && (may_be_read_late(&left) || may_be_read_late(&right))
         {
             let operands = [left.clone(), right.clone()];
             let combine = meta_row_combine(op, matches!(meta, MetaKind::Zip));
@@ -108,6 +132,11 @@ impl Interpreter {
                 } else if op == "," {
                     // `a R, b` is the two-element list `b, a`.
                     Value::array(vec![right, left])
+                } else if let Some((list_meta, base)) = reversed_list_meta(op) {
+                    // `a RZ- b` is `b Z- a`, which iterates its operands.
+                    self.stack.push(right);
+                    self.stack.push(left);
+                    return self.exec_meta_op(list_meta, base);
                 } else if op == "~~" {
                     self.smart_match_value(&right, &left)?
                 } else if matches!(op, ".." | "..^" | "^.." | "^..^") {
@@ -430,8 +459,7 @@ impl Interpreter {
         }
         let op_sym = op;
         // A `.map` / `.grep` nothing has read runs as the rows are read.
-        if matches!(meta, MetaKind::Zip | MetaKind::Cross)
-            && operands.iter().any(Value::is_seq_value)
+        if matches!(meta, MetaKind::Zip | MetaKind::Cross) && operands.iter().any(may_be_read_late)
         {
             let combine = meta_row_combine(op_sym, matches!(meta, MetaKind::Zip) && n == 2);
             let combine = self.captured_row_combine(combine);
@@ -531,14 +559,9 @@ impl Interpreter {
                     self.stack.extend(operands);
                     return self.exec_junction_n_op(count, kind, routine);
                 }
-                let list_meta = match spelled.as_bytes().first() {
-                    Some(b'X') => Some(MetaKind::Cross),
-                    Some(b'Z') => Some(MetaKind::Zip),
-                    _ => None,
-                };
-                if let Some(list_meta) = list_meta {
+                if let Some((list_meta, base)) = reversed_list_meta(spelled) {
                     self.stack.extend(operands);
-                    return self.exec_meta_op_nary(list_meta, Symbol::intern(&spelled[1..]), count);
+                    return self.exec_meta_op_nary(list_meta, base, count);
                 }
                 self.combine_row(&meta_row_combine(op_sym, false), operands)?
             }

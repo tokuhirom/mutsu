@@ -32,12 +32,35 @@ pub fn unrecognized_backslash_perror(seq: char) -> PError {
 }
 
 /// The parse error of a malformed codepoint escape (`\c[no such name]`,
-/// `\x[zz]`) inside an interpolating string.
-// Cost: O(n), n = length of the message.
-pub fn char_escape_perror(error: &CharEscapeError) -> PError {
-    if let CharEscapeError::Sequence(letter) = error {
-        return unrecognized_backslash_perror(*letter);
-    }
+/// `\x[zz]`) inside an interpolating string. `escape` starts at its letter.
+// Cost: O(n), n = length of the escape.
+pub fn char_escape_perror(error: &CharEscapeError, escape: &str) -> PError {
+    let body = &escape[escape.chars().next().map_or(0, char::len_utf8)..];
+    let behind = |text: &str| body.find(text).map_or(body, |at| &body[at + text.len()..]);
+    let at = match error {
+        CharEscapeError::Sequence(letter) => {
+            return unrecognized_backslash_perror(*letter).or_at(escape);
+        }
+        CharEscapeError::UnclosedList(letter) => {
+            let hexadecimal = letter.eq_ignore_ascii_case(&'x');
+            let (kind, radix) = if hexadecimal {
+                ("hex", 16)
+            } else {
+                ("octal", 10)
+            };
+            let at = &body[crate::char_escape::list_length(body, radix)..];
+            let starter = crate::parser::primary::current_line_number(escape);
+            return crate::parser::primary::container::fail_goal_error(
+                &format!("{kind} character"),
+                "']'",
+                starter,
+                Some(at),
+            );
+        }
+        CharEscapeError::Number(digits) => behind(digits),
+        CharEscapeError::Name(name) => behind(name),
+        _ => body,
+    };
     let msg = error.message(EscapeHome::Quote);
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
@@ -48,7 +71,7 @@ pub fn char_escape_perror(error: &CharEscapeError) -> PError {
         Symbol::intern(error.type_name(EscapeHome::Quote)),
         attrs,
     );
-    PError::fatal_with_exception(msg, Box::new(ex))
+    PError::fatal_with_exception(msg, Box::new(ex)).or_at(at)
 }
 
 /// Build the structured `X::Backslash::NonVariableDollar` parse error for a bare

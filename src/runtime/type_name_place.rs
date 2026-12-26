@@ -6,6 +6,9 @@
 
 use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueView};
 
+/// The sorrow of a regex that runs to the end of the source.
+const UNTERMINATED: &str = "Regex not terminated.";
+
 /// What stands ahead of the name an error is about.
 enum Ahead<'a> {
     /// One of these words; the error points behind the name.
@@ -26,13 +29,24 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
     let Some(source) = source else {
         return err;
     };
-    if err.column().is_some() {
-        return err;
-    }
     let Some(exception) = err.exception.as_deref().cloned() else {
         return err;
     };
-    let from = err.line().map_or(0, |line| line_offset(source, line));
+    // A placeholder in a routine with a signature is refused where the routine
+    // starts.
+    let routine = err
+        .parse_pos()
+        .filter(|_| class_of(&exception).as_deref() == Some("X::Signature::Placeholder"));
+    if class_of(&exception).as_deref() == Some("X::Comp::Group") && err.message.ends_with(UNTERMINATED) {
+        return place_unterminated_regex(err, &exception, source);
+    }
+    if err.column().is_some() && routine.is_none() {
+        return err;
+    }
+    let from = match routine {
+        Some(pos) => source.char_indices().nth(pos).map_or(source.len(), |(at, _)| at),
+        None => err.line().map_or(0, |line| line_offset(source, line)),
+    };
     let text = |key: &str| attribute(&exception, key).map(|value| value.to_string_value());
     match class_of(&exception).as_deref() {
         Some("X::InvalidType") => {
@@ -81,10 +95,59 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
                 place(&mut err, &exception, source, at);
             }
         }
+        Some("X::Placeholder::Mainline" | "X::Placeholder::Block" | "X::Signature::Placeholder") => {
+            let Some(name) = text("placeholder") else {
+                return err;
+            };
+            if let Some(at) = find(source, from, &name, &Ahead::Use) {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Comp::Trait::Unknown") => {
+            let (Some(name), Some(declaring)) = (text("subtype"), text("declaring")) else {
+                return err;
+            };
+            if let Some(at) = find(source, from, &name, &Ahead::Word(&["is"]))
+                .and_then(|end| carrier_of(&source[from..end - name.len()], declaring.trim()))
+            {
+                place(&mut err, &exception, source, from + at);
+            }
+        }
+        Some("X::Attribute::NoPackage" | "X::Attribute::Package") => {
+            let Some(name) = text("name") else {
+                return err;
+            };
+            // `has $x` declares `$!x`.
+            let at = find(source, from, &name, &Ahead::Use)
+                .or_else(|| find(source, from, &name.replacen('!', "", 1), &Ahead::Use));
+            if let Some(at) = at {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Syntax::InfixInTermPosition") => {
+            let Some(infix) = text("infix") else {
+                return err;
+            };
+            if let Some(at) = infix_after_name(&source[from..], &infix) {
+                place(&mut err, &exception, source, from + at);
+            }
+        }
         Some("X::Comp::Group") => return place_declaration_type(err, &exception, source, from),
         _ => {}
     }
     err
+}
+
+/// The end of the first `infix` in `source` that follows a bare name (`say = 5`).
+// Cost: O(s), s = length of `source`.
+fn infix_after_name(source: &str, infix: &str) -> Option<usize> {
+    source.match_indices(infix).map(|(at, _)| at).find_map(|at| {
+        let after = &source[at + infix.len()..];
+        let before = source[..at].trim_end_matches([' ', '\t']);
+        let head = before.trim_end_matches(|c: char| c.is_alphanumeric() || "_-'".contains(c));
+        let bare = head.len() < before.len() && !head.ends_with(['$', '@', '%', '&', '.', '!', ':']);
+        (bare && !after.starts_with(['=', '>'])).then_some(at + infix.len())
+    })
 }
 
 /// `err`, the group of `Type 'Foo' is not declared` and the `Malformed my` it
@@ -124,6 +187,41 @@ fn place_declaration_type(
     place(&mut err, &sorrow, source, end);
     err.set_grouped(vec![malformed]);
     err
+}
+
+/// `err`, the group of an unterminated regex, as two errors at the end of
+/// `source`: that it is not terminated, and the delimiter that is missing.
+// Cost: O(s), s = length of `source`.
+fn place_unterminated_regex(mut err: RuntimeError, group: &Value, source: &str) -> RuntimeError {
+    let Some(panic) = attribute(group, "panic") else {
+        return err;
+    };
+    let message = attribute(&panic, "message").map(|message| message.to_string_value());
+    let mut missing = RuntimeError::new(message.unwrap_or_default());
+    missing.exception = Some(Box::new(panic.clone()));
+    place(&mut missing, &panic, source, source.len());
+    err.message = UNTERMINATED.into();
+    place(&mut err, group, source, source.len());
+    err.set_grouped(vec![missing]);
+    err
+}
+
+/// Where in `before`, the text up to the name of a trait, what carries the trait
+/// is named: `declaring` is "a parameter", "variable" or the declarator.
+// Cost: O(n), n = length of `before`.
+fn carrier_of(before: &str, declaring: &str) -> Option<usize> {
+    let behind = |at: usize| before.len() - before[at..].trim_start().len();
+    match declaring {
+        "a parameter" => {
+            let list = before.rfind(['(', ',']).map(|at| at + 1);
+            list.max(before.rfind("->").map(|at| at + 2)).map(behind)
+        }
+        "variable" | "an attribute" => before.rfind(['$', '@', '%', '&']),
+        _ => {
+            let at = before.rfind(&format!("{declaring} "))?;
+            Some(behind(at + declaring.len()))
+        }
+    }
 }
 
 /// `err`, the refused composition of the class `name`, pointing at that name

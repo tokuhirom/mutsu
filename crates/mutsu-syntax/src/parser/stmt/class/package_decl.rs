@@ -41,16 +41,17 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
         return super::proto_decl::proto_decl_scoped(rest, false, true);
     }
     if keyword("sub", rest).is_some() {
+        let late_unit =
+            super::super::simple::package_declared() || super::super::simple::in_package_body();
         return crate::parser::stmt::decl::our_routine(rest).map_err(|error| {
-            if super::super::simple::package_declared()
-                && crate::parser::stmt::sub::top_level_main_semicolon_decl(input)
-                    .is_err_and(|e| e.is_fatal())
-            {
-                super::package_syntax::unit_scope_too_late("sub", rest)
-            } else {
-                error
+            match crate::parser::stmt::sub::top_level_main_semicolon_decl(input) {
+                Err(late) if late_unit && late.is_fatal() => late,
+                _ => error,
             }
         });
+    }
+    if super::unit_scope::unit_takes_block(input) {
+        return crate::parser::stmt::statement(rest);
     }
     // A unit-scoped declarator after the unit has already declared a package
     // (`role R { }; unit module M;`) is too late (#18588), and so is one inside
@@ -58,8 +59,16 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
     if (super::super::simple::package_declared() || super::super::simple::in_package_body())
         && let Ok((_, what)) = crate::parser::stmt::ident(rest)
     {
-        return Err(super::package_syntax::unit_scope_too_late(&what, rest));
+        let after = unit_package(input, rest).map_or(rest, |(after, _)| after);
+        return Err(super::unit_scope::too_late(&what, after));
     }
+    unit_package(input, rest)
+}
+
+/// The package declaration of a `unit` at `input`, whose declarator starts at
+/// `rest`, up to its `;`.
+// Cost: O(n), n = length of the declaration.
+fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     if let Ok((r, kind)) = crate::parser::stmt::ident(rest)
         && let Ok((name, _)) = ws1(r)
     {

@@ -139,7 +139,7 @@ fn additive_requires_rhs_expression() {
 #[test]
 fn parse_postfix_method_requires_name() {
     let err = expression("$x.").unwrap_err();
-    assert!(err.message().contains("method name"));
+    assert!(err.message().contains("Malformed postfix call"));
 }
 
 #[test]

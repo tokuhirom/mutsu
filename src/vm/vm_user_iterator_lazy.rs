@@ -6,6 +6,7 @@
 //! `pull-one` ([`crate::value::CatPullMode::UserIterator`]).
 
 use super::*;
+use crate::core_ext::LazyListLazyPipeCtorsExt;
 use crate::value::SeqBody;
 
 impl Interpreter {
@@ -71,6 +72,33 @@ impl Interpreter {
     }
 }
 
+/// The unpulled `Seq.new($iterator)` body of `value`, not held in a `$`.
+// Cost: O(1).
+fn unpulled_seq(value: &Value) -> Option<std::sync::Arc<SeqBody>> {
+    if !value.is_seq_value() {
+        return None;
+    }
+    match value.view() {
+        ValueView::Seq(body)
+            if matches!(body.view(), crate::value::SeqView::Seq)
+                && body.unpulled_iterator().is_some() =>
+        {
+            Some(std::sync::Arc::clone(&body))
+        }
+        _ => None,
+    }
+}
+
+/// A pipe that pulls `iterator` one element at a time and keeps what it read.
+// Cost: O(1).
+fn stream_of_iterator(iterator: Value) -> Value {
+    let body = SeqBody::deferred(crate::value::SeqSource::Iterator(iterator));
+    body.mark_cache_requested();
+    Value::lazy_list(crate::gc::Gc::new(crate::value::LazyList::new_stream_pipe(
+        Value::seq_body(body),
+    )))
+}
+
 /// The lazy array value over `iterator`, pulled on demand.
 // Cost: O(1).
 pub(super) fn lazy_list_over_user_iterator(iterator: Value) -> Value {
@@ -81,13 +109,47 @@ pub(super) fn lazy_list_over_user_iterator(iterator: Value) -> Value {
 }
 
 impl Interpreter {
+    /// Whether a list operator reads `value` by pulling an iterator: an unread
+    /// `Seq.new($iterator)`, or an object (a type object too) of a class that
+    /// does `Iterable` with an `iterator` of its own, unless a `$` holds it.
+    // Cost: O(1) for any other value; else O(1) memoized class probes.
+    pub(super) fn pulls_an_iterator(&mut self, value: &Value) -> bool {
+        if value.is_lazy_match_value() {
+            return false;
+        }
+        let class = match value.view() {
+            ValueView::Seq(_) => return unpulled_seq(value).is_some(),
+            ValueView::Instance { class_name, .. } if !value.instance_is_itemized() => class_name,
+            ValueView::Package(name) => name,
+            _ => return false,
+        };
+        self.has_user_method_memo(class, crate::sym!("iterator"))
+            && (value.is_iterable_instance() || self.class_does_role(class.as_str(), "Iterable"))
+    }
+
+    /// `value` as a pipe over the iterator it is read through, when
+    /// [`Self::pulls_an_iterator`]. A `Seq` is consumed.
+    // Cost: O(1), plus one call of the object's `iterator`.
+    pub(super) fn iterator_stream(&mut self, value: &Value) -> Result<Option<Value>, RuntimeError> {
+        if !self.pulls_an_iterator(value) {
+            return Ok(None);
+        }
+        let iterator = match unpulled_seq(value) {
+            Some(body) => match body.take_iterator_source()? {
+                Some(iterator) => iterator,
+                None => return Ok(None),
+            },
+            None => self.user_iterator_of(value)?,
+        };
+        Ok(Some(stream_of_iterator(iterator)))
+    }
+
     /// `for $instance -> ...` over a bare instance whose class has its own
     /// `iterator` (`for.map` reads `self.iterator`): the lazy list over it
-    /// when that iterator is lazy, so a never-ending iterator is pulled one
-    /// iteration at a time, else the list of its drained items; `None` when
-    /// `iterable` is anything else.
-    // Cost: O(1) for a lazy iterator, O(n) pulls (n = items) for a finite one,
-    // plus one user `iterator` call and one `is-lazy` call.
+    /// when that iterator is lazy, else the Seq over it, so that a never-ending
+    /// iterator is pulled one iteration at a time; `None` when `iterable` is
+    /// anything else.
+    // Cost: O(1) plus one user `iterator` call and one `is-lazy` call.
     pub(crate) fn lazy_for_source_of_instance(
         &mut self,
         iterable: &Value,
@@ -111,13 +173,9 @@ impl Interpreter {
         if self.is_lazy_user_iterator(&iterator)? {
             return Ok(Some(lazy_list_over_user_iterator(iterator)));
         }
-        // A finite iterator is drained here: it was already obtained, and
-        // asking the class for `iterator` again could repeat its side effects.
-        let (items, _) = self.drive_iterator_value_items(iterator)?;
-        Ok(Some(Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(items)),
-            crate::value::ArrayKind::List,
-        )))
+        Ok(Some(Value::seq_body(SeqBody::deferred(
+            crate::value::SeqSource::Iterator(iterator),
+        ))))
     }
 
     /// Reify a whole `Seq.new($iterator)` the way rakudo's

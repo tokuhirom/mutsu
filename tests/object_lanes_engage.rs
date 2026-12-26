@@ -158,3 +158,32 @@ my @k = (^100).map({ [('a', 'b', 'c')[$_ % 3], $_] });
     let calls = outcome(code, "classify:light");
     assert_eq!(calls, 400, "{calls} of 400 calls of the blocks ran light");
 }
+
+#[test]
+fn pairs_of_array_elements_take_the_pair_lane() {
+    let code = r#"
+my @a = ^50;
+my $i = 3;
+my @p;
+for ^50 { @p.push(Pair.new(($i, @a[$_]), @a[$_])) }
+"#;
+    let pairs = outcome(code, "callmethodmut:pair-new");
+    assert!(pairs >= 50, "only {pairs} of 50 pairs took the lane");
+}
+
+#[test]
+fn array_attributes_are_read_without_the_list_dispatch() {
+    let code = r#"
+class M {
+    has @.v = 1, 2, 3;
+    method total() { my $n = 0; for ^50 { $n += @.v[1] + @.v.elems }; $n }
+}
+M.new.total;
+"#;
+    let stats = stats(code);
+    let lists = count(&stats, "callmethodmut:list-self-lane");
+    assert!(
+        lists >= 100,
+        "only {lists} of 100 `.list` calls took the lane"
+    );
+}

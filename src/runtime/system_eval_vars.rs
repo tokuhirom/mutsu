@@ -245,6 +245,9 @@ pub(crate) fn place_undeclared_variable(
     else {
         return err;
     };
+    if class_name.as_str() == "X::Syntax::InfixInTermPosition" {
+        return super::type_name_place::place_type_name(err, Some(source));
+    }
     if class_name.as_str() != "X::Undeclared" || attributes.contains_key("pre") {
         return err;
     }
@@ -253,7 +256,12 @@ pub(crate) fn place_undeclared_variable(
     };
     let from = err.line().map_or(0, |line| super::type_name_place::line_offset(source, line));
     let used = first_use(&source[from..], &symbol).map(|at| from + at);
-    let Some(at) = used.or_else(|| first_use(source, &symbol)) else {
+    // `$::x` is the variable `$x`.
+    let qualified = || {
+        let (sigil, name) = symbol.split_at_checked(1)?;
+        first_use(source, &[sigil, "::", name].concat())
+    };
+    let Some(at) = used.or_else(|| first_use(source, &symbol)).or_else(qualified) else {
         return err;
     };
     let line = 1 + source[..at].matches('\n').count();

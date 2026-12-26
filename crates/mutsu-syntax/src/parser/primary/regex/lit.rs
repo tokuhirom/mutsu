@@ -36,6 +36,7 @@ use super::stray_closer::RegexHome;
 use super::subst::{subst_compound_thunk, try_strip_subst_compound_assign};
 use super::subst_source::{dynamic_match_expr, subst_expr};
 use super::trans::{TransHead, parse_trans_adverbs, process_trans_escapes, refuse_hyphen_range};
+use super::unterminated;
 
 /// Parse the optional message argument of a stub listop (`...`, `!!!`, `???`).
 /// These sit at "list prefix precedence" (`operators.rakudoc`'s `listop C«...»` /
@@ -110,47 +111,6 @@ fn delim_commits_to_regex(open_ch: char) -> bool {
         || (!open_ch.is_ascii() && !open_ch.is_alphanumeric() && !open_ch.is_whitespace())
 }
 
-/// The error rakudo raises for a regex whose closing delimiter never arrives:
-/// an `X::Comp::Group` carrying `Regex not terminated.` as its sorrow and an
-/// `X::Comp::FailGoal` naming the delimiter it was looking for. Without this,
-/// mutsu simply backtracked out of the regex literal and whichever alternative
-/// parse failed last supplied the exception — three unterminated regexes gave
-/// three unrelated classes (`X::Undeclared::Symbols`, `X::Syntax::Confused`,
-/// `X::Str::Numeric`). Pinned by `t/unterminated-regex.t`.
-fn unterminated_regex_error(close_ch: char) -> PError {
-    const SORROW: &str = "Regex not terminated.";
-    let sorrow = crate::ast::compile_error::CompileError::make_exception(
-        "X::Comp::AdHoc",
-        &[
-            (
-                "message",
-                crate::ast::compile_error::ErrAttr::str(SORROW.to_string()),
-            ),
-            (
-                "payload",
-                crate::ast::compile_error::ErrAttr::str(SORROW.to_string()),
-            ),
-        ],
-    );
-    let goal = close_ch.to_string();
-    let panic_message = format!("Couldn't find terminator {goal}");
-    let panic = crate::ast::compile_error::CompileError::make_exception(
-        "X::Comp::FailGoal",
-        &[
-            ("goal", crate::ast::compile_error::ErrAttr::str(goal)),
-            (
-                "message",
-                crate::ast::compile_error::ErrAttr::str(panic_message.clone()),
-            ),
-            (
-                "payload",
-                crate::ast::compile_error::ErrAttr::str(panic_message),
-            ),
-        ],
-    );
-    PError::comp_group_with_panic(sorrow, false, panic, SORROW.to_string())
-}
-
 /// `.[...]` / `.{...}`: the subscript `parsed` of the topic.
 // Cost: O(1).
 fn topic_subscript(parsed: crate::parser::expr::ParsedBracketIndex, is_positional: bool) -> Expr {
@@ -168,6 +128,18 @@ fn topic_subscript(parsed: crate::parser::expr::ParsedBracketIndex, is_positiona
             is_positional,
         },
     }
+}
+
+/// The error for a substitution in brackets, `s{a}`, that no assignment
+/// follows at `after`.
+// Cost: O(w), w = white space at `after`.
+fn missing_assignment_error(after: &str) -> PError {
+    let next = after.trim_start();
+    if next.starts_with(['{', '[', '(', '<', '«']) {
+        return PError::obsolete_at("brackets around replacement", "assignment syntax", after);
+    }
+    PError::fatal("X::Syntax::Missing: Missing assignment operator".to_string())
+        .or_at(if next.is_empty() { next } else { after })
 }
 
 /// The error for a substitution whose replacement half has no end:
@@ -214,7 +186,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         if rest.starts_with('(') {
             return Err(PError::expected("regex delimiter"));
         }
-        let (spec, adverbs) = parse_match_adverbs(rest, "rx")?;
+        let (spec, adverbs) =
+            parse_match_adverbs(rest, "rx").map_err(|error| error.or_at(input))?;
         let pre_ws_len = spec.len();
         let (spec, _) = ws(spec)?;
         let had_ws = spec.len() != pre_ws_len;
@@ -306,7 +279,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             ));
         }
         if delim_commits_to_regex(open_ch) {
-            return Err(unterminated_regex_error(close_ch));
+            return Err(unterminated::error(r, RegexHome::Quote(open_ch, close_ch)));
         }
         return Err(PError::expected("regex closing delimiter"));
     }
@@ -378,7 +351,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     {
         let has_adverbs = starts_with_adverb(after_ss);
         let (spec, mut adverbs) = if has_adverbs {
-            parse_match_adverbs(after_ss, "s")?
+            parse_match_adverbs(after_ss, "s").map_err(|error| error.or_at(input))?
         } else {
             (after_ss, MatchAdverbs::default())
         };
@@ -431,7 +404,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
                     if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch));
+                        return Err(malformed_replacement_error(close_ch).or_at(r2));
                     }
                     if let Some((replacement, rest)) = replacement_scan {
                         let pattern_raw = pattern;
@@ -486,12 +459,10 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         }
                     }
                     if is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(PError::fatal(
-                            "X::Syntax::Missing: Missing assignment operator".to_string(),
-                        ));
+                        return Err(missing_assignment_error(after_pat));
                     }
                 } else if delim_commits_to_regex(open_ch) {
-                    return Err(unterminated_regex_error(close_ch));
+                    return Err(unterminated::error(r, RegexHome::Substitution(close_ch)));
                 }
             }
         }
@@ -507,7 +478,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         // Parse optional adverbs between s and delimiter
         let has_adverbs = starts_with_adverb(after_s);
         let (spec, adverbs) = if has_adverbs {
-            parse_match_adverbs(after_s, "s")?
+            parse_match_adverbs(after_s, "s").map_err(|error| error.or_at(input))?
         } else {
             (after_s, MatchAdverbs::default())
         };
@@ -553,7 +524,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
                     if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch));
+                        return Err(malformed_replacement_error(close_ch).or_at(r2));
                     }
                     if let Some((replacement, rest)) = replacement_scan {
                         if !is_paired
@@ -665,12 +636,10 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         ));
                     }
                     if is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(PError::fatal(
-                            "X::Syntax::Missing: Missing assignment operator".to_string(),
-                        ));
+                        return Err(missing_assignment_error(after_pat));
                     }
                 } else if delim_commits_to_regex(open_ch) {
-                    return Err(unterminated_regex_error(close_ch));
+                    return Err(unterminated::error(r, RegexHome::Substitution(close_ch)));
                 }
             }
         }
@@ -681,7 +650,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     // A declared `S` is handled by the `quote_lang_shadowed` check at the top of
     // this function.
     if let Some(after_s) = input.strip_prefix('S') {
-        let (spec, adverbs) = parse_match_adverbs(after_s, "S")?;
+        let (spec, adverbs) =
+            parse_match_adverbs(after_s, "S").map_err(|error| error.or_at(input))?;
         // Allow whitespace between adverbs and the delimiter (e.g.
         // `S:g /pattern/replacement/`), mirroring the lowercase `s` parser.
         let pre_ws_len = spec.len();
@@ -722,7 +692,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
                     if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(malformed_replacement_error(close_ch));
+                        return Err(malformed_replacement_error(close_ch).or_at(r2));
                     }
                     if let Some((replacement, rest)) = replacement_scan {
                         if !is_paired
@@ -791,12 +761,10 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         ));
                     }
                     if is_paired && delim_commits_to_regex(open_ch) {
-                        return Err(PError::fatal(
-                            "X::Syntax::Missing: Missing assignment operator".to_string(),
-                        ));
+                        return Err(missing_assignment_error(after_pat));
                     }
                 } else if delim_commits_to_regex(open_ch) {
-                    return Err(unterminated_regex_error(close_ch));
+                    return Err(unterminated::error(r, RegexHome::Substitution(close_ch)));
                 }
             }
         }
@@ -837,7 +805,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             let Some(rend) = super::trans::trans_half_end(r, close_ch) else {
                 return Err(PError::fatal(format!(
                     "X::Comp::AdHoc: Malformed replacement part; couldn't find final {close_ch}"
-                )));
+                ))
+                .or_at(r));
             };
             let to = &r[..rend];
             let rest = &r[rend + close_ch.len_utf8()..];
@@ -859,7 +828,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         if delim_commits_to_regex(open_ch) {
             return Err(PError::fatal(format!(
                 "X::Comp::AdHoc: Couldn't find terminator {close_ch}"
-            )));
+            ))
+            .or_at(&r[r.len()..]));
         }
     }
 
@@ -873,7 +843,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         && !after_m.starts_with("=>")
         && !after_m.starts_with("::")
     {
-        let (spec, mut adverbs) = parse_match_adverbs(after_m, "m")?;
+        let (spec, mut adverbs) =
+            parse_match_adverbs(after_m, "m").map_err(|error| error.or_at(input))?;
         // `m:x(2)(a)`: after a `:` adverb, `(` is a delimiter too (#22962).
         // A compact one (`ms(...)`) is not: that is a call.
         let mut had_adverb = spec.len() != after_m.len();
@@ -881,7 +852,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         // `ms:g/.../`: the compact form takes adverbs of its own.
         if !had_adverb && adverbs.sigspace && spec.starts_with(':') {
             let after = spec;
-            (spec, adverbs) = parse_match_adverbs(after, "m")?;
+            (spec, adverbs) =
+                parse_match_adverbs(after, "m").map_err(|error| error.or_at(input))?;
             adverbs.sigspace = true;
             had_adverb = spec.len() != after.len();
         }
@@ -964,7 +936,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     return Ok((rest, Expr::MatchRegex(regex_val)));
                 }
                 if delim_commits_to_regex(open_ch) {
-                    return Err(unterminated_regex_error(close_ch));
+                    return Err(unterminated::error(r, RegexHome::Quote(open_ch, close_ch)));
                 }
             }
         }
@@ -982,7 +954,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| matches!(c, ';' | '}' | ')' | ']' | ','))
     {
-        return Err(crate::parser::stmt::class::null_regex_error());
+        return Err(crate::parser::stmt::class::null_regex_error().or_at(after));
     }
     // Bare /pattern/
     if let Some(r) = input.strip_prefix('/') {
@@ -995,7 +967,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // `regex_lit` is only reached in *term* position, where a leading
             // `/` cannot be division — so running off the end of the input here
             // is an unterminated regex, not a reason to backtrack.
-            None => return Err(unterminated_regex_error('/')),
+            None => return Err(unterminated::error(r, RegexHome::Slashes)),
             _ => {}
         }
     }

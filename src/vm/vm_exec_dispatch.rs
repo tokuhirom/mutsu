@@ -2876,6 +2876,13 @@ impl Interpreter {
                     // bind (`Foo::<Bar> := 42`) installs a term instead.
                     if !is_bind_ctx && !is_rebind {
                         self.lexicals.note_qualified_scalar_store(&name);
+                        // So does an unqualified one: `$c` is no term `c`
+                        // (#24732).
+                        if !name.starts_with(['@', '%', '&', '*', '\\', '$'])
+                            && !crate::qualified::is_qualified(name_sym)
+                        {
+                            self.lexicals.our_table_mark_term(name_sym, false);
+                        }
                     }
                 }
                 // Eager `our`-alias sync: a package-qualified store (`$Foo::b = v`)
@@ -3425,6 +3432,29 @@ impl Interpreter {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let deitemized = self.deitemize_for_bind(val)?;
                 self.stack.push(deitemized);
+                *ip += 1;
+            }
+            // Cost: O(1) (one slot read or one env probe).
+            OpCode::ForReboundSource {
+                name_idx,
+                tag_idx,
+                slot,
+            } => {
+                if self.variable_has_no_container(code, *name_idx, *slot)
+                    && let Some(ValueView::Array(items, _)) = self.stack.last().map(Value::view)
+                    && let [item] = items.items()
+                {
+                    let held = item.deref_container().deitemize_element();
+                    self.stack.pop();
+                    if held.is_array_view_value() {
+                        self.topic_state.container_ref_var = Some((
+                            code.const_sym(*tag_idx),
+                            *slot,
+                            crate::vm::vm_run_loop::resume_code_fp(code),
+                        ));
+                    }
+                    self.stack.push(held);
+                }
                 *ip += 1;
             }
             // Cost: O(1) (one slot read or one env probe).

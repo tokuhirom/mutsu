@@ -1,14 +1,10 @@
-//! Source EVAL entry points and parser retries. Unit isolation lives in
+//! Source EVAL entry points. Unit isolation lives in
 //! `system_eval_string` and is shared with AST EVAL.
 
 use super::*;
 
 #[path = "system_eval_helpers.rs"]
 mod helpers;
-use helpers::{
-    looks_like_bracketed_statement_list, rewrite_prefixed_angle_list, unwrap_bracketed_statements,
-    unwrap_parenthesized_statements,
-};
 
 impl Interpreter {
     pub(super) fn eval_eval_string(&mut self, code: &str) -> Result<Value, RuntimeError> {
@@ -67,63 +63,15 @@ impl Interpreter {
         self.module.eval_failed_classes.extend(added);
     }
 
-    /// Parse and run the source of a string `EVAL`, retrying the snippet
-    /// shapes the parser rejects at unit scope.
+    /// Parse and run the source of a string `EVAL`.
+    // Cost: the parse and run of `trimmed`.
     fn eval_eval_source(&mut self, trimmed: &str) -> Result<Value, RuntimeError> {
         self.collect_pod_blocks(trimmed);
         // Collect operator sub names so the parser recognizes them in EVAL context
         let op_names = self.collect_operator_sub_names();
         let op_assoc = self.dispatch.collect_operator_assoc_map();
-        let bracketed_stmt_inner = unwrap_bracketed_statements(trimmed)
-            .filter(|inner| looks_like_bracketed_statement_list(inner));
-        // General case: parse and evaluate as Raku code
-        let mut result = if let Some(inner) = bracketed_stmt_inner {
-            // EVAL q[[ ... ]] can yield one wrapper [] around statement lists.
-            self.parse_and_eval_with_operators(inner, &op_names, &op_assoc)
-                .or_else(|_| self.parse_and_eval_with_operators(trimmed, &op_names, &op_assoc))
-        } else {
-            self.parse_and_eval_with_operators(trimmed, &op_names, &op_assoc)
-        };
+        let result = self.parse_and_eval_with_operators(trimmed, &op_names, &op_assoc);
         self.emit_parse_warnings(crate::parser::take_parse_warnings());
-        // Fallback: parser still rejects forms like `~< foo bar >`.
-        // Rewrite to an equivalent parenthesized form and try again.
-        if result.is_err()
-            && let Some(rewritten) = rewrite_prefixed_angle_list(trimmed)
-        {
-            result = self.parse_and_eval_with_operators(&rewritten, &op_names, &op_assoc);
-        }
-        // Accept parenthesized statement lists like `(6;)` in EVAL.
-        if result.is_err()
-            && let Some(inner) = unwrap_parenthesized_statements(trimmed)
-        {
-            result = self.parse_and_eval_with_operators(inner, &op_names, &op_assoc);
-        }
-        // EVAL q[[ ... ]] sometimes carries one outer statement-list bracket pair.
-        if result.is_err()
-            && bracketed_stmt_inner.is_none()
-            && let Some(inner) = unwrap_bracketed_statements(trimmed)
-        {
-            result = self.parse_and_eval_with_operators(inner, &op_names, &op_assoc);
-        }
-        // EVAL should accept routine declarations in snippet context.
-        // If unit-scope parsing rejects a declaration, retry inside an implicit block.
-        if result.is_err()
-            && trimmed.contains("sub ")
-            && let Some(err) = result.as_ref().err()
-            && err.message.contains("X::UnitScope::Invalid")
-        {
-            let wrapped = format!("{{ {}; }}", trimmed);
-            let saved_wrapped_eval = self.env.get("__mutsu_eval_wrapped_decls").cloned();
-            self.env
-                .insert("__mutsu_eval_wrapped_decls".to_string(), Value::TRUE);
-            result = self.parse_and_eval_with_operators(&wrapped, &op_names, &op_assoc);
-            if let Some(saved) = saved_wrapped_eval {
-                self.env
-                    .insert("__mutsu_eval_wrapped_decls".to_string(), saved);
-            } else {
-                self.env.remove("__mutsu_eval_wrapped_decls");
-            }
-        }
         result
     }
 
