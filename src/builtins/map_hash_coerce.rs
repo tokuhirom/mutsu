@@ -180,7 +180,7 @@ fn list_odd_error(items: &[Value]) -> Option<RuntimeError> {
 /// as a `List` element does. Any other `Scalar` contents pass through as-is.
 // Cost: O(1).
 pub(crate) fn unwrap_contained_pair(v: &Value) -> Value {
-    match v.view() {
+    into_held_pair(match v.view() {
         ValueView::Scalar(inner)
             if matches!(inner.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) =>
         {
@@ -188,19 +188,23 @@ pub(crate) fn unwrap_contained_pair(v: &Value) -> Value {
         }
         ValueView::ContainerRef(_) => v.deref_container(),
         _ => v.clone(),
-    }
+    })
 }
 
 /// [`unwrap_contained_pair`] of an item the caller owns, which is handed back
-/// as it is when nothing contains it. An object of an `is Pair` class is the
-/// pair it holds.
+/// as it is when nothing contains it.
 // Cost: O(1).
 pub(crate) fn into_contained_pair(v: Value) -> Value {
-    let v = if matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_)) {
+    if matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_)) {
         unwrap_contained_pair(&v)
     } else {
-        v
-    };
+        into_held_pair(v)
+    }
+}
+
+/// The pair an object of an `is Pair` class holds; any other value as it is.
+// Cost: O(1).
+fn into_held_pair(v: Value) -> Value {
     if v.plain_instance_class().is_none() {
         return v;
     }
