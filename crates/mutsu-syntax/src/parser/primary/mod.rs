@@ -1059,6 +1059,15 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
     // A thread that may grow continues on a fresh stack segment (ADR-17392).
     crate::grow_and_reenter!(primary_term(input, fresh));
     let _nesting = crate::parser::NestingGuard::enter(input)?;
+    // A plain number is read again as fast as it is remembered.
+    if input.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        && !crate::parser::term_origins::noting()
+        && !crate::parser::stmt::simple::slang_reads_terms()
+        && let Some((rest, expr)) = plain_number::plain_literal(input)
+    {
+        number::refuse_glued_word(&input[..input.len() - rest.len()], rest)?;
+        return Ok((rest, expr));
+    }
     if let Some(cached) = PRIMARY_MEMO.get(input) {
         *fresh = false;
         return cached;

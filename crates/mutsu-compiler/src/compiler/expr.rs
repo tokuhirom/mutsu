@@ -1072,8 +1072,7 @@ impl Compiler {
                 self.code.emit(OpCode::UnpackCheck { min, max });
             }
             Expr::Call { name, args, .. }
-                if args.len() == 2
-                    && matches!(name.resolve().as_str(), "infix:<=>" | "infix:<:=>") =>
+                if args.len() == 2 && matches!(name.as_str(), "infix:<=>" | "infix:<:=>") =>
             {
                 let lowered = Self::lower_infix_assign_call(
                     &name.resolve(),
@@ -1100,7 +1099,7 @@ impl Compiler {
             // and `&[=:=]($a, $b)` are `$a =:= $b`. The operator form is the
             // one that sees the argument variables' containers (a call passes
             // values), so lower the call to it.
-            Expr::Call { name, args, .. } if args.len() == 2 && name.resolve() == "infix:<=:=>" => {
+            Expr::Call { name, args, .. } if args.len() == 2 && name.as_str() == "infix:<=:=>" => {
                 self.compile_expr(&Expr::Binary {
                     left: Box::new(args[0].clone()),
                     op: TokenKind::Ident("=:=".to_string()),
@@ -1593,7 +1592,7 @@ impl Compiler {
                 target, name, args, ..
             } if matches!(target.as_ref(), Expr::Literal(v) if v.is_nil())
                 && args.is_empty()
-                && matches!(name.resolve().as_str(), "gist" | "raku" | "perl") =>
+                && matches!(name.as_str(), "gist" | "raku" | "perl") =>
             {
                 let idx = self.code.add_constant(Value::str_from("Nil"));
                 self.code.emit(OpCode::LoadConst(idx));
@@ -1606,10 +1605,7 @@ impl Compiler {
             // fold above.
             Expr::MethodCall { target, name, .. }
                 if matches!(target.as_ref(), Expr::Literal(v) if v.is_nil())
-                    && matches!(
-                        name.resolve().as_str(),
-                        "push" | "append" | "unshift" | "prepend"
-                    ) =>
+                    && matches!(name.as_str(), "push" | "append" | "unshift" | "prepend") =>
             {
                 let msg = format!("Use of Nil.{} not allowed", name.resolve());
                 let idx = self.code.add_constant(Value::str(msg));
@@ -1636,10 +1632,7 @@ impl Compiler {
             // so the body is not evaluated prematurely.
             Expr::MethodCall {
                 target, name, args, ..
-            } if name.resolve().as_str() == "lazy"
-                && args.is_empty()
-                && Self::is_dostmt_for(target) =>
-            {
+            } if name.as_str() == "lazy" && args.is_empty() && Self::is_dostmt_for(target) => {
                 if let Some(gather_block) = Self::make_lazy_for_gather(target) {
                     let body = self.compile_gather_body(&gather_block, true);
                     self.code.emit(OpCode::MakeGather(
@@ -2481,7 +2474,7 @@ impl Compiler {
                 op: crate::token_kind::TokenKind::Pipe,
                 ..
             }
-        ) || matches!(expr, Expr::Call { name, .. } if name.resolve() == "slip")
+        ) || matches!(expr, Expr::Call { name, .. } if name.as_str() == "slip")
     }
 
     /// Compile a non-scan short-circuit reduction `[op] items` inline.

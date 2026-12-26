@@ -419,7 +419,7 @@ impl Compiler {
             args: method_args,
             ..
         } = target
-            && method_name.resolve() == "map"
+            && method_name.as_str() == "map"
             && method_args.len() == 1
             && let Expr::AnonSubParams {
                 params,

@@ -3683,10 +3683,10 @@ impl Compiler {
     ///
     /// Cost: O(s + r), s = scope frames, r = active routine declarations.
     pub fn amp_binding_state(&self, name: &str) -> AmpBinding {
-        if name.contains("::") {
+        let sym = Symbol::intern(name);
+        if crate::qualified::is_qualified(sym) {
             return AmpBinding::None;
         }
-        let sym = Symbol::intern(name);
         let key = crate::symbol::amp_sym(sym).as_str();
         // The innermost local scope frame binding `&name` (its depth, frame
         // index + 1); an enclosing compiler's frame is below every local one.

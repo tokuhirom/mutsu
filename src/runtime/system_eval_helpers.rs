@@ -118,22 +118,22 @@ impl Interpreter {
     /// to recognize their delimiter syntax. Other operator categories (prefix, postfix,
     /// infix, term) work through runtime dispatch without parser pre-registration.
     pub(crate) fn collect_operator_sub_names(&self) -> Vec<String> {
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut names: Vec<String> = Vec::new();
         // Include all user-defined operators (infix, prefix, postfix,
         // circumfix, postcircumfix) so the EVAL parser can recognize them.
         for key in self.types.routines().functions.keys_materialized() {
             let name = crate::qualified::last_segment(*key).as_str();
             if is_operator_routine_name(name) {
-                seen.insert(name.to_string());
+                names.push(name.to_string());
             }
         }
         for key in self.env.keys() {
             if key.with_str(is_operator_routine_name) {
-                seen.insert(key.resolve());
+                names.push(key.resolve());
             }
         }
         // `my &postfix:<§> = { ... }`, in this frame or one around it.
-        seen.extend(
+        names.extend(
             self.env
                 .visible_user_keys_where(|key| {
                     key.strip_prefix('&').is_some_and(is_operator_routine_name)
@@ -145,22 +145,22 @@ impl Interpreter {
         // captures prefix/infix/postfix operators declared with `is export`
         // in loaded modules, without exposing non-exported subs.
         for name in self.module.imported_operator_names.iter() {
-            seen.insert(name.clone());
+            names.push(name.clone());
         }
         // A `term:<name>` a `use` around the EVAL bound in its lexical import
         // set has no entry in the environment.
         {
             let tables = self.module.lexical_imports.read();
             for set in self.active_lexical_import_chain().iter().filter_map(|id| tables.sets.get(id)) {
-                seen.extend(
+                names.extend(
                     set.keys()
                         .filter(|name| name.with_str(|n| n.starts_with("term:<")))
                         .map(|name| name.resolve()),
                 );
             }
         }
-        let mut names: Vec<String> = seen.into_iter().collect();
-        names.sort();
+        names.sort_unstable();
+        names.dedup();
         names
     }
 

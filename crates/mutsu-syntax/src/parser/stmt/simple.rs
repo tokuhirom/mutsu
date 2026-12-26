@@ -206,8 +206,8 @@ pub use slang_hooks::{
 pub(in crate::parser) use slang_hooks::{
     hooks_snapshot, note_slang_activation, numish_hook, register_action, register_hook,
     register_wrapper, restore_hooks, set_activator, set_host as set_slang_host,
-    sigilless_variable_len, statement_control_hook, statementlist_wrapper, take_wrapper_back_call,
-    term_hook, trait_mod_hook,
+    sigilless_variable_len, slang_reads_terms, statement_control_hook, statementlist_wrapper,
+    take_wrapper_back_call, term_hook, trait_mod_hook,
 };
 pub use slang_lang::{COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, set_slang_preseed};
 pub(in crate::parser) use slang_lang::{apply_slang_preseed, comp_lang_value};

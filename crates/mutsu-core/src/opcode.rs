@@ -14614,12 +14614,12 @@ impl CompiledCode {
                             || name.starts_with("prefix:<")
                             || name.starts_with("postfix:<"))))
             {
-                let key = format!("&{}", name.as_str());
-                if crate::env::is_plain_user_lexical(&key)
+                let key = crate::symbol::amp_sym(Symbol::intern(&name));
+                if key.is_plain_user_lexical()
                     && !own.contains(key.as_str())
-                    && self.outer_code_var_names.contains(&key)
+                    && self.outer_code_var_names.contains(key.as_str())
                 {
-                    free.insert(Symbol::intern(&key));
+                    free.insert(key);
                 }
             }
             // A bare call `x1(...)` records the read of `&x1` only as the call
@@ -14633,9 +14633,9 @@ impl CompiledCode {
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(idx as usize).map(Value::view)
             {
-                let key = format!("&{}", name.as_str());
-                if self.outer_code_var_names.contains(&key) && !own.contains(key.as_str()) {
-                    free.insert(Symbol::intern(&key));
+                let key = crate::symbol::amp_sym(Symbol::intern(&name));
+                if self.outer_code_var_names.contains(key.as_str()) && !own.contains(key.as_str()) {
+                    free.insert(key);
                 }
             }
             // Own locals reaching a call as arguments: an `is rw` parameter can
@@ -15912,7 +15912,7 @@ impl CompiledCode {
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*name_idx as usize).map(Value::view)
             {
-                let sym = Symbol::intern(&format!("&{}", name.as_str()));
+                let sym = crate::symbol::amp_sym(Symbol::intern(&name));
                 if eligible_code.contains(&sym) {
                     let uv = *index_of.entry(sym).or_insert_with(|| {
                         let n = syms.len() as u32;
