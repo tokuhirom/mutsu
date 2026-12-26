@@ -456,10 +456,8 @@ impl LazyList {
     /// `lazy`-marked but *finite* list (`lazy 1, 2`).
     /// This is `preserve_lazy_on_array_assign` MINUS the `is_lazy_marked` case.
     ///
-    /// A `[...]` bracket-array keeps only these lazy (`.is-lazy` True, `.elems`
-    /// throws `X::Cannot::Lazy`); a finite `[lazy 1, 2]` still materializes, so
-    /// whole-array reads (`cmp`, element access) that would otherwise mis-read
-    /// the tiny seed cache keep working.
+    /// A `[...]` bracket-array of one keeps it lazy (`.is-lazy` True, `.elems`
+    /// throws `X::Cannot::Lazy`), whether or not it was read.
     pub fn is_lazy_infinite(&self) -> bool {
         self.sequence_spec.is_some()
             || self

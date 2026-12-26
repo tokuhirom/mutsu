@@ -312,7 +312,7 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(super) fn force_lazy_if_needed(&mut self, val: Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn force_lazy_if_needed(&mut self, val: Value) -> Result<Value, RuntimeError> {
         if let ValueView::LazyList(ll) = val.view() {
             let items = self.force_lazy_list_vm(&ll)?;
             Ok(Value::seq(items))

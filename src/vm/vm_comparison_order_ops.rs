@@ -175,13 +175,18 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // `<=>` is numeric (unlike generic `cmp`): a bare numeric type object
             // operand throws X::Numeric::Uninitialized, matching rakudo.
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("<=>", &l, &r)?;
             crate::vm::vm_comparison_ops::check_type_object_in_ordering_context(&l)?;
             crate::vm::vm_comparison_ops::check_type_object_in_ordering_context(&r)?;
+            if let Some(failure) = crate::runtime::utils::lazy_operand_failure(&l)
+                .or_else(|| crate::runtime::utils::lazy_operand_failure(&r))
+            {
+                return Ok(failure);
+            }
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
             let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
             let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
@@ -392,6 +397,9 @@ impl Interpreter {
         let right = right.list_subclass_storage().unwrap_or(right);
         self.reify_map_grep_seq(&left)?;
         self.reify_map_grep_seq(&right)?;
+        if let Some(order) = self.cmp_lazy_lists(&left, &right)? {
+            return Ok(order);
+        }
         // Two lists compare element by element with `cmp`, which warns about an
         // undefined element; the pure order below cannot.
         if let (Some(a), Some(b)) = (get_list_elements(&left), get_list_elements(&right))
@@ -458,6 +466,57 @@ impl Interpreter {
             ord = left.string_value_cow().cmp(&right.string_value_cow());
         }
         Ok(runtime::make_order(ord))
+    }
+
+    /// `cmp` of two lists of which at least one is still lazy: both are read
+    /// one element at a time, up to the first that differs or to the end of
+    /// the shorter one. `None` when neither is lazy or one is no list.
+    // Cost: O(k), k = elements up to the first that differs, plus what
+    // producing them costs.
+    fn cmp_lazy_lists(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let is_lazy = |v: &Value| match v.view() {
+            ValueView::LazyList(list) => list.is_lazy_now(),
+            ValueView::Array(data, _) => data.is_lazy(),
+            _ => false,
+        };
+        if !is_lazy(left) && !is_lazy(right) {
+            return Ok(None);
+        }
+        // An array with the list as its tail pulls it an element at a time.
+        let readable = |v: &Value| match v.view() {
+            ValueView::LazyList(_) => Some(Value::lazy_tailed_array(v.clone())),
+            _ => get_list_elements(v).is_some().then(|| v.clone()),
+        };
+        let (Some(left), Some(right)) = (readable(left), readable(right)) else {
+            return Ok(None);
+        };
+        self.reify_unread_lists(&left)?;
+        self.reify_unread_lists(&right)?;
+        let element = |array: &Value, i: usize| {
+            get_list_elements(array)
+                .and_then(|items| items.get(i))
+                .map(Value::deref_container)
+        };
+        for i in 0.. {
+            self.reify_array_to(&left, i + 1)?;
+            self.reify_array_to(&right, i + 1)?;
+            let order = match (element(&left, i), element(&right, i)) {
+                (Some(a), Some(b)) => self.cmp_value(a, b)?,
+                (a, b) => runtime::make_order(a.is_some().cmp(&b.is_some())),
+            };
+            if element(&left, i).is_none()
+                || element(&right, i).is_none()
+                || runtime::methods_collection_ops::sort::sort_result_to_ordering(&order)
+                    != std::cmp::Ordering::Equal
+            {
+                return Ok(Some(order));
+            }
+        }
+        Ok(None)
     }
 
     /// `cmp` with an undefined operand: a type object is itself, `Mu` has no

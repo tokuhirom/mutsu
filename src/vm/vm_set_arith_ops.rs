@@ -1,6 +1,7 @@
 //! Set comparison ops (subset/superset) and junction ops -- split from
 //! `vm_set_ops` (§7-8). The binary set operators live in
 //! `runtime::utils::set_algebra`.
+use super::vm_set_ops::refuse_lazy_sets;
 use super::*;
 
 impl Interpreter {
@@ -24,6 +25,7 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        refuse_lazy_sets(&left, &right)?;
         let (left, right) = self.walk_set_operands(left, right)?;
         let result = self.eval_binary_with_junctions(left, right, f)?;
         self.stack.push(result);

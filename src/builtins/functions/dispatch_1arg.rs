@@ -59,7 +59,8 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     // coerces Int/Num/Rat/Complex uniformly; a non-numeric Str yields `None` and
     // falls through. Restricted to the Cool numeric functions so a string
     // function like `chars "6+8i"` stays a string length.
-    if let ValueView::Str(s) = arg.view()
+    if (matches!(arg.view(), ValueView::Str(_))
+        || crate::builtins::methods_0arg::is_lazy_count_source(arg))
         && matches!(
             name,
             "abs"
@@ -95,6 +96,11 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 | "narrow"
         )
     {
+        // A list that `.is-lazy` has no `.elems` to be a number by.
+        if let Some(failure) = crate::runtime::utils::lazy_operand_failure(arg) {
+            return Some(Ok(failure));
+        }
+        let s = arg.to_string_value();
         match crate::runtime::str_numeric::parse_raku_str_to_numeric(&s) {
             Some(coerced) => {
                 if let Some(res) = crate::builtins::methods_0arg::native_method_0arg(

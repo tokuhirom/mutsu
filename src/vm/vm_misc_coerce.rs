@@ -661,6 +661,7 @@ impl Interpreter {
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
         let bound = loan_env!(self, auto_fetch_proxy(&bound))?.into_deref();
         Self::unhandled_failure_error(&bound)?;
+        crate::vm::vm_undefined_operands::refuse_lazy_operand(&bound)?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
         // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.

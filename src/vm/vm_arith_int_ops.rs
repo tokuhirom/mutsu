@@ -253,7 +253,7 @@ impl Interpreter {
     pub(super) fn exec_int_div_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // ADR-0071: the native implementation is one candidate of
             // `&infix:<div>`, so a user `multi` that out-narrows it takes the
             // call. Free unless such a routine is in scope.
@@ -270,7 +270,7 @@ impl Interpreter {
     pub(super) fn exec_int_mod_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // ADR-0071, as for `div` above.
             if let Some(result) = vm.try_user_infix("infix:<mod>", &l, &r)? {
                 return Ok(result);

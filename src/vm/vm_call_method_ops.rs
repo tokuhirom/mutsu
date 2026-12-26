@@ -1074,11 +1074,20 @@ impl Interpreter {
                 None if (ll.lazy_pipe.is_some() || ll.is_infinite_spec())
                     && !ll.pipe_bottoms_out_finite() =>
                 {
-                    return Err(crate::builtins::method_table::lazy_refusal::for_method(
-                        method, &target,
-                    ));
+                    return Err(
+                        crate::builtins::method_table::lazy_refusal_error(method, &target)
+                            .unwrap_or_else(|| {
+                                crate::builtins::method_table::lazy_refusal::for_method(
+                                    method, &target,
+                                )
+                            }),
+                    );
                 }
-                None => self.force_lazy_list_vm(&ll)?,
+                // A list that ends, but is still `.is-lazy`, is refused too.
+                None => match crate::builtins::method_table::lazy_refusal_error(method, &target) {
+                    Some(err) => return Err(err),
+                    None => self.force_lazy_list_vm(&ll)?,
+                },
             };
             // Restoring the pre-force env undoes captured-variable corruption
             // from gather coroutine forcing. A lazy map/grep pipeline runs its

@@ -175,12 +175,68 @@ pub(super) fn owners_of(target: &Value) -> &'static [&'static str] {
 /// its reported type's MRO reaches.
 // Cost: O(o * p), o = owners in the MRO (at most 5), p = registered pulls.
 pub(crate) fn pull_of(target: &Value, method: &str) -> Option<PullFn> {
-    owners_of(target).iter().find_map(|&owner| {
-        PULLS
-            .iter()
-            .find(|entry| entry.owner == owner && entry.name == method)
-            .map(|entry| entry.pull)
-    })
+    let owners = owners_of(target);
+    owners
+        .iter()
+        .find_map(|&owner| {
+            PULLS
+                .iter()
+                .find(|entry| entry.owner == owner && entry.name == method)
+                .map(|entry| entry.pull)
+        })
+        .or_else(|| {
+            (reads_number(method) && owners.contains(&"Cool"))
+                .then_some(super::lazy_refusal::elems as PullFn)
+        })
+}
+
+/// Whether `method` is one of `Cool` that works on the receiver's
+/// `.Numeric`, which for a list is its `.elems`.
+// Cost: O(1), a match on the name.
+fn reads_number(method: &str) -> bool {
+    matches!(
+        method,
+        "abs"
+            | "acos"
+            | "acosec"
+            | "acosech"
+            | "acosh"
+            | "acotan"
+            | "acotanh"
+            | "asec"
+            | "asech"
+            | "asin"
+            | "asinh"
+            | "atan"
+            | "atanh"
+            | "ceiling"
+            | "chr"
+            | "cis"
+            | "conj"
+            | "cos"
+            | "cosec"
+            | "cosech"
+            | "cosh"
+            | "cotan"
+            | "cotanh"
+            | "exp"
+            | "floor"
+            | "is-prime"
+            | "log"
+            | "log10"
+            | "log2"
+            | "rand"
+            | "round"
+            | "sec"
+            | "sech"
+            | "sign"
+            | "sin"
+            | "sinh"
+            | "sqrt"
+            | "tan"
+            | "tanh"
+            | "truncate"
+    )
 }
 
 /// `AT-POS($i)` / `EXISTS-POS($i)`: the `postcircumfix:<[ ]>` protocol that
@@ -278,6 +334,15 @@ fn of(
     ))))
 }
 
+/// Whether the receiver `target` is itself a lazy `List`, not one in a `$`.
+// Cost: O(1).
+fn is_plain_list(target: &Value, list: &LazyList) -> bool {
+    matches!(target.view(), crate::value::ValueView::LazyList(_))
+        && list.in_list_context()
+        && list.is_lazy_now()
+        && !list.is_itemized()
+}
+
 /// `cache`: Rakudo's `.cache` caches elements as they are pulled, it does not
 /// reify the list. A `LazyList` already keeps what it pulled, so the answer is
 /// a `List` view over the same iterator; a later `$l[2,3]` sees what the
@@ -285,12 +350,15 @@ fn of(
 // Cost: O(1).
 fn cache(
     _interp: &mut Interpreter,
-    _target: &Value,
+    target: &Value,
     list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() {
         return None;
+    }
+    if is_plain_list(target, list) || matches!(target.view(), crate::value::ValueView::Array(..)) {
+        return Some(Ok(target.clone()));
     }
     list.cache_lazy_view().map(Ok)
 }
@@ -390,14 +458,18 @@ fn item(
 /// `list`/`List` of a live `gather`: the same sequence, reporting `List`, so
 /// it stays pullable one `take` at a time (a `for` over it sees the elements
 /// already taken before a later `die`), and a later reify renders a `List`
-/// rather than a `Seq`. Any other lazy receiver declines.
+/// rather than a `Seq`. A lazy `List` is its own `.list`. Any other lazy
+/// receiver declines.
 // Cost: O(1).
 fn list_context(
     _interp: &mut Interpreter,
-    _target: &Value,
+    target: &Value,
     list: &LazyList,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
+    if args.is_empty() && is_plain_list(target, list) {
+        return Some(Ok(target.clone()));
+    }
     (args.is_empty() && list.coroutine.is_some()).then(|| {
         Ok(Value::lazy_list(crate::gc::Gc::new(
             list.with_list_context(),

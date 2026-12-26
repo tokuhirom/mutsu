@@ -9,8 +9,9 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Junction { .. })
             || matches!(right.view(), ValueView::Junction { .. })
         {
-            let result = self
-                .eval_binary_with_junctions(left, right, |vm, l, r| vm.divisible_by_values(l, r))?;
+            let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
+                vm.divisible_by_values(l, r)
+            })?;
             self.stack.push(result);
             return Ok(());
         }
@@ -63,7 +64,7 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Junction { .. })
             || matches!(right.view(), ValueView::Junction { .. })
         {
-            let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+            let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
                 vm.not_divisible_by_values(l, r)
             })?;
             self.stack.push(result);
