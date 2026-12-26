@@ -514,8 +514,9 @@ impl Interpreter {
         if name.as_bytes().contains(&b':')
             && let Some((pkg, short)) =
                 crate::qualified::split_qualified(crate::qualified::known_symbol(name))
-            && let Some(storage) = self
-                .own_package_binding(pkg)
+            && let Some(storage) = (!crate::qualified::is_qualified(pkg))
+                .then(|| self.lexical_package_storage(pkg))
+                .flatten()
                 .map(|storage| storage.as_str().to_string())
                 .or_else(|| self.resolve_lexical_type_key(pkg.as_str()))
             && storage != pkg.as_str()

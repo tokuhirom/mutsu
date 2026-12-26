@@ -186,6 +186,16 @@ impl Compiler {
         }
     }
 
+    /// [`Self::shadow_constant_with_lexical_type`] for a type declared with
+    /// `my` (`lexical`) or for its package. The latter leaves an imported name
+    /// alone: the signatures of the block name the imported type by it.
+    // Cost: O(|name|).
+    pub(super) fn shadow_term_with_type(&mut self, name: &str, lexical: bool) {
+        if lexical || !self.names_imported_term(name) {
+            self.shadow_constant_with_lexical_type(name);
+        }
+    }
+
     /// Hide the sigil-less constant or binding `name` of the scopes around a
     /// declaration of the same spelling, until its block ends. Returns whether
     /// there was one. An enum's key needs no more: `GetBareWord` finds the
