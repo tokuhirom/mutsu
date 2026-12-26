@@ -58,6 +58,7 @@ mod regex_match_delta;
 mod regex_match_find;
 mod regex_match_nocap;
 mod regex_match_plain_view;
+mod regex_declared_scan;
 mod regex_match_public;
 mod regex_match_walk;
 mod regex_match_public_folded;

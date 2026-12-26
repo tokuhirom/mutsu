@@ -1,4 +1,5 @@
 use super::super::*;
+use super::regex_declared_scan::PrefixDeclaration;
 use super::regex_prefilter::regex_scan_positions;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
@@ -8,10 +9,21 @@ impl Interpreter {
     /// slots, the same `pending_local_updates`/`carrier_writes` bookkeeping a
     /// code block's write uses — but unconditionally, since `:my`
     /// persists to the enclosing scope regardless of match success (see the
-    /// `persist_always` comment in `regex_match_with_captures`).
-    fn writeback_persist_always(&mut self, names: &HashSet<String>) {
+    /// `persist_always` comment in `regex_match_with_captures`). `outer` is the
+    /// env before the declarations ran: a variable that a closure shares with
+    /// the block around the regex has its cell there.
+    // Cost: O(n), n = the names.
+    fn writeback_persist_always(&mut self, names: &HashSet<String>, outer: &crate::env::Env) {
         for name in names {
             if let Some(v) = self.env.get(name).cloned() {
+                if !matches!(v.view(), ValueView::ContainerRef(_))
+                    && let Some(shared) = outer.get(name)
+                    && let ValueView::ContainerRef(cell) = shared.view()
+                {
+                    crate::vm::store_declared_by_regex(name, &cell, &v);
+                    self.env.insert(name.clone(), shared.clone());
+                    continue;
+                }
                 if let Some(set) = self.coherence.carrier_writes.as_mut() {
                     set.insert(name.clone());
                 }
@@ -299,6 +311,8 @@ impl Interpreter {
         // A `:my token t { … }` declares into the enclosing lexical scope, like a
         // statement-level `my token`: it stays registered after the match and is
         // dropped by the block-scope restore when that scope exits (#10267).
+        let mut redeclared = Vec::new();
+        let outer = self.env.clone();
         for (decl_name, stmt_src) in declarators {
             // A grammar rule frame has already initialized its own dynamic
             // declaration before this leading prefix is resolved. Do not run
@@ -336,12 +350,18 @@ impl Interpreter {
             if !handled_state_postfix {
                 let eval_src = stmt_src.clone();
                 let Some((stmts, id)) = self.parse_regex_code_cached_with_id(&eval_src) else {
-                    self.writeback_persist_always(&persist_always);
+                    self.writeback_persist_always(&persist_always, &outer);
                     return None;
                 };
-                if self.eval_block_value_cached(&stmts, id).is_err() {
-                    self.writeback_persist_always(&persist_always);
+                if let Err(e) = self.eval_block_value_cached(&stmts, id) {
+                    self.park_regex_code_error(e);
+                    self.writeback_persist_always(&persist_always, &outer);
                     return None;
+                }
+                // Without an initializer there is nothing to run again: the
+                // variable keeps what the failed starts left in it.
+                if matches!(decl_name.as_str(), "my" | "our") && eval_src.contains('=') {
+                    redeclared.push(PrefixDeclaration::new(&eval_src, stmts, id));
                 }
             }
 
@@ -357,13 +377,19 @@ impl Interpreter {
                 }
             }
             if matches!(decl_name.as_str(), "my" | "constant") {
+                // An empty `@n` is no change to an empty one, but what the
+                // match puts in it is.
+                changed.extend(names_in_prefix_declaration(&stmt_src));
                 for key in changed {
                     persist_always.insert(key);
                 }
             }
         }
 
-        let mut result = self.regex_match_with_captures_core(&remaining_pattern, text);
+        let mut result = match self.parse_regex(&remaining_pattern) {
+            Some(parsed) => self.regex_match_redeclaring(&parsed, text, &redeclared),
+            None => None,
+        };
         // A declarative `:my` lexical is hoisted out of the pattern and
         // evaluated into `env` above, so an inline `{ … }` block reads it straight
         // from there. A `make`-bearing block does not run inline — it is replayed
@@ -390,7 +416,7 @@ impl Interpreter {
         // The declarations wrote straight into `env`: log each persisted name so
         // the smartmatch site reconciles the caller's compiled local slot
         // (`writeback_match_locals`), whether or not the match succeeded.
-        self.writeback_persist_always(&persist_always);
+        self.writeback_persist_always(&persist_always, &outer);
         // A `:my $var = EXPR;` that appears AFTER this leading declarative
         // prefix (an embedded `RegexAtom::VarDecl` mid-pattern) is not one of
         // the `declarators` handled above.
@@ -399,6 +425,23 @@ impl Interpreter {
         }
         result
     }
+}
+
+/// The variables a `my` of a prefix declares, as the env spells them.
+// Cost: O(n), n = the length of the declaration.
+fn names_in_prefix_declaration(source: &str) -> Vec<String> {
+    let declared = source.split_once('=').map_or(source, |(lhs, _)| lhs);
+    let mut names = super::super::regex_parse_core::scalar_names_in_decl(declared);
+    names.extend(
+        declared
+            .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ',' | ';' | '['))
+            .filter(|word| {
+                word.strip_prefix(['@', '%'])
+                    .is_some_and(|name| name.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+            })
+            .map(str::to_string),
+    );
+    names
 }
 
 pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, String)>, String) {
