@@ -1536,7 +1536,14 @@ impl Compiler {
             self.pop_dynamic_scope_lexical(saved_scope);
             return;
         }
-        let decay_failure = std::mem::take(&mut self.next_try_decays_failure) && traps;
+        let decays = std::mem::take(&mut self.next_try_decays_failure);
+        let failure_value = if !traps || Self::own_fatal_pragma(body) == Some(false) {
+            crate::opcode::FailureValue::Kept
+        } else if decays {
+            crate::opcode::FailureValue::Decays
+        } else {
+            crate::opcode::FailureValue::Caught
+        };
         // Without `try`, the region is the body of the block just entered.
         if !traps {
             self.mark_scope_no_block();
@@ -1653,8 +1660,6 @@ impl Compiler {
             self.hoist_sub_decls(&main_stmts, true);
             idx
         });
-        // `try { no fatal; ... }` answers a Failure as it is.
-        let keeps_failure = traps && Self::own_fatal_pragma(body) == Some(false);
         let try_idx = self.code.emit(OpCode::TryCatch {
             catch_start: 0,
             control_start: 0,
@@ -1668,8 +1673,7 @@ impl Compiler {
             control_offers,
             is_bare_block,
             traps,
-            decay_failure,
-            keeps_failure,
+            failure_value,
         });
         // Compile main body (last Stmt::Expr/Call leaves value on stack)
         let mut main_leaves_value = false;
@@ -1832,7 +1836,7 @@ impl Compiler {
         // `automatic-transaction` returns one). A tail the CATCH follows is
         // sunk in place above, which throws it. A bare variable tail counts
         // too: rakudo's `try { $f }` throws an unhandled `$f` (#19910).
-        if traps && !keeps_failure {
+        if failure_value != crate::opcode::FailureValue::Kept {
             self.code.emit(OpCode::ThrowIfFailure);
         }
         // The handler is compiled after the protected body, but executes in

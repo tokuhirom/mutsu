@@ -19,6 +19,7 @@ use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_loop_run::LoopRun;
 use super::vm_spec_run::SpecStores;
 use super::*;
+use crate::opcode::FailureValue;
 
 /// The slot `$!` has among a body's `my` slots: no real one.
 pub(super) const ERROR_SLOT: u32 = u32::MAX;
@@ -111,8 +112,7 @@ impl SpecTry {
             catch_value: false,
             is_bare_block: true,
             traps: true,
-            decay_failure,
-            keeps_failure: false,
+            failure_value: failure_value @ (FailureValue::Caught | FailureValue::Decays),
             ..
         } = body.ops.get(at)?
         else {
@@ -128,7 +128,7 @@ impl SpecTry {
             end,
             depth,
             error,
-            decay: *decay_failure,
+            decay: *failure_value == FailureValue::Decays,
             is_do: false,
             end_pc: 0,
         })

@@ -1943,19 +1943,22 @@ impl Interpreter {
 
     /// Create an error for calling a sub with empty signature `()` with arguments.
     pub(crate) fn reject_args_for_empty_sig(args: &[Value]) -> RuntimeError {
-        if let Some(k) = args.iter().find_map(|a| match a.view() {
-            ValueView::Pair(key, _) if key != TEST_CALLSITE_LINE_KEY => Some(key.clone()),
-            // ValuePair is a positional pair (parenthesized), not a named arg
-            _ => None,
-        }) {
-            return RuntimeError::new(format!("Unexpected named argument '{}' passed", k));
-        }
-        // The positionals the call passed (a named `Pair` was dealt with above).
+        // The positionals come first: `f(:a, 1)` has one too many. A `ValuePair`
+        // is a positional pair (parenthesized), not a named argument.
         let passed = args
             .iter()
             .filter(|a| !matches!(a.view(), ValueView::Pair(..)))
             .count();
-        RuntimeError::new(super::arity_message::too_many_positionals(0, 0, passed))
+        let named = args.iter().find_map(|a| match a.view() {
+            ValueView::Pair(key, _) if key != TEST_CALLSITE_LINE_KEY => Some(key.clone()),
+            _ => None,
+        });
+        match named {
+            Some(name) if passed == 0 => {
+                RuntimeError::new(format!("Unexpected named argument '{name}' passed"))
+            }
+            _ => RuntimeError::new(super::arity_message::too_many_positionals(0, 0, passed)),
+        }
     }
 }
 

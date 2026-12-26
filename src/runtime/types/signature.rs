@@ -1596,6 +1596,22 @@ impl Interpreter {
         })
     }
 
+    /// The arity `error` of a call to the running routine. Rakudo does not
+    /// lower a signature with a coercion to one of its own type captures
+    /// (`::T $a, T() $b`), and its generic binder names the routine.
+    // Cost: O(p * t), p = parameters, t = length of a type name.
+    pub(super) fn name_generic_routine(
+        &self,
+        params: &[ParamDef],
+        error: RuntimeError,
+    ) -> RuntimeError {
+        if coerces_to_own_capture(params) {
+            self.name_binding_code(error)
+        } else {
+            error
+        }
+    }
+
     /// `error` of a signature no routine owns (a parameter's parts, a bound
     /// declarator list). When it got the wrong number of values, rakudo says
     /// whose code made the bind: the running routine, `<anon>` in a block,
@@ -1627,6 +1643,21 @@ impl Interpreter {
     }
 }
 
+/// Whether a parameter coerces to a type the same signature captures
+/// (`::T $a, T() $b`), which rakudo's lowered binder does not take.
+// Cost: O(p * p), p = parameters.
+pub(super) fn coerces_to_own_capture(params: &[ParamDef]) -> bool {
+    params
+        .iter()
+        .filter_map(|param| param.type_constraint.as_deref())
+        .filter_map(super::coercion::parse_coercion_type)
+        .any(|(target, _)| {
+            params
+                .iter()
+                .any(|param| param.type_capture.as_deref() == Some(target))
+        })
+}
+
 /// The error for a part whose value is not of its declared type.
 // Cost: O(1).
 fn leaf_type_error(
@@ -1636,7 +1667,7 @@ fn leaf_type_error(
     got: &Value,
 ) -> RuntimeError {
     let name = param.sigil_carrying_name();
-    let shown = if name.is_empty() || crate::value::signature::is_anonymous_param_name(&param.name) {
+    let shown = if name.is_empty() || param.is_type_only() {
         "<anon>".to_string()
     } else if name.starts_with(['$', '@', '%', '&']) || param.sigilless {
         name.to_string()
