@@ -324,7 +324,7 @@ pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
 // Cost: O(1).
 pub fn long_name_args(rest: &str) -> Option<&str> {
     match rest.strip_prefix(':') {
-        Some(args) => Some(args.trim()).filter(|_| args.starts_with(char::is_whitespace)),
+        Some(args) => args.starts_with(char::is_whitespace).then_some(args.trim()),
         None => rest.strip_prefix('(')?.strip_suffix(')'),
     }
 }

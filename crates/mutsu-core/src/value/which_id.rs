@@ -161,7 +161,8 @@ static NEXT_WHICH_ID: AtomicU64 = AtomicU64::new(1);
 /// stands for: one per declaration, however often the handle is made.
 // Cost: O(1) (one lock and one table probe).
 pub fn routine_id(package: Symbol, name: Symbol, is_regex: bool) -> u64 {
-    static IDS: OnceLock<Mutex<HashMap<(Symbol, Symbol, bool), u64>>> = OnceLock::new();
+    type Ids = HashMap<(Symbol, Symbol, bool), u64>;
+    static IDS: OnceLock<Mutex<Ids>> = OnceLock::new();
     let mut ids = IDS
         .get_or_init(Mutex::default)
         .lock()
