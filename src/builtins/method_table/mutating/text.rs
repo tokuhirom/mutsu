@@ -159,17 +159,28 @@ fn subst_mutate(
             }
         }
     }
-    let literal_string_pattern = args
+    let pattern = args
         .iter()
         .find(|arg| !matches!(arg.view(), ValueView::Pair(..)))
-        .is_some_and(|arg| matches!(arg.deref_container().view(), ValueView::Str(_)));
-    let ret = if literal_string_pattern {
-        // `dispatch_subst` already selected the grapheme-safe literal matches
-        // and published them in `$/`. Re-running them through the regex engine
-        // could accept a codepoint inside a grapheme. A failed literal `s///`
-        // leaves `$/` as `Any`; the method answers `Nil`.
+        .map(|arg| arg.deref_container().clone().without_regex_roles());
+    let published = pattern.is_some_and(|pattern| {
+        matches!(
+            pattern.view(),
+            ValueView::Str(_)
+                | ValueView::Regex(_)
+                | ValueView::RegexWithAdverbs(_)
+                | ValueView::Routine { is_regex: true, .. }
+        )
+    });
+    let ret = if published {
+        // `dispatch_subst` left the matches in `$/`. A second match would run
+        // the code blocks of a regex again, and a literal through the regex
+        // engine could accept a codepoint inside a grapheme. A failed literal
+        // `s///` leaves `$/` as `Any`; the method answers `Nil`.
         match interp.env().get("/").map(Value::deref_container) {
-            Some(m) if !m.is_nil() && !matches!(m.view(), ValueView::Package(_)) => m,
+            Some(m) if !m.is_nil() && !matches!(m.view(), ValueView::Package(_)) => {
+                m.into_descalarized().deitemize_element()
+            }
             _ => Value::NIL,
         }
     } else {
