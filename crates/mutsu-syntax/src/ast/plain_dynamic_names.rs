@@ -23,13 +23,18 @@ fn is_plain(key: &str) -> bool {
             .starts_with('*')
 }
 
+/// Whether `key` is a plain key written out.
+// Cost: O(1).
+fn is_plain_literal(key: &Expr) -> bool {
+    matches!(key, Expr::Literal(key) if key.as_str().is_some_and(is_plain))
+}
+
 /// Whether `index` names plain keys only, all of them written out.
 // Cost: O(n), n = keys of the slice.
 fn spells_plain_keys(index: &Expr) -> bool {
     match index {
-        Expr::Literal(key) => key.as_str().is_some_and(is_plain),
-        Expr::ArrayLiteral(keys) => !keys.is_empty() && keys.iter().all(spells_plain_keys),
-        _ => false,
+        Expr::ArrayLiteral(keys) => !keys.is_empty() && keys.iter().all(is_plain_literal),
+        key => is_plain_literal(key),
     }
 }
 
