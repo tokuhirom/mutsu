@@ -1835,7 +1835,10 @@ impl Interpreter {
             if method == "new_type" && matches!(inner.view(), ValueView::Package(_)) {
                 return self.dispatch_instance_and_fallback(target, method, args);
             }
-            return self.call_method_with_values_unviewed(inner.as_ref().clone(), method, args);
+            let base = inner.as_ref().clone();
+            return self
+                .call_method_with_values_unviewed(base.clone(), method, args)
+                .map_err(|err| self.name_roles_in_not_found(err, method, &target, &base));
         }
 
         // Instance dispatch, package dispatch, and fallback paths

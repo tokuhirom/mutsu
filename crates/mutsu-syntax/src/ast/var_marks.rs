@@ -66,6 +66,10 @@ pub struct VarMarks {
     /// such a native element as the native type, unlike a single `my int $x`. Not part of
     /// [`VarMarks::is_plain`].
     pub signature_element: bool,
+    /// The type of a [`Self::signature_element`] is written inside the parentheses
+    /// (`my ($p, Int $q)`), where rakudo reads it as a parameter's. Not part of
+    /// [`VarMarks::is_plain`].
+    pub type_in_signature: bool,
     /// The declaration binds a written parameter to the topic of a `given`, whose block
     /// then has no `$_` of its own: the `given` op leaves the enclosing `$_` in place.
     pub restore_pointy_given_topic: bool,

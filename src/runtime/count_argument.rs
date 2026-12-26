@@ -188,6 +188,31 @@ fn is_failure(value: &Value) -> bool {
     crate::value::failure_class::is_failure_value(value)
 }
 
+/// The `Int` that the index `arg` of a list's `AT-POS` stands for when it is
+/// one by its type: `True`, an enum value, `1 but R`, `<1>`.
+// Cost: O(1).
+fn list_index(target: &Value, arg: &Value) -> Option<Value> {
+    if !matches!(
+        target.deref_container().descalarize().view(),
+        ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
+            | ValueView::Slip(_)
+            | ValueView::LazyList(_)
+    ) {
+        return None;
+    }
+    let mut arg = arg;
+    while let ValueView::Mixin(inner, _) = arg.view() {
+        if matches!(inner.view(), ValueView::Int(_)) {
+            return Some(inner.as_ref().clone());
+        }
+        arg = inner;
+    }
+    crate::builtins::method_table::index_arg::int_of(arg)
+}
+
 /// Whether some argument is one a count has to be read from.
 // Cost: O(a) tag probes, a = arguments.
 #[inline]
@@ -198,6 +223,7 @@ pub(crate) fn may_need_reading(args: &[Value]) -> bool {
             ValueView::Complex(..)
                 | ValueView::Str(_)
                 | ValueView::Bool(_)
+                | ValueView::Enum { .. }
                 | ValueView::Mixin(..)
                 | ValueView::ValuePair(..)
         ) || is_list(arg)
@@ -419,8 +445,12 @@ impl Interpreter {
             Some(Reads::Counts(n)) if positional <= n => self.read_counts(method, args, 0..n)?,
             Some(Reads::Real(wanted)) if args.len() == 1 => {
                 let mut number = self.complex_count(&args[0], wanted)?;
-                if number.is_none() && crate::sym_in!(method, "base" | "round") {
-                    number = self.list_count(method, &args[0])?;
+                if number.is_none() {
+                    number = if crate::sym_in!(method, "base" | "round") {
+                        self.list_count(method, &args[0])?
+                    } else {
+                        list_index(target, &args[0])
+                    };
                 }
                 number.map(|number| vec![number])
             }
