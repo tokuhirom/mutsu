@@ -69,6 +69,7 @@ mod nqp_ops_bigint;
 mod nqp_ops_builtin;
 pub(crate) mod nqp_positional_read;
 pub(crate) mod nqp_ops_coerce;
+mod native_element_refusal;
 mod nqp_ops_compare;
 mod nqp_ops_decoder;
 mod nqp_ops_exception;

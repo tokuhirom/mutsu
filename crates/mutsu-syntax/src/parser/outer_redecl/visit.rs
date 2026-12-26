@@ -567,6 +567,9 @@ impl VisitMut for Ctx {
                     if topic {
                         c.imply_topic();
                     }
+                    if !topic {
+                        c.mark_kind(ScopeKind::Pointy);
+                    }
                     if !*rw_block {
                         c.note_params(param_rebinds(param_def.iter().chain(params_def.iter())));
                     }
@@ -698,9 +701,10 @@ impl VisitMut for Ctx {
                     RoutineDeclarator::Method | RoutineDeclarator::Submethod
                 );
                 self.scoped(seeds, |c| {
-                    if transparent {
-                        c.mark_kind(ScopeKind::Transparent);
-                    }
+                    c.mark_kind(match transparent {
+                        true => ScopeKind::Transparent,
+                        false => ScopeKind::Pointy,
+                    });
                     if routine {
                         c.imply_routine_names();
                     }
@@ -721,9 +725,10 @@ impl VisitMut for Ctx {
                 let seeds = decl_key(param).into_iter().collect();
                 let (param, sigilless) = (param.clone(), *param_sigilless);
                 self.scoped(seeds, |c| {
-                    if transparent {
-                        c.mark_kind(ScopeKind::Transparent);
-                    }
+                    c.mark_kind(match transparent {
+                        true => ScopeKind::Transparent,
+                        false => ScopeKind::Pointy,
+                    });
                     if sigilless {
                         c.note_rebind(&param, true, Rebind::Term);
                     } else {

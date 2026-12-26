@@ -61,13 +61,35 @@ pub(crate) fn int_operand(v: &Value) -> Value {
 
 /// The lazy X::Str::Numeric `Failure` an integer operator evaluates to when
 /// either operand is a Str that cannot be numified (rakudo's `"a" +| 1` and
-/// `"a" gcd 2` are Failures, not the `0`-coerced answer), the left operand
-/// checked first; `None` otherwise.
+/// `"a" gcd 2` are Failures, not the `0`-coerced answer), or the
+/// X::Numeric::CannotConvert one when it is `NaN` or infinite, which is no
+/// `Int`. The left operand is checked first; `None` otherwise.
 ///
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
-fn str_operand_failure(left: &Value, right: &Value) -> Option<Value> {
-    crate::runtime::utils::str_numeric_operand_failure(left)
-        .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
+fn integer_operand_failure(left: &Value, right: &Value) -> Option<Value> {
+    use crate::runtime::utils::str_numeric_operand_failure;
+    str_numeric_operand_failure(left)
+        .or_else(|| str_numeric_operand_failure(right))
+        .or_else(|| infinite_operand_failure(left))
+        .or_else(|| infinite_operand_failure(right))
+}
+
+/// The Failure of an operand that is `NaN` or infinite.
+// Cost: O(n), n = length of a Str operand; O(1) otherwise.
+fn infinite_operand_failure(operand: &Value) -> Option<Value> {
+    let number = match operand.view() {
+        ValueView::Num(number) => number,
+        ValueView::Mixin(inner, _) => return infinite_operand_failure(inner),
+        ValueView::Scalar(inner) => return infinite_operand_failure(inner),
+        ValueView::ContainerRef(_) => return infinite_operand_failure(&operand.deref_container()),
+        ValueView::Str(_) => operand.to_f64(),
+        _ => return None,
+    };
+    (!number.is_finite()).then(|| {
+        crate::builtins::method_table::scalars::coerce::cannot_convert_to_int_failure(
+            operand, number,
+        )
+    })
 }
 
 fn is_zero(v: &Value) -> bool {
@@ -85,8 +107,12 @@ fn is_zero(v: &Value) -> bool {
 /// Cost: O(1) for i64 operands; O(n^2) in the operand digits for BigInts.
 pub(crate) fn int_div(left: &Value, right: &Value) -> Value {
     let (l, r) = (int_operand(left), int_operand(right));
+    // Rakudo names the operand itself, not its `Int`.
     if is_zero(&r) {
-        return RuntimeError::divide_by_zero_failure(Some(l), Some("div"));
+        return RuntimeError::divide_by_zero_failure(Some(left.clone()), Some("div"));
+    }
+    if let Some(failure) = integer_operand_failure(left, right) {
+        return failure;
     }
     if let (ValueView::Int(a), ValueView::Int(b)) = (l.view(), r.view()) {
         if let Some(q) = a.checked_div(b) {
@@ -153,7 +179,7 @@ pub(crate) fn int_bitop(left: &Value, right: &Value, op: BitOp) -> Value {
             BitOp::Xor => a ^ b,
         });
     }
-    if let Some(failure) = str_operand_failure(left, right) {
+    if let Some(failure) = integer_operand_failure(left, right) {
         return failure;
     }
     let (l, r) = (int_operand(left), int_operand(right));
@@ -194,7 +220,7 @@ fn shift_count(v: &Value) -> i64 {
 /// Cost: O(n + b) in the operand's digits (or a Str operand's characters)
 /// and the shift count.
 pub(crate) fn int_shift_left(left: &Value, right: &Value) -> Value {
-    if let Some(failure) = str_operand_failure(left, right) {
+    if let Some(failure) = integer_operand_failure(left, right) {
         return failure;
     }
     shift(int_operand(left), shift_count(right))
@@ -207,7 +233,7 @@ pub(crate) fn int_shift_left(left: &Value, right: &Value) -> Value {
 /// Cost: O(n + b) in the operand's digits (or a Str operand's characters)
 /// and the shift count.
 pub(crate) fn int_shift_right(left: &Value, right: &Value) -> Value {
-    if let Some(failure) = str_operand_failure(left, right) {
+    if let Some(failure) = integer_operand_failure(left, right) {
         return failure;
     }
     shift(int_operand(left), shift_count(right).saturating_neg())
@@ -276,7 +302,7 @@ pub(crate) fn int_abs_value(v: &Value) -> Value {
 /// Cost: O(b) for operands fitting u128, b = operand bits; O(n^2) for
 /// larger operands, n = operand words (Lehmer, `value::big_gcd`).
 pub(crate) fn int_gcd(left: &Value, right: &Value) -> Value {
-    if let Some(failure) = str_operand_failure(left, right) {
+    if let Some(failure) = integer_operand_failure(left, right) {
         return failure;
     }
     if let (Some(a), Some(b)) = (integer_magnitude_u128(left), integer_magnitude_u128(right)) {
@@ -327,7 +353,7 @@ fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
 /// Cost: O(b) for operands fitting u128 whose product does too, b = operand
 /// bits; O(n^2) in the operand digits otherwise.
 pub(crate) fn int_lcm(left: &Value, right: &Value) -> Value {
-    if let Some(failure) = str_operand_failure(left, right) {
+    if let Some(failure) = integer_operand_failure(left, right) {
         return failure;
     }
     // Machine-width operands take the binary gcd `int_gcd` uses, with no

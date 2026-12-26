@@ -391,6 +391,11 @@ impl Interpreter {
         expected: &str,
         val: &Value,
     ) -> RuntimeError {
+        if !utils::format_var_name_for_error(var_name).starts_with('%')
+            && let Some(refusal) = self.native_element_refusal(expected, val, None)
+        {
+            return refusal;
+        }
         let repr = self.type_check_got_repr(val);
         // A container a `$` variable holds was made without a name of its own.
         let err = if utils::format_var_name_for_error(var_name).starts_with('$') {

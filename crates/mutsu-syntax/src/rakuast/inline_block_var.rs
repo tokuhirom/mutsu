@@ -269,13 +269,17 @@ fn default_method(written: &Expr) -> Expr {
         implicit_invocant: true,
         ..ParamDef::blank("self".to_string())
     };
+    let topic = ParamDef {
+        type_constraint: Some("Mu".to_string()),
+        ..ParamDef::blank("_".to_string())
+    };
     let named = ParamDef {
         slurpy: true,
         ..ParamDef::blank("%_".to_string())
     };
     Expr::AnonSubParams {
-        params: vec!["self".to_string(), "%_".to_string()],
-        param_defs: vec![invocant, named],
+        params: ["self", "_", "%_"].map(str::to_string).to_vec(),
+        param_defs: vec![invocant, topic, named],
         return_type: None,
         body: vec![body],
         is_rw: false,
