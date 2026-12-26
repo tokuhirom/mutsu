@@ -672,6 +672,11 @@ impl Interpreter {
         combiner: &Value,
         elements: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // Rakudo hands `infix:<...>` the row as its one argument, so that
+        // `zip(1, 3, with => &infix:<...>)` is `(1 3)`.
+        if infix_routine_name(combiner).is_some_and(|op| Interpreter::is_sequence_infix(&op)) {
+            return self.call_row_combiner(combiner, vec![Value::array(elements)]);
+        }
         // A lone element is an operator's own business (`infix:<,>` makes a
         // list of it).
         if elements.len() == 1 && infix_routine_name(combiner).is_some() {

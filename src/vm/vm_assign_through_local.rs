@@ -103,4 +103,12 @@ impl Interpreter {
             _ => false,
         }
     }
+
+    /// See [`crate::opcode::OpCode::LocalHasElementContainers`].
+    // Cost: O(1).
+    pub(super) fn local_has_element_containers(&self, slot: u32) -> bool {
+        self.locals.get(slot as usize).is_none_or(|held| {
+            !held.with_deref(crate::builtins::method_table::native_array_result::is_native_array)
+        })
+    }
 }

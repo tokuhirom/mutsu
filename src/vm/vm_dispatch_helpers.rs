@@ -55,6 +55,13 @@ impl Interpreter {
         if crate::runtime::is_set_relation_op(canonical) {
             return self.call_infix_routine(canonical, &[left.clone(), right.clone()]);
         }
+        // Neither do the sequence operators (`1 X^... 3`, `1 R^... 3`).
+        if Self::is_sequence_infix(canonical) {
+            return self.call_infix_routine(
+                Self::normalize_unicode_infix(canonical),
+                &[left.clone(), right.clone()],
+            );
+        }
         // A smartmatch (`&infix:<~~>`, `[~~]`, `Z~~`) threads by its matcher's
         // rules and answers a `Bool`, not a junction of them (#23210). A regex
         // answers its `Match`, as the plain infix does.

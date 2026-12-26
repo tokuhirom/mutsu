@@ -85,6 +85,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::GetBareWordOverScalar(..)
             | OpCode::RegisterDecl(_)
             | OpCode::LocalHoldsContainer(_)
+            | OpCode::LocalHasElementContainers(_)
             | OpCode::ResolveAttrRwCandidate(_)
             | OpCode::HyperMethodCall { .. }
             | OpCode::MetaOp { .. }

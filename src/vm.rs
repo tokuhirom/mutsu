@@ -300,6 +300,7 @@ pub(crate) use vm_closure_dispatch::TopicArgSite;
 mod vm_closure_entry_bind;
 mod vm_closure_light_bind;
 mod vm_closure_light_call;
+mod vm_closure_light_checks;
 mod vm_closure_light_def_bind;
 mod vm_closure_light_item;
 mod vm_closure_light_methods;
