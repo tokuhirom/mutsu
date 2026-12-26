@@ -66,7 +66,9 @@ plan 20;
     is $/, 'a', 'the last statement of a loop body';
 }
 {
-    BEGIN { given 'ab' { /a/ }; is $/, 'a', 'a statement of a BEGIN block' }
+    # `is` waits for the run: ahead of it there is no plan yet.
+    my $found = BEGIN { given 'ab' { /a/ }; ~$/ };
+    is $found, 'a', 'a statement of a BEGIN block';
 }
 
 # As a value, the regex is the regex.
