@@ -257,18 +257,77 @@ pub(crate) fn rebless_date_result(
 /// else.
 // Cost: O(1).
 fn native_count(value: &Value) -> Result<i64, RuntimeError> {
+    let value = value.deref_container();
     match value.view() {
-        ValueView::Int(n) => Ok(n),
-        ValueView::Bool(b) => Ok(i64::from(b)),
-        ValueView::Enum { value, .. } => Ok(value.as_i64()),
-        ValueView::ContainerRef(_) => native_count(&value.deref_container()),
         ValueView::Package(name) => Err(RuntimeError::new(format!(
             "Cannot unbox a type object ({name}) to int."
         ))),
-        _ => Err(crate::runtime::nqp_ops_coerce::cannot_unbox(
-            "integer", value,
-        )),
+        // An `IntStr` holds an Int.
+        ValueView::Mixin(inner, _) if !inner.is_str_value() => native_count(inner),
+        _ => Ok(
+            crate::runtime::nqp_native_operand::nqp_native_int_operand(&value)?
+                .as_int()
+                .unwrap_or_default(),
+        ),
     }
+}
+
+/// The number of units `earlier` moves by: `-$amount`, so the amount is read as
+/// a number whatever it is.
+// Cost: O(n), n = length of a Str amount; O(1) otherwise.
+fn negated(amount: &Value) -> Result<Value, RuntimeError> {
+    let amount = amount.deref_container();
+    if let Some(text) = amount.as_str()
+        && crate::runtime::str_numeric::parse_raku_str_to_numeric(text.trim()).is_none()
+        && !text.trim().is_empty()
+    {
+        return Err(crate::builtins::methods_0arg::str_numeric_error(text));
+    }
+    crate::builtins::arith_negate(crate::runtime::coerce_to_numeric(amount))
+}
+
+/// The count of a `DateTime` shift by minutes and longer units: `$amount.Int`
+/// as a native int.
+// Cost: O(n), n = length of a Str amount; O(1) otherwise.
+pub(super) fn whole_count(amount: &Value) -> Result<i64, RuntimeError> {
+    let amount = amount.deref_container();
+    if let ValueView::Package(name) = amount.view() {
+        if name == crate::sym!("Int") {
+            return native_count(&amount);
+        }
+        if name == crate::sym!("Str") {
+            return Err(crate::runtime::undefined_numeric::wants_defined(
+                "Str", "Str", "Int",
+            ));
+        }
+    }
+    let number = match amount.as_str() {
+        Some(text) if !text.trim().is_empty() => {
+            crate::runtime::str_numeric::parse_raku_str_to_numeric(text.trim())
+                .ok_or_else(|| crate::builtins::methods_0arg::str_numeric_error(text))?
+        }
+        _ => crate::runtime::coerce_to_numeric(amount),
+    };
+    if matches!(number.view(), ValueView::BigInt(_)) {
+        return native_count(&number);
+    }
+    let float = number.to_f64();
+    if !float.is_finite() {
+        return Err(cannot_convert_to_int(float));
+    }
+    Ok(float.trunc() as i64)
+}
+
+/// The refusal of an infinite amount.
+// Cost: O(1).
+fn cannot_convert_to_int(amount: f64) -> RuntimeError {
+    RuntimeError::typed_msg(
+        "X::Numeric::CannotConvert",
+        format!(
+            "Cannot convert {} to Int",
+            Value::num(amount).to_string_value()
+        ),
+    )
 }
 
 /// Date.later / Date.earlier
@@ -279,31 +338,36 @@ fn date_later_earlier(
     args: &[Value],
     method: &str,
 ) -> Result<Value, RuntimeError> {
-    let sign: i64 = if method == "later" { 1 } else { -1 };
+    let earlier = method != "later";
     let mut y = year;
     let mut m = month;
     let mut d = day;
 
     let mut apply_pair = |key: &str, value: &Value| -> Result<(), RuntimeError> {
-        let amount = native_count(value)? * sign;
-        let key_str = normalize_unit(key);
-        match key_str.as_str() {
+        // The arithmetic is that of native ints: it wraps.
+        let amount = if earlier {
+            native_count(&negated(value)?)?
+        } else {
+            native_count(value)?
+        };
+        match key {
             "day" | "days" => {
-                let days = temporal::civil_to_epoch_days(y, m, d) + amount;
+                let days = temporal::civil_to_epoch_days(y, m, d).wrapping_add(amount);
                 let (ny, nm, nd) = temporal::epoch_days_to_civil(days);
                 y = ny;
                 m = nm;
                 d = nd;
             }
             "week" | "weeks" => {
-                let days = temporal::civil_to_epoch_days(y, m, d) + amount * 7;
+                let days =
+                    temporal::civil_to_epoch_days(y, m, d).wrapping_add(amount.wrapping_mul(7));
                 let (ny, nm, nd) = temporal::epoch_days_to_civil(days);
                 y = ny;
                 m = nm;
                 d = nd;
             }
             "month" | "months" => {
-                let total_months = (y * 12 + (m - 1)) + amount;
+                let total_months = (y * 12 + (m - 1)).wrapping_add(amount);
                 y = total_months.div_euclid(12);
                 m = total_months.rem_euclid(12) + 1;
                 let max_d = temporal::days_in_month(y, m);
@@ -312,7 +376,7 @@ fn date_later_earlier(
                 }
             }
             "year" | "years" => {
-                y += amount;
+                y = y.wrapping_add(amount);
                 let max_d = temporal::days_in_month(y, m);
                 if d > max_d {
                     d = max_d;
@@ -320,8 +384,7 @@ fn date_later_earlier(
             }
             _ => {
                 return Err(RuntimeError::new(format!(
-                    "Cannot use '{} {key}' as a unit on a Date",
-                    value.to_string_value()
+                    "Cannot use '{amount} {key}' as a unit on a Date"
                 )));
             }
         }
@@ -350,7 +413,7 @@ fn datetime_later_earlier(
     args: &[Value],
     method: &str,
 ) -> Result<Value, RuntimeError> {
-    let sign: i64 = if method == "later" { 1 } else { -1 };
+    let earlier = method != "later";
     let (mut y, mut m, mut d, mut h, mut mi, mut s, timezone) = parts;
 
     let clip_non_leap_second = |y: i64, m: i64, d: i64, h: i64, mi: i64, s: &mut Second| {
@@ -361,15 +424,32 @@ fn datetime_later_earlier(
     };
 
     let mut apply_pair = |key: &str, value: &Value| -> Result<(), RuntimeError> {
-        let key_str = normalize_unit(key);
-        match key_str.as_str() {
+        let negative;
+        let value = if earlier {
+            negative = negated(value)?;
+            &negative
+        } else {
+            value
+        };
+        match key {
             "second" | "seconds" => {
+                if let Some(text) = value.as_str() {
+                    whole_count(&Value::str(text.to_string()))?;
+                }
                 let amount = crate::runtime::coerce_to_numeric(value.clone());
+                if !amount.to_f64().is_finite() {
+                    return Err(cannot_convert_to_int(amount.to_f64()));
+                }
+                // The moment is a native int of seconds.
+                if amount.to_f64().abs() >= i64::MAX as f64 {
+                    return Err(match native_count(&amount) {
+                        Err(error) => error,
+                        Ok(_) => cannot_convert_to_int(amount.to_f64()),
+                    });
+                }
                 let nanos = temporal::datetime_to_tai_nanos(&(y, m, d, h, mi, s.clone(), timezone));
-                let (ny, nm, nd, nh, nmi, ns, _) = temporal::tai_nanos_to_datetime(
-                    nanos + temporal::nanos_of(&amount) * i128::from(sign),
-                    timezone,
-                );
+                let (ny, nm, nd, nh, nmi, ns, _) =
+                    temporal::tai_nanos_to_datetime(nanos + temporal::nanos_of(&amount), timezone);
                 y = ny;
                 m = nm;
                 d = nd;
@@ -380,28 +460,27 @@ fn datetime_later_earlier(
             // Minutes and hours move the wall clock (a leap second in between
             // is not counted, as in Rakudo); only `seconds` is Instant-based.
             "minute" | "minutes" | "hour" | "hours" => {
-                let unit_secs = if key_str.starts_with("hour") {
-                    3_600
+                let amount = whole_count(value)?;
+                let (minutes, hours) = if key.starts_with("hour") {
+                    (mi, h.wrapping_add(amount))
                 } else {
-                    60
+                    let minutes = mi.wrapping_add(amount);
+                    (minutes.rem_euclid(60), h + minutes.div_euclid(60))
                 };
-                let amount = value.to_f64() as i64 * unit_secs * sign;
-                let total = h * 3_600 + mi * 60 + amount;
-                let day_shift = total.div_euclid(86_400);
-                let in_day = total.rem_euclid(86_400);
+                let day_shift = hours.div_euclid(24);
                 let (ny, nm, nd) = temporal::epoch_days_to_civil(
                     temporal::civil_to_epoch_days(y, m, d) + day_shift,
                 );
                 y = ny;
                 m = nm;
                 d = nd;
-                h = in_day / 3_600;
-                mi = (in_day % 3_600) / 60;
+                h = hours.rem_euclid(24);
+                mi = minutes;
                 clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             "day" | "days" => {
-                let amount = value.to_f64() as i64 * sign;
-                let days = temporal::civil_to_epoch_days(y, m, d) + amount;
+                let amount = whole_count(value)?;
+                let days = temporal::civil_to_epoch_days(y, m, d).wrapping_add(amount);
                 let (ny, nm, nd) = temporal::epoch_days_to_civil(days);
                 y = ny;
                 m = nm;
@@ -409,8 +488,9 @@ fn datetime_later_earlier(
                 clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             "week" | "weeks" => {
-                let amount = value.to_f64() as i64 * sign;
-                let days = temporal::civil_to_epoch_days(y, m, d) + amount * 7;
+                let amount = whole_count(value)?;
+                let days =
+                    temporal::civil_to_epoch_days(y, m, d).wrapping_add(amount.wrapping_mul(7));
                 let (ny, nm, nd) = temporal::epoch_days_to_civil(days);
                 y = ny;
                 m = nm;
@@ -418,8 +498,8 @@ fn datetime_later_earlier(
                 clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             "month" | "months" => {
-                let amount = value.to_f64() as i64 * sign;
-                let total_months = (y * 12 + (m - 1)) + amount;
+                let amount = whole_count(value)?;
+                let total_months = (y * 12 + (m - 1)).wrapping_add(amount);
                 y = total_months.div_euclid(12);
                 m = total_months.rem_euclid(12) + 1;
                 let max_d = temporal::days_in_month(y, m);
@@ -429,8 +509,8 @@ fn datetime_later_earlier(
                 clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             "year" | "years" => {
-                let amount = value.to_f64() as i64 * sign;
-                y += amount;
+                let amount = whole_count(value)?;
+                y = y.wrapping_add(amount);
                 let max_d = temporal::days_in_month(y, m);
                 if d > max_d {
                     d = max_d;
@@ -458,9 +538,4 @@ fn datetime_later_earlier(
         }
     }
     Ok(temporal::make_datetime((y, m, d, h, mi, s, timezone)))
-}
-
-/// Normalize unit names (strip trailing 's', handle singular/plural).
-fn normalize_unit(key: &str) -> String {
-    key.to_lowercase()
 }

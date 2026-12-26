@@ -110,12 +110,24 @@ pub fn package_body_block_with_captures<'a>(
     })
 }
 
+/// The `}` that closes a block whose statements end at `input`. Nothing else
+/// can be meant once the source ends without it.
+// Cost: O(1).
+pub(in crate::parser) fn close_block(input: &str) -> PResult<'_, char> {
+    parse_char(input, '}').map_err(|_| {
+        if crate::parser::primary::at_end_of_source(input) {
+            super::control::missing_block_error(None, input)
+        } else {
+            PError::expected_at(MISSING_BLOCK, input)
+        }
+    })
+}
+
 pub fn block_inner(input: &str) -> PResult<'_, Vec<Stmt>> {
     crate::parser::primary::refuse_you_are_here(input)?;
     let (input, stmts) = stmt_list_with_mode(input, false, true)?;
     let (input, _) = ws(input)?;
-    let (input, _) =
-        parse_char(input, '}').map_err(|_| PError::expected_at(MISSING_BLOCK, input))?;
+    let (input, _) = close_block(input)?;
     // A block's `}` at end of line terminates the statement: whatever the next
     // line starts with is a new statement, not an infix (`parser::stmt_ending_brace`).
     crate::parser::stmt_ending_brace::mark_stmt_ending_brace(input);

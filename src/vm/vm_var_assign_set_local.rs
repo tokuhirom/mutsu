@@ -2343,7 +2343,7 @@ impl Interpreter {
                         if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name) {
                             runtime::utils::coerce_to_staging_array(other)
                         } else {
-                            runtime::coerce_to_array(other)
+                            crate::vm::vm_var_assign_ops::array_for_target(&current, other)
                         }
                     }
                 }
@@ -2458,7 +2458,7 @@ impl Interpreter {
                 && !assigned_has_own_shape
             {
                 let lhs_current = self.locals[idx].deref_container();
-                let items = runtime::value_to_list(&assigned);
+                let items = crate::vm::vm_var_assign_ops::shaped_source_items(&assigned);
                 let item_count = items.len();
                 let mut shaped_items: Vec<Value> =
                     crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;

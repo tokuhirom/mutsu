@@ -25,7 +25,9 @@ pub(crate) enum SetLevel {
 /// instance (`class Foo is Bag`) replaced by the QuantHash it carries in
 /// `__baggy_data__`.
 pub(crate) fn set_operand(val: &Value) -> Value {
-    let val = quanthash_operand(val);
+    // The rows of `Z` and `X` hold the containers of their items.
+    let held = val.deref_container();
+    let val = quanthash_operand(&held);
     // A multi-dimensional shaped array contributes its leaves (#14308).
     if let Some(leaves) = crate::value::shaped_array::shaped_array_leaves_list(val) {
         return leaves;
