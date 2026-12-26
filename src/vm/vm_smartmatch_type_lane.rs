@@ -49,48 +49,18 @@ impl Interpreter {
                 OpCode::LexImportCall { chain_idx },
                 OpCode::GetBareWord(name_idx, _),
             ] => self.smartmatch_rhs_word_type(code, *name_idx, Some(*chain_idx)),
-            [
-                rest @ ..,
-                OpCode::Index {
-                    is_positional: true,
-                },
-            ] => {
-                // `C[T]`: each name a bare word (behind its import chain),
-                // then the subscript (behind the operator's import probe and
-                // the op that makes a type name's subscript parameterize:
-                // both words are type objects here).
-                let rest = match rest {
-                    [words @ .., OpCode::LexImportBuiltinOp { name_idx, .. }]
-                        if code.const_sym(*name_idx).as_str() == "postcircumfix:<[ ]>" =>
-                    {
-                        words
-                    }
-                    words => words,
-                };
-                let rest = match rest {
-                    [words @ .., OpCode::TypeNameSubscript { .. }] => words,
-                    words => words,
-                };
-                let (base, rest) = match rest {
-                    [OpCode::GetGlobal(name, _), rest @ ..] => {
-                        (global_type_term(self, code, *name)?, rest)
-                    }
-                    [OpCode::GetLocal(slot), rest @ ..] => {
-                        (self.local_type_term(code, *slot)?, rest)
-                    }
-                    _ => {
-                        let ((name, chain), rest) = bare_word_prefix(rest)?;
-                        (self.smartmatch_rhs_word_type(code, name, chain)?, rest)
+            ops => {
+                let (base, (arg, arg_chain)) = type_subscript(code, ops)?;
+                let base = match base {
+                    SubscriptBase::Term(name) => global_type_term(self, code, name)?,
+                    SubscriptBase::Local(slot) => self.local_type_term(code, slot)?,
+                    SubscriptBase::Word((name, chain)) => {
+                        self.smartmatch_rhs_word_type(code, name, chain)?
                     }
                 };
-                let ((arg, arg_chain), rest) = bare_word_prefix(rest)?;
-                if !rest.is_empty() {
-                    return None;
-                }
                 let arg = self.smartmatch_rhs_word_type(code, arg, arg_chain)?;
                 self.smartmatch_rhs_parameterized_type(&base, &arg)
             }
-            _ => None,
         }
     }
 
@@ -442,6 +412,69 @@ fn bare_word_prefix(ops: &[OpCode]) -> Option<(BareWordSite, &[OpCode])> {
         [OpCode::GetBareWord(name, _), rest @ ..] => Some(((*name, None), rest)),
         _ => None,
     }
+}
+
+/// What names the base type `C` of a `C[T]`.
+enum SubscriptBase {
+    /// A lexical term, by its name constant (`GetGlobal`).
+    Term(u32),
+    /// The same term in a local slot.
+    Local(u32),
+    Word(BareWordSite),
+}
+
+/// The base and the argument of `ops` when they are a whole `C[T]` of two
+/// type names: each name a bare word (behind its import chain) or a term,
+/// then the subscript (behind the operator's import probe and the op that
+/// makes a type name's subscript parameterize: both words are type objects
+/// here), as a value or as the receiver of a call.
+// Cost: O(1).
+fn type_subscript(code: &CompiledCode, ops: &[OpCode]) -> Option<(SubscriptBase, BareWordSite)> {
+    let (
+        OpCode::Index {
+            is_positional: true,
+        }
+        | OpCode::IndexInvocantRef {
+            is_positional: true,
+            ..
+        },
+        rest,
+    ) = ops.split_last()?
+    else {
+        return None;
+    };
+    let rest = match rest {
+        [words @ .., OpCode::LexImportBuiltinOp { name_idx, .. }]
+            if code.const_sym(*name_idx).as_str() == "postcircumfix:<[ ]>" =>
+        {
+            words
+        }
+        words => words,
+    };
+    let rest = match rest {
+        [words @ .., OpCode::TypeNameSubscript { .. }] => words,
+        words => words,
+    };
+    let (base, rest) = match rest {
+        [OpCode::GetGlobal(name, _), rest @ ..] if code.const_sym(*name).with_str(is_term_name) => {
+            (SubscriptBase::Term(*name), rest)
+        }
+        [OpCode::GetLocal(slot), rest @ ..] => (SubscriptBase::Local(*slot), rest),
+        _ => {
+            let (word, rest) = bare_word_prefix(rest)?;
+            (SubscriptBase::Word(word), rest)
+        }
+    };
+    match bare_word_prefix(rest)? {
+        (arg, []) => Some((base, arg)),
+        _ => None,
+    }
+}
+
+/// Whether `ops` are a whole `C[T]` of two type names (`type_subscript`).
+// Cost: O(1).
+pub(super) fn is_type_subscript(code: &CompiledCode, ops: &[OpCode]) -> bool {
+    type_subscript(code, ops).is_some()
 }
 
 /// The type a parameterization's base names when the compiler resolved it

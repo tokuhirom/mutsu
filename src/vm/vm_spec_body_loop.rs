@@ -168,7 +168,9 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         && !spec.topic_slot_only
         && !spec.topic_slot_alias
         && spec.chunk_local.is_none()
-        && (array || spec.source_container_local.is_none())
+        // The variable a `for $l.kv` reads its list from, which only a
+        // parameter that writes back would need.
+        && (array || source == LoopSource::Kv || spec.source_container_local.is_none())
         && spec.block_callable_local.is_none()
         && spec.label.is_none()
         && !spec.collect
@@ -299,6 +301,7 @@ pub(super) fn while_test(
                 | SOp::AttrStore(_)
                 | SOp::AccessorElemStore { .. }
                 | SOp::HashStore(_)
+                | SOp::CArrayStore(_)
                 | SOp::Make { .. }
                 | SOp::Accessor(..)
                 | SOp::AggAccessor(..)

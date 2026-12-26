@@ -426,6 +426,9 @@ impl Interpreter {
         {
             return None;
         }
+        // Another thread may be restructuring the Array (ADR-0068).
+        let _structure =
+            crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
         if let Some(cells) = Self::array_element_cells(list) {
             return Some(cells);
         }
@@ -443,6 +446,12 @@ fn plain_array_node(items: &crate::value::ArrayData, kind: ArrayKind, list: &Val
         && !items.is_lazy()
         && !crate::value::shaped_array::is_shaped_array(list)
         && !items.composition.is_composed()
+}
+
+/// Whether `list` is an eager, unshaped Array or List with no composed role.
+// Cost: O(1).
+pub(super) fn is_plain_array(list: &Value) -> bool {
+    matches!(list.view(), ValueView::Array(items, kind) if plain_array_node(&items, kind, list))
 }
 
 /// Whether `for @l` reads `list` in place, one element per iteration.

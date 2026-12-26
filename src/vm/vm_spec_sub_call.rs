@@ -441,10 +441,14 @@ impl Interpreter {
                 .and_then(Value::as_int)
                 .zip(stack.peek(1).and_then(Value::as_int))
                 .map(|(end, start)| end.saturating_sub(start)),
-            LoopSource::Array | LoopSource::Kv | LoopSource::Reversed => stack
-                .peek(0)
-                .and_then(Value::as_list_items)
-                .and_then(|items| i64::try_from(items.len()).ok()),
+            LoopSource::Array | LoopSource::Kv | LoopSource::Reversed => {
+                stack.peek(0).and_then(|list| {
+                    // Another thread may be restructuring the Array (ADR-0068).
+                    let _structure =
+                        crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
+                    i64::try_from(list.as_list_items()?.len()).ok()
+                })
+            }
             // Unknown until it runs (`spec_while_is_kernels`), or no kernel's.
             LoopSource::While { .. } | LoopSource::Keys => None,
         };

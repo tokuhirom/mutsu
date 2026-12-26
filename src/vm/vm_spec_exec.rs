@@ -709,7 +709,7 @@ impl Interpreter {
                 stack.push(crate::builtins::str_prim::concat(left, &right))?;
             }
             SOp::HyperScalar(name) => {
-                let v = self.spec_hyper_scalar(body.const_sym(name), stack.peek(0)?)?;
+                let v = self.spec_hyper_scalar(run, body.const_sym(name), stack.peek(0)?)?;
                 stack.set_top(v)?;
             }
             SOp::ReduceSlip { op, import } => {
@@ -993,6 +993,11 @@ impl Interpreter {
                 stack.pop()?;
                 *local = v;
             }
+            SOp::ArrayRefill { k, at, keep } => {
+                let local = locals.get_mut(usize::from(k))?;
+                let to = (stack, local);
+                return self.spec_array_refill(run, (k, at, keep), to, stores, effected);
+            }
             SOp::MapDecl { m } => self.spec_map_decl(run, m, stack, locals)?,
             SOp::KeyUpvalue { .. } | SOp::IndexUpvalue { .. } => {
                 self.spec_upvalue_index(run, op, stack, locals)?;
@@ -1029,6 +1034,12 @@ impl Interpreter {
             }
             SOp::IndexArgCode(offset) => self.spec_index_arg_code(stack, offset)?,
             SOp::HashStore(k) => self.spec_hash_store(stack, locals.get(usize::from(k))?)?,
+            SOp::CArrayNew { at, len } => self.spec_carray_new(body, stack, (at, len))?,
+            SOp::CArrayStore(k) => {
+                let array = locals.get(usize::from(k))?;
+                self.spec_carray_store(run, array, stack, (stores, effected))?;
+            }
+            SOp::PlainList => self.spec_plain_list(stack.peek(0)?)?,
             SOp::HashRowStore(k) => {
                 let hash = locals.get(usize::from(k))?;
                 self.spec_hash_row_store(run, stack, hash, (stores, effected))?;

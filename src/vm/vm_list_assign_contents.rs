@@ -26,6 +26,7 @@ impl Interpreter {
             && let ValueView::Array(items, ArrayKind::Array) = rhs.view()
         {
             let private = Value::array_with_kind(private_source(&items), ArrayKind::Array);
+            let private = untyped_source(&private).unwrap_or(private);
             let contents = crate::value::array_coerce::coerce_finite_to_array(private);
             return Ok(Some(contents)
                 .filter(|c| matches!(c.view(), ValueView::Array(_, ArrayKind::Array))));
@@ -73,9 +74,38 @@ impl Interpreter {
         let contents = self
             .stack
             .last()
-            .map(|rhs| crate::value::array_coerce::coerce_finite_to_array(rhs.clone()));
+            .map(|rhs| untyped_source(rhs).unwrap_or_else(|| rhs.clone()))
+            .map(crate::value::array_coerce::coerce_finite_to_array);
         Ok(contents.filter(|c| matches!(c.view(), ValueView::Array(_, ArrayKind::Array))))
     }
+}
+
+/// The elements of an Array with an element type (`my Str @a`, `has Str @!x`)
+/// as an Array without one: what an assignment copies are the values, not the
+/// source's type. `None` for a source with no type, and for one only the
+/// general store reads: a native, shaped or lazy array, one with holes, a
+/// default or a composed role.
+// Cost: O(1) without an element type; else O(n), n = elements.
+pub(super) fn untyped_source(rhs: &Value) -> Option<Value> {
+    let ValueView::Array(items, ArrayKind::Array) = rhs.view() else {
+        return None;
+    };
+    if items.value_type.is_none()
+        || items.declared_type.is_some()
+        || items.default.is_some()
+        || items.shape.is_some()
+        || items.initialized.is_some()
+        || items.is_lazy()
+        || items.composition.is_composed()
+        || items.native_element_refusal().is_some()
+    {
+        return None;
+    }
+    let elems: Vec<Value> = items.iter().cloned().collect();
+    Some(Value::array_with_kind(
+        crate::gc::Gc::new(ArrayData::new(elems)),
+        ArrayKind::Array,
+    ))
 }
 
 /// `items`, or once a second mutator thread exists a copy of it made under its

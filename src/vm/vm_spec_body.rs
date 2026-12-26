@@ -422,6 +422,13 @@ impl SpecBody {
                     },
                 ) =>
                 {
+                    // A loop over the refilled array keeps the old elements.
+                    if open_loop.is_some()
+                        && matches!(s, SOp::ArrayRefill { k, .. }
+                            if super::vm_spec_body_hash::loop_reads_local(&ops, k))
+                    {
+                        return None;
+                    }
                     if matches!(s, SOp::MatchNums { .. }) {
                         for (chain, name) in super::vm_spec_body_typed::match_nums_imports(body, i)
                         {
