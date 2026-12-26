@@ -41,7 +41,7 @@ impl Interpreter {
             self.pull_nested_slurpy_seqs(arg, true)?;
         }
         crate::runtime::types::flatten_into_slurpy(rest, &mut actual_args);
-        super::sprintf::validate_sprintf_directives(&fmt, actual_args.len())?;
+        super::sprintf::validate_sprintf_call(&fmt, &actual_args)?;
         super::sprintf::validate_sprintf_arg_types(&fmt, &actual_args)?;
         self.coerce_sprintf_args(&fmt, &mut actual_args)?;
         let rendered = if z_mode {

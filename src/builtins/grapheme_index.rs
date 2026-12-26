@@ -295,6 +295,20 @@ pub(crate) fn index_of_arc(arc: &Arc<StrBody>) -> Arc<GraphemeIndex> {
     idx
 }
 
+/// The position, in chars, of grapheme `g` of `text`: `:p(N)` and `:c(N)` count
+/// graphemes, the regex engine counts chars. A position past the end stays past
+/// it.
+// Cost: O(1) for a flat string whose index is cached (or shorter than the cache
+// keeps); O(p) more otherwise, p = chars before the position.
+pub(crate) fn char_position(text: &Arc<StrBody>, g: usize) -> usize {
+    let index = index_of_arc(text);
+    if g == 0 || index.is_flat() {
+        return g;
+    }
+    let chars = text[..index.byte_at(text, g)].chars().count();
+    chars + g.saturating_sub(index.len())
+}
+
 /// Run `f` over `v`'s string form and its grapheme index. A `Str` value is
 /// borrowed (no copy) and its index comes from the cache; anything else is
 /// stringified and indexed on the spot.

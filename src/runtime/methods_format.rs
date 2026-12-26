@@ -255,12 +255,15 @@ impl Interpreter {
                 if crate::runtime::sprintf_directive_count(&fmt) == 1 {
                     let lines = entries
                         .into_iter()
-                        .map(|(k, _)| format_one(self, k))
+                        .map(|(k, _)| {
+                            crate::builtins::validate_one_fmt_argument(&fmt, &k)?;
+                            format_one(self, k)
+                        })
                         .collect::<Result<Vec<_>, _>>()?;
                     return Ok(Value::str(lines.join(entry_sep)));
                 }
-                if !entries.is_empty() {
-                    super::sprintf::validate_sprintf_directives(&fmt, 2)?;
+                if let Some((k, v)) = entries.first() {
+                    super::sprintf::validate_sprintf_call(&fmt, &[k.clone(), v.clone()])?;
                 }
                 let lines = entries
                     .into_iter()
@@ -270,7 +273,7 @@ impl Interpreter {
             }
             _ => {
                 if let Some((k, v)) = crate::builtins::pair_key_value(target) {
-                    super::sprintf::validate_sprintf_directives(&fmt, 2)?;
+                    super::sprintf::validate_sprintf_call(&fmt, &[k.clone(), v.clone()])?;
                     return Ok(Value::str(format_pair(self, k, v)?));
                 }
                 if crate::builtins::fmt_joinable_target(target) {

@@ -518,8 +518,19 @@ fn exact_round_scaled_i128(target: &Value, scale: &Value) -> Option<Value> {
     // still an exact Int/Rat -- `round(0.34567e0, 0.001)` is the Rat 0.346.
     if let ValueView::Num(x) = target.view() {
         let q = (x / (sn as f64 / sd as f64) + 0.5).floor();
-        if !q.is_finite() || q.abs() >= 1e30 {
+        if !q.is_finite() {
             return None;
+        }
+        if q.abs() >= 1e30 {
+            use num_traits::FromPrimitive;
+            let rn = NumBigInt::from_f64(q)? * sn;
+            return Some(if is_integer_scale(&scale.view()) {
+                Value::from_bigint(rn)
+            } else if is_fat_rat_like(scale) {
+                crate::value::make_big_fat_rat(rn, NumBigInt::from(sd))
+            } else {
+                crate::value::make_big_rat_arith(rn, NumBigInt::from(sd))
+            });
         }
         return int_times_scale(q as i128, scale, sn, sd);
     }
