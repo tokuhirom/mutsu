@@ -85,7 +85,7 @@ impl Interpreter {
                 return None;
             }
             let sym = code.const_sym(name_idx);
-            let cell = if crate::str_scan::has_double_colon(sym.as_str()) {
+            let cell = if crate::qualified::is_qualified(sym) {
                 self.get_our_var(&self.package_container_key(sym.as_str()))
             } else {
                 self.outer_store_lexical_cell(code, sym)
