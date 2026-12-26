@@ -88,7 +88,7 @@ fn positional_store(
                 let ValueView::Array(filled, _) = filled.view() else {
                     return None;
                 };
-                crate::vm::vm_var_assign_ops::array_inplace_reassign(&items, &filled, kind);
+                Interpreter::array_inplace_reassign_inheriting_meta(&items, &filled, kind);
                 place.reseat(interp);
                 return Some(Ok(target.deitemize_for_sigil_bind()));
             }

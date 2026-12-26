@@ -6,9 +6,12 @@ use Test;
 plan 3;
 
 subtest 'two Ranges are two counts' => {
-    plan 3;
+    plan 6;
     is-deeply (1..3) + (1..2), 5, '+';
+    is-deeply (1..2) + (1..*), Inf, '... Inf for one without an end';
+    ok (1..10**12) == 10**12, '... also of a long one';
     is-deeply (1..3) * (1..2), 6, '*';
+    is-deeply Date.new('2026-01-01') + (1..3), 61044, 'a Range beside a Date';
     is-deeply (1..3) + 2, 3..5, 'beside a number a Range is moved';
 }
 

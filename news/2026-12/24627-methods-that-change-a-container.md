@@ -12,3 +12,6 @@
   Rakudo throws instead of "No such method".
 - `[1, 2, 3].grab` works on an array that is in no `@` variable.
 - Errors name the element type of a container (`Array[Str]`, `Hash[Int]`).
+- `(1..3) + (1..2)` is 5 (both Ranges are counts), and a Range without an end
+  counts as `Inf`. `%h cmp <a z>` compares the pairs of the Hash. `STORE` on a
+  shaped array keeps its shape.

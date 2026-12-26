@@ -583,8 +583,8 @@ impl Interpreter {
         // Two Ranges are two counts (`(1..3) + (1..2)` is 5).
         let (left, right) = if left.descalarize().is_range() && right.descalarize().is_range() {
             (
-                crate::runtime::coerce_to_numeric(left),
-                crate::runtime::coerce_to_numeric(right),
+                Interpreter::range_as_number(left.descalarize()),
+                Interpreter::range_as_number(right.descalarize()),
             )
         } else {
             let left = range_beside(left, &right);
@@ -1761,5 +1761,5 @@ pub(super) fn range_beside(value: Value, other: &Value) -> Value {
     if !value.descalarize().is_range() || is_number || numifies_later {
         return value;
     }
-    crate::runtime::coerce_to_numeric(value)
+    Interpreter::range_as_number(value.descalarize())
 }
