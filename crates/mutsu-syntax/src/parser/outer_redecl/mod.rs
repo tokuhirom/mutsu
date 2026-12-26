@@ -164,8 +164,9 @@ pub enum ScopeDiagnostic {
         routine: bool,
         line: i64,
     },
-    /// `X::Redeclaration` of the routine `(name, line)`.
-    RedeclaredRoutine(String, i64),
+    /// `X::Redeclaration` of the routine `(name, line, place)`, the place where
+    /// its name ends.
+    RedeclaredRoutine(String, i64, Option<u32>),
     /// `X::Declaration::Scope::Multi` on `line`: an `our multi` without a
     /// `proto`.
     OurMulti(i64),

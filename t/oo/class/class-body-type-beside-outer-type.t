@@ -6,7 +6,7 @@ use Test;
 # that name (https://github.com/tokuhirom/mutsu/issues/24295). And a role's own
 # type leaves the outer one alone. Identical under raku.
 
-plan 25;
+plan 28;
 
 my class In { method v { 1 } }
 
@@ -68,3 +68,12 @@ role WithGrammar { my grammar Digits { token t { a+ } } }
 class E does WithGrammar { }
 is 'aab' ~~ /<.Digits::t>/, 'b', "a role's grammar leaves the outer one alone in a regex";
 is Digits.^name, 'Digits', 'and as a term';
+
+# A type of the body in an attribute of its own type, in a role's attribute,
+# and in the attribute of a class nested in the body.
+class Typed { my class In { method v { 2 } }; has In $.a = In.new }
+is Typed.new.a.v, 2, 'an attribute of that type';
+role WithDefault { my class In { method v { 2 } }; has $.a = { In.v }() }
+is WithDefault.new.a, 2, "in the default of a role's attribute";
+class Around { my class In { method v { 2 } }; class Inner { has $.a = In.v } }
+is Around::Inner.new.a, 2, 'in the default of a nested class';

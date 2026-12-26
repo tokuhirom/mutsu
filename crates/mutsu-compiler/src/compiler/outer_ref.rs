@@ -242,6 +242,19 @@ pub(super) fn names_outer_scope(stmts: &[Stmt]) -> bool {
     !scan.names.is_empty()
 }
 
+/// The key of `name` in the scope at index `scope`, the body of the class or
+/// role `type_body` if any (see [`Compiler::outer_cell_key`]).
+// Cost: O(l), l = the length of the names.
+fn cell_key(name: &str, scope: usize, type_body: Option<&str>) -> String {
+    let sigil = usize::from(name.starts_with(['@', '%']));
+    let (sigil, bare) = name.split_at(sigil);
+    let key = match type_body {
+        Some(body) => format!("{scope}/{body}:{bare}"),
+        None => format!("{scope}:{bare}"),
+    };
+    format!("{sigil}{}", MetaNs::Outer.owned_key_for_str(key))
+}
+
 impl Compiler {
     /// Record the names `stmts` write through `OUTER::` (see
     /// [`Compiler::outer_write_names`]).
@@ -313,8 +326,8 @@ impl Compiler {
         let Some(&slot) = self.local_map.get(name) else {
             return;
         };
-        let scope = self.enclosing_scopes.len() + self.local_scopes.len() - 1;
-        let key = Self::outer_cell_key(name, scope);
+        let scope = self.declaring_scope_index(self.local_scopes.len() - 1);
+        let key = self.outer_cell_key(name, scope);
         let ahead = self
             .keys_shared_ahead
             .remove(&key)
@@ -346,7 +359,7 @@ impl Compiler {
         // A `for` body's frame is parked while its routines are hoisted.
         let parked = self.pending_scope_frame.as_ref();
         let scope =
-            self.enclosing_scopes.len() + self.local_scopes.len() - usize::from(parked.is_none());
+            self.declaring_scope_index(self.local_scopes.len() - usize::from(parked.is_none()));
         for stmt in stmts {
             let Stmt::VarDecl {
                 name,
@@ -377,7 +390,7 @@ impl Compiler {
             let rebinds = [name.as_str(), ANY_NAME]
                 .iter()
                 .any(|name| names.get(*name).copied().unwrap_or(false));
-            let key = Self::outer_cell_key(name, scope);
+            let key = self.outer_cell_key(name, scope);
             // The subs of the scope find it by its plain name, unless that
             // names a variable of an enclosing scope up to the declaration.
             let named = used_ahead.contains(name) && !self.declared_further_out(name, scope);
@@ -400,6 +413,31 @@ impl Compiler {
                 });
             }
         }
+    }
+
+    /// The keys that the unit's `OUTER::` accesses may find `names` by, when the
+    /// scope opened next declares them.
+    // Cost: O(n), n = `names`.
+    pub(super) fn outer_cell_keys_of_next_scope(
+        &self,
+        names: &[String],
+        type_body: Option<&str>,
+    ) -> Vec<String> {
+        let scope = self.enclosing_scopes.len() + self.local_scopes.len();
+        let written = &self.outer_write_names;
+        names
+            .iter()
+            .filter(|name| written.contains_key(*name) || written.contains_key(ANY_NAME))
+            .filter(|name| !name.starts_with('&'))
+            .map(|name| cell_key(name, scope, type_body))
+            .collect()
+    }
+
+    /// The index, in the full scope chain, of the scope that a declaration in
+    /// the scope `local` of this frame belongs to.
+    // Cost: O(1).
+    fn declaring_scope_index(&self, local: usize) -> usize {
+        self.enclosing_scopes.len() + local - usize::from(self.runs_in_type_body && local == 0)
     }
 
     /// Whether a scope outside the one at index `scope` of the full scope chain
@@ -435,7 +473,7 @@ impl Compiler {
     // Cost: O(1).
     pub(super) fn key_shared_ahead(&self, name: &str, depth: usize) -> Option<String> {
         let scopes = self.enclosing_scopes.len() + self.local_scopes.len();
-        let key = Self::outer_cell_key(name, scopes.checked_sub(depth + 1)?);
+        let key = self.outer_cell_key(name, scopes.checked_sub(depth + 1)?);
         self.keys_shared_ahead.contains(&key).then_some(key)
     }
 
@@ -626,7 +664,7 @@ impl Compiler {
         // The same in a block of this frame: `{ $OUTER::x = 5 }; my $x = 1`.
         // The declaration's own value replaces the stored one.
         if self.outer_declared_later(&key, depth) {
-            return Some(Self::outer_cell_key(&key, chain.len() - 1 - depth));
+            return Some(self.outer_cell_key(&key, chain.len() - 1 - depth));
         }
         // The scope `OUTER::` names does not declare the name: `$OUTER::x`
         // is `Nil` there, so an assignment through it is an assignment to
@@ -651,7 +689,7 @@ impl Compiler {
             return Some(self.outer_capture_key(&key, scope, rebinds));
         }
         let slot = lex_scope::slot_at_index(&chain, &self.local_map, &key, scope)?;
-        let cell_key = Self::outer_cell_key(&key, scope);
+        let cell_key = self.outer_cell_key(&key, scope);
         let key_idx = self.code.add_constant(Value::str(cell_key.clone()));
         self.code.note_rebound_slot(rebinds.then_some(slot));
         self.code.emit(OpCode::BoxOuterRef {
@@ -697,23 +735,23 @@ impl Compiler {
     /// store takes its list-assignment semantics from the sigil of the name it
     /// stores under, and the Array/Hash itself is what the key holds -- it is
     /// reference-shared, so storing into it reaches the declaring slot (#10857).
-    fn outer_cell_key(name: &str, scope: usize) -> String {
-        match name.as_bytes().first() {
-            Some(b'@' | b'%') => {
-                let (sigil, bare) = name.split_at(1);
-                format!(
-                    "{sigil}{}",
-                    MetaNs::Outer.owned_key_for_str(format!("{scope}:{bare}"))
-                )
-            }
-            _ => MetaNs::Outer.owned_key_for_str(format!("{scope}:{name}")),
-        }
+    // Cost: O(l), l = the length of the name.
+    fn outer_cell_key(&self, name: &str, scope: usize) -> String {
+        let frame = match scope.checked_sub(self.enclosing_scopes.len()) {
+            Some(local) => self.local_scopes.get(local),
+            None => self.enclosing_scopes.get(scope),
+        };
+        cell_key(
+            name,
+            scope,
+            frame.and_then(|frame| frame.type_body.as_deref()),
+        )
     }
 
     /// Record that this code reaches `name` of the enclosing-frame scope
     /// `scope` through a capture, and return the capture's env key.
     fn outer_capture_key(&mut self, name: &str, scope: usize, rebinds: bool) -> String {
-        let key = Self::outer_cell_key(name, scope);
+        let key = self.outer_cell_key(name, scope);
         match self.code.outer_captures.iter_mut().find(|c| c.key == key) {
             Some(capture) => capture.rebinds |= rebinds,
             None => self.code.outer_captures.push(OuterCapture {

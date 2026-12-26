@@ -701,6 +701,14 @@ pub(crate) fn join_source_items(target: &Value) -> Option<std::borrow::Cow<'_, [
     target.as_list_items().map(std::borrow::Cow::Borrowed)
 }
 
+/// Whether `v` is a `.WHICH` result of a built-in class, whose text no user
+/// method can change.
+// Cost: O(1).
+fn is_plain_objat(v: &Value) -> bool {
+    v.as_instance()
+        .is_some_and(|peek| crate::sym_in!(peek.class_name, "ObjAt" | "ValueObjAt"))
+}
+
 /// Join already-reified elements with `sep`, or `None` when an element needs
 /// the interpreter to stringify it: an instance or mixin (a user `Str` may
 /// apply, also when nested in an inner list), a Junction (the whole `join`
@@ -710,6 +718,16 @@ pub(crate) fn join_source_items(target: &Value) -> Option<std::borrow::Cow<'_, [
 pub(crate) fn join_items(items: &[Value], sep: &str) -> Option<Value> {
     // All plain `Str` or `Int`: read each in place, with no per-element probe or copy.
     if let Some(joined) = crate::builtins::str_prim::join_plain_values(items, sep) {
+        return Some(Value::str(joined));
+    }
+    // `.WHICH` results (`@a>>.WHICH.join('|')`, a cache key): their texts.
+    if items.first().is_some_and(is_plain_objat)
+        && let Some(texts) = items
+            .iter()
+            .map(|v| is_plain_objat(v).then(|| crate::builtins::method_table::objat_str(v))?)
+            .collect::<Option<Vec<Value>>>()
+        && let Some(joined) = crate::builtins::str_prim::join_plain_values(&texts, sep)
+    {
         return Some(Value::str(joined));
     }
     if items.iter().any(|v| {

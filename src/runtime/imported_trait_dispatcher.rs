@@ -72,7 +72,7 @@ impl Interpreter {
     /// by a run-time name.
     // Cost: O(1) when no lexical import set binds a trait family; else O(s),
     // s = open import scopes' sets.
-    fn lexical_trait_dispatcher(&self, name: Symbol) -> Option<Value> {
+    pub(super) fn lexical_trait_dispatcher(&self, name: Symbol) -> Option<Value> {
         if !self.module.lexical_imports.read().binds_trait_family {
             return None;
         }
