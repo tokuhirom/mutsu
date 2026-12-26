@@ -103,8 +103,8 @@ impl Compiler {
                 self.code.patch_leave_guard_next(guard);
             }
             prev_guard = Some(self.code.emit(OpCode::LeaveGuard { next: 0 }));
-            // ADR-0048 Phase 2: these phasers do not take a signature in raku.
-            if !self.emit_block_placeholder_die(body) {
+            // The block of such a phaser takes no signature (ADR-0048 Phase 2).
+            if kind.shares_parameters(*bare) || !self.emit_block_placeholder_die(body) {
                 self.compile_sunk_phaser_body(body, *bare);
             }
         }

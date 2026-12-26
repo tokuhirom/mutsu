@@ -388,11 +388,17 @@ impl Compiler {
             Some(name) => name == "_",
             None => params.is_empty() || params.iter().any(|name| name == "_"),
         };
+        // A `LAST` reads the one placeholder of its block (`$^a`) as it reads
+        // the parameters of a list.
+        let last_params = match param {
+            Some(name) if params.is_empty() && name.contains('^') => std::slice::from_ref(name),
+            _ => params,
+        };
         // `collect` is exactly "this caller wants the body's trailing value", which is
         // what decides whether the phaser lowering must preserve it across appended
         // NEXT/LEAVE bodies.
         let (pre_stmts, loop_body, post_stmts) =
-            self.expand_loop_phasers(body, label.as_deref(), collect, params, owns_topic);
+            self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
         for s in &pre_stmts {
             self.compile_stmt(s);
         }
