@@ -129,6 +129,8 @@ impl Interpreter {
         begin: &Stmt,
         unit: &crate::compile_time_loader::UnitAtParse<'_>,
     ) -> BeginOutcome {
+        let entered = crate::ast::prefix_phaser_decls::begin_enters_first(begin);
+        let begin = entered.as_ref().unwrap_or(begin);
         if !is_unit_own_parse() && !is_ast_unit_parse() && !is_eval_parse() {
             return BeginOutcome::NotTaken;
         }

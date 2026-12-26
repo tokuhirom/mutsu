@@ -39,7 +39,7 @@ impl Interpreter {
     /// a container holding an object goes through the same leaf dispatch `.raku`
     /// itself uses (`raku_element_repr`).
     // Cost: O(t) plus the cost of the dispatched `.raku` calls (and of running an
-    // unrun `.map`/`.grep` callback), t = length of the value's `.raku` text; the text kept is cut to a constant length by
+    // unrun `.map`/`.grep` callback or gather), t = length of the value's `.raku` text; the text kept is cut to a constant length by
     // `short_repr_of_raku`. Rakudo renders the whole `.raku` too.
     pub(crate) fn type_check_got_repr(&mut self, val: &Value) -> String {
         // A raw VM collection has no `.raku`: Rakudo shows its `BOOT*` type.
@@ -53,6 +53,7 @@ impl Interpreter {
         // pulled (ADR-0058); `.raku` reifies it, so the message does too. A
         // callback that dies leaves the seed, which is still a valid repr.
         let _ = self.reify_map_grep_seq(val);
+        let _ = self.reify_gather_seq(val);
         if let ValueView::LazyList(ll) = val.view()
             && Self::lazy_seq_raku_applies(&ll)
             && let Ok(text) = self.lazy_seq_raku(&ll)
@@ -130,6 +131,7 @@ impl Interpreter {
         expected: &str,
         val: &Value,
     ) -> RuntimeError {
+        let val = &utils::decont_for_repr(val);
         let kind = self.expected_container_kind(expected);
         let hint = self.container_binding_hint(expected, kind, val);
         // As for a binding, a value an Associative expectation refuses is
@@ -162,6 +164,8 @@ impl Interpreter {
         expected: &str,
         val: &Value,
     ) -> RuntimeError {
+        // A variable's container is named by the value in it.
+        let val = &utils::decont_for_repr(&val.unwrap_varref().deref_container());
         let repr = self.type_check_got_repr(val);
         let err = utils::type_check_binding_typed_error(expected, val, &repr);
         self.with_complaint(err)
@@ -281,7 +285,7 @@ impl Interpreter {
                 self.dispatch_caret_name(&held)
                     .map_or(plain_name, |name| name.to_string_value())
             }
-            _ => plain_name,
+            _ => self.composed_type_name(&held).unwrap_or(plain_name),
         };
         let kind = self.expected_container_kind(expected);
         let mut text = format!("expected {expected} but got {name}");

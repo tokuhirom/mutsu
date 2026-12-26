@@ -12,31 +12,12 @@ use super::my_decl_dispatch::try_keyword_dispatch;
 use super::my_decl_helpers::{
     parse_optional_type_constraint, parse_sigilless_decl, parse_typed_constant, try_dot_twigil_attr,
 };
+use super::refused_variable::{refusal, refuse_match_variable, refuse_reserved_shape};
 use super::{parse_char, proto_decl_scoped};
 use crate::ast::{Expr, Stmt};
 
 use super::super::sub::parse_type_constraint_expr;
 use super::super::sub_param::{check_invalid_type_smiley, parse_of_type_constraint_chain};
-
-/// Build a fatal parse error for an illegal `$`-sigil variable name in a
-/// declaration (numeric / match / twigil). `extra_attrs` are extra exception
-/// attributes (e.g. `twigil`, `scope`).
-fn illegal_my_var_error(class: &str, message: &str, extra_attrs: &[(&str, &str)]) -> PError {
-    let full_msg = format!("{}: {}.", class, message);
-    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-    attrs.insert(
-        "message",
-        crate::ast::compile_error::ErrAttr::str(full_msg.clone()),
-    );
-    for (k, v) in extra_attrs {
-        attrs.insert(*k, crate::ast::compile_error::ErrAttr::str_from(v));
-    }
-    let exception = crate::ast::compile_error::CompileError::make_instance(
-        crate::symbol::Symbol::intern(class),
-        attrs,
-    );
-    PError::fatal_with_exception(full_msg, Box::new(exception))
-}
 
 /// The refusal of a declaration rakudo cannot read past its declarator
 /// (`Malformed my`).
@@ -441,48 +422,26 @@ fn my_decl_hoisting<'a>(
 
     let declaration_name_input = rest;
     let (rest, name) = if sigil == b'$' || is_array || is_hash || is_code {
-        // Reject illegal `$`-sigil variable names in a declaration. These are
-        // valid to *read* (match captures, the `$?FILE` compile-time var) but
-        // cannot be *declared*. The match (`<`) and numeric (digit) forms are
-        // not consumed by `var_name`, so check the post-sigil text directly.
+        // Valid to *read* (match captures), but not to declare.
+        refuse_match_variable(rest)?;
         if sigil == b'$' {
             let after = &rest[1..];
-            // `my $0`, `my $123` — numeric variables cannot be declared. The
-            // rule is about the digit *property*, not about ASCII: `my $১০kinds`
-            // opens with Bengali digits and Raku rejects it the same way.
-            if after.starts_with(|c: char| c.is_numeric()) {
-                // rakudo distinguishes this from the signature twin
-                // (`sub f($0) { }`, see `reject_numeric_param`) through
-                // `.what`, which `roast/S32-exceptions/misc2.t` matches on.
-                return Err(illegal_my_var_error(
-                    "X::Syntax::Variable::Numeric",
-                    "Cannot declare a numeric variable",
-                    &[("what", "variable")],
-                ));
-            }
             // `my $<combining mark>a` — an identifier may not open with a
             // combining mark, and Raku reports the declarator itself as
             // malformed rather than blaming the character.
             if after.starts_with(unicode_normalization::char::is_combining_mark) {
                 return Err(malformed_scope(scope_name, after));
             }
-            // `my $<a>` — match variables cannot be declared.
-            if after.starts_with('<') {
-                return Err(illegal_my_var_error(
-                    "X::Syntax::Variable::Match",
-                    "Cannot declare a match variable",
-                    &[],
-                ));
-            }
         }
         // `my $::("foo")` — declaring a variable by an indirect (symbolic) name
         // is illegal. The indirect form is a valid *lookup* as an rvalue/lvalue
         // (`$::("foo")`, parsed elsewhere), but never a declarable name.
         if (sigil == b'$' || is_array || is_hash || is_code) && rest[1..].starts_with("::(") {
-            return Err(illegal_my_var_error(
+            return Err(refusal(
                 "X::Syntax::Variable::IndirectDeclaration",
                 "Cannot declare a variable by indirect name (use a hash instead?)",
                 &[],
+                rest,
             ));
         }
         let (r, n) = crate::parser::stmt::lexical_var_name(rest)?;
@@ -495,10 +454,11 @@ fn my_decl_hoisting<'a>(
                     crate::parser::stmt::sub_param::reserved_twigil(&name, scope_name);
                 return Err(PError::fatal_with_exception(message, Box::new(error)));
             }
-            return Err(illegal_my_var_error(
+            return Err(refusal(
                 "X::Syntax::Variable::Twigil",
-                &format!("Cannot use a '!' twigil on a '{scope_name} {name}' variable"),
+                &format!("Cannot use a '!' twigil on a '{scope_name} {name}' variable."),
                 &[("name", &name), ("twigil", "!"), ("scope", scope_name)],
+                rest,
             ));
         }
         // `my &next = ...` declares a lexical routine that shadows the
@@ -519,11 +479,18 @@ fn my_decl_hoisting<'a>(
         }
         (r, format!("{}{}", prefix, n))
     } else {
-        return Err(illegal_my_var_error(
-            "X::Syntax::Malformed",
-            "Malformed my (did you mean to declare a sigilless \\var or $var?)",
-            &[],
-        ));
+        // `my foo = 1`
+        return Err(match ident(rest) {
+            Ok((after, name)) if !after.starts_with("::") => refusal(
+                "X::Syntax::Malformed",
+                &format!(
+                    "Malformed {scope_name} (did you mean to declare a sigilless \\{name} or ${name}?)"
+                ),
+                &[],
+                after,
+            ),
+            _ => malformed_scope(scope_name, rest),
+        });
     };
     // A bare sigil consumes exactly one byte; a source name always consumes
     // more, even when it is spelled like an anonymous binding's placeholder.
@@ -542,34 +509,8 @@ fn my_decl_hoisting<'a>(
     // A shape is written tight against the name: the block of
     // `given my %h { ... }` is not one.
     let tight = !rest.starts_with(char::is_whitespace);
+    refuse_reserved_shape(declaration_name_input, rest)?;
     let (rest, _) = ws(rest)?;
-
-    // `()` immediately after the variable name is the reserved shape syntax
-    // (`my @a()`, `my &a()`), not a valid declaration. A real declaration has
-    // `=`/`:=`/`;`/`[`/a trait here instead.
-    // `my @z (|)= 1` is the set operator's assignment, which has whitespace
-    // before it and is no list of parameters.
-    let set_operator =
-        !tight && crate::parser::expr::precedence_meta_ops::starts_with_set_infix_op(rest);
-    if rest.starts_with('(') && !set_operator && (is_array || is_code || is_hash) {
-        let (kind, instead) = if is_code {
-            ("routine", " (maybe use :() to declare a longname?)")
-        } else if is_array {
-            ("array", "")
-        } else {
-            ("hash", "")
-        };
-        let msg = format!(
-            "The () shape syntax in {} declarations is reserved{}",
-            kind, instead
-        );
-        let reserved = format!("() shape syntax in {} declarations", kind);
-        return Err(illegal_my_var_error(
-            "X::Syntax::Reserved",
-            &msg,
-            &[("reserved", reserved.as_str()), ("instead", ":()")],
-        ));
-    }
 
     // Parse hash key-type parameterization: %h{Str}, %h{Int}, ...
     let (rest, hash_key_constraint) = if is_hash
@@ -636,10 +577,11 @@ fn my_decl_hoisting<'a>(
             "$"
         };
         let what = format!("{}{}", sigil, name);
-        return Err(illegal_my_var_error(
+        return Err(refusal(
             "X::Syntax::Adverb",
             &format!("You can't adverb {}", what),
             &[("what", &what)],
+            rest,
         ));
     }
 

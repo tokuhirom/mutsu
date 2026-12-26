@@ -2196,9 +2196,10 @@ impl Interpreter {
                 // A user class offers its own (and its parents' and roles')
                 // method names in the "Did you mean" tip.
                 let user_methods = self.user_method_names_for_suggestions(&type_name);
+                let shown = self.composed_type_name(&target);
                 Err(super::methods_signature_errors::make_method_not_found_error_with(
                     method,
-                    &type_name,
+                    shown.as_deref().unwrap_or(&type_name),
                     false,
                     text.as_deref(),
                     &user_methods,
