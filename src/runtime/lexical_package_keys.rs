@@ -15,6 +15,22 @@ use super::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
+/// The package `name` as the program writes it: without the declaration ids of
+/// the lexical packages in it (`P\0<id>::R` is `P::R`).
+// Cost: O(|name|).
+pub(crate) fn written_package_name(name: &str) -> std::borrow::Cow<'_, str> {
+    if !name.contains('\u{0}') {
+        return name.into();
+    }
+    // An id ends where the next package separator or the name does.
+    let mut parts = name.split('\u{0}');
+    let mut written = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        written.push_str(part.find(':').map_or("", |end| &part[end..]));
+    }
+    written.into()
+}
+
 impl Interpreter {
     /// `key` (`tmp::Foo`, `$X::v`, `@X::a`) with its head replaced by the
     /// storage name of the lexical package the head is bound to here

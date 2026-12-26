@@ -3231,13 +3231,7 @@ impl Interpreter {
         // declared a non-`my` type (#8683) -- does not resurrect it once its
         // block has exited.
         if is_my && !is_anonymous {
-            // Beside another type of its name only its own key is lexical.
-            let lexical = if enum_type_name.contains('\u{0}') {
-                enum_type_name
-            } else {
-                name
-            };
-            self.types.mark_my_scoped_package_item(lexical.to_string());
+            self.types.mark_my_scoped_package_item(enum_type_name.to_string());
         }
         // `enum Flags does Weird (...)`: record the composition the same way a
         // class's `does` does, so type checks (`A ~~ Weird`), method dispatch on

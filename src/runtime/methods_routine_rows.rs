@@ -232,6 +232,11 @@ impl Interpreter {
     // Cost: O(n), n = the length of the package's or the handle's name.
     pub(crate) fn routine_package(&self, target: &Value) -> Option<Value> {
         match target.view() {
+            // The dispatcher made for a multi that declares no `proto` is
+            // written nowhere.
+            ValueView::Sub(data) if Self::is_generated_dispatcher(&data) => {
+                Some(Value::package(crate::sym!("Mu")))
+            }
             ValueView::Sub(data) => {
                 // A `sub` written in a method registers under the package the
                 // method runs in; its compiled body knows where it was written.
@@ -275,6 +280,17 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// Whether `data` dispatches the candidates of a `multi sub` for which the
+    /// program declares no `proto`.
+    // Cost: O(1), hashed probes.
+    fn is_generated_dispatcher(data: &crate::value::SubData) -> bool {
+        use crate::symbol::wk;
+        let holds = |key| data.env.get_sym(key).is_some();
+        holds(wk::multi_dispatch_candidates())
+            && !holds(wk::multi_dispatch_proto())
+            && !holds(wk::multi_dispatch_declared_proto())
+    }
+
     /// The one role that every method `name` of the class `class` was written
     /// in, `None` when the class declares one itself.
     // Cost: O(c), c = candidates of the method.
