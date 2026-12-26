@@ -243,6 +243,7 @@ impl Interpreter {
         let constraint = Self::join_constraint_smiley(&base, smiley);
         Err(crate::runtime::utils::attribute_default_never_assign_error(
             attr_name,
+            sigil,
             &constraint,
             val,
             from_default_trait,
@@ -603,14 +604,17 @@ impl Interpreter {
                         .map(|(value_tc, _)| value_tc)
                         .unwrap_or(tc.as_str());
                     let type_ok = if val.is_nil() {
-                        // Nil is only valid for untyped or Nil-accepting attributes
-                        tc == "Any" || tc == "Mu" || tc.contains("Nil")
+                        // `Nil` is a kind of `Cool`; a smiley or a type of
+                        // another family refuses it.
+                        crate::builtin_types::ancestry::builtin_type_is_a("Nil", tc)
+                            || tc.contains("Nil")
                     } else {
                         self.type_matches_value(tc, &val)
                     };
                     if !type_ok {
                         let err = crate::runtime::utils::attribute_default_never_assign_error(
                             &attr_name_str,
+                            decl.sigil,
                             tc,
                             &val,
                             true,

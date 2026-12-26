@@ -471,18 +471,24 @@ impl Interpreter {
         // Seed those supplied attributes first; the existing override pass
         // below keeps the final assignment semantics and handles unknown names.
         let provided_attrs = self.constructor_provided_attrs(cn_resolved, &args, &plan, &arg_attr_idx);
+        // All of them come before the first initializer: a role's attributes
+        // follow the class's own, whose initializers may read them (#24428).
+        for (i, provided) in provided_attrs.iter().enumerate() {
+            if let Some(provided) = provided {
+                let mut value = provided.value.clone();
+                if let Some(name) = plan.attr_descriptor_names[i].as_deref() {
+                    value.stamp_descriptor_name(name);
+                }
+                attributes.insert(plan.attr_syms[i], value);
+            }
+        }
         for (i, (attr, &attr_sym)) in plan
             .class_attrs
             .iter()
             .zip(plan.attr_syms.iter())
             .enumerate()
         {
-            if let Some(provided) = &provided_attrs[i] {
-                let mut value = provided.value.clone();
-                if let Some(name) = plan.attr_descriptor_names[i].as_deref() {
-                    value.stamp_descriptor_name(name);
-                }
-                attributes.insert(attr_sym, value);
+            if provided_attrs[i].is_some() {
                 continue;
             }
             let attr_name = &attr.name;

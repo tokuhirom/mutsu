@@ -744,6 +744,7 @@ fn sub_signature_matches_value_unbound(
             && !pd.name.starts_with('%')
             && !pd.name.starts_with('&')
             && !pd.slurpy
+            && !pd.is_implicit_invocant()
             && !interpreter.type_matches_value("Any", &candidate)
         {
             return Ok(false);
