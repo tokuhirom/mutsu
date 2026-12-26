@@ -40,7 +40,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        Self::validate_map_callable(args.first(), target)?;
+        self.validate_map_callable(args, target)?;
         crate::vm::vm_stats::record_dispatch_entry_intercept(
             "callmethodmutwithvalues",
             "map-rw-writeback",

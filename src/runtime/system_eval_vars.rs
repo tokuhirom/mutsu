@@ -174,6 +174,9 @@ fn undeclared_var_error(
     (sigil, var_name, suggestions): super::eval_var_scan::Undeclared,
     line: i64,
 ) -> RuntimeError {
+    if sigil == super::eval_var_scan::CALL_BEFORE_ASSIGNMENT {
+        return crate::parser::infix_after_routine_error("=", line).into();
+    }
     // A placeholder whose plain name its block has used before it.
     if let Some(plain) = var_name.strip_prefix(['^', ':']) {
         let (variable, placeholder) = (format!("{sigil}{plain}"), format!("{sigil}{var_name}"));

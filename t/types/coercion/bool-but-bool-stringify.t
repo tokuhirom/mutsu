@@ -19,7 +19,7 @@ is ~$ft, 'True', 'False but True stringifies as True';
 is $ft.gist, 'True', 'False but True .gist is True';
 
 # An explicit Str mixin still wins over the Bool-derived string.
-my $custom = True but False but role { method Str { 'custom' } };
+my $custom = (True but False) but role { method Str { 'custom' } };
 is $custom.Str, 'custom', 'explicit Str mixin overrides Bool-derived string';
 
 # A non-Bool `but` mixin is unaffected (delegates to inner / Str mixin).

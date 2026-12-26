@@ -78,7 +78,7 @@ impl Interpreter {
             return None;
         }
         let func = self.stack.last()?.clone();
-        if let Err(err) = Self::validate_map_callable(Some(&func), &target) {
+        if let Err(err) = self.validate_map_callable(std::slice::from_ref(&func), &target) {
             return Some(Err(err));
         }
         let bare_values = body.has_bare_values();

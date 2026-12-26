@@ -21,6 +21,15 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             if bare_name == "qx" || bare_name == "qqx" {
                 return Err(PError::expected("assignment"));
             }
+            // `pi = 3` writes to the value the term stands for, which the
+            // expression grammar reads and the store refuses.
+            if matches!(
+                bare_name.as_str(),
+                "pi" | "tau" | "e" | "i" | "\u{3c0}" | "\u{3c4}" | "\u{1d452}" | "True" | "False"
+            ) && !crate::parser::binds_term_name(&bare_name)
+            {
+                return Err(PError::expected("assignment"));
+            }
             let (after_ws, _) = ws(after_ident)?;
             if (after_ws.starts_with('=') && !after_ws.starts_with("=="))
                 || after_ws.starts_with("⚛=")

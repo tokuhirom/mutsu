@@ -23,7 +23,7 @@ is $x.zork, "zork!", 'the mixed-in role method actually runs';
 
 # A second role method, to confirm both are collected, not just the first.
 role R2 { method quux { "quux!" } }
-my $y = 5 but R1 but R2;
+my $y = (5 but R1) but R2;
 ok "zork" (elem) $y.^methods.map(*.name), 'first mixed-in role method found with two roles mixed in';
 ok "quux" (elem) $y.^methods.map(*.name), 'second mixed-in role method found with two roles mixed in';
 

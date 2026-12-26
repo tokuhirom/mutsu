@@ -45,6 +45,11 @@ pub fn proto_decl_scoped(input: &str, is_my: bool, is_our: bool) -> PResult<'_, 
     } else {
         rest
     };
+    // A private method belongs to no dispatcher: `proto method !p` declares
+    // the one method of that name, and no `multi` may join it.
+    if is_method && rest.starts_with('!') {
+        return crate::parser::stmt::sub_param::method_decl_body(rest, false, is_our);
+    }
     proto_decl_named(rest, is_regex_proto, is_method, regex_kind, is_my, is_our)
 }
 
