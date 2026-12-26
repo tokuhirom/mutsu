@@ -932,12 +932,12 @@ impl Compiler {
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::BodyEnd);
                 for s in &next_ph {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::ExitStart);
                 for s in &exit_ph {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::End);
@@ -2891,7 +2891,7 @@ impl Compiler {
                 let (pre_stmts, loop_body, post_stmts) =
                     self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 for s in &pre_stmts {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
                 // When the loop body contains `$_ := expr` (topic rebind via `:=`), wrap
                 // the body in a BlockScope so the rebind is lexically scoped per iteration.
@@ -2990,7 +2990,7 @@ impl Compiler {
                     self.end_own_args(outer);
                 }
                 for s in &post_stmts {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
             }
             Stmt::For {
@@ -3088,7 +3088,7 @@ impl Compiler {
                     self.compile_stmt(init_stmt);
                 }
                 for s in &pre_stmts {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
                 // Layout: [CStyleLoop] [cond..] [body..] [step..]
                 let routine_scope = self.open_routine_scope(&loop_body);
@@ -3132,7 +3132,7 @@ impl Compiler {
                 self.code.patch_loop_end(loop_idx);
                 self.close_routine_scope(routine_scope);
                 for s in &post_stmts {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
             }
             Stmt::Call { name, args, .. } => {
@@ -3839,7 +3839,7 @@ impl Compiler {
                                 self.compile_stmt(s);
                             }
                         } else {
-                            self.compile_stmt(s);
+                            self.compile_stmt_sunk(s);
                         }
                         self.rw_tail_branch = false;
                     }
@@ -3916,7 +3916,7 @@ impl Compiler {
                             }
                             self.rw_tail_branch = false;
                         } else {
-                            self.compile_stmt(s);
+                            self.compile_stmt_sunk(s);
                         }
                     }
                 }
@@ -3965,7 +3965,7 @@ impl Compiler {
                             }
                             self.rw_tail_branch = false;
                         } else {
-                            self.compile_stmt(s);
+                            self.compile_stmt_sunk(s);
                         }
                     }
                 }
@@ -4108,7 +4108,7 @@ impl Compiler {
                 } else {
                     let saved_scope = self.push_dynamic_scope_lexical();
                     for s in body {
-                        self.compile_stmt(s);
+                        self.compile_stmt_sunk(s);
                     }
                     self.pop_dynamic_scope_lexical(saved_scope);
                 }
@@ -4344,7 +4344,7 @@ impl Compiler {
                     );
                 }
                 for s in replay.as_ref().unwrap_or(body) {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
             }
             Stmt::Phaser {

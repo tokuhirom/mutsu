@@ -45,31 +45,65 @@ use super::regex_prefilter_firstset::{
 /// distinct node, so this bounds the work and never decides a measurement.
 const MAX_DEPTH: usize = 32;
 
-#[derive(Clone)]
-enum Slot {
-    Todo,
-    /// On the path being resolved: a split that loops back to itself without
-    /// consuming has no guard.
-    Active,
-    Done(Option<FirstSet>),
+/// The guards worked out so far, one slot per node. A node on the path being
+/// resolved reads as one with no guard: a split that loops back to itself
+/// without consuming has none.
+struct Slots {
+    seen: Vec<bool>,
+    guards: Vec<Option<FirstSet>>,
+}
+
+impl Slots {
+    // Cost: O(s), s = the nodes.
+    fn new(nodes: usize) -> Self {
+        Slots {
+            seen: vec![false; nodes],
+            guards: vec![None; nodes],
+        }
+    }
+
+    /// The union of the guards of `targets`, already resolved; `None` when
+    /// one of them has none.
+    // Cost: O(t), t = the targets.
+    fn union_of(&self, targets: &[u32]) -> Option<FirstSet> {
+        let mut union = FirstSet::empty();
+        for &target in targets {
+            union.union(self.guards[target as usize].as_ref()?);
+        }
+        Some(union)
+    }
+
+    /// Resolve `targets` with `resolve` up to the first that has no guard, and
+    /// answer their union.
+    // Cost: the targets' resolution, plus `union_of`.
+    fn split_guard(
+        &mut self,
+        targets: &[u32],
+        mut resolve: impl FnMut(usize, &mut Slots),
+    ) -> Option<FirstSet> {
+        for &target in targets {
+            resolve(target as usize, self);
+            self.guards[target as usize].as_ref()?;
+        }
+        self.union_of(targets)
+    }
 }
 
 /// The guard of every node of `nodes`, `None` for a node that has none.
 // Cost: O(s + t), s = nodes, t = split targets (each node is resolved once).
 pub(super) fn node_guards(nodes: &[NfaNode]) -> Vec<Option<FirstSet>> {
-    let mut slots = vec![Slot::Todo; nodes.len()];
-    (0..nodes.len())
-        .map(|node| resolve(nodes, node, &mut slots, 0))
-        .collect()
+    let mut slots = Slots::new(nodes.len());
+    for node in 0..nodes.len() {
+        resolve(nodes, node, &mut slots, 0);
+    }
+    slots.guards
 }
 
-fn resolve(nodes: &[NfaNode], node: usize, slots: &mut [Slot], depth: usize) -> Option<FirstSet> {
-    match &slots[node] {
-        Slot::Done(guard) => return guard.clone(),
-        Slot::Active => return None,
-        Slot::Todo => {}
+/// Fill the slot of `node`, unless it is filled or on the path.
+fn resolve(nodes: &[NfaNode], node: usize, slots: &mut Slots, depth: usize) {
+    if std::mem::replace(&mut slots.seen[node], true) {
+        return;
     }
-    slots[node] = Slot::Active;
     let guard = match &nodes[node] {
         NfaNode::Leaf {
             atom,
@@ -77,26 +111,14 @@ fn resolve(nodes: &[NfaNode], node: usize, slots: &mut [Slot], depth: usize) -> 
             kind: LeafKind::Consume,
             ..
         } => atom_guard(atom),
-        NfaNode::Split(targets) if !targets.is_empty() && depth < MAX_DEPTH => {
-            let mut union = FirstSet::empty();
-            let mut guarded = true;
-            for &target in targets {
-                match resolve(nodes, target as usize, slots, depth + 1) {
-                    Some(guard) => union.union(&guard),
-                    None => {
-                        guarded = false;
-                        break;
-                    }
-                }
-            }
-            guarded.then_some(union)
-        }
+        NfaNode::Split(targets) if !targets.is_empty() && depth < MAX_DEPTH => slots
+            .split_guard(targets, |target, slots| {
+                resolve(nodes, target, slots, depth + 1);
+            }),
         _ => None,
-    }
+    };
     // A guard that admits everything tests nothing.
-    .filter(|guard| !guard.is_universal());
-    slots[node] = Slot::Done(guard.clone());
-    guard
+    slots.guards[node] = guard.filter(|guard| !guard.is_universal());
 }
 
 /// The *gate* of every root of a several-root NFA (`LtmNfa::roots`), each
@@ -115,27 +137,22 @@ pub(super) fn root_gates(
     nodes: &[NfaNode],
     roots: &[super::regex_ltm_nfa::NfaRoot],
 ) -> Option<Box<[Option<FirstSet>]>> {
-    let mut slots = vec![Slot::Todo; nodes.len()];
+    let mut slots = Slots::new(nodes.len());
     let gates: Box<[Option<FirstSet>]> = roots
         .iter()
-        .map(|root| resolve_through_calls(nodes, root.entry as usize, &mut slots, 0))
+        .map(|root| {
+            resolve_through_calls(nodes, root.entry as usize, &mut slots, 0);
+            slots.guards[root.entry as usize].clone()
+        })
         .collect();
     gates.iter().any(Option::is_some).then_some(gates)
 }
 
 /// [`resolve`], following a call into its callee's body.
-fn resolve_through_calls(
-    nodes: &[NfaNode],
-    node: usize,
-    slots: &mut [Slot],
-    depth: usize,
-) -> Option<FirstSet> {
-    match &slots[node] {
-        Slot::Done(guard) => return guard.clone(),
-        Slot::Active => return None,
-        Slot::Todo => {}
+fn resolve_through_calls(nodes: &[NfaNode], node: usize, slots: &mut Slots, depth: usize) {
+    if std::mem::replace(&mut slots.seen[node], true) {
+        return;
     }
-    slots[node] = Slot::Active;
     let guard = match &nodes[node] {
         // A gate, unlike a run guard, covers an `:i` leaf too: the case-fold
         // first set is the prefilter's (ADR-0099), which admits every
@@ -146,30 +163,19 @@ fn resolve_through_calls(
             kind: LeafKind::Consume,
             ..
         } => atom_guard_ic(atom, *ic),
-        NfaNode::Split(targets) if !targets.is_empty() && depth < MAX_DEPTH => {
-            let mut union = FirstSet::empty();
-            let mut guarded = true;
-            for &target in targets {
-                match resolve_through_calls(nodes, target as usize, slots, depth + 1) {
-                    Some(guard) => union.union(&guard),
-                    None => {
-                        guarded = false;
-                        break;
-                    }
-                }
-            }
-            guarded.then_some(union)
-        }
+        NfaNode::Split(targets) if !targets.is_empty() && depth < MAX_DEPTH => slots
+            .split_guard(targets, |target, slots| {
+                resolve_through_calls(nodes, target, slots, depth + 1);
+            }),
         // A callee's body begins where the call does; a body that can reach
         // its `Return` without consuming has no guard (`Return` has none).
         NfaNode::Call { body, .. } if depth < MAX_DEPTH => {
-            resolve_through_calls(nodes, *body as usize, slots, depth + 1)
+            resolve_through_calls(nodes, *body as usize, slots, depth + 1);
+            slots.guards[*body as usize].clone()
         }
         _ => None,
-    }
-    .filter(|guard| !guard.is_universal());
-    slots[node] = Slot::Done(guard.clone());
-    guard
+    };
+    slots.guards[node] = guard.filter(|guard| !guard.is_universal());
 }
 
 /// What the matcher of a `Consume` leaf's `atom` can accept at a start

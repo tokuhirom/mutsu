@@ -267,7 +267,7 @@ impl Interpreter {
         }
         if args.len() == 1 {
             if op == "minmax" {
-                return crate::runtime::minmax_bounds::minmax_of(args.iter());
+                return self.minmax_of(args.iter());
             }
             // An undefined value has no place in the order.
             if matches!(op, "max" | "min") && !crate::runtime::types::value_is_defined(&args[0]) {

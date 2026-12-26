@@ -29,6 +29,10 @@ impl Interpreter {
             ValueView::BigInt(_) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
                 Some(v.to_f64())
             }
+            // A member of a numeric enum counts as its number.
+            ValueView::Enum { .. } => Some(v.range_endpoint())
+                .filter(Value::is_numeric)
+                .and_then(|number| Self::seq_value_to_f64(&number)),
             _ => None,
         }
     }
@@ -163,7 +167,8 @@ impl Interpreter {
                 | ValueView::BigRat(..),
             ) => crate::runtime::compare_values(a, b) == 0,
             (ValueView::Str(x), ValueView::Str(y)) => *x == *y,
-            (ValueView::Bool(x), ValueView::Bool(y)) => x == y,
+            // `True` accepts every term.
+            (_, ValueView::Bool(y)) => y,
             (ValueView::Complex(..), ValueView::Complex(..)) => a == b,
             // A real number equals a complex one without an imaginary part.
             (ValueView::Complex(re, im), _) if !matches!(b.view(), ValueView::Str(_)) => {
@@ -176,6 +181,17 @@ impl Interpreter {
             // A Str endpoint smartmatches like `Str.ACCEPTS`: the generated
             // value's string form compared with `eq` (`0 ... "2"` stops at 2).
             (_, ValueView::Str(y)) => **y == a.to_string_value(),
+            // A member of an enum of strings: itself, or its string.
+            (
+                _,
+                ValueView::Enum {
+                    value: crate::value::EnumValue::Str(end),
+                    ..
+                },
+            ) => match a.view() {
+                ValueView::Str(x) => x.as_str() == end.as_str(),
+                _ => a == b,
+            },
             // A numeric endpoint compares the number a string term holds.
             (ValueView::Str(x), _) => {
                 match (x.trim().parse::<f64>().ok(), Self::seq_value_to_f64(b)) {

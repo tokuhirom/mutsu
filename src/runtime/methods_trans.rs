@@ -40,6 +40,7 @@ enum TransRule {
 }
 
 /// A replacement value for a token: either a static string or a closure to call.
+#[derive(Clone)]
 enum TokenReplacement {
     Static(String),
     Closure(Value),
@@ -141,6 +142,49 @@ fn value_to_string_list(v: &Value) -> Vec<String> {
     }
 }
 
+/// What a collection-valued key is replaced with, one entry for each of its
+/// elements in order. Among regexes (`among_regexes`) a string is the
+/// replacement of every element, except with `:delete`, which pairs its
+/// characters off like a list.
+// Cost: O(m), m = the length of the replacement side.
+fn replacements(value: &Value, delete: bool, among_regexes: bool) -> Vec<TokenReplacement> {
+    match value.view() {
+        _ if is_closure(value) => vec![TokenReplacement::Closure(value.clone())],
+        ValueView::Array(items, ..) => items
+            .iter()
+            .flat_map(|item| {
+                if is_closure(item) {
+                    vec![TokenReplacement::Closure(item.clone())]
+                } else {
+                    trans_collection_item_to_strings(item)
+                        .into_iter()
+                        .map(TokenReplacement::Static)
+                        .collect()
+                }
+            })
+            .collect(),
+        ValueView::Str(text) if among_regexes && !delete => {
+            vec![TokenReplacement::Static(text.to_string())]
+        }
+        _ => value_to_string_list(value)
+            .into_iter()
+            .map(TokenReplacement::Static)
+            .collect(),
+    }
+}
+
+/// Repeat the last of `to` up to `len` entries; with `:delete` the elements
+/// without a replacement of their own are removed instead.
+// Cost: O(len).
+fn fill_up(to: &mut Vec<TokenReplacement>, len: usize, delete: bool) {
+    let rest = to
+        .last()
+        .filter(|_| !delete)
+        .cloned()
+        .unwrap_or(TokenReplacement::Static(String::new()));
+    to.resize(to.len().max(len), rest);
+}
+
 /// Expand one item from a collection-valued trans operand. Strings inside a
 /// collection are tokens (so `['el'] => ['ip']` remains a two-character token
 /// mapping); nested collections and ranges are expanded structurally.
@@ -181,6 +225,40 @@ fn regex_value_pattern(v: &Value) -> Option<String> {
 }
 
 impl Interpreter {
+    /// A key or a replacement of `.trans` with each `Cool` object, alone or in
+    /// a list, as its string.
+    // Cost: O(k) tag tests for k elements, plus the `Str` calls.
+    fn trans_operand_texts(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        // `($c, "c")` keeps the item container of `$c`.
+        let is_object = |v: &Value| {
+            matches!(
+                v.clone().deitemize_element().view(),
+                ValueView::Instance { .. }
+            )
+        };
+        if is_object(&operand) {
+            return if self.type_matches_value("Cool", &operand) {
+                self.text_of_object(&operand)
+            } else {
+                Err(self.str_trans_illegal_key_error(&Value::package(crate::symbol::wk::any())))
+            };
+        }
+        let items = match operand.view() {
+            ValueView::Array(items, _) if items.iter().any(is_object) => items.to_vec(),
+            _ => return Ok(operand),
+        };
+        let mut texts = Vec::with_capacity(items.len());
+        for item in items {
+            let item = item.deitemize_element();
+            texts.push(if is_object(&item) && self.type_matches_value("Cool", &item) {
+                self.text_of_object(&item)?
+            } else {
+                item
+            });
+        }
+        Ok(Value::array(texts))
+    }
+
     // Cost: O(k + t) to build the rules (k = expanded from-chars, t = token chars),
     // then `apply_trans_rules` / `apply_trans_complement` (see there).
     pub(crate) fn dispatch_trans(
@@ -192,7 +270,6 @@ impl Interpreter {
 
         let mut rules: Vec<TransRule> = Vec::new();
         let mut squash = false;
-        let mut delete = false;
         let mut complement = false;
 
         // Flatten top-level array args that contain pairs.
@@ -225,6 +302,17 @@ impl Interpreter {
             flat_args.push(arg.clone());
         }
 
+        // How a list is paired off depends on `:delete`, wherever it is written.
+        let delete = flat_args
+            .iter()
+            .rev()
+            .find_map(|arg| match arg.view() {
+                ValueView::Pair(key, value) if matches!(key.as_str(), "d" | "delete") => {
+                    Some(value.truthy())
+                }
+                _ => None,
+            })
+            .unwrap_or(false);
         for arg in &flat_args {
             if let ValueView::Pair(key, value) = arg.view() {
                 // Same decontainerization as the `ValuePair` arm below: the
@@ -235,10 +323,7 @@ impl Interpreter {
                         squash = value.truthy();
                         continue;
                     }
-                    "d" | "delete" => {
-                        delete = value.truthy();
-                        continue;
-                    }
+                    "d" | "delete" => continue,
                     "c" | "complement" => {
                         complement = value.truthy();
                         continue;
@@ -266,7 +351,8 @@ impl Interpreter {
                 let key_norm = self.regex_routine_as_regex_value(
                     normalize_trans_operand(&key),
                 );
-                let value_norm = normalize_trans_operand(value);
+                let key_norm = self.trans_operand_texts(key_norm)?;
+                let value_norm = self.trans_operand_texts(normalize_trans_operand(value))?;
                 let key = &key_norm;
                 let value = &value_norm;
                 // For ValuePair, the key preserves its original type
@@ -301,76 +387,45 @@ impl Interpreter {
                     {
                         return Err(self.str_trans_illegal_key_error(bad));
                     }
-                    // Check if the to-side array contains any closures.
-                    let has_closures = if let ValueView::Array(items, ..) = value.view() {
-                        items.iter().any(is_closure)
-                    } else {
-                        false
+                    let has_closures = is_closure(value)
+                        || matches!(value.view(), ValueView::Array(items, ..) if items.iter().any(is_closure));
+                    let regexes_among = match key.view() {
+                        ValueView::Array(items, ..)
+                            if items.iter().any(|v| regex_value_pattern(v).is_some()) =>
+                        {
+                            Some(items.to_vec())
+                        }
+                        _ => None,
                     };
-                    // Check if the from-side array contains any Regex values.
-                    let has_regex = if let ValueView::Array(items, ..) = key.view() {
-                        items.iter().any(|v| regex_value_pattern(v).is_some())
-                    } else {
-                        false
-                    };
-                    if has_closures {
-                        // Build from_tokens and to_values with closure support
-                        let from_list = value_to_string_list(key);
-                        let to_values: Vec<TokenReplacement> =
-                            if let ValueView::Array(items, ..) = value.view() {
-                                items
-                                    .iter()
-                                    .map(|v| {
-                                        if is_closure(v) {
-                                            TokenReplacement::Closure(v.clone())
-                                        } else {
-                                            TokenReplacement::Static(v.to_string_value())
-                                        }
-                                    })
-                                    .collect()
-                            } else {
-                                vec![TokenReplacement::Static(value.to_string_value())]
-                            };
+                    if let Some(items) = regexes_among {
+                        let mut to = replacements(value, delete, true);
+                        fill_up(&mut to, items.len(), delete);
+                        for (item, to) in items.iter().zip(to) {
+                            rules.push(match (regex_value_pattern(item), to) {
+                                (Some(pattern), TokenReplacement::Closure(closure)) => {
+                                    TransRule::RegexClosure { pattern, closure }
+                                }
+                                (Some(pattern), TokenReplacement::Static(replacement)) => {
+                                    TransRule::Regex { pattern, replacement }
+                                }
+                                (None, TokenReplacement::Static(to)) => TransRule::TokenMap {
+                                    from_tokens: vec![item.to_string_value()],
+                                    to_tokens: vec![to],
+                                },
+                                (None, closure) => TransRule::TokenClosureMap {
+                                    from_tokens: vec![item.to_string_value()],
+                                    to_values: vec![closure],
+                                },
+                            });
+                        }
+                    } else if has_closures {
+                        let from_tokens = value_to_string_list(key);
+                        let mut to_values = replacements(value, delete, false);
+                        fill_up(&mut to_values, from_tokens.len(), delete);
                         rules.push(TransRule::TokenClosureMap {
-                            from_tokens: from_list,
+                            from_tokens,
                             to_values,
                         });
-                    } else if has_regex {
-                        let to_list = value_to_string_list(value);
-                        if let ValueView::Array(items, ..) = key.view() {
-                            for (idx, item) in items.iter().enumerate() {
-                                let replacement = to_list.get(idx).cloned().unwrap_or_default();
-                                if let Some(pattern) = regex_value_pattern(item) {
-                                    rules.push(TransRule::Regex {
-                                        pattern,
-                                        replacement,
-                                    });
-                                } else {
-                                    let s = item.to_string_value();
-                                    // Treat multi-char strings as tokens, not individual chars
-                                    if s.chars().count() > 1 {
-                                        rules.push(TransRule::TokenMap {
-                                            from_tokens: vec![s],
-                                            to_tokens: vec![replacement],
-                                        });
-                                    } else {
-                                        let from_chars: Vec<char> = expand_trans_spec(&s)
-                                            .iter()
-                                            .filter_map(|u| u.chars().next())
-                                            .collect();
-                                        let to_chars: Vec<char> = expand_trans_spec(&replacement)
-                                            .iter()
-                                            .filter_map(|u| u.chars().next())
-                                            .collect();
-                                        rules.push(TransRule::CharMap {
-                                            from_chars,
-                                            to_chars,
-                                            cycle: false,
-                                        });
-                                    }
-                                }
-                            }
-                        }
                     } else {
                         let from_list = value_to_string_list(key);
                         let to_list = value_to_string_list(value);

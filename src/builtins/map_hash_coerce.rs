@@ -187,9 +187,27 @@ pub(crate) fn unwrap_contained_pair(v: &Value) -> Value {
         {
             inner.clone()
         }
-        ValueView::ContainerRef(_) => v.deref_container(),
-        _ => v.clone(),
+        ValueView::ContainerRef(_) => {
+            let held = v.deref_container();
+            subclass_pair(&held).unwrap_or(held)
+        }
+        _ => subclass_pair(v).unwrap_or_else(|| v.clone()),
     }
+}
+
+/// The `Pair` an object of a class derived from `Pair` is.
+// Cost: O(1).
+pub(crate) fn subclass_pair(v: &Value) -> Option<Value> {
+    if v.is_lazy_match_value() {
+        return None;
+    }
+    let ValueView::Instance { attributes, .. } = v.view() else {
+        return None;
+    };
+    attributes
+        .as_map()
+        .get(crate::symbol::wk::pair_payload())
+        .cloned()
 }
 
 /// [`unwrap_contained_pair`] of an item the caller owns, which is handed back
@@ -199,7 +217,7 @@ pub(crate) fn into_contained_pair(v: Value) -> Value {
     if matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_)) {
         unwrap_contained_pair(&v)
     } else {
-        v
+        subclass_pair(&v).unwrap_or(v)
     }
 }
 

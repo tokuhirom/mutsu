@@ -50,6 +50,7 @@ fn no_candidate_error(
     search: Search,
     target: &Value,
     positional: &[Value],
+    args: &[Value],
 ) -> Option<RuntimeError> {
     let undefined = |v: &Value| matches!(v.view(), ValueView::Package(_));
     let regex_needle = matches!(
@@ -59,25 +60,11 @@ fn no_candidate_error(
     if !regex_needle && !positional.get(1).is_some_and(undefined) {
         return None;
     }
-    let profile = positional
-        .iter()
-        .map(|v| {
-            match v.view() {
-                ValueView::Package(name) => format!("{name}:U"),
-                _ => format!("{}:D", crate::value::type_name::value_type_name(v)),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    Some(
-        super::methods_signature_errors::make_multi_no_match_error_detailed(
-            search.name(),
-            crate::value::type_name::value_type_name(target),
-            true,
-            &profile,
-            &[],
-        ),
-    )
+    Some(super::methods_signature_errors::builtin_method_no_match(
+        target,
+        search.name(),
+        args,
+    ))
 }
 
 impl Interpreter {
@@ -210,7 +197,7 @@ impl Interpreter {
                 positional.push(arg.clone());
             }
         }
-        if let Some(err) = no_candidate_error(Search::Index, &target, &positional) {
+        if let Some(err) = no_candidate_error(Search::Index, &target, &positional, args) {
             return Err(err);
         }
         let SearchArgs {
@@ -274,7 +261,7 @@ impl Interpreter {
                 positional.push(arg.clone());
             }
         }
-        if let Some(err) = no_candidate_error(Search::Indices, &target, &positional) {
+        if let Some(err) = no_candidate_error(Search::Indices, &target, &positional, args) {
             return Err(err);
         }
         let needle = positional
@@ -340,7 +327,7 @@ impl Interpreter {
             .filter(|arg| !arg.is_string_pair_value())
             .cloned()
             .collect();
-        if let Some(err) = no_candidate_error(Search::Rindex, &target, &positional) {
+        if let Some(err) = no_candidate_error(Search::Rindex, &target, &positional, args) {
             return Err(err);
         }
         let SearchArgs { needles, pos, .. } =

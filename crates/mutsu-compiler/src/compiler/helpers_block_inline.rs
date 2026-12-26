@@ -885,7 +885,7 @@ impl Compiler {
                     _ => {}
                 }
             }
-            self.compile_stmt(stmt);
+            self.compile_stmt_sunk(stmt);
             // ADR-0052: a `given`/`when`/`default` statement nets one stack
             // value. A non-last one must be popped, or it would shadow the
             // block's real tail value (the stack top wins). The last one is

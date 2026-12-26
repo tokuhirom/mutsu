@@ -337,7 +337,11 @@ thread_local! {
 /// every balanced `{ ... }` code block and ask the ordinary staticness question
 /// about what is left. An unbalanced block is answered `false` rather than
 /// guessed at.
+// Cost: O(t), t = the pattern's length; no copy of one without a `{`.
 fn pattern_text_is_static_outside_code_blocks(pattern: &str) -> bool {
+    if !pattern.contains('{') {
+        return crate::runtime::regex_parse::regex_pattern_is_static(pattern);
+    }
     let chars: Vec<char> = pattern.chars().collect();
     let mut blanked = String::with_capacity(pattern.len());
     let mut i = 0usize;

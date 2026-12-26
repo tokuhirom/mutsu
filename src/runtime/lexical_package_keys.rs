@@ -308,12 +308,33 @@ impl Interpreter {
             return None;
         }
         let name = head.as_str();
-        if name.is_empty() || crate::builtin_types::catalog::builtin_type_info(name).is_some() {
+        // An import of a type spelled like a core one is the exception: it is
+        // what the importing scope reads (#24712).
+        let imported_core = self.types.imported_core_type_names.contains(&head);
+        if name.is_empty()
+            || (!imported_core && crate::builtin_types::catalog::builtin_type_info(name).is_some())
+        {
             return None;
         }
         let env = self.env();
-        let bound =
-            env.get_lexical_type_binding(crate::term_names::lexical_type_key_sym(head), head)?;
+        let bound = env
+            .get_lexical_type_binding(crate::term_names::lexical_type_key_sym(head), head)
+            .or_else(|| {
+                // A `use` binds the type as a term of the scope holding it
+                // (`Compiler::bind_block_imported_vars`), a hook under its name.
+                imported_core.then(|| {
+                    env.get_sym(crate::runtime::term_names::term_key_sym(head))
+                        .or_else(|| env.get_sym(head))
+                })?
+            })?;
+        let held;
+        let bound = if imported_core {
+            // A hook's map may hold the type in a container.
+            held = bound.deref_container().into_descalarized();
+            &held
+        } else {
+            bound
+        };
         let ValueView::Package(storage) = bound.view() else {
             return None;
         };
@@ -329,7 +350,41 @@ impl Interpreter {
     }
 }
 
+impl Interpreter {
+    /// Remember that an import bound `key` to `value`, a module's own type
+    /// whose short name is a core type's (`class Failure is export`, a hook's
+    /// `"int8" => int8`). A core name otherwise settles to the core type
+    /// without a look at the scope.
+    // Cost: O(1) for a key of any other name.
+    pub(crate) fn note_imported_core_type_name(&mut self, key: &str, value: &crate::value::Value) {
+        let core = crate::runtime::utils::is_known_type_constraint(key)
+            || crate::builtin_types::catalog::builtin_type_info(key).is_some();
+        if !core {
+            return;
+        }
+        let bound = value.deref_container().into_descalarized();
+        let ValueView::Package(storage) = bound.view() else {
+            return;
+        };
+        if storage
+            .as_str()
+            .strip_prefix(key)
+            .is_some_and(|rest| rest.starts_with('\u{0}'))
+        {
+            crate::runtime::cow_table_mut(&mut self.types.imported_core_type_names)
+                .insert(Symbol::intern(key));
+        }
+    }
+}
+
 impl crate::runtime::type_state::TypeState {
+    /// Whether an import bound the core type name `name` to another type.
+    // Cost: O(1); one load when no import did.
+    pub(crate) fn core_type_name_is_imported(&self, name: &str) -> bool {
+        !self.imported_core_type_names.is_empty()
+            && Symbol::lookup(name).is_some_and(|sym| self.imported_core_type_names.contains(&sym))
+    }
+
     /// Note the type stored as `storage` when a lexical package declares it
     /// (`Shelf\0<id>::Iterable`); see `TypeState::lexical_package_members`.
     // Cost: O(1) amortized; a copy of the set when a thread clone shares it.

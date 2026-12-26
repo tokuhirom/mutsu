@@ -206,6 +206,19 @@ pub fn value_which_key(value: &Value) -> String {
             value_type_name(value),
             crate::value::which_id::shown(sub_data.id)
         ),
+        // A by-name handle holds no payload: its declaration is its identity.
+        ValueView::Routine {
+            package,
+            name,
+            is_regex,
+            ..
+        } => format!(
+            "{}|{}",
+            value_type_name(value),
+            crate::value::which_id::shown(crate::value::which_id::routine_id(
+                package, name, is_regex
+            ))
+        ),
         // A regex is a code object too; its payload is shared by every alias
         // and minted afresh by every evaluation of its literal.
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
