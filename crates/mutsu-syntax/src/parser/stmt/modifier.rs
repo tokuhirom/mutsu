@@ -135,7 +135,16 @@ pub fn leading_modifier_keyword(input: &str) -> Option<&'static str> {
         "if", "unless", "for", "while", "until", "given", "when", "with", "without",
     ]
     .into_iter()
-    .find(|kw| keyword(kw, input).is_some())
+    .find(|kw| keyword(kw, input).is_some() && !calls_sub_named_like_keyword(kw, input))
+}
+
+/// Whether `input`, which starts with the word `kw`, calls a declared `sub if`
+/// instead of starting a modifier: a keyword has white space after it
+/// (`say if;`).
+// Cost: O(s) for such a call, s = enclosing scopes; else O(1).
+pub(in crate::parser) fn calls_sub_named_like_keyword(kw: &str, input: &str) -> bool {
+    input[kw.len()..].starts_with([';', ')', ']', '}', ','])
+        && crate::parser::stmt::simple::is_user_declared_sub(kw)
 }
 
 /// A statement prefix's operand (`quietly say 1`, `once say 1`, `eager @a`)

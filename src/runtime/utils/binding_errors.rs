@@ -122,15 +122,26 @@ pub(crate) fn typecheck_binding_parameter_where(param: &str, value: &Value) -> R
 /// parameter is always positional and unnamed), and renders both sides
 /// via `.raku` (`expected "b" but got "z"`, `expected 0 but got 1`).
 pub(crate) fn typecheck_binding_parameter_literal(expected: &Value, got: &Value) -> RuntimeError {
+    typecheck_binding_parameter_value("<anon>", expected, got)
+}
+
+/// [`typecheck_binding_parameter_literal`] for the parameter shown as `param`,
+/// typed by a constant or an enum value (`sub f(Less $x) {}`).
+// Cost: one `.raku` of each side.
+pub(crate) fn typecheck_binding_parameter_value(
+    param: &str,
+    expected: &Value,
+    got: &Value,
+) -> RuntimeError {
     let expected_repr = crate::builtins::methods_0arg::raku_repr::raku_value(expected);
     let got_repr = crate::builtins::methods_0arg::raku_repr::raku_value(got);
     let msg = format!(
-        "Constraint type check failed in binding to parameter '<anon>'; expected {} but got {}",
+        "Constraint type check failed in binding to parameter '{param}'; expected {} but got {}",
         expected_repr, got_repr
     );
     let mut attrs = ValueMap::default();
-    attrs.insert("parameter".to_string(), Value::str("<anon>".to_string()));
-    attrs.insert("symbol".to_string(), Value::str("<anon>".to_string()));
+    attrs.insert("parameter".to_string(), Value::str_from(param));
+    attrs.insert("symbol".to_string(), Value::str_from(param));
     attrs.insert("expected".to_string(), expected.clone());
     attrs.insert("got".to_string(), got.clone());
     attrs.insert("message".to_string(), Value::str(msg));

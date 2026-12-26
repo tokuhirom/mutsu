@@ -263,3 +263,27 @@ pub(crate) fn kept_result(callable: &Value, result: Value) -> Value {
     }
     result
 }
+
+impl crate::runtime::Interpreter {
+    /// Call `callable`, a block whose `$_` is the element, on `element`: the
+    /// result, and what the block left in an element that had no container of
+    /// its own. The block works on a container, so a write counts however it
+    /// is spelled, and also when `next` or `last` ends the call.
+    // Cost: O(1) beyond the call.
+    pub(crate) fn call_block_on_element(
+        &mut self,
+        callable: Value,
+        element: Value,
+    ) -> (Result<Value, crate::value::RuntimeError>, Option<Value>) {
+        let immutable = matches!(callable.view(), ValueView::Sub(data)
+            if data.compiled_code.as_ref().is_some_and(|cc| cc.immutable_topic));
+        if immutable || element.is_container_ref() || element.is_proxy_value() {
+            return (self.call_sub_value(callable, vec![element]), None);
+        }
+        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(element));
+        let result = self
+            .call_sub_value(callable, vec![Value::container_ref(cell.clone())])
+            .map(|v| v.deref_container());
+        (result, Some(cell.load()))
+    }
+}

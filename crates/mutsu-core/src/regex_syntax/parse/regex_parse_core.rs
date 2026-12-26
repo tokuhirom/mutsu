@@ -9,6 +9,7 @@ pub use crate::regex_syntax::assertion_scan::scan_angle_assertion_consumed;
 use crate::regex_syntax::assertion_scan::{AngleBodyScan, scan_angle_assertion_body};
 
 use crate::regex_syntax::assertion_scan::{read_code_block_body, scan_code_assertion_body};
+use crate::regex_syntax::parse_state::{any_enclosing_regex_var, is_enclosing_regex_var};
 
 /// True when `s` (the text after the `?`/`!` prefix of a `<?…>` / `<!…>`
 /// assertion) names a subrule that a general zero-width lookahead can wrap: an
@@ -623,7 +624,12 @@ impl RegexParser<'_> {
     /// compile each element as a regex pattern, collapsing to a character class
     /// when possible. An empty array never matches (`<!>`). Shared by `<@var>` and its `<?@var>` / `<!@var>`
     /// lookahead forms.
-    fn array_var_alternation_atom(&self, env_key: &str, mode: RegexParseMode) -> RegexAtom {
+    fn array_var_alternation_atom(
+        &self,
+        env_key: &str,
+        ignore_case: bool,
+        mode: RegexParseMode,
+    ) -> RegexAtom {
         // Reads the array's VALUE at parse time; the tree is not a function of
         // the pattern text alone. `.deref_container()` mirrors the `<$var>`
         // form's `.into_deref()` a few match arms below: a lexical the
@@ -668,10 +674,18 @@ impl RegexParser<'_> {
                         });
                         return RegexAtom::Named("!".into());
                     }
-                    text
+                    // A string is source of this pattern: its `:i` holds in it.
+                    if ignore_case {
+                        format!(":i {text}")
+                    } else {
+                        text
+                    }
                 }
             };
-            if let Some(parsed) = self.parse_regex_with_mode(&pat_str, mode) {
+            let own_names = crate::regex_syntax::parse_state::OwnRegexVarsGuard::enter();
+            let parsed = self.parse_regex_with_mode(&pat_str, mode);
+            drop(own_names);
+            if let Some(parsed) = parsed {
                 // Same capture isolation as `<$var>` (see
                 // `CaptureIsolatedGroup`'s doc comment): `<@var>` alternation
                 // elements get their own discarded Match object, so a
@@ -1030,15 +1044,17 @@ impl RegexParser<'_> {
         let tok_gen = crate::regex_syntax::parse::regex_parse::TOKEN_DEFS_GEN
             .load(std::sync::atomic::Ordering::Relaxed);
         let bucket = (self.package_sym(), mode);
-        if let Some(hit) = crate::regex_syntax::parse::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE
-            .with(|c| {
+        let _names_guard = crate::regex_syntax::parse_state::EnclosingRegexVarsGuard::enter();
+        if let Some((hit, names)) =
+            crate::regex_syntax::parse::regex_parse::REGEX_SUBPATTERN_PARSE_CACHE.with(|c| {
                 c.borrow()
                     .get(&bucket)
                     .and_then(|m| m.get(interpolated))
-                    .filter(|(entry_gen, _)| *entry_gen == tok_gen)
-                    .map(|(_, p)| std::sync::Arc::clone(p))
+                    .filter(|(entry_gen, ..)| *entry_gen == tok_gen)
+                    .map(|(_, p, names)| (std::sync::Arc::clone(p), std::sync::Arc::clone(names)))
             })
         {
+            crate::regex_syntax::parse_state::redeclare(&names);
             crate::regex_syntax::plan_inputs::merge(hit.derived.plan_inputs.get().map(|p| &**p));
             return Some((*hit).clone());
         }
@@ -1050,6 +1066,7 @@ impl RegexParser<'_> {
         let ambient = &crate::regex_syntax::parse::regex_parse::PARSE_CONSULTED_AMBIENT_STATE;
         let outer_read = ambient.with(|f| f.replace(false));
         let recording = crate::regex_syntax::plan_inputs::RecordScope::enter();
+        let names_mark = crate::regex_syntax::parse_state::declared_mark();
         let parsed = self.parse_regex_structural(interpolated, mode);
         if parsed.is_some() && ambient.with(|f| f.get()) {
             crate::regex_syntax::plan_inputs::mark_uncacheable();
@@ -1073,7 +1090,11 @@ impl RegexParser<'_> {
                 }
                 bucket_map.insert(
                     interpolated.to_owned(),
-                    (tok_gen, std::sync::Arc::clone(&stored)),
+                    (
+                        tok_gen,
+                        std::sync::Arc::clone(&stored),
+                        crate::regex_syntax::parse_state::declared_since(names_mark).into(),
+                    ),
                 );
             });
         }
@@ -1280,18 +1301,26 @@ impl RegexParser<'_> {
         // They are declared before anything below parses a sub-pattern (the
         // top-level alternation split comes first), and stay declared for the
         // whole parse.
-        let (_rule_params_guard, unmarked) =
-            match crate::regex_syntax::rule_params::split_rule_params(interpolated) {
-                Some((names, rest)) => {
-                    let (guard, _) =
-                        crate::regex_syntax::parse_state::EnclosingRegexVarsGuard::enter();
-                    for name in names {
-                        crate::regex_syntax::parse_state::declare_enclosing_regex_var(name);
-                    }
-                    (Some(guard), rest)
+        //
+        // The names an in-regex `:my $v …` / `:let $v …` declares join them in
+        // `ENCLOSING_REGEX_VARS`. A bare `$v` later in the pattern is then a
+        // *match-time* interpolation of that lexical (read from
+        // `caps.regex_vars`), NOT a pre-substituted outer variable: the `:my`
+        // value is only known while matching. Tracked left-to-right; a `:my`
+        // always precedes its uses (Raku scoping). The parses of the
+        // sub-patterns share the set, and this call may be one of them; the
+        // guard of the outermost parse empties it on the way out.
+        let _enclosing_vars_guard =
+            crate::regex_syntax::parse_state::EnclosingRegexVarsGuard::enter();
+        let unmarked = match crate::regex_syntax::rule_params::split_rule_params(interpolated) {
+            Some((names, rest)) => {
+                for name in names {
+                    crate::regex_syntax::parse_state::declare_enclosing_regex_var(name);
                 }
-                None => (None, interpolated),
-            };
+                rest
+            }
+            None => interpolated,
+        };
         let mut source = unmarked.trim_start();
         let mut ignore_case = false;
         let mut ignore_mark = false;
@@ -1488,16 +1517,6 @@ impl RegexParser<'_> {
         let mut pending_named_capture_is_array = false;
         let mut pending_builtin_named_capture: Option<String> = None;
         let mut pending_hash_capture: Option<String> = None;
-        // Scalar names declared by an in-regex `:my $v …` / `:let $v …`. A bare
-        // `$v` later in the same pattern is then a *match-time* interpolation of
-        // that lexical (read from `caps.regex_vars`), NOT a pre-substituted
-        // outer variable — the `:my` value is only known while matching. Tracked
-        // left-to-right; a `:my` always precedes its uses (Raku scoping).
-        // Seeded from the enclosing pattern(s) still being parsed: this call may
-        // be a nested parse of one of their sub-patterns (see
-        // `ENCLOSING_REGEX_VARS`). The guard restores that set on the way out.
-        let (_enclosing_vars_guard, mut declared_regex_vars) =
-            crate::regex_syntax::parse_state::EnclosingRegexVarsGuard::enter();
         // ADR-0022 Slice 5: `interpolate_regex_scalars` wraps a span
         // substituted from a non-constant runtime variable in a pair of
         // `NON_DECLARATIVE_INTERP_MARK` sentinels. Toggled (not
@@ -1855,7 +1874,7 @@ impl RegexParser<'_> {
                     }
                     // A dynamic variable is read where the atom matches, whichever
                     // rule or block bound it: its value is not the one visible now.
-                    if declared_regex_vars.contains(&var_name) || var_name.starts_with('*') {
+                    if is_enclosing_regex_var(&var_name) || var_name.starts_with('*') {
                         chars = probe;
                         // Under a sigil alias (`$<a>=$var`) the alias names the
                         // interpolated pattern's own Match, as rakudo's
@@ -2171,7 +2190,6 @@ impl RegexParser<'_> {
                             .chain(array_names_in_decl(&decl_code))
                         {
                             crate::regex_syntax::parse_state::declare_enclosing_regex_my_var(&name);
-                            declared_regex_vars.insert(name);
                         }
                         crate::regex_syntax::parse_state::note_regex_code_lowered();
                         let code =
@@ -3442,10 +3460,7 @@ impl RegexParser<'_> {
                                                 // running match knows).
                                                 || (rhs.starts_with('@')
                                                     && !rhs.starts_with("@("))
-                                                || code_reads_declared(
-                                                    rhs,
-                                                    &declared_regex_vars,
-                                                );
+                                                || code_reads_declared(rhs);
                                             if lhs_is_ident && rhs_is_class_or_prop {
                                                 pending_named_capture = Some(lhs.to_string());
                                                 pending_named_capture_is_angle_alias = true;
@@ -3613,8 +3628,11 @@ impl RegexParser<'_> {
                                         // `!@` is not mistaken for a negated named-class assertion.
                                         let negated = trimmed.starts_with('!');
                                         let env_key = &trimmed[1..]; // drop '?'/'!', keep '@var'
-                                        let inner_atom =
-                                            self.array_var_alternation_atom(env_key, mode);
+                                        let inner_atom = self.array_var_alternation_atom(
+                                            env_key,
+                                            ignore_case,
+                                            mode,
+                                        );
                                         // ADR-0046 Slice 1: array interpolation
                                         // terminates the declarative LTM prefix
                                         // unconditionally (ADR §2.1) -- mark the
@@ -3988,7 +4006,7 @@ impl RegexParser<'_> {
                                         // assertion; the runtime `Match` path below resolves it.
                                         RegexAtom::Named(name.clone().into())
                                     } else if let Some(var_name) = trimmed.strip_prefix('$')
-                                        && declared_regex_vars.contains(var_name)
+                                        && is_enclosing_regex_var(var_name)
                                     {
                                         // <$var> of a lexical this pattern declared (an
                                         // in-regex `:my`, a hoisted leading `:my`, a
@@ -4167,9 +4185,11 @@ impl RegexParser<'_> {
                                         } else {
                                             pat_str
                                         };
-                                        if let Some(parsed) =
-                                            self.parse_regex_with_mode(&scoped_pat, mode)
-                                        {
+                                        let own_names =
+                                            crate::regex_syntax::parse_state::OwnRegexVarsGuard::enter();
+                                        let parsed = self.parse_regex_with_mode(&scoped_pat, mode);
+                                        drop(own_names);
+                                        if let Some(parsed) = parsed {
                                             // A `<$var>` call gets its own discarded Match
                                             // object in Raku — no positional or named
                                             // captures escape into the outer match's
@@ -4240,7 +4260,7 @@ impl RegexParser<'_> {
                                         // token as runtime-interpolated (propagated to
                                         // the token push below via `runtime_value_atom`).
                                         runtime_value_atom = true;
-                                        self.array_var_alternation_atom(trimmed, mode)
+                                        self.array_var_alternation_atom(trimmed, ignore_case, mode)
                                     } else if let Some(prop_name) = trimmed.strip_prefix("?:") {
                                         // <?:PropName> — zero-width positive Unicode property assertion
                                         // (the positive twin of `<!:PropName>` above).
@@ -5630,18 +5650,18 @@ fn quote_with_nested_quotes(
 }
 
 /// Whether the assertion body `$x`, `{ code }`, `$( code )` or `@( code )` names
-/// a variable in `declared` (a scalar without its sigil, an array with it).
+/// a variable that the pattern being parsed declares.
 // Cost: O(n * d), n = length of the body, d = the declared names.
-fn code_reads_declared(body: &str, declared: &std::collections::HashSet<String>) -> bool {
+fn code_reads_declared(body: &str) -> bool {
     if let Some(name) = body.strip_prefix('$')
-        && declared.contains(name)
+        && is_enclosing_regex_var(name)
     {
         return true;
     }
     ["{", "$(", "@("].iter().any(|open| body.starts_with(open))
-        && declared.iter().any(|name| {
+        && any_enclosing_regex_var(|name| {
             let spelled = match name.strip_prefix('@') {
-                Some(_) => name.clone(),
+                Some(_) => name.to_string(),
                 None => format!("${name}"),
             };
             body.match_indices(&spelled).any(|(at, _)| {

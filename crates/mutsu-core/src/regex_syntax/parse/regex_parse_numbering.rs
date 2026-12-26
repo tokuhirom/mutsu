@@ -59,12 +59,14 @@ impl Drop for NumberingParseScope {
 /// pattern around it is being parsed): it is outermost whatever encloses it.
 pub struct IndependentParseScope {
     saved: u32,
+    _names: crate::regex_syntax::parse_state::OwnRegexVarsGuard,
 }
 
 impl IndependentParseScope {
     pub fn enter() -> Self {
         IndependentParseScope {
             saved: PARSE_DEPTH.with(|d| d.replace(0)),
+            _names: crate::regex_syntax::parse_state::OwnRegexVarsGuard::enter(),
         }
     }
 }

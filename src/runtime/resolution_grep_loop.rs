@@ -301,11 +301,15 @@ impl Interpreter {
                     list_items = feed.window(arity);
                 }
                 let mut matched = Vec::new();
+                // The body's `$_` is the element: what it leaves there is the
+                // element's new value, as in the inline loop below.
+                let topic_is_element =
+                    arity == 1 && !super::resolution_map_grep::block_keeps_outer_topic(&data);
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(!list_items.is_empty());
-                for (i, chunk) in list_items.chunks(arity).enumerate() {
-                    let i = i * arity;
+                for i in (0..list_items.len()).step_by(arity) {
+                    let chunk = &list_items[i..(i + arity).min(list_items.len())];
                     *consumed = consumed_base + i + chunk.len();
                     if chunk.len() < arity {
                         return Err(RuntimeError::new(format!(
@@ -317,6 +321,13 @@ impl Interpreter {
                     let called =
                         if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty() {
                             self.vm_call_on_value(callable, chunk.to_vec(), None)
+                        } else if topic_is_element {
+                            let (called, written) =
+                                self.call_block_on_element(callable, list_items[i].clone());
+                            if let Some(written) = written {
+                                list_items[i] = written;
+                            }
+                            called
                         } else {
                             self.call_sub_value(callable, chunk.to_vec())
                         };
@@ -332,6 +343,7 @@ impl Interpreter {
                         }
                         Err(e) => return Err(e),
                     };
+                    let chunk = &list_items[i..i + arity];
                     let keep = match chunk {
                         [item] => self.grep_predicate_verdict(&pred, item)?,
                         _ => self.eval_predicate_truthy(&pred)?,

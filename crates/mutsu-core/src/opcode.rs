@@ -22,6 +22,7 @@ pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
 mod compile_latches;
 mod control_reflection;
+mod enclosed_chunks;
 mod env_free_decl_slots;
 pub use env_free_decl_slots::{
     ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_CELLED, ENV_FREE_DECL_HASH,
@@ -42,6 +43,7 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+pub use regex_code_writes::regex_code_scalar_names;
 pub mod spec_profile;
 mod state_slot_flags;
 mod stored_capture_tail;
@@ -942,11 +944,33 @@ pub struct RuntimeHasDeclSpec {
 pub const CLIENT_CALLER_DEPTH: u32 = u32::MAX;
 
 /// Where the literal half of a call site's `literal_native_args` mask
-/// starts: bit `i` marks a native argument, bit `16 + i` a literal one.
+/// starts: bit `i` marks a native argument, bit `16 + i` a literal one, and
+/// both together an unsigned native one ([`unsigned_native_bits`]).
 pub const LITERAL_MASK_SHIFT: u32 = 16;
+
+/// The bits of a `literal_native_args` mask that mark argument `position` as an
+/// unsigned native value; none past the positions the mask has room for.
+// Cost: O(1).
+pub const fn unsigned_native_bits(position: usize) -> u32 {
+    if position < LITERAL_MASK_SHIFT as usize {
+        (1 << position) | (1 << (position as u32 + LITERAL_MASK_SHIFT))
+    } else {
+        0
+    }
+}
+
+/// Whether the mask `literal_native_args` marks argument `position` as an
+/// unsigned native value.
+// Cost: O(1).
+pub const fn marks_unsigned_native(literal_native_args: u32, position: usize) -> bool {
+    let bits = unsigned_native_bits(position);
+    bits != 0 && literal_native_args & bits == bits
+}
 
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
+/// The [`OpCode::ExistsIndexAdv`] flag of a subscript with a false `:delete`.
+pub const EXISTS_BESIDE_DELETE: u32 = 1 << 13;
 pub const NOT_A_LOCAL: u32 = u32::MAX;
 
 /// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: a kebab-case
@@ -6880,6 +6904,9 @@ pub struct EvalScope {
     pub code_vars: Vec<Symbol>,
     /// The scopes themselves, outermost first, for the `OUTER::` of the unit.
     pub scopes: Vec<OutsideScope>,
+    /// The import sets around the call, innermost first
+    /// (`Interpreter::eval_call_import_chain`).
+    pub import_chain: Vec<Symbol>,
 }
 
 /// One scope around code that is compiled apart from it, at run time.
@@ -8669,6 +8696,9 @@ pub struct CompiledCode {
     /// lane — where an unrelated same-named lexical resets it. Folding these
     /// names into `free_var_writes` / `self_mutated` is what earns the binding a
     /// cell. Pin: `t/atomic-scalar-follows-its-binding.t`.
+    ///
+    /// The variables that the code of an `s///` pattern may write are here for
+    /// the same reason: the pattern is a string constant to the op scan.
     pub atomic_target_syms: rustc_hash::FxHashSet<Symbol>,
     /// Every variable NAME that reaches an rw-arg-sink builtin (`cas` and
     /// siblings) as its target, at ANY nesting depth — a dedicated side
@@ -9964,6 +9994,9 @@ pub struct CompiledCode {
     /// The same twin of a block that calls methods, which only a call of the
     /// block runs; settled by its first call with one argument.
     pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// This is a twin [`CompiledCode::derive_topic_call_code`] made: the last
+    /// slot holds the topic.
+    pub topic_in_last_slot: bool,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -11173,6 +11206,7 @@ impl CompiledCode {
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
             topic_call_code: std::sync::OnceLock::new(),
+            topic_in_last_slot: false,
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             take_reach: std::sync::OnceLock::new(),

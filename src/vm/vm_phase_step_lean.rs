@@ -14,7 +14,7 @@
 //!
 //! The lean frame needs the gate's `fast` and `can_skip_merge`. For a
 //! signature of the invocant, the implicit `*%_` and optional, untyped,
-//! default-less attributive named parameters only, the gate's reading of the
+//! attributive named parameters without a computed default only, the gate's reading of the
 //! arguments reduces to three per-call questions, which
 //! [`Interpreter::phase_step_lean_args_ok`] asks on every call: every argument
 //! a string-keyed Pair (`has_unmodeled_pair_arg`, `has_arg_mismatch`) whose key
@@ -74,7 +74,7 @@ impl Interpreter {
         def: &crate::runtime::MethodDef,
     ) -> Option<PhaseStepLean> {
         let cc = def.compiled_code.as_ref()?;
-        let shape_ok = def.param_defs.iter().all(|pd| {
+        let shape_ok = def.param_defs.iter().enumerate().all(|(idx, pd)| {
             if pd.is_invocant {
                 return pd.implicit_invocant
                     && pd.type_constraint.is_none()
@@ -84,7 +84,7 @@ impl Interpreter {
                     && !crate::runtime::raw_invocant::param_is_raw_invocant(pd);
             }
             (pd.slurpy && pd.name == "%_" && pd.type_constraint.is_none())
-                || super::vm_method_lean_frame::lean_attributive_named_ok(pd)
+                || super::vm_method_lean_frame::lean_attributive_named_ok(def, idx, pd)
         });
         if !shape_ok
             || def.delegation.is_some()
@@ -129,6 +129,7 @@ impl Interpreter {
         cell: &crate::value::InstanceAttrs,
     ) -> bool {
         if crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(def, pargs.args)
+            || !self.type_defaults_answer(def, pargs.args)
             || !self.attributive_args_fit(owner, def, pargs.args, cell)
         {
             return false;
@@ -136,6 +137,20 @@ impl Interpreter {
         *pargs
             .light
             .get_or_init(|| self.phase_step_args_light(pargs.args))
+    }
+
+    /// Whether each omitted parameter whose default is a type name has that
+    /// type at hand (`Interpreter::omitted_type_default`). The lean frame runs
+    /// no default, so the general binder takes the call otherwise.
+    // Cost: O(d * (a + p)), d = parameters with a default, a = arguments,
+    // p = parameters.
+    fn type_defaults_answer(&self, def: &crate::runtime::MethodDef, args: &[Value]) -> bool {
+        def.param_defs.iter().enumerate().all(|(idx, pd)| {
+            pd.default.is_none()
+                || def.attributive_fill(idx).is_some()
+                || crate::vm::vm_call_eligibility::named_arg_value(pd, args).is_some()
+                || self.omitted_type_default(def, idx).is_some()
+        })
     }
 
     /// Whether every argument is a string-keyed Pair whose key is no internal
