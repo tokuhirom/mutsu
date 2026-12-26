@@ -550,15 +550,6 @@ impl Interpreter {
             &target,
             &matched_so_far,
         )?;
-        if !self.monkey_see_no_eval()
-            && crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(&source)
-        {
-            super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-                *e.borrow_mut() =
-                    Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error());
-            });
-            return None;
-        }
         let parsed = if ignore_case {
             // An `:i` in force around the atom holds inside its pattern too.
             self.parse_regex(&format!(":i {source}"))

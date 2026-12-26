@@ -537,6 +537,22 @@ impl RuntimeError {
         Self::typed("X::Assignment::RO", attrs)
     }
 
+    /// The refusal of an assignment to a name that is bound to `value`:
+    /// `$[1, 2]` is a read-only Scalar, any other value is no container.
+    // Cost: O(g), g = the size of the value's gist.
+    pub fn assignment_to_bound_value(value: Value) -> Self {
+        let is_item = match value.view() {
+            super::ValueView::Array(_, kind) => kind.is_itemized(),
+            super::ValueView::Hash(_) => value.hash_is_itemized(),
+            _ => false,
+        };
+        if is_item {
+            Self::readonly_variable()
+        } else {
+            Self::assignment_ro_value(value)
+        }
+    }
+
     /// X::Assignment::RO for a store refused because the thing it would have
     /// written is immutable, rendered the way rakudo renders it: the refused
     /// value's TYPE and its `.gist` — "Cannot modify an immutable List

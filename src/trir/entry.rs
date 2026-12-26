@@ -144,6 +144,12 @@ impl Interpreter {
         {
             return None;
         }
+        // A chunk's by-name calls resolve in the registry as it stands, and a
+        // unit-level routine does not see a mainline block's routines there
+        // (`enter_routine_view`): the light frame installs its view.
+        if self.lexicals.has_block_routine_shadows() {
+            return None;
+        }
         let chunk = if multi { &cf.multi_trir } else { &cf.trir };
         let chunk = chunk.as_ref()?.clone();
         chunk.note_def_file(cf);
