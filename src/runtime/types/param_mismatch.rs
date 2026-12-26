@@ -9,7 +9,7 @@ impl Interpreter {
     /// The error for binding `value` to the scalar parameter `pd`, whose type
     /// `resolved_constraint` it does not match.
     // Cost: O(1) type matches plus one `.raku` of `value`.
-    pub(super) fn nominal_param_mismatch_error(
+    pub(crate) fn nominal_param_mismatch_error(
         &mut self,
         pd: &ParamDef,
         resolved_constraint: &str,
