@@ -10,6 +10,14 @@
 use super::*;
 use crate::opcode::compound_store_sites::CompoundStore;
 
+/// Where a modification of an object's element writes.
+enum ElementHome {
+    /// Into what this accessor answers.
+    Accessor(&'static str),
+    /// Into the inherited Array or Hash.
+    Storage(Value),
+}
+
 impl Interpreter {
     /// Assign `value` to `held`, the answer of an accessor that is not rw.
     // Cost: O(n) for an Array/Hash, n = elements stored; else O(g), g = the
@@ -68,8 +76,9 @@ impl Interpreter {
         })
     }
 
-    /// The accessor that serves `target`'s element steps: a plain user object
-    /// (no inherited native storage) with an `AT-KEY`/`AT-POS`. `++`, `OP=` and
+    /// The accessor that serves `target`'s element steps: a user object with an
+    /// `AT-KEY`/`AT-POS` (one with inherited native storage only when that
+    /// accessor is not rw, and so answers no container). `++`, `OP=` and
     /// a list assignment write into what it answers, whether or not the class
     /// has an `ASSIGN-KEY`/`ASSIGN-POS`: only `$o{k} = v` calls those.
     // Cost: O(m), m = classes in the MRO.
@@ -84,7 +93,8 @@ impl Interpreter {
         let read = if is_positional { "AT-POS" } else { "AT-KEY" };
         let class = class_name.as_str();
         (self.has_user_method_including_role(class, read)
-            && self.types.instance_is_plain_user_object(class))
+            && (self.types.instance_is_plain_user_object(class)
+                || !self.class_method_is_rw_capable(class, read)))
         .then_some(read)
     }
 
@@ -96,6 +106,15 @@ impl Interpreter {
         target: &Value,
         is_positional: bool,
     ) -> Option<&'static str> {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        if !self
+            .types
+            .instance_is_plain_user_object(class_name.as_str())
+        {
+            return None;
+        }
         let read = self.step_accessor(target, is_positional)?;
         (!self.object_has_assign_method(target, is_positional)).then_some(read)
     }
@@ -177,7 +196,7 @@ impl Interpreter {
         }
         let target = self.element_store_root(code, name_idx, slot)?;
         let target = target.descalarize();
-        let read = self.accessor_beside_assign_method(target, is_positional)?;
+        let home = self.modified_element_home(target, is_positional)?;
         let top = self.stack.pop()?;
         let below = self.stack.pop()?;
         let (idx, value) = if index_first {
@@ -185,7 +204,7 @@ impl Interpreter {
         } else {
             (top, below)
         };
-        Some(self.run_store_into_accessor(code, target, (read, is_positional), idx, value))
+        Some(self.run_store_into_accessor(code, target, (home, is_positional), idx, value))
     }
 
     /// [`Self::compound_store_through_accessor`] for the store of a nested
@@ -223,11 +242,11 @@ impl Interpreter {
         )?
         .deref_container();
         let object = element.descalarize();
-        let read = self.accessor_beside_assign_method(object, outer_positional)?;
+        let home = self.modified_element_home(object, outer_positional)?;
         self.stack.pop();
         let idx = self.stack.pop()?;
         let value = self.stack.pop()?;
-        Some(self.run_store_into_accessor(code, object, (read, outer_positional), idx, value))
+        Some(self.run_store_into_accessor(code, object, (home, outer_positional), idx, value))
     }
 
     /// [`Self::compound_store_through_accessor`] for a computed target
@@ -245,11 +264,11 @@ impl Interpreter {
         let base = self.stack.len().checked_sub(3)?;
         let target = self.stack[base].deref_container();
         let target = target.descalarize();
-        let read = self.accessor_beside_assign_method(target, is_positional)?;
+        let home = self.modified_element_home(target, is_positional)?;
         let value = self.stack.pop()?;
         let idx = self.stack.pop()?;
         self.stack.pop();
-        Some(self.run_store_into_accessor(code, target, (read, is_positional), idx, value))
+        Some(self.run_store_into_accessor(code, target, (home, is_positional), idx, value))
     }
 
     /// Whether the store at `ip` modifies the element it read, or is a list
@@ -262,16 +281,33 @@ impl Interpreter {
                 .is_some_and(|site| site != CompoundStore::WriteBack)
     }
 
-    /// The accessor of an object that also has an `ASSIGN-KEY`/`ASSIGN-POS`.
+    /// Where a modification of an element of `object` writes, when that is not
+    /// where the ordinary store goes: `object` has an `ASSIGN-KEY`/`ASSIGN-POS`,
+    /// which only a plain assignment calls, or inherits native storage that its
+    /// own accessor hides.
     // Cost: O(m), m = classes in the MRO.
-    fn accessor_beside_assign_method(
+    fn modified_element_home(
         &mut self,
         object: &Value,
         is_positional: bool,
-    ) -> Option<&'static str> {
-        let read = self.step_accessor(object, is_positional)?;
-        self.object_has_assign_method(object, is_positional)
-            .then_some(read)
+    ) -> Option<ElementHome> {
+        let ValueView::Instance { class_name, .. } = object.view() else {
+            return None;
+        };
+        let class = class_name.as_str();
+        let has_assign = self.object_has_assign_method(object, is_positional);
+        if !has_assign && self.types.instance_is_plain_user_object(class) {
+            return None;
+        }
+        if let Some(read) = self.step_accessor(object, is_positional) {
+            return Some(ElementHome::Accessor(read));
+        }
+        let read = if is_positional { "AT-POS" } else { "AT-KEY" };
+        if !has_assign || self.has_user_method_including_role(class, read) {
+            return None;
+        }
+        crate::vm::vm_storage_backed_instance::storage_backed_write_target(object, is_positional)
+            .map(ElementHome::Storage)
     }
 
     // Cost: as `store_into_accessor_answers`.
@@ -279,7 +315,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         object: &Value,
-        (read, is_positional): (&str, bool),
+        (home, is_positional): (ElementHome, bool),
         idx: Value,
         value: Value,
     ) -> Result<(), RuntimeError> {
@@ -288,10 +324,20 @@ impl Interpreter {
         } else {
             idx
         };
-        let stored = self.store_into_accessor_answers(object, read, &idx, value)?;
-        self.apply_pending_rw_writeback(code);
-        self.stack.push(stored);
-        Ok(())
+        match home {
+            ElementHome::Accessor(read) => {
+                let stored = self.store_into_accessor_answers(object, read, &idx, value)?;
+                self.apply_pending_rw_writeback(code);
+                self.stack.push(stored);
+                Ok(())
+            }
+            ElementHome::Storage(storage) => {
+                self.stack.push(storage);
+                self.stack.push(idx);
+                self.stack.push(value);
+                self.exec_index_assign_generic_op(code, is_positional)
+            }
+        }
     }
 
     /// The value of the variable a named element store writes into.
