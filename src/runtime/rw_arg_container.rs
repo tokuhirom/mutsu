@@ -131,28 +131,75 @@ pub(crate) fn routine_binds_container_at(
 /// [`crate::opcode::RWARG_POSITIONAL_UNKNOWN`] — an argument after a `|slip`,
 /// whose index is only known at run time — whether *any* of them does: the
 /// over-approximating direction, as for a `multi`'s candidates.
+// Cost: O(p), p = the signature's positional parameters.
 pub(crate) fn positional_binds_container_at<'a>(
     mut params: impl Iterator<Item = &'a crate::ast::ParamDef>,
     positional: usize,
 ) -> bool {
+    let (positional, asked) = split_positional(positional);
     if positional == crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize {
-        return params.any(|p| p.binds_caller_container() || p.is_does_target());
+        return params.any(|p| {
+            param_takes_container(p, false)
+                || asked == ArgAsked::Accessor && slurpy_shows_containers(p)
+        });
     }
-    let (positional, of_slice) = split_slice_positional(positional);
-    params
-        .nth(positional)
-        .is_some_and(|p| param_takes_container(p, of_slice))
+    for (at, p) in params.enumerate() {
+        // A slurpy takes every argument from its own place on.
+        if asked == ArgAsked::Accessor && slurpy_shows_containers(p) {
+            return true;
+        }
+        if at == positional {
+            return param_takes_container(p, asked == ArgAsked::Slice);
+        }
+    }
+    false
 }
 
-/// The signature index in `positional`, and whether the question is about a
-/// slice argument ([`crate::opcode::RWARG_SLICE`]).
+/// What a signature index asks about its argument.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArgAsked {
+    /// Its own container.
+    Container,
+    /// The containers of its elements too ([`crate::opcode::RWARG_SLICE`]).
+    Slice,
+    /// Its own container, which a `*@x` may show as well
+    /// ([`crate::opcode::RWARG_ACCESSOR`]).
+    Accessor,
+}
+
+/// `positional`, the operand of a `MarkRwArgRefContext*` op, as the question
+/// about the argument of a call without arguments (`f($c.a)`).
 // Cost: O(1).
-pub(crate) fn split_slice_positional(positional: usize) -> (usize, bool) {
+pub(crate) fn accessor_positional(positional: u32) -> u32 {
+    match positional {
+        crate::opcode::RWARG_POSITIONAL_UNKNOWN => crate::opcode::RWARG_ACCESSOR_UNKNOWN,
+        index if index < crate::opcode::RWARG_ACCESSOR => index + crate::opcode::RWARG_ACCESSOR,
+        other => other,
+    }
+}
+
+/// Whether `p` is a `*@x` whose body may observe which arguments came in a
+/// container (#23158): an argument that hands out its container then does so,
+/// and the elements of the others are bare.
+// Cost: O(1).
+pub(crate) fn slurpy_shows_containers(p: &crate::ast::ParamDef) -> bool {
+    p.slurpy && p.elems_exposed && p.name.starts_with('@')
+}
+
+/// The signature index in `positional`, and what is asked about it.
+// Cost: O(1).
+pub(crate) fn split_positional(positional: usize) -> (usize, ArgAsked) {
     let slice = crate::opcode::RWARG_SLICE as usize;
-    if positional >= slice && positional < crate::opcode::RWARG_NAMED as usize {
-        (positional - slice, true)
+    let accessor = crate::opcode::RWARG_ACCESSOR as usize;
+    if positional == crate::opcode::RWARG_ACCESSOR_UNKNOWN as usize {
+        let unknown = crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize;
+        (unknown, ArgAsked::Accessor)
+    } else if positional >= crate::opcode::RWARG_NAMED as usize || positional < accessor {
+        (positional, ArgAsked::Container)
+    } else if positional >= slice {
+        (positional - slice, ArgAsked::Slice)
     } else {
-        (positional, false)
+        (positional - accessor, ArgAsked::Accessor)
     }
 }
 

@@ -90,10 +90,10 @@ impl Interpreter {
         rw_param_names: &[String],
         param_name: &Option<String>,
         idx: usize,
-        kv_mode: bool,
+        batch: Option<&Value>,
         hash_keys: &Option<Vec<String>>,
     ) -> Result<(), RuntimeError> {
-        if kv_mode {
+        if let Some(batch) = batch {
             // `.kv -> \k, \v`: the key is the first param, the value the second.
             if rw_param_names.len() < 2 {
                 return Ok(());
@@ -103,7 +103,16 @@ impl Interpreter {
             // itself. A QuantHash weight is not a stored element container
             // (ADR-0036 §2.4), so this arm wants the VALUE -- handing the cell to
             // `quanthash_set_weight_elem` set every weight to 1.
-            let Some(value) = self.env().get(&rw_param_names[1]).cloned() else {
+            // The cell is the one the batch holds; a sigilless parameter is not
+            // in the env.
+            let held = match batch.view() {
+                ValueView::Array(items, _) => items.get(1).cloned(),
+                _ => None,
+            };
+            let Some(value) = held
+                .filter(Value::is_container_ref)
+                .or_else(|| self.env().get(&rw_param_names[1]).cloned())
+            else {
                 return Ok(());
             };
             let value = value.deref_container();
@@ -254,7 +263,8 @@ impl Interpreter {
             let is_container = cells
                 .as_ref()
                 .is_some_and(|items| items.get(j).is_some_and(Value::is_container_ref));
-            if pname.is_empty() || is_container {
+            if pname.is_empty() || is_container || crate::term_names::term_spelling(pname).is_some()
+            {
                 continue;
             }
             let Some(target) = spec
@@ -353,6 +363,14 @@ impl Interpreter {
         let Some(source) = source_var else {
             return;
         };
+        // A sigilless parameter of several lives in its slot, bound to the
+        // element's own container if it has one: the env holds no value of it.
+        if rw_param_names
+            .last()
+            .is_some_and(|name| crate::term_names::term_spelling(name).is_some())
+        {
+            return;
+        }
         if source.starts_with('@') || source.starts_with('%') {
             // For hash sources, read as array for writeback. The source may hold
             // a shared `ContainerRef` cell (a `:=`-bound array) — deref to read

@@ -248,10 +248,26 @@ impl Compiler {
     /// Emit [`OpCode::RunAssignedCall`] between the operands of the call on
     /// the left of an assignment and the assigned `value`, when evaluating
     /// `value` early or late can tell the two apart.
-    // Cost: O(1).
-    fn emit_run_assigned_call(&mut self, form: LvalueCallForm, value: &Expr) {
+    // Cost: O(n), n = size of the call's arguments.
+    fn emit_run_assigned_call(
+        &mut self,
+        form: LvalueCallForm,
+        name: Symbol,
+        args: &[Expr],
+        value: &Expr,
+    ) {
         if Self::call_order_shows(form, value) {
             self.code.emit(OpCode::RunAssignedCall(form));
+            self.mark_assigned_call_site(name, args);
+        }
+    }
+
+    /// Record on the instruction just emitted, which makes the call on the left
+    /// of the assignment `name(args)`, what is known of that call's arguments.
+    // Cost: O(n), n = size of the call's arguments.
+    fn mark_assigned_call_site(&mut self, name: Symbol, args: &[Expr]) {
+        if let Some(call_args) = crate::lvalue_call::assigned_call_args(name.as_str(), args) {
+            self.mark_bare_args_site(call_args);
         }
     }
 
@@ -1486,9 +1502,10 @@ impl Compiler {
             self.pending_code_arg_list = true;
             self.compile_expr(&args[1]);
             self.pending_code_arg_list = false;
-            self.emit_run_assigned_call(LvalueCallForm::AssignCallable, call.value);
+            self.emit_run_assigned_call(LvalueCallForm::AssignCallable, *name, args, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::AssignCallOnValue);
+            self.mark_assigned_call_site(*name, args);
             return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
@@ -1521,7 +1538,7 @@ impl Compiler {
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
             self.compile_expr(call.method_args);
-            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, call.value);
+            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, *name, args, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::LoadConst(tmp_target_idx));
             self.code.emit(OpCode::CallFunc {
@@ -1531,6 +1548,7 @@ impl Compiler {
                 literal_native_args: 0,
                 static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
+            self.mark_assigned_call_site(*name, args);
             self.emit_store_by_name(tmp_result_idx);
 
             self.emit_read_by_name(tmp_target_idx);
@@ -1587,7 +1605,7 @@ impl Compiler {
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
             self.compile_expr(call.method_args);
-            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, call.value);
+            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, *name, args, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::LoadConst(tmp_target_idx));
             self.code.emit(OpCode::CallFunc {
@@ -2693,6 +2711,14 @@ impl Compiler {
                             arg,
                             false,
                         );
+                        if Self::may_hand_out_container(arg) {
+                            self.mark_arg_as_rw_container_candidate(
+                                &callee_name,
+                                positional_indices[i]
+                                    .unwrap_or(crate::opcode::RWARG_POSITIONAL_UNKNOWN),
+                                arg,
+                            );
+                        }
                     }
                 }
                 if deferred_slips.is_empty() {
@@ -2797,6 +2823,7 @@ impl Compiler {
                         && i == value
                     {
                         self.code.emit(OpCode::RunAssignedCall(form));
+                        self.mark_assigned_call_site(*name, args);
                     }
                     // `start` keeps marking EVERY argument escaping, exactly as
                     // before; other calls mark only a closure literal.
@@ -2933,7 +2960,11 @@ impl Compiler {
                             // synthetic helper's signature. The shape test is
                             // repeated here so the common argument pays no
                             // `Symbol::resolve` allocation.
-                            self.mark_arg_as_rw_container_candidate(name.as_str(), i as u32, arg);
+                            self.mark_arg_as_rw_container_candidate(
+                                name.as_str(),
+                                positional_indices[i].unwrap_or(i as u32),
+                                arg,
+                            );
                         }
                     }
                 }
@@ -2963,6 +2994,7 @@ impl Compiler {
                         literal_native_args: self.literal_native_args_mask(name, args),
                         static_arg_types,
                     });
+                    self.mark_assigned_call_site(*name, args);
                     self.mark_owed_arg_sites(&call_result_args, arity);
                 } else {
                     let spec_idx = self

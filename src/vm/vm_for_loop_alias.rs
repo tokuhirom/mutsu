@@ -271,9 +271,13 @@ impl Interpreter {
                 .map(|v| v.deref_container())
                 .filter(|v| !v.is_nil())
                 .or_else(|| self.get_env_with_main_alias(source));
-            if current
-                .is_some_and(|v| crate::vm::vm_loop_writeback::loop_var_unchanged(&items[0], &v))
-            {
+            // The item is itemized, what the variable holds may not be.
+            if current.is_some_and(|v| {
+                crate::vm::vm_loop_writeback::loop_var_unchanged(
+                    items[0].descalarize(),
+                    v.descalarize(),
+                )
+            }) {
                 return ForElementAlias::ScalarVar(source.to_string(), source_slot);
             }
             return ForElementAlias::None;
@@ -508,6 +512,7 @@ impl Interpreter {
         }
         self.register_container_cell_default_for_name(&cell, bare);
         let container = Value::container_ref(cell);
+        crate::value::name_container_cell(&container, bare);
         // The variable IS the cell now, so a direct write to it and a write
         // through the loop parameter reach the same container.
         if let Some(s) = slot

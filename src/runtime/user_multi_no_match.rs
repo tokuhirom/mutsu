@@ -48,6 +48,9 @@ impl Interpreter {
             method_name,
             boundary_owner,
         );
+        if let Some(error) = self.valued_method_no_match(&inv_value, method_name, &args, &sigs) {
+            return Err(error);
+        }
         let profile = self.format_call_arg_profile(&args);
         let concrete = !matches!(inv_value.view(), ValueView::Package(_));
         Err(

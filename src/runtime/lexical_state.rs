@@ -276,6 +276,11 @@ pub(crate) struct LexicalState {
     /// (ADR-20766, `runtime/block_routine_shadow.rs`). Empty unless a block
     /// shadows a unit-level routine.
     pub(crate) block_routine_shadows: Vec<crate::runtime::block_routine_shadow::BlockRoutineShadow>,
+    /// The multi families, as `(name, module)`, that a block of the main script
+    /// imported from the module and declares a `multi` of
+    /// (`share_block_family_with`). The candidate joins the module's family, so
+    /// the module's own calls see it. One pair per such family.
+    pub(crate) block_joined_families: Vec<(Symbol, Symbol)>,
     /// Whether the registry holds the unit's definitions for those keys
     /// (a unit-level routine is running) rather than the blocks'.
     pub(crate) unit_routine_view: bool,
@@ -503,6 +508,7 @@ impl LexicalState {
             lexsub_latest_cells: Default::default(),
             lexsub_code_captures: Default::default(),
             block_routine_shadows: Vec::new(),
+            block_joined_families: Vec::new(),
             unit_routine_view: false,
             lexsub_activations: Default::default(),
             lexsub_call_cells: Default::default(),
@@ -579,6 +585,7 @@ impl LexicalState {
             lexsub_call_cells: Default::default(),
             // A thread starts outside every mainline block of this one.
             block_routine_shadows: Vec::new(),
+            block_joined_families: Vec::new(),
             unit_routine_view: false,
             // Per frame of this interpreter: a thread starts with none.
             lexsub_free_cache: Default::default(),

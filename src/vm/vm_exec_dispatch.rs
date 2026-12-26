@@ -3613,6 +3613,7 @@ impl Interpreter {
                             }
                             | OpCode::CaptureVarCell
                             | OpCode::CaptureRwArgCell
+                            | OpCode::MarkSigillessBindSource
                     )
                 );
                 // A scalar `:=` declaration marks the bind only after its
@@ -3626,6 +3627,10 @@ impl Interpreter {
                         OpCode::MarkVarDeclContext,
                         OpCode::MarkScalarBindContext
                     ])
+                ) || matches!(
+                    code.ops.get(next),
+                    // `my \y := $_` (#24488).
+                    Some(OpCode::MarkSigillessBindSource)
                 );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
@@ -3745,20 +3750,19 @@ impl Interpreter {
                 // indexed load out of `const_syms` (#7736) -- taking it here
                 // drops both the per-op `String` and the re-intern the
                 // `&str` entry point would do (#7766).
+                let positional =
+                    crate::runtime::rw_arg_container::accessor_positional(*positional) as usize;
                 let callee_sym = code.const_sym(*callee_idx);
                 let callee = crate::vm::vm_value_helpers::const_str(code, *callee_idx).to_string();
                 // A routine declared inside a routine is in no registry
                 // (ADR-0113): the chunk's own routine answers for it.
                 let binds = match self.frame_lexical_call_def(code, *callee_idx) {
                     Some(def) => crate::runtime::rw_arg_container::routine_binds_container_at(
-                        def,
-                        *positional as usize,
+                        def, positional,
                     ),
-                    None => self.named_routine_binds_container_at_sym(
-                        &callee,
-                        callee_sym,
-                        *positional as usize,
-                    ),
+                    None => {
+                        self.named_routine_binds_container_at_sym(&callee, callee_sym, positional)
+                    }
                 };
                 if binds {
                     self.accessor_ref().set(true);
@@ -3778,7 +3782,7 @@ impl Interpreter {
                 // The same producer for a callee with no compile-time name: the
                 // callee itself is on the stack (or is a named code variable),
                 // so the gate asks its real signature. See the opcode's doc.
-                let binds = self.rw_arg_callee_takes_container(code, mark);
+                let binds = self.rw_arg_callee_takes_accessor(code, mark);
                 if binds {
                     self.accessor_ref().set(true);
                 }
@@ -5040,6 +5044,7 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeArrayOfRefs(n) => {
                 if !self.try_comma_overload(*n)? {
+                    self.box_scalar_list_operands(code, *n);
                     self.exec_make_array_op(code, *n, false)?;
                 }
                 *ip += 1;
@@ -5681,10 +5686,12 @@ impl Interpreter {
             // Cost: O(1), O(e) for a row of a shaped array, e = its elements.
             OpCode::ForElementSource(_) => {
                 let element = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack
-                    .push(crate::vm::vm_for_loop_topic_source::element_loop_source(
-                        element,
-                    ));
+                let source = if element.is_varref() {
+                    self.sigilless_loop_source(code, &element)
+                } else {
+                    crate::vm::vm_for_loop_topic_source::element_loop_source(element)
+                };
+                self.stack.push(source);
                 *ip += 1;
             }
             // Cost: O(1), O(n) for a Buf of n elements.
@@ -8779,6 +8786,24 @@ impl Interpreter {
                     self.stack.pop();
                     self.stack.push(raw);
                 }
+                // The topic of `given 5` is the value itself, no variable.
+                if let Some((name, inner, _)) =
+                    self.stack.last().and_then(|bound| bound.as_varref())
+                    && name == crate::sym!("_")
+                    && !inner.is_container_ref()
+                    // A slot of its own holds the container when there is one.
+                    && (self.name_is_readonly_binding("_")
+                        || self
+                            .stack
+                            .last()
+                            .and_then(Value::varref_slot)
+                            .and_then(|slot| code.locals_sym.get(slot as usize))
+                            .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym)))
+                {
+                    let value = inner.clone();
+                    self.stack.pop();
+                    self.stack.push(value);
+                }
                 let writable = self.stack.last().is_some_and(|bound| {
                     let source = match bound.as_varref() {
                         // A `WrapVarRef` over one of the compiler's synthetic
@@ -8817,13 +8842,15 @@ impl Interpreter {
                     };
                     // An immutable `Map` is a value too: `my \m = Map.new(...);
                     // m = 3` dies in rakudo.
+                    // So is the read-only Scalar of `$[1, 2]`.
                     source.is_container_ref()
                         || (matches!(source.view(), ValueView::Hash(..))
                             && !source.is_immutable_map())
+                        || matches!(source.view(), ValueView::Array(_, kind)
+                            if !(kind.is_itemized() && kind.is_real_array()))
                         || matches!(
                             source.view(),
-                            ValueView::Array(..)
-                                | ValueView::Proxy { .. }
+                            ValueView::Proxy { .. }
                                 // A DEFERRED vivification token: the element does
                                 // not exist yet, but the binding still denotes it
                                 // and a write through the name creates it

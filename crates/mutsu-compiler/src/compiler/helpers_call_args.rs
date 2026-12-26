@@ -1294,12 +1294,11 @@ impl Compiler {
         arg: &Expr,
     ) {
         let arg = Self::peel_assign_parens(arg);
-        let Some(positional) = positional else {
-            return;
-        };
         if !Self::may_hand_out_container(arg) {
             return;
         }
+        // No named argument has this shape, so it follows a `|slip`.
+        let positional = positional.unwrap_or(crate::opcode::RWARG_POSITIONAL_UNKNOWN);
         self.insert_accessor_ref_marker(OpCode::MarkRwArgRefContextCallee(Box::new(
             crate::opcode::RwArgCalleeMark {
                 positional,
