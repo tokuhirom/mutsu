@@ -119,6 +119,16 @@ macro_rules! trait_row {
     };
 }
 
+/// `WRAPPERS`, a method of the role a wrapped routine does; it declines for a
+/// routine that was never wrapped.
+// Cost: as `routine_wrappers`.
+fn wrappers(interp: &mut Interpreter, target: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    if !args.is_empty() || !named.pairs().is_empty() {
+        return None;
+    }
+    interp.routine_wrappers(target)
+}
+
 pub(super) static ROWS: &[MethodRow] = &[
     row!(
         "Routine",
@@ -147,6 +157,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         routine_handle_wrap,
         sub_wrap
     ),
+    MethodRow {
+        owner: "Routine",
+        name: "WRAPPERS",
+        arity: 0,
+        handler: Handler::Interp(wrappers),
+        flags: NULLARY,
+        named: &[],
+    },
     row!(
         "Routine",
         "add_dispatchee",
@@ -424,7 +442,7 @@ fn by_kind_body(
     handle: HandleFn,
     sub: SubFn,
 ) -> Answer {
-    match target.view() {
+    let answer = match target.view() {
         ValueView::Routine {
             name,
             package,
@@ -439,7 +457,14 @@ fn by_kind_body(
             sub(interp, target, &data, op, args)
         }
         _ => other_kind(interp, target, op, args),
+    };
+    if op == CodeOp::Wrap
+        && let Some(Ok(_)) = &answer
+        && let Err(error) = interp.compose_wrapped_role(target)
+    {
+        return Some(Err(error));
     }
+    answer
 }
 
 /// The body for a method object or a regex value, the kinds that answer by

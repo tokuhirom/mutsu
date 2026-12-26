@@ -11,9 +11,7 @@ use crate::vm::vm_var_assign_bind_path::subscript_peek_step;
 fn is_single_key(index: &Value) -> bool {
     match index.view() {
         ValueView::Array(_, kind) => kind.is_itemized(),
-        ValueView::Whatever | ValueView::Nil | ValueView::Sub(..) | ValueView::Junction { .. } => {
-            false
-        }
+        ValueView::Whatever | ValueView::Nil | ValueView::Junction { .. } => false,
         _ => !index.is_range(),
     }
 }

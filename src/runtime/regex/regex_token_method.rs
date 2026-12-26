@@ -509,7 +509,8 @@ impl Interpreter {
                 .map(|def| super::regex_dynparams::opaque_slurpy_bindings(&def.param_defs, args))
                 .unwrap_or_default(),
             None => {
-                let local = self.env.get(&format!("&{name}"))?.clone().into_deref();
+                let local = self.env.get(&format!("&{name}"))?.clone();
+                let local = local.into_deref().without_regex_roles();
                 let ValueView::Routine {
                     captured_regex: Some(regex),
                     ..
@@ -604,6 +605,31 @@ impl Interpreter {
             .map(|hit| hit.map(|(end, caps, _)| (end, caps)))
     }
 
+    /// Whether the call `name` at `pos` is one of a wrapped regex of an
+    /// interpolated list (`/ @(&g) /`) whose declarative prefix cannot match
+    /// there: rakudo asks the list's NFA first, and calls only the regexes it
+    /// lets through.
+    // Cost: O(1) for any other name; else the parse of the regex (memoized by
+    // source) and `ltm_prefix_len_at`.
+    fn listed_regex_cannot_start(
+        &mut self,
+        name: &str,
+        chars: &[char],
+        pos: usize,
+        pkg: Symbol,
+    ) -> bool {
+        if !name.starts_with(super::regex_code_interp::LISTED_REGEX) {
+            return false;
+        }
+        let Some((pattern, _)) = self.lexical_token_value_pattern(name, &[]) else {
+            return false;
+        };
+        let Some(parsed) = self.parse_candidate_in_pkg(&pattern, pkg, pkg) else {
+            return false;
+        };
+        self.ltm_prefix_len_at(&parsed, chars, pos, pkg) == (None, false)
+    }
+
     /// [`Self::run_wrapped_token_candidate`], also handing back the Match the
     /// wrapper returned.
     // Cost: O(m) for the caller package's MRO of m classes, plus the wrapped call.
@@ -616,6 +642,9 @@ impl Interpreter {
         arg_values: &[Value],
     ) -> Option<Option<(usize, RegexCaptures, Value)>> {
         let chain = self.token_method_wrap_chain(pkg.as_str(), name)?;
+        if self.listed_regex_cannot_start(name, chars, pos, pkg) {
+            return Some(None);
+        }
         let target = wrapped_call_target(chars);
         LAST_TOKEN_METHOD_MATCH.with(|slot| slot.borrow_mut().take());
         let result = match self.call_wrapped_token_method(pkg, name, arg_values, target, pos, &chain)
@@ -771,6 +800,9 @@ impl Interpreter {
         name: &str,
     ) -> Option<Option<usize>> {
         let chain = self.token_method_wrap_chain(pkg.as_str(), name)?;
+        if self.listed_regex_cannot_start(name, chars, pos, pkg) {
+            return Some(None);
+        }
         let target = wrapped_call_target(chars);
         LAST_TOKEN_METHOD_MATCH.with(|slot| slot.borrow_mut().take());
         let result = match self.call_wrapped_token_method(pkg, name, &[], target, pos, &chain) {
@@ -933,6 +965,8 @@ impl Interpreter {
 /// twice. Any other token keeps `package`.
 // Cost: O(1) (one formatted key for a closure clone).
 pub(crate) fn token_wrap_package(target: &Value, package: &str) -> String {
+    // A token wrapped once does `Routine::Wrapped`: it is under a role.
+    let target = target.clone().without_regex_roles();
     if let ValueView::Routine {
         captured_regex: Some(regex),
         ..

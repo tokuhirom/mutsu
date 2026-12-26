@@ -464,8 +464,9 @@ impl Compiler {
             Expr::Index {
                 target: t, index, ..
             } => {
-                self.compile_expr(t);
+                self.compile_adverb_target(t);
                 self.compile_expr(crate::ast::subscript_adverb::unslipped_index(index));
+                self.complete_adverb_target(t);
                 if delete && !matches!(index.as_ref(), Expr::Literal(_)) {
                     let name = format!("__mutsu_exists_idx_{}", self.code.locals.len());
                     let slot = self.alloc_fresh_local(&name);
@@ -1073,6 +1074,15 @@ impl Compiler {
                 && lit.as_str().is_some_and(crate::ast::core_named_type::is_core_type_name))
         .then(|| Expr::PseudoStash("::".to_string()));
         let target = root_stash.as_ref().unwrap_or(target);
+        // `::<$x>`: a variable of any enclosing scope, as `LEXICAL::<$x>`.
+        let lexical_stash =
+            matches!((target, index), (Expr::PseudoStash(stash), Expr::Literal(lit))
+            if stash == "::"
+                && !use_autovivify
+                && !is_positional
+                && lit.as_str().is_some_and(|key| key.starts_with(['$', '@', '%', '&'])))
+            .then(|| Expr::PseudoStash("LEXICAL::".to_string()));
+        let target = lexical_stash.as_ref().unwrap_or(target);
         // `LEXICAL::<&name>`: every lexical visible here, the setting's
         // routines included, so a routine no enclosing scope binds is CORE's
         // (#17846).
@@ -1107,8 +1117,38 @@ impl Compiler {
         };
         let target = routine_pad.as_ref().unwrap_or(target);
 
+        // `MY::<$_>`: every scope has a topic, which the plain `$_` reads.
+        if matches!(target, Expr::PseudoStash(stash) if matches!(stash.as_str(), "MY::" | "LEXICAL::"))
+            && !is_positional
+            && matches!(index, Expr::Literal(lit) if lit.as_str() == Some("$_"))
+        {
+            self.compile_expr_var("_");
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
+        // `(::<$x>, ...)`: the element is the container of the variable, which
+        // the plain `$x` in its place hands out.
+        if let Expr::PseudoStash(stash) = target
+            && matches!(stash.as_str(), "::" | "LEXICAL::")
+            && use_autovivify
+            && !is_positional
+            && let Some(name) = super::pseudo_stash_store::qualified_name(stash, index)
+            && !name.starts_with(['@', '%', '&'])
+            && self
+                .full_scope_chain()
+                .iter()
+                .any(|scope| scope.contains_key(&name))
+        {
+            self.compile_expr(&Expr::Var(name));
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
         // `MY::<$x>` before the scope's own `my $x`.
-        if matches!(target, Expr::PseudoStash(stash) if stash == "MY::")
+        if matches!(target, Expr::PseudoStash(stash) if matches!(stash.as_str(), "MY::" | "LEXICAL::"))
             && let Some(name) = super::pseudo_stash_store::qualified_name("MY::", index)
             && self.emit_later_decl_read(&name, 0)
         {
@@ -1133,6 +1173,7 @@ impl Compiler {
             self.compile_expr(target);
             self.lexical_stash_key_filter = None;
             self.compile_subscript_index(index);
+            self.complete_adverb_target(target);
             self.code.emit(OpCode::Index {
                 is_positional: false,
             });

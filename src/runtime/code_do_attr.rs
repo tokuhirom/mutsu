@@ -410,7 +410,8 @@ impl Interpreter {
     }
 
     /// The `$!do` (and `$!signature`) case of the nqp attribute ops, and a
-    /// class HOW's `@!BUILDPLAN`/`@!BUILDALLPLAN` (`nqp_buildplan_attr`), shared
+    /// class HOW's `@!BUILDPLAN`/`@!BUILDALLPLAN` (`nqp_buildplan_attr`), and a
+    /// bind of a promise's `$!dynamic_context` (`promise_dynamic_scope`), shared
     /// by the generic op table, the VM's `NqpAttrC` site and TRIR. `None`
     /// when `obj`/`name` do not address such a code object attribute, and
     /// the caller's ordinary
@@ -426,6 +427,13 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if let Some(served) = self.nqp_buildplan_attr(obj, name, bind) {
             return Some(served);
+        }
+        if name == "$!dynamic_context"
+            && let Some(ctx) = bind
+        {
+            return self
+                .bind_promise_dynamic_scope(obj, ctx)
+                .then(|| Ok(ctx.clone()));
         }
         if name == "$!signature" {
             let code = Self::unwrap_callable_mixin(obj.clone());

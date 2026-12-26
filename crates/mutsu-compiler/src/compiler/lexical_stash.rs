@@ -50,6 +50,28 @@ impl Compiler {
         Some(format!("{}LEXICAL::", "CALLER::".repeat(callers - inlined)))
     }
 
+    /// Compiles the target of an adverbed subscript (`::<$x>:exists`). `::`
+    /// sees every enclosing scope, as `LEXICAL::` does.
+    pub fn compile_adverb_target(&mut self, target: &Expr) {
+        match target {
+            Expr::PseudoStash(stash) if stash == "::" => {
+                self.compile_expr(&Expr::PseudoStash("LEXICAL::".to_string()));
+            }
+            _ => self.compile_expr(target),
+        }
+    }
+
+    /// With the target of an adverbed subscript and its key on the stack:
+    /// `::` and `LEXICAL::` hold the setting's names too (`::<Int>:exists`).
+    pub fn complete_adverb_target(&mut self, target: &Expr) {
+        if let Expr::PseudoStash(stash) = target
+            && matches!(stash.as_str(), "::" | "LEXICAL::")
+        {
+            let name_idx = self.code.add_constant(Value::str(stash.clone()));
+            self.code.emit(OpCode::CompletePseudoStash(name_idx));
+        }
+    }
+
     pub fn emit_lexical_stash(&mut self, name: &str) -> bool {
         let Some(stash_name) = name.strip_suffix("::") else {
             return false;

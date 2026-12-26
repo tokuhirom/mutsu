@@ -302,13 +302,17 @@ impl Interpreter {
         }
     }
 
-    /// A read of a dynamic variable no scope declares: a Failure. In a `try`
+    /// A read of a dynamic variable no scope declares: the variable of
+    /// `$*PROMISE`'s dynamic scope, or a Failure. In a `try`
     /// (or `use fatal`) scope the compiler fatalizes the read like a call
     /// result (`Compiler::is_fatalizable_call`), so it throws there unless it
     /// is the operand of a truth or definedness test (`$*X || $default`), as
     /// in rakudo.
     // Cost: O(1) plus the error construction.
     pub(crate) fn missing_dynamic_read(&self, display: &str) -> Result<Value, RuntimeError> {
+        if let Some(container) = self.promise_dynamic(display) {
+            return Ok(container.into_deref());
+        }
         let err = runtime::utils::dynamic_not_found_error(display);
         Ok(self.fail_error_to_failure_value(&err))
     }

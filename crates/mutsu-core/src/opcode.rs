@@ -2071,6 +2071,11 @@ pub enum OpCode {
     /// other stash is built as `GetPseudoStash` builds it. The read itself is
     /// the ordinary `Index`.
     GetPseudoStashKeyed(u32),
+    /// Before an adverbed subscript of `::` or `LEXICAL::` (the operand names
+    /// which): the stack ends in the stash and the key. Adds to the stash the
+    /// names the key asks for that no pad lists, the packages of the enclosing
+    /// scopes and what the setting declares, and leaves both on the stack.
+    CompletePseudoStash(u32),
     /// Build a lexical pseudo-stash from a compiler-baked scope description.
     /// Unlike `GetPseudoStash`, this names exactly one lexical frame, so an
     /// inner `MY::` cannot accidentally expose captured outer variables.
@@ -18398,13 +18403,15 @@ impl FastParamCheck {
 
     /// Is `pd` an untyped parameter whose implicit nominal type is `Any`? The
     /// general binder's rule (`bind_function_args_values`): a routine's `$x` /
-    /// `\x` / `:$x`, but not a block's (implicitly `Mu`), and not one whose
+    /// `\x` / `:$x`, but not a block's or the invocant that a method literal
+    /// did not write (both implicitly `Mu`), and not one whose
     /// `where` clause takes over the check or whose sigil has its own.
     pub fn implicitly_any(pd: &ParamDef) -> bool {
         pd.type_constraint.is_none()
             && pd.where_constraint.is_none()
             && !pd.block_param
             && !pd.slurpy
+            && !pd.is_implicit_invocant()
             && !pd.name.starts_with(['@', '%', '&'])
     }
 

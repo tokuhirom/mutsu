@@ -32,6 +32,10 @@ struct Inner {
     /// the routine already does, composed into it again (`Sub+{R}+{R}`,
     /// #20004).
     layers: RwLock<Vec<Gc<MixinOverrides>>>,
+    /// The composition the routine had when a running program first mixed into
+    /// it: what its declaration gave it, which every clone made by a later
+    /// entry of its scope starts from ([`RoutineCell::note_run_time_mixin`]).
+    declared_composition: std::sync::OnceLock<Vec<Gc<MixinOverrides>>>,
     /// A `Signature` bound to the routine's `Code.$!signature`
     /// (`nqp::bindattr($r, Code, '$!signature', $sig)`, upstream
     /// NativeCall's `nativecast(Signature, $ptr)`), which `.signature`
@@ -300,6 +304,32 @@ impl RoutineCell {
         if let Ok(mut slot) = self.inner().layers.write() {
             *slot = layers;
         }
+    }
+
+    /// Note that the running program is about to mix into this routine.
+    // Cost: O(l), l = layers, the first time; else O(1).
+    pub fn note_run_time_mixin(&self) {
+        if self.peek().declared_composition.get().is_none() {
+            let declared = self.get().into_iter().chain(self.layers()).collect();
+            let _ = self.inner().declared_composition.set(declared);
+        }
+    }
+
+    /// Drop what the running program mixed into the routine.
+    // Cost: O(l), l = layers.
+    pub fn restore_declared_composition(&self) {
+        let Some(declared) = self.peek().declared_composition.get() else {
+            return;
+        };
+        let mut declared = declared.iter().cloned();
+        let overrides = declared.next();
+        self.inner()
+            .composed
+            .store(overrides.is_some(), Ordering::Release);
+        if let Ok(mut slot) = self.inner().overrides.write() {
+            *slot = overrides;
+        }
+        self.set_layers(declared.collect());
     }
 
     /// `inner` with the routine's composition and its layers around it, or
@@ -646,6 +676,10 @@ impl RoutineCell {
         }
         if let Some(overrides) = self.get() {
             fresh.set(overrides);
+            fresh.set_layers(self.layers());
+        }
+        if let Some(declared) = self.peek().declared_composition.get() {
+            let _ = fresh.inner().declared_composition.set(declared.clone());
         }
         if let Some(signature) = self.bound_signature() {
             fresh.bind_signature(signature);

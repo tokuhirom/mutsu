@@ -1,0 +1,233 @@
+//! Where a compile-time error about a type name points (#24339): behind the
+//! name after `does`, `of`, `returns`, `trusts`, `-->` or a declarator, ahead
+//! of the parameter, ahead of the name of a class whose composition fails.
+//! The tree keeps no position of these names, so the text of the unit is
+//! searched from the line of the statement on.
+
+use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueView};
+
+/// What stands ahead of the name an error is about.
+enum Ahead<'a> {
+    /// One of these words; the error points behind the name.
+    Word(&'a [&'a str]),
+    /// `-->`; the error points behind the name.
+    Arrow,
+    /// The `(`, `,` or `->` a parameter follows, which the error points behind.
+    Parameter,
+}
+
+/// `err` with the position of the type name it is about, when `source`, the
+/// text of its unit, shows one. An error that has a position keeps it, and one
+/// that is not about a type name is returned as it is.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> RuntimeError {
+    let Some(source) = source else {
+        return err;
+    };
+    if err.column().is_some() {
+        return err;
+    }
+    let Some(exception) = err.exception.as_deref().cloned() else {
+        return err;
+    };
+    let from = err.line().map_or(0, |line| line_offset(source, line));
+    let text = |key: &str| attribute(&exception, key).map(|value| value.to_string_value());
+    match class_of(&exception).as_deref() {
+        Some("X::InvalidType") => {
+            let Some(name) = text("typename") else {
+                return err;
+            };
+            let words = Ahead::Word(&["does", "hides", "of", "returns"]);
+            if let Some(at) = find(source, from, &name, &words) {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Parameter::InvalidType") => {
+            let Some(name) = text("typename") else {
+                return err;
+            };
+            if let Some(at) = find(source, from, &name, &Ahead::Parameter) {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Undeclared") if text("what").as_deref() == Some("Type") => {
+            let Some(name) = text("symbol") else {
+                return err;
+            };
+            let at = find(source, from, &name, &Ahead::Word(&["trusts"]))
+                .or_else(|| find(source, from, &name, &Ahead::Arrow));
+            if let Some(at) = at {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Comp::Group") => return place_declaration_type(err, &exception, source, from),
+        _ => {}
+    }
+    err
+}
+
+/// `err`, the group of `Type 'Foo' is not declared` and the `Malformed my` it
+/// leads to, as two errors: the first points behind the type, the other
+/// behind the declarator.
+// Cost: O(s), s = length of `source`.
+fn place_declaration_type(
+    mut err: RuntimeError,
+    group: &Value,
+    source: &str,
+    from: usize,
+) -> RuntimeError {
+    let sorrow = attribute(group, "sorrows").and_then(|sorrows| match sorrows.view() {
+        ValueView::Array(items, ..) if items.len() == 1 => items.first().cloned(),
+        _ => None,
+    });
+    let (Some(sorrow), Some(panic)) = (sorrow, attribute(group, "panic")) else {
+        return err;
+    };
+    let text = |of: &Value, key: &str| attribute(of, key).map(|value| value.to_string_value());
+    let (Some("X::Undeclared"), Some("X::Syntax::Malformed"), Some(name), Some(declarator)) = (
+        class_of(&sorrow).as_deref(),
+        class_of(&panic).as_deref(),
+        text(&sorrow, "symbol"),
+        text(&panic, "what"),
+    ) else {
+        return err;
+    };
+    let Some(end) = find(source, from, &name, &Ahead::Word(&[&declarator])) else {
+        return err;
+    };
+    let mut malformed = RuntimeError::new(text(&panic, "message").unwrap_or_default());
+    malformed.exception = Some(Box::new(panic.clone()));
+    let declared = source[..end - name.len()].trim_end().len();
+    place(&mut malformed, &panic, source, declared);
+    err.message = text(&sorrow, "message").unwrap_or_default().into();
+    place(&mut err, &sorrow, source, end);
+    err.set_grouped(vec![malformed]);
+    err
+}
+
+/// `err`, the refused composition of the class `name`, pointing at that name
+/// where `source` declares it.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_composed_class(
+    mut err: RuntimeError,
+    name: &str,
+    source: Option<&str>,
+) -> RuntimeError {
+    let (Some(source), None) = (source, err.column()) else {
+        return err;
+    };
+    let Some(exception) = err.exception.as_deref().cloned() else {
+        return err;
+    };
+    let from = err.line().map_or(0, |line| line_offset(source, line));
+    // An anonymous class is written `class ::` or `class {`.
+    let written: &[&str] = match name.starts_with("<anon") {
+        true => &["::", "{"],
+        false => &[name],
+    };
+    let at = written.iter().filter_map(|name| {
+        find(source, from, name, &Ahead::Word(&["class", "grammar"])).map(|end| end - name.len())
+    });
+    if let Some(at) = at.min() {
+        place(&mut err, &exception, source, at);
+    }
+    err
+}
+
+/// The class of the exception, mixins aside.
+fn class_of(exception: &Value) -> Option<String> {
+    match exception.view() {
+        ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
+        ValueView::Mixin(inner, _) => class_of(inner),
+        _ => None,
+    }
+}
+
+fn attribute(exception: &Value, key: &str) -> Option<Value> {
+    match exception.view() {
+        ValueView::Instance { attributes, .. } => {
+            attributes.as_map().get(crate::symbol::Symbol::intern(key)).cloned()
+        }
+        ValueView::Mixin(inner, _) => attribute(inner, key),
+        _ => None,
+    }
+}
+
+/// Points `err` at the byte `at` of `source`.
+// Cost: O(s), s = length of `source`.
+fn place(err: &mut RuntimeError, exception: &Value, source: &str, at: usize) {
+    let line = 1 + source[..at].matches('\n').count();
+    let line_start = source[..at].rfind('\n').map_or(0, |nl| nl + 1);
+    let pos = source[..at].chars().count();
+    let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
+    let instance = match exception.view() {
+        ValueView::Mixin(inner, _) => inner.as_ref().clone(),
+        _ => exception.clone(),
+    };
+    if let ValueView::Instance { attributes, .. } = instance.view() {
+        attributes.store_through_container("line", Value::int(line as i64));
+        attributes.store_through_container("pos", Value::int(pos as i64));
+        attributes.store_through_container("pre", Value::str(pre));
+        attributes.store_through_container("post", Value::str(post));
+        attributes.store_through_container("is-compile-time", Value::TRUE);
+    }
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    err.set_line(Some(line));
+    err.set_column(Some(source[line_start..at].chars().count() + 1));
+    err.set_parse_pos(pos);
+}
+
+/// The byte offset at which the 1-based `line` of `source` starts.
+// Cost: O(s), s = length of `source` up to the line.
+pub(crate) fn line_offset(source: &str, line: usize) -> usize {
+    source
+        .split_inclusive('\n')
+        .take(line.saturating_sub(1))
+        .map(str::len)
+        .sum()
+}
+
+/// The byte offset an error about `name` points at: the first use of the name
+/// from byte `from` on that `ahead` introduces.
+// Cost: O(s), s = length of `source`, plus O(l) per use, l = its line.
+fn find(source: &str, from: usize, name: &str, ahead: &Ahead<'_>) -> Option<usize> {
+    if name.is_empty() {
+        return None;
+    }
+    let name_char = |c: char| c.is_alphanumeric() || matches!(c, '_' | ':' | '-' | '\'');
+    // `Foo:D` and `Foo::B` are other names than `Foo`; `Foo:D: $y` ends one.
+    let goes_on = |rest: &str| {
+        let mut rest = rest.chars();
+        match rest.next() {
+            Some(':' | '-' | '\'') => rest.next().is_some_and(|c| c == ':' || c.is_alphabetic()),
+            Some(c) => c.is_alphanumeric() || c == '_',
+            None => false,
+        }
+    };
+    source[from..].match_indices(name).find_map(|(at, _)| {
+        let at = from + at;
+        let before = &source[..at];
+        let end = at + name.len();
+        if goes_on(&source[end..]) {
+            return None;
+        }
+        // Not in a comment.
+        let line = &before[before.rfind('\n').map_or(0, |nl| nl + 1)..];
+        if line.contains('#') {
+            return None;
+        }
+        let lead = before.trim_end();
+        match ahead {
+            Ahead::Word(words) => (lead.len() < before.len()
+                && words.iter().any(|word| {
+                    lead.strip_suffix(word)
+                        .is_some_and(|rest| !rest.ends_with(name_char))
+                }))
+            .then_some(end),
+            Ahead::Arrow => lead.ends_with("-->").then_some(end),
+            Ahead::Parameter => {
+                (lead.ends_with(['(', ',']) || lead.ends_with("->")).then_some(lead.len())
+            }
+        }
+    })
+}

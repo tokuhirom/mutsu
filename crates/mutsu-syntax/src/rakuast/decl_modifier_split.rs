@@ -339,7 +339,12 @@ fn split_simple_declaration(stmt: &Stmt, effective_cond: &Expr, is_unless: bool)
         marks: marks.clone(),
         anonymous: *anonymous,
         name: name.clone(),
-        expr: crate::parser::default_decl_expr(is_array, is_hash, None, type_constraint.as_deref()),
+        expr: crate::parser::default_decl_expr(
+            is_array,
+            is_hash,
+            None,
+            crate::parser::seed_type(type_constraint.as_deref(), custom_traits),
+        ),
         type_constraint: type_constraint.clone(),
         is_state: false,
         is_our: *is_our,

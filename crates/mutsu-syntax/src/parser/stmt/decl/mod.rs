@@ -132,6 +132,20 @@ pub fn typed_default_expr(type_name: &str) -> Expr {
     }
 }
 
+/// The declared type `constraint` whose type object an unassigned scalar
+/// starts as. `None` for a `Mu` variable with an `is default(...)` among
+/// `traits`: the trait gives it its first value.
+// Cost: O(t), t = number of traits.
+pub fn seed_type<'a>(
+    constraint: Option<&'a str>,
+    traits: &[(String, Option<Expr>)],
+) -> Option<&'a str> {
+    constraint.filter(|constraint| {
+        strip_type_smiley_suffix(constraint) != "Mu"
+            || !traits.iter().any(|(name, _)| name == "default")
+    })
+}
+
 pub fn default_decl_expr(
     is_array: bool,
     is_hash: bool,

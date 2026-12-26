@@ -172,7 +172,7 @@ impl Compiler {
         }
     }
 
-    /// A lexical type declaration (`my class NAME`, `my role NAME`) shadows a
+    /// A type or package declaration (`my class NAME`, `role NAME`) shadows a
     /// same-named sigil-less constant of an enclosing scope for the rest of
     /// its block (#11517): stop reading or inlining the constant, and have a
     /// bareword `NAME` read the type's lexical binding (see
@@ -183,6 +183,16 @@ impl Compiler {
     pub(super) fn shadow_constant_with_lexical_type(&mut self, name: &str) {
         if self.hide_term(name) {
             self.lexical_type_shadows.insert(name.to_string());
+        }
+    }
+
+    /// [`Self::shadow_constant_with_lexical_type`] for a type declared with
+    /// `my` (`lexical`) or for its package. The latter leaves an imported name
+    /// alone: the signatures of the block name the imported type by it.
+    // Cost: O(|name|).
+    pub(super) fn shadow_term_with_type(&mut self, name: &str, lexical: bool) {
+        if lexical || !self.names_imported_term(name) {
+            self.shadow_constant_with_lexical_type(name);
         }
     }
 
@@ -364,6 +374,14 @@ impl Compiler {
     ) -> Option<String> {
         Some(match target.lvalue_root(peel)? {
             crate::ast::LvalueRoot::Key(key) => key,
+            // The invocant of an enclosing method, seen from a routine or
+            // block nested in it: no variable of this frame holds it, so the
+            // store goes into the container that reading `self` yields.
+            crate::ast::LvalueRoot::Sigilless("self")
+                if self.sigilless_target_is_unknown("self") =>
+            {
+                return None;
+            }
             crate::ast::LvalueRoot::Sigilless(name) if self.sigilless_target_is_unknown(name) => {
                 crate::term_names::term_key(name)
             }

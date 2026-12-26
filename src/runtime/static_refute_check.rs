@@ -484,8 +484,7 @@ impl Interpreter {
                 let mixed = self
                     .eval_does_values(*exception.clone(), comp)
                     .unwrap_or_else(|_| *exception.clone());
-                report::stamp_comp_position(&exception, &mixed, file.as_ref());
-                self.set_comp_role_position(&exception, &mixed, file.as_ref())?;
+                self.stamp_comp_exception(&exception, &mixed, file.as_ref())?;
                 error.exception = Some(Box::new(mixed));
             }
         }

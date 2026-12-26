@@ -634,7 +634,7 @@ impl RegexParser<'_> {
         for elt in &elements {
             // A named regex or one with roles is the regex it stands for.
             let elt = match self.rt() {
-                Some(rt) => rt.regex_routine_as_regex_value(elt.clone()),
+                Some(rt) => rt.listed_regex_value(elt.clone()),
                 None => elt.clone(),
             };
             let pat_str = match elt.view() {

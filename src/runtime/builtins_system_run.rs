@@ -282,6 +282,12 @@ impl Interpreter {
                     (opts.capture_in && opts.in_pipe_content.is_none()) || piped_from_live;
                 if needs_live {
                     let stdin_handle = child.stdin.take();
+                    // Under `:merge` the one pipe both streams write to is
+                    // what `.out` reads.
+                    #[cfg(unix)]
+                    if let Some(reader) = merged_output_reader.take() {
+                        child.stdout = Some(std::os::fd::OwnedFd::from(reader).into());
+                    }
                     // Store child in global map for later access
                     if let Ok(mut map) = live_proc_map().lock() {
                         map.insert(
@@ -289,7 +295,8 @@ impl Interpreter {
                             LiveProcState {
                                 child,
                                 capture_out: opts.capture_out,
-                                capture_err: opts.capture_err,
+                                // Under `:merge` there is no separate stream for `.err`.
+                                capture_err: opts.capture_err && !merge_to_capture,
                             },
                         );
                     }
@@ -323,6 +330,18 @@ impl Interpreter {
                     attrs.insert("command".to_string(), command_val);
                     attrs.insert("in".to_string(), in_pipe);
                     attrs.insert("live".to_string(), Value::TRUE);
+                    // A stream the child does not give us answers the type.
+                    for (stream, captured) in [
+                        ("out", opts.capture_out),
+                        ("err", opts.capture_err && !merge_to_capture),
+                    ] {
+                        if !captured {
+                            attrs.insert(
+                                stream.to_string(),
+                                Value::package(crate::sym!("IO::Pipe")),
+                            );
+                        }
+                    }
                     if opts.bin {
                         attrs.insert("bin".to_string(), Value::TRUE);
                     }
