@@ -200,6 +200,14 @@ impl Ctx {
             true => Declared::Variable(site),
             false => Declared::Implied,
         };
+        // `enum L <a>; constant a = 1;`
+        if let Some(term) = symbol.strip_prefix('\\')
+            && written
+            && self.found.is_none()
+            && self.has_enum_value(term)
+        {
+            self.found = Some(ScopeDiagnostic::RedeclaredSymbol(term.to_string(), line));
+        }
         let Some(earlier) = self.declare_symbol(symbol.clone(), now) else {
             return;
         };

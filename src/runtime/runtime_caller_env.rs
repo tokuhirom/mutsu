@@ -206,6 +206,16 @@ impl Interpreter {
             .find_map(|env| env.get_sym_in_frame(key))
     }
 
+    /// [`Self::caller_frame_binding`], passing over a frame that has not
+    /// reached its declaration of `key` yet.
+    // Cost: as `caller_frame_binding`.
+    pub(crate) fn caller_frame_value(&self, key: Symbol) -> Option<&Value> {
+        self.caller_envs()
+            .rev()
+            .filter_map(|env| env.get_sym_in_frame(key))
+            .find(|value| !value.is_nil())
+    }
+
     /// Truncate `callframe_stack` back to `depth` (see
     /// [`Self::caller_env_stack_depth`]). Deliberately a bare truncate (discard), NOT
     /// `pop_caller_env_with_writeback`'s dynamic-variable writeback: the env

@@ -61,6 +61,7 @@
 
 use super::*;
 use crate::builtins::method_table::{self, Receiver, RowId};
+use crate::value::DispatchShape;
 
 /// A lane answer: the row's result, the row it came from, and the number of
 /// arguments above the receiver on the stack.
@@ -216,6 +217,17 @@ impl Interpreter {
                 row?
             }
         };
+        // The receiver step takes some methods of these shapes away from the
+        // row, by the receiver's value (`(1..*).values`).
+        if matches!(receiver.shape, DispatchShape::Range | DispatchShape::Uni)
+            && !receiver.type_object
+            && method_table::receiver_step::claims(
+                &self.stack[base],
+                code.const_sym(name_idx).as_str(),
+            )
+        {
+            return None;
+        }
         // After the row is known: a call that misses (a remembered miss
         // above) never pays for the argument checks.
         if arity > 0 && !method_table::admits(row, &self.stack[base + 1..]) {

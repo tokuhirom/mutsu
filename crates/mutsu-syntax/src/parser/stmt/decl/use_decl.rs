@@ -124,6 +124,9 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     if module == "fatal" {
         super::super::simple::set_fatal_pragma(true);
     }
+    if crate::parser::nqp_ops::is_enabled_by(&module) {
+        super::super::simple::set_nqp_pragma(true);
+    }
 
     // `use newline :lf|:cr|:crlf` uses a colonpair argument and must be preserved.
     if module == "newline" && rest.starts_with(':') && !rest.starts_with("::") {
@@ -1078,6 +1081,9 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
     }
     if module == "fatal" {
         crate::parser::stmt::simple::set_fatal_pragma(false);
+    }
+    if crate::parser::nqp_ops::is_enabled_by(&module) {
+        crate::parser::stmt::simple::set_nqp_pragma(false);
     }
     Ok((rest, Stmt::No { module, arg }))
 }

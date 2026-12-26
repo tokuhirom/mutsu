@@ -1205,6 +1205,7 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         try_primary!(misc::indirect_method_call(input));
 
         match ident::identifier_or_call(input) {
+            Ok((rest, _)) if let Some(error) = super::nqp_ops::refuse(input, rest) => Err(error),
             Ok(r) => Ok(r),
             Err(err) => {
                 if err.is_fatal() {

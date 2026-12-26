@@ -32,6 +32,23 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Value> {
+        let stage = self.lazy_stage(target, method, args)?;
+        // A stage that is not lazy (over a gather or an unread `.map`) is a
+        // `Seq` like its receiver: single-use, and read as one (#24307).
+        if let ValueView::LazyList(list) = stage.view()
+            && !list.is_genuinely_lazy()
+        {
+            crate::vm::vm_map_grep_silent::note_stage(&list, method, args);
+            return Some(Value::seq_deferred(crate::value::SeqSource::Gather(
+                stage.clone(),
+            )));
+        }
+        Some(stage)
+    }
+
+    /// The stage itself, as the `LazyList` its stream builds.
+    // Cost: as `lazy_stream`.
+    fn lazy_stage(&mut self, target: &Value, method: &str, args: &[Value]) -> Option<Value> {
         let stream = crate::builtins::method_table::lazy_stream::stream_of(target, method)?;
         // A handle's `lines` Seq is consumed by the stage: the stage reads
         // from a fresh Seq over the same handle, and the receiver is spent.

@@ -176,6 +176,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
     }
     unit.finish(&mut stmts)?;
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
+    crate::rakuast::inline_block_var::lower_program(&mut stmts);
     crate::parser::p6_frame_state::lower_program(&mut stmts);
     Ok(stmts)
 }

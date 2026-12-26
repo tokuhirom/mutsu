@@ -60,7 +60,8 @@ mod redeclared_type;
 mod visit;
 
 pub use errors::{
-    NO_BIND_TARGET, non_placeholder_error, scope_diagnostic_error, term_rebind_error,
+    NO_BIND_TARGET, core_term_rebind, non_placeholder_error, scope_diagnostic_error,
+    term_rebind_error,
 };
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
@@ -135,6 +136,9 @@ pub enum ScopeDiagnostic {
     SelfInitializer(String, i64),
     /// `X::Bind::Rebind` for `(sigil+name, why, line)`.
     Rebind(String, rebind::Rebind, i64),
+    /// `X::Syntax::InfixInTermPosition` on `line`: `:=` after the bare name of
+    /// a routine.
+    BindAfterRoutine(i64),
     /// `X::Bind` on `line`: the left side of `:=` is no variable.
     NoBindTarget(i64),
     /// `X::Syntax::Heredoc::HiddenName` for `(sigil+name, line)`.

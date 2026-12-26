@@ -299,6 +299,30 @@ impl crate::runtime::lexical_state::LexicalState {
                 }
             }
         }
+        self.reconcile_captured_names(record, code, include_reads);
+    }
+
+    /// Put the outer variables the body of the gather `list` writes into the
+    /// readonly state they had where the `gather` was evaluated. Runs on the
+    /// empty state of [`Self::take_readonly_state`].
+    // Cost: O(w * r), w = scalar free variables the body writes, r = record size.
+    pub(crate) fn enter_gather_readonly(&mut self, list: &crate::value::LazyList) {
+        if let Some(origin) = &list.origin
+            && let Some(code) = &list.compiled_code
+        {
+            self.reconcile_captured_readonly(origin.readonly.as_ref(), code);
+        }
+    }
+
+    /// [`Self::reconcile_captured_readonly_ex`] for the variables other than
+    /// the topic, which a `.map` or `.grep` binds itself.
+    // Cost: O(v * r), v = scalar free variables `code` names, r = record size.
+    pub(crate) fn reconcile_captured_names(
+        &mut self,
+        record: &CapturedReadonly,
+        code: &CompiledCode,
+        include_reads: bool,
+    ) {
         for (sym, kind) in &record.bound_reads {
             if self.readonly_kind_sym(*sym) != Some(*kind) {
                 self.mark_readonly_sym_with(*sym, *kind);

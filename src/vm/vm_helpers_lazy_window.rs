@@ -31,10 +31,12 @@ impl Interpreter {
         // The body runs under its OWN readonly context, not the consumer
         // frame's (see take_readonly_state).
         let saved_readonly = self.lexicals.take_readonly_state();
+        self.lexicals.enter_gather_readonly(list);
         // See `force_lazy_list_vm`: the body's `samewith` is lexical.
         let pushed_samewith = self.dispatch.push_captured_samewith_context(&list.env);
         let saved_unit = list
             .origin
+            .as_ref()
             .map(|origin| std::mem::replace(&mut self.current_unit, origin.unit));
         // See `force_lazy_list_vm`: restore the package the gather was
         // WRITTEN in for the duration of this (possibly resumed) pull.

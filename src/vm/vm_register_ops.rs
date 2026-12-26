@@ -453,6 +453,9 @@ impl Interpreter {
                 defining_unit: self.executing_unit_sym(),
                 package: self.current_package_sym(),
                 loop_values: mode != crate::opcode::GatherMode::Seq,
+                readonly: body_code
+                    .as_ref()
+                    .and_then(|cc| self.lexicals.capture_readonly_state(cc)),
             }),
             env,
             cache: std::sync::Mutex::new(None),

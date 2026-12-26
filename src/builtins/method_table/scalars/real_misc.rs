@@ -367,9 +367,14 @@ fn chr(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
             return Err(out_of_bounds(n.to_string(), format!("{:X}", &**n)));
         }
         // A Failure or a non-number: the codepoint is 0, as before.
-        _ => super::coerce::int_of(&number)
-            .and_then(|v| v.as_int())
-            .unwrap_or_default(),
+        _ => {
+            let int = super::coerce::int_of(&number);
+            if let Some(int) = &int {
+                // `NaN.chr`: the conversion to an `Int` has failed.
+                crate::runtime::Interpreter::unhandled_failure_error(int)?;
+            }
+            int.and_then(|v| v.as_int()).unwrap_or_default()
+        }
     };
     if crate::builtins::str_prim::codepoint::is_surrogate(code) {
         return Err(crate::builtins::str_prim::codepoint::surrogate_error(code));
@@ -403,6 +408,7 @@ macro_rules! native_int_handlers {
         $(
             // Cost: O(1) (O(n) for a Str receiver, n = chars of the parse).
             fn $handler(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+                real_operand(target, "Int")?;
                 // An `Instant` or `Duration` is its seconds, a `Range` its count.
                 match super::numify::temporal_seconds(target)
                     .or_else(|| super::numify::numeric_range_elems(target))

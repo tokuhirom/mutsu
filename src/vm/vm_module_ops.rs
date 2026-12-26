@@ -304,11 +304,15 @@ impl Interpreter {
     ///
     /// Performs the load half of `use` only, so the packages the module installs
     /// are reachable from statements that run before the block is entered, while
-    /// the lexical import stays at the `use`'s own position. Errors are
-    /// deliberately discarded: nothing in the source asked for the module *here*,
-    /// so a module that cannot be found must not abort a program whose `use` may
-    /// never run. The in-position `UseModule` still reports it if reached.
-    pub(super) fn exec_preload_module_op(&mut self, code: &CompiledCode, name_idx: u32) {
+    /// the lexical import stays at the `use`'s own position. A module that cannot
+    /// be found refuses the unit if it is `required`. Other errors are
+    /// discarded: the in-position `UseModule` reports them if reached.
+    pub(super) fn exec_preload_module_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        required: bool,
+    ) -> Result<(), RuntimeError> {
         let module = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // The load runs inside a preload scope, which contains the
         // `GLOBAL::`-prefixed routine and proto aliases mutsu's sub hoisting
@@ -322,10 +326,18 @@ impl Interpreter {
         // classes it declares — which is the whole point of the preload — and the
         // in-position `use` re-aliases from those.
         self.push_preload_scope();
-        if let Err(err) = self.without_use_attach_depth(|vm| vm.preload_module(&module)) {
+        let loaded = self.without_use_attach_depth(|vm| vm.preload_module(&module));
+        self.pop_import_scope();
+        if let Err(mut err) = loaded {
+            if required && err.is_missing_module(&module) {
+                if err.code().is_none() {
+                    err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+                }
+                return Err(err);
+            }
             self.module.note_failed_preload(&module, &err);
         }
-        self.pop_import_scope();
+        Ok(())
     }
 
     pub(super) fn exec_need_module_op(
@@ -336,7 +348,13 @@ impl Interpreter {
         let module = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // ADR-0019 Phase F box F5 cutover: see `exec_use_module_op`'s comment.
         let f5_gen_before = self.types.registry().method_generation;
-        self.need_module(module)?;
+        if let Err(mut err) = self.need_module(module) {
+            // A module that cannot be found is a compile error of the unit.
+            if err.is_unsatisfied_dependency() && err.code().is_none() {
+                err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+            }
+            return Err(err);
+        }
         {
             let f5_gen_after = self.types.registry().method_generation;
             crate::vm::vm_stats::record_module_reg_gen_shadow_check(

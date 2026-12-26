@@ -24,9 +24,9 @@ impl Interpreter {
         owner: Option<&str>,
     ) -> Option<Value> {
         if !self.at_eval_unit_top_level()
-            || self.module.eval_unit_capture_key.is_none()
+            || (self.module.eval_unit_capture_key.is_none()
+                && self.module.eval_package_capture_key.is_none())
             || self.module.module_load_active()
-            || self.io.is_thread_clone()
         {
             return None;
         }
@@ -54,6 +54,46 @@ impl Interpreter {
             return None;
         }
         Some(self.box_eval_caller_variable(sym, value))
+    }
+
+    /// Give `body`, a sub `name` that a package body of an `EVAL` unit
+    /// declares and that was registered ahead of the body, the variables of
+    /// the code that called the `EVAL`.
+    // Cost: O(v * (l + d)), v = the free variables of `body`, l and d as in
+    // `eval_caller_capture`; O(1) outside such a package.
+    pub(super) fn capture_eval_caller_in_package(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        body: &crate::opcode::CompiledFunction,
+    ) {
+        let Some(bucket) = self.module.eval_package_capture_key.clone() else {
+            return;
+        };
+        let free = body
+            .code
+            .free_var_syms
+            .iter()
+            .chain(&body.code.free_var_writes);
+        let cells: Vec<(String, Value)> = free
+            .filter_map(|sym| {
+                let cell = self.eval_caller_capture(code, *sym, None)?;
+                let variable = sym.as_str();
+                let cell = if variable.starts_with('&') {
+                    cell.deref_container()
+                } else {
+                    cell
+                };
+                Some((variable.to_string(), cell))
+            })
+            .collect();
+        if cells.is_empty() {
+            return;
+        }
+        self.lexicals.unit_lexicals_write(|table| {
+            table.entry(bucket.to_string()).or_default().extend(cells);
+        });
+        self.lexicals.note_bucket_owner(name, &bucket, body);
     }
 
     /// Whether the package whose member is being declared binds `name` itself:
