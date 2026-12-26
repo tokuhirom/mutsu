@@ -191,7 +191,7 @@ impl Compiler {
     /// own storage (`P\0<id>::q`). The caller of this code may declare another
     /// `P`. `None` for any other name, and for a `P` of this frame, which the
     /// env has when the name is read.
-    // Cost: O(s + |name|), s = scope frames.
+    // Cost: O(s * m + |name|), s = scope frames, m = the name's parts.
     pub(super) fn written_package_member(&self, name: &str) -> Option<String> {
         let (head, member) = name.split_once("::")?;
         if head.is_empty() || self.class_body_types.contains_key(head) {
@@ -210,6 +210,22 @@ impl Compiler {
             .rev()
             .chain(self.declaring_scopes.iter().rev())
             .find(|frame| frame.type_in_scope(head).is_some())?;
+        // A `my class P::q` beside the package is no member of its storage: it
+        // is registered under that spelling, as `P::q::key` is of an enum.
+        let declared_beside = name
+            .match_indices("::")
+            .skip(1)
+            .map(|(at, _)| &name[..at])
+            .chain([name])
+            .any(|spelled| {
+                self.enclosing_scopes
+                    .iter()
+                    .chain(&self.declaring_scopes)
+                    .any(|frame| frame.names_type(spelled))
+            });
+        if declared_beside {
+            return None;
+        }
         Some(format!("{}::{member}", frame.lexical_package(head)?))
     }
 

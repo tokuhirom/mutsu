@@ -182,8 +182,7 @@ impl Compiler {
     /// `class`/`role`, a `my subset` or `my enum` that takes a core type's
     /// name, a `subset` or `enum` a package's own body declares, and not in a
     /// role body.
-    /// `None` for a statement
-    /// that declares no type of a plain name.
+    /// `None` for a statement that declares no named type.
     ///
     /// Cost: O(|name|).
     pub(super) fn scope_type_ahead(
@@ -216,8 +215,13 @@ impl Compiler {
             _ => return None,
         };
         let spelled = name.resolve();
-        if spelled.is_empty() || spelled.contains("::") || spelled.starts_with("__") {
+        if spelled.is_empty() || spelled.starts_with("__") {
             return None;
+        }
+        // Only that the scope has a `my class P::q` of its own is noted, for
+        // `Self::written_package_member`.
+        if spelled.contains("::") {
+            return Some((spelled, None));
         }
         let in_global = self.runtime_current_package() == "GLOBAL" && !self.in_unit_package;
         let registered = match lexical_id {
