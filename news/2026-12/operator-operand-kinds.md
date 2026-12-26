@@ -14,3 +14,4 @@ rakudo.
 - `(any((1, 2), 3),)` is shown as `(any((1 2), 3))`, not `(any(1 2, 3))`.
 - An object in a junction in a list is shown by its own `gist`, and a `Failure`
   there is thrown.
+- `Duration.new(10**20)` was shown as `9223372036854775807`.
