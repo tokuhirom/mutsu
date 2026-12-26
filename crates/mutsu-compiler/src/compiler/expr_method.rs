@@ -317,8 +317,7 @@ impl Compiler {
         // `key => $var` path uses — and let the CallMethodMut exec box the source
         // local into a shared cell when the receiver really is the native Pair
         // type (any other receiver unwraps to the plain value).
-        let pair_of_two = matches!(target, Expr::BareWord(_))
-            && target_name == "Pair"
+        let pair_of_two = is_core_type_term(target, "Pair")
             && name.as_str() == "new"
             && modifier.is_none()
             && !quoted
@@ -333,8 +332,7 @@ impl Compiler {
                 || Self::scalar_assign_container_name(&args[1]).is_some());
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
-        let list_item_capture = matches!(target, Expr::BareWord(_))
-            && target_name == "List"
+        let list_item_capture = is_core_type_term(target, "List")
             && name.as_str() == "new"
             && modifier.is_none()
             && !quoted;
@@ -1634,4 +1632,11 @@ fn is_slice_dimension(dimension: &Expr) -> bool {
         ),
         _ => false,
     }
+}
+
+/// Whether `target` is the type term `name`, written as it is or as the
+/// `CORE::` pin a nested `my` type of that name makes of it.
+// Cost: O(1).
+fn is_core_type_term(target: &Expr, name: &str) -> bool {
+    matches!(target, Expr::BareWord(word) if word.strip_prefix("CORE::").unwrap_or(word) == name)
 }

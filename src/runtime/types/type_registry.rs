@@ -623,11 +623,12 @@ impl Interpreter {
     pub(crate) fn resolve_core_type_alias<'a>(&self, name: &'a str) -> &'a str {
         match name {
             "Cursor"
-                if !self.has_type_direct(name)
-                    && !matches!(
-                        self.env.get(name).map(Value::view),
-                        Some(ValueView::Package(_))
-                    ) =>
+                if self.types.core_pin_depth > 0
+                    || (!self.has_type_direct(name)
+                        && !matches!(
+                            self.env.get(name).map(Value::view),
+                            Some(ValueView::Package(_))
+                        )) =>
             {
                 "Match"
             }
