@@ -45,7 +45,8 @@ pub(super) use custom_infix::{
     redeclared_core_infix, try_custom_infix_word, undeclared_spelling,
 };
 pub(in crate::parser) use list_infix::{
-    declared_sequence_call, declared_sequence_op, top_list_infix,
+    declared_sequence_call, declared_sequence_op, excludes_an_end, sequence_operands,
+    top_list_infix,
 };
 pub(in crate::parser) use operands::power_operand;
 pub(super) use operands::{loose_prefix_operand, multiplicative_operand};

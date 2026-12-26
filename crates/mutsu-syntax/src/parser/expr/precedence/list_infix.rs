@@ -18,18 +18,31 @@ pub(super) fn sequence_operator_node(
     mut left: Expr,
     right: Expr,
 ) -> Expr {
-    if let Some(name) = declared_sequence_op(op_str) {
-        // `1 ... 2 ... 3` is one call, as with the core operator.
-        if let Expr::InfixFunc {
-            name: chained,
-            right: operands,
-            ..
-        } = &mut left
-            && *chained == name
-        {
-            operands.push(right);
-            return left;
+    // `1 ^... 3 ^... 1` is one call, whether the operator is declared or not.
+    if let Expr::InfixFunc {
+        name: chained,
+        right: operands,
+        ..
+    } = &mut left
+        && chained == op_str
+    {
+        operands.push(right);
+        return left;
+    }
+    if excludes_an_end(op_str) {
+        match sequence_operands(op_str, left) {
+            Ok((first, second)) => {
+                return Expr::InfixFunc {
+                    name: op_str.to_string(),
+                    left: Box::new(first),
+                    right: vec![second, right],
+                    modifier: None,
+                };
+            }
+            Err(single) => left = *single,
         }
+    }
+    if let Some(name) = declared_sequence_op(op_str) {
         return Expr::InfixFunc {
             name,
             left: Box::new(left),
@@ -46,6 +59,49 @@ pub(super) fn sequence_operator_node(
             form: Default::default(),
         },
     )
+}
+
+/// Whether the sequence operator `op_str` is `^...`, `...^` or `^...^`.
+// Cost: O(1).
+pub(in crate::parser) fn excludes_an_end(op_str: &str) -> bool {
+    op_str.starts_with('^') || op_str.ends_with('^')
+}
+
+/// The operands of `expr` when it is `l OP r` for the sequence operator
+/// `op_str`, which excludes an end; `expr` itself otherwise.
+// Cost: O(1).
+pub(in crate::parser) fn sequence_operands(
+    op_str: &str,
+    expr: Expr,
+) -> Result<(Expr, Expr), Box<Expr>> {
+    use crate::ast::spelled::Spelling;
+    use crate::token_kind::TokenKind;
+    let starts_later = match &expr {
+        Expr::Spelled(spelled) => {
+            matches!(&spelled.spelling, Spelling::LeftExclusiveSequence(w) if **w == *op_str)
+        }
+        Expr::Binary {
+            op: TokenKind::DotDotDotCaret,
+            ..
+        } => false,
+        _ => return Err(Box::new(expr)),
+    };
+    if starts_later != op_str.starts_with('^') {
+        return Err(Box::new(expr));
+    }
+    match expr {
+        Expr::Binary { left, right, .. } => Ok((*left, *right)),
+        // `(l ... r).skip(1)`, as `wrap_left_exclusive_sequence` made it.
+        other => match other.peel_spelled() {
+            Expr::MethodCall { target, .. } => match target.as_ref() {
+                Expr::Binary { left, right, .. } => {
+                    Ok((left.as_ref().clone(), right.as_ref().clone()))
+                }
+                _ => Err(Box::new(other)),
+            },
+            _ => Err(Box::new(other)),
+        },
+    }
 }
 
 /// The name a sequence operator is called by when the program declared it.
