@@ -28,10 +28,14 @@ impl Interpreter {
 
         let splitter = positional[0].clone();
         if positional.len() > 1 {
+            opts.limited = true;
             opts.limit = parse_split_limit(positional[1])?;
         }
 
         let base = crate::value::str_iter::shared_text(&target);
+        if let Some(uncut) = Self::uncut_text(&splitter, &opts, &base) {
+            return Ok(uncut);
+        }
         let mut sink = SplitSink::new(&opts, &base);
         let split = self.with_regex_closure_scope(Some(splitter.clone()), |me| {
             me.split_with_splitter(&base, &splitter, &opts, &mut sink)
@@ -64,13 +68,24 @@ impl Interpreter {
         }
         let splitter = self.splitter_regexes(positional[0]);
         if positional.len() > 2 {
+            opts.limited = true;
             opts.limit = parse_split_limit(positional[2])?;
         }
 
         let base = crate::value::str_iter::shared_text(&target);
+        if let Some(uncut) = Self::uncut_text(&splitter, &opts, &base) {
+            return Ok(uncut);
+        }
         let mut sink = SplitSink::new(&opts, &base);
         crate::runtime::runtime_init::surface_regex_error(self.split_with_splitter(&base, &splitter, &opts, &mut sink))?;
         Ok(Value::seq(sink.finish()))
+    }
+
+    /// [`SplitOpts::uncut`] for a `splitter` that is a single string.
+    // Cost: O(1).
+    fn uncut_text(splitter: &Value, opts: &SplitOpts, base: &std::sync::Arc<crate::value::StrBody>) -> Option<Value> {
+        let single = !Self::is_regex_like_value(splitter) && !matches!(splitter.view(), ValueView::Array(..));
+        single.then(|| opts.uncut(splitter, base)).flatten()
     }
 
     /// Core split implementation that handles string, regex, and list
@@ -355,9 +370,13 @@ impl Interpreter {
                 )) => {
                     let segment: String = chars[pos..from].iter().collect();
                     let is_regex = caps.is_some();
-                    let match_obj = caps
-                        .filter(|_| want_matches)
-                        .map(|c| self.split_separator_match(c, text));
+                    // A list reports the text of every separator, also of
+                    // one a regex found.
+                    let matched = if want_matches && is_regex {
+                        Value::str(chars[from..to].iter().collect())
+                    } else {
+                        matched
+                    };
                     result.push((
                         Piece::Owned(segment),
                         Some(SplitMatch {
@@ -366,7 +385,7 @@ impl Interpreter {
                             matched,
                             splitter_index: idx,
                             is_regex,
-                            match_obj,
+                            match_obj: None,
                         }),
                     ));
                     pos = to;

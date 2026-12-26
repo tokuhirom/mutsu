@@ -8,7 +8,8 @@
 //! `ords` an eager `Seq` of the NFC codepoints.
 
 use super::{Handler, MethodRow, Named, RowFlags};
-use crate::value::{RuntimeError, StrIterMode, Value};
+use crate::runtime::Interpreter;
+use crate::value::{RuntimeError, StrIterMode, Value, ValueView};
 
 /// The rows one owner declares.
 macro_rules! iter_rows {
@@ -35,7 +36,7 @@ macro_rules! iter_rows {
                 owner: $owner,
                 name: "words",
                 arity: 1,
-                handler: Handler::Narrow(words_limit),
+                handler: Handler::InterpPureFirst(words_limit, words_computed_limit),
                 flags: RowFlags::ANY_ARGS,
                 named: &[],
             },
@@ -52,7 +53,7 @@ macro_rules! iter_rows {
                 owner: $owner,
                 name: "lines",
                 arity: 1,
-                handler: Handler::Named(lines_limit),
+                handler: Handler::InterpPureFirst(lines_plain_limit, lines_computed_limit),
                 flags: RowFlags::ANY_ARGS,
                 named: &["chomp"],
             },
@@ -88,7 +89,7 @@ pub(crate) fn words(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErr
 }
 
 /// `Str.words($limit)`: at most `$limit` words; `*` and `Inf` cap nothing.
-/// A limit that is not a number declines (the slow path reports it).
+/// A limit that is not a number is [`words_computed_limit`]'s.
 // Cost: O(1), a lazy Seq over the invocant (`value::StrIterSpec`).
 fn words_limit(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let limit = crate::value::str_iter_limit(args.first()?)?;
@@ -117,6 +118,60 @@ pub(crate) fn lines(
         return Some(Ok(Value::int(n as i64)));
     }
     Some(Ok(crate::value::str_iter_seq(target, mode, None)))
+}
+
+/// `Str.words($limit)` for a limit that is code (`* - 1`), which `.head` asks
+/// with the words at hand.
+// Cost: O(n), n = chars of the invocant, plus the call of the limit.
+fn words_computed_limit(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    if let Some(answer) = words_limit(target, args) {
+        return Some(answer);
+    }
+    computed_limit(interp, words(target, &[]), args)
+}
+
+/// `Str.lines($limit)` with no adverb.
+// Cost: O(1), as [`lines_limit`].
+fn lines_plain_limit(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    lines_limit(target, args, Named::NONE)
+}
+
+/// `Str.lines($limit, :$chomp)` for any limit; see [`words_computed_limit`].
+// Cost: O(1) for a number, else O(n), n = chars of the invocant, plus the call
+// of the limit.
+fn lines_computed_limit(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    if let Some(answer) = lines_limit(target, args, named) {
+        return Some(answer);
+    }
+    computed_limit(interp, lines(target, &[], named)?, args)
+}
+
+/// The first of `parts` as the code in `args` limits them; `None` for a limit
+/// that is no code.
+// Cost: O(p) plus the call, p = parts.
+fn computed_limit(
+    interp: &mut Interpreter,
+    parts: Result<Value, RuntimeError>,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    let limit = args.first()?;
+    if !matches!(
+        limit.view(),
+        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+    ) {
+        return None;
+    }
+    Some(parts.and_then(|parts| interp.call_method_with_values(parts, "head", vec![limit.clone()])))
 }
 
 /// `Str.lines($limit, :$chomp = True)`: at most `$limit` lines.

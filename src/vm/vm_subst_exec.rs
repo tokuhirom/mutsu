@@ -120,7 +120,8 @@ impl Interpreter {
     ) -> Vec<(usize, usize, SubstMatchCaps)> {
         let first_only = op.nth.is_none() && op.x.is_none() && !op.global;
         let mut out = Vec::new();
-        let mut pos = op.start;
+        let first_at = crate::builtins::grapheme_index::char_position(target.text(), op.start);
+        let mut pos = first_at;
         // One target for the whole scan — see the note in `native_subst_regex`:
         // rebuilding it per match is what made `s:g///` quadratic (#8247).
         // Likewise one parse, while it stays valid (`ScanParseMemo`).
@@ -131,7 +132,7 @@ impl Interpreter {
         ) {
             // `:pos` anchors only the first match: nothing at the position is
             // no match at all.
-            if op.anchored && out.is_empty() && start != op.start {
+            if op.anchored && out.is_empty() && start != first_at {
                 break;
             }
             out.push((

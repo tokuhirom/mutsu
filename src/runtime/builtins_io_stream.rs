@@ -343,6 +343,10 @@ impl Interpreter {
         {
             return result;
         }
+        // A limit that is code (`words($text, * - 1)`) is the method's.
+        if let [text, limit] = args {
+            return self.call_method_with_values(text.clone(), "words", vec![limit.clone()]);
+        }
         Ok(Value::array(Vec::new()))
     }
 }

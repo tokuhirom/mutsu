@@ -84,7 +84,10 @@ impl Interpreter {
         // Positions are graphemes, like `substr` (codepoints used to be
         // counted here, so `"q\x[301]a".substr-eq("a", 1)` was False).
         let (text, idx) = crate::builtins::grapheme_index::str_and_index(&target);
-        let needle = positional[0].to_string_value();
+        let needle = match self.regex_str_coercion(&positional[0]) {
+            Some(text) => text?.to_string_value(),
+            None => positional[0].to_string_value(),
+        };
         let start = match positional.get(1) {
             None => 0,
             Some(pos) => {

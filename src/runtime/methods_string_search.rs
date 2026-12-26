@@ -136,6 +136,14 @@ impl Interpreter {
                 method_name, type_name
             )));
         }
+        // A regex is no `Cool`, and no candidate takes one.
+        if positional.first().is_some_and(Self::is_regex_like_value) {
+            return Err(super::methods_signature_errors::builtin_method_no_match(
+                &target,
+                method_name,
+                args,
+            ));
+        }
         let needle = positional
             .first()
             .map(|v| v.to_string_value())
