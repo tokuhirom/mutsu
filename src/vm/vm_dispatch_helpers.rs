@@ -1003,6 +1003,8 @@ impl Interpreter {
     ) -> bool {
         cf.code.links_frame_to_unit()
             && !cf.code.declared_in_block
+                // It runs in the composition scope its code object keeps.
+                && !cf.code.declared_in_role
                 && !crate::vm::vm_call_state_seed::depends_on_clone(&cf.code)
                 // The body resolves nothing through the env (#18083): no free
                 // variable and no lexical sub. A routine declared in a block

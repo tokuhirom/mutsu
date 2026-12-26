@@ -26,13 +26,14 @@ impl Interpreter {
         if self.declared_type_accepts(ty, &val)? {
             return self.coerced_element(ty, val);
         }
-        Err(self.element_refusal(container, None, ty, &val, false))
+        Err(self.element_refusal(container, None, ty, &val, false, None))
     }
 
     /// The error for `val`, which `container` (of element type `ty`) does not
     /// take as an element. A store blames the variable the container was
     /// declared as, else `var_name`, the variable subscripted, when that is an
-    /// `@` or `%` one; a `:=` is refused by the method that would bind.
+    /// `@` or `%` one; a `:=` is refused by the method that would bind. `index`
+    /// is the one position a store of a single element writes.
     // Cost: O(v), v = env bindings searched for the container's name.
     pub(super) fn element_refusal(
         &mut self,
@@ -41,9 +42,22 @@ impl Interpreter {
         ty: &str,
         val: &Value,
         bind: bool,
+        index: Option<&Value>,
     ) -> RuntimeError {
         let container = container.map(Value::deref_container);
         let container = container.as_ref().map(Value::descalarize);
+        if !bind && !matches!(container.map(Value::view), Some(ValueView::Hash(_))) {
+            let index = index
+                .and_then(crate::vm::vm_var_multidim_helpers::index_to_usize)
+                .filter(|_| {
+                    container.is_none_or(|array| {
+                        crate::runtime::utils::shaped_array_shape(array).is_none()
+                    })
+                });
+            if let Some(refusal) = self.native_element_refusal(ty, val, index) {
+                return refusal;
+            }
+        }
         if bind {
             return match container.map(Value::view) {
                 Some(ValueView::Array(..)) => self.bind_pos_refusal(container, val),
@@ -114,7 +128,7 @@ impl Interpreter {
         if self.declared_type_accepts(&ty, &bound)? {
             return self.coerced_bound_element(&ty, &bound);
         }
-        Err(self.element_refusal(Some(container), None, &ty, &bound, true))
+        Err(self.element_refusal(Some(container), None, &ty, &bound, true, None))
     }
 
     /// What `:=` binds to an element of type `ty` in place of `val`, which

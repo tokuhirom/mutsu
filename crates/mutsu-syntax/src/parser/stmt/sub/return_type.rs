@@ -133,6 +133,15 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
                 in_double = true;
                 idx += 1;
             }
+            // `--> Int ()`: the parentheses of a coercion are tight.
+            b'(' if paren_depth + bracket_depth + brace_depth == 0
+                && rest[..idx].ends_with(char::is_whitespace)
+                && rest[..idx]
+                    .trim_end()
+                    .ends_with(|c: char| c.is_alphanumeric() || c == ']') =>
+            {
+                break;
+            }
             b'(' => {
                 paren_depth += 1;
                 idx += 1;
