@@ -146,6 +146,15 @@ pub(crate) fn is_lazy(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
 /// cached so a later touch is served from the stored elements.
 // Cost: O(e), e = elements copied.
 fn cached_items(target: &Value) -> Option<Result<Vec<Value>, RuntimeError>> {
+    with_cached_items(target, <[Value]>::to_vec)
+}
+
+/// [`cached_items`] read in place by `read`.
+// Cost: O(1) plus `read`.
+fn with_cached_items<T>(
+    target: &Value,
+    read: impl FnOnce(&[Value]) -> T,
+) -> Option<Result<T, RuntimeError>> {
     let ValueView::Seq(items) = target.view() else {
         return None;
     };
@@ -155,7 +164,7 @@ fn cached_items(target: &Value) -> Option<Result<Vec<Value>, RuntimeError>> {
     // TODO: implement proper @-sigil parameter caching separately, and make
     // `.List` on an uncached Seq consume it (strict Raku semantics).
     items.mark_cache_requested();
-    Some(Ok(items.to_vec()))
+    Some(Ok(read(&items)))
 }
 
 /// `Seq.Slip`.
@@ -205,16 +214,13 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
     if !want_array && let Some(view) = lazy_gather_list_view(target) {
         return Some(Ok(view));
     }
-    cached_items(target).map(|items| {
-        items.map(|items| {
-            if want_array {
-                crate::runtime::utils::itemize_real_array_elements(Value::real_array(
-                    nil_to_any_items(items),
-                ))
-            } else {
-                Value::array(items)
-            }
-        })
+    if !want_array {
+        return cached_items(target).map(|items| items.map(Value::array));
+    }
+    let items = with_cached_items(target, |items| items.iter().map(fresh_element).collect());
+    items.map(|items: Result<Vec<Value>, _>| {
+        let items = Value::real_array(items?);
+        Ok(crate::runtime::utils::itemize_real_array_elements(items))
     })
 }
 
@@ -237,15 +243,31 @@ pub(crate) fn stored_element(item: Value) -> Value {
 pub(crate) fn nil_to_any_items(items: impl IntoIterator<Item = Value>) -> Vec<Value> {
     items
         .into_iter()
-        .map(|v| {
-            let v = stored_element(v);
-            if v.is_nil() {
-                Value::package(crate::symbol::wk::any())
-            } else {
-                v
-            }
-        })
+        .map(|v| nil_to_any(stored_element(v)))
         .collect()
+}
+
+/// [`nil_to_any_items`] for one element read in place: a container's value is
+/// copied without a copy of the container.
+// Cost: O(1).
+fn fresh_element(item: &Value) -> Value {
+    nil_to_any(
+        if item.is_container_ref() || item.is_hash_entry_ref_value() {
+            item.deref_container()
+        } else {
+            item.clone()
+        },
+    )
+}
+
+/// `Any` for a `Nil`, else the value itself.
+// Cost: O(1).
+fn nil_to_any(value: Value) -> Value {
+    if value.is_nil() {
+        Value::package(crate::symbol::wk::any())
+    } else {
+        value
+    }
 }
 
 fn list_value(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {

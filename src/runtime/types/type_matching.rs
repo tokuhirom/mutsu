@@ -1053,6 +1053,22 @@ impl Interpreter {
         {
             return ok;
         }
+        self.keeping_call_arg_sources(|this| {
+            this.subset_predicate_holds(constraint, subset, value, predicate_value, why)
+        })
+    }
+
+    /// Run the `where` of `subset`, spelled `constraint`, on `predicate_value`
+    /// (`value`, coerced to the base).
+    // Cost: O(1) plus the predicate's own body, compiled once.
+    fn subset_predicate_holds(
+        &mut self,
+        constraint: &str,
+        subset: &std::sync::Arc<SubsetDef>,
+        value: &Value,
+        predicate_value: Value,
+        why: &mut Option<Box<RuntimeError>>,
+    ) -> bool {
         // NOTE: the predicate's env effects must SURVIVE this check —
         // roast S12-subset/subtypes.t counts `$*call1++` side effects in
         // `where` blocks across `~~` checks. Do NOT snapshot/restore the
