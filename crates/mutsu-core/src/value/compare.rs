@@ -224,7 +224,12 @@ pub fn compare_as_text(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
             )
             || matches!(v.view(), ValueView::Num(n) if n.is_infinite())
     };
-    if undecided(a) || undecided(b) {
+    // A Set, Bag or Mix is the list of its pairs beside a list or a Hash.
+    let keyed = |v: &Value| v.is_quanthash() || matches!(v.view(), ValueView::Hash(_));
+    let as_pairs = |v: &Value, other: &Value| {
+        v.is_quanthash() && (keyed(other) || other.as_list_items().is_some())
+    };
+    if undecided(a) || undecided(b) || as_pairs(a, b) || as_pairs(b, a) {
         return None;
     }
     let (a_path, b_path) = (path(a), path(b));
