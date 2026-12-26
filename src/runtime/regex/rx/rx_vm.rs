@@ -469,15 +469,20 @@ impl Interpreter {
                         self.rx_ltm_order(program, table, (chars, pos), pkg, ltm_order, ltm_memo);
                         // Lower-ranked branches wait on the stack, the next-best
                         // on top; the best one is entered now.
-                        for &(i, _) in ltm_order[1..].iter().rev() {
-                            push_choice!(Choice::At {
-                                pc: table.pcs[i],
-                                pos,
-                                mark: mark!(),
-                            });
+                        // None at all: no branch can match here.
+                        if let Some(&(best, _)) = ltm_order.first() {
+                            for &(i, _) in ltm_order[1..].iter().rev() {
+                                push_choice!(Choice::At {
+                                    pc: table.pcs[i],
+                                    pos,
+                                    mark: mark!(),
+                                });
+                            }
+                            pc = table.pcs[best];
+                            true
+                        } else {
+                            false
                         }
-                        pc = table.pcs[ltm_order[0].0];
-                        true
                     }
                     // Cost: O(n + r) plus code run, n = subject length, r = result length;
                     // then O(w) to enter the yielded pattern, w = its registers. Outside

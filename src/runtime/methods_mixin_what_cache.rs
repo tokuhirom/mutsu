@@ -40,10 +40,7 @@ impl Interpreter {
         {
             return Ok(what.clone());
         }
-        let base_what = self.mixin_base_what(inner, mixins, args)?;
-        let base_type_name = base_what.to_string_value();
-        let key = crate::value::types::mixin_composition_key(&base_type_name, mixins);
-        let overrides = self.types.mixin_composition_overrides(key, mixins);
+        let (base_what, overrides) = self.mixin_composition(inner, mixins, args)?;
         let what = Value::mixin_parts(Arc::new(base_what), overrides);
         if let Some(key) = node_key {
             let memo = &mut self.caches.mixin_what_by_node;
@@ -70,9 +67,50 @@ impl Interpreter {
         if let Some(allo) = crate::value::types::allomorph_type_name(inner, mixins) {
             return Ok(Value::package(crate::symbol::Symbol::intern(&allo)));
         }
-        self.dispatch_what(inner.as_ref(), args.to_vec())
+        self.dispatch_own_what(inner.as_ref(), args.to_vec())
     }
 
+
+    /// The types between the mixin type object `what` and its base type, the
+    /// nearest first: each `but`/`does` application is a level of the MRO
+    /// (`Int+{R}+{S}`, `Int+{R}`, `Int`, ...).
+    // Cost: O(g * k log k), g = applications, k = keys of the mixin map.
+    pub(super) fn mixin_type_levels_below(&mut self, what: &Value) -> Vec<Value> {
+        let ValueView::Mixin(base, mixins) = what.view() else {
+            return Vec::new();
+        };
+        let mut later: Vec<(i64, String)> = mixins
+            .keys()
+            .filter_map(|key| key.strip_prefix(MetaNs::Role.prefix()))
+            .map(|role| (crate::value::types::role_application(mixins, role), role.to_string()))
+            .collect();
+        later.sort_unstable();
+        let base_name = base.to_string_value();
+        let mut rest = (**mixins).clone();
+        let mut levels = Vec::new();
+        while let Some((group, _)) = later.last().cloned() {
+            while later.last().is_some_and(|(at, _)| *at == group) {
+                let Some((_, role)) = later.pop() else { break };
+                for ns in [
+                    MetaNs::Role,
+                    MetaNs::RoleId,
+                    MetaNs::RoleSeq,
+                    MetaNs::RoleGroup,
+                    MetaNs::RoleTypeargs,
+                    MetaNs::RoleParam,
+                ] {
+                    rest.remove(ns.str_key_for_str(&role));
+                }
+            }
+            if later.is_empty() {
+                break;
+            }
+            let key = crate::value::types::mixin_composition_key(&base_name, &rest);
+            let overrides = self.types.mixin_composition_overrides(key, &rest);
+            levels.push(Value::mixin_parts(Arc::clone(base), overrides));
+        }
+        levels
+    }
 
     /// Derive a `Mixin` instance's composition key and resolve it to the
     /// shared cache entry, computing the base type name the same way
@@ -85,10 +123,55 @@ impl Interpreter {
         inner: &Arc<Value>,
         mixins: &crate::value::MixinOverrides,
     ) -> Result<crate::gc::Gc<crate::value::MixinOverrides>, RuntimeError> {
-        let base_what = self.mixin_base_what(inner, mixins, &[])?;
-        let base_type_name = base_what.to_string_value();
-        let key = crate::value::types::mixin_composition_key(&base_type_name, mixins);
-        Ok(self.types.mixin_composition_overrides(key, mixins))
+        Ok(self.mixin_composition(inner, mixins, &[])?.1)
+    }
+
+    /// The base type and the shared override node of a role-mixed value's
+    /// type. A routine declared `--> T` is `Sub+{Callable[T]}` before any
+    /// other role joins it: that role heads the node, so the type object is
+    /// one mixin over a plain type here as elsewhere.
+    // Cost: `mixin_base_what`, one composition-key build and a node probe.
+    fn mixin_composition(
+        &mut self,
+        inner: &Arc<Value>,
+        mixins: &crate::value::MixinOverrides,
+        args: &[Value],
+    ) -> Result<(Value, crate::gc::Gc<crate::value::MixinOverrides>), RuntimeError> {
+        let base_what = self.mixin_base_what(inner, mixins, args)?;
+        let returns_typed = match inner.view() {
+            ValueView::Sub(_) => true,
+            ValueView::Instance { class_name, .. } => {
+                crate::sym_in!(class_name, "Method" | "Submethod")
+            }
+            _ => false,
+        };
+        if returns_typed
+            && let ValueView::Mixin(base, composed) = base_what.view()
+            && matches!(base.view(), ValueView::Package(_))
+        {
+            let mut joined = mixins.clone();
+            for (key, value) in composed.iter() {
+                // The stamps order the roles: `Callable[T]` came first,
+                // whenever its composition was built.
+                let value = match value.as_int() {
+                    Some(stamp)
+                        if key.starts_with(MetaNs::RoleSeq.prefix())
+                            || key.starts_with(MetaNs::RoleGroup.prefix()) =>
+                    {
+                        Value::int(stamp - (1 << 60))
+                    }
+                    _ => value.clone(),
+                };
+                joined.insert(key.clone(), value);
+            }
+            let base = base.as_ref().clone();
+            let key = crate::value::types::mixin_composition_key(&base.to_string_value(), &joined);
+            let overrides = self.types.mixin_composition_overrides(key, &joined);
+            return Ok((base, overrides));
+        }
+        let key = crate::value::types::mixin_composition_key(&base_what.to_string_value(), mixins);
+        let overrides = self.types.mixin_composition_overrides(key, mixins);
+        Ok((base_what, overrides))
     }
 
     /// The type name a role-mixed value `target` (a `Mixin` over `inner` with
@@ -105,10 +188,22 @@ impl Interpreter {
         inner: &Arc<Value>,
         mixins: &crate::value::MixinOverrides,
     ) -> Result<String, RuntimeError> {
-        let overrides = self.mixin_instance_composition_overrides(inner, mixins)?;
-        Ok(match overrides.type_name() {
-            Some(renamed) => renamed.to_string(),
-            None => crate::value::types::what_type_name(target),
+        let (base, overrides) = self.mixin_composition(inner, mixins, &[])?;
+        if let Some(renamed) = overrides.type_name() {
+            return Ok(renamed.to_string());
+        }
+        // Only the type shows the `Callable[T]` of a declared return type.
+        let returns_typed = match inner.view() {
+            ValueView::Sub(_) => true,
+            ValueView::Instance { class_name, .. } => {
+                crate::sym_in!(class_name, "Method" | "Submethod")
+            }
+            _ => false,
+        };
+        Ok(if returns_typed {
+            crate::value::types::what_type_name(&Value::mixin_parts(Arc::new(base), overrides))
+        } else {
+            crate::value::types::what_type_name(target)
         })
     }
 

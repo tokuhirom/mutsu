@@ -2413,7 +2413,12 @@ impl Interpreter {
             (ValueView::Hash(items), ValueView::Nil) => Value::hash_with_data(items.clone()),
             (ValueView::Hash(items), ValueView::Array(keys, ..)) => {
                 let source = Value::hash_with_data(items.clone());
-                let default = self.typed_container_default(&source);
+                // A symbol a pseudo-stash lacks is `Nil`, in a slice as alone.
+                let default = if items.declared_type.as_deref() == Some("PseudoStash") {
+                    Value::NIL
+                } else {
+                    self.typed_container_default(&source)
+                };
                 Value::array(
                     keys.iter()
                         .map(|k| {

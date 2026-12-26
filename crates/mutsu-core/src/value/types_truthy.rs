@@ -256,6 +256,10 @@ impl Value {
             ValueView::Mixin(inner, mixins) => {
                 if let Some(bool_val) = mixins.get("Bool") {
                     bool_val.truthy()
+                } else if inner.is_regex_shape() {
+                    // The copy a role is mixed into has no topic to match
+                    // (rakudo's `Regex.Bool`); a wrapped regex is one.
+                    false
                 } else {
                     inner.truthy()
                 }

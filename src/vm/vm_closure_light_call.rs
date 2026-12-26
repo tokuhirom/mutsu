@@ -273,40 +273,19 @@ impl Interpreter {
         if kinds.named && (fill.is_none() || kinds.slip) {
             return None;
         }
-        // A `|slip` argument (`f(|$A[1..3])`) is spread into positionals
-        // exactly as the ordinary value call spreads it
-        // (`spread_call_args_by_syntax`), into a copy: the stack stays as it
-        // was until the call is admitted. A spread item the slip marked as a
-        // named argument (a Pair) declines.
-        // A call that leaves parameters out, or names them, is filled into one
-        // argument per parameter.
-        let spread = if kinds.slip {
-            Some(SpreadArgs::of(
-                code,
-                arg_sources_idx,
-                &self.stack[start..end],
-            )?)
-        } else if let Some(fill) = fill {
-            Some(SpreadArgs::fill(
-                fill,
-                code,
-                arg_sources_idx,
-                &self.stack[start..end],
-            )?)
-        } else {
-            None
-        };
-        // A call that takes an argument apart gets one per part as well.
-        let spread = match &param_syms.light_parts_params {
-            Some(parts) => Some(SpreadArgs::parts(
-                parts,
-                spread.as_deref().unwrap_or(&self.stack[start..end]),
-            )?),
-            None => spread,
-        };
+        // An argument spread, filled in, taken apart or packed goes into a
+        // copy: the stack stays as it was until the call is admitted.
+        let spread = SpreadArgs::lay_out(
+            self,
+            code,
+            param_syms,
+            (start, end),
+            (kinds.slip, arg_sources_idx),
+        )?;
         let laid_out = match (fill, &param_syms.light_parts_params) {
             (Some(fill), _) if !kinds.slip => Some(&*fill.params),
             (None, Some(parts)) => Some(&*parts.params),
+            (None, None) => param_syms.light_slurpy_params.as_ref().map(|s| &*s.params),
             _ => None,
         };
         let sources_any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
@@ -325,7 +304,7 @@ impl Interpreter {
             && let LightBind::Def(params) = admitted.bind
             && params
                 .iter()
-                .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep)
+                .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep && p.aggregate().is_none())
         {
             return None;
         }
@@ -598,9 +577,23 @@ impl Interpreter {
             // checks no implicit `Any` (a block's), as `self` handed to a
             // pointy block does.
             LightBind::Def(params) => {
-                params.iter().zip(args).all(|(p, a)| {
+                let types = if params.iter().any(|p| p.user_type().is_some()) {
+                    Some(self.light_closure_type_keys(data, cc)?)
+                } else {
+                    None
+                };
+                params.iter().zip(args).enumerate().all(|(i, (p, a))| {
                     if p.copy() && a.unwrap_varref().is_nil() {
                         return false;
+                    }
+                    // The parameters are the signature's, in order
+                    // (`light_call_param`).
+                    if p.user_type().is_some() {
+                        return (light_def_arg_is_object(a) || light_def_arg_is_plain_value(a))
+                            && types
+                                .as_ref()
+                                .and_then(|keys| keys.get(i)?.as_ref())
+                                .is_some_and(|key| self.light_nominal_arg_admitted(key, a));
                     }
                     if let Some(sigil) = p.aggregate() {
                         return self.light_call_takes_aggregate(p, sigil, a);
@@ -715,7 +708,14 @@ impl Interpreter {
                     super::vm_light_aggregate_params::light_aggregate_value(arg)
                 }
                 LightBind::Def(params) => {
-                    crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(params[i].bind(), arg)
+                    let mode = match params[i].user_type() {
+                        Some(name) if self.user_type_skips_item_wrap_sym(name) => {
+                            crate::vm::ScalarParamBind::Decont
+                        }
+                        Some(_) => crate::vm::ScalarParamBind::Itemize,
+                        None => params[i].bind(),
+                    };
+                    crate::vm::vm_scalar_param_bind::apply_scalar_param_bind(mode, arg)
                 }
                 LightBind::Placeholders => Self::itemize_scalar_store_value(arg),
                 LightBind::Legacy => Self::itemize_scalar_store_value(

@@ -2768,7 +2768,21 @@ impl Compiler {
                 if assigned_call.is_none() {
                     self.expect_late_writes_in(args);
                 }
+                let adverb_stash = (*name
+                    == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN))
+                .then(|| args.first())
+                .flatten()
+                .filter(|target| matches!(target, Expr::PseudoStash(_)));
                 for (i, arg) in args.iter().enumerate() {
+                    if let Some(stash) = adverb_stash {
+                        if i == 0 {
+                            self.compile_adverb_target(stash);
+                            continue;
+                        }
+                        if i == 2 {
+                            self.complete_adverb_target(stash);
+                        }
+                    }
                     if let Some((form, value)) = assigned_call
                         && i == value
                     {
