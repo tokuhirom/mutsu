@@ -303,6 +303,7 @@ pub(in crate::runtime::regex) fn pattern_contains_code(pattern: &RegexPattern) -
                 | RegexAtom::VarDecl { .. }
                 | RegexAtom::ClosureInterpolation { .. }
                 | RegexAtom::CodeInterp { .. } => true,
+                RegexAtom::Named(name) => name.spec().alias_case.is_some(),
                 RegexAtom::Group(p) | RegexAtom::CaptureGroup(p) => pattern_contains_code(p),
                 RegexAtom::Alternation(alts)
                 | RegexAtom::SequentialAlternation(alts)
@@ -611,7 +612,9 @@ impl Compiler {
                 }
                 self.ops.push(RxOp::CloseCapture { start, nested });
             }
-            RegexAtom::Named(_) => {
+            // `<y=$x>`, `<y={ code }>`: an interpolation (below) whose match
+            // is filed under a name.
+            RegexAtom::Named(name) if name.spec().alias_case.is_none() => {
                 let i = self.push_atom(&token.atom);
                 // A quantified call (`<x>*`) is the same frame call per
                 // iteration: committed under ratchet, and otherwise resumable,
@@ -740,7 +743,9 @@ impl Compiler {
                 self.has_code = true;
                 self.has_call = true;
             }
-            RegexAtom::CodeInterp { .. } | RegexAtom::ClosureInterpolation { .. } => {
+            RegexAtom::CodeInterp { .. }
+            | RegexAtom::ClosureInterpolation { .. }
+            | RegexAtom::Named(_) => {
                 // `$( … )` / `@( … )` / `<{ … }>`: the code yields a pattern (or
                 // a list of them) matched here, as a frame resumed on demand (so the
                 // program needs the frame-capable run loop); under ratchet the

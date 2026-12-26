@@ -333,6 +333,7 @@ impl Interpreter {
                 code,
                 list,
                 as_regex,
+                markless,
             } => {
                 return self
                     .regex_code_interp_ends_unrecorded(
@@ -343,7 +344,10 @@ impl Interpreter {
                         pos,
                         &RegexCaptures::default(),
                         pkg,
-                        ignore_case,
+                        super::regex_alias_var_call::InterpCallCase {
+                            ignore_case,
+                            ignore_mark: *markless,
+                        },
                     )
                     .pop()
                     .map(|(end, _)| end);

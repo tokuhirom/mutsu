@@ -143,7 +143,7 @@ fn method_decl_body_with_my(
         let sig_from = r;
         let (r, (pd, rt)) = super::super::sub::parse_routine_params(r)?;
         signature_start = Some((sig_from, r));
-        super::super::sub::validate_signature_params(&pd)?;
+        super::super::sub::validate_signature_params(&pd, sig_from)?;
         // In BUILD/TWEAK submethods, reject $.x (public accessor twigil) parameters
         // as X::Syntax::VirtualCall — the object is not fully constructed yet.
         if name == "BUILD" || name == "TWEAK" {

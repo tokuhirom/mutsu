@@ -1081,6 +1081,12 @@ impl Compiler {
                     self.compile_expr(block);
                 }
             }
+            Expr::Call { .. } if super::list_item_cells::kept_slice(expr).is_some() => {
+                if let Some(slice) = super::list_item_cells::kept_slice(expr) {
+                    self.compile_expr(slice);
+                    self.mark_trailing_index_as_invocant_ref(slice, false, true, false);
+                }
+            }
             Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
                 if let Some((list, cells)) = super::list_item_cells::listed_cells_call(expr) {
                     self.compile_expr(list);
@@ -1377,6 +1383,29 @@ impl Compiler {
             {
                 self.compile_expr(special);
                 self.code.emit(OpCode::Itemize);
+            }
+            // `do { @a[0, 1] }.map({ $_++ })`: the slice the block answers holds
+            // the elements' containers, as a slice before the dot does.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                sugar,
+            } if matches!(
+                target.peel_parens(),
+                Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Ternary { .. }
+            ) && let Some(target) = super::list_item_cells::answering_kept_slices(target) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(target),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: *modifier,
+                    quoted: *quoted,
+                    sugar: *sugar,
+                });
             }
             // The Slip of an array holds the element containers (#23277).
             Expr::MethodCall {
@@ -2098,30 +2127,6 @@ impl Compiler {
                     // is already a Bool (no further coercion needed).
                     let combined = acc.unwrap();
                     self.compile_expr(&combined);
-                    return;
-                }
-                // `[=] $a, $b, $c, 42` is a right-associative assignment reduce:
-                // `$a = ($b = ($c = 42))`. Rewrite into nested assignments so the
-                // values are written back through the variable containers.
-                if !is_scan
-                    && base_op == "="
-                    && let Expr::ArrayLiteral(items) = expr.as_ref()
-                    && items.len() >= 2
-                    && items[..items.len() - 1]
-                        .iter()
-                        .all(|e| matches!(e, Expr::Var(_)))
-                {
-                    let mut acc = items.last().unwrap().clone();
-                    for target in items[..items.len() - 1].iter().rev() {
-                        if let Expr::Var(name) = target {
-                            acc = Expr::AssignExpr {
-                                name: name.clone(),
-                                expr: Box::new(acc),
-                                is_bind: false,
-                            };
-                        }
-                    }
-                    self.compile_expr(&acc);
                     return;
                 }
                 // `[Z] @ = $value` is Raku's zip reduction over the freshly
