@@ -258,7 +258,9 @@ impl Interpreter {
                     .map(|bt| Self::backtrace_value_from_string_with_runtime(bt, true))
             });
             let outer = std::mem::take(&mut self.control.cue_catch);
+            self.control.handled_exceptions.push(exception.clone());
             let result = self.call_sub_value(catch, vec![exception]);
+            self.control.handled_exceptions.pop();
             self.control.cue_catch = outer;
             match result {
                 Err(ce) if ce.is_resume() => return Ok(Value::package(crate::symbol::wk::any())),

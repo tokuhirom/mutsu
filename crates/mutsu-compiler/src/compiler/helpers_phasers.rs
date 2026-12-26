@@ -396,7 +396,7 @@ impl Compiler {
                 match kind {
                     PhaserKind::Enter => enter_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo => {
-                        exit_ph.push((kind.clone(), Stmt::Block(body.clone())))
+                        exit_ph.push((kind.clone(), Self::loop_phaser_body(body, *bare)))
                     }
                     PhaserKind::First => first_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Next => next_ph.push(Self::loop_phaser_body(body, *bare)),

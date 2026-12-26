@@ -66,13 +66,26 @@ impl Interpreter {
                 return None;
             }
         }
+        let was_handled = target.is_failure_handled();
         if let Some(answer) =
             crate::builtins::method_table::failure::own_method(self, target, method, args)
         {
+            // The row threw an unhandled Failure: a control exception in it is
+            // for the CONTROL blocks.
+            if answer.is_err()
+                && !was_handled
+                && target.is_failure_handled()
+                && let Some(thrown) = self.throw_failed_control(target, true)
+            {
+                return Some(thrown.map(|()| Value::NIL));
+            }
             return Some(answer);
         }
         if target.is_failure_handled() || ANSWERED_UNHANDLED.contains(&method) {
             return None;
+        }
+        if let Some(thrown) = self.throw_failed_control(target, false) {
+            return Some(thrown.map(|()| Value::NIL));
         }
         Some(Err(crate::builtins::method_table::failure::explode(target)))
     }

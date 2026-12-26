@@ -90,7 +90,7 @@ impl Compiler {
     /// may return a container (`{$_}` returns its argument's), which the term
     /// then binds, so only these make its slot a readonly term (ADR-17376).
     // Cost: O(1).
-    fn term_rhs_is_value(expr: &crate::ast::Expr) -> bool {
+    pub fn term_rhs_is_value(expr: &crate::ast::Expr) -> bool {
         use crate::ast::Expr;
         use crate::token_kind::TokenKind;
         match expr {
@@ -211,6 +211,11 @@ impl Compiler {
             target_is_sigilless: false,
         });
         if Self::term_rhs_is_value(expr) {
+            // The term is the value; the bind above marked it as a `$x := 1`.
+            self.compile_stmt(&Stmt::MarkReadonly(
+                crate::term_names::term_key(name),
+                crate::ast::ReadonlyKind::ImmutableValue,
+            ));
             self.emit_term_readonly_mark(name, slot);
         }
     }

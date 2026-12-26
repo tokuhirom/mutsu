@@ -4886,9 +4886,15 @@ impl Interpreter {
                 // so the enclosing CATCH handler (or `try`) sees it, while a
                 // normal value remains on the stack as the block's return value.
                 if let Some(val) = self.stack.last()
-                    && let Some(err) = self.trailing_failure_error(val)
+                    && crate::value::failure_class::is_failure_value(&val.deref_container())
                 {
-                    return Err(err);
+                    let val = val.clone();
+                    if let Some(thrown) = self.throw_failed_control(&val, false) {
+                        return thrown;
+                    }
+                    if let Some(err) = self.trailing_failure_error(&val) {
+                        return Err(err);
+                    }
                 }
                 // Deliberately no `unhandled_failure_in_list_for_fatal` descent
                 // here: unlike a bare Failure (created directly in this frame,
@@ -5823,11 +5829,15 @@ impl Interpreter {
             // -- Given/When control --
             // Cost: O(g), g = open inline `given` scopes.
             OpCode::Proceed => {
-                return Err(self.proceed_error());
+                let signal = self.proceed_error();
+                self.note_control_raise_site(code, *ip);
+                return Err(signal);
             }
             // Cost: O(1).
             OpCode::Succeed => {
-                return Err(self.succeed_error(None));
+                let signal = self.succeed_error(None);
+                self.note_control_raise_site(code, *ip);
+                return Err(signal);
             }
             // Cost: O(1).
             OpCode::ReactDone => {
@@ -5839,6 +5849,7 @@ impl Interpreter {
                 // `whenever` callback often runs on a scheduler worker thread
                 // distinct from the one that started the react/supply.
                 self.note_control_raise();
+                self.note_control_raise_site(code, *ip);
                 if !crate::runtime::react_done_handler_depth::react_done_handler_in_scope() {
                     return Err(RuntimeError::react_done_signal());
                 }
@@ -6839,6 +6850,16 @@ impl Interpreter {
             // Cost: O(1) — a tag probe of the top of the stack; a Failure is
             // thrown as its own exception.
             OpCode::FatalizeCallResult => {
+                if let Some(top) = self.stack.last()
+                    && crate::value::failure_class::is_failure_value(&top.deref_container())
+                    && let top = top.clone()
+                    && let Some(thrown) = self.throw_failed_control(&top, true)
+                {
+                    self.sync_source_line(code, *ip);
+                    thrown?;
+                    *ip += 1;
+                    return Ok(());
+                }
                 // A routine returning an outer variable hands back its
                 // container; FATALIZE sees the value in it.
                 let failure = self.stack.last().and_then(|top| {
@@ -6970,6 +6991,13 @@ impl Interpreter {
                 } else {
                     val
                 };
+                // With no routine to leave, the exception is thrown here.
+                if !lexically_in_routine && self.throws_as_control(&val) {
+                    self.exception_control(&val, "throw")?;
+                    self.stack.push(Value::NIL);
+                    *ip += 1;
+                    return Ok(());
+                }
                 let mut err = self.runtime_error_from_exception_value(val, true);
                 if !lexically_in_routine {
                     err.control = None;

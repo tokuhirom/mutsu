@@ -1,5 +1,6 @@
-//! The `@!x = <list>` store lane: a whole-container assignment to an untyped
-//! private array attribute of the running method's `self`.
+//! The `@!x = <list>` store lane: a whole-container assignment to a private
+//! array attribute of the running method's `self`, untyped or with a nominal
+//! element type (`has Str @!x`) that every new element is exactly of.
 //!
 //! The general store (`exec_set_local_op_inner`) runs the full container
 //! cascade for it: the Seq/LazyList itemization rules, the typed-container
@@ -135,7 +136,7 @@ impl Interpreter {
         }
     }
 
-    /// Refill the untyped Array attribute at `slot` of `attributes` with the
+    /// Refill the Array attribute at `slot` of `attributes` with the
     /// list on top of the stack and pop it; the attribute's Array. `None`,
     /// with the stack as found, when the general store has to decide.
     // Cost: O(n), n = elements of the list.
@@ -157,7 +158,12 @@ impl Interpreter {
         let stored = if crate::gc::Gc::ptr_eq(&new_gc, &old_gc) {
             // `@!x = @!x`: the contents already are the container's.
             Value::array_with_kind(old_gc, ArrayKind::Array)
-        } else if super::vm_list_assign_contents::list_assign_plain(&new_gc, Some(&old_gc)) {
+        } else if super::vm_list_assign_contents::list_assign_plain(&new_gc, Some(&old_gc))
+            && old_gc
+                .value_type
+                .as_deref()
+                .is_none_or(|ty| self.elements_exactly(ty, &new_gc))
+        {
             crate::vm::vm_var_assign_ops::array_inplace_reassign(&old_gc, &new_gc, ArrayKind::Array)
         } else {
             return Ok(None);
@@ -165,6 +171,23 @@ impl Interpreter {
         self.stack.pop();
         self.types.record_build_attr_write(attributes, key);
         Ok(Some(stored))
+    }
+}
+
+impl Interpreter {
+    /// Whether every element of `items` is exactly of the built-in value type
+    /// `ty`, so that an `Array[ty]` keeps it as it is. No elements suit any
+    /// type; otherwise a type other than `Int`, `Str`, `Num` and `Bool` is the
+    /// general check's, as is a subclass, a type object or a program with a
+    /// subset under one of those names.
+    // Cost: O(n), n = elements.
+    fn elements_exactly(&self, ty: &str, items: &crate::value::ArrayData) -> bool {
+        items.is_empty()
+            || (matches!(ty, "Int" | "Str" | "Num" | "Bool")
+                && self.types.subsets_keep_core_names()
+                && items
+                    .iter()
+                    .all(|v| super::vm_var_assign_set_local::builtin_value_type_exact_named(ty, v)))
     }
 }
 
@@ -179,10 +202,11 @@ pub(super) fn plain_array_attr_ready(
     plain_array_attr_slot(attributes, layout_id, slot).is_some()
 }
 
-/// The storage key and the container of a [`AttrStoreKind::PlainArray`]
-/// slot `slot` of layout `layout_id`, when it holds a plain real `Array`
-/// with no element type and no default of its own (not a promoted cell, a
-/// tied instance, a lazy or shaped array).
+/// The storage key and the container of a [`AttrStoreKind::PlainArray`] or
+/// [`AttrStoreKind::TypedArray`] slot `slot` of layout `layout_id`, when it
+/// holds a plain real `Array` with no default of its own (not a promoted
+/// cell, a tied instance, a lazy or shaped array), whose element type is
+/// recorded on it exactly when the attribute declares one.
 // Cost: O(1): a read lock, a layout id compare, a slot load, and the array's
 // stripe once a second mutator thread exists.
 fn plain_array_attr_slot(
@@ -193,22 +217,23 @@ fn plain_array_attr_slot(
     crate::symbol::Symbol,
     crate::gc::Gc<crate::value::ArrayData>,
 )> {
-    let (key, held) = {
+    let (key, held, typed) = {
         let map = attributes.as_map();
         let layout = map.layout()?;
-        if layout.id() != layout_id
-            || map.has_undeclared()
-            || map.any_detach_on_store()
-            || layout.store_kind(slot) != AttrStoreKind::PlainArray
-        {
+        if layout.id() != layout_id || map.has_undeclared() || map.any_detach_on_store() {
             return None;
         }
-        (layout.key_at(slot), map.slot(slot)?.clone())
+        let typed = match layout.store_kind(slot) {
+            AttrStoreKind::PlainArray => false,
+            AttrStoreKind::TypedArray => true,
+            _ => return None,
+        };
+        (layout.key_at(slot), map.slot(slot)?.clone(), typed)
     };
     let _guard = LaneGuard::node(container_node_addr(&held)?)?;
     match held.view() {
         ValueView::Array(gc, ArrayKind::Array)
-            if gc.value_type.is_none()
+            if gc.value_type.is_some() == typed
                 && gc.declared_type.is_none()
                 && gc.default.is_none()
                 && gc.shape.is_none() =>

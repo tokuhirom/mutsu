@@ -328,4 +328,18 @@ impl Ctx {
         let at = text.match_indices(written).map(|(at, _)| at).find(ends)?;
         Some(from + u32::try_from(at).ok()?)
     }
+
+    /// Where the variable `written` last stands in the current statement
+    /// before `to`, the end of the group of variables that declares it.
+    // Cost: O(s), s = length of the statement.
+    pub(super) fn place_in_group(&self, written: &str, to: u32) -> Option<u32> {
+        let SrcSpan { from, .. } = self.statement;
+        let text = crate::parser::primary::span_text::span_text(SrcSpan { from, to })?;
+        let ends = |at: &usize| {
+            let next = text[at + written.len()..].chars().next();
+            next.is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+        };
+        let at = text.rmatch_indices(written).map(|(at, _)| at).find(ends)?;
+        Some(from + u32::try_from(at).ok()?)
+    }
 }
