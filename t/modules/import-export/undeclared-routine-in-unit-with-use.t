@@ -36,4 +36,11 @@ for 'use v6.d; sub ff($x) { print $x }; ff(1)' => '1',
     is $out, .value, "'{.key}' runs";
 }
 
+# mutsu runs on without a `Test::*` helper it cannot find (rakudo refuses the
+# `use`), and cannot tell what that module would have brought in.
+if $*RAKU.compiler.name eq 'mutsu' {
+    my ($out, $err) = run-code('use Test::NoSuchHelper; print 5; ff(1) if 0');
+    is $out, '5', 'the routine may be one of a missing Test helper';
+}
+
 done-testing;
