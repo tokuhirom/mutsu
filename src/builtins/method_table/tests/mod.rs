@@ -312,6 +312,12 @@ fn every_row_is_reached_and_answers() {
             {
                 continue;
             }
+            // A `Match` has a row of its own, which asks the `Str` its class
+            // may declare and is found through the interpreter
+            // (`regex_match::late_answer`).
+            if row.owner == "Mu" && row.name == "gist" && matches!(shape, DispatchShape::Match) {
+                continue;
+            }
             // `platform-library-name` is `Distribution::Resource`'s, a class that
             // shares the IoPath rows: a plain IO::Path sample declines it.
             if row.owner == "IO::Path" && row.name == "platform-library-name" {
