@@ -6,7 +6,7 @@ impl Interpreter {
     /// compiler. Each entry is `[display-key, bare-name, depth, slot]`; a
     /// non-negative slot is live in this frame, while an outer-frame entry is
     /// resolved through the same captured lexical path as `GetOuterVar`.
-    // Cost: O(s + v + r), s = selected lexical entries, v = env overlay entries, r = visible routines.
+    // Cost: O(s + v + r), s = selected lexical entries, v = env overlay entries, r = visible routines (and, from 6.e, the package's symbols).
     pub(in crate::vm) fn exec_get_lexical_stash_op(
         &mut self,
         code: &CompiledCode,
@@ -209,6 +209,7 @@ impl Interpreter {
             .add_merged_module_packages(merged_modules, &mut entries);
         match own_imports {
             None => {
+                self.add_package_variables_in_scope(&mut entries);
                 self.add_visible_routines_to_pseudo_stash(&mut entries);
                 // Every scope still open sees what its imports bound only in
                 // their sets (an `EVAL`'s `sub EXPORT` hook routine).
