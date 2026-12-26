@@ -341,6 +341,7 @@ impl Compiler {
         sub_compiler.code.declared_in_routine = self.is_routine || self.lexically_in_routine;
         sub_compiler.is_routine = true;
         sub_compiler.lexically_in_routine = true;
+        sub_compiler.in_role_code = self.in_role_code;
         sub_compiler.routine_top_stmt = true;
         sub_compiler.definite_return_marks_nested = Self::definite_return_marks_nested(return_type);
         // ADR-0059 Slice 2: the bare tail of an `is rw`/`is raw` routine is
@@ -677,6 +678,7 @@ impl Compiler {
         // channel (the closure paths already read `CompiledCode::source_line`).
         sub_compiler.code.source_line = self.last_source_line;
         sub_compiler.code.declared_in_routine = self.is_routine || self.lexically_in_routine;
+        sub_compiler.code.declared_in_role = self.in_role_code;
         // ADR-12529 phase 3: declared outside every routine and closure body,
         // so the program scope is this routine's lexical outer. A role body is
         // a scope between the two, as for a role method (#19980).
@@ -1674,6 +1676,7 @@ impl Compiler {
         let closure_id = super::compile_session::mint();
         let closure_package = format!("{}::&<closure>/{}", self.current_package, closure_id);
         // Preserve the enclosing package for $?PACKAGE resolution.
+        sub_compiler.in_role_code = self.in_role_code;
         // If the parent already has an enclosing_package, propagate it;
         // otherwise use the parent's current_package.
         sub_compiler.enclosing_package = Some(

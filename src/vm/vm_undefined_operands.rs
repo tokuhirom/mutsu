@@ -125,6 +125,8 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
+        let right = self.fetch_proxy_operand(right)?;
+        let left = self.fetch_proxy_operand(left)?;
         self.require_infix_operands(op, &left, &right)?;
         refuse_lazy_operand(&left)?;
         refuse_lazy_operand(&right)?;

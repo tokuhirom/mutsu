@@ -207,7 +207,9 @@ impl Interpreter {
         // not re-intern it: `CompiledFunction::package_sym` is interned once per
         // routine, and `fn_package_sym` once per call above (#7736).
         let (def_package, def_package_sym): (&str, Symbol) =
-            if !cf.package.is_empty() && !cf.package_is_routine_scoped() {
+            if let Some(scope) = self.composition_scope_of(cf, fn_package_sym) {
+                (scope.as_str(), scope)
+            } else if !cf.package.is_empty() && !cf.package_is_routine_scoped() {
                 (cf.package.as_str(), cf.package_sym())
             } else {
                 (fn_package, fn_package_sym)
