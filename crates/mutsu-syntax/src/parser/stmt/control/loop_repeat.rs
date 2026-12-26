@@ -393,8 +393,11 @@ fn repeat_condition_first(r: &str, until: bool) -> PResult<'_, Stmt> {
     let (r, mut block) = super::parsed_block::parsed_block(start, r, BlockParams::None)?;
     let (r, _) = ws(r)?;
     let (r, _) = opt_char(r, ';');
+    let several = params_def.len() > 1;
     let repeat_param = param.or_else(|| params.into_iter().next());
-    if let Some(name) = repeat_param {
+    if several {
+        block.params = BlockParams::List(params_def);
+    } else if let Some(name) = repeat_param {
         refuse_placeholder(&block.body, &name)?;
         block.params = BlockParams::Topic {
             def: Some(Box::new(

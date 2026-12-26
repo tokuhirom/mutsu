@@ -14600,7 +14600,8 @@ impl CompiledCode {
             // enclosing scope's `&`-locals up to and including its own
             // parameters (declared before the body starts compiling), so
             // man-or-boy.t's captured `&x1` parameter is still recognized here.
-            if let Some(idx) = Self::op_code_var_read_const_idx(op)
+            if !self.outer_code_var_names.is_empty()
+                && let Some(idx) = Self::op_code_var_read_const_idx(op)
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(idx as usize).map(Value::view)
                 // An operator-named lexical (`&infix:<cmp>`, a parameter or a

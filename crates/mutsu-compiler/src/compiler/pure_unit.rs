@@ -24,6 +24,9 @@ impl Compiler {
     // Cost: O(1).
     pub fn begin_reused_unit(&mut self) {
         self.code = Self::new_chunk();
+        // A one-expression unit fits; growing step by step reallocates both.
+        self.code.ops.reserve(16);
+        self.code.op_lines.reserve(16);
     }
 
     /// [`Compiler::compile`] for a pure-expression unit: no declaration
