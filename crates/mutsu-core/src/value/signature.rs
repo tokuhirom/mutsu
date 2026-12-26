@@ -552,6 +552,7 @@ pub fn sig_param_from_named_args(
         type_constraint: Some("Any".to_string()),
         ..Default::default()
     };
+    let mut mandatory = false;
     for arg in args {
         let ValueView::Pair(key, value) = arg.view() else {
             continue;
@@ -593,11 +594,18 @@ pub fn sig_param_from_named_args(
                 p.optional_marker = optional;
                 p.required = !optional;
             }
+            "mandatory" => mandatory = value.truthy(),
             "named" => p.named = value.truthy(),
             "slurpy" => p.slurpy = value.truthy(),
             "multi_invocant" | "multi-invocant" => p.multi_invocant = value.truthy(),
             _ => {}
         }
+    }
+    // A named parameter is optional unless it is `:mandatory`.
+    if p.named {
+        p.required = mandatory;
+    } else if mandatory {
+        p.required = true;
     }
     p
 }
