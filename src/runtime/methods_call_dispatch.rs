@@ -270,6 +270,9 @@ impl Interpreter {
         {
             return result;
         }
+        if method == "CALL-ME" && Self::is_regex_like_value(&target) {
+            return Err(super::refused_argument::regex_called_directly(&args));
+        }
         // A `Mixin` reaches the rows of the roles mixed into it ahead of its
         // inner value's (ADR-11276, #11276): `X::Promise::Broken`,
         // `X::React::Died` and `X::Await::Died`, composed into the exception

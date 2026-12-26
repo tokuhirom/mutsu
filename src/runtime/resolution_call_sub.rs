@@ -1206,7 +1206,12 @@ impl Interpreter {
                 "Code object has no compiled body",
             ));
         }
-        Err(RuntimeError::new("Callable expected"))
+        // A type coerces its argument, and any other value is called through
+        // its `CALL-ME`, or lacks one.
+        if matches!(func.view(), ValueView::Package(_)) {
+            return self.vm_call_on_value(func, args, None);
+        }
+        self.try_compiled_method_or_interpret(func, "CALL-ME", args)
     }
 }
 

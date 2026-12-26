@@ -97,6 +97,10 @@ fn object_arg(method: Symbol, at: usize) -> Option<ObjectArg> {
         Some(Reads(&["Numeric", "UInt"]))
     } else if crate::sym_in!(method, "roll") {
         Some(Reads(&["Numeric", "Int"]))
+    } else if crate::sym_in!(method, "exp") {
+        Some(Reads(&["Numeric"]))
+    } else if crate::sym_in!(method, "roots") {
+        Some(CoolParameter("$n"))
     } else if crate::sym_in!(method, "rotate") {
         Some(CoolParameter("$rotate"))
     } else if crate::sym_in!(method, "batch") {
