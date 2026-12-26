@@ -12,6 +12,7 @@ use crate::ast::parsed::{CompoundAssign, CompoundMeta, ParsedExpr};
 // Cost: O(1).
 fn operator(node: &CompoundAssign) -> Result<CompoundAssignOp, PError> {
     compound_assign_op_from_name(&node.op)
+        .or_else(|| CompoundAssignOp::from_op_name(&node.op))
         .ok_or_else(|| PError::expected("compound assignment operator"))
 }
 
@@ -33,7 +34,6 @@ pub fn lower_compound_expression_with(
 ) -> Result<Expr, PError> {
     match node.meta {
         CompoundMeta::Reverse => return Ok(lower_reverse(node)),
-        CompoundMeta::Set => return lower_set(node),
         CompoundMeta::TopicDotty => return Ok(topic_dotty_expression(node.source)),
         CompoundMeta::Dotty => {
             return Ok(lower_dotty(node, false, is_term));
@@ -414,18 +414,6 @@ fn topic_dotty_expression(mut call: Expr) -> Expr {
         expr: Box::new(call),
         is_bind: false,
     }
-}
-
-/// `TARGET (|)= SOURCE`: the marker over the set operator's expansion.
-// Cost: O(n), n = size of the target and source.
-fn lower_set(node: CompoundAssign) -> Result<Expr, PError> {
-    let set_tok = set_op_from_spelling(&node.op).ok_or_else(|| PError::expected("set operator"))?;
-    Ok(preserve_set_compound_assign(
-        node.target,
-        &node.op,
-        set_tok,
-        node.source,
-    ))
 }
 
 /// `TARGET (|)= SOURCE`, kept in its RakuAST shape for the conversion. `spelling` is the set operator as written.

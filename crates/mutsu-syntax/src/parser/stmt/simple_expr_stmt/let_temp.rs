@@ -45,9 +45,7 @@ fn let_compound_assign_stmt<'a>(
     full_name: String,
     is_temp: bool,
 ) -> Option<PResult<'a, Stmt>> {
-    if !rest.starts_with(".=")
-        && crate::parser::stmt::assign::parse_compound_assign_op(rest).is_none()
-    {
+    if !compound_assignment_follows(rest) {
         return None;
     }
     Some((|| {
@@ -61,6 +59,17 @@ fn let_compound_assign_stmt<'a>(
             )?,
         )
     })())
+}
+
+/// Whether `rest` starts with `.=`, `+=`, `(|)=`, `mod=` or another compound
+/// assignment operator.
+// Cost: O(k), k = number of operators tried.
+fn compound_assignment_follows(rest: &str) -> bool {
+    use crate::parser::stmt::assign;
+    rest.starts_with(".=")
+        || assign::parse_compound_assign_op(rest).is_some()
+        || assign::parse_set_compound_assign_op(rest).is_some()
+        || assign::parse_custom_compound_assign_op(rest).is_some()
 }
 
 /// A `let`/`temp` of one subscripted element, `@a[i]`, `%h<k>` or `%h{EXPR}`,
@@ -111,8 +120,7 @@ fn let_subscript_stmt<'a>(
         // Net::HTTP): save the element, then run the whole assignment as an
         // ordinary expression, the lowering `let_compound_assign_stmt` uses
         // for a plain variable.
-        if r.starts_with(".=") || crate::parser::stmt::assign::parse_compound_assign_op(r).is_some()
-        {
+        if compound_assignment_follows(r) {
             let (r, assign_expr) = expression(var_start)?;
             let element =
                 crate::ast::temporize::element_expr(full_name, &index, is_positional, spelling);
@@ -159,9 +167,7 @@ fn operand_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
     let (after, operand) = crate::parser::expr::precedence::power_operand(input)?;
     let (after, _) = ws(after)?;
     let target = crate::ast::temporize::operand_target(operand);
-    if after.starts_with(".=")
-        || crate::parser::stmt::assign::parse_compound_assign_op(after).is_some()
-    {
+    if compound_assignment_follows(after) {
         let (rest, assignment) = expression(input)?;
         return parse_statement_modifier(
             rest,

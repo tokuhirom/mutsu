@@ -12,6 +12,40 @@
 
 use super::*;
 
+/// Set once a method named `Str` is wrapped. The probes that let a pure
+/// renderer write a list have no interpreter to ask.
+static STR_WRAPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a method named `Str` was ever wrapped in this process.
+// Cost: O(1), one relaxed load.
+pub(crate) fn str_is_wrapped() -> bool {
+    STR_WRAPPED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Records that `method` was wrapped.
+// Cost: O(1).
+pub(crate) fn note_wrapped_method(method: &str) {
+    if method == "Str" {
+        STR_WRAPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether the built-in `gist` of `value` is its `Str`, so that a wrapper of
+/// `Str` shows in it.
+// Cost: O(1).
+fn gist_calls_str(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Rat(..)
+        | ValueView::FatRat(..)
+        | ValueView::Num(_)
+        | ValueView::Complex(..) => true,
+        ValueView::Instance { class_name, .. } => crate::sym_in!(class_name, "Date" | "DateTime"),
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// Run `method` on `invocant`, an instance of the built-in class
     /// `class_name`, through its `.wrap` chain, if it has one. `None` when the
@@ -44,6 +78,13 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let Some((class_name, chain)) = self.builtin_value_wrap_chain(target, method_sym) else {
+            if method_sym == crate::symbol::wk::gist()
+                && args.is_empty()
+                && str_is_wrapped()
+                && gist_calls_str(target)
+            {
+                return self.try_builtin_value_method_wrap(target, crate::sym!("Str"), args);
+            }
             // The gist of a list holds the ones of its elements, which the
             // pure renderer reads without a call.
             return (method_sym == crate::symbol::wk::gist()
@@ -60,7 +101,7 @@ impl Interpreter {
     /// has to ask for the one of each value.
     // Cost: O(1).
     pub(crate) fn gist_is_wrapped(&self) -> bool {
-        self.types.registry().method_name_ever_wrapped("gist")
+        str_is_wrapped() || self.types.registry().method_name_ever_wrapped("gist")
     }
 
     /// What the wrapped built-in `method` (`gist`, `Str`) answers for `value`,
@@ -72,11 +113,14 @@ impl Interpreter {
         value: &Value,
         method_sym: Symbol,
     ) -> Option<Result<String, RuntimeError>> {
-        if !self
-            .types
-            .registry()
-            .method_name_ever_wrapped(method_sym.as_str())
-        {
+        let wrapped = if method_sym == crate::symbol::wk::gist() {
+            self.gist_is_wrapped()
+        } else {
+            self.types
+                .registry()
+                .method_name_ever_wrapped(method_sym.as_str())
+        };
+        if !wrapped {
             return None;
         }
         let answer = self.try_builtin_value_method_wrap(value, method_sym, &[])?;
@@ -93,7 +137,15 @@ impl Interpreter {
     ) -> Option<Result<String, RuntimeError>> {
         let gist = crate::symbol::wk::gist();
         let element = element.deref_container();
-        let (class_name, chain) = self.builtin_value_wrap_chain(&element, gist)?;
+        let Some((class_name, chain)) = self.builtin_value_wrap_chain(&element, gist) else {
+            // The bypass of a running wrapper is for the outermost list only.
+            self.dispatch
+                .dispatcher_wrap_bypass
+                .take_if(|(method, ..)| method == "gist");
+            return (str_is_wrapped() && gist_calls_str(&element))
+                .then(|| self.wrapped_rendering(&element, crate::sym!("Str")))
+                .flatten();
+        };
         let answer = self.run_builtin_method_wrap(&class_name, &element, "gist", &[], &chain);
         Some(answer.map(|text| text.to_string_value()))
     }

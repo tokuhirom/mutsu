@@ -43,6 +43,8 @@ pub enum CompoundAssignOp {
     JuncAny,
     JuncAll,
     JuncOne,
+    /// `(|)=`, `∪=`, ...
+    Set(super::set::SetAssignOp),
 }
 
 impl CompoundAssignOp {
@@ -123,6 +125,7 @@ impl CompoundAssignOp {
             CompoundAssignOp::JuncAny => "|=",
             CompoundAssignOp::JuncAll => "&=",
             CompoundAssignOp::JuncOne => "^=",
+            CompoundAssignOp::Set(op) => op.symbol(),
         }
     }
 
@@ -167,7 +170,7 @@ impl CompoundAssignOp {
             "?|" => Some(CompoundAssignOp::BoolBitOr),
             "?^" => Some(CompoundAssignOp::BoolBitXor),
             "^^" => Some(CompoundAssignOp::XorXor),
-            _ => None,
+            _ => super::set::SetAssignOp::from_spelling(name).map(CompoundAssignOp::Set),
         }
     }
 
@@ -214,6 +217,7 @@ impl CompoundAssignOp {
             CompoundAssignOp::JuncAny => TokenKind::Pipe,
             CompoundAssignOp::JuncAll => TokenKind::Ampersand,
             CompoundAssignOp::JuncOne => TokenKind::Caret,
+            CompoundAssignOp::Set(op) => op.token_kind(),
         }
     }
 }
@@ -233,6 +237,7 @@ impl CompoundAssignOp {
 /// plus a branch, and so the LHS expression is evaluated exactly once.
 fn autoviv_compound_lhs(lhs: Expr, op: CompoundAssignOp) -> Expr {
     let identity = match op {
+        CompoundAssignOp::Set(set) => return autoviv_set_compound_lhs(lhs, &set.token_kind()),
         CompoundAssignOp::Add
         | CompoundAssignOp::Sub
         | CompoundAssignOp::BitOr

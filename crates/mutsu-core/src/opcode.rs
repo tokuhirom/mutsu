@@ -10012,6 +10012,10 @@ pub struct CompiledCode {
     /// The same twin of a block that ends in a subscript of its topic
     /// (`{ $_[0] }`), which only a list or hash topic may run.
     pub topic_element_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// The same twin of a block that puts its topic in a list literal
+    /// (`{ ($_, 1) }`), which only a caller that knows whether the topic has a
+    /// container may run.
+    pub topic_list_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// The same twin of a block that calls methods, which only a call of the
     /// block runs; settled by its first call with one argument.
     pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
@@ -11264,6 +11268,7 @@ impl CompiledCode {
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
             topic_call_code: std::sync::OnceLock::new(),
+            topic_list_code: std::sync::OnceLock::new(),
             topic_in_last_slot: false,
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
