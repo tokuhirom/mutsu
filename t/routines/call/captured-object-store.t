@@ -3,7 +3,7 @@ use Test;
 # `$f = X.new` to a variable a nested sub or a closure captured writes the
 # object through the variable's cell, like a number or a string (#23855).
 
-plan 22;
+plan 32;
 
 my class Field { has $.text is rw = ''; method add($t) { $!text ~= $t; self } }
 my class Other { }
@@ -103,4 +103,55 @@ is parse('x')[0], 'x', 'a second call has a variable of its own';
     is $o.text, 'y', 'a subset accepts the object';
     throws-like { set(Field.new) }, X::TypeCheck::Assignment, 'and refuses one';
     is $o.text, 'y', 'which leaves the variable alone';
+}
+
+# --- a typed variable: the cell checks what is assigned ---
+{
+    sub f($v) {
+        my Str $s = 'a';
+        my sub set() { $s = $v }
+        set();
+        $s
+    }
+    is f('b'), 'b', 'a string to a Str variable';
+    throws-like { f(1) }, X::TypeCheck::Assignment, 'a number to it',
+        message => /'$s'/;
+    is f('c'), 'c', 'a string again';
+}
+
+{
+    sub f($v) {
+        my int8 $i = 1;
+        my Int() $c = 1;
+        my &set = { $i = $v; $c = "$v"; ($i, $c) };
+        set()
+    }
+    is f(5), (5, 5), 'a narrow native and a coercing variable';
+    is f(300), (44, 300), 'the narrow one wraps';
+}
+
+{
+    sub outer() {
+        my Int $n = 1;
+        my sub set($v) { ($n = $v) + 1 }
+        inner(&set);
+        $n
+    }
+    sub inner(&set) { my Str $n = 'mine'; set(41); $n = 'still'; $n }
+    is outer(), 41, 'a caller has a variable of the same name and another type';
+}
+
+{
+    my class Source { method Num { 1.5e0 } }
+    my Str(Num(Source)) $c;
+    throws-like { $c = 42 }, X::TypeCheck::Assignment, 'a value no coercion takes';
+    my &set = -> $v { $c = $v };
+    set(Source.new);
+    is $c, '1.5', 'a coerced object';
+    my subset Pos of Int() where * > 0;
+    my Pos $p = 1;
+    my &setp = -> $v { $p = $v };
+    setp(7);
+    is $p, 7, 'a coercing subset';
+    dies-ok { setp(-7) }, 'refuses a value';
 }

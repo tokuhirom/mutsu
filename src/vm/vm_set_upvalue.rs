@@ -32,7 +32,8 @@ impl Interpreter {
     ///   Proxy to fetch, a lazy value, `Nil` and its default);
     /// - the name may carry by-name metadata the cascade acts on: an
     ///   escaping `our` capture, a package `our` scalar, a pending alias
-    ///   bind, an atomic variable, a type constraint, a sigilless alias or
+    ///   bind, an atomic variable, a type the value is not exactly of, a
+    ///   sigilless alias or
     ///   readonly marker, a recorded alias of the name, fatal mode.
     // Cost: O(1).
     pub(super) fn exec_set_upvalue_cell_store(
@@ -85,7 +86,17 @@ impl Interpreter {
         if !self.stack.last().is_some_and(is_inert_cell_payload) {
             return Ok(false);
         }
-        if !self.captured_name_is_plain(name, sym) {
+        // A type the name may carry is this cell's own (ADR-19693 D1) when the
+        // cell records one that the value is exactly of. Any other value may
+        // be coerced or refused, which the by-name store words.
+        let constraint = crate::value::lookup_cell_constraint_unless_trivial(&arc);
+        if !self.captured_name_is_plain_but_for_type(name, sym)
+            || (crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym)
+                && !(self.types.subsets_keep_core_names()
+                    && constraint
+                        .as_deref()
+                        .is_some_and(|c| self.stack.last().is_some_and(|v| is_exactly_of(c, v)))))
+        {
             return Ok(false);
         }
         let plain_content = match arc.published_value() {
@@ -123,9 +134,7 @@ impl Interpreter {
             None => self.check_readonly_for_modify_sym(name, sym)?,
         }
         let v = self.stack.pop().unwrap_or(Value::NIL);
-        let v = if arc.readonly_kind().is_none()
-            && crate::value::lookup_cell_constraint_unless_trivial(&arc).is_none()
-        {
+        let v = if arc.readonly_kind().is_none() && constraint.is_none() {
             v
         } else {
             self.coerce_container_cell_store(&arc, v)?
@@ -161,5 +170,25 @@ impl Interpreter {
             same,
             "captured cell store: the by-name binding of `{name}` is not the captured cell"
         );
+    }
+}
+
+/// Whether `value` is of exactly the type `constraint` names, a builtin value
+/// type or a class, with nothing else to check: storing it changes nothing.
+// Cost: O(n), n = the length of the type's name.
+fn is_exactly_of(constraint: &crate::value::CellConstraint, value: &Value) -> bool {
+    if constraint.where_check.is_some() || constraint.hook.is_some() {
+        return false;
+    }
+    match constraint.ty.as_str() {
+        "int" | "int64" => value.as_int().is_some(),
+        "num" | "num64" => value.as_num().is_some(),
+        "str" => value.is_str_value(),
+        ty => {
+            super::vm_var_assign_set_local::builtin_value_type_exact_named(ty, value)
+                || value
+                    .plain_instance_class()
+                    .is_some_and(|class| class.with_str(|name| name == ty))
+        }
     }
 }
