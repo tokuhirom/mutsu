@@ -609,6 +609,7 @@ impl Interpreter {
             // one (`-> $n { func $n }` inside `.map({ ... })`, #12384).
             compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
             compiler.seed_enclosing_terms_from(origin);
+            compiler.seed_written_types_from(origin);
             compiler.seed_enclosing_variables_from(origin);
             compiler.seed_lexical_import_chain_from(origin);
             // The package the block was written in, as its own closure

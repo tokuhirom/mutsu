@@ -231,8 +231,14 @@ impl Interpreter {
                     && crate::runtime::types::is_failure_value(value)
                 {
                     // A conversion that answered a Failure stored it.
-                } else if !self.declared_type_accepts(&constraint, value)?
-                    && !self.is_container_subclass(&constraint)
+                } else if !self.declared_type_accepts(
+                    // The declaration stored a lexical type under its
+                    // registered name: a plain one is the outermost type.
+                    self.written_type_spelling(&constraint, &constraint)
+                        .as_deref()
+                        .unwrap_or(&constraint),
+                    value,
+                )? && !self.is_container_subclass(&constraint)
                 {
                     // Rakudo raises a typed X::TypeCheck::Assignment here (with
                     // the `expected X but got Y (repr)` wording), not an

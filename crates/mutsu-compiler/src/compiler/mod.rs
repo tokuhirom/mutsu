@@ -1228,6 +1228,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outer_types;
 mod outer_words;
 mod outside_scopes;
 mod own_pad_write;
@@ -2272,6 +2273,10 @@ pub struct Compiler {
     /// lexical block like `constant_vars_in_scope`, and handed to nested
     /// closure compilers by `inherit_enclosing_scopes`.
     lexical_type_shadows: std::collections::HashSet<String>,
+    /// Those of [`Self::lexical_type_shadows`] that a term of an enclosing
+    /// scope is spelled like (`constant A`): the term may still be bound where
+    /// the type is read.
+    types_over_terms: std::collections::HashSet<String>,
     /// The sigil-less bindings (`my \x`) and constants that a type or an enum
     /// key declared in an open block hides. Leaving the block brings them back.
     hidden_terms: Vec<(String, term_constants::HiddenTerm)>,
@@ -2926,6 +2931,7 @@ impl Compiler {
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
+            types_over_terms: std::collections::HashSet::new(),
             hidden_terms: Vec::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
@@ -4204,6 +4210,8 @@ impl Compiler {
             .copied()
             .collect();
         sub.outer_routine_names = self.outer_routine_names.clone();
+        sub.types_over_terms
+            .extend(self.types_over_terms.iter().cloned());
         sub.lexical_type_shadows
             .extend(self.lexical_type_shadows.iter().cloned());
         sub.use_declared_names

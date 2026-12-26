@@ -70,7 +70,11 @@ impl Interpreter {
                 // Copy-on-write snapshot: the classes this declaration adds are
                 // the keys missing from it if the declaration dies.
                 let classes_before = self.types.registry().classes.clone();
-                match self.exec_register_class_op(code, plan_idx, compiled_fns) {
+                let hidden =
+                    self.bind_outer_types(&code.class_decl_plans[plan_idx as usize].outer_types);
+                let registered = self.exec_register_class_op(code, plan_idx, compiled_fns);
+                self.restore_hidden_types(hidden);
+                match registered {
                     Ok(()) => {
                         // A lexical (`my`) class is not in GLOBAL: no session
                         // could see it anyway (#17642).
@@ -91,7 +95,11 @@ impl Interpreter {
                 let _decl = crate::runtime::world_decl_lock::enter(
                     &code.role_decl_plans[plan_idx as usize] as *const _ as usize,
                 );
-                match self.exec_register_role_op(code, plan_idx, compiled_fns) {
+                let hidden =
+                    self.bind_outer_types(&code.role_decl_plans[plan_idx as usize].outer_types);
+                let registered = self.exec_register_role_op(code, plan_idx, compiled_fns);
+                self.restore_hidden_types(hidden);
+                match registered {
                     Ok(()) => {
                         let plan = &code.role_decl_plans[plan_idx as usize];
                         if !plan.is_lexical {
@@ -331,6 +339,7 @@ impl Interpreter {
         // `docs/adr/0019-compiled-declarations-and-unified-method-dispatch.md`.
         let f5_gen_before = self.types.registry().method_generation;
         if let Some(crate::opcode::CompiledClassDeclPlan {
+            outer_types: _,
             name,
             name_is_prequalified,
             name_chunk,
@@ -1957,6 +1966,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         if let Some(crate::opcode::CompiledRoleDeclPlan {
+            outer_types: _,
             name,
             name_is_prequalified,
             type_params,

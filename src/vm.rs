@@ -953,6 +953,7 @@ mod vm_spec_substr;
 mod vm_spec_try;
 mod vm_uni_subscript;
 pub(crate) use vm_spec_sub::SubSpec;
+mod vm_outer_types;
 mod vm_spec_target;
 pub(crate) mod vm_spec_tier;
 pub(crate) mod vm_stack_guard;
