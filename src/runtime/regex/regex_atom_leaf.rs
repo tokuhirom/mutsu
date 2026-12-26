@@ -8,6 +8,7 @@
 
 use super::super::unicode::check_unicode_property;
 use super::super::*;
+use super::regex_alias_var_call::InterpCallCase;
 use super::regex_helpers::{
     LTM_DECLARATIVE_MODE, NamedRegexLookupSpec, is_word_char,
 };
@@ -83,8 +84,16 @@ impl Interpreter {
                         .map(|(next, _)| (next, RegexCaptures::default())),
                 }
             }
-            RegexAtom::ClosureInterpolation { code, body } => {
-                self.regex_closure_interp_atom(code, body.as_ref(), chars, pos, caps, ignore_case)
+            RegexAtom::ClosureInterpolation {
+                code,
+                body,
+                markless,
+            } => {
+                let case = InterpCallCase {
+                    ignore_case,
+                    ignore_mark: *markless,
+                };
+                self.regex_closure_interp_atom(code, body.as_ref(), chars, pos, caps, case)
             }
             RegexAtom::RecurseSelf(source) => self
                 .regex_match_recurse_self(source, chars, pos, pkg)
@@ -179,7 +188,7 @@ impl Interpreter {
             .is_some_and(|v| matches!(v.view(), ValueView::Junction { .. }));
         let ref_text = match &val {
             Some(v) if is_regex => std::borrow::Cow::Owned(
-                crate::runtime::regex::regex_code_interp::regex_alternation_sources(v, false).swap_remove(0),
+                crate::runtime::regex::regex_code_interp::regex_alternation_sources(v, false, Default::default()).swap_remove(0),
             ),
             Some(v) if is_junction => {
                 let mut text = String::new();
