@@ -302,6 +302,17 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        // One operand on its own is the list of operands, also when it is the
+        // item of an array: `[Z] @rows` with a single row.
+        if !scan
+            && op_callable.is_none()
+            && (matches!(base_op, "X" | "Z") || self.list_meta_of_reduction(base_op).is_some())
+            && let [only] = list.as_slice()
+            && let held = only.deref_container()
+            && matches!(held.view(), ValueView::Array(_, kind) if kind.is_itemized())
+        {
+            list = runtime::value_to_list(&held.deitemize_element());
+        }
         // `[X] a, b, c` / `[Z] a, b, c` is the one list-associative call
         // `a X b X c`: hand the operands to it, so a lazy or gather operand,
         // an infinite one and a user `infix:<X>` behave as they do there.
@@ -340,8 +351,8 @@ impl Interpreter {
             for n in 1..=list.len() {
                 // One list on its own is the list of operands.
                 let operands = match list[0].view() {
-                    ValueView::Array(_, item) if n == 1 && !item.is_itemized() => {
-                        runtime::value_to_list(&list[0])
+                    ValueView::Array(..) if n == 1 => {
+                        runtime::value_to_list(&list[0].clone().deitemize_element())
                     }
                     ValueView::Seq(_) if n == 1 => runtime::value_to_list(&list[0]),
                     _ => list[..n].to_vec(),

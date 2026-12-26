@@ -568,7 +568,7 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                 if !self.declared_type_accepts(constraint, value)? {
                     return Err(self.typecheck_assignment_failure(constraint, value, None));
                 }
-                if constraint.ends_with(')') {
+                if self.types.coercion_of(constraint).is_some() {
                     *value = self.coerced_element(constraint, value.clone())?;
                 }
             }

@@ -298,6 +298,11 @@ impl Interpreter {
                 }
                 _ => (map, saved_original_keys),
             };
+            // A subset of a coercion type takes the source value and stores the
+            // converted one.
+            let subset_converts = value_constraint
+                .as_deref()
+                .is_some_and(|c| !c.ends_with(')') && self.types.coercion_of(c).is_some());
             let mut coerced_map = crate::value::user_key_map::with_capacity(map.len());
             // For an object hash (`my Int %h{Int}`) whose key type is not the
             // default `Str`, record the reconstructed typed key alongside the
@@ -366,7 +371,11 @@ impl Interpreter {
                         if !self.declared_type_accepts(&target_type, &coerced)? {
                             return Err(self.type_check_element_failure(var_name, constraint, val));
                         }
-                        coerced
+                        if subset_converts {
+                            self.coerced_element(constraint, coerced)?
+                        } else {
+                            coerced
+                        }
                     }
                 } else {
                     val.clone()
@@ -475,6 +484,10 @@ impl Interpreter {
     ) -> Result<Vec<Value>, RuntimeError> {
         let native_constraint =
             crate::runtime::native_types::is_native_array_element_type(constraint);
+        // A subset of a coercion type takes the source value and stores the
+        // converted one.
+        let subset_converts =
+            !constraint.ends_with(')') && self.types.coercion_of(constraint).is_some();
         let mut coerced_items = Vec::with_capacity(items.len());
         for (idx, item) in items.iter().enumerate() {
             // A lazy/infinite Range (e.g. `-Inf..0e0`, `0e0..Inf`) cannot initialize
@@ -605,7 +618,11 @@ impl Interpreter {
             }
             // Wrap/check native integer overflow for native typed arrays
             let coerced = Self::wrap_native_int_by_constraint(&target_type, coerced)?;
-            coerced_items.push(coerced);
+            coerced_items.push(if subset_converts {
+                self.coerced_element(constraint, coerced)?
+            } else {
+                coerced
+            });
         }
         Ok(coerced_items)
     }
