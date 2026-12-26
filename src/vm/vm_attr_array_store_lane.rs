@@ -139,7 +139,7 @@ impl Interpreter {
     /// list on top of the stack and pop it; the attribute's Array. `None`,
     /// with the stack as found, when the general store has to decide.
     // Cost: O(n), n = elements of the list.
-    fn refill_plain_array_attr(
+    pub(super) fn refill_plain_array_attr(
         &mut self,
         attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
         layout_id: u32,
@@ -166,6 +166,17 @@ impl Interpreter {
         self.types.record_build_attr_write(attributes, key);
         Ok(Some(stored))
     }
+}
+
+/// Whether [`Interpreter::refill_plain_array_attr`] can store into `slot`
+/// now, so that only the right-hand side is left to decide.
+// Cost: as `plain_array_attr_slot`.
+pub(super) fn plain_array_attr_ready(
+    attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+    layout_id: u32,
+    slot: usize,
+) -> bool {
+    plain_array_attr_slot(attributes, layout_id, slot).is_some()
 }
 
 /// The storage key and the container of a [`AttrStoreKind::PlainArray`]
