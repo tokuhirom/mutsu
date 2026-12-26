@@ -262,6 +262,9 @@ impl Interpreter {
             }
             _ => None,
         };
+        // Only the frameless run below reads the spread arguments.
+        #[cfg(not(feature = "jit"))]
+        drop(spread);
         // A small pure closure runs frameless, before any store commits.
         #[cfg(feature = "jit")]
         if let Some(v) =
