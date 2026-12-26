@@ -29,7 +29,7 @@
         "nok": 2,
         "ok": 0,
         "plan": 2,
-        "secs": 9.83,
+        "secs": 10.62,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -44,11 +44,11 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "cbe49d77",
-    "mutsu_version": "2.0.0",
+    "mutsu_commit": "e9f7967a",
+    "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"

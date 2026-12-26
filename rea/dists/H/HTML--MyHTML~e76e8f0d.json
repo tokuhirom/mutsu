@@ -17,7 +17,7 @@
         "nok": 2,
         "ok": 0,
         "plan": 2,
-        "secs": 4.57,
+        "secs": 5.45,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -31,7 +31,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.6,
+        "secs": 2.69,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -39,24 +39,24 @@
     }
   ],
   "load": {
-    "HTML::MyHTML": "ok",
-    "HTML::MyHTML::Collection": "ok",
+    "HTML::MyHTML": "raku_also_fails",
+    "HTML::MyHTML::Collection": "raku_also_fails",
     "HTML::MyHTML::Encoding": "ok",
     "HTML::MyHTML::Namespace": "ok",
-    "HTML::MyHTML::Node": "ok",
-    "HTML::MyHTML::Raw": "ok",
+    "HTML::MyHTML::Node": "raku_also_fails",
+    "HTML::MyHTML::Raw": "raku_also_fails",
     "HTML::MyHTML::State": "ok",
     "HTML::MyHTML::Status": "ok",
     "HTML::MyHTML::Tag": "ok",
-    "HTML::MyHTML::Tree": "ok"
+    "HTML::MyHTML::Tree": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-25",
+    "date": "2026-12-26",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "cbe49d77",
-    "mutsu_version": "2.0.0",
+    "mutsu_commit": "e9f7967a",
+    "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
