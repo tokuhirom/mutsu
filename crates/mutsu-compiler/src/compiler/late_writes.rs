@@ -263,6 +263,29 @@ fn writes_directly(key: &str, exprs: &[&Expr]) -> bool {
     scan.written.contains(key)
 }
 
+/// Whether the callable `body` writes the variable, element or attribute that
+/// `read` names. For the topic itself, which stands for any of them, whether it
+/// writes one at all.
+// Cost: O(n), n = size of `body`.
+pub(super) fn writes_container_of(read: &Expr, body: &Expr) -> bool {
+    let mut read = read.peel_parens();
+    while let Expr::Index { target, .. } = read {
+        read = target.peel_parens();
+    }
+    let Some(key) = operand_key(read).or_else(|| accessor_key(read)) else {
+        return false;
+    };
+    if Compiler::cannot_write_variables(body) {
+        return false;
+    }
+    let mut scan = WriteScan::default();
+    scan.visit_expr(body);
+    match key.as_str() {
+        "_" => !scan.written.is_empty(),
+        key => scan.written.contains(key),
+    }
+}
+
 /// Whether an operand of `operands` reads a scalar that the text of a later
 /// one writes. TRIR reads each operand where it stands, so it leaves such a
 /// body to the bytecode compiler.
@@ -682,6 +705,14 @@ impl Compiler {
             }
         }
         true
+    }
+
+    /// Whether a routine or a block of the unit writes the array or the hash
+    /// `expr` names, which it does not declare itself.
+    // Cost: O(|name|).
+    pub(super) fn is_written_by_callable(&self, expr: &Expr) -> bool {
+        matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+            && operand_key(expr).is_some_and(|key| self.unit_writes.captured.contains(&key))
     }
 
     /// Whether evaluating `later` can write the variable `key`.

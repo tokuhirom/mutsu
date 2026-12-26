@@ -495,7 +495,9 @@ impl Compiler {
                         crate::ast::parsed::Assign::written(source, args.get(2)?.clone()),
                     ));
                 }
-                if matches!(target, Expr::CompoundAssign { .. }) || Self::assigns_to_element(target)
+                if matches!(target, Expr::CompoundAssign { .. })
+                    || Self::assigns_to_element(target)
+                    || Self::assigns_through_accessor(target)
                 {
                     let source = match target {
                         Expr::CompoundAssign { .. } => self.compound_assigned_source(target)?,
@@ -1154,6 +1156,9 @@ impl Compiler {
         if Self::is_block_argument(elem.peel_parens()) {
             return self.compile_bind_through_block(elem.peel_parens(), true, false);
         }
+        if self.compile_accessor_assign_container(elem) {
+            return true;
+        }
         if let Some(source) = self
             .symbolic_container_source(elem)
             .or_else(|| self.assigned_element_source(elem))
@@ -1208,6 +1213,7 @@ impl Compiler {
         }
         (self.may_choose_container(expr)
             || Self::assigns_to_element(expr)
+            || Self::assigns_through_accessor(expr)
             || Self::is_block_argument(expr.peel_parens()))
             && self.compile_list_choice_element(expr)
     }

@@ -743,6 +743,7 @@ impl Compiler {
         // answers, as from a routine that returns one.
         if !(Self::is_block_argument(arg) && self.compile_bind_through_block(arg, false, false)) {
             self.compile_expr(arg);
+            self.keep_passed_slice(arg);
         }
         self.anon_scalar_arg = outer;
     }
@@ -842,6 +843,9 @@ impl Compiler {
         let arg = Self::peel_assign_parens(arg);
         if let Some(source) = self.symbolic_container_source(arg) {
             self.compile_call_arg_with_escape(&source, escaping);
+            return;
+        }
+        if self.compile_assigned_slice(arg) {
             return;
         }
         if self.bind_target_direct

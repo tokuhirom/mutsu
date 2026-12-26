@@ -81,12 +81,12 @@ fn assigned_accessor(expr: &Expr) -> Option<(Expr, String)> {
         let method = name.strip_prefix('.').filter(|name| is_method_name(name))?;
         return Some((Expr::BareWord("self".to_string()), method.to_string()));
     }
-    let Expr::LvalueCall { form, args } = expr else {
-        return None;
+    let assign = match expr {
+        Expr::LvalueCall { form, args } => crate::lvalue_call::classify(form.name(), args),
+        Expr::Call { name, args, .. } => name.with_str(|n| crate::lvalue_call::classify(n, args)),
+        _ => None,
     };
-    let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
-        crate::lvalue_call::classify(form.name(), args)
-    else {
+    let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) = assign else {
         return None;
     };
     let (Expr::Literal(name), Expr::ArrayLiteral(method_args)) = (call.method, call.method_args)
@@ -220,6 +220,128 @@ impl Compiler {
         Some(Expr::Var(name.clone()))
     }
 
+    /// Run `$o.a = v`, and answer `$o.a`. `None`, with nothing emitted, for any
+    /// other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn assigned_accessor_source(&mut self, expr: &Expr) -> Option<Expr> {
+        let expr = expr.peel_parens();
+        let (invocant, method) = assigned_accessor(expr)?;
+        self.outside_container_position(|c| c.compile_expr(expr));
+        self.code.emit(OpCode::Pop);
+        Some(Expr::MethodCall {
+            target: Box::new(invocant),
+            name: crate::symbol::Symbol::intern(&method),
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        })
+    }
+
+    /// The value of a routine or block just compiled is `expr`: a slice of a
+    /// variable from outside of it is the List of the elements' containers.
+    /// Nothing else sees the containers of a variable of its own.
+    // Cost: O(1), plus the parentheses around `expr`.
+    pub(super) fn keep_returned_slice(&mut self, expr: &Expr) {
+        let expr = expr.peel_parens();
+        if let Expr::Index { target, index, .. } = expr
+            && let Some(name) = match target.as_ref() {
+                Expr::ArrayVar(name) => Some(format!("@{name}")),
+                Expr::HashVar(name) => Some(format!("%{name}")),
+                _ => None,
+            }
+            && !self.local_map.contains_key(name.as_str())
+            && Self::for_index_is_slice(index.peel_parens())
+        {
+            self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
+        }
+    }
+
+    /// The argument just compiled is `arg`: a slice of a variable a routine or
+    /// block of the unit writes is the List of the elements' containers, so
+    /// that the callee sees such a write.
+    // Cost: O(1), plus the parentheses around `arg`.
+    pub(super) fn keep_passed_slice(&mut self, arg: &Expr) {
+        let arg = arg.peel_parens();
+        if let Expr::Index { target, index, .. } = arg
+            && Self::for_index_is_slice(index.peel_parens())
+            && self.is_written_by_callable(target)
+        {
+            self.mark_trailing_index_as_invocant_ref(arg, false, true, false);
+        }
+    }
+
+    /// Whether `expr` is `$o.a = v` for an invocant that can be read again.
+    // Cost: O(1), plus the parentheses around `expr`.
+    pub(super) fn assigns_through_accessor(expr: &Expr) -> bool {
+        assigned_accessor(expr.peel_parens()).is_some()
+    }
+
+    /// Run the assignment `expr` to a slice of an `@` or `%` variable, and
+    /// answer the slice: rakudo's assignment answers the elements' containers,
+    /// the store the values it was given. `None`, with nothing emitted, for any
+    /// other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn assigned_slice_source(&mut self, expr: &Expr) -> Option<Expr> {
+        let Expr::IndexAssign {
+            target,
+            index,
+            value,
+            is_positional,
+            spelling,
+        } = expr.peel_parens()
+        else {
+            return None;
+        };
+        if self.suppress_list_var_alias
+            || matches!(value.as_ref(), Expr::IndexBindValue(_))
+            || !matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+            || !Self::for_index_is_slice(index.peel_parens())
+        {
+            return None;
+        }
+        self.outside_container_position(|c| {
+            let index = Box::new(match index.peel_parens() {
+                Expr::Whatever => (**index).clone(),
+                Expr::ArrayLiteral(keys) => Expr::ArrayLiteral(
+                    keys.iter()
+                        .map(|key| match key {
+                            Expr::Whatever => key.clone(),
+                            key => c.held_subscript(key),
+                        })
+                        .collect(),
+                ),
+                other => c.held_subscript(other),
+            });
+            c.compile_expr(&Expr::IndexAssign {
+                target: target.clone(),
+                index: index.clone(),
+                value: value.clone(),
+                is_positional: *is_positional,
+                spelling: *spelling,
+            });
+            c.code.emit(OpCode::Pop);
+            Some(Expr::Index {
+                target: target.clone(),
+                index,
+                is_positional: *is_positional,
+                spelling: *spelling,
+            })
+        })
+    }
+
+    /// [`Self::assigned_slice_source`], and the slice as a List of containers.
+    /// `false`, with nothing emitted, for any other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn compile_assigned_slice(&mut self, expr: &Expr) -> bool {
+        let Some(slice) = self.assigned_slice_source(expr) else {
+            return false;
+        };
+        self.outside_container_position(|c| c.compile_expr(&slice));
+        self.mark_trailing_index_as_invocant_ref(&slice, false, true, false);
+        true
+    }
+
     /// Compile `$o.a = v` so that it leaves the container of the attribute.
     /// The assignment runs as it is written, with its own checks; for a method
     /// the class wrote it leaves the value. `false`, with nothing emitted, for
@@ -268,7 +390,7 @@ impl Compiler {
         op: &str,
         rhs: &Expr,
     ) -> bool {
-        if !Self::assigns_to_element(target) {
+        if !Self::assigns_to_element(target) && !Self::assigns_through_accessor(target) {
             return false;
         }
         enum Change {
@@ -321,13 +443,14 @@ impl Compiler {
         true
     }
 
-    /// Run the element assignment `expr` and answer the expression that names
-    /// the element; each subscript, and a call at the root, is evaluated once.
+    /// Run the assignment `expr` to an element or an attribute (`$o.a = v`) and
+    /// answer the expression that names what was assigned to; each subscript,
+    /// and a call at the root, is evaluated once.
     /// `None`, with nothing emitted, for any other expression.
     // Cost: O(n), n = nodes of `expr`.
     pub(super) fn run_element_assign(&mut self, expr: &Expr) -> Option<Expr> {
         if !Self::assigns_to_element(expr) {
-            return None;
+            return self.assigned_accessor_source(expr);
         }
         self.outside_container_position(|c| {
             let (assign, element, _) = c.held_element_assign(expr)?;

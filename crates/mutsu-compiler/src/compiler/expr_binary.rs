@@ -717,6 +717,7 @@ impl Compiler {
                 || matches!(right.peel_parens(), Expr::CompoundAssign { .. })
                 || Self::is_accessor_shaped_source(right.peel_parens())
                 || Self::assigns_to_element(right)
+                || Self::assigns_through_accessor(right)
                 || Self::is_block_argument(right.peel_parens()))
         {
             self.compile_expr(left);

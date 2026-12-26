@@ -230,6 +230,10 @@ impl Compiler {
             Expr::Host(v) => self.compile_constant_value(v.value()),
             // Grouped (parenthesized) expression — transparent wrapper
             Expr::Grouped(inner) => {
+                // `my $l = (@a[0, 1] = 3, 4)`: a List of the elements.
+                if self.compile_assigned_slice(inner) {
+                    return;
+                }
                 self.compile_expr(inner);
                 if !self.suppress_list_var_alias {
                     self.mark_trailing_slip_as_cells(inner);
@@ -1227,6 +1231,7 @@ impl Compiler {
                 if args.first().is_some_and(|target| {
                     matches!(target.peel_parens(), Expr::CompoundAssign { .. })
                         || Self::assigns_to_element(target)
+                        || Self::assigns_through_accessor(target)
                 }) && let Some(source) = self.symbolic_container_source(expr) =>
             {
                 self.compile_expr(&source);
