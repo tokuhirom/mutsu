@@ -224,6 +224,10 @@ impl Compiler {
     ) -> std::rc::Rc<super::lex_scope::ScopeFrame> {
         let mut frame: super::lex_scope::ScopeFrame = crate::ast::scope_members(body)
             .filter_map(|stmt| match stmt {
+                // An `our &f` is the package's: no slot or cell has it.
+                Stmt::VarDecl {
+                    name, is_our: true, ..
+                } if name.starts_with('&') => None,
                 Stmt::VarDecl { name, .. } => Some((name.clone(), None)),
                 _ => None,
             })
