@@ -65,6 +65,13 @@ impl CompoundAssignOp {
         )
     }
 
+    /// Whether the operator thunks its right operand, which is then a priming
+    /// scope of its own: `$a //= *-1` stores the WhateverCode.
+    // Cost: O(1).
+    pub fn is_thunky(self) -> bool {
+        self.is_short_circuit() || matches!(self, Self::XorXor | Self::KeywordXor)
+    }
+
     /// The word-form loose logical/flow operators (`or`, `and`, `xor`, `orelse`,
     /// `andthen`, `notandthen`) are LOOSER than the comma when combined with `=`,
     /// so their `op=` variants are LIST-assignment operators: the RHS absorbs the

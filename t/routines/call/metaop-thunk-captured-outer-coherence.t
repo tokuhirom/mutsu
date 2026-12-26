@@ -3,7 +3,7 @@ use Test;
 # Slice F coherence pin: an X/Z meta-op whose operand is a thunk
 # (`(($s++,),) Xxx 3`, `1 Zand ($s++,)`) mutates a *captured-outer* caller
 # lexical when the thunk fires. The thunk runs via a native builtin
-# (`__mutsu_reverse_xx` / `__mutsu_*_shortcircuit`) which writes the mutation
+# (`__mutsu_*_shortcircuit`) which writes the mutation
 # into env by name; the caller's local slot was previously reconciled only by
 # the blanket reverse `sync_locals_from_env` pull. These cases must stay coherent
 # WITHOUT that pull (run with MUTSU_NO_REVERSE_SYNC=1 to verify), and the

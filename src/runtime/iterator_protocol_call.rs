@@ -159,6 +159,27 @@ impl crate::Interpreter {
         }
     }
 
+    /// Append what the Array under an iterator gained since its last call.
+    // Cost: O(1), plus O(k) for k added elements.
+    fn take_live_tail(attributes: &InstanceAttrs) -> Result<(), RuntimeError> {
+        let (tail, items) = {
+            let map = attributes.as_map();
+            let Some(items) = map.get(crate::symbol::wk::iter_items()).cloned() else {
+                return Ok(());
+            };
+            let held = match items.view() {
+                ValueView::Array(values, ..) => values.as_slice().len(),
+                _ => return Ok(()),
+            };
+            let tail = crate::builtins::iterator_construct::iterator_live_tail(&map, held);
+            (tail, items)
+        };
+        if !tail.is_empty() {
+            Self::nqp_with_elems_mut("push-all", &items, |elems| elems.extend(tail))?;
+        }
+        Ok(())
+    }
+
     /// A protocol call on an array-backed iterator.
     // Cost: O(1), plus O(k) for an appended range of k elements and O(n) to
     // copy the prefix when a lazy source is topped up (#16475: the items are
@@ -169,6 +190,7 @@ impl crate::Interpreter {
         op: IterOp,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        Self::take_live_tail(attributes)?;
         if matches!(op, IterOp::CountOnly | IterOp::BoolOnly) {
             let count = self
                 .iterator_count_only_from_attrs(&attributes.to_map())?

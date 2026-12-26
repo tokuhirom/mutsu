@@ -89,6 +89,18 @@ pub(crate) fn short_repr_of_raku(raku: &str) -> String {
     }
 }
 
+/// The type name a message gives a container that carries its element type:
+/// `Array[Str]`, `array[int]`, `Hash[Any,Int]`. `None` for any other value,
+/// whose plain type name is the whole answer.
+// Cost: O(1) plus the length of the type names.
+pub(crate) fn message_container_name(val: &Value) -> Option<String> {
+    if matches!(val.view(), ValueView::Array(_, kind) if !kind.is_real_array()) {
+        return None;
+    }
+    let name = crate::runtime::embedded_container_type_name(val)?;
+    Some(crate::value::user_facing_type_name(&name).into_owned())
+}
+
 /// The type name to report as `got` in a type-check message. A type object
 /// names ITSELF (`Int`), not the `Package` its runtime representation is —
 /// rakudo says `but got Int (Int)`.
@@ -115,6 +127,16 @@ pub(crate) fn got_type_name(val: &Value) -> String {
         ValueView::Enum { enum_type, .. } => {
             let name = enum_type.resolve();
             crate::value::enum_display_name(&name).unwrap_or(name)
+        }
+        // An element type is part of the name: `Array[Str]`, `Hash[Int]`.
+        ValueView::Array(..)
+        | ValueView::Hash(..)
+        | ValueView::Set(..)
+        | ValueView::Bag(..)
+        | ValueView::Mix(..)
+            if let Some(name) = message_container_name(val) =>
+        {
+            name
         }
         // `value_type_name` collapses a native `array[T]` to `Array`, which
         // would read "expected Array, got Array" when an `Array` parameter

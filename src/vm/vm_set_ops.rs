@@ -186,8 +186,7 @@ impl Interpreter {
     /// lists. A user override of the operator (ADR-0071) takes these.
     // Cost: O(e) once per pending Seq operand, e = its elements; O(1) otherwise.
     pub(super) fn pop_set_operands_unwalked(&mut self) -> Result<(Value, Value), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
+        let (left, right) = self.pop_fetched_operands()?;
         self.run_unread_set_operands(&left, &right)?;
         Ok((left, right))
     }

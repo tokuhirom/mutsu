@@ -17,6 +17,25 @@ use std::collections::HashMap;
 
 use crate::value::{Value, ValueView};
 
+/// The attribute of an `Iterator` that holds the Array it iterates.
+const LIVE_ARRAY_ATTR: &str = "__mutsu_live_array";
+
+/// The containers of the elements that the Array under an iterator gained
+/// after the first `held`, which the iterator has already.
+// Cost: O(k), k = the elements added.
+pub(crate) fn iterator_live_tail(attrs: &crate::value::AttrMap, held: usize) -> Vec<Value> {
+    let Some(array) = attrs.get(crate::sym!("__mutsu_live_array")) else {
+        return Vec::new();
+    };
+    let len = match array.view() {
+        ValueView::Array(items, _) => items.len(),
+        _ => 0,
+    };
+    (held..len)
+        .filter_map(|i| array.array_slot_ref(i, true))
+        .collect()
+}
+
 /// The elements of a Buf/Blob receiver, or `None` when it is not one.
 fn blob_elements(target: &Value) -> Option<Vec<Value>> {
     let ValueView::Instance {
@@ -66,6 +85,7 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
     } else {
         None
     };
+    let mut live = false;
     let items = if pull_source.is_some() {
         Vec::new()
     } else if crate::runtime::utils::is_shaped_array(target) {
@@ -76,6 +96,7 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
         // `iterator` is `@!x.iterator` aliases `@!x`'s elements, and
         // `my $x := @a.iterator.pull-one; $x = 5` writes `@a[0]` (#10350).
         // The same promotion `@a.values` hands out (ADR-0036 slice 3).
+        live = true;
         cells
     } else if let ValueView::Array(arr, kind) = target.view()
         && kind.is_itemized()
@@ -104,6 +125,14 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("items".to_string(), Value::array(items));
     attrs.insert("index".to_string(), Value::int(0));
+    // `my $i = @a.iterator; @a.push(3)`: the elements added later are read
+    // from the Array (`iterator_live_tail`).
+    if live {
+        attrs.insert(
+            LIVE_ARRAY_ATTR.to_string(),
+            target.clone().deitemize_element(),
+        );
+    }
     if on_demand {
         // The iterator's own `is-lazy` (which a `Seq` built from it reports)
         // asks its source: a gather is pulled on demand here but is not

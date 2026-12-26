@@ -127,6 +127,13 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     if crate::parser::nqp_ops::is_enabled_by(&module) {
         super::super::simple::set_nqp_pragma(true);
     }
+    // `use isms` allows every kind of ism, `use isms <Perl5>` that one.
+    if module == "isms" {
+        let kinds = rest.split([';', '}']).next().unwrap_or_default();
+        if kinds.trim().is_empty() || kinds.contains("Perl5") {
+            super::super::simple::set_perl5_isms(true);
+        }
+    }
 
     // `use newline :lf|:cr|:crlf` uses a colonpair argument and must be preserved.
     if module == "newline" && rest.starts_with(':') && !rest.starts_with("::") {
@@ -1084,6 +1091,9 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
     }
     if crate::parser::nqp_ops::is_enabled_by(&module) {
         crate::parser::stmt::simple::set_nqp_pragma(false);
+    }
+    if module == "isms" {
+        crate::parser::stmt::simple::set_perl5_isms(false);
     }
     Ok((rest, Stmt::No { module, arg }))
 }

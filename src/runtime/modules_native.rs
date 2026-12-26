@@ -4,6 +4,7 @@ mod native_io;
 pub(crate) mod raw_invocant;
 pub(crate) mod rw_arg_container;
 pub(crate) mod scope_stack;
+mod uncaught_json;
 mod uncaught_render;
 mod user_accepts;
 mod why_docee;

@@ -441,6 +441,13 @@ pub(super) enum SOp {
     /// `&!f(args)`: the private code attribute of `self`, called with the
     /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
     CallAttrCode { at: u16, arity: u8 },
+    /// Before `|@args` of the `CallAttrCode` at body op `at`: a failure when
+    /// that callee binds the elements' containers (`vm_spec_slip_call`).
+    SlipCallee(u16),
+    /// `|@args`: the top Array as the Slip of its elements.
+    SlipArg,
+    /// An op with nothing to do in a compiled body.
+    Nop,
     /// The `try` or `do` region `t` of the body, up to the op after it
     /// (`vm_spec_try`).
     Try(u8),

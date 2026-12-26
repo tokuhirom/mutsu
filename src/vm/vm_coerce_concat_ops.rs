@@ -230,7 +230,7 @@ impl Interpreter {
     /// restructure it meanwhile. `None` leaves `val` to the general slip,
     /// whose `Array` arm says why a Pair element becomes a positional one.
     // Cost: O(n), n = elements.
-    fn plain_array_slip(val: &Value) -> Option<Value> {
+    pub(super) fn plain_array_slip(val: &Value) -> Option<Value> {
         let ValueView::Array(items, kind) = val.view() else {
             return None;
         };

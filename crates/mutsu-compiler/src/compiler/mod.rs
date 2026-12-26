@@ -1229,6 +1229,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outer_types;
 mod outer_words;
 mod outside_scopes;
 mod own_pad_write;
@@ -1413,6 +1414,12 @@ pub struct Compiler {
     /// for the closures nested in it, as `(local_scopes depth, name)`; see
     /// `block_lexsubs.rs` (ADR-12529 phase 2).
     block_lexsub_decls: Vec<(usize, Symbol)>,
+    /// The `my regex` / `token` / `rule` names of the active scopes with their
+    /// scope level, which `MY::` lists as `&name`.
+    scope_rule_decls: Vec<(usize, Symbol)>,
+    /// The names among the block-declared routines (`block_lexsub_decls`,
+    /// `enclosing_lexsubs`) that a `my regex` declares.
+    lexical_rules: Vec<Symbol>,
     /// Mainline blocks whose routines may be block-lexical frame lexicals,
     /// innermost last (ADR-20766, `block_lexical_routines.rs`).
     block_lex_marks: Vec<block_lexical_routines::BlockLexMark>,
@@ -2296,6 +2303,10 @@ pub struct Compiler {
     /// lexical block like `constant_vars_in_scope`, and handed to nested
     /// closure compilers by `inherit_enclosing_scopes`.
     lexical_type_shadows: std::collections::HashSet<String>,
+    /// Those of [`Self::lexical_type_shadows`] that a term of an enclosing
+    /// scope is spelled like (`constant A`): the term may still be bound where
+    /// the type is read.
+    types_over_terms: std::collections::HashSet<String>,
     /// The sigil-less bindings (`my \x`) and constants that a type or an enum
     /// key declared in an open block hides. Leaving the block brings them back.
     hidden_terms: Vec<(String, term_constants::HiddenTerm)>,
@@ -2778,6 +2789,8 @@ impl Compiler {
             scope_routine_decls: Vec::new(),
             inherited_scope_routine_decls: Vec::new(),
             block_lexsub_decls: Vec::new(),
+            scope_rule_decls: Vec::new(),
+            lexical_rules: Vec::new(),
             block_lex_marks: Vec::new(),
             decl_transparent_levels: Vec::new(),
             unit_block_lexical_types: Default::default(),
@@ -2957,6 +2970,7 @@ impl Compiler {
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
+            types_over_terms: std::collections::HashSet::new(),
             hidden_terms: Vec::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
@@ -4249,6 +4263,8 @@ impl Compiler {
             .copied()
             .collect();
         sub.outer_routine_names = self.outer_routine_names.clone();
+        sub.types_over_terms
+            .extend(self.types_over_terms.iter().cloned());
         sub.lexical_type_shadows
             .extend(self.lexical_type_shadows.iter().cloned());
         sub.use_declared_names
@@ -4851,6 +4867,7 @@ impl Compiler {
         self.scope_routine_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexsub_decls.retain(|&(level, _)| level <= depth);
+        self.scope_rule_decls.retain(|&(level, _)| level <= depth);
         self.block_lexical_type_decls
             .retain(|&(level, _)| level <= depth);
         self.block_lexical_subset_decls

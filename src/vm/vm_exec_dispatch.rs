@@ -4218,8 +4218,8 @@ impl Interpreter {
             // Cost: O(k * s), k = repeat count up to 10**6, s = Slip width
             // (materialized eagerly); for `xx *` or a larger count, O(1) and a
             // lazy stage (see exec_list_repeat_op).
-            OpCode::ListRepeat { fresh } => {
-                self.exec_list_repeat_op(*fresh)?;
+            OpCode::ListRepeat { fresh, thunk } => {
+                self.exec_list_repeat_op(*fresh, *thunk)?;
                 *ip += 1;
             }
             // Cost: O(p), p = parameters of the right callable (its signature is
@@ -4511,8 +4511,7 @@ impl Interpreter {
             // produced (then copied once more into the Seq).
             OpCode::Sequence { exclude_end } => {
                 self.sync_source_line(code, *ip);
-                let right = self.stack.pop().unwrap();
-                let left = self.stack.pop().unwrap();
+                let (left, right) = self.pop_fetched_operands()?;
                 let out = loan_env!(self, eval_sequence_values(left, right, *exclude_end))?;
                 self.stack.push(out);
                 *ip += 1;
@@ -4664,7 +4663,7 @@ impl Interpreter {
             // Cost: O(1), or O(k) for a Seq of k stored elements.
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack.push(val.listify_repeat_operand());
+                self.stack.push(val.into_repetition());
                 *ip += 1;
             }
             // Cost: O(k), k = elements (copied into a Seq); O(1) for a non-List.
@@ -5071,8 +5070,12 @@ impl Interpreter {
             }
             // Cost: O(n + k), n = operands, k = elements spliced in from Slips; a
             // `$var` element boxes its slot as MakeArray does.
-            OpCode::MakeCapture { count, slips } => {
-                self.exec_make_capture_op(code, *count, *slips);
+            OpCode::MakeCapture {
+                count,
+                slips,
+                readonly,
+            } => {
+                self.exec_make_capture_op(code, *count, *slips, *readonly);
                 *ip += 1;
             }
 
@@ -6720,7 +6723,7 @@ impl Interpreter {
                 control_offers,
                 is_bare_block,
                 traps,
-                decay_failure,
+                failure_value,
                 ..
             } => {
                 self.sync_source_line(code, *ip);
@@ -6735,7 +6738,7 @@ impl Interpreter {
                     *control_offers,
                     *is_bare_block,
                     *traps,
-                    *decay_failure,
+                    *failure_value,
                     ip,
                     compiled_fns,
                 )?;
