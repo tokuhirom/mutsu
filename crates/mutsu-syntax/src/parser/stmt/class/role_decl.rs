@@ -392,6 +392,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         },
     ) = header::parse(name_start, rest)?;
     rest = after_header;
+    super::package_syntax::require_definition(name_start, rest, "role")?;
 
     // A role can refer to itself from its own methods. Register its name before
     // parsing the body so `when RoleName { ... }` is recognized as a type

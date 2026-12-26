@@ -17,6 +17,10 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
     let rest =
         keyword("constant", input).ok_or_else(|| PError::expected("constant declaration"))?;
     let (rest, _) = ws1(rest)?;
+    // `constant => 3` is a pair.
+    if rest.starts_with("=>") {
+        return Err(PError::expected("a constant's name"));
+    }
     // `constant ($a, $b) = ...` is a syntax error (X::Syntax::Missing)
     if rest.starts_with('(') {
         return Err(missing_initializer_error(input, rest));
@@ -139,7 +143,8 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         let (r, _) = ws(stripped)?;
         let (r, method_name) = crate::parser::parse_result::take_while1(r, |c: char| {
             c.is_alphanumeric() || c == '_' || c == '-'
-        })?;
+        })
+        .map_err(|_| PError::malformed("mutator method call", r))?;
         let method_name = method_name.to_string();
         let r_before_ws = r;
         let (r, _) = ws(r)?;
@@ -211,7 +216,9 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         };
         let (rest, _) = ws(rest)?;
         let expr_input = rest;
-        let (rest, expr) = parse_feed_operand(rest)?;
+        let what = if bound { "binding" } else { "initializer" };
+        let (rest, expr) = parse_feed_operand(rest)
+            .map_err(|err| super::my_decl_assign::unreadable_value(what, err, expr_input))?;
         // `constant TAGS = |(:a, :b)`: the tags an `is export(TAGS)` names,
         // read from the colon pairs as written, before a parse-time run puts
         // their value in the expression's place.
