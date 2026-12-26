@@ -50,7 +50,7 @@ sub scoped() {
     secret();
 }
 is scoped(), 42, 'nested sub is callable inside its scope';
-my $leaked = try { secret() };
+my $leaked = try EVAL 'secret()';
 nok $leaked.defined, 'nested sub does not leak out of its scope';
 
 # A re-registered nested sub returning a closure: the returned closures from

@@ -647,7 +647,10 @@ pub use expr::precedence::{
     feed_leftmost_operand_mut, lift_feed_in_list, lift_loose_infixes, list_or_feed,
 };
 
-pub use stmt::decl::{enum_value_names, enum_variants_from_body, is_supported_variable_trait};
+pub use stmt::decl::{
+    enum_value_names, enum_value_names_are_complete, enum_variants_from_body,
+    is_supported_variable_trait,
+};
 
 pub(crate) use primary::var::unit_constant as compiler_constant;
 

@@ -27,11 +27,11 @@ is $p.author,   'Frank Herbert', 'second quoted string method delegates';
 is $p.language, 'English',       'third quoted string method delegates';
 is $p.year,     '1965',          'mixed fat-arrow rename delegates';
 
-# Bare identifiers in the list
-class P2 { has Book $.book handles(title, author); }
+# A word list
+class P2 { has Book $.book handles<title author>; }
 my $p2 = P2.new(:book($book));
-is $p2.title,  'Dune',          'bare identifier method delegates';
-is $p2.author, 'Frank Herbert', 'second bare identifier delegates';
+is $p2.title,  'Dune',          'word list method delegates';
+is $p2.author, 'Frank Herbert', 'second word list delegates';
 
 # Private attribute with mixed rename + bare-string delegation (the Queue idiom)
 class Queue {

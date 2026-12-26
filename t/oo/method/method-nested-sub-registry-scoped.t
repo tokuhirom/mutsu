@@ -20,7 +20,7 @@ plan 7;
         }
     }
     is ScopedFast.new.secret-holder(), 42, 'fast path: nested sub runs inside its method';
-    my $leaked = try { secret() };
+    my $leaked = try EVAL 'secret()';
     nok $leaked.defined, 'fast path: nested sub does not leak out of the method';
 }
 
@@ -33,7 +33,7 @@ plan 7;
         }
     }
     is ScopedSlow.new.secret-holder(), 47, 'slow path: nested sub runs inside its method';
-    my $leaked = try { secret() };
+    my $leaked = try EVAL 'secret()';
     nok $leaked.defined, 'slow path: nested sub does not leak out of the method';
 }
 

@@ -433,7 +433,7 @@ pub(crate) fn scope_blind_declared_names(stmts: &[Stmt]) -> HashSet<String> {
 pub(crate) fn check_undeclared_routines_without_interpreter(
     stmts: &[Stmt],
 ) -> Result<(), RuntimeError> {
-    check_terms_in_source_order(stmts)?;
+    check_terms_in_source_order(stmts, |_| false)?;
     check_begin_time_order(stmts)?;
     let Some(found) = unexplained_calls(stmts, ScanMode::Mainline) else {
         return Ok(());
@@ -464,9 +464,14 @@ pub(crate) fn check_undeclared_routines_without_interpreter(
 /// parsed. It judges the calls the unit's terms would have excused and
 /// nothing else (the ordinary check reports the rest), and gives up exactly
 /// where that check does.
+///
+/// `known` answers for the names that a loaded module brings in.
 // Cost: O(n + c), n = size of the unit's AST, c = bareword calls.
-pub(crate) fn check_terms_in_source_order(stmts: &[Stmt]) -> Result<(), RuntimeError> {
-    match premature_term_use(stmts) {
+pub(crate) fn check_terms_in_source_order(
+    stmts: &[Stmt],
+    known: impl Fn(&str) -> bool,
+) -> Result<(), RuntimeError> {
+    match premature_term_use(stmts, known) {
         Some(found) => Err(found.into_error()),
         None => Ok(()),
     }
@@ -495,7 +500,7 @@ fn is_core_package(name: &str) -> bool {
 }
 
 // Cost: O(n + c), as `check_terms_in_source_order`.
-fn premature_term_use(stmts: &[Stmt]) -> Option<PrematureTerm> {
+fn premature_term_use(stmts: &[Stmt], known: impl Fn(&str) -> bool) -> Option<PrematureTerm> {
     let scan = scan_unit_ordered(stmts, ScanMode::Mainline, true);
     if scan.bail || scan.all_terms.is_empty() || !scan.conditional_uses.is_empty() {
         return None;
@@ -506,8 +511,10 @@ fn premature_term_use(stmts: &[Stmt]) -> Option<PrematureTerm> {
             && !scan.body_routines.contains(name)
             && !known_without_an_interpreter(name, &scan.declared, &none, ScanMode::Mainline)
             && !super::eval_name_scans::is_core_term(name)
+            && !Interpreter::is_builtin_enum_variant(name)
             // `say X if my \X = 5` reads the core's `X`.
             && !is_core_package(name)
+            && !known(name)
     })?;
     Some(PrematureTerm {
         name: name.clone(),
@@ -609,9 +616,8 @@ impl Interpreter {
                 || self.has_proto(name)
                 || self.env().contains_key(&format!("&{name}"))
         };
-        if let Some(found) = premature_term_use(stmts)
-            && !caller_has(&found.name)
-        {
+        let term_known = |name: &str| self.enum_bare_value(name).is_some() || caller_has(name);
+        if let Some(found) = premature_term_use(stmts, term_known) {
             return Err(found.into_error());
         }
         early_begin_time_use(stmts, caller_has).map_or(Ok(()), |early| Err(early.error()))
@@ -709,7 +715,12 @@ impl Interpreter {
             let Some(explained) = self.loaded_use_imports(&found.loaded_uses) else {
                 return self.judge_found(&Unexplained::nothing(), guards, terms);
             };
-            found.calls.retain(|(name, _)| !explained.contains(name));
+            // A key of an enum that a loaded module declares may come with its
+            // type; which module it is of is not asked.
+            let enum_keys = self.module.module_toplevel.enum_keys.read();
+            found.calls.retain(|(name, _)| {
+                !explained.contains(name) && !enum_keys.contains_name(name)
+            });
         }
         self.judge_found(&found, guards, terms)
     }
