@@ -25,6 +25,8 @@ pub(super) struct GrowingSource {
 /// The number of elements `array` holds.
 // Cost: O(1).
 fn array_len(array: &Value) -> usize {
+    // Another thread may be restructuring the Array (ADR-0068).
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
     match array.view() {
         ValueView::Array(items, _) => items.len(),
         _ => 0,

@@ -44,11 +44,17 @@ impl Interpreter {
         target: &Value,
         index: Value,
     ) -> Result<Value, RuntimeError> {
-        if !Self::key_runs_str(&index) || !holds_str_keys(target) {
+        if !Self::key_runs_str(&index) {
             return Ok(index);
         }
+        let probe = if holds_str_keys(target) {
+            target.deref_container()
+        } else if let Some(storage) = self.str_keyed_storage(target, "AT-KEY") {
+            storage
+        } else {
+            return Ok(index);
+        };
         let word = self.plain_hash_key(&index)?;
-        let probe = target.deref_container();
         if let ValueView::Hash(entries) = probe.descalarize().view()
             && !entries.contains_key(&word)
         {
@@ -164,10 +170,55 @@ impl Interpreter {
         target: &Value,
         index: Value,
     ) -> Result<Value, RuntimeError> {
+        if self.str_keyed_storage(target, "ASSIGN-KEY").is_some() {
+            return self.stored_key_or_slice(index);
+        }
         if !Self::index_runs_str(&index) || !takes_str_keys(target) {
             return Ok(index);
         }
         self.stored_key_or_slice(index)
+    }
+
+    /// Whether a subscript of `target` by `index` may have to spell the key
+    /// first: [`Self::index_runs_str`], or a type object, which an `is Hash`
+    /// instance does not stringify by itself.
+    // Cost: as `index_runs_str`.
+    pub(super) fn index_may_run_str(index: &Value) -> bool {
+        matches!(index.view(), ValueView::Package(_)) || Self::index_runs_str(index)
+    }
+
+    /// The hash with string keys behind `target`, an instance of an `is Hash`
+    /// class that leaves `method` to that hash.
+    // Cost: O(1) unless `target` is such an instance; then O(d), d = its MRO.
+    fn str_keyed_storage(&mut self, target: &Value, method: &str) -> Option<Value> {
+        let target = target.deref_container().into_descalarized();
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        let storage = attributes
+            .as_map()
+            .get(crate::symbol::wk::hash_storage())
+            .filter(|storage| holds_str_keys(storage))
+            .cloned()?;
+        (!self.has_user_method_including_role(class_name.as_str(), method)).then_some(storage)
+    }
+
+    /// The key `index` of an entry to delete from `target`.
+    // Cost: as `hash_key_through_user_str`.
+    pub(super) fn key_to_delete(
+        &mut self,
+        target: &Value,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        if self.str_keyed_storage(target, "DELETE-KEY").is_some() {
+            return self.stored_key_or_slice(index);
+        }
+        self.hash_key_through_user_str(target, index)
     }
 
     /// Give the index on top of the stack, of the container below it, as the key
@@ -352,6 +403,11 @@ impl Interpreter {
             | ValueView::Num(_)
             | ValueView::Bool(_)
             | ValueView::Enum { .. } => Value::str(key.to_string_value()),
+            // An absent entry a read may make is asked for twice.
+            _ if method == "AT-KEY" && Self::key_runs_str(&key) => {
+                self.hash_key_through_str(storage, key)?
+            }
+            ValueView::Package(_) => self.stored_key_or_slice(key)?,
             _ => self.hash_key_through_user_str(storage, key)?,
         };
         let mut read = Vec::with_capacity(args.len());
@@ -362,9 +418,9 @@ impl Interpreter {
 
     /// `index` as the `Str` the hash behind `target` stores, when `target` is
     /// an instance of an `is Hash` class that has no `AT-KEY` of its own
-    /// (`$h{7}`, `$h{7.0}`); any other index is handed back.
-    // Cost: O(1) unless `index` is a number or an enum value; then O(d),
-    // d = the class's MRO.
+    /// (`$h{7}`, `$h{7.0}`, `$h{Any}`); any other index is handed back.
+    // Cost: O(1) unless `index` is a number, an enum value, undefined or code;
+    // then O(d), d = the class's MRO, plus the key's `.Str`.
     pub(crate) fn hash_subclass_key(
         &mut self,
         target: &Value,
@@ -379,7 +435,10 @@ impl Interpreter {
                 | ValueView::Bool(_)
                 | ValueView::Enum { .. }
                 | ValueView::Mixin(..)
-        ) {
+                | ValueView::Package(_)
+                | ValueView::Nil
+        ) && !Self::key_is_code(&index)
+        {
             return Ok(index);
         }
         let ValueView::Instance {

@@ -1308,7 +1308,8 @@ impl Interpreter {
                 // package and function are not known, throw an error like raku does.
                 return Err(RuntimeError::new(format!(
                     "Could not find symbol '&{}' in '{}'",
-                    last_seg, pkg_prefix,
+                    last_seg,
+                    crate::runtime::lexical_package_keys::written_package_name(pkg_prefix),
                 )));
             } else {
                 // Strip pseudo-package prefixes (OUR::, GLOBAL::, MY::, etc.)

@@ -31,6 +31,15 @@ impl Interpreter {
         if let Some(scope) = self.types.role_method_scope(owner_sym, method_def) {
             return Some(scope);
         }
+        // A type that the body of a role's method declares is the role's
+        // (`R::A`), whichever class runs the method, and the compiler names it
+        // so (#24528).
+        if let Some(role) = method_def.declaring_role()
+            && role != owner_class
+            && self.types.class_has_method_type_decls(role)
+        {
+            return Some(Symbol::intern(role));
+        }
         if self.types.published_mixins.may_hold(owner_class) {
             return method_def
                 .original_role

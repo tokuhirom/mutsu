@@ -8,6 +8,9 @@ use crate::value::ValueView;
 /// The file functions that call `.IO` on each path themselves.
 const EACH_PATH: &[&str] = &["unlink", "rmdir", "chmod"];
 
+/// The file functions whose second path is a destination.
+const TWO_PATHS: &[&str] = &["copy", "rename", "move", "link", "symlink"];
+
 /// The name [`Interpreter::coerced_path_arguments`] takes for the destination
 /// of an `IO::Path` method such as `.copy`.
 pub(crate) const DESTINATION: &str = "destination";
@@ -46,7 +49,9 @@ impl Interpreter {
             .take(paths)
             .collect();
         let mut coerced: Option<Vec<Value>> = None;
-        for at in positions {
+        for (nth, at) in positions.into_iter().enumerate() {
+            // The second path of `copy` and its like is where the first goes.
+            let name = if nth > 0 && TWO_PATHS.contains(&name) { DESTINATION } else { name };
             let path = match args[at].as_list_items() {
                 Some(items) if paths == usize::MAX => {
                     if !items.iter().any(|item| self.is_unread_path(item)) {
@@ -117,10 +122,34 @@ impl Interpreter {
             "unlink" | "rmdir" => (name, Vec::new()),
             _ => (name, args.iter().skip(1).cloned().collect()),
         };
+        if matches!(method, "slurp" | "spurt" | "absolute") {
+            let rest = handed_on_arguments(method, rest);
+            return Err(methods_signature_errors::builtin_type_no_match(
+                "IO::Path", false, method, &rest,
+            ));
+        }
         let path_type = Value::package(crate::sym!("IO::Path"));
         self.call_method_with_values(path_type, method, rest)?;
         Err(impossible_path(&value))
     }
+}
+
+/// The arguments the function `method` calls the method of its name with:
+/// rakudo's `slurp` and `spurt` of a text hand on an `:enc` of their own.
+// Cost: O(a), a = arguments.
+fn handed_on_arguments(method: &str, mut rest: Vec<Value>) -> Vec<Value> {
+    let named = |rest: &[Value], name: &str| {
+        rest.iter()
+            .any(|arg| matches!(arg.view(), ValueView::Pair(key, _) if key == name))
+    };
+    let is_text = matches!(rest.first().map(Value::view), Some(ValueView::Str(_)));
+    if named(&rest, "enc") || !(method == "slurp" && !named(&rest, "bin") || is_text) {
+        return rest;
+    }
+    let plain = method == "spurt" && rest.len() == 1;
+    let enc = if plain { Value::str("utf8".to_string()) } else { Value::package(crate::symbol::wk::any()) };
+    rest.insert(usize::from(is_text), Value::pair("enc".to_string(), enc));
+    rest
 }
 
 /// `X::Coerce::Impossible` of a `value` that has no `.IO`.
