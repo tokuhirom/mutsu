@@ -109,6 +109,14 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
             let (r, next) = parse_array_statement(r).map_err(|_| array_fail_goal(start, r))?;
             items.push(next);
             rest = r;
+        } else if !r.starts_with(']') && crate::parser::stmt_ending_brace::at_stmt_ending_brace(r) {
+            // `{ a => 1 }` at the end of a line ends its statement, so the next
+            // line opens a section, as after a `;`.
+            saw_semicolon = true;
+            sections.push(std::mem::take(&mut items));
+            let (r, next) = parse_array_statement(r)?;
+            items.push(next);
+            rest = r;
         } else {
             let (r, _) = ws(r)?;
             // Space-separated colonpairs form a list without commas, as in a

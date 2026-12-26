@@ -74,6 +74,7 @@ mod nqp_ops_decoder;
 mod nqp_ops_exception;
 pub(crate) mod nqp_ops_sc;
 mod routine_identity;
+pub(crate) mod routine_wrapped_role;
 mod aggregate_composition;
 mod nqp_ops_fs;
 mod nqp_ops_lexical;

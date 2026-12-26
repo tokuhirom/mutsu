@@ -256,7 +256,12 @@ impl Interpreter {
                 (plain_user, plain_builtin, scoped),
             );
             self.locals[slot] = init_val;
-        } else if !name.starts_with('@') && !name.starts_with('%') && constraint != "Nil" {
+        } else if !name.starts_with('@')
+            && !name.starts_with('%')
+            && constraint != "Nil"
+            // `my Any $x is default(Nil)` starts as its default, `Nil`.
+            && !self.var_default(name).is_some_and(Value::is_nil)
+        {
             // On the hoist an EXISTING binding is the enclosing scope's, and
             // seeding it would overwrite the outer variable's value for good
             // (the block-exit restore only puts the metadata back). Seed only a

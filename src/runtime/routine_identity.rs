@@ -31,6 +31,30 @@ impl Interpreter {
         view_through_cell(&inner, &layers, &cell).unwrap_or(candidate)
     }
 
+    /// The routine `value` with the roles composed into it, for a question about
+    /// its type; `None` when `value` is no routine, has none, or shows them
+    /// already. Unlike [`Self::routine_current_view`] this also answers for a
+    /// method object and for a named regex.
+    // Cost: O(1) while no routine of the program has a role, and for a value
+    // that is no routine; else as [`Self::declaration_cell_of`].
+    pub(crate) fn composed_routine_view(&self, value: &Value) -> Option<Value> {
+        if !RoutineCell::any_composed() {
+            return None;
+        }
+        match value.view() {
+            ValueView::Sub(_) => Self::routine_current_view(value),
+            ValueView::Routine { is_regex: true, .. } => {
+                self.declaration_cell_of(value)?.composed_view(value.clone())
+            }
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod" | "Regex") =>
+            {
+                self.declaration_cell_of(value)?.composed_view(value.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// The composition cell of the declaration a method object or a named regex
     /// (`&r`) stands for: neither value holds the cell itself.
     // Cost: as `TypeState::method_object_cell`; a regex costs one table probe

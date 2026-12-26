@@ -814,7 +814,10 @@ impl Interpreter {
                 )
             });
             match bound {
-                Ok(bindings) => bindings,
+                Ok(bindings) => {
+                    self.warm_light_closure_types(data, cc, param_name_syms);
+                    bindings
+                }
                 Err(e) => {
                     self.truncate_routine_stack(routine_base);
                     self.pop_block();

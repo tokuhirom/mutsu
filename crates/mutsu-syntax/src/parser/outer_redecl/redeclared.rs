@@ -70,13 +70,13 @@ impl Ctx {
             .iter_mut()
             .rev()
             .find(|s| s.kind != super::ScopeKind::Header)?;
-        scope.symbols.insert(symbol, now)
+        scope.symbols.insert(symbol.into(), now)
     }
 
     // Cost: O(n), n = the names.
-    fn imply(&mut self, names: &[&str]) {
+    fn imply(&mut self, names: &[&'static str]) {
         if let Some(scope) = self.scopes.last_mut() {
-            let implied = names.iter().map(|n| (n.to_string(), Declared::Implied));
+            let implied = names.iter().map(|n| ((*n).into(), Declared::Implied));
             scope.symbols.extend(implied);
         }
     }
@@ -125,7 +125,7 @@ impl Ctx {
         if let Some(symbol) = symbol(name, sigilless)
             && let Some(scope) = self.scopes.last_mut()
         {
-            scope.symbols.insert(symbol, Declared::Implied);
+            scope.symbols.insert(symbol.into(), Declared::Implied);
         }
     }
 
@@ -285,7 +285,7 @@ impl Ctx {
                 .iter()
                 .rev()
                 .find(|s| s.kind != super::ScopeKind::Header);
-            scope.and_then(|scope| scope.symbols.get(&symbol).copied())
+            scope.and_then(|scope| scope.symbols.get(symbol.as_str()).copied())
         };
         let joins = family && matches!(earlier, Some(Declared::Routine { family: true, .. }));
         if earlier.is_some() && !joins && !self.repeats_declaration && self.found.is_none() {

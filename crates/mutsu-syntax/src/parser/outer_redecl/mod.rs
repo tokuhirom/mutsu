@@ -85,7 +85,7 @@ struct Scope {
     /// routine: a declaration that follows in this scope refuses it.
     code_binds: std::collections::HashMap<String, i64>,
     /// What this scope declares, by symbol.
-    symbols: std::collections::HashMap<String, redeclared::Declared>,
+    symbols: rustc_hash::FxHashMap<std::borrow::Cow<'static, str>, redeclared::Declared>,
     /// The types it declares, by the name as written.
     types: std::collections::HashMap<String, redeclared_type::DeclaredType>,
     /// The packages it declares with `my`.
@@ -118,7 +118,7 @@ impl Scope {
             ref_outer: HashSet::new(),
             rebinds: std::collections::HashMap::new(),
             code_binds: std::collections::HashMap::new(),
-            symbols: std::collections::HashMap::new(),
+            symbols: rustc_hash::FxHashMap::default(),
             types: std::collections::HashMap::new(),
             own_packages: HashSet::new(),
             numeric_types: std::collections::HashMap::new(),
