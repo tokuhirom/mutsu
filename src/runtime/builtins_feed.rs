@@ -143,24 +143,6 @@ impl Interpreter {
         Ok(appended)
     }
 
-    pub(super) fn builtin_reverse_xx(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        if args.len() != 2 {
-            return Err(RuntimeError::new(
-                "__mutsu_reverse_xx expects count and thunk",
-            ));
-        }
-        let count = crate::runtime::to_int(&args[0]);
-        if count <= 0 {
-            return Ok(Value::seq(Vec::new()));
-        }
-        let thunk = args[1].clone();
-        let mut values = Vec::with_capacity(count as usize);
-        for _ in 0..count {
-            values.push(self.eval_call_on_value(thunk.clone(), Vec::new())?);
-        }
-        Ok(Value::seq(values))
-    }
-
     /// The elements of an Array as their own containers, read as the Array is
     /// iterated (`list_item_cells.rs` in the compiler emits `OpCode::HeldCells` under a
     /// `.map`, `.sort`, ... whose items may be written). Any value that has no

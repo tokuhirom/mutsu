@@ -588,6 +588,11 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
             b'%' => Expr::HashVar(var),
             _ => Expr::Var(var),
         };
+        crate::parser::expr::precedence::check_self_referential_assign(
+            input,
+            Some(char::from(sigil)),
+            op,
+        )?;
         return Ok((
             rest,
             super::written_compound_assignment(

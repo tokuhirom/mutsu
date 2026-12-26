@@ -489,6 +489,8 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
             crate::ast::parsed::CompoundMeta::Plain,
             rhs,
         ) {
+            let sigil = precedence::operand_sigil(&expr, input);
+            precedence::check_self_referential_assign(input, sigil, op)?;
             return Ok((r2, wrap_finished_expr(compound)));
         }
     }
