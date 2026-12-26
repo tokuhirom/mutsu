@@ -57,6 +57,11 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
     {
         return Err(super::package_syntax::unit_scope_too_late(&what, rest));
     }
+    if let Ok((r, kind)) = crate::parser::stmt::ident(rest)
+        && let Ok((name, _)) = ws1(r)
+    {
+        super::package_syntax::refuse_subscripted_name(name, &kind)?;
+    }
     // unit class Name;
     // unit class Name is Parent does Role;
     //

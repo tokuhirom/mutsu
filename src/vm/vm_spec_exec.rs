@@ -1030,9 +1030,15 @@ impl Interpreter {
             SOp::AttrElemStore(idx) => {
                 self.spec_attr_elem_store(run, idx, stack, (stores, effected))?;
             }
+            SOp::AttrHashStore(idx) => {
+                self.spec_attr_hash_store(run, idx, stack, (stores, effected))?;
+            }
             SOp::Deopt => return None,
             SOp::AttrPush(_) | SOp::AttrPushValue(_) | SOp::AttrClear(_) => {
                 self.spec_attr_array_op(run, op, stack, stores, effected)?;
+            }
+            SOp::AttrArrayAssign(k) => {
+                return self.spec_attr_array_assign(run, k, stack, stores, effected);
             }
             SOp::AttrHashAssign(k) => {
                 self.spec_attr_hash_assign(run, k, stack, stores, effected)?

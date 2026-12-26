@@ -41,6 +41,8 @@ pub(super) struct Multis {
     /// The key of each type it declares; `None` for one that is judged at run
     /// time.
     types: std::collections::HashMap<String, Option<String>>,
+    /// Whether it imports a module.
+    imports: bool,
 }
 
 /// A worry about the candidate at `at`.
@@ -110,22 +112,23 @@ impl Ctx {
         }
     }
 
-    /// Records that the unit imports `module`, which may export a `proto`. A
+    /// Records that the scope imports `module`, which may export a `proto`. A
     /// pragma exports nothing.
     // Cost: O(1).
     pub(super) fn note_import(&mut self, module: &str) {
-        self.imports |= module.starts_with(char::is_uppercase);
+        if let Some(multis) = self.multis() {
+            multis.imports |= module.starts_with(char::is_uppercase);
+        }
     }
 
     /// `our multi sub` adds a candidate to the `proto` of its own scope, and
     /// without one there is nothing the package could hold.
     // Cost: O(|name|).
     pub(super) fn check_our_multi(&mut self, name: &str) {
-        let has_proto = self
-            .multis()
-            .and_then(|multis| multis.families.get(name))
-            .is_some_and(|family| family.proto);
-        if !has_proto && !self.imports && self.found.is_none() {
+        let may_have_proto = self.multis().is_none_or(|multis| {
+            multis.imports || multis.families.get(name).is_some_and(|family| family.proto)
+        });
+        if !may_have_proto && self.found.is_none() {
             self.found = Some(super::ScopeDiagnostic::OurMulti(self.line));
         }
     }
