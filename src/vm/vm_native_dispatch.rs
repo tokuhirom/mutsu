@@ -394,7 +394,9 @@ impl Interpreter {
                 Err(e) => return Some(Err(e)),
             }
         }
-        if args.iter().any(|arg| arg.is_seq_value() || arg.is_iterable_instance())
+        if args
+            .iter()
+            .any(|arg| arg.is_seq_value() || arg.is_iterable_instance())
             && let Some(result) = self.routine_over_unread(name_sym, args).transpose()
         {
             return Some(result);

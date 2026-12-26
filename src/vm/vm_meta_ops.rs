@@ -25,7 +25,10 @@ fn reversed_list_meta(op: &str) -> Option<(MetaKind, Symbol)> {
 fn may_be_read_late(value: &Value) -> bool {
     value.is_seq_value()
         || (!value.is_lazy_match_value()
-            && matches!(value.view(), ValueView::Instance { .. } | ValueView::Package(_)))
+            && matches!(
+                value.view(),
+                ValueView::Instance { .. } | ValueView::Package(_)
+            ))
 }
 
 impl Interpreter {
@@ -445,8 +448,7 @@ impl Interpreter {
         }
         let op_sym = op;
         // A `.map` / `.grep` nothing has read runs as the rows are read.
-        if matches!(meta, MetaKind::Zip | MetaKind::Cross)
-            && operands.iter().any(may_be_read_late)
+        if matches!(meta, MetaKind::Zip | MetaKind::Cross) && operands.iter().any(may_be_read_late)
         {
             let combine = meta_row_combine(op_sym, matches!(meta, MetaKind::Zip) && n == 2);
             let combine = self.captured_row_combine(combine);
