@@ -22,7 +22,7 @@ impl Interpreter {
     /// `.^name` of a value that has roles mixed in, for an error message;
     /// `None` for any other value.
     // Cost: that of `.^name`.
-    pub(super) fn composed_type_name(&mut self, target: &Value) -> Option<String> {
+    pub(crate) fn composed_type_name(&mut self, target: &Value) -> Option<String> {
         let target = match target.view() {
             ValueView::Mixin(..) | ValueView::Routine { .. } => target.clone(),
             ValueView::Sub(data) => data

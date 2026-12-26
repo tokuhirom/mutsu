@@ -65,4 +65,16 @@ subtest 'type names of routines' => {
     is &say.^name, 'Sub', 'a plain built-in';
 }
 
+subtest '.? on a value with roles mixed in' => {
+    my role Asks { method ask { self.?no-such // 'nothing' } }
+    my sub typed(--> Int) { 1 }
+    &typed does Asks;
+    is &typed.ask, 'nothing', 'a sub with a return type, inside a method of the role';
+    is &typed.?no-such // 'nothing', 'nothing', 'the same sub, from outside';
+    is &abs.?no-such // 'nothing', 'nothing', 'a pure built-in';
+    is (5 but Asks).ask, 'nothing', 'an integer';
+    my role Misses { method miss { (6 but Asks).no-such } }
+    dies-ok { (5 but Misses).?miss }, 'a miss on another value inside the method still dies';
+}
+
 done-testing;
