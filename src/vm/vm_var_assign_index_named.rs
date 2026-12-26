@@ -4091,7 +4091,11 @@ impl Interpreter {
         // A finite integer Range as the outer positional subscript
         // (`@a[1][1..2] = <A B>`) is a slice over its elements, same as `(1,2)`.
         let outer_idx = if outer_positional {
-            super::vm_positional_index_key::flat_indices(outer_idx)
+            super::vm_positional_index_key::flat_store_indices(
+                outer_idx,
+                self.place_env_get_sym(place, var_sym),
+                std::iter::once(&inner_idx),
+            )
         } else {
             outer_idx
         };
@@ -5950,7 +5954,11 @@ impl Interpreter {
         // `@a[0][0][1..2] = 8, 9` is the slice `[1, 2]`, as at two levels.
         if flags_for_token.get(depth - 1) == Some(&true) {
             let outermost = std::mem::replace(&mut indices_val[depth - 1], Value::NIL);
-            indices_val[depth - 1] = super::vm_positional_index_key::flat_indices(outermost);
+            indices_val[depth - 1] = super::vm_positional_index_key::flat_store_indices(
+                outermost,
+                self.place_env_get_sym(place, var_sym),
+                indices_val[..depth - 1].iter(),
+            );
         }
 
         let raw_val_for_junction = self.stack.pop().unwrap_or(Value::NIL);
