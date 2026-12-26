@@ -67,7 +67,14 @@ impl Interpreter {
                 .get(base)
                 .map(|def| def.base.clone())
         };
+        // A parameter typed by a role's or a signature's type capture
+        // (`T $x`) fails as a nominal one, whatever type `T` is.
+        let declared = pd.type_constraint.as_deref().unwrap_or(resolved_constraint);
+        let is_captured_type = crate::value::user_facing_type_name(
+            crate::runtime::types::strip_type_smiley(declared).0,
+        ) != crate::value::user_facing_type_name(base);
         if let Some(refinee) = refinee
+            && !is_captured_type
             && self.type_matches_value(&refinee, value)
         {
             return self.subset_constraint_binding_error(

@@ -101,7 +101,11 @@ impl LazyListLazyPipeCtorsExt for LazyList {
                     || body.is_gather_source()
                     || (body.unpulled_iterator().is_some() && !body.is_lazy())
             }
-            ValueView::LazyList(ll) => ll.draws_on_open_gather() && !ll.is_genuinely_lazy(),
+            // Nor is a stage over a closure sequence with an end.
+            ValueView::LazyList(ll) => {
+                (ll.draws_on_open_gather() || ll.has_finite_closure_endpoint())
+                    && !ll.is_genuinely_lazy()
+            }
             _ => false,
         };
         if !not_lazy_source {

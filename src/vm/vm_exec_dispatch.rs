@@ -1168,23 +1168,13 @@ impl Interpreter {
                 // caller's mark is restored when this frame exits).
                 // (Text::IO::String's `print` declaring `my Str $str` while
                 // called from `new (Str $str!)`.)
-                // A `:=` rebind replaces the binding itself, so the mark a
-                // sigiled name got for being bound to an immutable value
-                // (`my $x := 42`) cannot reject it -- rakudo rebinds (#9238).
-                // A bind to a bare type object (`my $x := IB`, #9730) is the
-                // same "no container, replaced wholesale by this rebind"
-                // shape reached by a different value kind. Every other
-                // readonly kind (a `constant`, a sigilless term, a
-                // signature-bound parameter) still refuses the rebind.
-                let rebind_of_immutable = is_rebind
-                    && matches!(
-                        self.lexicals.readonly_kind_sym(name_sym),
-                        Some(
-                            crate::ast::ReadonlyKind::Immutable
-                                | crate::ast::ReadonlyKind::TypeObject
-                        )
-                    );
-                if !raw_mode && !is_bind_ctx && !rebind_of_immutable {
+                // A `:=` rebind replaces the binding itself, so no mark of what
+                // the name was bound to can reject it: an immutable value
+                // (`my $x := 42`, #9238), a type object (#9730), a read-only
+                // parameter (`my $x := $param`, #24345). The names that cannot
+                // be rebound (a constant, a term, a parameter itself) are
+                // refused when the `:=` is compiled.
+                if !raw_mode && !is_bind_ctx && !is_rebind {
                     if self.vardecl_context().get() {
                         self.lexicals.unmark_readonly_sym(name_sym);
                     } else {
@@ -1196,14 +1186,6 @@ impl Interpreter {
                             None
                         };
                         match decision {
-                            // The decision is the previous `:=`'s binding cell
-                            // (ADR-11142): a rebind replaces that binding
-                            // wholesale, whatever it was bound to -- a value, a
-                            // type object, or another readonly container such as
-                            // a routine's parameter (`$x := $param` in a sub
-                            // called twice, #17641).
-                            Some(crate::vm::vm_check_read_only::FreeVarBinding::Readonly(..))
-                                if is_rebind => {}
                             Some(crate::vm::vm_check_read_only::FreeVarBinding::Readonly(
                                 kind,
                                 bound,
@@ -1308,8 +1290,10 @@ impl Interpreter {
                     return Ok(());
                 }
                 // A slot-less declaration records the same binding kind as
-                // SetLocal, rather than a second container-identity marker.
-                let decl_readonly_kind = if self.vardecl_context().get()
+                // SetLocal, rather than a second container-identity marker. So
+                // does `$_ := 5`: a topic bound to a value is no variable.
+                let decl_readonly_kind = if (self.vardecl_context().get()
+                    || is_rebind && name == "_")
                     && was_scalar_bind
                     && !name.starts_with(['@', '%', '&'])
                 {
@@ -1678,6 +1662,10 @@ impl Interpreter {
                 if let Some(kind) = decl_readonly_kind {
                     self.lexicals.mark_readonly_sym_with(name_sym, kind);
                     val = Self::readonly_value_binding(val, kind);
+                } else if is_rebind && name == "_" {
+                    // The verdict of the topic's previous binding ends here; a
+                    // read-only source marks the name again below.
+                    self.lexicals.unmark_readonly_topic();
                 }
                 // Seat the `:=`-bound non-Scalar holder exactly as the
                 // SetLocal path does: an expression-position bind with no local
@@ -1922,13 +1910,18 @@ impl Interpreter {
                     crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(name_sym);
                 let alias_key =
                     crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(name_sym);
-                if matches!(
-                    self.env().get_sym(readonly_key).map(Value::view),
-                    Some(ValueView::Bool(true))
-                ) && !matches!(
-                    self.env().get_sym(alias_key).map(Value::view),
-                    Some(ValueView::Str(_))
-                ) {
+                // A `:=` replaces the binding, so what the name was bound to
+                // does not matter (#24345).
+                if !is_rebind
+                    && matches!(
+                        self.env().get_sym(readonly_key).map(Value::view),
+                        Some(ValueView::Bool(true))
+                    )
+                    && !matches!(
+                        self.env().get_sym(alias_key).map(Value::view),
+                        Some(ValueView::Str(_))
+                    )
+                {
                     return Err(RuntimeError::assignment_ro(None));
                 }
                 // A rebind to a value re-points this name and leaves whatever it
@@ -4562,6 +4555,12 @@ impl Interpreter {
                 self.stack.push(val);
                 *ip += 1;
             }
+            // Cost: O(n).
+            OpCode::ReverseTop(n) => {
+                let from = self.stack.len().saturating_sub(*n as usize);
+                self.stack[from..].reverse();
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::ReplaceBelow(n) => {
                 let value = self.stack.pop();
@@ -6817,33 +6816,13 @@ impl Interpreter {
                 } else {
                     val
                 };
-                // A CATCH of `fail` needs the full structured call stack. If
-                // this signal becomes a Failure instead, conversion moves the
-                // backtrace off the exception and onto the Failure.
-                let backtrace_val = self.build_backtrace_value();
-                let failure_origin = self.build_backtrace_string();
-                let current_line = self.current_source_line();
-                let current_file = self.current_source_file();
                 let mut err = self.runtime_error_from_exception_value(val, true);
                 if !lexically_in_routine {
                     err.control = None;
                 } else if err.is_fail() {
                     err.set_fail_in_routine_body();
                 }
-                // A direct CATCH sees the fail-site Backtrace. A soft Failure
-                // moves it off the exception in fail_error_to_failure_value.
-                if let Some(ref exc_box) = err.exception
-                    && let ValueView::Instance { attributes, .. } = exc_box.view()
-                {
-                    attributes.insert("backtrace".to_string(), backtrace_val);
-                    if let Some(line) = current_line {
-                        attributes.insert_if_absent("line".to_string(), Value::int(line as i64));
-                    }
-                    if let Some(ref file) = current_file {
-                        attributes.insert_if_absent("file".to_string(), Value::str_from(file));
-                    }
-                }
-                err.set_failure_original_backtrace(Some(failure_origin));
+                self.stamp_fail_site(&mut err);
                 return Err(err);
             }
             // Cost: O(1).
@@ -8220,9 +8199,9 @@ impl Interpreter {
             }
             // Cost: O(1) preload-scope snapshot plus the first load and its O(F) rollback, F =
             // registered routines; runs once per site.
-            OpCode::PreloadModule(name_idx) => {
+            OpCode::PreloadModule { name_idx, required } => {
                 self.sync_source_line(code, *ip);
-                self.exec_preload_module_op(code, *name_idx);
+                self.exec_preload_module_op(code, *name_idx, *required)?;
                 *ip += 1;
             }
             // Cost: O(p), p = repository specs added to the search path.

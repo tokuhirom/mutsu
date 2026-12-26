@@ -92,7 +92,7 @@ pub(crate) fn list(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
 // Cost: O(n), n = codepoints.
 pub(crate) fn array(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let uni = uni_of(target)?;
-    Ok(Value::array(
+    Ok(Value::real_array(
         uni.text().chars().map(|c| Value::int(c as i64)).collect(),
     ))
 }

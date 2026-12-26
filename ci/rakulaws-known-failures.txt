@@ -266,7 +266,6 @@ both	S12-introspection/details	the container of a sized array attribute has the 
 both	S12-introspection/one-engine	.^attributes(:tree): the attributes of the class itself, then an Array for each parent, made the same way
 both	S12-introspection/one-engine	.^methods(:private) has the private methods too, those of the class with :local, those of its parents without
 both	S12-introspection/one-engine	.^methods(:tree) does the same with the methods
-#23534	S12-meta/more	a union type with a meta-object of its own takes the values of its types, once composed
 both	S12-meta/one-engine	a new declarator is known there
 both	S12-meta/one-engine	the class of an EVAL is declared as the module around it says
 #23521	S12-methods/cases	odd signatures: a typed $:, @_, Whatever, a method called list

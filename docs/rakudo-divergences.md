@@ -825,6 +825,25 @@ say (slip(3, 1, 2)).skip(2);
 - Refs: [#23782](https://github.com/tokuhirom/mutsu/issues/23782),
   `tests/fixtures/builtin-binding/accepted.tsv`.
 
+### C26. The `:key` of a `=data` block is the key
+
+```raku
+say $=data<colors>;
+
+=begin data :key<colors>
+red
+=end data
+```
+
+- raku: `(Any)`. `$=data.keys` is `(RakuAST::QuotedString<...>)`: the key is the
+  text of the syntax tree node of `:key<colors>`, with its address, so no
+  program can look it up.
+- mutsu: `red`, the key as written, for `:key("colors")` too.
+
+- Reason: a rakudo bug. A block with a key is of no use otherwise.
+- Refs: [#24238](https://github.com/tokuhirom/mutsu/issues/24238) (maintainer decision,
+  2026-12-26).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself
