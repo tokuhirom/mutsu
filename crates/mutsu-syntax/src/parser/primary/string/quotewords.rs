@@ -338,9 +338,12 @@ fn strip_quotewords_comments(content: &str) -> Option<String> {
             let end = after.find('\n').unwrap_or(after.len());
             rest = &after[end..];
         } else {
-            let ch = rest.chars().next()?;
-            result.push(ch);
-            rest = &rest[ch.len_utf8()..];
+            // An escaped quote or `#` opens nothing.
+            let escaped = usize::from(rest.starts_with('\\'));
+            let len = rest.chars().take(1 + escaped).map(char::len_utf8).sum();
+            let (text, after) = rest.split_at(len);
+            result.push_str(text);
+            rest = after;
         }
     }
     Some(result)
