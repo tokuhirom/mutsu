@@ -288,6 +288,14 @@ impl Compiler {
         );
     }
 
+    /// Seed the `&name` variables of the code around a body that is compiled
+    /// on its own (the code block of a regex), which may assign to them.
+    // Cost: O(n), n = `names`.
+    pub fn seed_enclosing_code_vars<'n>(&mut self, names: impl IntoIterator<Item = &'n String>) {
+        self.enclosing_local_names
+            .extend(names.into_iter().cloned());
+    }
+
     /// Compile the code as a statement of a role body that composition runs
     /// on its own: a role body is a scope between its routines and the
     /// program scope, so a `sub` it declares does not link to the program
