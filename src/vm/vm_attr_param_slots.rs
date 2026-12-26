@@ -223,6 +223,7 @@ impl Interpreter {
                     .is_some_and(|tc| {
                         // A sized native type wraps what it stores.
                         crate::runtime::methods_object::native_scalar_default(&tc).is_none()
+                            && self.types.coercion_of(&tc).is_none()
                             && self.type_matches_value(&tc, &value)
                     }),
                 (_, Some(kind)) => kind.accepts(&value),

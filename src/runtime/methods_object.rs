@@ -258,7 +258,10 @@ impl Interpreter {
                     // type object), or a built-in-target coercion type (`Int()`).
                     // Typed `@`/`%` containers are already rejected by the
                     // per-attribute sigil branch above.
-                    is_simple_native_ctor_constraint(tc)
+                    // A subset of a coercion type converts what it is given,
+                    // the full constructor's.
+                    (is_simple_native_ctor_constraint(tc)
+                        && self.types.coercion_of(tc).is_none())
                         || native_scalar_default(tc).is_some()
                         || is_native_coercion_ctor_constraint(tc)
                 });
