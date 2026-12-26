@@ -196,6 +196,7 @@ fn takes_failure(op: SOp) -> bool {
             | SOp::SeedSet { .. }
             | SOp::Sink
             | SOp::ArrayDecl { .. }
+            | SOp::ArrayRefill { .. }
             | SOp::HashDecl(_)
             | SOp::SlipRefill(_)
     )

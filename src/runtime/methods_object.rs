@@ -613,14 +613,13 @@ impl Interpreter {
                 }
                 kinds.push(
                     if a.sigil == '@'
-                        && attr_constraints[i].is_none()
                         && a.where_constraint.is_none()
                         && !smileyed(&a.name)
                         && !attr_is_types.contains_key(&a.name)
                         && a.declared_shape.is_none()
                         && !a.default_is_trait
                     {
-                        crate::value::AttrStoreKind::PlainArray
+                        crate::value::AttrStoreKind::classify_array(attr_constraints[i].as_deref())
                     } else if a.sigil == '%'
                         && attr_constraints[i].is_none()
                         && a.where_constraint.is_none()

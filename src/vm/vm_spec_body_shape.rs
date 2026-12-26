@@ -125,6 +125,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::LocalStep(..) => (0, 0),
         SOp::Destructure { .. } => (1, 0),
         SOp::ItemOf => (1, 1),
+        SOp::ArrayRefill { keep, .. } => (1, usize::from(keep)),
         SOp::RealArray(n) | SOp::CommaList(n) => (usize::from(n), 1),
         SOp::VarCell { .. } => (1, 1),
         SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),

@@ -709,7 +709,7 @@ impl Interpreter {
                 stack.push(crate::builtins::str_prim::concat(left, &right))?;
             }
             SOp::HyperScalar(name) => {
-                let v = self.spec_hyper_scalar(body.const_sym(name), stack.peek(0)?)?;
+                let v = self.spec_hyper_scalar(run, body.const_sym(name), stack.peek(0)?)?;
                 stack.set_top(v)?;
             }
             SOp::ReduceSlip { op, import } => {
@@ -992,6 +992,11 @@ impl Interpreter {
                 };
                 stack.pop()?;
                 *local = v;
+            }
+            SOp::ArrayRefill { k, at, keep } => {
+                let local = locals.get_mut(usize::from(k))?;
+                let to = (stack, local);
+                return self.spec_array_refill(run, (k, at, keep), to, stores, effected);
             }
             SOp::MapDecl { m } => self.spec_map_decl(run, m, stack, locals)?,
             SOp::KeyUpvalue { .. } | SOp::IndexUpvalue { .. } => {

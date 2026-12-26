@@ -86,6 +86,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NumMethod(_)
         | SOp::LocalMeta(..)
         | SOp::ArrayDecl { .. }
+        | SOp::ArrayRefill { .. }
         | SOp::MapDecl { .. }
         | SOp::KeyUpvalue { .. }
         | SOp::IndexUpvalue { .. }
@@ -225,6 +226,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::AttrHashAssign(_)
             | SOp::AttrArrayAssign(_)
             | SOp::ArrayDecl { .. }
+            | SOp::ArrayRefill { .. }
             | SOp::MapDecl { .. }
             | SOp::KeyUpvalue { .. }
             | SOp::IndexUpvalue { .. }
