@@ -155,7 +155,8 @@ impl Interpreter {
                     .sources
                     .extend(items.iter().map(Value::deref_container)),
                 ValueView::Seq(_) | ValueView::LazyList(_) => {
-                    let listed = self.call_method_with_values(arg.clone(), "list", vec![])?;
+                    // `.list` of a lazy list is as unread as the list itself.
+                    let listed = self.call_method_with_values(arg.clone(), "eager", vec![])?;
                     options.sources.extend(
                         Self::value_to_list(&listed)
                             .iter()
@@ -1151,11 +1152,7 @@ impl Interpreter {
                     } else {
                         slurped.to_string_value()
                     };
-                    let chars: Vec<char> = text.chars().collect();
-                    let step = size.unwrap_or(chars.len().max(1));
-                    for chunk in chars.chunks(step) {
-                        values.push(Value::str(chunk.iter().collect::<String>()));
-                    }
+                    values = super::io_handle_read::text_portions(&text, size.unwrap_or(usize::MAX));
                 }
                 let mut supply_attrs = HashMap::new();
                 supply_attrs.insert("live".to_string(), Value::FALSE);

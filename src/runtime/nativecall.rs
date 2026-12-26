@@ -326,7 +326,14 @@ pub(crate) fn load_library_cached(
                 guard.insert(cand.clone(), (leaked, name));
                 return Ok((leaked, name));
             }
-            Err(e) => last_err = format!("{cand}: {e}"),
+            // The library's own words are the system's, which names the file.
+            Err(e) if last_err.is_empty() => {
+                last_err = match std::error::Error::source(&e) {
+                    Some(system) => system.to_string(),
+                    None => format!("{cand}: {e}"),
+                }
+            }
+            Err(_) => {}
         }
     }
     // Match Rakudo's message shape so code that inspects the failure text works
@@ -435,9 +442,14 @@ pub fn call_native_with_out_args(
             // lifetime; the address is only called through the declared signature.
             let addr = unsafe {
                 let sym: libloading::Symbol<*const std::ffi::c_void> =
-                    lib.get(spec.symbol.as_bytes()).map_err(|e| {
+                    lib.get(spec.symbol.as_bytes()).map_err(|_| {
+                        // The process itself is the library with no name.
+                        let library = match spec.library.as_deref() {
+                            None | Some("") => "",
+                            Some(_) => lib_name,
+                        };
                         RuntimeError::new(format!(
-                            "NativeCall: symbol '{}' not found in '{lib_name}': {e}",
+                            "Cannot locate symbol '{}' in native library '{library}'",
                             spec.symbol
                         ))
                     })?;

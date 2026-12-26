@@ -155,7 +155,13 @@ impl Interpreter {
         match by_view {
             Some(result) => result,
             None => self
-                .call_method_with_values(value, enum_name, vec![])
+                // The method is named as the enum is written: a `my enum`'s
+                // own name has its declaration site.
+                .call_method_with_values(
+                    value,
+                    &crate::value::type_arg_display_name(enum_name),
+                    vec![],
+                )
                 .ok()
                 .and_then(|resolved| self.coerce_to_enum_variant(enum_name, variants, resolved)),
         }
@@ -952,7 +958,8 @@ impl Interpreter {
             "chdir" => self.builtin_chdir(&args),
             "indir" => {
                 crate::runtime::io_env::refuse_empty_paths(name, &args)?;
-                self.builtin_indir(&args)
+                let coerced = self.coerced_path_arguments(name, &args)?;
+                self.builtin_indir(coerced.as_deref().unwrap_or(&args))
             }
             "tmpdir" => self.builtin_tmpdir(&args),
             "homedir" => self.builtin_homedir(&args),

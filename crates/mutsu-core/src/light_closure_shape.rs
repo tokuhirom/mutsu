@@ -112,6 +112,9 @@ pub struct LightClosureShape {
     /// The last parameter, when it is a `|c`, serves for its elements' values
     /// alone (`param_capture_shape`).
     pub computes_with_capture: bool,
+    /// The plain `\a` parameters the body only computes with. The light call
+    /// binds no other `\a`.
+    pub value_params: crate::param_capture_shape::ValueParams,
     /// The parameter slots the body stores into, one bit each. Each must be
     /// an `is copy` parameter's.
     pub written_params: u64,
@@ -503,7 +506,7 @@ impl LightClosureShape {
                     slot: u32::MAX,
                     upvalue,
                 } if *upvalue != u32::MAX
-                    && ip + 2 == cc.ops.len()
+                    && cc.ends_body_at(ip + 2)
                     && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell))
                     && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
                 {
@@ -539,7 +542,9 @@ impl LightClosureShape {
                 }
                 // An element that is a variable (`($x, $y)`) is boxed into a
                 // cell the frame's env then holds under the variable's name.
-                OpCode::MakeArray(_) | OpCode::MakeArrayOfRefs(_) => boxes_slots |= wraps_slot,
+                OpCode::MakeArray(_) | OpCode::MakeArrayOfRefs(_) | OpCode::MakePair => {
+                    boxes_slots |= wraps_slot
+                }
                 OpCode::WrapVarRef { name_idx, slot, .. } if *slot == u32::MAX => {
                     sourced_captures.push(cc.const_sym(*name_idx));
                 }
@@ -851,6 +856,11 @@ impl LightClosureShape {
                     cc.locals[last as usize].starts_with('\\')
                         && crate::param_capture_shape::computes_with_elements(cc, last)
                 }),
+            value_params: if topic_param {
+                Default::default()
+            } else {
+                crate::param_capture_shape::value_params(cc, params)
+            },
             written_params,
             makes_closures,
             written_captures: written_captures.into_boxed_slice(),
@@ -863,44 +873,15 @@ impl LightClosureShape {
     /// touching no variable, frame or control flow outside the body.
     // Cost: O(1).
     pub(crate) fn op_is_pure(op: &OpCode) -> bool {
-        matches!(
-            op,
-            OpCode::LoadConst(_)
+        crate::param_capture_shape::is_operator(op)
+            || matches!(
+                op,
+                OpCode::LoadConst(_)
                 | OpCode::LoadNil
                 | OpCode::LoadTrue
                 | OpCode::LoadFalse
-                | OpCode::Add
-                | OpCode::Sub
-                | OpCode::Mul
-                | OpCode::Div
-                | OpCode::Mod
-                | OpCode::Pow
-                | OpCode::Negate
-                | OpCode::IntDiv
-                | OpCode::IntMod
                 | OpCode::InfixMin { .. }
                 | OpCode::InfixMax { .. }
-                | OpCode::Not
-                | OpCode::BoolCoerce
-                | OpCode::NumCoerce
-                | OpCode::StrCoerce
-                | OpCode::Concat
-                | OpCode::StringConcat(_)
-                | OpCode::NumEq
-                | OpCode::NumNe
-                | OpCode::NumLt
-                | OpCode::NumLe
-                | OpCode::NumGt
-                | OpCode::NumGe
-                | OpCode::StrEq
-                | OpCode::StrNe
-                | OpCode::StrLt
-                | OpCode::StrGt
-                | OpCode::StrLe
-                | OpCode::StrGe
-                | OpCode::Spaceship
-                | OpCode::Cmp
-                | OpCode::Leg
                 | OpCode::StrictEq
                 | OpCode::StrictNe
                 | OpCode::BitAnd
@@ -934,13 +915,29 @@ impl LightClosureShape {
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
                 // Value constructors over stack operands.
                 | OpCode::MakeRange
+                | OpCode::MakeRangeExcl
+                | OpCode::MakeRangeExclStart
+                | OpCode::MakeRangeExclBoth
+                | OpCode::JunctionAny
+                | OpCode::JunctionAll
+                | OpCode::JunctionOne
+                | OpCode::JunctionAnyN(_)
+                | OpCode::JunctionAllN(_)
+                | OpCode::JunctionOneN(_)
+                | OpCode::ListRepeat {
+                    fresh: false,
+                    thunk: false,
+                }
+                | OpCode::SetElem
+                | OpCode::SetCont
                 | OpCode::MakeSlip
                 | OpCode::MakeListSlip(0)
                 | OpCode::MakeArray(_)
                 | OpCode::MakeArrayOfRefs(_)
+                | OpCode::MakePair
                 | OpCode::ContainerizePair
                 | OpCode::DeitemizeZen
-        )
+            )
     }
 }
 

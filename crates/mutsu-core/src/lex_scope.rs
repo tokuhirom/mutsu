@@ -62,6 +62,10 @@ pub struct ScopeFrame {
     /// its full spelling (`a` of `enum E <a b>` is `E::a`). Compile-time only,
     /// like `scalar_types`.
     enum_keys: HashMap<String, String>,
+    /// The `my package`s (`my module`s) this scope's statement list declares,
+    /// by spelling, with the names they are stored under. Compile-time only,
+    /// like `scalar_types`.
+    lexical_packages: HashMap<String, String>,
     /// The plain scalars this scope binds with no container of their own: a
     /// `my $x := <value>` or a `my $x := <readonly alias>` that nothing
     /// rebinds (ADR-19693 D2). A call argument naming one is a value.
@@ -106,16 +110,39 @@ impl ScopeFrame {
     }
 
     /// Note at scope entry that this scope declares the enum key `key`, whose
-    /// full spelling is `full`.
+    /// full spelling is `full`. A key of two enums of the scope means neither
+    /// (`X::PoisonedAlias`): its full spelling is the key itself.
     // Cost: O(|key| + |full|).
     pub fn note_enum_key(&mut self, key: &str, full: String) {
-        self.enum_keys.insert(key.to_string(), full);
+        let known = self
+            .enum_keys
+            .entry(key.to_string())
+            .or_insert_with(|| full.clone());
+        if *known != full {
+            *known = key.to_string();
+        }
     }
 
     /// The full spelling of the enum key this scope declares as `key`.
     // Cost: O(|key|).
     pub fn enum_key(&self, key: &str) -> Option<&str> {
         self.enum_keys.get(key).map(String::as_str)
+    }
+
+    /// Note at scope entry that this scope declares the lexical package `name`,
+    /// stored as `storage`.
+    // Cost: O(|name| + |storage|).
+    pub fn note_lexical_package(&mut self, name: &str, storage: String) {
+        self.lexical_packages
+            .entry(name.to_string())
+            .or_insert(storage);
+    }
+
+    /// The name the lexical package this scope declares as `name` is stored
+    /// under.
+    // Cost: O(|name|).
+    pub fn lexical_package(&self, name: &str) -> Option<&str> {
+        self.lexical_packages.get(name).map(String::as_str)
     }
 
     /// What this scope declares under the type spelling `name`, before or
@@ -219,6 +246,13 @@ impl ScopeFrame {
         self.future_sigilless.insert(name.to_string());
     }
 
+    /// The sigilless variables this scope's statement list declares.
+    // Cost: O(1).
+    pub fn future_sigilless(&self) -> impl Iterator<Item = &str> {
+        self.future_sigilless.iter().map(String::as_str)
+    }
+
+    /// Whether this scope declares the sigilless variable `name` somewhere.
     // Cost: O(|name|).
     pub fn has_future_sigilless(&self, name: &str) -> bool {
         self.future_sigilless.contains(name)
@@ -262,6 +296,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             future_sigilless: std::collections::HashSet::new(),
             types_ahead: HashMap::new(),
             enum_keys: HashMap::new(),
+            lexical_packages: HashMap::new(),
             types: HashMap::new(),
             readonly_scalars: std::collections::HashSet::new(),
             writable_scalars: std::collections::HashSet::new(),

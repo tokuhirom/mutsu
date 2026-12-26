@@ -255,7 +255,11 @@ pub(crate) fn enhance_binding_error(
         }
         return err;
     }
-    if !static_site || surplus_left_to_the_binder(&err, param_defs, args) {
+    // So is a value that the parts of a parameter do not take (`|c ($x, $y)`).
+    if !static_site
+        || err.message.contains(" in sub-signature")
+        || surplus_left_to_the_binder(&err, param_defs, args)
+    {
         return err;
     }
     // A signature with a generic type capture (`sub c(::T $x, T $y, $z)`)

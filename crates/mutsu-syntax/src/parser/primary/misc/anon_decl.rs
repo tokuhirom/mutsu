@@ -150,6 +150,7 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
     crate::ast::routine_trait::attach(&mut body, written);
     crate::ast::routine_trait::append(&mut body, also);
     prepend_does_header(&mut body, &does_roles);
+    crate::parser::stmt::simple::note_anonymous_package();
     Ok((
         rest,
         Expr::DoStmt(Box::new(Stmt::ClassDecl {
@@ -378,6 +379,7 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
         }
     });
     crate::ast::routine_trait::append(&mut body, also);
+    crate::parser::stmt::simple::note_anonymous_package();
     Ok((
         rest,
         Expr::DoStmt(Box::new(Stmt::ClassDecl {
@@ -443,6 +445,7 @@ pub fn anon_role_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr>
                     *lexical = is_lexical;
                     marks.colons |= null_name;
                 }
+                crate::parser::stmt::simple::note_package_declared(&stmt);
                 return Ok((rest, Expr::DoStmt(Box::new(stmt))));
             }
             Err(err) if err.is_fatal() => return Err(err),
@@ -483,6 +486,7 @@ pub fn anon_role_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr>
     let brace = rest;
     let (rest, body) = crate::parser::stmt::package_body_block(rest)?;
     let spans = crate::parser::stmt::sub::package_spans(SrcSpan::NONE, brace, rest, &body);
+    crate::parser::stmt::simple::note_anonymous_package();
     Ok((
         rest,
         Expr::DoStmt(Box::new(Stmt::RoleDecl {

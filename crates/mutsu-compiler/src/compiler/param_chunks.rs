@@ -172,6 +172,9 @@ impl Compiler {
             let head = self.written_type_word(head)?;
             return Some(format!("{head}::{member}{}", smiley.unwrap_or_default()));
         }
+        if let Some(key) = self.written_enum_key(name) {
+            return Some(key);
+        }
         let registered = self.written_param_type(name).filter(|registered| {
             crate::qualified::is_qualified_str(registered)
                 || !self
@@ -181,6 +184,49 @@ impl Compiler {
         })?;
         let smiley = smiley.filter(|smiley| *smiley != ":_").unwrap_or_default();
         Some(format!("{registered}{smiley}"))
+    }
+
+    /// The member that the qualified `name` (`P::q`) means here, when `P` is a
+    /// `my package` of a scope around this frame: its name in the package's
+    /// own storage (`P\0<id>::q`). The caller of this code may declare another
+    /// `P`. `None` for any other name, and for a `P` of this frame, which the
+    /// env has when the name is read.
+    // Cost: O(s * m + |name|), s = scope frames, m = the name's parts.
+    pub(super) fn written_package_member(&self, name: &str) -> Option<String> {
+        let (head, member) = name.split_once("::")?;
+        if head.is_empty() || self.class_body_types.contains_key(head) {
+            return None;
+        }
+        if self
+            .local_scopes
+            .iter()
+            .any(|frame| frame.type_in_scope(head).is_some())
+        {
+            return None;
+        }
+        let frame = self
+            .enclosing_scopes
+            .iter()
+            .rev()
+            .chain(self.declaring_scopes.iter().rev())
+            .find(|frame| frame.type_in_scope(head).is_some())?;
+        // A `my class P::q` beside the package is no member of its storage: it
+        // is registered under that spelling, as `P::q::key` is of an enum.
+        let declared_beside = name
+            .match_indices("::")
+            .skip(1)
+            .map(|(at, _)| &name[..at])
+            .chain([name])
+            .any(|spelled| {
+                self.enclosing_scopes
+                    .iter()
+                    .chain(&self.declaring_scopes)
+                    .any(|frame| frame.names_type(spelled))
+            });
+        if declared_beside {
+            return None;
+        }
+        Some(format!("{}::{member}", frame.lexical_package(head)?))
     }
 
     /// [`Self::written_param_type`] for a routine's return type

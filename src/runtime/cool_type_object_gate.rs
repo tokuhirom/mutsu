@@ -55,6 +55,7 @@ const DEFINITE_ONLY: &[&str] = &[
     "subst",
     "substr",
     "substr-eq",
+    "substr-rw",
     "tc",
     "tclc",
     "trans",
@@ -120,7 +121,7 @@ fn string_sub_subject<'a>(name: &str, args: &'a [Value]) -> Option<&'a Value> {
     match name {
         "comb" => args.get(1),
         "chars" | "chomp" | "chop" | "codes" | "fc" | "flip" | "index" | "indices" | "lc"
-        | "lines" | "ord" | "ords" | "rindex" | "substr" | "tc" | "tclc" | "trim"
+        | "lines" | "ord" | "ords" | "rindex" | "substr" | "substr-rw" | "tc" | "tclc" | "trim"
         | "trim-leading" | "trim-trailing" | "uc" | "uniname" | "uninames" | "wordcase"
         | "words" => args.first(),
         _ => None,

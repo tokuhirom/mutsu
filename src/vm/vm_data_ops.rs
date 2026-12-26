@@ -611,6 +611,41 @@ impl Interpreter {
         slot_hint: Option<u32>,
     ) -> Value {
         let cell = self.capture_rw_arg_cell(code, name, inner, slot_hint);
+        self.type_variable_cell(&cell, name);
+        cell
+    }
+
+    /// The container `substr-rw` writes into when it is called on the variable
+    /// `name`, or the variable's `value` when no container holds it (an `@` or
+    /// `%` variable, a readonly binding).
+    // Cost: O(l), l = locals of the frame, plus the type lookups by name.
+    pub(crate) fn substr_rw_variable_cell(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        value: Value,
+    ) -> Value {
+        if name.starts_with(['@', '%', '&'])
+            || self.name_is_readonly_binding_for(name.trim_start_matches('$'), None)
+        {
+            return value;
+        }
+        let cell = self.captured_var_cell(code, name, value.clone(), None);
+        if cell.is_container_ref() {
+            return cell;
+        }
+        // Not a local of this frame: a captured outer scalar.
+        let Some(outer) = self.capture_outer_scalar_cell(name) else {
+            return value;
+        };
+        self.type_variable_cell(&outer, name);
+        outer
+    }
+
+    /// Give the cell of the scalar `name` the variable's own type and default,
+    /// unless it has a type.
+    // Cost: O(1) type lookups by name.
+    pub(super) fn type_variable_cell(&mut self, cell: &Value, name: &str) {
         if let ValueView::ContainerRef(container) = cell.view()
             && !name.starts_with(['@', '%', '&'])
             && crate::value::lookup_container_constraint(&container).is_none()
@@ -625,7 +660,6 @@ impl Interpreter {
             }
             self.register_container_cell_default_for_name(&container, bare);
         }
-        cell
     }
 
     /// The shared cell of the scalar `name`, for a variable that is not a local

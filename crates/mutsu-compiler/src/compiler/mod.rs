@@ -4079,18 +4079,25 @@ impl Compiler {
                 })
     }
 
-    /// Whether the bare `name` is bound by no scope around this code to
-    /// anything but a lexical type (a helper of
-    /// [`Self::return_spec_capture_free`]).
-    // Cost: O(s), s = scopes in the enclosing chain.
-    fn names_no_activation_binding(&self, name: &str) -> bool {
-        let captured = self.type_capture_locals.contains(name)
+    /// Whether the bare `name` is a type capture of this code or of a scope
+    /// around it, a role's type parameters included.
+    // Cost: O(p), p = the role's type parameters.
+    fn names_type_capture(&self, name: &str) -> bool {
+        self.type_capture_locals.contains(name)
             || self.enclosing_type_captures.contains(name)
             || self.role_type_param_names.iter().any(|p| {
                 p == name
                     || p.strip_prefix(crate::ast::TYPE_CAPTURE_PREFIX)
                         .is_some_and(|captured| captured == name)
-            });
+            })
+    }
+
+    /// Whether the bare `name` is bound by no scope around this code to
+    /// anything but a lexical type (a helper of
+    /// [`Self::return_spec_capture_free`]).
+    // Cost: O(s), s = scopes in the enclosing chain.
+    fn names_no_activation_binding(&self, name: &str) -> bool {
+        let captured = self.names_type_capture(name);
         // A name a `use` bound is the module's export, the same in every
         // activation, unless a sigilless binding of this frame shadows it.
         let imported = self.names_imported_term(name);
@@ -7550,7 +7557,7 @@ impl Compiler {
                 // compiled (extracted from the enclosing block's statement
                 // list before `compile_stmt` ever sees the wrapping
                 // `Stmt::Phaser`), so the check lives here.
-                if self.emit_block_placeholder_die(body) {
+                if !bare && self.emit_block_placeholder_die(body) {
                     continue;
                 }
                 if last_is_enter && i == last_idx {

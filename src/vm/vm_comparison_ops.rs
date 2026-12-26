@@ -1,4 +1,5 @@
 use super::vm_arith_ops::numeric_pair_through_cells;
+use super::vm_comparison_order_ops::pair_parts;
 use super::vm_small_real_order::small_real_order;
 use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
 use super::*;
@@ -296,8 +297,16 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
         return std::cmp::Ordering::Greater;
     }
 
+    if let Some((left, right)) = crate::value::compare::as_pair_lists(left, right) {
+        return cmp_values(&left, &right);
+    }
     if let Some(order) = crate::value::compare::compare_as_text(left, right) {
         return order;
+    }
+    // Two Pairs compare their keys, then their values.
+    if let (Some((a_key, a_value)), Some((b_key, b_value))) = (pair_parts(left), pair_parts(right))
+    {
+        return cmp_values(&a_key, &b_key).then_with(|| cmp_values(&a_value, &b_value));
     }
     crate::vm::vm_comparison_order_ops::spaceship_ordering(left, right)
 }

@@ -26,23 +26,6 @@ use super::Compiler;
 use crate::ast::core_named_type::is_core_type_name;
 use crate::symbol::Symbol;
 
-/// The registry key of a `my enum` of the mainline that takes a core type's
-/// name (`TypeState::enum_storage_key`), or `None` for any other statement.
-// Cost: O(n), n = length of the name.
-fn core_named_enum_key(stmt: &crate::ast::Stmt) -> Option<String> {
-    match stmt {
-        crate::ast::Stmt::EnumDecl {
-            name,
-            is_my: true,
-            decl_id,
-            ..
-        } if *decl_id != 0 && name.with_str(is_core_type_name) => {
-            Some(format!("{}\u{0}{decl_id}", name.as_str()))
-        }
-        _ => None,
-    }
-}
-
 impl Compiler {
     /// The nearest already-declared type in the lexical scopes around a
     /// closure, or a `my` type around a routine. Its identity is fixed where
@@ -199,8 +182,7 @@ impl Compiler {
     /// `class`/`role`, a `my subset` or `my enum` that takes a core type's
     /// name, a `subset` or `enum` a package's own body declares, and not in a
     /// role body.
-    /// `None` for a statement
-    /// that declares no type of a plain name.
+    /// `None` for a statement that declares no named type.
     ///
     /// Cost: O(|name|).
     pub(super) fn scope_type_ahead(
@@ -233,8 +215,13 @@ impl Compiler {
             _ => return None,
         };
         let spelled = name.resolve();
-        if spelled.is_empty() || spelled.contains("::") || spelled.starts_with("__") {
+        if spelled.is_empty() || spelled.starts_with("__") {
             return None;
+        }
+        // Only that the scope has a `my class P::q` of its own is noted, for
+        // `Self::written_package_member`.
+        if spelled.contains("::") {
+            return Some((spelled, None));
         }
         let in_global = self.runtime_current_package() == "GLOBAL" && !self.in_unit_package;
         let registered = match lexical_id {
@@ -254,7 +241,6 @@ impl Compiler {
             Some(None) if !self.in_role_body => Some(self.declared_type_name(&spelled, false)),
             // As the registration of a `my subset` stores it.
             None if !self.in_role_body
-                && !self.current_package.contains("::&")
                 && let Stmt::SubsetDecl {
                     is_my: true,
                     decl_id: id @ 1..,
@@ -264,7 +250,24 @@ impl Compiler {
                 let qualified = self.declared_type_name(&spelled, false);
                 Some(format!("{qualified}\u{0}{id}"))
             }
-            None if in_global => core_named_enum_key(stmt),
+            // A `my enum` is registered by its site
+            // (`TypeState::enum_storage_key`).
+            None if !self.in_role_body
+                && (in_global || !self.current_package.contains("::&"))
+                && let Stmt::EnumDecl {
+                    is_my: true,
+                    decl_id: id @ 1..,
+                    ..
+                } = stmt =>
+            {
+                let qualified = if in_global {
+                    spelled.clone()
+                } else {
+                    self.declared_type_name(&spelled, false)
+                };
+                Some(format!("{qualified}\u{0}{id}"))
+            }
+            None if in_global => None,
             // One a routine declares is that routine's lexical.
             None if !self.in_role_body
                 && !self.current_package.contains("::&")

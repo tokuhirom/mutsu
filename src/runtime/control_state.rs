@@ -200,7 +200,70 @@ pub(crate) struct ControlState {
     pub(crate) inline_slot_write_gen: u64,
 }
 
+/// The token of the `CATCH` handler of the region whose `CONTROL` handler has
+/// the token `control` ([`ControlState::reserve_region_tokens`]).
+// Cost: O(1).
+pub(crate) fn catch_token_beside(control: u64) -> u64 {
+    control + 1
+}
+
+/// A handler that is set aside while the other one of its region runs, and the
+/// place it goes back to.
+pub(crate) type SetAside<T> = Option<(usize, T)>;
+
 impl ControlState {
+    /// The token of the `CONTROL` handler of a new region. The next token is
+    /// kept for the region's `CATCH` ([`catch_token_beside`]), so each of the
+    /// two names the other.
+    // Cost: O(1).
+    pub(crate) fn reserve_region_tokens(&mut self) -> u64 {
+        let token = self.catch_handler_seq + 1;
+        self.catch_handler_seq = catch_token_beside(token);
+        token
+    }
+
+    /// Take out the `CONTROL` handler of the region whose `CATCH` is about to
+    /// run: it does not see the signals that block raises.
+    // Cost: O(h), h = active CONTROL handlers.
+    pub(crate) fn take_control_of_catch(
+        &mut self,
+        catch: u64,
+    ) -> SetAside<crate::vm::ControlHandlerEntry> {
+        let at = self
+            .control_handlers
+            .iter()
+            .rposition(|entry| catch_token_beside(entry.token) == catch)?;
+        Some((at, self.control_handlers.remove(at)))
+    }
+
+    // Cost: O(h), h = active CONTROL handlers.
+    pub(crate) fn put_control_handler(&mut self, entry: SetAside<crate::vm::ControlHandlerEntry>) {
+        if let Some((at, entry)) = entry {
+            self.control_handlers.insert(at, entry);
+        }
+    }
+
+    /// Take out the `CATCH` handler of the region whose `CONTROL` is about to
+    /// run: it does not see what that block throws. A `try` without a `CATCH`
+    /// stays, because it does stop the exception.
+    // Cost: O(h), h = active CATCH handlers.
+    pub(crate) fn take_catch_of_control(
+        &mut self,
+        control: u64,
+    ) -> SetAside<crate::vm::CatchHandlerEntry> {
+        let at = self.catch_handlers.iter().rposition(|entry| {
+            entry.handler.is_some() && entry.token == catch_token_beside(control)
+        })?;
+        Some((at, self.catch_handlers.remove(at)))
+    }
+
+    // Cost: O(h), h = active CATCH handlers.
+    pub(crate) fn put_catch_handler(&mut self, entry: SetAside<crate::vm::CatchHandlerEntry>) {
+        if let Some((at, entry)) = entry {
+            self.catch_handlers.insert(at, entry);
+        }
+    }
+
     /// The main interpreter's state: everything empty, `once` scope ids
     /// starting at 1.
     // Cost: O(1).

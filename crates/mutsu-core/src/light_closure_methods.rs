@@ -161,6 +161,7 @@ pub(crate) fn frame_free_builtin(name: &str) -> bool {
             | "sprintf"
             | "elems"
             | "reverse"
+            | "defined"
             | "keys"
             | "values"
     )

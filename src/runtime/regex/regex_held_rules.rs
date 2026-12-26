@@ -14,6 +14,12 @@
 //! that name: `<g>` becomes `<g=.Package::&g__h...>`, the form a class body's
 //! lexical rules use (`crate::runtime::lexical_tokens`).
 //!
+//! Under its plain name such a rule is not registered at all, or a `<g>` of a
+//! routine called from the scope would find it: the running scope's rule is
+//! `Package::&g__s` ([`scoped_rule_key`]), which `&g` reads and no `<g>` does.
+//! A regex that is evaluated ahead of a declaration of its own scope does not
+//! find that rule, as in rakudo.
+//!
 //! Two activations of the scope declare the same text, so they share the
 //! registration. What sets them apart, the variables the rule closes over, rides
 //! in the scope of the regex that calls it ([`held_rule_scope_key`]) and is
@@ -21,15 +27,22 @@
 
 use super::super::*;
 use super::regex_dynparams::SavedDynParams;
-use crate::opcode::CompiledCode;
+use crate::opcode::{CompiledCode, CompiledTokenDeclPlan};
 use crate::regex_syntax::rule_call_sites::{bind_rule_calls, calls_rule};
 use crate::symbol::Symbol;
 use crate::value::{HostValueExt, StmtConstantExt};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, RwLock};
 
 /// What separates the rule's name from the hash in a held rule's name.
 const HELD_MARK: &str = "__h";
+
+/// What the name of the running scope's own rule ends in.
+const SCOPED_MARK: &str = "__s";
+
+/// Set once a block or routine declared a rule of its own.
+static ANY_SCOPED: AtomicBool = AtomicBool::new(false);
 
 /// (rule name, hash of the declaration) -> the qualified name it is held under.
 static HELD: LazyLock<RwLock<HashMap<(Symbol, u64), Symbol>>> =
@@ -45,6 +58,33 @@ pub(crate) fn is_held_rule_key(key: &str) -> bool {
         .is_some_and(|(_, name)| name.contains(HELD_MARK))
 }
 
+/// The package and the plain name of the rule held under `key`.
+// Cost: O(n), n = the key's length.
+pub(super) fn rule_of_held_key(key: &str) -> Option<(&str, &str)> {
+    let (package, held) = key.rsplit_once("::&")?;
+    let (rule, _) = held.rsplit_once(HELD_MARK)?;
+    Some((package, rule))
+}
+
+/// The name a running scope's own `my regex name` is registered under.
+// Cost: O(n), n = the name's length.
+pub(crate) fn scoped_rule_name(name: &str) -> String {
+    ANY_SCOPED.store(true, Ordering::Relaxed);
+    format!("&{name}{SCOPED_MARK}")
+}
+
+/// The registry key of the running scope's own rule `name`, declared in
+/// `package`; `None` when no scope can have one.
+// Cost: O(n), n = the name's length; one relaxed load while no scope declared
+// a rule.
+pub(crate) fn scoped_rule_key(package: Symbol, name: &str) -> Option<Symbol> {
+    if !ANY_SCOPED.load(Ordering::Relaxed) {
+        return None;
+    }
+    let scoped = Symbol::lookup(&format!("&{name}{SCOPED_MARK}"))?;
+    Some(crate::qualified::qualified(package, scoped))
+}
+
 /// The key under which a regex's captured scope holds the Regex value of the
 /// held rule `rule`, when that closes over variables.
 // Cost: O(n), n = the name's length.
@@ -57,7 +97,7 @@ fn held_rule_scope_key(rule: &str) -> String {
 /// The regex a `&name` binding holds.
 // Cost: O(1).
 fn regex_of_binding(value: &Value) -> Option<Value> {
-    let value = value.clone().into_deref();
+    let value = value.clone().into_deref().without_regex_roles();
     match value.view() {
         ValueView::Regex(_) => Some(value),
         ValueView::Routine {
@@ -96,17 +136,37 @@ pub(crate) fn bind_held_rules(pattern: &str, held: &HeldRules) -> Option<String>
 }
 
 impl Interpreter {
-    /// Hold the `my regex name` just registered in the current package: under
-    /// its own name it stays callable for the regexes of its scope.
+    /// The rule `name` of the scope that is running, if it declared one.
+    // Cost: one relaxed load while no scope declared a rule; else a probe each
+    // for the current package and the running routine's.
+    pub(crate) fn scoped_rule_defs(&self, name: &str) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
+        let probe = |package: Symbol| {
+            let key = scoped_rule_key(package, name)?;
+            self.types.routines().token_defs.get(&key).cloned()
+        };
+        let current = self.current_package_sym();
+        probe(current).or_else(|| {
+            let written_in = self.routine_stack_top()?.package;
+            (written_in != current).then(|| probe(written_in)).flatten()
+        })
+    }
+
+    /// The regex the running scope declares as `name`: what `<&name>` calls
+    /// ahead of, or beside, a declaration no binding holds yet.
+    // Cost: as `scoped_rule_defs`, plus the regex's copy.
+    pub(crate) fn scoped_rule_value(&self, name: &str) -> Option<Value> {
+        self.scoped_rule_defs(name)?;
+        self.extract_token_regex_value(name)
+    }
+
+    /// Hold the `my regex` of `plan` just registered in the current package:
+    /// under its own name it stays callable for the regexes of its scope.
     // Cost: O(n), n = the declaration's length; plus one table copy when it is
     // new.
-    pub(crate) fn hold_declared_rule(
-        &mut self,
-        name: &str,
-        params: &[String],
-        param_defs: &[ParamDef],
-        source_line: Option<i64>,
-    ) {
+    pub(crate) fn hold_declared_rule(&mut self, plan: &CompiledTokenDeclPlan) {
+        let name = plan.name.as_str();
+        let (params, param_defs) = (&plan.params, &plan.param_defs);
+        let source_line = plan.source_line;
         let Some(regex) = self.extract_token_regex_value(name) else {
             return;
         };
@@ -138,7 +198,7 @@ impl Interpreter {
             self.insert_token_def_in(&package, &held, def, false);
         }
         if let Ok(mut table) = HELD.write() {
-            table.insert((Symbol::intern(name), hash), key);
+            table.insert((plan.name, hash), key);
         }
     }
 

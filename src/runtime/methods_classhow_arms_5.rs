@@ -129,11 +129,12 @@ impl Interpreter {
     }
 
 
-    /// `ClassHOW.is_composed`: true after a user class reaches its native
+    /// `ClassHOW.is_composed`: 1 after a user class reaches its native
     /// compose step; built-in type objects are already composed by the
-    /// runtime.
+    /// runtime. The metaobject of a role, a subset or a package has no such
+    /// method.
     // Cost: O(1), one registry membership check.
-    pub(crate) fn mop_is_composed(&self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+    pub(crate) fn mop_is_composed(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
         let Some(target) = args.first() else {
             return Ok(Value::FALSE);
         };
@@ -143,13 +144,24 @@ impl Interpreter {
             ValueView::Str(name) => name.to_string(),
             _ => return Ok(Value::FALSE),
         };
+        let metaclass = self.metaclass_of(target)?;
+        if matches!(
+            metaclass.as_str().strip_prefix("Metamodel::"),
+            Some("ParametricRoleGroupHOW" | "ParametricRoleHOW" | "CurriedRoleHOW" | "SubsetHOW" | "PackageHOW" | "ModuleHOW")
+        ) {
+            return Err(super::methods_signature_errors::make_method_not_found_error(
+                "is_composed",
+                metaclass.as_str(),
+                false,
+            ));
+        }
         let composed = {
             let registry = self.types.registry();
             registry.composed_classes.contains(&class_name)
                 || (!registry.classes.contains_key(&class_name)
                     && Self::is_builtin_type(&class_name))
         };
-        Ok(if composed { Value::TRUE } else { Value::FALSE })
+        Ok(Value::int(i64::from(composed)))
     }
 
         // `$type.HOW.add_parent($type, $parent)` — the native ClassHOW

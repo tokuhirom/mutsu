@@ -85,7 +85,8 @@ fn remove_row(
 
 /// Move each element of the one argument's count by one, in place through the
 /// bag's shared node, and answer `Nil`.
-// Cost: O(n) bag updates, n = elements the argument yields.
+// Cost: O(n) bag updates, n = elements the argument yields, each checked
+// against the element type of a `BagHash[T]`.
 fn adjust(
     interp: &mut Interpreter,
     place: &mut ReceiverPlace<'_>,
@@ -100,6 +101,7 @@ fn adjust(
         )));
     }
     let items = crate::runtime::utils::value_to_list(&args[0]);
+    let (items, refused) = interp.quanthash_key_prefix(place.value(), items);
     // Own a handle on the shared node before mutating: the write goes through
     // `gc_data_mut`, which for an aliased node writes the contents in place.
     let mut bag = place.value().descalarize().clone();
@@ -130,5 +132,5 @@ fn adjust(
         }
     });
     place.reseat(interp);
-    Ok(Value::NIL)
+    refused.map_or(Ok(Value::NIL), Err)
 }

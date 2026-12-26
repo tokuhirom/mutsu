@@ -643,7 +643,9 @@ impl Interpreter {
                 // A RakuAST role (`RakuAST::Code`, `RakuAST::Sinkable`), as
                 // measured from rakudo (`src/rakuast/hierarchy.tsv`).
                 "Metamodel::ParametricRoleHOW".to_string()
-            } else if is_type_object && crate::rakuast::type_object_is_package(&type_name) {
+            } else if is_type_object
+                && (crate::qualified::is_global_package(Symbol::intern(&type_name)) || crate::rakuast::type_object_is_package(&type_name))
+            {
                 "Metamodel::PackageHOW".to_string()
             } else if is_type_object
                 && !self.types.registry().classes.contains_key(&type_name)

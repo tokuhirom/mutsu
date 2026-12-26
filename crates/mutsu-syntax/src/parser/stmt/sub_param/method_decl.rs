@@ -186,6 +186,7 @@ fn method_decl_body_with_my(
         &name,
         at,
     )?;
+    super::super::sub::require_routine_block(ws(rest)?.0)?;
     let return_type = traits.return_type.take().or(param_return_type);
     let slurpy_scope = super::super::sub::enter_routine_body(&param_defs, true);
     let brace = rest;

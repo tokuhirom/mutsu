@@ -18,6 +18,29 @@ use crate::value::{PullOut, SubData};
 /// for a block the kernel could run.
 const KERNEL_ELEMENTS: usize = 16;
 
+/// Whether a loop that calls `data` once per element, because its signature
+/// needs the binder (`-> Int $x`, `-> ($a, $b)`, `|c`), may ask the light front
+/// first: nothing but the signature keeps the block off the loops' own body
+/// run. A `\a` is the element's container, which the front passes only to a body
+/// that takes its value.
+// Cost: O(s + p), s = the block's top-level statements, p = its parameters.
+pub(crate) fn signature_block_runs_light(data: &SubData) -> bool {
+    use crate::runtime::resolution_map_grep as loops;
+    !data.param_defs.is_empty()
+        && !data.body.is_empty()
+        && data.assumed_positional.is_empty()
+        && data.assumed_named.is_empty()
+        && data
+            .param_defs
+            .iter()
+            .all(|pd| !pd.named && (!pd.slurpy || pd.sigilless))
+        && super::vm_closure_light_item::sigilless_take_values(data)
+        && data.compiled_code.as_ref().is_some_and(|cc| !cc.is_routine)
+        && !loops::sub_is_call_carrier(data)
+        && !loops::sub_reads_block_var(data)
+        && !loops::sub_declares_named_routines(data)
+}
+
 /// What a grep loop has read and found so far, one element a call.
 pub(crate) struct LightGrepRun<'a, 'f> {
     /// The source elements: all of them, or with `feed` those read so far.

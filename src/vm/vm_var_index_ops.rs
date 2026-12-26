@@ -171,7 +171,7 @@ impl Interpreter {
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
         if is_positional {
-            self.positional_store_index_on_top()?;
+            self.positional_store_index_on_top(None)?;
         }
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
@@ -1114,6 +1114,10 @@ impl Interpreter {
         // A type takes its arguments as they are (`R[%h]`).
         if !self.stack.last().is_some_and(Value::is_package_value) {
             index = if is_positional {
+                if crate::vm::vm_var_ops::is_type_object_index(&index) {
+                    let target = self.stack.last().cloned();
+                    self.refuse_undefined_index(&index, target.as_ref(), None)?;
+                }
                 self.converted_subscript(index)?
             } else {
                 crate::vm::vm_positional_index_key::hash_key_slice(index)
@@ -1777,8 +1781,15 @@ impl Interpreter {
         } else {
             index
         };
-        // The keys a lazy or deferred list yielded just now.
-        let index = if is_positional || !matches!(index.view(), ValueView::Array(..)) {
+        // The keys a lazy or deferred list yielded just now. A type takes its
+        // arguments as they are (`R[$x, Str]`).
+        let index = if is_positional
+            && !matches!(
+                target.view(),
+                ValueView::Package(_) | ValueView::ParametricRole { .. }
+            ) {
+            self.undefined_indices_as_int(index)?
+        } else if !matches!(index.view(), ValueView::Array(..)) {
             index
         } else {
             self.hash_key_through_user_str(&target, index)?
@@ -1889,7 +1900,7 @@ impl Interpreter {
                 }
             }
             if let Some(key_type) = self.hash_key_type(&hash_val)
-                && !matches!(index.view(), ValueView::Whatever | ValueView::Nil)
+                && !matches!(index.view(), ValueView::Whatever)
                 && !(is_positional && matches!(index.view(), ValueView::Sub(..)))
             {
                 // `Any`/`Mu` key types accept every object (including a Junction
@@ -1945,33 +1956,9 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        // Parameterized QuantHash key coercion (`Set[Int()]`, `SetHash[Date()]`,
-        // ...): a coercion key type coerces the subscript key with `.Int`/`.Date`/
-        // ... before lookup, throwing the coercion's own exception
-        // (`X::Str::Numeric`, `X::Temporal::InvalidFormat`) for a key that cannot
-        // coerce. A slice (`Array`) or `*` subscript is left to the arms below.
-        let quant_key_coerce_type: Option<String> =
-            if matches!(
-                target.descalarize().view(),
-                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
-            ) && !matches!(index.view(), ValueView::Array(..) | ValueView::Whatever)
-            {
-                self.types
-                    .container_type_metadata(&target)
-                    .and_then(|info| info.key_type)
-                    .and_then(|kt| {
-                        crate::runtime::types::parse_coercion_type(&kt).map(|(t, _)| t.to_string())
-                    })
-            } else {
-                None
-            };
-        let mut index = if let Some(target_type) = quant_key_coerce_type {
-            let coerced =
-                self.try_compiled_method_or_interpret(index.clone(), &target_type, vec![])?;
-            Self::sink_failure_to_error(coerced)?
-        } else {
-            index
-        };
+        // The key of a parameterized QuantHash (`Set[Int]`, `SetHash[Date()]`) is
+        // checked or coerced before the lookup.
+        let mut index = self.quanthash_subscript(&target, index)?;
         // A user-defined `method ^parameterize` on the type's metaclass owns
         // `Type[...]`: Rakudo's `type_object[args]` is exactly a call to the
         // HOW's `parameterize`, and declaring one is the documented way to make
@@ -2462,7 +2449,6 @@ impl Interpreter {
                 let _read = ContainerStructGuard::acquire_for(None, &target);
                 Value::array(items.values().cloned().collect())
             }
-            (ValueView::Hash(items), ValueView::Nil) => Value::hash_with_data(items.clone()),
             (ValueView::Hash(items), ValueView::Array(keys, ..)) => {
                 let source = Value::hash_with_data(items.clone());
                 // A symbol a pseudo-stash lacks is `Nil`, in a slice as alone.
@@ -3477,11 +3463,7 @@ impl Interpreter {
             {
                 let default = self.typed_container_default(&target);
                 let result = self
-                    .try_compiled_method_or_interpret(
-                        target.clone(),
-                        "AT-POS",
-                        vec![index.clone()],
-                    )?
+                    .read_role_at_pos(target.clone(), index.clone())?
                     .deref_container();
                 if result.is_nil() { default } else { result }
             }
@@ -4253,7 +4235,7 @@ impl Interpreter {
             // `postcircumfix:<[ ]>` refuses to index with one rather than
             // silently reading `Nil`/`Any`.
             _ if is_positional && crate::vm::vm_var_ops::is_type_object_index(&index) => {
-                return Err(crate::vm::vm_var_ops::type_object_index_error());
+                return Err(self.type_object_index_error(&index, Some(&target), None));
             }
             _ => Value::NIL,
         };

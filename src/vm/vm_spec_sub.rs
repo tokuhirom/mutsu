@@ -425,6 +425,7 @@ impl Interpreter {
                         class == "UInt"
                             || super::vm_method_lean_shapes::lean_type_ok(tc)
                             || self.types.is_lean_nominal_class(class)
+                            || super::vm_method_lean_shapes::container_type(tc).is_some()
                     })
             })
     }

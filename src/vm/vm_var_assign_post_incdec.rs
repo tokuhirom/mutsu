@@ -376,7 +376,7 @@ impl Interpreter {
             .as_deref()
             .is_some_and(|t| t == "SetHash");
         if is_positional {
-            self.positional_store_index_on_top()?;
+            self.positional_store_index_on_top(Some(&name))?;
         }
         let idx_val = self.stack.pop().unwrap_or(Value::NIL);
         // Read the base container for the `$c[i]++` / `$h<k>++` mutation. Prefer
@@ -712,6 +712,10 @@ impl Interpreter {
                         constraint, value,
                     )
                 })
+        };
+        let idx_val = match container.as_ref() {
+            Some(quanthash) if quanthash_target => self.quanthash_subscript(quanthash, idx_val)?,
+            _ => idx_val,
         };
         let (key, quanthash_elem) = if quanthash_target {
             let (k, e) = crate::runtime::utils::quanthash_elem_entry(&idx_val);
