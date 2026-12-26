@@ -19,3 +19,5 @@ Small differences from rakudo 2026.11, found by comparing one-line programs.
 - The exception of a `use` of a missing module in an `EVAL` does `X::Comp`.
 - `m(any(1.5))` with no candidate for the value names the value's type and not
   `Junction` in "Cannot resolve caller".
+
+`RAKU_EXCEPTIONS_HANDLER=JSON` prints the type name of an exception with a role mixed in, takes the message from `method message`, and leaves out private attributes.

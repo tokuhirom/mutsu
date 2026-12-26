@@ -53,7 +53,10 @@ fn needs_argument_list(name: &str) -> bool {
 /// word before it looks the routine up.
 // Cost: O(log r + s) in the core routine names and the open scopes.
 pub fn names_core_routine(name: &str) -> bool {
-    crate::core_routine_names::is_core_routine(name)
+    // A bare `done` ends the supply around it, which the compiler decides by
+    // the word.
+    name != "done"
+        && crate::core_routine_names::is_core_routine(name)
         && !names::is_user_declared_enum_value(name)
         && !names::is_user_declared_type(name)
         && !names::is_user_declared_value_term(name)
