@@ -3,7 +3,7 @@
 //!
 //! The original monolithic `precedence_meta_ops.rs` has been split into:
 //! - `meta_bracket`: bracket/meta-op utilities (parse_meta_op, BracketInfix, etc.)
-//! - `set_ops`:      set operator parsing + structural_expr
+//! - `set_ops`:      set operator parsing
 //! - `hyper_concat`: hyper expression parsing + concat_expr / replication_expr
 //! - `hyper_spelling`: hyper operator markers / base-op extraction
 //! - `reverse_assoc`: the reversed operators (`R~`, `R==`) of every level
@@ -39,7 +39,9 @@ pub(in crate::parser) use meta_bracket::{
 };
 pub(in crate::parser) use reverse_assoc::is_list_associative;
 pub(super) use reverse_assoc::{
-    ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix,
+    ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix, reversed_spelling_at,
 };
-pub(super) use set_ops::structural_expr;
+pub(super) use set_ops::{
+    mixin_value_adverb, redeclared_infix, redeclared_set_algebra, set_algebra_at,
+};
 pub use set_ops::{negated_glyph_relation, set_relation_tail, starts_with_set_infix_op};

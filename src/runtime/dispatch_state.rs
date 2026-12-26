@@ -371,7 +371,7 @@ pub(crate) struct DispatchState {
     /// The key is the FQ name (not the fingerprint) so two distinct subs that share
     /// an identical body but differ in name never alias; the stored fingerprint is
     /// re-checked on lookup so a redefined body at the same name re-derives.
-    pub(crate) prepared_fn_defs: HashMap<Symbol, (u64, Arc<FunctionDef>)>,
+    pub(crate) prepared_fn_defs: super::prepared_fn_defs::PreparedFnDefs,
     /// The one `(type-name address, method, receiver NaN-box word)` whose user
     /// augmentation [`Interpreter::native_lever_a_user_override_sym`] must not
     /// report while a deferral out of that augmentation runs the builtin

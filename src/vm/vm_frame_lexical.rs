@@ -203,7 +203,13 @@ impl Interpreter {
         code: &CompiledCode,
         name: Symbol,
     ) -> Option<Value> {
-        let r = code.lexical_routine(name)?;
+        self.frame_lexical_value(code.lexical_routine(name)?)
+    }
+
+    /// The code object of the frame-lexical routine `r`; `None` when this
+    /// interpreter has not derived the routine yet.
+    // Cost: O(1) expected plus one `FunctionDef` clone.
+    pub(super) fn frame_lexical_value(&self, r: FrameLexicalRef) -> Option<Value> {
         let def = self.lexicals.frame_lexical_routines.get(&r)?.def.as_ref()?;
         Some(self.sub_value_from_function_def((**def).clone()))
     }

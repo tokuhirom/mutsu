@@ -1798,7 +1798,9 @@ pub(crate) fn collect_role_body_declared_names(
                 is_lexical: true,
                 ..
             }
-            | Stmt::RoleDecl { name, .. } => {
+            | Stmt::RoleDecl { name, .. }
+            | Stmt::SubsetDecl { name, is_my: true, .. }
+            | Stmt::EnumDecl { name, is_my: true, .. } => {
                 out.insert(name.as_str().to_string());
             }
             _ => {}

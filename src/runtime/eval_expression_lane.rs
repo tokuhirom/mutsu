@@ -197,11 +197,11 @@ impl Interpreter {
         };
         let import_chain = self.eval_lexical_import_chain();
         let import_unit = self.executing_unit_sym();
-        let env_file = self.env.get("?FILE").cloned();
-        self.env
-            .insert("?FILE".to_string(), Value::str(unit.resolve()));
-        let in_eval = self.env.get("__mutsu_in_eval").cloned();
-        self.env.insert("__mutsu_in_eval".to_string(), Value::TRUE);
+        let (file_key, in_eval_key) = (crate::sym!("?FILE"), crate::sym!("__mutsu_in_eval"));
+        let env_file = self.env.get_sym(file_key).cloned();
+        self.env.insert_sym(file_key, Value::str(unit.resolve()));
+        let in_eval = self.env.get_sym(in_eval_key).cloned();
+        self.env.insert_sym_noting(in_eval_key, Value::TRUE);
         LaneFrame {
             side_frames,
             unit: std::mem::replace(&mut self.current_unit, unit),
@@ -233,15 +233,15 @@ impl Interpreter {
         self.routine_stack.side.leave(frame.side_frames);
         self.current_unit = frame.unit;
         for (key, saved) in [
-            ("?FILE", frame.env_file),
-            ("__mutsu_in_eval", frame.in_eval),
+            (crate::sym!("?FILE"), frame.env_file),
+            (crate::sym!("__mutsu_in_eval"), frame.in_eval),
         ] {
             match saved {
                 Some(value) => {
-                    self.env.insert(key.to_string(), value);
+                    self.env.insert_sym_noting(key, value);
                 }
                 None => {
-                    self.env.remove(key);
+                    self.env.remove_sym(key);
                 }
             }
         }

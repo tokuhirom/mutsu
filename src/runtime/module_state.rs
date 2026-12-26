@@ -462,6 +462,9 @@ pub(crate) struct ModuleState {
     /// them out, as rakudo's does (#21119). Taken by the program's `run`.
     pub(crate) cli_use_count: usize,
     pub(crate) pending_dist_selectors: Vec<(String, String)>,
+    /// The last installed dist JSON a load parsed, with its metadata
+    /// (`Interpreter::installed_dist_meta`).
+    pub(crate) last_dist_meta: Option<(String, Value)>,
     /// Arguments passed to the `use` currently being loaded (`use Foo "a", "b"`
     /// / `use Foo <a b c>`), evaluated by the caller and pushed for the
     /// `UseModule` op. Consumed once by `load_module`, which snapshots them into
@@ -981,6 +984,7 @@ impl ModuleState {
             preload_modules: Vec::new(),
             cli_use_count: 0,
             pending_dist_selectors: Vec::new(),
+            last_dist_meta: None,
             pending_use_export_args: None,
             pending_inner_export_subs: ValueMap::default(),
             pending_generated_lexicals: Vec::new(),
@@ -1092,6 +1096,7 @@ impl ModuleState {
             preload_modules: Vec::new(),
             cli_use_count: 0,
             pending_dist_selectors: Vec::new(),
+            last_dist_meta: None,
             pending_use_export_args: None,
             pending_inner_export_subs: ValueMap::default(),
             pending_generated_lexicals: Vec::new(),

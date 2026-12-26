@@ -277,7 +277,10 @@ impl Interpreter {
                         .chain(effective_params.iter().cloned())
                         .collect();
                 cf.params.as_ref() == &expected_full_params
-                    && format!("{:?}", cf.param_defs) == format!("{effective_param_defs:?}")
+                    && crate::runtime::same_structure::same_structure(
+                        cf.param_defs.as_slice(),
+                        effective_param_defs.as_slice(),
+                    )
             });
         let installed_compiled_code =
             matched_compiled_fn.map(|cf| cf.code.clone());

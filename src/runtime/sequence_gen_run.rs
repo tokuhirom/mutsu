@@ -232,6 +232,11 @@ impl Interpreter {
                                 };
                                 self.env = saved;
                                 v
+                            } else if super::sequence::steps_by_method(last) {
+                                // A `Version`, a `List`, a `Range`: no number
+                                // to add to, so its own method or none.
+                                let method = if *step >= 0.0 { "succ" } else { "pred" };
+                                self.call_method_with_values(last.clone(), method, vec![])?
                             } else if let Some((sn, sd)) = g.rat_step {
                                 Self::seq_add_rat(last, sn, sd)
                             } else {
@@ -310,8 +315,8 @@ impl Interpreter {
                             }
                         }
                         EndpointKind::Value(ep) => {
-                            if let ValueView::Package(type_name) = ep.view()
-                                && Self::seq_type_matches(&item, type_name.as_str())
+                            if let ValueView::Package(_) = ep.view()
+                                && self.type_endpoint_accepts(&item, ep)?
                             {
                                 if !g.exclusive {
                                     result.push(item);
@@ -340,6 +345,20 @@ impl Interpreter {
                                     &g.mode, last, &item, ep,
                                 )
                             {
+                                should_break = true;
+                                continue;
+                            }
+                            // Going up, a complex term beyond the endpoint is
+                            // left out; going down, it is the last one.
+                            if let SeqMode::Arithmetic(step) = &g.mode
+                                && let (ValueView::Complex(re, im), ValueView::Complex(er, ei)) =
+                                    (item.view(), ep.view())
+                                && ((*step > 0.0 && (re, im) > (er, ei))
+                                    || (*step < 0.0 && (re, im) < (er, ei)))
+                            {
+                                if *step < 0.0 {
+                                    result.push(item);
+                                }
                                 should_break = true;
                                 continue;
                             }

@@ -1,5 +1,8 @@
 mod op_class;
-pub use op_class::{any_user_infix, no_infix_at, no_tight_infix_at, note_user_infix_symbol};
+pub use op_class::{
+    USER_INFIX_STARTS, USER_POSTFIX_STARTS, USER_PREFIX_STARTS, any_user_infix, no_infix_at,
+    no_postfix_at, no_tight_infix_at, note_user_infix_symbol,
+};
 mod operators;
 pub(in crate::parser) use operators::parse_word_logical_op;
 pub(in crate::parser) use precedence::{feed_tail, starts_with_feed};
