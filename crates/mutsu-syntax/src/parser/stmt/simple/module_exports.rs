@@ -25,6 +25,7 @@ use export_hook::{
     collect_export_hook_value_terms, collect_unit_scope_routines, declares_export_sub,
 };
 pub use import_tags::register_import_tags;
+pub(super) use loaded_facts::parser_precedence;
 pub use loaded_facts::{apply_loaded_exports, register_loaded_unit_facts};
 use scanned_exports::record_scanned_exports;
 pub use scanned_exports::{CanonicalScans, canonical_export_scans};

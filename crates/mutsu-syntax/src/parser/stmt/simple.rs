@@ -155,6 +155,7 @@ pub(in crate::parser) use module_exports::{
     type_index_is_complete,
 };
 pub use module_exports::{register_loaded_unit_facts, register_module_exports_with_tags};
+pub use pragma_preseed::CallerOperators;
 pub(in crate::parser) use pragma_preseed::{
     cached_type_names, current_attributes_pragma, current_variables_pragma, fatal_pragma,
     imported_type_constant_names, imported_value_term_names, is_routine_type_capture,
@@ -162,7 +163,7 @@ pub(in crate::parser) use pragma_preseed::{
     register_imported_enum_type, register_imported_enum_value, register_imported_type,
     register_imported_type_constant, register_imported_value_term, register_type_capture,
     register_user_enum_type, register_user_enum_value, register_user_type, reset_package_path,
-    set_attributes_pragma, set_eval_operator_assoc_preseed, set_eval_operator_preseed,
+    set_attributes_pragma, set_eval_caller_operators, set_eval_operator_preseed,
     set_eval_user_sub_preseed, set_eval_user_type_preseed, set_eval_user_value_term_preseed,
     set_fatal_pragma, set_nqp_pragma, set_perl5_isms, set_variables_pragma,
 };
@@ -188,12 +189,12 @@ pub use pragma_preseed::{is_imported_value_term, names_math_constant};
 pub use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
 pub use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
-    declare_keywords_snapshot, declared_loop_label_value, declared_word_level_infix,
-    is_declared_loop_label, lookup_op_prec, lookup_postfix_precedence, lookup_prefix_precedence,
-    lookup_user_infix_assoc, register_loop_label, register_op_prec, register_op_precedence,
-    register_user_infix_assoc, register_user_sub, register_user_test_assertion_sub,
-    relative_precedence, reset_user_subs, resolve_op_precedence, restore_declare_keywords,
-    set_eval_language_version_preseed,
+    builtin_infix_level, declare_keywords_snapshot, declared_loop_label_value,
+    declared_word_level_infix, is_declared_loop_label, lookup_op_prec, lookup_postfix_precedence,
+    lookup_prefix_precedence, lookup_user_infix_assoc, register_loop_label, register_op_prec,
+    register_op_precedence, register_user_infix_assoc, register_user_sub,
+    register_user_test_assertion_sub, relative_precedence, reset_user_subs, resolve_op_precedence,
+    restore_declare_keywords, set_eval_language_version_preseed,
 };
 pub use slang_hooks::{
     NameSite, extend_slang_name, parse_slang_arglist, parse_slang_for_expr,
@@ -477,9 +478,10 @@ thread_local! {
 
     /// Operator sub names to pre-register after scope reset (for EVAL).
     static EVAL_OPERATOR_PRESEED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    /// Infix associativity traits to pre-register after scope reset (for EVAL).
-    static EVAL_OPERATOR_ASSOC_PRESEED: RefCell<HashMap<String, String>> =
-        RefCell::new(HashMap::new());
+    /// The associativities and precedences of the operators around an `EVAL`,
+    /// to register after scope reset.
+    static EVAL_CALLER_OPERATORS: RefCell<CallerOperators> =
+        RefCell::new(CallerOperators::default());
     /// User-declared sub names to pre-register after scope reset (for EVAL).
     /// These are subs defined in the outer runtime scope that EVAL'd code
     /// should see as declared (so e.g. `first.uc` can parse as
@@ -722,45 +724,56 @@ pub(in crate::parser) fn restore_package_path(path: Vec<PackageLevel>) {
 /// result that belongs to one particular EVAL.
 pub fn eval_preseed_active() -> bool {
     EVAL_OPERATOR_PRESEED.with(|p| !p.borrow().is_empty())
-        || EVAL_OPERATOR_ASSOC_PRESEED.with(|p| !p.borrow().is_empty())
+        || EVAL_CALLER_OPERATORS.with(|p| !p.borrow().is_empty())
         || EVAL_USER_SUB_PRESEED.with(|p| !p.borrow().is_empty())
         || EVAL_USER_TYPE_PRESEED.with(|p| p.borrow().is_some())
         || EVAL_USER_VALUE_TERM_PRESEED.with(|p| !p.borrow().is_empty())
         || EVAL_LANGUAGE_VERSION_PRESEED.with(|p| p.borrow().is_some())
 }
 
+/// Numeric precedence levels of the infix operators, one per level of the
+/// built-in ones. Higher values bind tighter; the space between two levels is
+/// for the operators declared `is looser` or `is tighter` than one of them
+/// (`relative_precedence`).
+///
 /// `or` `xor` `orelse`, and `and` `andthen` `notandthen`: looser than every
 /// list infix. An operator declared at or around these levels is read by the
 /// word-logical chain, up to [`PREC_LOOSEST_WORD`].
-pub(in crate::parser) const PREC_WORD_OR: i32 = -200;
-pub(in crate::parser) const PREC_WORD_AND: i32 = -100;
+pub(in crate::parser) const PREC_WORD_OR: i32 = -20_000;
+pub(in crate::parser) const PREC_WORD_AND: i32 = -10_000;
 /// The tightest level of the word-logical chain; the list infixes start above.
-pub(in crate::parser) const PREC_LOOSEST_WORD: i32 = -50;
-/// Numeric precedence levels for built-in operator categories.
-/// Higher values mean tighter binding.
-pub const PREC_SEQUENCE: i32 = 10;
+pub(in crate::parser) const PREC_LOOSEST_WORD: i32 = -5_000;
+pub const PREC_SEQUENCE: i32 = 1_000;
 /// The comma operator: one step tighter than the list-infix level and looser
 /// than `||`. It is only a reference level for `is looser<,>` / `is
 /// tighter<,>` / `is equiv<,>` — the comma itself is parsed by the list layer,
 /// not by the precedence climb. An operator declared `is looser<,>` lands at or
-/// below [`PREC_SEQUENCE`] and so takes a whole comma list as its operand.
-pub const PREC_COMMA: i32 = 11;
-/// `||` `^^` `//` and `&&`: looser than structural/comparison, tighter than the
-/// list-infix level. A user operator declared `is equiv(&infix:<||>)` lands here.
-pub(in crate::parser) const PREC_OR_OR: i32 = 12;
-pub(in crate::parser) const PREC_AND_AND: i32 = 14;
-pub(in crate::parser) const PREC_STRUCTURAL: i32 = 20;
-pub(in crate::parser) const PREC_CONCAT: i32 = 30;
+/// below this level and so takes a whole comma list as its operand.
+pub const PREC_COMMA: i32 = 2_000;
+/// Item assignment and `=>`.
+pub(in crate::parser) const PREC_ITEM_ASSIGNMENT: i32 = 3_000;
+/// `||` `^^` `//` `min` `max`.
+pub(in crate::parser) const PREC_OR_OR: i32 = 5_000;
+pub(in crate::parser) const PREC_AND_AND: i32 = 6_000;
+/// `==` `eq` `~~` `before` `(elem)`: the comparisons that chain.
+pub(in crate::parser) const PREC_CHAINING: i32 = 7_000;
+/// `..` `but` `cmp` `<=>`: the non-associative infixes.
+pub(in crate::parser) const PREC_STRUCTURAL: i32 = 8_000;
+/// `|` `^` `(|)` `(-)`.
+pub(in crate::parser) const PREC_JUNCTIVE_OR: i32 = 9_000;
+/// `&` `(&)` `(.)`.
+pub(in crate::parser) const PREC_JUNCTIVE_AND: i32 = 10_000;
+pub(in crate::parser) const PREC_CONCAT: i32 = 11_000;
 /// `x` / `xx`: looser than the additive level, tighter than concatenation.
-pub(in crate::parser) const PREC_REPLICATION: i32 = 35;
-pub(in crate::parser) const PREC_ADDITIVE: i32 = 40;
-pub(in crate::parser) const PREC_MULTIPLICATIVE: i32 = 50;
+pub(in crate::parser) const PREC_REPLICATION: i32 = 12_000;
+pub(in crate::parser) const PREC_ADDITIVE: i32 = 13_000;
+pub(in crate::parser) const PREC_MULTIPLICATIVE: i32 = 14_000;
 /// The tightest an infix declared `is tighter(&infix:<*>)` can get by further
 /// steps. From here to [`PREC_POWER`] the levels are those just looser than
 /// `**`, which are tighter than a symbolic prefix.
-pub(in crate::parser) const PREC_TIGHTER_THAN_MULTIPLICATIVE: i32 = 55;
-pub(in crate::parser) const PREC_POWER: i32 = 60;
-pub(in crate::parser) const PREC_PREFIX: i32 = 70;
+pub(in crate::parser) const PREC_TIGHTER_THAN_MULTIPLICATIVE: i32 = 15_000;
+pub(in crate::parser) const PREC_POWER: i32 = 16_000;
+pub(in crate::parser) const PREC_PREFIX: i32 = 17_000;
 
 impl LexicalScope {
     /// Whether this scope binds the type `name`, its own or its `EVAL`
@@ -867,7 +880,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&SOURCE_FILE, None);
     unit.take(&MODULE_UNIT, false);
     unit.take(&EVAL_OPERATOR_PRESEED, Vec::new());
-    unit.take(&EVAL_OPERATOR_ASSOC_PRESEED, HashMap::new());
+    unit.take(&EVAL_CALLER_OPERATORS, CallerOperators::default());
     unit.take(&EVAL_USER_SUB_PRESEED, Vec::new());
     unit.take(&EVAL_USER_TYPE_PRESEED, None);
     unit.take(&EVAL_USER_VALUE_TERM_PRESEED, Vec::new());
