@@ -514,9 +514,44 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 is_statement_modifier: true,
                 ..
             } => {
-                self.visit_expr(cond);
                 walk_stmts(self, then_branch);
                 walk_stmts(self, else_branch);
+                self.visit_expr(cond);
+            }
+            // The statement is written ahead of its modifier, so a term the
+            // modifier declares is not in sight in it (#24356).
+            Stmt::While {
+                cond: header,
+                body,
+                label: None,
+                is_statement_modifier: true,
+                ..
+            }
+            | Stmt::Given {
+                topic: header,
+                body,
+                is_statement_modifier: true,
+                ..
+            }
+            | Stmt::When {
+                cond: header,
+                body,
+                is_statement_modifier: true,
+            } => {
+                self.visit_stmts(body);
+                self.visit_expr(header);
+            }
+            Stmt::For {
+                iterable,
+                param: None,
+                params,
+                body,
+                label: None,
+                is_statement_modifier: true,
+                ..
+            } if params.is_empty() => {
+                self.visit_stmts(body);
+                self.visit_expr(iterable);
             }
             // The keys of an enum are terms from the declaration on.
             Stmt::EnumDecl {
@@ -579,6 +614,16 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 _ => name.as_str(),
             };
             self.record_call(base);
+        }
+        // `f := 3`: a bare name is a term in scope, or a call.
+        if let Expr::AssignExpr {
+            name,
+            is_bind: true,
+            ..
+        } = expr
+            && let Some(term) = name.strip_prefix('\\')
+        {
+            self.record_call(term);
         }
         // `&name` names the routine `name` as a value: rakudo rejects an
         // undeclared one at CHECK time like a call (`say &nosuch` is
@@ -682,6 +727,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             // the safe (false-negative) direction. A callable parameter
             // (`&f`, also a role's `role R[&f]`) is in scope as the routine
             // `f`.
+            // The bare name of `f := 3` is judged as a call.
+            NameKind::AssignTarget if name.starts_with('\\') => {}
             NameKind::Decl
             | NameKind::AssignTarget
             | NameKind::Param

@@ -457,6 +457,12 @@ impl PrematureTerm {
     }
 }
 
+/// Whether the core has a type or package `name`.
+// Cost: O(n), n = length of the name.
+fn is_core_package(name: &str) -> bool {
+    name == "X" || name == "CompUnit" || crate::ast::core_named_type::is_core_type_name(name)
+}
+
 // Cost: O(n + c), as `check_terms_in_source_order`.
 fn premature_term_use(stmts: &[Stmt]) -> Option<PrematureTerm> {
     let scan = scan_unit_ordered(stmts, ScanMode::Mainline, true);
@@ -469,6 +475,8 @@ fn premature_term_use(stmts: &[Stmt]) -> Option<PrematureTerm> {
             && !scan.body_routines.contains(name)
             && !known_without_an_interpreter(name, &scan.declared, &none, ScanMode::Mainline)
             && !super::eval_name_scans::is_core_term(name)
+            // `say X if my \X = 5` reads the core's `X`.
+            && !is_core_package(name)
     })?;
     Some(PrematureTerm {
         name: name.clone(),

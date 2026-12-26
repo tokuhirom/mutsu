@@ -26,6 +26,8 @@ pub enum Rebind {
     /// A constant with a sigil, a native variable or the variable of a
     /// placeholder: no target of `:=` at all.
     NoTarget,
+    /// The bare name of a routine (`f := 3`), a call that lacks its argument.
+    RoutineName,
 }
 
 /// The key of a declared or bound name: its sigil and name, with `\` for a
@@ -216,12 +218,17 @@ impl Ctx {
         let Some(scope) = self.scopes.last_mut() else {
             return;
         };
+        let bare = scope.code_binds.remove(&format!("\\{name}"));
         let earlier = scope.code_binds.remove(&key);
         scope.rebinds.insert(key.clone(), Rebind::Code);
         if let Some(line) = earlier
             && self.found.is_none()
         {
             self.found = Some(ScopeDiagnostic::Rebind(key, Rebind::Code, line));
+        } else if let Some(line) = bare
+            && self.found.is_none()
+        {
+            self.found = Some(ScopeDiagnostic::BindAfterRoutine(line));
         }
     }
 
@@ -260,6 +267,7 @@ impl Ctx {
         self.found = match rebind {
             Rebind::Allowed => None,
             Rebind::NoTarget => Some(ScopeDiagnostic::NoBindTarget(self.line)),
+            Rebind::RoutineName => Some(ScopeDiagnostic::BindAfterRoutine(self.line)),
             _ => {
                 let symbol = key.trim_start_matches('\\').to_string();
                 Some(ScopeDiagnostic::Rebind(symbol, rebind, self.line))
@@ -281,9 +289,20 @@ impl Ctx {
             return Rebind::Allowed;
         }
         match key.strip_prefix('\\') {
+            Some("i") => Rebind::Term,
             Some(term) if crate::known_types::is_known_type_constraint(term) => Rebind::Type,
             // The implicit slurpies of a block that does not declare them.
             None if key == "@_" || key == "%_" => Rebind::NoTarget,
+            Some(name) => {
+                let routine = format!("&{name}");
+                if self.scopes.iter().any(|s| s.rebinds.contains_key(&routine)) {
+                    return Rebind::RoutineName;
+                }
+                for scope in &mut self.scopes {
+                    scope.code_binds.entry(key.to_string()).or_insert(self.line);
+                }
+                Rebind::Allowed
+            }
             _ => Rebind::Allowed,
         }
     }
