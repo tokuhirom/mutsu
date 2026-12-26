@@ -75,6 +75,17 @@ pub(super) fn missing_block_separator(rest: &str) -> PError {
     )
 }
 
+/// The error for `rest`, the text after the block that ends a statement: a
+/// `:=` there has the block as its left side, which names no container.
+// Cost: O(w), w = white space ahead of the text.
+pub(super) fn text_after_block(rest: &str) -> PError {
+    let next = ws(rest).map_or(rest, |(next, _)| next);
+    if next.starts_with(":=") || next.starts_with("::=") {
+        return PError::no_bind_target(rest);
+    }
+    missing_block_separator(rest)
+}
+
 /// Whether the statement `consumed` lacks the `;` or `}` that ends it while
 /// `next`, the text after the line break behind it, goes on.
 ///
