@@ -28,6 +28,15 @@ pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
         .map(|(stmt, clause)| clause.unwrap_or_else(|| stmt.clone()))
         .collect();
     if sinks_tail {
+        // The block of a `with` modifier holds a `do if`: as a statement, that
+        // `if` sinks what its branch ends in (`/a/ with $x`).
+        for stmt in &mut sunk {
+            if let Stmt::Expr(Expr::DoStmt(inner)) = stmt
+                && matches!(**inner, Stmt::If { .. })
+            {
+                *stmt = (**inner).clone();
+            }
+        }
         sunk.push(Stmt::Expr(Expr::Literal(Literal::NIL)));
     }
     Some(sunk)
