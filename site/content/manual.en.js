@@ -33,7 +33,7 @@ export default {
         <code>mutsu</code> interpreter and <code>mzef</code>, the bundled package
         manager.</p>
         <pre><code>mise use -g github:tokuhirom/mutsu        # latest release
-mise use -g github:tokuhirom/mutsu@2.0.0 # or pin a version
+mise use -g github:tokuhirom/mutsu@2.1.0 # or pin a version
 
 mutsu -e 'say "Hello, World!"'
 mzef --version</code></pre>

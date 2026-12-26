@@ -19,7 +19,7 @@ alloc-stats = []
 wasm = ["wasm-bindgen"]
 
 [dependencies]
-mutsu-syntax = { path = "../mutsu-syntax", version = "=2.0.0" }
+mutsu-syntax = { path = "../mutsu-syntax", version = "=2.1.0" }
 num-bigint = { version = "0.5", features = ["serde"] }
 num-traits = "0.2"
 num-integer = "0.1"
