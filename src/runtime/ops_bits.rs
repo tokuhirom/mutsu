@@ -29,14 +29,10 @@ impl Interpreter {
         if Self::is_buf_value(left) && Self::is_buf_value(right) {
             return Ok(Self::buf_bitwise_op(left, right, op));
         }
-        // Beside anything but another Blob, a Blob is asked for its text.
-        if let Some(buf) = [left, right].into_iter().find(|v| Self::is_buf_value(v)) {
-            return Err(Self::buf_as_str_error(buf, "Stringy"));
-        }
-            // For strings, operate on Unicode codepoints (ordinal values)
-            let ls = crate::runtime::utils::coerce_to_str(left);
-            let rs = crate::runtime::utils::coerce_to_str(right);
-            let lc: Vec<u32> = ls.chars().map(|c| c as u32).collect();
+        // The code points of the two texts; a Blob has one only if it is encoded.
+        let ls = Self::stringify_compare_operand(left)?;
+        let rs = Self::stringify_compare_operand(right)?;
+        let lc: Vec<u32> = ls.chars().map(|c| c as u32).collect();
             let rc: Vec<u32> = rs.chars().map(|c| c as u32).collect();
             let len = if pad_to_max {
                 lc.len().max(rc.len())
