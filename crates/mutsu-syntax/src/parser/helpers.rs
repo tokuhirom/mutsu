@@ -688,8 +688,7 @@ pub(super) fn consume_unspace(input: &str) -> &str {
 
     // Degenerate unspace: backslash directly before a postfix operator
     // (no whitespace at all)
-    if c == '.' || c == '(' || c == '[' || c == '{' || c == '<' || c == ',' || c == ':' || c == '>'
-    {
+    if matches!(c, '.' | '(' | '[' | '{' | '<' | '«' | ',' | ':' | '>' | '»') {
         return after_bs;
     }
     // Handle `\++` and `\--` degenerate unspace
@@ -841,23 +840,25 @@ pub(super) fn is_non_breaking_space(c: char) -> bool {
     matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}' | '\u{FEFF}')
 }
 
+/// Whether `c` ends a word of a word quote: white space a line may break at.
+// Cost: O(1).
+pub(super) fn is_word_space(c: char) -> bool {
+    c.is_whitespace() && !is_non_breaking_space(c)
+}
+
 /// Split angle-list content into words, using breaking whitespace only.
 ///
 /// In Raku `<...>` list quotes, non-breaking spaces are not separators.
-pub(super) fn split_angle_words(content: &str) -> Vec<&str> {
+pub fn split_angle_words(content: &str) -> Vec<&str> {
     let mut words = Vec::new();
     let mut rest = content;
     loop {
-        let (r, _) = take_while_opt(rest, |c: char| {
-            c.is_whitespace() && !is_non_breaking_space(c)
-        });
+        let (r, _) = take_while_opt(rest, is_word_space);
         rest = r;
         if rest.is_empty() {
             break;
         }
-        let Ok((r, word)) = take_while1(rest, |c: char| {
-            !c.is_whitespace() || is_non_breaking_space(c)
-        }) else {
+        let Ok((r, word)) = take_while1(rest, |c: char| !is_word_space(c)) else {
             break;
         };
         words.push(word);

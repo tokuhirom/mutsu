@@ -463,7 +463,7 @@ impl Interpreter {
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
         let index = if is_positional {
             self.itemized_as_single_subscript(index, true)?
-        } else if matches!(index.view(), ValueView::Instance { .. }) {
+        } else if matches!(index.view(), ValueView::Instance { .. }) || Self::key_is_code(&index) {
             // An object is the key its `.Str` names, as on the plain read.
             self.hash_key_through_user_str(&target, index)?
         } else {
@@ -2485,8 +2485,8 @@ impl Interpreter {
                 // empty string with Rakudo's "uninitialized value of type X in
                 // string context" warning (a user `.Str`/`.Stringy` dispatches
                 // instead). Object hashes never reach here — they key by WHICH.
-                let key_str = if matches!(index.view(), ValueView::Package(_)) {
-                    self.coerce_type_object_hash_key(&index)?
+                let key_str = if Self::key_runs_str(&index) {
+                    self.plain_hash_key(&index)?
                 } else {
                     index.to_string_value()
                 };

@@ -110,41 +110,12 @@ impl Interpreter {
     /// dies with X::Assignment::RO naming it (`@a[1]:v = 3` names the element's
     /// value, since `:v` returns values, not containers).
     ///
-    /// Cost: O(k), k = elements of a `List` target (O(1) otherwise, plus the
-    /// aggregate store for an `Array`/`Hash` target).
+    // Cost: as `assign_through_rw_result`.
     pub(crate) fn assign_to_expression_value(
         &mut self,
         target: Value,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        if let ValueView::Array(items, kind) = target.view()
-            && !kind.is_real_array()
-            && kind != crate::value::ArrayKind::Shaped
-        {
-            let is_container = |v: &Value| {
-                matches!(
-                    v.view(),
-                    ValueView::ContainerRef(_)
-                        | ValueView::Proxy { .. }
-                        | ValueView::HashEntryRef { .. }
-                )
-            };
-            if let Some(immutable) = items.iter().find(|v| !is_container(v)) {
-                return Err(RuntimeError::assignment_ro_value(immutable.clone()));
-            }
-            let rhs = crate::runtime::utils::coerce_to_array(value);
-            let rhs_items: Vec<Value> = match rhs.view() {
-                ValueView::Array(vals, _) => vals.iter().cloned().collect(),
-                _ => vec![rhs.clone()],
-            };
-            for (i, cell) in items.iter().enumerate() {
-                let item = rhs_items.get(i).cloned().unwrap_or(Value::NIL);
-                if let Some(assigned) = self.assign_lvalue_container(cell, item) {
-                    assigned?;
-                }
-            }
-            return Ok(target);
-        }
         self.assign_through_rw_result(target, value)
     }
 

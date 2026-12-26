@@ -282,15 +282,20 @@ impl Interpreter {
                 continue;
             }
             // `<@x>`, `<?@x>`, `<!@x>`, `<y=@x>` of an array the pattern
-            // declares: `<@(@x)>`, read at match time too.
+            // declares: `<@(@x)>`, read at match time too. So is `<@$x>` or
+            // `<$$x>` of any variable, and an array under an alias, which
+            // keeps the captures of the element that matched.
             if ch == '<'
                 && !quotes.inside_any(&chars, i)
                 && let Some((at, end)) = array_assertion(&chars, i)
-                && is_regex_local(&chars[at..end].iter().collect(), &declared_my_vars)
+                && (chars[at + 1] == '$'
+                    || chars[at - 1] == '='
+                    || is_regex_local(&chars[at..end].iter().collect(), &declared_my_vars))
             {
                 // `<.@x>` captures nothing, as `<@x>` does not.
                 out.extend(chars[i..at].iter().filter(|c| **c != '.'));
-                out.push_str("@(");
+                out.push(chars[at]);
+                out.push('(');
                 out.extend(chars[at..end].iter());
                 out.push_str(")>");
                 i = end + 1;
@@ -300,6 +305,22 @@ impl Interpreter {
                 out.push(ch);
                 let rest = &chars[i + 1..];
                 let consumed = super::regex_parse_core::scan_angle_assertion_consumed(rest);
+                // A look-around body may declare: its names are the pattern's.
+                let body = &rest[..consumed.min(rest.len())];
+                for at in (0..body.len()).filter(|&at| body[at] == ':') {
+                    let decl: String = body[at + 1..].iter().collect();
+                    if matches!(
+                        mutsu_syntax::regex_source_scan::regex_declarator(&decl),
+                        Some("my" | "let" | "our")
+                    ) {
+                        let end = crate::regex_code_nested::decl_clause_end(body, at);
+                        let decl: String = body[at..end].iter().collect();
+                        declared_my_vars
+                            .extend(super::regex_parse_core::scalar_names_in_decl(&decl));
+                        declared_my_vars
+                            .extend(super::regex_parse_core::array_names_in_decl(&decl));
+                    }
+                }
                 out.extend(rest.iter().take(consumed));
                 i += 1 + consumed;
                 continue;
@@ -875,14 +896,15 @@ fn array_name_end(chars: &[char], at: usize) -> Option<usize> {
     Some(at + 1 + len)
 }
 
-/// Where the array of the assertion `<@x>` at `open` starts and ends, also
+/// Where the variable of the assertion `<@x>`, `<@$x>` or `<$$x>` at `open`
+/// starts and ends (its contextualizer sigil included), also
 /// behind a `?`, a `!`, a `.` or an alias `y=`.
 // Cost: O(n), n = length of the assertion.
 fn array_assertion(chars: &[char], open: usize) -> Option<(usize, usize)> {
     let mut at = open + 1;
     if matches!(chars.get(at), Some('?' | '!' | '.')) {
         at += 1;
-    } else if chars.get(at) != Some(&'@') {
+    } else if !matches!(chars.get(at), Some('@' | '$')) {
         let alias = chars.get(at..)?;
         let is_word = |c: &char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'');
         let len = alias.iter().take_while(|c| is_word(c)).count();
@@ -891,7 +913,18 @@ fn array_assertion(chars: &[char], open: usize) -> Option<(usize, usize)> {
             return None;
         }
     }
-    let end = array_name_end(chars, at)?;
+    let end = if chars.get(at + 1) == Some(&'$') && matches!(chars.get(at), Some('@' | '$')) {
+        // The name after the inner sigil ends as an array's does.
+        let name = chars.get(at + 2..)?;
+        name.first().filter(|c| c.is_alphabetic() || **c == '_')?;
+        at + 2
+            + name
+                .iter()
+                .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+                .count()
+    } else {
+        array_name_end(chars, at)?
+    };
     (chars.get(end) == Some(&'>')).then_some((at, end))
 }
 

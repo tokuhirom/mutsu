@@ -127,17 +127,25 @@ pub(super) fn lean_param_ok_where(
         && pd.trait_args.is_empty()
 }
 
-/// An optional, untyped, trait-less, default-less attributive named
-/// parameter (`:$!x`, `:@!x`, `:%!x`, or the public `.` twigil): the shape
-/// the fast-path gate admits on every call (`named_param_fast_eligible`)
-/// and the fast binders' shared named arm binds (`bind_named_param_fast`).
-// Cost: O(1).
-pub(crate) fn lean_attributive_named_ok(pd: &crate::ast::ParamDef) -> bool {
+/// An optional, untyped, trait-less attributive named parameter (`:$!x`,
+/// `:@!x`, `:%!x`, or the public `.` twigil), without a default or with one
+/// that is a constant or a type name: the shape the fast-path gate admits
+/// (`named_param_fast_eligible`) and the fast binders' shared named arm binds
+/// (`bind_named_param_fast`). An omitted type name is admitted per call
+/// (`Interpreter::phase_step_lean_args_ok`).
+// Cost: O(p), p = parameters.
+pub(crate) fn lean_attributive_named_ok(
+    def: &crate::runtime::MethodDef,
+    idx: usize,
+    pd: &crate::ast::ParamDef,
+) -> bool {
     pd.named
         && crate::value::attr_twigil_base(&pd.name).is_some()
         && Interpreter::named_param_fast_match_key(pd).is_some()
         && !pd.required
-        && pd.default.is_none()
+        && (pd.default.is_none()
+            || def.attributive_fill(idx).is_some()
+            || super::vm_type_default_param::type_default_site(def, idx).is_some())
         && pd.type_constraint.is_none()
         && pd.type_capture.is_none()
         && pd.where_constraint.is_none()

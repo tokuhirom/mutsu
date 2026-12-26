@@ -1229,6 +1229,7 @@ mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
 mod outside_scopes;
+mod own_pad_write;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
@@ -4610,6 +4611,7 @@ impl Compiler {
     /// Emit a read of `bare` via `UNIT::` (the compilation unit's outermost
     /// lexical scope): `$UNIT::x`, `UNIT::<$x>`.
     fn emit_unit_var_access(&mut self, bare: String) {
+        self.code.names_enclosing_scope = true;
         if let Some(unit_depth) = self.unit_scope_depth()
             && self.later_declaring_scope(&bare, unit_depth).is_some()
             && self.emit_enclosing_frame_capture(&bare, unit_depth)
@@ -5408,8 +5410,16 @@ impl Compiler {
             .enumerate()
             .take(crate::opcode::LITERAL_MASK_SHIFT as usize)
         {
-            if self.is_declared_native_arg(arg) || self.is_native_arithmetic_arg(arg) {
-                mask |= 1 << i;
+            if let Some(native) = self.native_arg_type(arg) {
+                // No `int` parameter takes a `uint`, so the mask tells them
+                // apart. Arithmetic on a `uint` and `$u++` answer a boxed value.
+                if crate::native_types::native_family(native) != Some("uint") {
+                    mask |= 1 << i;
+                } else if self.is_declared_native_arg(arg)
+                    && !matches!(Self::peel_assign_parens(arg), Expr::PostfixOp { .. })
+                {
+                    mask |= crate::opcode::unsigned_native_bits(i);
+                }
             } else if self.is_native_literal_arg(arg) {
                 mask |= 1 << (i as u32 + crate::opcode::LITERAL_MASK_SHIFT);
             }

@@ -2,7 +2,6 @@
 
 use super::CtorCall;
 use crate::runtime::*;
-use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
@@ -354,18 +353,27 @@ impl Interpreter {
                 }
             }
             let prefix_path = if prefix.is_empty() { "." } else { &prefix };
-            let canonical_prefix = std::fs::canonicalize(prefix_path)
-                .unwrap_or_else(|_| std::path::PathBuf::from(prefix_path))
+            // A relative prefix goes by `$*CWD`, which `indir` changes.
+            let absolute_prefix = self.resolve_path(prefix_path);
+            let canonical_prefix = std::fs::canonicalize(&absolute_prefix)
+                .unwrap_or(absolute_prefix)
                 .to_string_lossy()
                 .to_string();
-            let cache_key = MetaNs::RepoFs.owned_key_for_str(&canonical_prefix);
-            if let Some(existing) = self.env.get(&cache_key).cloned() {
+            let cache_key = (*class_name, canonical_prefix);
+            let existing = self
+                .module
+                .world
+                .file_system_repositories
+                .read()
+                .get(&cache_key)
+                .cloned();
+            if let Some(existing) = existing {
                 return Ok(existing);
             }
             let mut attrs = HashMap::new();
             attrs.insert(
                 "prefix".to_string(),
-                self.make_io_path_instance(&canonical_prefix),
+                self.make_io_path_instance(&cache_key.1),
             );
             attrs.insert("short-id".to_string(), Value::str_from("file"));
             attrs.insert("__mutsu_precomp_enabled".to_string(), Value::FALSE);
@@ -375,7 +383,14 @@ impl Interpreter {
                 attrs.insert("next-repo".to_string(), next);
             }
             let repo = Value::make_instance(*class_name, attrs);
-            self.env.insert(cache_key, repo.clone());
+            crate::runtime::cow_table_mut(
+                &mut self
+                    .module
+                    .world
+                    .file_system_repositories
+                    .write_guard(),
+            )
+            .insert(cache_key, repo.clone());
             Ok(repo)
     }
 }

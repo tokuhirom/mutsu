@@ -95,8 +95,8 @@ impl Interpreter {
                 } else {
                     // The same key the general path stores under: a bare type
                     // object coerces to "" with its warning.
-                    let key = if matches!(index.view(), ValueView::Package(_)) {
-                        self.coerce_type_object_hash_key(index)?
+                    let key = if Self::key_runs_str(index) {
+                        self.plain_hash_key(index)?
                     } else {
                         index.to_string_value()
                     };

@@ -310,13 +310,15 @@ fn note_scan_guard_skip(module: &str) {
 }
 
 /// Does a module's source compute its import set in a unit-scope `sub EXPORT`
-/// hook (a column-0 `[my|our] sub EXPORT`, Pod and heredocs blanked out)?
+/// hook (a `[my|our] sub EXPORT` on a line that starts at column 0, Pod and heredocs blanked out)?
 /// The names such a `use` imports exist only once the hook has run with the
 /// `use`'s arguments, so no source scan can list them (#11062).
 // Cost: O(n), n = source length.
 pub fn source_declares_export_hook(source: &str) -> bool {
     let code = source_scan::code_text(source);
-    source_scan::declares_export_sub(&code) || source_scan::declares_export_stash(&code)
+    source_scan::declares_export_sub(&code)
+        || source_scan::declares_export_sub_mid_line(&code)
+        || source_scan::declares_export_stash(&code)
 }
 
 /// Register exported function names for a module (called when parsing `use` statements).

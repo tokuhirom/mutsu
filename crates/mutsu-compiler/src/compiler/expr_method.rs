@@ -208,7 +208,10 @@ impl Compiler {
         // A mutating call on `@OUTER::a` writes its result back to the binding
         // `OUTER::` names, which past a shadow is reached through its own key
         // (#10827, #10857).
+        let own_pad = self.own_pad_write(&target_name).is_some();
         let target_name = match self.outer_write_target(&target_name, false) {
+            // A receiver the scope lacks is read as `Nil`, not stored to.
+            Some(_) if own_pad && self.outer_write_undeclared(&target_name) => target_name,
             Some(outer) => outer,
             None => target_name,
         };
@@ -865,7 +868,7 @@ impl Compiler {
                 );
                 return;
             }
-            if let Some(var_name) = self.postfix_index_name(delete_target) {
+            if let Some(var_name) = self.written_container_name(delete_target) {
                 if Self::index_assign_target_requires_eval(delete_target) {
                     self.compile_expr(delete_target);
                     self.code.emit(OpCode::Pop);
@@ -937,7 +940,7 @@ impl Compiler {
                 self.compile_expr_exists(
                     &entry,
                     false,
-                    false,
+                    crate::ast::DeleteAdverb::Absent,
                     &None,
                     &crate::ast::ExistsAdverb::None,
                 );

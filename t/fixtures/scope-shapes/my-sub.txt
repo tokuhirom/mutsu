@@ -268,7 +268,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-outside
 === given
 my @later;
 my sub v { 'outer' }

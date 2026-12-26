@@ -32,6 +32,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use super::own_pad_write::OwnPadWrite;
 use super::symbolic_name_store::{SymbolicName, symbolic_name};
 use super::{Compiler, lex_scope};
 use crate::ast::{AssignOp, Expr, Stmt};
@@ -547,6 +548,9 @@ impl Compiler {
     /// asked here.
     // Cost: O(d), d = the `OUTER::` depth.
     pub(super) fn outer_write_undeclared(&self, name: &str) -> bool {
+        if let Some(own) = self.own_pad_write(name) {
+            return matches!(own, OwnPadWrite::Missing(_));
+        }
         let Some((key, depth)) = Self::split_outer_name(name) else {
             return false;
         };
@@ -565,9 +569,19 @@ impl Compiler {
     /// can see; the write then keeps its literal by-name store. `rebinds` is
     /// whether the write is a `:=`.
     pub(super) fn outer_write_target(&mut self, name: &str, rebinds: bool) -> Option<String> {
+        match self.own_pad_write(name) {
+            Some(OwnPadWrite::Declared(own)) => return Some(own),
+            Some(OwnPadWrite::Missing(_)) if !rebinds => return Some("Nil".to_string()),
+            Some(OwnPadWrite::Missing(symbol)) => {
+                self.emit_missing_lexical_bind(&symbol);
+                return None;
+            }
+            None => {}
+        }
         let chain = self.full_scope_chain();
         let (key, depth) = match Self::split_outer_name(name) {
             Some((key, depth)) => {
+                self.code.names_enclosing_scope = true;
                 let depth = self.written_outer_depth(&key, depth);
                 (key, depth)
             }
@@ -575,6 +589,7 @@ impl Compiler {
             // which is `OUTER::` at that depth (the current scope is excluded).
             None => {
                 let key = Self::split_outers_name(name)?;
+                self.code.names_enclosing_scope = true;
                 let n = chain.len();
                 match (1..n).find(|d| chain[n - 1 - d].declares(&key)) {
                     Some(depth) => (key, depth),
@@ -611,14 +626,7 @@ impl Compiler {
         }
         if rebinds && self.outer_write_undeclared(name) {
             // There is no binding to replace.
-            self.compile_expr(&Expr::Call {
-                name: crate::symbol::Symbol::intern("die"),
-                listop: false,
-                args: vec![Expr::Literal(crate::ast::Literal::str(format!(
-                    "Lexical with name '${key}' does not exist in this frame"
-                )))],
-            });
-            self.code.emit(OpCode::Pop);
+            self.emit_missing_lexical_bind(&format!("${key}"));
             return None;
         }
         if lex_scope::outer_is_visible_binding(&chain, &key, depth) {
