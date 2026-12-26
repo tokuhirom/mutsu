@@ -568,6 +568,7 @@ impl Compiler {
         let chain = self.full_scope_chain();
         let (key, depth) = match Self::split_outer_name(name) {
             Some((key, depth)) => {
+                self.code.names_enclosing_scope = true;
                 let depth = self.written_outer_depth(&key, depth);
                 (key, depth)
             }
@@ -575,6 +576,7 @@ impl Compiler {
             // which is `OUTER::` at that depth (the current scope is excluded).
             None => {
                 let key = Self::split_outers_name(name)?;
+                self.code.names_enclosing_scope = true;
                 let n = chain.len();
                 match (1..n).find(|d| chain[n - 1 - d].declares(&key)) {
                     Some(depth) => (key, depth),

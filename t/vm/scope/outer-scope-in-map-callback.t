@@ -2,7 +2,9 @@ use Test;
 
 # The block of a `.map`, `.grep` or `.first` counts `OUTER::` from the scopes it
 # was written in, and its `$_` is the element, however the loop runs it (#24539).
-plan 26;
+plan 27;
+
+my $u = 6;
 
 {
     my $x = 3;
@@ -13,6 +15,7 @@ plan 26;
         '... with parameters';
     is-deeply (1..2).map({ my $x = 4; (1..2).map({ my $x = 5; $OUTER::x + $OUTER::OUTER::x }).eager }).List,
         ((7, 7), (7, 7)), '... in a nested .map';
+    is-deeply (1..2).map({ my $u = 4; $UNIT::u }).List, (6, 6), '$UNIT:: in .map';
     is-deeply (1..3).map({ my $x = 4; last if $_ == 3; $OUTER::x }).List, (3, 3), '... with last';
 }
 
