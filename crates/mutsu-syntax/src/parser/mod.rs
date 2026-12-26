@@ -131,6 +131,7 @@ pub mod forward_code_vars;
 pub mod helpers;
 pub use helpers::split_angle_words;
 pub mod infix_stopper;
+pub mod later_vars;
 pub(in crate::parser) mod memo;
 pub mod no_execute;
 pub mod nqp_ops;
@@ -394,6 +395,12 @@ pub fn source_declares_export_hook(source: &str) -> bool {
 
 pub fn imported_type_constant_names() -> Vec<String> {
     stmt::simple::imported_type_constant_names()
+}
+
+/// See [`stmt::simple::names_math_constant`].
+// Cost: O(1).
+pub fn names_math_constant(name: &str) -> bool {
+    stmt::simple::names_math_constant(name)
 }
 
 pub fn imported_value_term_names() -> Vec<String> {

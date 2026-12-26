@@ -55,7 +55,7 @@ pub(crate) enum BarewordRoute {
 pub(crate) fn is_call_chain_term(name: &str) -> bool {
     matches!(
         name,
-        "callsame" | "nextsame" | "callwith" | "nextwith" | "nextcallee" | "lastcall"
+        "callsame" | "nextsame" | "callwith" | "nextwith" | "samewith" | "nextcallee" | "lastcall"
     )
 }
 

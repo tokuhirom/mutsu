@@ -484,12 +484,32 @@ impl Compiler {
         for i in 0..last_writer {
             let below = ((operands.len() - i - 1) * width + 1) as u32;
             if let Some(read) = self.late_read(operands[i], &operands[i + 1..=last_writer]) {
+                let skip = self.emit_element_container_test(operands[i]);
                 compile(self, &read, i);
                 self.code.emit(OpCode::ReplaceBelow(below));
+                if let Some(skip) = skip {
+                    self.code.patch_jump(skip);
+                }
             } else if let Some(hoisted) = self.take_late_hoist(operands[i]) {
                 self.reread_late_hoist(&hoisted, below, |c, read| compile(c, read, i));
             }
         }
+    }
+
+    /// Jump over reading `(@a[0] = v)` again when `@a` turns out to be a native
+    /// array: the assignment answered `v`, not an element's container.
+    // Cost: O(d), d = subscripts of the element.
+    fn emit_element_container_test(&mut self, operand: &Expr) -> Option<usize> {
+        let Expr::IndexAssign { target, .. } = operand.peel_parens() else {
+            return None;
+        };
+        let mut root = target.peel_parens();
+        while let Expr::Index { target, .. } = root {
+            root = target.peel_parens();
+        }
+        let slot = self.local_map.get(&operand_key(root)?).copied()?;
+        self.code.emit(OpCode::LocalHasElementContainers(slot));
+        Some(self.code.emit(OpCode::JumpIfFalse(0)))
     }
 
     /// [`Self::reread_late_written_operands`] for a method's arguments, and

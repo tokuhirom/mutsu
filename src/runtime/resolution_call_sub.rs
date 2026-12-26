@@ -603,6 +603,9 @@ impl Interpreter {
         let is_block = !self.in_lvalue_assignment
             && matches!(func.view(), ValueView::Sub(ref d)
                 if d.is_bare_block || d.compiled_code.as_ref().is_some_and(|cc| !cc.is_routine));
+        if is_block && let Some(result) = self.try_native_call_closure_light(&func, &args) {
+            return result;
+        }
         let result = self.call_sub_value_container(func, args)?;
         Ok(if is_block {
             result.deref_container()

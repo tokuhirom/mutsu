@@ -212,7 +212,6 @@ fn names_a_location(body: &[Stmt]) -> bool {
     };
     crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(body).is_some()
         || crate::runtime::methods_mut_rw_attr::rw_method_self_index_target(body).is_some()
-        || Interpreter::rw_method_indexed_attr_target(body).is_some()
         || matches!(only, Stmt::Expr(Expr::MethodCall { name, .. })
             if crate::sym_in!(*name, "AT-KEY" | "AT-POS"))
 }

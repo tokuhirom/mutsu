@@ -170,18 +170,22 @@ impl Interpreter {
             self.check_vivifying_index(index)?;
         }
         let decl = self.store_decl(code, target_slot, false);
-        let typed = if Self::attr_twigil_base(&name).is_some() {
-            self.scalar_attr_type_constraint(&name).is_some()
+        let constraint = if Self::attr_twigil_base(&name).is_some() {
+            self.scalar_attr_type_constraint(&name)
         } else {
-            self.decl_type_constraint(decl, &name).is_some()
+            self.decl_type_constraint(decl, &name)
         };
+        let typed = constraint.is_some();
         if let Err(err) = self.exec_check_read_only_op(code, name_idx) {
             // A typed parameter's type object has no `AT-POS` that vivifies
-            // into the caller, so it is itself what cannot be modified.
-            let names_the_value = typed
+            // into the caller, so it is itself what cannot be modified. A
+            // parameter that may hold a list keeps its read-only Scalar.
+            let names_the_value = (typed
                 || target_slot
                     .and_then(|slot| code.binding_descs.get(slot as usize))
-                    .is_some_and(|desc| desc.flags.typed_readonly_param())
+                    .is_some_and(|desc| desc.flags.typed_readonly_param()))
+                && !constraint.is_some_and(|tc| self.constraint_admits_any_list(&tc))
+                && !self.is_iterable_class(type_name)
                 || matches!(err.exception_value().view(),
                     ValueView::Instance { class_name, .. }
                         if class_name.resolve() == "X::Assignment::RO");
@@ -372,6 +376,26 @@ impl Interpreter {
         }
         self.try_compiled_method_or_interpret(target.clone(), method, method_args.to_vec())
             .map(Some)
+    }
+
+    /// Whether `constraint` is `Any`, `Mu` or `Cool`, or a subset or coercion
+    /// of one.
+    // Cost: O(s), s = the chain of subsets.
+    fn constraint_admits_any_list(&self, constraint: &str) -> bool {
+        let nominal = self.nominal_type_object_name_for_constraint(constraint);
+        matches!(
+            self.types.resolve_subset_base_type(&nominal).as_str(),
+            "Any" | "Mu" | "Cool"
+        )
+    }
+
+    /// Whether `type_name` is a class that does `Iterable`.
+    // Cost: O(1) amortized (a memoized role lookup).
+    fn is_iterable_class(&self, type_name: &str) -> bool {
+        let base = type_name.split('[').next().unwrap_or(type_name);
+        !self.types.is_role(base)
+            && !matches!(base, "Iterable" | "Positional" | "Associative")
+            && self.class_does_role(base, "Iterable")
     }
 
     /// Whether the type object serves the element store itself: a type with

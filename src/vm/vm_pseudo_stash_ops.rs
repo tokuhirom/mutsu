@@ -126,6 +126,7 @@ impl Interpreter {
         self.module
             .add_merged_module_packages(self.modules_merged_in_view(), &mut entries);
         if name == "::" {
+            self.add_package_variables_in_scope(&mut entries);
             self.add_all_imports_to_pseudo_stash(&mut entries);
             // The root stash answers each pseudo-package by name
             // (`::<OUTERS>:exists`, `::.<MY>.WHO.<$l>`).
@@ -514,16 +515,24 @@ impl Interpreter {
         {
             return None;
         }
-        // `OUR::<$x> = 1` with no `our $x` keeps the variable under its written
-        // name, which is where `$OUR::x` reads it.
-        let (sigil, bare) = asked.split_at(1);
-        let written = match sigil {
-            "$" => format!("OUR::{bare}"),
-            _ => format!("{sigil}OUR::{bare}"),
-        };
         self.package_stash_symbol(&self.current_package(), asked)
             .flatten()
-            .or_else(|| self.get_env_with_main_alias(&written))
+    }
+
+    /// Add every `our` variable of the running package to `entries`, for a
+    /// stash that is listed: [`Self::package_variable_in_scope`] answers one
+    /// key of it.
+    // Cost: O(1) before 6.e; from there O(p), p = the symbols of the package.
+    pub(super) fn add_package_variables_in_scope(&mut self, entries: &mut ValueMap) {
+        if !crate::parser::current_language_version_starts_with("6.e") {
+            return;
+        }
+        let stash = self.our_pseudo_stash();
+        for (key, value) in Self::stash_entries(&stash) {
+            if key.starts_with(['$', '@', '%']) {
+                entries.entry(key).or_insert(value);
+            }
+        }
     }
 
     /// Wrap a lexical-pad snapshot as a `PseudoStash`.

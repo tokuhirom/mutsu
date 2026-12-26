@@ -178,20 +178,12 @@ impl Interpreter {
         let mut args = vec![match_obj];
         let mut cells: Vec<(String, Value)> = Vec::new();
         if let ValueView::Sub(data) = thunk.view() {
-            args.extend(data.params.iter().skip(1).map(|name| {
-                let vars = caps
-                    .spans
-                    .as_ref()
-                    .map(crate::runtime::RegexCaptures::regex_vars);
-                // A constant is kept under its spelling.
-                vars.and_then(|vars| {
-                    vars.get(name).or_else(|| {
-                        crate::term_names::term_spelling(name).and_then(|term| vars.get(term))
-                    })
-                })
-                .cloned()
-                .unwrap_or_else(|| Value::package(crate::sym!("Any")))
-            }));
+            args.extend(
+                data.params
+                    .iter()
+                    .skip(1)
+                    .map(|name| self.pattern_variable_value(caps.spans.as_ref(), name)),
+            );
             for (name, arg) in data.params.iter().zip(&mut args).skip(1) {
                 if crate::env::is_plain_user_lexical(name)
                     && !name.starts_with(['@', '%', '&', '\\'])

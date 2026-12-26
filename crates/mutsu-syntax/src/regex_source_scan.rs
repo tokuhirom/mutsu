@@ -25,7 +25,7 @@ pub fn regex_declarator(rest: &str) -> Option<&'static str> {
 /// Whether the `:` at `colon` opens an embedded declaration
 /// ([`regex_declarator`]).
 // Cost: O(1).
-fn declares_at(chars: &[char], colon: usize) -> bool {
+pub fn declares_at(chars: &[char], colon: usize) -> bool {
     // One char more than the longest declarator.
     let head: String = chars[colon + 1..].iter().take(9).collect();
     regex_declarator(&head).is_some()

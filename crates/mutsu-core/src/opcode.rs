@@ -4729,6 +4729,10 @@ pub enum OpCode {
     /// something [`OpCode::AssignThroughLocal`] can store into. Stack:
     /// `[] → [Bool]`.
     LocalHoldsContainer(u32),
+    /// Whether an element of the array or hash in the local `slot` is a
+    /// container, which `(@a[0] = v)` answers. A native array has none: the
+    /// assignment answers `v`. Stack: `[] → [Bool]`.
+    LocalHasElementContainers(u32),
     /// `++`/`--` on what a call returned: step the container the local `slot`
     /// was bound to. `label_idx` is the operator (`postfix:<++>`), which a
     /// value that is no container is refused with. Stack: `[] → [answer]`.
@@ -10856,6 +10860,7 @@ impl CompiledCode {
                 | OpCode::AssignExprLocal(slot)
                 | OpCode::AssignThroughLocal(slot)
                 | OpCode::LocalHoldsContainer(slot)
+                | OpCode::LocalHasElementContainers(slot)
                 // Reads AND writes its slot, so it counts as an access on both
                 // halves of every scan that asks about one.
                 | OpCode::ConcatAssignLocal(slot, _)
@@ -16204,7 +16209,9 @@ impl CompiledCode {
             self.has_once = true;
         }
         if !self.uses_samewith
-            && let OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } = &op
+            && let OpCode::CallFunc { name_idx, .. }
+            | OpCode::CallFuncNamed { name_idx, .. }
+            | OpCode::GetBareWord(name_idx, _) = &op
             && let Some(v) = self.constants.get(*name_idx as usize)
             && let ValueView::Str(s) = v.view()
             && s.as_str() == "samewith"

@@ -162,6 +162,33 @@ impl Interpreter {
             } => self.interpolated_regex_value(val),
             _ => val,
         };
+        let refusal = match val.view() {
+            ValueView::Hash(_) => Some(mutsu_core::regex_diagnostics::make_reserved_error(
+                "The use of a hash as a regex assertion is reserved",
+            )),
+            _ => Self::interpolate_assertion_undefined_error(&val),
+        };
+        if let Some(refusal) = refusal {
+            self.park_regex_code_error(refusal);
+            return None;
+        }
+        // A list is an alternation of its elements, an itemized one is one
+        // value.
+        let is_list = match val.view() {
+            ValueView::Array(_, kind) => !kind.is_itemized(),
+            ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_) => true,
+            _ => val.is_range(),
+        };
+        if is_list {
+            let list = match self.call_method_with_values(val, "list", Vec::new()) {
+                Ok(list) => list,
+                Err(e) => {
+                    self.park_regex_code_error(e);
+                    return None;
+                }
+            };
+            return self.listed_interpolation_source(list, true);
+        }
         let source = match val.view() {
             ValueView::Regex(pat) => Some(pat.to_string()),
             ValueView::RegexWithAdverbs(a) => Some(a.pattern.to_string()),
@@ -180,47 +207,9 @@ impl Interpreter {
                 };
                 Some(format!("<{}>", full_name))
             }
-            ValueView::Array(elems, ..) => {
-                // Array/List -> alternation of escaped literals
-                let alts: Vec<String> = elems
-                    .iter()
-                    .map(|v| match v.view() {
-                        ValueView::Regex(pat) => pat.to_string(),
-                        ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
-                        _ => {
-                            let s = v.to_string_value();
-                            // Quote as regex literal using single quotes
-                            format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
-                        }
-                    })
-                    .collect();
-                if alts.is_empty() {
-                    return None;
-                }
-                Some(format!("[ {} ]", alts.join(" | ")))
-            }
-            ValueView::Seq(elems) => {
-                // Array/List -> alternation of escaped literals
-                let alts: Vec<String> = elems
-                    .iter()
-                    .map(|v| match v.view() {
-                        ValueView::Regex(pat) => pat.to_string(),
-                        ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
-                        _ => {
-                            let s = v.to_string_value();
-                            // Quote as regex literal using single quotes
-                            format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
-                        }
-                    })
-                    .collect();
-                if alts.is_empty() {
-                    return None;
-                }
-                Some(format!("[ {} ]", alts.join(" | ")))
-            }
             _ => {
-                let s = val.to_string_value();
-                Some(s)
+                let text = val.to_string_value();
+                self.admits_regex_source(&text).then_some(text)
             }
         };
         Some((source?, val.regex_closure_scope()))

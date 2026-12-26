@@ -80,31 +80,6 @@ fn is_literal_use_lib(stmt: &Stmt) -> bool {
         if module == "lib" && super::eval_nested_hook_uses::is_literal_arg(arg))
 }
 
-/// Where in an `EVAL`'d unit the `use`s nested in its blocks run ahead: behind
-/// its last `use lib`, whose path they may need. `None` when one of the
-/// `use lib`s or a BEGIN has to run in its place first.
-// Cost: O(n), n = size of the unit's AST.
-fn nested_uses_run_at(stmts: &[Stmt]) -> Option<usize> {
-    let mut at = 0;
-    for (idx, stmt) in stmts.iter().enumerate() {
-        match stmt {
-            Stmt::Phaser { kind: crate::ast::PhaserKind::Begin, .. } => return None,
-            Stmt::Use { module, arg: Some(arg), .. }
-                if module == "lib"
-                    && (is_literal_use_lib(stmt)
-                        || super::eval_use_lib_ahead::evaluates_ahead(arg, &stmts[..idx])) =>
-            {
-                at = idx + 1;
-            }
-            _ if super::undeclared_routines::contains_use_lib(std::slice::from_ref(stmt)) => {
-                return None;
-            }
-            _ => {}
-        }
-    }
-    Some(at)
-}
-
 impl Interpreter {
     pub(super) fn validate_eval_source(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
         self.validate_eval_source_with(stmts, false)
@@ -209,15 +184,19 @@ impl Interpreter {
     pub(super) fn run_eval_hook_uses(&mut self, mut stmts: Vec<Stmt>) -> Result<Vec<Stmt>, RuntimeError> {
         // A `use` nested in a block runs here too, ahead of the unit (its
         // import is then not confined to the block).
-        let mut lifted = 0..0;
+        let mut lifted = 0;
         let mut lifted_set_ids: Vec<Option<Symbol>> = Vec::new();
-        if let Some(at) = nested_uses_run_at(&stmts) {
+        let positional = super::undeclared_routines::contains_use_lib(&stmts)
+            || stmts.iter().any(|stmt| {
+                matches!(stmt, Stmt::Phaser { kind: crate::ast::PhaserKind::Begin, .. })
+            });
+        if !positional {
             let nested = super::eval_nested_hook_uses::take_nested_hook_uses(&mut stmts);
-            lifted = at..at + nested.len();
+            lifted = nested.len();
             if !nested.is_empty() {
                 let (copies, ids): (Vec<Stmt>, Vec<Option<Symbol>>) = nested.into_iter().unzip();
                 lifted_set_ids = ids;
-                stmts.splice(at..at, copies);
+                stmts.splice(0..0, copies);
             }
         }
         // Past a BEGIN only a hook module runs ahead, like after a `use lib`:
@@ -268,7 +247,7 @@ impl Interpreter {
                 // A copy of a `use` nested in a block, which stays there; a
                 // hook module's records the map its `sub EXPORT` returns, for
                 // the in-position run to replay.
-                Stmt::Use { module, .. } if lifted.contains(&idx) => {
+                Stmt::Use { module, .. } if idx < lifted => {
                     loaded.insert(module.as_str());
                     Prerun::Drop
                 }
@@ -344,7 +323,7 @@ impl Interpreter {
         // (`Compiler::bind_block_imported_vars`) writes no env alias here.
         let mut set_ids = crate::compiler::Compiler::eval_unit_use_set_ids(&stmts);
         // A lifted copy fills the set of the block it came from.
-        for (slot, id) in set_ids.iter_mut().skip(lifted.start).zip(&lifted_set_ids) {
+        for (slot, id) in set_ids.iter_mut().zip(&lifted_set_ids) {
             *slot = *id;
         }
         self.module.eval_prerun_sets = lifted_set_ids.iter().flatten().copied().collect();
@@ -381,8 +360,8 @@ impl Interpreter {
                     // In position, like the compiled `use`: a LEAVE phaser the
                     // hook attaches (`$*R.find-attach-target`) belongs to this
                     // compunit.
-                    self.module.eval_hook_recording = lifted.contains(&idx) || how == Prerun::Replay;
-                    let set_id = set_id.filter(|_| lifted.contains(&idx) || matches!(how, Prerun::Keep | Prerun::Replay));
+                    self.module.eval_hook_recording = idx < lifted || how == Prerun::Replay;
+                    let set_id = set_id.filter(|_| idx < lifted || matches!(how, Prerun::Keep | Prerun::Replay));
                     let outer = set_id.map(|id| self.begin_lexical_import_capture(id));
                     // The map the parse recorded for this statement, if it
                     // loaded the module (`OpCode::UseModule` passes it alike).
@@ -546,9 +525,11 @@ impl Interpreter {
         source: Option<&str>,
     ) -> Result<Value, RuntimeError> {
         // A lowered tree was not parsed here: when its imports follow a
-        // `use lib` they are unknown until it runs.
+        // `use lib` they are unknown until it runs. So are those of a `use`
+        // in a block after one, which no pre-run lifts.
         let imports_unseen = (lowered
             && super::undeclared_routines::imports_follow_use_lib(&stmts))
+            || super::undeclared_routines::nested_imports_follow_use_lib(&stmts)
             || crate::unit_source_file::recompiling_unit_declaration();
         // The hook maps the pre-run recorded are replayed by the
         // unit's own `use`s and end with the unit.
