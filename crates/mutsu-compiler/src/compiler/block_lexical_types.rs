@@ -23,7 +23,25 @@
 //! of the creating frame's env would not find it.
 
 use super::Compiler;
+use crate::ast::core_named_type::is_core_type_name;
 use crate::symbol::Symbol;
+
+/// The registry key of a `my enum` of the mainline that takes a core type's
+/// name (`TypeState::enum_storage_key`), or `None` for any other statement.
+// Cost: O(n), n = length of the name.
+fn core_named_enum_key(stmt: &crate::ast::Stmt) -> Option<String> {
+    match stmt {
+        crate::ast::Stmt::EnumDecl {
+            name,
+            is_my: true,
+            decl_id,
+            ..
+        } if *decl_id != 0 && name.with_str(is_core_type_name) => {
+            Some(format!("{}\u{0}{decl_id}", name.as_str()))
+        }
+        _ => None,
+    }
+}
 
 impl Compiler {
     /// The nearest already-declared type in the lexical scopes around a
@@ -175,8 +193,9 @@ impl Compiler {
 
     /// The type `stmt` declares in the scope being compiled: its spelling and
     /// the name the registry will hold it under. That name is known for a
-    /// `class`/`role`, a `subset` or `enum` a package's own body declares, and
-    /// not in a role body.
+    /// `class`/`role`, a `my subset` or `my enum` that takes a core type's
+    /// name, a `subset` or `enum` a package's own body declares, and not in a
+    /// role body.
     /// `None` for a statement
     /// that declares no type of a plain name.
     ///
@@ -199,6 +218,14 @@ impl Compiler {
                 decl_id,
                 ..
             } => (*name, Some(is_lexical.then_some(*decl_id))),
+            // Under a core type's name it is registered by its site, too, and
+            // checks go by that key (#24373).
+            Stmt::SubsetDecl {
+                name,
+                is_my: true,
+                decl_id,
+                ..
+            } if name.with_str(is_core_type_name) => (*name, Some(Some(*decl_id))),
             Stmt::SubsetDecl { name, .. } | Stmt::EnumDecl { name, .. } => (*name, None),
             _ => return None,
         };
@@ -214,15 +241,17 @@ impl Compiler {
             // the package's name. A type of a role body belongs to a
             // composition, which gives it its name.
             Some(Some(id))
-                if id != 0 && matches!(stmt, Stmt::ClassDecl { .. }) && !self.in_role_body =>
+                if id != 0
+                    && matches!(stmt, Stmt::ClassDecl { .. } | Stmt::SubsetDecl { .. })
+                    && !self.in_role_body =>
             {
                 // `spelled` is a plain name, in a unit package too.
                 Some(self.declared_class_storage_name(&spelled, false, true, id))
             }
             Some(None) if !self.in_role_body => Some(self.declared_type_name(&spelled, false)),
+            None if in_global => core_named_enum_key(stmt),
             // One a routine declares is that routine's lexical.
-            None if !in_global
-                && !self.in_role_body
+            None if !self.in_role_body
                 && !self.current_package.contains("::&")
                 && !matches!(
                     stmt,
@@ -246,7 +275,9 @@ impl Compiler {
     /// Cost: O(s), s = scope frames, after an O(1) core-type probe.
     pub(super) fn shadowed_core_type_constraint(&self, constraint: &str) -> Option<String> {
         let (base, smiley) = crate::value::missing_param::strip_type_smiley(constraint);
-        crate::builtin_types::catalog::builtin_type_info(base)?;
+        if !is_core_type_name(base) {
+            return None;
+        }
         let registered = self
             .local_scopes
             .iter()

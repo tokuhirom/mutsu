@@ -295,6 +295,7 @@ impl Interpreter {
         let current_env = self.env.clone();
         let failed_classes = std::mem::replace(&mut self.module.eval_failed_classes, saved_failed_classes);
         self.restore_eval_types(type_snapshot, &result, &failed_classes, &current_env, &env_snapshot);
+        self.end_eval_lexical_types(&env_snapshot);
         // Lexical code variables created inside EVAL must not leak back into the
         // caller's environment, or repeated EVALs of the same helper sub will
         // trip routine redeclaration checks on stale `&name` bindings. A

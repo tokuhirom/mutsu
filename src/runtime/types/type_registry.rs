@@ -210,7 +210,12 @@ impl Interpreter {
         // misses, so the name is interned only for a suppressed short name.
         // A type of that short name the running code's file imported is
         // another type, and stays visible (#23078).
-        if self.types.is_name_suppressed(name) && !crate::qualified::is_qualified(Symbol::intern(name)) {
+        // A core type is in scope everywhere, also after a scope that hid it
+        // (#24373).
+        if self.types.is_name_suppressed(name)
+            && !crate::qualified::is_qualified(Symbol::intern(name))
+            && !crate::ast::core_named_type::is_core_type_name(name)
+        {
             return self.package_type_alias(name).is_some();
         }
         if self.has_type_direct(name) {
@@ -738,9 +743,13 @@ impl Interpreter {
         if keys.is_empty() {
             return None;
         }
-        // Outside the scope of a `my subset UInt`, whose binding the env
+        // Outside the scope of a `my subset UInt` or `my enum`, whose binding the env
         // probe above follows, the name is the core type's (#24157).
-        if Self::is_builtin_type(qualified) && keys.iter().all(|key| reg.subsets.contains_key(&**key)) {
+        if Self::is_builtin_type(qualified)
+            && keys.iter().all(|key| {
+                reg.subsets.contains_key(&**key) || reg.enum_types.contains_key(&**key)
+            })
+        {
             return None;
         }
         // The scan below reads the four type maps only, so its answer holds
@@ -1321,9 +1330,12 @@ impl Interpreter {
             base
         };
         // A `my`-scoped user type whose enclosing block has exited is suppressed
-        // and no longer resolvable under its bare short name (built-in types are
-        // never suppressed, so this never hides a core type). Mirrors `has_type`.
-        if self.types.is_name_suppressed(base) && !crate::qualified::is_qualified(Symbol::intern(base)) {
+        // and no longer resolvable under its bare short name (a core type is
+        // visible again there). Mirrors `has_type`.
+        if self.types.is_name_suppressed(base)
+            && !crate::qualified::is_qualified(Symbol::intern(base))
+            && !crate::ast::core_named_type::is_core_type_name(base)
+        {
             return self.package_type_alias(base).is_some();
         }
         // Check built-in types

@@ -270,6 +270,41 @@ impl Interpreter {
         }
     }
 
+    /// Take back the bindings of the lexical types an `EVAL` unit declared
+    /// (`my subset Str`, `my enum Str`): they end with the unit, and the name
+    /// is again whatever it was in the caller's `env_snapshot` (#24384).
+    // Cost: O(w), w = environment entries of the frame's own tier.
+    pub(super) fn end_eval_lexical_types(&mut self, env_snapshot: &crate::env::Env) {
+        if self.env.ptr_eq(env_snapshot) {
+            return;
+        }
+        let storage_of = |value: &Value| match value.view() {
+            crate::value::ValueView::Package(storage) => Some(storage),
+            _ => None,
+        };
+        let ended: Vec<Symbol> = self
+            .env
+            .overlay_iter()
+            .filter(|(key, value)| {
+                storage_of(value).is_some_and(|storage| {
+                    is_site_key_of(storage, **key)
+                        && env_snapshot.get_sym(**key).and_then(storage_of) != Some(storage)
+                })
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        for key in ended {
+            match env_snapshot.get_sym(key).cloned() {
+                Some(value) => {
+                    self.env.insert_sym(key, value);
+                }
+                None => {
+                    self.env.remove_sym(key);
+                }
+            }
+        }
+    }
+
     /// Whether the unit wrote none of the type tables `snap` holds: each is
     /// still the very copy-on-write table the snapshot shares (a write
     /// through `DerefMut` replaces it), and the unit declared no role.
@@ -345,4 +380,19 @@ impl Interpreter {
             }
         }
     }
+}
+
+/// Whether `storage` is the declaration-site key (`Owner::Name\u{0}<id>`) of a
+/// lexical type spelled `name`.
+// Cost: O(n), n = length of the key.
+fn is_site_key_of(storage: Symbol, name: Symbol) -> bool {
+    storage.with_str(|storage| {
+        storage.split_once('\u{0}').is_some_and(|(spelled, _)| {
+            name.with_str(|name| {
+                spelled
+                    .strip_suffix(name)
+                    .is_some_and(|owner| owner.is_empty() || owner.ends_with("::"))
+            })
+        })
+    })
 }
