@@ -87,8 +87,8 @@ impl AttributiveFill {
     pub fn of_param(pd: &crate::ast::ParamDef) -> Option<Self> {
         use crate::ast::Expr;
         use crate::opcode::CompiledFunction;
-        use crate::value::ValueView;
         use crate::value::ExprConstantExt as _;
+        use crate::value::ValueView;
         let default = pd.default.as_ref()?;
         crate::value::attr_twigil_base(&pd.name)?;
         match crate::value::attr_twigil_sigil(&pd.name).unwrap_or('$') {
