@@ -1,73 +1,29 @@
 {
-  "axis": "pure",
-  "deps": {
-    "bundled_would_supply": [],
-    "mode": "flat-closure",
-    "resolved": [
-      "IO::Glob",
-      "JSON::Class",
-      "JSON::Fast",
-      "JSON::Marshal",
-      "JSON::Name",
-      "JSON::OptIn",
-      "JSON::Unmarshal",
-      "License::SPDX",
-      "META6",
-      "Test::META",
-      "URI"
-    ],
-    "unresolved": []
-  },
   "dist": "App::Backup",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 0.25,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/001-Meta-test.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 0.77,
-        "skip": 1,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    }
-  ],
-  "load": {
-    "BackupAndSync": "raku_also_fails"
-  },
+  "files": [],
   "measured": {
     "attempts": 3,
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e8083da8",
+    "mutsu_commit": "792bd0da",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
   },
+  "note": "harness error: HTTPError: HTTP Error 503: Backend.max_conn reached",
   "schema": 1,
   "source": {
     "index": "fez",
     "url": "https://360.zef.pm/A/PP/APP_BACKUP/072832ef70e6fdd8f3e76878f6dfdaf5fba90484.tar.gz"
   },
-  "status": "green",
+  "status": "skipped",
   "totals": {
-    "baseline_assertions": 1,
-    "baseline_files": 1,
-    "mutsu_assertions": 1,
-    "parity_files": 1,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.2.8"

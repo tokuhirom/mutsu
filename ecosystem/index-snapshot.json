@@ -1,11 +1,11 @@
 {
   "fetched": "2026-12-25",
   "fez": {
-    "dists": 1730,
-    "sha256": "d1531559a160b763628fc35cabe28770a2efe36bf1250d6feeddd7dacc158fdd",
+    "dists": 1733,
+    "sha256": "9fe2227529b43aa52e90e13c70e351dee537711d03950d27f202b5754490c5c0",
     "url": "https://360.zef.pm/"
   },
-  "modules": 14708,
+  "modules": 14711,
   "rea": {
     "dists_added": 918,
     "sha256": "05ee7998f8b766b135a13c8004cc6b9d8801ac9a9311128cdfa75b54df588d43",

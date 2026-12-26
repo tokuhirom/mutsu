@@ -10,16 +10,61 @@
     "unresolved": []
   },
   "dist": "Astro::Utils",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.12,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/1-montenbruck.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 18,
+        "plan": 18,
+        "secs": 0.89,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 40,
+        "plan": 40,
+        "secs": 0.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/2-nasa.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 40,
+        "plan": 40,
+        "secs": 0.8,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
   "load": {
-    "Astro::Utils": "Failed to parse module 'Astro::Utils': Failed to parse module 'Math::FractionalPart': Redeclaration of symbol 'Math::FractionalPart'. [at lib/Astro/Utils.rakumod:3]"
+    "Astro::Utils": "ok"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e8083da8",
+    "mutsu_commit": "792bd0da",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -30,12 +75,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/A/ST/ASTRO_UTILS/e2bf0f9d5e8f36c6d053740e69b44490aa4b5255.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 58,
+    "baseline_files": 2,
+    "mutsu_assertions": 58,
+    "parity_files": 2,
     "regressed_files": 0
   },
   "version": "0.0.3"

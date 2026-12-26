@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.16,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -24,145 +24,139 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 2.06,
+        "secs": 1.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "D198.14/07:106GCT",
-        "nok": 7,
-        "ok": 8,
+        "nok": 0,
+        "ok": 15,
         "plan": 15,
-        "secs": 0.17,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/01-basic.t",
       "raku": {
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 1.05,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": ":cycle",
-        "nok": 20,
-        "ok": 11,
+        "nok": 0,
+        "ok": 31,
         "plan": 31,
-        "secs": 0.17,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/02-later.t",
       "raku": {
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 1.05,
+        "secs": 0.79,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": ":cycle",
-        "nok": 17,
-        "ok": 14,
+        "nok": 0,
+        "ok": 31,
         "plan": 31,
-        "secs": 0.18,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/03-earlier.t",
       "raku": {
         "nok": 0,
         "ok": 31,
         "plan": 31,
-        "secs": 1.08,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "some GCT date to OE",
-        "nok": 1,
-        "ok": 302,
+        "nok": 0,
+        "ok": 303,
         "plan": 303,
-        "secs": 0.27,
+        "secs": 0.35,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/04-convertion-to-OE.t",
       "raku": {
         "nok": 0,
         "ok": 303,
         "plan": 303,
-        "secs": 1.18,
+        "secs": 0.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "198.18/05:400 GCT",
-        "nok": 1103,
-        "ok": 0,
+        "nok": 0,
+        "ok": 1103,
         "plan": 1103,
-        "secs": 9.73,
+        "secs": 1.05,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/05-stringification.t",
       "raku": {
         "nok": 0,
         "ok": 1103,
         "plan": 1103,
-        "secs": 2.94,
+        "secs": 2.26,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "partial",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "later",
-        "nok": 2,
-        "ok": 0,
+        "nok": 0,
+        "ok": 2,
         "plan": 2,
-        "secs": 0.07,
+        "secs": 0.08,
         "skip": 0,
         "todo": 0,
-        "verdict": "fail"
+        "verdict": "pass"
       },
       "path": "t/06-durations.t",
       "raku": {
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.91,
+        "secs": 0.76,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -174,7 +168,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.12,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -184,7 +178,7 @@
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 0.94,
+        "secs": 0.59,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -200,7 +194,7 @@
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e8083da8",
+    "mutsu_commit": "792bd0da",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -211,13 +205,13 @@
     "index": "fez",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/G/Games%3A%3ATauStation%3A%3ADateTime/Games%3A%3ATauStation%3A%3ADateTime%3Aver%3C1.001006%3E%3Aauth%3Cgithub%3Araku-community-modules%3E.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 1496,
     "baseline_files": 8,
-    "mutsu_assertions": 346,
-    "parity_files": 2,
-    "regressed_files": 6
+    "mutsu_assertions": 1496,
+    "parity_files": 8,
+    "regressed_files": 0
   },
   "version": "1.001006"
 }

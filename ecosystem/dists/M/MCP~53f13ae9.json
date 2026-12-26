@@ -56,7 +56,7 @@
         "nok": 0,
         "ok": 89,
         "plan": 89,
-        "secs": 0.49,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -66,7 +66,7 @@
         "nok": 0,
         "ok": 89,
         "plan": 89,
-        "secs": 3.64,
+        "secs": 5.08,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -78,7 +78,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 0.23,
+        "secs": 0.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -88,7 +88,7 @@
         "nok": 0,
         "ok": 18,
         "plan": 18,
-        "secs": 1.9,
+        "secs": 2.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -102,7 +102,7 @@
         "nok": 0,
         "ok": 1,
         "plan": null,
-        "secs": 3.07,
+        "secs": 3.79,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -116,53 +116,51 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.6,
+        "secs": 2.5,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Failed to parse module 'TestTransport': Redeclaration of symbol 'TestTransport'. [at t/lib/TestTransport.rakumod:8]",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.47,
+        "ok": 21,
+        "plan": 21,
+        "secs": 0.87,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/05-server.rakutest",
       "raku": {
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 5.68,
+        "secs": 7.99,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Failed to parse module 'TestTransport': Redeclaration of symbol 'TestTransport'. [at t/lib/TestTransport.rakumod:8]",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.28,
+        "ok": 29,
+        "plan": 29,
+        "secs": 10.03,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/06-client.rakutest",
       "raku": {
         "nok": 0,
         "ok": 29,
         "plan": 29,
-        "secs": 13.56,
+        "secs": 15.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -176,30 +174,29 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.1,
+        "secs": 2.82,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Failed to parse module 'TestTransport': Redeclaration of symbol 'TestTransport'. [at t/lib/TestTransport.rakumod:8]",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.18,
+        "ok": 8,
+        "plan": 8,
+        "secs": 1.89,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/08-sampling.rakutest",
       "raku": {
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 3.73,
+        "secs": 4.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -213,7 +210,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 47.95,
+        "secs": 63.08,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -227,76 +224,73 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 26.18,
+        "secs": 39.73,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Failed to parse module 'TestTransport': Redeclaration of symbol 'TestTransport'. [at t/lib/TestTransport.rakumod:8]",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.21,
+        "ok": 15,
+        "plan": 15,
+        "secs": 0.77,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/11-tasks.rakutest",
       "raku": {
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 2.91,
+        "secs": 3.39,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Failed to parse module 'TestTransport': Redeclaration of symbol 'TestTransport'. [at t/lib/TestTransport.rakumod:8]",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.32,
+        "ok": 11,
+        "plan": 11,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/12-extensions.rakutest",
       "raku": {
         "nok": 0,
         "ok": 11,
         "plan": 11,
-        "secs": 2.19,
+        "secs": 2.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Failed to parse module 'TestTransport': Redeclaration of symbol 'TestTransport'. [at t/lib/TestTransport.rakumod:8]",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.35,
+        "ok": 12,
+        "plan": 12,
+        "secs": 0.67,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/13-resource-templates.rakutest",
       "raku": {
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 2.72,
+        "secs": 3.29,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -310,30 +304,29 @@
         "nok": 1,
         "ok": 0,
         "plan": 1,
-        "secs": 10.15,
+        "secs": 12.77,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
       }
     },
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Failed to parse module 'TestTransport': Redeclaration of symbol 'TestTransport'. [at t/lib/TestTransport.rakumod:8]",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.29,
+        "ok": 14,
+        "plan": 14,
+        "secs": 0.9,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/15-expanded-coverage.rakutest",
       "raku": {
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 2.94,
+        "secs": 4.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -345,7 +338,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.19,
+        "secs": 0.36,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -355,7 +348,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 1.5,
+        "secs": 1.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -369,7 +362,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 7,
-        "secs": 1.65,
+        "secs": 2.19,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -398,7 +391,7 @@
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e8083da8",
+    "mutsu_commit": "792bd0da",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -409,13 +402,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/M/CP/MCP/bd41f6ac82c5e8a0e230cb85d6378b0498e9ac81.tar.gz"
   },
-  "status": "partial",
+  "status": "green",
   "totals": {
     "baseline_assertions": 225,
     "baseline_files": 10,
-    "mutsu_assertions": 115,
-    "parity_files": 3,
-    "regressed_files": 7
+    "mutsu_assertions": 225,
+    "parity_files": 10,
+    "regressed_files": 0
   },
   "version": "0.33.6"
 }

@@ -1,0 +1,39 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "GLM5::CostMeter",
+  "files": [],
+  "load": {
+    "GLM5::CostMeter": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-25",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "792bd0da",
+    "mutsu_version": "2.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/G/LM/GLM5_COSTMETER/32cb21c69be12054d008ff30a17814bf76b58802.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.1.0"
+}

@@ -1,0 +1,39 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "Rubric::Gate",
+  "files": [],
+  "load": {
+    "Rubric::Gate": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-26",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "792bd0da",
+    "mutsu_version": "2.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/R/UB/RUBRIC_GATE/495d02def9796e90b55f36431d63a1c873ade80c.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "0.1.0"
+}

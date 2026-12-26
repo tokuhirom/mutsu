@@ -43,7 +43,30 @@
     "unresolved": []
   },
   "dist": "Hey",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 9,
+        "plan": 9,
+        "secs": 0.2,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/Hey/Utilities.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 9,
+        "plan": 9,
+        "secs": 1.28,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
   "load": {
     "Hey::Database": "ok",
     "Hey::Event": "ok",
@@ -51,7 +74,7 @@
     "Hey::Interruption": "ok",
     "Hey::Person": "ok",
     "Hey::Project": "ok",
-    "Hey::Resourcer": "Failed to parse module 'Hey::Resourcer': Failed to parse module 'XDG::GuaranteedResources::AbstractResourcer': Redeclaration of symbol 'XDG::GuaranteedResources::AbstractResourcer'. [at lib/Hey/Resourcer.rakumod:3]",
+    "Hey::Resourcer": "ok",
     "Hey::Tag": "ok",
     "Hey::Timer": "ok",
     "Hey::Utilities": "ok"
@@ -61,7 +84,7 @@
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e8083da8",
+    "mutsu_commit": "792bd0da",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -72,12 +95,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/H/EY/HEY/980a7708741e86481545bff417e38ad920015bd3.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 9,
+    "baseline_files": 1,
+    "mutsu_assertions": 9,
+    "parity_files": 1,
     "regressed_files": 0
   },
   "version": "1.0.0-beta.9"
