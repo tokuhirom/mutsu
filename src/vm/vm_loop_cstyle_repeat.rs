@@ -15,7 +15,16 @@ impl Interpreter {
         // suspends at the take and resumes right after it (#21421), under
         // whatever defer the enclosing construct set.
         let saved_defer = std::mem::replace(&mut self.async_state.lazy_take_boundary_defer, true);
-        let r = self.exec_cstyle_loop_op_inner(code, spec, ip, compiled_fns, saved_defer);
+        let mut resumed = None;
+        let r = loop {
+            let defer = (saved_defer, resumed);
+            match self.exec_cstyle_loop_op_inner(code, spec, ip, compiled_fns, defer) {
+                // As in `exec_while_loop_op`.
+                Ok(Some(wait)) => resumed = Some(wait),
+                Ok(None) => break Ok(()),
+                Err(e) => break Err(e),
+            }
+        };
         self.async_state.lazy_take_boundary_defer = saved_defer;
         r
     }
@@ -26,8 +35,8 @@ impl Interpreter {
         spec: &CStyleLoopSpec,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
-        body_defer: bool,
-    ) -> Result<(), RuntimeError> {
+        (body_defer, resumed): (bool, Option<u32>),
+    ) -> Result<Option<u32>, RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -118,6 +127,12 @@ impl Interpreter {
                 && code.state_locals.is_empty(),
             step_begin,
         );
+        #[cfg(feature = "jit")]
+        if let Some(wait) = resumed {
+            kernel_at = kernel_at.and(Some(wait));
+        }
+        #[cfg(not(feature = "jit"))]
+        let _ = resumed;
         'c_loop: loop {
             #[cfg(feature = "jit")]
             if kernel_at == Some(iterations)
@@ -139,7 +154,21 @@ impl Interpreter {
                     (hot, !hot),
                     compiled_fns,
                 ) {
-                    Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {}
+                    Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {
+                        let range = (cond_start - 1, loop_end);
+                        match self.try_loop_osr(code, range, hot, compiled_fns) {
+                            Ok(super::vm_spec_osr::Osr::Declined) => {}
+                            Ok(super::vm_spec_osr::Osr::Done) => break 'c_loop,
+                            Ok(super::vm_spec_osr::Osr::Again { wait }) => {
+                                self.pop_loop_local_scope(code);
+                                return Ok(Some(wait));
+                            }
+                            Err(e) => {
+                                self.pop_loop_local_scope(code);
+                                return Err(e);
+                            }
+                        }
+                    }
                     Ok(super::vm_loop_kernel::LoopOutcome::Done(_)) => break 'c_loop,
                     Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_, wait)) => {
                         kernel_at = iterations.checked_add(1 + wait);
@@ -382,7 +411,7 @@ impl Interpreter {
             self.stack.push(Value::array(coll));
         }
         *ip = loop_end;
-        Ok(())
+        Ok(None)
     }
 
     pub(super) fn exec_repeat_loop_op(

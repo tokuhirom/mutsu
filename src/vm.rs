@@ -932,6 +932,8 @@ mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
 mod vm_spec_ops;
+#[cfg(feature = "jit")]
+mod vm_spec_osr;
 mod vm_spec_reduce;
 mod vm_spec_run;
 mod vm_spec_stack;
