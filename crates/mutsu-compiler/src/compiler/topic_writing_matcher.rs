@@ -1,7 +1,8 @@
 //! `$x ~~ { $_ = 5 }`, `when { s/a/b/ }`: a block on the right of a match that
 //! writes its topic. The match calls the block with its left side, so the write
 //! reaches the variable there, and dies when there is a plain value (#23643).
-//! Compiled as that call.
+//! Compiled as that call. So is one that writes the variable on the left
+//! (`$x ~~ { $x = 2; $_ == 2 }`): the topic is the variable's container.
 
 use super::Compiler;
 use crate::ast::Expr;
@@ -9,7 +10,7 @@ use crate::opcode::OpCode;
 use crate::token_kind::TokenKind;
 
 /// The call of `matcher` with `topic` as its argument, as a `Bool`, when it is
-/// a block that writes its topic.
+/// a block that writes its topic, or the container the topic is read from.
 // Cost: O(1) unless `matcher` is a block; then O(n), n = its size.
 pub(super) fn topic_writing_call(topic: &Expr, matcher: &Expr) -> Option<Expr> {
     match matcher {
@@ -17,14 +18,18 @@ pub(super) fn topic_writing_call(topic: &Expr, matcher: &Expr) -> Option<Expr> {
             body,
             is_block: true,
             ..
-        } if super::body_scans::writes_topic(body) => Some(Expr::Unary {
-            op: TokenKind::Question,
-            word: false,
-            expr: Box::new(Expr::CallOn {
-                target: Box::new(matcher.clone()),
-                args: vec![topic.clone()],
-            }),
-        }),
+        } if super::body_scans::writes_topic(body)
+            || super::late_writes::writes_container_of(topic, matcher) =>
+        {
+            Some(Expr::Unary {
+                op: TokenKind::Question,
+                word: false,
+                expr: Box::new(Expr::CallOn {
+                    target: Box::new(matcher.clone()),
+                    args: vec![topic.clone()],
+                }),
+            })
+        }
         _ => None,
     }
 }
