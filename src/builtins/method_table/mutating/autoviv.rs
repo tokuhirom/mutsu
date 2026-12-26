@@ -237,21 +237,27 @@ fn assign_binding(
 /// `Any:D.ASSIGN-POS($index, $value)`: a value that is no list is the
 /// one-element list holding itself, so element 0 is the container the value is
 /// in. Any other index is out of range, and a value in no container refuses
-/// the assignment. `None` when `args` is no such call.
-// Cost: O(1), one env write or one cell store.
-fn assign_only_element(
+/// the assignment. Every one of several indices is 0. `None` when `args` is no
+/// such call.
+// Cost: O(k), k = indices, plus one env write or one cell store.
+pub(crate) fn assign_only_element(
     interp: &mut Interpreter,
     place: &ReceiverPlace<'_>,
     args: &[Value],
 ) -> Answer {
-    let [index, value] = args else {
-        return None;
-    };
-    if matches!(index.view(), ValueView::Nil | ValueView::Package(_)) {
+    let (value, indices) = args.split_last()?;
+    if indices.is_empty()
+        || indices
+            .iter()
+            .any(|index| matches!(index.view(), ValueView::Nil | ValueView::Package(_)))
+    {
         return None;
     }
-    let index = crate::runtime::to_int(index);
-    if index != 0 {
+    if let Some(index) = indices
+        .iter()
+        .map(crate::runtime::to_int)
+        .find(|index| *index != 0)
+    {
         return Some(Err(RuntimeError::out_of_range(
             "Index",
             Value::int(index),
@@ -405,18 +411,10 @@ fn any_assign_pos(
     args: &[Value],
     named: Named<'_>,
 ) -> Answer {
-    if matches!(
-        place.value().descalarize().view(),
-        ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Str(_)
-            | ValueView::Bool(_)
-            | ValueView::Rat(..)
-            | ValueView::Complex(..)
-            | ValueView::Pair(..)
-            | ValueView::ValuePair(..)
-    ) && let Some(answer) = assign_only_element(interp, place, args)
+    let held = place.value().descalarize();
+    if held.is_one_element_scalar()
+        && !matches!(held.view(), ValueView::Nil | ValueView::Package(_))
+        && let Some(answer) = assign_only_element(interp, place, args)
     {
         return Some(answer);
     }
