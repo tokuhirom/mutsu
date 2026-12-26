@@ -12,7 +12,19 @@ impl Interpreter {
         predicate_verified: bool,
     ) -> Result<Value, RuntimeError> {
         let value = self.check_and_coerce_param_type(pd, value, None, None, predicate_verified, false)?;
-        self.param_container_copy(&pd.name, value)
+        let value = self.param_container_copy(&pd.name, value)?;
+        let role = match pd.name.chars().next() {
+            Some('@') => "Positional",
+            Some('%') => "Associative",
+            _ => return Ok(value),
+        };
+        if pd.type_constraint.is_none() && !self.type_matches_value(role, &value) {
+            let name = crate::runtime::types::param_display_name(pd);
+            return Err(self
+                .typecheck_binding_parameter_failure(&name, role, &value)
+                .with_parameter_object(pd, Some(&*self)));
+        }
+        Ok(value)
     }
 
     /// The value the `is copy` parameter `name` owns for the argument `value`: `@x is copy` is `my @x = value` and `%h is copy` is

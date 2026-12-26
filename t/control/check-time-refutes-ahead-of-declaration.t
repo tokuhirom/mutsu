@@ -5,7 +5,7 @@ use Test;
 # of a nested declaration, and a term used ahead of the modifier that declares
 # it. Every expectation is rakudo 2026.11's.
 
-plan 23;
+plan 24;
 
 sub run-code(Str $code) {
     my $p = run $*EXECUTABLE, '-e', $code, :out, :err;
@@ -64,3 +64,5 @@ undeclared 'say x given my \x = 5', 'given';
 undeclared 'say x with my \x = 5', 'with';
 runs '.say for my \x = 5; say x', "5\n5\n", 'the term is in sight after the statement';
 runs 'my \x = 3; say x for 1..2', "3\n3\n", 'a term declared before';
+runs '{ multi f(@l) { "array" }; multi f(Int $x) { "Int" }; my buf8 $b .= new: 1; say f($b) }', "array\n",
+    'a sized buffer is Positional';
