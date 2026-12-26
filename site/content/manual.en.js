@@ -33,7 +33,7 @@ export default {
         <code>mutsu</code> interpreter and <code>mzef</code>, the bundled package
         manager.</p>
         <pre><code>mise use -g github:tokuhirom/mutsu        # latest release
-mise use -g github:tokuhirom/mutsu@2.0.0 # or pin a version
+mise use -g github:tokuhirom/mutsu@2.1.0 # or pin a version
 
 mutsu -e 'say "Hello, World!"'
 mzef --version</code></pre>
@@ -289,8 +289,8 @@ mutsu --dump-bytecode -e 'say 1 + 2'   # what the compiler emitted</code></pre>
         Rakudo remains the reference implementation; mutsu is measured against it
         daily.</p>
         <p>The same comparison is made for modules: each distribution's own test
-        suite runs under both. On 2026-12-24 mutsu passed every test file Rakudo
-        passes in all 1,369 zef distributions that Rakudo can test, and in all 570
+        suite runs under both. On 2026-12-26 mutsu passed every test file Rakudo
+        passes in all 1,371 zef distributions that Rakudo can test, and in all 570
         that exist only in the Raku Ecosystem Archive. The
         <a href="ecosystem.html">ecosystem page</a> has the current result for each
         distribution.</p>
