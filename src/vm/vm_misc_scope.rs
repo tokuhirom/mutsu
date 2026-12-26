@@ -420,6 +420,17 @@ impl Interpreter {
         self.coerce_typed_container_assignment(decl, name, hash, true)
     }
 
+    /// The value `state $name = init` starts out with. `Nil` leaves the default
+    /// of the variable, unless an `is default` trait that follows puts it there
+    /// (`default_follows`).
+    // Cost: O(1).
+    fn state_scalar_initial(&self, name: &str, init: Value, default_follows: bool) -> Value {
+        if default_follows {
+            return init;
+        }
+        self.reset_nil_untyped_scalar(name, init)
+    }
+
     pub(super) fn exec_state_var_init_op(
         &mut self,
         code: &CompiledCode,
@@ -528,7 +539,10 @@ impl Interpreter {
                     self.state_hash_initial(init_val, key_type.clone(), value_type.clone()),
                 )
             } else {
-                Self::itemize_scalar_store(name, self.reset_nil_untyped_scalar(name, init_val))
+                Self::itemize_scalar_store(
+                    name,
+                    self.state_scalar_initial(name, init_val, has_own_shape),
+                )
             };
             // Seed the shared cell from any value the local snapshot already
             // holds (state mutated before the first thread spawned), else from
@@ -623,7 +637,10 @@ impl Interpreter {
                 // The cell is this `$` holder's `Scalar`: the initializer is
                 // itemized exactly as a later `$x = %h` write through it is
                 // (`state $x = %h; $x.raku` is `${...}`, ADR-0079).
-                Self::itemize_scalar_store(name, self.reset_nil_untyped_scalar(name, init_val))
+                Self::itemize_scalar_store(
+                    name,
+                    self.state_scalar_initial(name, init_val, has_own_shape),
+                )
             };
             // ADR-0042 slice 1 §3.1: a `state Int @a` container is boxed into
             // a `ContainerRef` cell unconditionally below (Track B slice 3),
