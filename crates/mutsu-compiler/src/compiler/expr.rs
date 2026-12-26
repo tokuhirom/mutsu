@@ -994,7 +994,23 @@ impl Compiler {
                 self.code.emit(OpCode::MakeArray(elems.len() as u32));
             }
             Expr::BracketArray(elems, trailing_comma) => {
-                self.compile_expr_bracket_array(elems, *trailing_comma);
+                match elems.as_slice() {
+                    [Expr::ArrayLiteral(items)]
+                        if !trailing_comma
+                            && let Some(items) = super::list_item_cells::stored_items(items) =>
+                    {
+                        self.compile_expr_bracket_array(&[Expr::ArrayLiteral(items)], false);
+                    }
+                    // The slice alone in `[ ]` is taken apart.
+                    [_] if !trailing_comma => {
+                        self.compile_expr_bracket_array(elems, *trailing_comma);
+                    }
+                    _ => {
+                        let kept = super::list_item_cells::stored_items(elems);
+                        let elems = kept.as_ref().unwrap_or(elems);
+                        self.compile_expr_bracket_array(elems, *trailing_comma);
+                    }
+                }
             }
             Expr::CaptureLiteral(items, _) => {
                 self.with_escape(true, |c| {
@@ -1113,10 +1129,21 @@ impl Compiler {
                     self.compile_expr(block);
                 }
             }
+            // `push @c, @a[0, 1]`: as the method call.
+            Expr::Call { name, args, listop }
+                if (*name == crate::sym!("push") || *name == crate::sym!("unshift"))
+                    && let Some(args) = super::list_item_cells::stored_items(args) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args,
+                    listop: *listop,
+                });
+            }
             Expr::Call { .. } if super::list_item_cells::kept_slice(expr).is_some() => {
                 if let Some(slice) = super::list_item_cells::kept_slice(expr) {
                     self.compile_expr(slice);
-                    self.mark_trailing_index_as_invocant_ref(slice, false, true, false);
+                    self.keep_slice_containers(slice);
                 }
             }
             Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
@@ -1337,6 +1364,11 @@ impl Compiler {
                         quoted: false,
                         sugar: false,
                     })
+                } else if *kind == crate::ast::ContextKind::Item
+                    && let Some(kept) = super::list_item_cells::stored_item(inner)
+                {
+                    // `$(@a[0, 1])` holds the elements' containers.
+                    Box::new(kept)
                 } else {
                     inner.clone()
                 };
@@ -1434,6 +1466,27 @@ impl Compiler {
                     target: Box::new(target),
                     name: *name,
                     args: args.clone(),
+                    modifier: *modifier,
+                    quoted: *quoted,
+                    sugar: *sugar,
+                });
+            }
+            // `@c.push(@a[0, 1])`: the item is the List of the elements'
+            // containers.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                sugar,
+            } if (*name == crate::sym!("push") || *name == crate::sym!("unshift"))
+                && let Some(args) = super::list_item_cells::stored_items(args) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: target.clone(),
+                    name: *name,
+                    args,
                     modifier: *modifier,
                     quoted: *quoted,
                     sugar: *sugar,
@@ -2372,6 +2425,7 @@ impl Compiler {
             }
             Expr::Itemize(inner) => {
                 self.compile_expr(inner);
+                self.keep_slice_containers(inner);
                 self.code.emit(OpCode::Itemize);
             }
             Expr::DeitemizeForBind(inner) => {
@@ -2479,6 +2533,10 @@ impl Compiler {
                 spelling,
             } => {
                 let start = self.code.ops.len();
+                let kept = (!Self::for_index_is_slice(index.peel_parens()))
+                    .then(|| super::list_item_cells::stored_item(value))
+                    .flatten();
+                let value = kept.as_ref().unwrap_or(value);
                 self.compile_expr_index_assign(target, index, value, *is_positional, *spelling);
                 // A subscript held in a temporary is a compound assignment's
                 // (`@a[f()] += 1`, `@a[0] .= succ`).

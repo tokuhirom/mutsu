@@ -45,7 +45,7 @@ impl Interpreter {
         if defs.len() < 2
             || defs
                 .iter()
-                .any(|def| crate::runtime::regex::regex_resolve::extract_sym_adverb(def.name.as_str()).is_some())
+                .any(|def| crate::regex_sym::extract_sym_adverb(def.name.as_str()).is_some())
             || self.has_proto_token_in_pkg(name, pkg)
         {
             return MultiVerdict::NotApplicable;

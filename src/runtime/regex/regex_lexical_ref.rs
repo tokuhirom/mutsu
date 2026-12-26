@@ -89,7 +89,17 @@ impl Interpreter {
             Some(value) => value.clone().into_deref().without_regex_roles(),
             // `<&name>` in a method of a class whose body declares
             // `my regex name` (#21432).
-            None if !lookup_name.starts_with('$') => return self.frame_lexical_regex(bare),
+            // `<&G::name>` of a rule `G` declares, an `our token` included.
+            None if !lookup_name.starts_with('$') => {
+                return self
+                    .frame_lexical_regex(bare)
+                    .or_else(|| self.scoped_rule_value(bare))
+                    .or_else(|| {
+                        crate::qualified::is_qualified_str(bare)
+                            .then(|| self.extract_token_regex_value(bare))
+                            .flatten()
+                    });
+            }
             None => return None,
         };
         match value.view() {
@@ -102,6 +112,15 @@ impl Interpreter {
                 captured_regex: Some(regex),
                 ..
             } => Some((**regex).clone()),
+            // A rule looked up in its grammar (`G.^lookup("x")`).
+            ValueView::Routine {
+                is_regex: true,
+                package,
+                name,
+                captured_regex: None,
+            } => self.extract_token_regex_value(
+                crate::qualified::qualified(package, name).as_str(),
+            ),
             _ => None,
         }
     }

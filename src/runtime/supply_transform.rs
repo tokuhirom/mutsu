@@ -427,7 +427,7 @@ impl Interpreter {
         let seen_keys = supplier_unique_get_seen(supplier_id, tap_index);
         for seen in &seen_keys {
             let is_same = if let Some(func) = with_fn {
-                self.call_supply_callback(func.clone(), vec![seen.clone(), key.clone()])?
+                self.call_supply_callback(func.clone(), vec![key.clone(), seen.clone()])?
                     .truthy()
             } else {
                 values_identical(seen, key)

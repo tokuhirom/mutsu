@@ -1,4 +1,5 @@
 use super::*;
+use crate::regex_named_lookup::ends_in_colonpair_key;
 
 // Find the enclosing regex delimiter while respecting regex syntax and embedded code.
 pub(super) fn scan_to_delim_inner(
@@ -159,6 +160,15 @@ pub(super) fn scan_to_delim_inner(
                                 None => return None,
                             }
                         },
+                        // The quoted value of a long name (`<x:sym<(>>`,
+                        // `<x:sym«>»>`): brackets in it are literal.
+                        Some((i2, open @ ('<' | '\u{ab}')))
+                            if paren_depth == 0
+                                && angle_depth == 1
+                                && ends_in_colonpair_key(&input[i + 1..i2]) =>
+                        {
+                            skip_colonpair_value(&mut chars, open)?;
+                        }
                         // A nested character class inside the assertion
                         // (`<!before '"' <-["]>*? >`): its content is literal,
                         // so a quote or bracket char in it must not move the
@@ -257,4 +267,19 @@ pub(super) fn scan_to_delim_inner(
         }
     }
     None
+}
+
+/// Skip the rest of the quoted value that `open` begins, its closing quote
+/// included.
+// Cost: O(n), n = length of the value.
+fn skip_colonpair_value(chars: &mut std::str::CharIndices<'_>, open: char) -> Option<()> {
+    let rest = chars.as_str();
+    let (doubled, close) = match open {
+        '<' if rest.starts_with('<') => (1, ">>"),
+        '<' => (0, ">"),
+        _ => (0, "\u{bb}"),
+    };
+    let end = doubled + rest[doubled..].find(close)? + close.len();
+    let count = rest[..end].chars().count();
+    chars.nth(count - 1).map(|_| ())
 }

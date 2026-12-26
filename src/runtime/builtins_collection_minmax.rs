@@ -2,9 +2,11 @@ use super::*;
 
 impl Interpreter {
     /// Apply :k, :v, :kv, :p adverbs to min/max result.
-    /// These return index/value/both/pair information about the extremum.
+    /// These return index/value/both/pair information about the extremum, and
+    /// about every other element that compares the same (under `:by`, if any).
+    // Cost: O(e) comparisons (or `:by` calls), e = elements.
     pub(crate) fn apply_extrema_adverb(
-        &self,
+        &mut self,
         args: &[Value],
         result: Value,
         _want_max: bool,
@@ -80,9 +82,35 @@ impl Interpreter {
         }
 
         // Find all indices matching the extremum
+        let by = args.iter().find_map(|arg| match arg.view() {
+            ValueView::Pair(name, by) if name == "by" => Some(by.deref_container()),
+            _ => None,
+        });
+        let maps_key = by
+            .as_ref()
+            .is_some_and(|by| self.extrema_callable_arity(by) == 1);
+        let extremal_key = match &by {
+            Some(by) if maps_key && crate::runtime::types::value_is_defined(&result) => {
+                Some(self.call_sub_value(by.clone(), vec![result.clone()])?)
+            }
+            _ => None,
+        };
         let mut matching_indices = Vec::new();
         for (i, item) in items.iter().enumerate() {
-            let cmp = crate::runtime::compare_values(item, &result);
+            let cmp = match (&by, &extremal_key) {
+                // The fold leaves undefined elements out.
+                (Some(_), _) if !crate::runtime::types::value_is_defined(item) => continue,
+                (Some(by), Some(extremal)) => {
+                    let key = self.call_sub_value(by.clone(), vec![item.clone()])?;
+                    crate::runtime::compare_values(&key, extremal)
+                }
+                (Some(by), None) => {
+                    let order =
+                        self.call_sub_value(by.clone(), vec![item.clone(), result.clone()])?;
+                    order_to_int(&order)
+                }
+                (None, _) => crate::runtime::compare_values(item, &result),
+            };
             if cmp == 0 {
                 matching_indices.push(i);
             }

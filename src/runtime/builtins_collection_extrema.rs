@@ -407,7 +407,11 @@ pub(crate) fn extract_extrema_adverbs(args: &[Value]) -> (Option<String>, Vec<Va
             // either case the adverb pair must be stripped from the positional
             // candidates so it never participates in the min/max comparison.
             ValueView::Pair(name, value) if matches!(name.as_str(), "k" | "v" | "kv" | "p") => {
-                if matches!(value.view(), ValueView::Bool(true)) {
+                // Of several, the candidate declared first takes the call.
+                let rank = |name: &str| ["k", "v", "kv", "p"].iter().position(|known| *known == name);
+                if matches!(value.view(), ValueView::Bool(true))
+                    && adverb.as_deref().is_none_or(|chosen| rank(name.as_str()) < rank(chosen))
+                {
                     adverb = Some(name.clone());
                 }
             }

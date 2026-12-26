@@ -25,6 +25,18 @@ impl Interpreter {
     // Cost: O(c), c = multi candidates, for a handle; O(1) for a `Sub`.
     pub(crate) fn routine_is_dispatcher(&mut self, target: &Value) -> Option<Value> {
         match target.view() {
+            // Of the rules, a `proto token` is one.
+            ValueView::Routine {
+                name,
+                package,
+                is_regex: true,
+                ..
+            } => Some(Value::truth(
+                self.types
+                    .routines()
+                    .proto_tokens
+                    .contains(crate::qualified::qualified(package, name).as_str()),
+            )),
             // All but a few built-in routines are protos in Rakudo.
             ValueView::Routine { name, package, .. } => Some(Value::truth(
                 self.routine_name_is_multi(package.as_str(), name.as_str())
@@ -85,6 +97,7 @@ impl Interpreter {
     // Cost: O(c), c = multi candidates (the proto lookup).
     pub(crate) fn routine_onlystar(&mut self, target: &Value) -> Option<Value> {
         match target.view() {
+            ValueView::Routine { is_regex: true, .. } => Some(Value::FALSE),
             ValueView::Routine { name, package, .. } => {
                 let (name, package) = (name.resolve(), package.resolve());
                 let qualified = crate::qualified::qualified_text(&package, &name)
@@ -234,6 +247,21 @@ impl Interpreter {
                         .unwrap_or(package),
                 ))
             }
+            // A rule that a role gave to a grammar belongs to the role.
+            ValueView::Routine {
+                package,
+                name,
+                is_regex: true,
+                ..
+            } => Some(Value::package(
+                self.types
+                    .regex_routine_defs(package, name)
+                    .and_then(|defs| {
+                        defs.first()
+                            .map(|def| crate::runtime::lexical_tokens::rule_declaring_package(def))
+                    })
+                    .unwrap_or(package),
+            )),
             ValueView::Routine { package, name, .. } => Some(Value::package(
                 crate::qualified::package_parent(name)
                     .filter(|_| crate::qualified::is_qualified(name))

@@ -186,6 +186,8 @@ impl Interpreter {
             return Ok(!duplicate);
         }
         let duplicate = if let Some(func) = state.with_fn.clone() {
+            // rakudo asks `with($new, $seen)` here, and `with($previous, $new)`
+            // in `squish`.
             // A user comparator defines its own equality class, which the
             // index cannot model, so `:with` keeps the full scan (rakudo's
             // `:with` path is quadratic for the same reason).
@@ -204,8 +206,8 @@ impl Interpreter {
             let mut found = false;
             for prev in state.with_seen.iter() {
                 let same = match &infix {
-                    Some(op) => self.call_infix_routine(op, &[prev.clone(), key.clone()])?,
-                    None => self.call_sub_value(func.clone(), vec![prev.clone(), key.clone()])?,
+                    Some(op) => self.call_infix_routine(op, &[key.clone(), prev.clone()])?,
+                    None => self.call_sub_value(func.clone(), vec![key.clone(), prev.clone()])?,
                 };
                 if same.truthy() {
                     found = true;

@@ -1,5 +1,15 @@
 use super::*;
 
+/// The regex a `token`/`rule`/`regex` declaration with the body `body`
+/// declares.
+// Cost: O(1).
+fn declared_regex(body: &[Stmt]) -> Option<&crate::ast::regex_lit::RegexLit> {
+    match body {
+        [Stmt::Expr(Expr::Literal(literal))] => literal.as_regex(),
+        _ => None,
+    }
+}
+
 impl Compiler {
     /// The type a variable declared with a `::NAME` type (`tc`) gets.
     ///
@@ -1873,8 +1883,32 @@ impl Compiler {
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.code.emit(OpCode::GetCodeVar(name_idx));
             }
-            // `my $r = my token a { a }`: the declaration evaluates to the
-            // Regex it declares, read back through its `&a` (#22962).
+            // `my $r = token a { a }` and `my $r = my token a { a }`: a class
+            // takes the method `a`, a block the lexical `&a`, and the value is
+            // a regex of its own that is not `=== &a` (#24688, #24695).
+            Stmt::TokenDecl {
+                name,
+                body,
+                param_defs,
+                custom_traits,
+                ..
+            }
+            | Stmt::RuleDecl {
+                name,
+                body,
+                param_defs,
+                custom_traits,
+                ..
+            } if custom_traits.is_empty() && declared_regex(body).is_some() => {
+                self.compile_stmt(stmt);
+                if let Some(regex) = declared_regex(body) {
+                    let regex = regex.clone().with_name(*name);
+                    let regex = regex.with_params(param_defs);
+                    self.compile_expr(&Expr::Literal(crate::ast::Literal::regex_lit(regex)));
+                }
+            }
+            // `my $r = my token a is t { a }`, a proto: the Regex that was
+            // declared, with its traits, read back through its `&a` (#22962).
             Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. }
                 if !name.resolve().is_empty() =>
             {

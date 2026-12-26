@@ -463,7 +463,8 @@ impl Interpreter {
             } else if right.is_nil() {
                 Value::FALSE
             } else {
-                right
+                // The list of an `s:g///` is an item in `$/` only.
+                right.deitemize_element()
             }
         } else {
             // When the RHS is a callable (`$x ~~ (* =:= $y)`), Raku binds the

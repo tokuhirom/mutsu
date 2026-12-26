@@ -9,14 +9,6 @@
 
 use super::*;
 
-/// A token's name, declaration line/file and parameters.
-type TokenEntry = (
-    String,
-    Option<i64>,
-    Option<String>,
-    Vec<crate::ast::ParamDef>,
-);
-
 impl Interpreter {
     /// Append a `Regex` method object for each token/rule/regex `owner`
     /// declares (its `:sym<..>` candidates and bare `proto token`s included),
@@ -26,45 +18,45 @@ impl Interpreter {
     pub(super) fn collect_grammar_token_methods(&self, owner: &str, result: &mut Vec<Value>) {
         let owner_sym = Symbol::intern(owner);
         let registry = self.types.routines();
-        let mut entries: Vec<TokenEntry> = Vec::new();
+        // Each rule's name and the line of its declaration.
+        let mut entries: Vec<(String, Option<i64>)> = Vec::new();
         for (key, defs) in registry.token_defs.iter() {
             let Some(name) = grammar_token_member(*key, owner_sym) else {
                 continue;
             };
             let first = defs.first();
-            entries.push((
-                name.to_string(),
-                first.and_then(|d| d.source_line),
-                first.and_then(|d| d.source_file.clone()),
-                first.map(|d| d.param_defs.as_ref().clone()).unwrap_or_default(),
-            ));
+            entries.push((name.to_string(), first.and_then(|d| d.source_line)));
         }
         for key in registry.proto_tokens.iter() {
             if let Some(name) = grammar_token_member(Symbol::intern(key), owner_sym)
                 && !entries.iter().any(|(n, ..)| n == name)
             {
-                entries.push((name.to_string(), None, None, Vec::new()));
+                entries.push((name.to_string(), None));
             }
         }
         drop(registry);
         // By the line of the declaration, then by name: the order on one line
         // is not recorded.
         entries.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        for (name, line, file, params) in entries {
+        for (name, _) in entries {
             if result.iter().any(|v| method_object_name_is(v, &name)) {
                 continue;
             }
-            result.push(self.make_native_method_object_ex_loc(
-                &name,
-                owner,
-                true,
-                line,
-                file,
-                Some(&params),
-            ));
+            result.push(self.rule_object(owner, &name));
         }
     }
 
+    /// The `token`/`rule`/`regex` (or `proto token`) named `name` that `owner`
+    /// itself declares, as its code object.
+    // Cost: O(|name|) plus two registry probes.
+    pub(super) fn declared_rule(&self, owner: Symbol, name: &str) -> Option<Value> {
+        let key = crate::qualified::qualified(owner, Symbol::intern(name));
+        let routines = self.types.routines();
+        let declared = routines.token_defs.get(&key).is_some_and(|defs| !defs.is_empty())
+            || routines.proto_tokens.contains(key.as_str());
+        drop(routines);
+        declared.then(|| self.rule_object(owner.as_str(), name))
+    }
 
 }
 

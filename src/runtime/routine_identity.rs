@@ -334,8 +334,15 @@ impl crate::runtime::type_state::TypeState {
     // Cost: O(1) expected.
     fn regex_declaration_cell(&self, package: &str, name: &str) -> Option<RoutineCell> {
         let key = Symbol::intern(crate::qualified::qualified_text(package, name).as_str());
+        let scoped = crate::runtime::regex::regex_held_rules::scoped_rule_key(
+            Symbol::intern(package),
+            name,
+        );
         let routines = self.routines();
-        let def = routines.token_defs.get(&key)?.first()?;
+        let def = scoped
+            .and_then(|scoped| routines.token_defs.get(&scoped))
+            .or_else(|| routines.token_defs.get(&key))?
+            .first()?;
         Some(def.routine_cell().clone())
     }
 
@@ -360,11 +367,6 @@ impl crate::runtime::type_state::TypeState {
         };
         let class_name = class_name.resolve();
         let map = attributes.as_map();
-        if class_name == "Regex" {
-            let owner = map.get("__mutsu_lookup_class")?.to_string_value();
-            let name = map.get("__mutsu_lookup_method")?.to_string_value();
-            return self.regex_declaration_cell(&owner, &name);
-        }
         if !matches!(class_name.as_str(), "Method" | "Submethod") {
             return None;
         }
