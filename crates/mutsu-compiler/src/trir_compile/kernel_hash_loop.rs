@@ -29,7 +29,7 @@ fn constant_key(e: &Expr) -> bool {
         return true;
     }
     matches!(e, Expr::Call { name, args, .. }
-        if name.resolve().as_str() == "nqp::if" && args.len() == 3 && lit(&args[1]) && lit(&args[2]))
+        if name.as_str() == "nqp::if" && args.len() == 3 && lit(&args[1]) && lit(&args[2]))
 }
 
 impl TrirCompiler<'_> {

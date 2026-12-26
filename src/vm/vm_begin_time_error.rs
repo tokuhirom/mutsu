@@ -80,6 +80,7 @@ impl Interpreter {
     pub(super) fn composition_error_at_compile_time(
         &mut self,
         mut err: RuntimeError,
+        class: &str,
     ) -> RuntimeError {
         let Some(exception) = err.exception.as_deref().cloned() else {
             return err;
@@ -88,17 +89,35 @@ impl Interpreter {
             return err;
         };
         let class_name = class_name.as_str();
+        let source = crate::unit_source_text::innermost_source();
+        if class_name == "X::InvalidType" {
+            if err.line().is_none() {
+                err.set_line(self.current_source_line().map(|line| line as usize));
+            }
+            return crate::runtime::type_name_place::place_type_name(err, source.as_deref());
+        }
         if !class_name.starts_with("X::Role::") && class_name != "X::Comp::AdHoc" {
             return err;
-        }
-        if let Some(mixed) = self.with_comp_role(&exception) {
-            err.exception = Some(Box::new(mixed));
         }
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
         if err.line().is_none()
             && let Some(line) = self.current_source_line()
         {
             err.set_line(Some(line as usize));
+        }
+        let shown = crate::value::user_facing_type_name(class);
+        // The unit is named as its `$?FILE` spells it (`EVAL_0`).
+        let mut err = self.name_check_time_unit(
+            crate::runtime::type_name_place::place_composed_class(err, &shown, source.as_deref()),
+        );
+        if let Some(mixed) = self.with_comp_role(&exception) {
+            // The mixin initializes the role's own attributes: the position is
+            // stored on them again.
+            let file = self.env().get("?FILE").cloned();
+            if let Err(failed) = self.stamp_comp_exception(&exception, &mixed, file.as_ref()) {
+                return failed;
+            }
+            err.exception = Some(Box::new(mixed));
         }
         err
     }

@@ -724,6 +724,15 @@ impl Interpreter {
             {
                 return Some(resolved);
             }
+            // The name is a `package` or `module` in scope here, which no
+            // type table holds: a lexical type of that name declared in some
+            // other scope is another thing (#24383).
+            if alias_names_same_type(qualified, &resolved)
+                && !self.has_type_direct(&resolved)
+                && self.types.is_known_package(&resolved)
+            {
+                return None;
+            }
         }
         if self.has_type_direct(qualified) {
             return Some(qualified.to_string());

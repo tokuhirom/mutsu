@@ -9,9 +9,8 @@ and the bugs behind it, and passes now:
   `where` or subset that calls a method no longer makes the winner's `is rw`
   parameter lose the caller's variable;
 - `method id is rw { $!id //= "a" but Role }` hands out the attribute;
-- the types a class body declares are found when the class has a stub
-  (`my class C {...}`) before it, and a `my subset` in a class that a routine
-  declares matches;
+- a `my subset` in a class that a routine declares matches, and a class of a
+  nested block no longer completes the stub (`my class C {...}`) around it;
 - an enum value as a `where`, `.grep` or `.first` matcher matches its number;
 - `my UInt() $x = "5"` works.
 

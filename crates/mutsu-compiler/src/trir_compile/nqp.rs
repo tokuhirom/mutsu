@@ -88,7 +88,7 @@ impl TrirCompiler<'_> {
         if args.len() != 2 {
             return None;
         }
-        Some(match name.resolve().as_str() {
+        Some(match name.as_str() {
             "nqp::while" => self.compile_nqp_loop(true, &args[0], &args[1]),
             "nqp::until" => self.compile_nqp_loop(false, &args[0], &args[1]),
             "nqp::repeat_while" => self.compile_nqp_repeat_loop(true, &args[0], &args[1]),

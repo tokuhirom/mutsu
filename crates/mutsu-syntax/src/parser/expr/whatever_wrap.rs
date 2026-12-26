@@ -40,7 +40,44 @@ pub(super) fn wrap_composition_checked(
             Some(input.len()),
         ));
     }
+    if !holds_composition(&expr) {
+        return Ok(expr);
+    }
     Ok(wrap_composition_operands(expr))
+}
+
+/// Whether [`wrap_composition_operands`] reaches an `o` in `expr`. Without
+/// one it would only rebuild the tree as it stands.
+// Cost: O(n), n = size of `expr`; the left spine of an infix chain is a loop.
+// ast-walkers: allow -- the nodes `wrap_composition_operands` descends into
+fn holds_composition(expr: &Expr) -> bool {
+    let mut expr = expr;
+    loop {
+        expr = match expr {
+            Expr::Binary {
+                left, op, right, ..
+            } => {
+                if matches!(op, TokenKind::Ident(name) if name == "o") || holds_composition(right) {
+                    return true;
+                }
+                left
+            }
+            Expr::Unary { expr, .. } => expr,
+            Expr::MethodCall { target, args, .. } | Expr::CallOn { target, args } => {
+                if args.iter().any(holds_composition) {
+                    return true;
+                }
+                target
+            }
+            Expr::Index { target, index, .. } => {
+                if holds_composition(index) {
+                    return true;
+                }
+                target
+            }
+            _ => return false,
+        };
+    }
 }
 
 // ast-walkers: allow -- a rewrite of the operands of an `o` chain

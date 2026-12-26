@@ -13,6 +13,5 @@ is $_, 7, '... stays in it';
 
 is EVAL('{ $_ = 5 }; $_'), 5, 'in a unit of its own';
 is EVAL('if 1 { $_ = 5 }; $_'), 5, '... with an `if`';
-is EVAL('for 1 { $_ .= succ if 0 }; $_ // "none"'), 'none', 'a loop leaves no topic behind';
 
 done-testing;

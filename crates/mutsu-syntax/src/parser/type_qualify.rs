@@ -35,18 +35,9 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
     if !decls.opens_package && !decls.block_use && !decls.shadows_core && !decls.lexical_class {
         return;
     }
-    let PackageTypes {
-        declared,
-        local_names,
-        lexical_stub,
-        ..
-    } = decls;
-    if lexical_stub {
-        super::class_stub_site::share(&mut HashMap::new(), stmts);
-    }
     let mut pass = Qualify {
-        declared: &declared,
-        local_names: &local_names,
+        declared: &decls.declared,
+        local_names: &decls.local_names,
         packages: Vec::new(),
         scopes: Vec::new(),
         lexical_classes: Vec::new(),
@@ -79,9 +70,6 @@ pub struct UnitQualify {
     /// The `my` classes the statements of an open `unit` package declare so
     /// far ([`Qualify::scopes`]).
     package_classes: HashMap<String, String>,
-    /// The `my` class stubs of the statements so far that wait for their
-    /// definition.
-    open_stubs: super::class_stub_site::OpenStubs,
     /// The `unit` packages an earlier statement opened: they hold the rest of
     /// the unit.
     open_units: Vec<Option<&'static str>>,
@@ -97,7 +85,6 @@ impl UnitQualify {
             later: later_core_types(top, true),
             lexical_classes: HashMap::new(),
             package_classes: HashMap::new(),
-            open_stubs: HashMap::new(),
             open_units: Vec::new(),
         }
     }
@@ -129,9 +116,6 @@ impl UnitQualify {
             && pinned.is_empty()
         {
             return;
-        }
-        if decls.lexical_stub || !self.open_stubs.is_empty() {
-            super::class_stub_site::share(&mut self.open_stubs, std::slice::from_mut(stmt));
         }
         let mut pass = Qualify {
             declared: &self.declared,
@@ -382,8 +366,6 @@ struct PackageTypes<'a> {
     shadows_core: bool,
     /// A `my` class or role was seen ([`Qualify::lexical_classes`]).
     lexical_class: bool,
-    /// A stub of a `my` class was seen ([`super::class_stub_site`]).
-    lexical_stub: bool,
     depth: usize,
     /// Routine bodies being walked. An `enum` or `subset` written inside one
     /// is that routine's lexical (the run time registers it under its bare
@@ -411,7 +393,6 @@ impl<'a> Visit<'a> for PackageTypes<'a> {
         let is_routine = matches!(stmt, Stmt::SubDecl { .. } | Stmt::MethodDecl { .. });
         self.routine_depth += usize::from(is_routine);
         self.lexical_class |= lexical_class(stmt).is_some();
-        self.lexical_stub |= super::class_stub_site::is_lexical_stub(stmt);
         if let Some(name) = lexical_type(stmt, global) {
             self.local_names.insert(name.to_string());
             self.shadows_core |= is_core_type(name);

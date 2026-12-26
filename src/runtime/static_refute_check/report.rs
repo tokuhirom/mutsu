@@ -149,7 +149,7 @@ pub(super) fn refutation_error(
 /// `file` as its file and `is-compile-time` set, as rakudo's `SET_FILE_LINE`
 /// and `SET_PRE_POST` do (#19994).
 // Cost: O(1).
-pub(super) fn stamp_comp_position(refutation: &Value, mixed: &Value, file: Option<&Value>) {
+fn stamp_comp_position(refutation: &Value, mixed: &Value, file: Option<&Value>) {
     let ValueView::Instance { attributes, .. } = refutation.view() else {
         return;
     };
@@ -174,6 +174,19 @@ pub(super) fn stamp_comp_position(refutation: &Value, mixed: &Value, file: Optio
 }
 
 impl Interpreter {
+    /// Stores the position of `placed` on `mixed`, the same exception with
+    /// `X::Comp` mixed in, wherever the role in force keeps it.
+    // Cost: O(1) method calls.
+    pub(crate) fn stamp_comp_exception(
+        &mut self,
+        placed: &Value,
+        mixed: &Value,
+        file: Option<&Value>,
+    ) -> Result<(), RuntimeError> {
+        stamp_comp_position(placed, mixed, file);
+        self.set_comp_role_position(placed, mixed, file)
+    }
+
     /// When the program declares `X::Comp` as Raku source (the prelude role,
     /// `run_prelude_x_comp.rs`), its attributes are the role's own: set them
     /// through its `SET_FILE_LINE` and `SET_PRE_POST`, as rakudo's compiler

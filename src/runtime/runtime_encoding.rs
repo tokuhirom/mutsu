@@ -593,7 +593,7 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
         },
         EncodingEntry {
             name: "utf8-c8".to_string(),
-            alternative_names: vec!["utf-8-c8".to_string()],
+            alternative_names: vec!["utf8c8".to_string(), "utf-8-c8".to_string()],
             user_type: None,
             object: Default::default(),
         },
@@ -606,11 +606,15 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
         EncodingEntry {
             name: "iso-8859-1".to_string(),
             alternative_names: vec![
-                "latin-1".to_string(),
+                "iso_8859-1:1987".to_string(),
+                "iso_8859-1".to_string(),
+                "iso-ir-100".to_string(),
                 "latin1".to_string(),
-                "iso88591".to_string(),
-                "iso-88591".to_string(),
-                "iso_8859_1".to_string(),
+                "latin-1".to_string(),
+                "csisolatin1".to_string(),
+                "l1".to_string(),
+                "ibm819".to_string(),
+                "cp819".to_string(),
             ],
             user_type: None,
             object: Default::default(),
@@ -656,6 +660,18 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
         EncodingEntry {
             name: "windows-1252".to_string(),
             alternative_names: vec!["windows1252".to_string()],
+            user_type: None,
+            object: Default::default(),
+        },
+        EncodingEntry {
+            name: "gb2312".to_string(),
+            alternative_names: vec!["gb2312".to_string()],
+            user_type: None,
+            object: Default::default(),
+        },
+        EncodingEntry {
+            name: "gb18030".to_string(),
+            alternative_names: vec!["gb18030".to_string()],
             user_type: None,
             object: Default::default(),
         },
@@ -772,11 +788,18 @@ impl crate::runtime::type_state::TypeState {
             }
         }
         if let Some(owned) = self.lexical_class_pending_scopes.pop() {
-            for (qualified, storage) in owned {
-                if self.lexical_class_pending.get(&qualified) == Some(&storage) {
-                    self.lexical_class_pending.remove(&qualified);
-                }
+            for super::type_state::PendingLexicalClass { qualified, storage, outer } in owned.into_iter().rev() {
                 self.lexical_class_awaiting.remove(&storage);
+                if self.lexical_class_pending.get(&qualified) != Some(&storage) {
+                    continue;
+                }
+                // The stub of the scope around may still wait for its
+                // definition (`my class C {...}; { my class C { } }; my class
+                // C { }`).
+                match outer {
+                    Some(outer) => self.lexical_class_pending.insert(qualified, outer),
+                    None => self.lexical_class_pending.remove(&qualified),
+                };
             }
         }
     }
@@ -785,10 +808,15 @@ impl crate::runtime::type_state::TypeState {
     /// open lexical scope, so a later same-scope statement can find it via
     /// `lexical_class_pending_stub` if it is still a stub when that happens.
     pub(crate) fn record_lexical_class_pending(&mut self, qualified: String, storage: String) {
-        self.lexical_class_pending
+        let outer = self
+            .lexical_class_pending
             .insert(qualified.clone(), storage.clone());
         if let Some(frame) = self.lexical_class_pending_scopes.last_mut() {
-            frame.push((qualified, storage));
+            frame.push(super::type_state::PendingLexicalClass {
+                qualified,
+                storage,
+                outer,
+            });
         }
     }
 
@@ -936,9 +964,16 @@ impl crate::runtime::type_state::TypeState {
     /// composition), the stub statement finds the class already completed and
     /// registers nothing, yet the definition after it still completes that
     /// same class.
-    // Cost: O(1).
+    // Cost: O(s), s = declarations recorded in the innermost scope frame.
     pub(crate) fn lexical_class_pending_stub(&self, qualified: &str) -> Option<String> {
         let storage = self.lexical_class_pending.get(qualified)?;
+        // A class of that name in a block nested in the stub's scope is
+        // another class.
+        if let Some(frame) = self.lexical_class_pending_scopes.last()
+            && !frame.iter().any(|declared| declared.storage == *storage)
+        {
+            return None;
+        }
         (self.lexical_class_awaiting.contains(storage)
             || self.registry().class_stubs.contains(storage))
         .then(|| storage.clone())
@@ -955,8 +990,8 @@ impl crate::runtime::type_state::TypeState {
             Some(frame) => frame
                 .iter()
                 .rev()
-                .find(|(q, _)| q == qualified)
-                .map(|(_, storage)| storage.clone())?,
+                .find(|declared| declared.qualified == qualified)
+                .map(|declared| declared.storage.clone())?,
             None => self.lexical_class_pending.get(qualified)?.clone(),
         };
         self.registry()

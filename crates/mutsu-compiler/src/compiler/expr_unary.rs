@@ -303,7 +303,7 @@ impl Compiler {
     /// of `++`/`--`), return the underlying simple variable name.
     pub(super) fn temp_call_var(expr: &Expr) -> Option<String> {
         if let Expr::Call { name, args, .. } = expr
-            && name.resolve() == "temp"
+            && name.as_str() == "temp"
             && args.len() == 1
             && let Expr::Var(var) = &args[0]
         {

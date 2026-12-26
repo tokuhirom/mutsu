@@ -74,6 +74,7 @@ impl Interpreter {
         let mut pos_start: Option<usize> = None;
         let mut continue_from: Option<usize> = None;
         let mut transforms = SubstCaseTransforms::default();
+        let mut overlapping = false;
         for arg in args {
             if let ValueView::Pair(key, value) = arg.view() {
                 let value = &crate::runtime::methods_match_dispatch::match_adverb_value(value);
@@ -99,20 +100,22 @@ impl Interpreter {
                     "4th" | "fourth" if value.truthy() => nth = Some(vec![4]),
                     "p" | "pos" => pos_start = Some(value.to_f64() as usize),
                     "c" | "continue" => continue_from = Some(value.to_f64() as usize),
-                    "samecase" | "ii" => transforms.samecase = value.truthy(),
-                    "samemark" | "mm" => transforms.samemark = value.truthy(),
-                    "samespace" | "ss" => transforms.samespace = value.truthy(),
-                    "sigspace" | "s" => transforms.sigspace = value.truthy(),
                     // A substitution cannot overlap its matches: rakudo refuses
-                    // the short adverbs (#18897).
+                    // the short adverbs (#18897), and only those.
                     "ov" | "ex" if value.truthy() => {
                         return Err(Self::str_subst_adverb_error(key.as_str(), value));
                     }
-                    _ => {}
+                    "overlap" | "exhaustive" if value.truthy() => overlapping = true,
+                    key => {
+                        transforms.read_adverb(key, value);
+                    }
                 }
             } else {
                 positional.push(arg.clone());
             }
+        }
+        if overlapping {
+            return Ok(Value::str(self.subst_overlapping(&target, args)?.0));
         }
         // The `:x` adverb must be an Int/Range (or Whatever); anything else
         // (e.g. a class instance) is an X::Str::Match::x error, mirroring `.match`.

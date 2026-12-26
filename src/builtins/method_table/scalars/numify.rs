@@ -33,6 +33,9 @@ pub(crate) fn numify(target: &Value) -> Result<Cow<'_, Value>, Value> {
             None => Err(crate::builtins::methods_0arg::str_numeric_failure(&s)),
         };
     }
+    if let Some(failure) = crate::runtime::utils::lazy_operand_failure(target) {
+        return Err(failure);
+    }
     if let Some(seconds) = temporal_seconds(target) {
         return Ok(Cow::Owned(seconds));
     }

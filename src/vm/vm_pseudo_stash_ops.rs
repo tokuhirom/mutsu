@@ -418,6 +418,17 @@ impl Interpreter {
         }
     }
 
+    /// `::<Int>:exists`, `::<Int>:kv`: see [`OpCode::CompletePseudoStash`].
+    // Cost: as `complete_lexical_stash`.
+    pub(super) fn exec_complete_pseudo_stash_op(&mut self, code: &CompiledCode, name_idx: u32) {
+        let Some(key) = self.stack.pop() else {
+            return;
+        };
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        self.complete_lexical_stash(name, &key);
+        self.stack.push(key);
+    }
+
     /// Adds to the stash on top of the stack, that of `::` or `LEXICAL::`,
     /// the names `key` asks for that the running frame's pad does not list: a
     /// package of the enclosing scopes (`::<M>` inside a routine), and what
@@ -446,20 +457,40 @@ impl Interpreter {
         let ValueView::Hash(pad, ..) = top.view() else {
             return;
         };
+        // A stash holds `A` alone: `B` is an entry of the stash of `A`. A
+        // `sub EXPORT` may hand over a name with `::` in it, though.
+        let (compound, names): (Vec<String>, Vec<String>) = names
+            .into_iter()
+            .filter(|asked| !asked.is_empty())
+            .partition(|asked| crate::qualified::is_qualified_str(asked));
+        let compound: Vec<String> = compound
+            .into_iter()
+            .filter(|asked| pad.contains_key(asked))
+            .filter(|asked| {
+                let imports = self.env_imports_here();
+                !imports.iter().any(|(_, display)| display.as_str() == asked)
+            })
+            .collect();
         let missing: Vec<(String, Value)> = names
             .into_iter()
-            .filter(|asked| !asked.is_empty() && !pad.contains_key(asked))
+            .filter(|asked| !pad.contains_key(asked))
             .filter_map(|asked| {
                 let is_type = !asked.starts_with(['$', '@', '%', '&']);
-                let value = if is_type && self.types.is_known_package(&asked) {
+                let value = if crate::compile_shared::is_pseudo_package_name(&asked) {
+                    if matches!(asked.as_str(), "GLOBAL" | "COMPILING") {
+                        return None;
+                    }
+                    Value::package(Symbol::intern(&asked))
+                } else if is_type && self.types.is_known_package(&asked) {
                     Value::package(Symbol::intern(&asked))
                 } else {
-                    self.core_stash_member("CORE", &asked)?
+                    self.core_stash_member("CORE", &asked)
+                        .or_else(|| self.package_variable_in_scope(&asked))?
                 };
                 Some((asked, value))
             })
             .collect();
-        if missing.is_empty() {
+        if missing.is_empty() && compound.is_empty() {
             return;
         }
         let mut entries: ValueMap = ValueMap::default();
@@ -467,10 +498,32 @@ impl Interpreter {
             entries.insert(name.clone(), value.clone());
         }
         entries.extend(missing);
+        entries.retain(|name, _| !compound.contains(name));
         let stash = self.pseudo_stash_hash(entries);
         if let Some(top) = self.stack.last_mut() {
             *top = stash;
         }
+    }
+
+    /// The `our` variable `asked` (`$x`) of the running package. From 6.e on,
+    /// the lexical pseudo-packages see what `OUR::` holds.
+    // Cost: O(|package| + |asked|).
+    fn package_variable_in_scope(&self, asked: &str) -> Option<Value> {
+        if !asked.starts_with(['$', '@', '%'])
+            || !crate::parser::current_language_version_starts_with("6.e")
+        {
+            return None;
+        }
+        // `OUR::<$x> = 1` with no `our $x` keeps the variable under its written
+        // name, which is where `$OUR::x` reads it.
+        let (sigil, bare) = asked.split_at(1);
+        let written = match sigil {
+            "$" => format!("OUR::{bare}"),
+            _ => format!("{sigil}OUR::{bare}"),
+        };
+        self.package_stash_symbol(&self.current_package(), asked)
+            .flatten()
+            .or_else(|| self.get_env_with_main_alias(&written))
     }
 
     /// Wrap a lexical-pad snapshot as a `PseudoStash`.
