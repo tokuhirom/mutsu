@@ -62,6 +62,7 @@ impl CompiledCode {
         twin.topic_param_code = OnceLock::new();
         twin.topic_element_code = OnceLock::new();
         twin.topic_call_code = OnceLock::new();
+        twin.topic_list_code = OnceLock::new();
         twin.local_read_plain = OnceLock::new();
         twin.local_attr_keys = OnceLock::new();
         twin.method_site_static = OnceLock::new();

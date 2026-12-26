@@ -324,6 +324,7 @@ mod vm_instance_method_front;
 mod vm_istype_branch;
 mod vm_lazy_named_args;
 mod vm_light_first_front;
+mod vm_light_list_item;
 mod vm_light_map_front;
 mod vm_list_assign_step;
 mod vm_list_row_front;
