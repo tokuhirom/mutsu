@@ -77,7 +77,8 @@ pub(crate) fn has_no_number(value: &Value) -> bool {
 /// `Int`) and would otherwise silently numify to a wrong default (see
 /// [`has_no_number`]). Every other operand — including an `Instance`, whose
 /// own `.Numeric`/`.Bridge` bridging lives in `coerce_infix_operand_numeric` —
-/// is `Ok(())`.
+/// is `Ok(())`. A `Blob` and a `Capture` have a `Numeric` (their number of
+/// elements) and no `Real`.
 // Cost: O(1)
 pub(crate) fn require_coercion_candidate(
     value: &Value,
@@ -90,15 +91,23 @@ pub(crate) fn require_coercion_candidate(
     } else {
         value
     };
-    if has_no_number(value) {
-        return Err(mu_coercion_no_match_error(coercion, value_type_name(value)));
+    if has_no_number(value)
+        || coercion == "Int" && matches!(value.view(), ValueView::Version { .. })
+        || coercion == "Real"
+            && (matches!(value.view(), ValueView::Capture { .. })
+                || crate::value::value_buf::buf_target(value).is_some())
+    {
+        return Err(mu_coercion_no_match_error(
+            coercion,
+            &crate::value::types::what_type_name(value),
+        ));
     }
     Ok(())
 }
 
 /// [`require_coercion_candidate`] of an operand of the numeric infix `op`. A
-/// `Version` has no number either, though the comparisons (`v1 < v2`) have a
-/// candidate for it.
+/// `Version` has no number either, though the comparisons have a candidate for
+/// two of them (`v1 < v2`).
 // Cost: O(1)
 pub(crate) fn require_infix_candidate(value: &Value, op: &str) -> Result<(), RuntimeError> {
     let coercion = infix_operand_coercion(op);

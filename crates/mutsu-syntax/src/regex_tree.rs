@@ -807,7 +807,11 @@ impl RegexNode {
             } => {
                 let polarity = if *negated { '!' } else { '?' };
                 let keyword = if *is_behind { "after" } else { "before" };
-                format!("<{polarity}{keyword} {}>", assertion.to_source())
+                format!(
+                    "<{polarity}{keyword} {}{}>",
+                    assertion.to_source(),
+                    trailing_space(assertion)
+                )
             }
             Self::NamedLookaround {
                 assertion,
@@ -816,7 +820,11 @@ impl RegexNode {
             } => {
                 let prefix = if *capturing { "" } else { "." };
                 let keyword = if *is_behind { "after" } else { "before" };
-                format!("<{prefix}{keyword} {}>", assertion.to_source())
+                format!(
+                    "<{prefix}{keyword} {}{}>",
+                    assertion.to_source(),
+                    trailing_space(assertion)
+                )
             }
             Self::Interpolation { name, .. } => format!("${name}"),
             Self::RegexValueInterpolation { name, sigil, .. } => {

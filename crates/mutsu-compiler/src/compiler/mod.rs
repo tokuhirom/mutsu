@@ -1228,6 +1228,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outer_words;
 mod outside_scopes;
 mod own_pad_write;
 mod package_runtime_body;
@@ -1490,6 +1491,13 @@ pub struct Compiler {
     /// resolve without them there; they only tell an `EVAL` in the chunk which
     /// names are declared ([`Self::note_eval_scope_names`]).
     declaring_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// The scope of the class body whose parts are being compiled: the
+    /// variables it declares. Each statement of the body and each method is a
+    /// chunk of its own, compiled with this scope around it.
+    type_body_scope: Option<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// Whether this chunk is a statement of a class body: what it declares
+    /// belongs to the body's scope, the innermost of `enclosing_scopes`.
+    runs_in_type_body: bool,
     /// The `&name` bindings a bare `name(...)` call reaches at the site that
     /// declares the routine owning a precompiled signature chunk
     /// ([`Compiler::compile_param_chunk`]). The chunk is compiled with no
@@ -2402,9 +2410,9 @@ pub struct Compiler {
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
     /// written out: taken by `compile_closure_body_of_kind`.
     next_body_is_pointy: bool,
-    /// The next closure body is a lowering's wrap of a loop used as a term,
-    /// whose scope is no block of the source: taken as `next_body_is_pointy`
-    /// is.
+    /// The scope of the next body is no block of the source: a lowering's wrap
+    /// of a loop used as a term, or the statement of a modifier (`return $x if
+    /// COND`). Taken by the body's compilation, as `next_body_is_pointy` is.
     next_body_wraps_construct: bool,
     /// Whether the body compiled next is that of a method whose signature does
     /// not write the `*%_` it has.
@@ -2774,6 +2782,8 @@ impl Compiler {
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
             declaring_scopes: Vec::new(),
+            type_body_scope: None,
+            runs_in_type_body: false,
             param_chunk_visible_amps: std::collections::HashSet::new(),
             eval_caller_vars: Default::default(),
             outer_write_names: Default::default(),
@@ -4390,11 +4400,10 @@ impl Compiler {
             .local_scopes
             .last()
             .is_some_and(|f| f.contains_key(name));
-        if in_current_scope {
-            return *self
-                .local_map
-                .get(name)
-                .expect("current-scope declaration must be in local_map");
+        // A split package body's scope names variables that have no slot
+        // (`compile_package_runtime_body`).
+        if in_current_scope && let Some(&slot) = self.local_map.get(name) {
+            return slot;
         }
         let is_ancestor_shadow = {
             let n = self.local_scopes.len();
@@ -4553,7 +4562,8 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return;
         }
-        if self.try_emit_visible_outer_read(&bare, depth)
+        if self.emit_outer_scope_word(&bare, depth)
+            || self.try_emit_visible_outer_read(&bare, depth)
             || self.try_emit_outer_capture_read(&bare, depth)
             || self.emit_later_decl_read(&bare, depth)
         {
@@ -4588,6 +4598,9 @@ impl Compiler {
 
     pub(super) fn emit_outers_var_access(&mut self, bare: String) {
         self.code.names_enclosing_scope = true;
+        if self.outers_declaring_depth(&bare).is_none() && self.emit_outers_scope_word(&bare) {
+            return;
+        }
         self.emit_enclosing_params_access(bare);
     }
 
@@ -4621,6 +4634,9 @@ impl Compiler {
         // From a nested scope it is the `OUTER::` that many scopes out.
         if let Some(depth) = self.unit_scope_depth().filter(|depth| *depth > 0) {
             self.emit_outer_scope_read(bare, depth);
+            return;
+        }
+        if self.unit_scope_depth() == Some(0) && self.emit_outer_scope_word(&bare, 0) {
             return;
         }
         let res = lex_scope::resolve_unit(

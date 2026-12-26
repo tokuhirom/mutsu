@@ -142,7 +142,11 @@ impl Interpreter {
                         .flatten();
                     lists.push(match cells {
                         Some(cells) => cells,
-                        None if arg.is_quanthash() => vec![arg.clone()],
+                        None if arg.is_quanthash()
+                            || crate::vm::is_uniterable_list(arg) =>
+                        {
+                            vec![arg.clone()]
+                        }
                         None => super::utils::value_to_list(arg),
                     });
                 }

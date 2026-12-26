@@ -495,6 +495,9 @@ impl Compiler {
                 {
                     return;
                 }
+                if self.emit_outer_bareword(name) {
+                    return;
+                }
                 // `OUTER::OUTER::Inner` names the type that scope declares,
                 // whatever a nearer scope's same-named type shadows (#18213).
                 if let Some((bare, depth)) = Self::outer_qualified_bareword(name)
@@ -772,8 +775,8 @@ impl Compiler {
                 self.compile_expr_unary(op, expr);
             }
             // The prefix form numifies its bound (a Seq counts its items),
-            // which the infix form refuses. Keep the direct range opcode for
-            // literal endpoints that already have their range representation.
+            // which the infix form refuses. Keep the direct range opcode for a
+            // literal number, which is its own bound.
             Expr::Binary {
                 right,
                 op: crate::token_kind::TokenKind::DotDotCaret,
@@ -781,7 +784,7 @@ impl Compiler {
                 ..
             } if !matches!(
                 right.as_ref(),
-                Expr::Literal(value) if !matches!(value.view(), crate::ast::LitView::Str(_))
+                Expr::Literal(value) if value.as_int().is_some()
             ) =>
             {
                 self.compile_expr(right);
@@ -946,6 +949,16 @@ impl Compiler {
                             })
                             && !c.suppress_list_var_alias
                         {
+                            // A readonly `$` variable has no container: the
+                            // list holds its value, and `(...)[0] = 1` dies.
+                            if dollar_scalar
+                                && !is_arg_list
+                                && !code_arg_list
+                                && name != "_"
+                                && c.is_readonly_scalar_param(&name)
+                            {
+                                continue;
+                            }
                             c.emit_wrap_var_ref(&name);
                             // A relayed lvalue-call argument binds the `$`
                             // variable's Scalar even when it holds an
@@ -1076,6 +1089,12 @@ impl Compiler {
             Expr::Call { .. } if super::list_item_cells::own_map_blocks(expr).is_some() => {
                 if let Some((block, _)) = super::list_item_cells::own_map_blocks(expr) {
                     self.compile_expr(block);
+                }
+            }
+            Expr::Call { .. } if super::list_item_cells::kept_slice(expr).is_some() => {
+                if let Some(slice) = super::list_item_cells::kept_slice(expr) {
+                    self.compile_expr(slice);
+                    self.mark_trailing_index_as_invocant_ref(slice, false, true, false);
                 }
             }
             Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
@@ -1374,6 +1393,29 @@ impl Compiler {
             {
                 self.compile_expr(special);
                 self.code.emit(OpCode::Itemize);
+            }
+            // `do { @a[0, 1] }.map({ $_++ })`: the slice the block answers holds
+            // the elements' containers, as a slice before the dot does.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                sugar,
+            } if matches!(
+                target.peel_parens(),
+                Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Ternary { .. }
+            ) && let Some(target) = super::list_item_cells::answering_kept_slices(target) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(target),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: *modifier,
+                    quoted: *quoted,
+                    sugar: *sugar,
+                });
             }
             // The Slip of an array holds the element containers (#23277).
             Expr::MethodCall {

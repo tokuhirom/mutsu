@@ -181,6 +181,10 @@ impl Interpreter {
             .light_closure_shape
             .get_or_init(|| LightClosureShape::of(cc));
         let shape = shape.as_ref()?;
+        // Only a loop knows the container of the element it hands over.
+        if shape.lists_topic && !loop_item {
+            return None;
+        }
         let param_syms = data.param_name_syms();
         let sources_any = self
             .dispatch
@@ -199,7 +203,9 @@ impl Interpreter {
         let args = spread.as_deref().unwrap_or(args);
         let admitted =
             self.closure_light_admits(data, cc, shape, param_syms, (args, laid_out), sources_any)?;
-        if loop_item && admitted.needs_names
+        // A loop binds the parameters of a body that calls methods by name for
+        // less than an env tier costs, but not those of a list of variables.
+        if loop_item && admitted.needs_names && shape.list_items.is_empty()
             || laid_out.is_some_and(|params| {
                 params.iter().any(|p| {
                     p.bind() == crate::vm::ScalarParamBind::Keep && p.aggregate().is_none()
@@ -317,6 +323,15 @@ impl Interpreter {
             _ => None,
         };
         let sources_any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
+        // `f($v)`: the list a body makes of its topic holds `$v`'s container.
+        if shape.lists_topic
+            && (sources_any
+                || !self.stack[start..end]
+                    .iter()
+                    .all(super::vm_closure_topic_twin::topic_has_no_container))
+        {
+            return None;
+        }
         let admitted = self.closure_light_admits(
             &data,
             &cc,
@@ -491,6 +506,12 @@ impl Interpreter {
             return None;
         }
         let upvalues = self.light_upvalues(data, cc, shape)?;
+        // A list the body makes of a captured variable holds its cell.
+        if !shape.list_upvalues.iter().all(
+            |&index| matches!(upvalues.get(index as usize), Some(Some(v)) if v.is_container_ref()),
+        ) {
+            return None;
+        }
         // A `&name(...)` callee is called by index only when it is a plain
         // code value: a `multi` family's dispatcher is re-resolved by name.
         for &(index, name_idx) in shape.code_var_upvalues.iter() {

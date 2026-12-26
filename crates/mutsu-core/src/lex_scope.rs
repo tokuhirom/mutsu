@@ -58,6 +58,10 @@ pub struct ScopeFrame {
     /// name the compiler does not know (a subset, an enum, a package's own).
     /// Compile-time only, like `scalar_types`.
     types_ahead: HashMap<String, Option<String>>,
+    /// The keys of the enums this scope's statement list declares, each with
+    /// its full spelling (`a` of `enum E <a b>` is `E::a`). Compile-time only,
+    /// like `scalar_types`.
+    enum_keys: HashMap<String, String>,
     /// The plain scalars this scope binds with no container of their own: a
     /// `my $x := <value>` or a `my $x := <readonly alias>` that nothing
     /// rebinds (ADR-19693 D2). A call argument naming one is a value.
@@ -75,6 +79,11 @@ pub struct ScopeFrame {
     /// belongs to the block inside it, and `OUTER::` does not count it
     /// (#23597). Compile-time only, like `scalar_types`.
     pub no_block: bool,
+    /// The class or role whose body this scope is, as `name#decl-id`. Every
+    /// body of a scope has the same place in the scope chain, and the
+    /// variables of one outlive it, so the keys `OUTER::` finds their cells by
+    /// name the body too. Compile-time only, like `scalar_types`.
+    pub type_body: Option<String>,
 }
 
 impl ScopeFrame {
@@ -94,6 +103,19 @@ impl ScopeFrame {
         self.types_ahead
             .entry(name.to_string())
             .or_insert(registered);
+    }
+
+    /// Note at scope entry that this scope declares the enum key `key`, whose
+    /// full spelling is `full`.
+    // Cost: O(|key| + |full|).
+    pub fn note_enum_key(&mut self, key: &str, full: String) {
+        self.enum_keys.insert(key.to_string(), full);
+    }
+
+    /// The full spelling of the enum key this scope declares as `key`.
+    // Cost: O(|key|).
+    pub fn enum_key(&self, key: &str) -> Option<&str> {
+        self.enum_keys.get(key).map(String::as_str)
     }
 
     /// What this scope declares under the type spelling `name`, before or
@@ -239,11 +261,13 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             predeclared: std::collections::HashSet::new(),
             future_sigilless: std::collections::HashSet::new(),
             types_ahead: HashMap::new(),
+            enum_keys: HashMap::new(),
             types: HashMap::new(),
             readonly_scalars: std::collections::HashSet::new(),
             writable_scalars: std::collections::HashSet::new(),
             first_op: None,
             no_block: false,
+            type_body: None,
         }
     }
 }

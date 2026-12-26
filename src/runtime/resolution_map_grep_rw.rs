@@ -225,7 +225,7 @@ impl Interpreter {
                 .then(|| data.param_defs.get(data.assumed_positional.len()))
                 .flatten()
                 .filter(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"));
-            let front = self.light_map_front(&data, arity, src, slot, out)?;
+            let front = self.light_map_front(&data, arity, src, slot, out, elements.as_ref())?;
             let Some(start) = front else {
                 return Ok(());
             };
