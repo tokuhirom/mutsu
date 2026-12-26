@@ -601,8 +601,26 @@ impl Interpreter {
                 resolved != declared_constraint && self.has_type_direct(&resolved)
             })
         {
+            // A constant or an enum value as the type (`constant K = 5; my K
+            // $x`) is no type object to start from, and an assignment refuses
+            // every value.
+            let value_type = (!var_name.is_some_and(|n| n.starts_with(['@', '%'])))
+                .then(|| self.declared_value_constraint(declared_constraint))
+                .flatten();
+            if let Some((_, nominal)) = value_type {
+                if value.is_nil() && !has_explicit_initializer {
+                    return Err(RuntimeError::missing_initializer(&nominal));
+                }
+                if !bind_mode {
+                    return Err(self.typecheck_assignment_failure(
+                        declared_constraint,
+                        &value,
+                        var_name,
+                    ));
+                }
+            }
             // Check if this is a suppressed nested class name that can be resolved
-            if self.resolve_suppressed_type(declared_constraint).is_none() {
+            else if self.resolve_suppressed_type(declared_constraint).is_none() {
                 // A `package`/`module` declared with this name exists but is not
                 // type-like enough to constrain a variable (only `class`/`role`/
                 // `enum`/`subset` are): throw X::Syntax::Variable::BadType, not the

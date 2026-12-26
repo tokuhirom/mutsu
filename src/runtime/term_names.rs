@@ -142,13 +142,31 @@ impl Interpreter {
     }
 
     /// The value a `name` written where a type goes stands for: a constant's
-    /// (`constant K = 5; sub f(K $x)`) or an enum value (`sub f(Less $x)`).
-    /// `None` when it names a type, or nothing.
+    /// (`constant K = 5; sub f(K $x)`), an enum value (`sub f(Less $x)`) or a
+    /// number of the setting (`sub f(pi $x)`). `None` when it names a type, or
+    /// nothing.
     // Cost: as `type_name_binding`, plus one enum-key lookup on a miss.
     pub(crate) fn constraint_value(&self, name: &str) -> Option<Value> {
         self.type_name_binding(name)
             .or_else(|| self.enum_bare_value(name))
+            .or_else(|| Self::core_numeric_term(name))
             .filter(|bound| !matches!(bound.view(), crate::value::ValueView::Package(_)))
+    }
+
+    /// The value that `constraint`, the type of a variable or an attribute,
+    /// stands for, with the name of that value's type: what is stored must be
+    /// of the type and match the value. `None` for a type.
+    // Cost: as `constraint_value`, plus a few type-table probes.
+    pub(crate) fn declared_value_constraint(&self, constraint: &str) -> Option<(Value, String)> {
+        let spelled = crate::type_smiley::strip_type_smiley(constraint);
+        if crate::runtime::utils::is_known_type_constraint(spelled)
+            || self.has_type_direct(spelled)
+        {
+            return None;
+        }
+        let wanted = self.constraint_value(spelled)?;
+        let nominal = crate::value::types::what_type_name(&wanted);
+        Some((wanted, nominal))
     }
 
     /// [`Self::type_name_binding`] for a caller that holds the name's symbol

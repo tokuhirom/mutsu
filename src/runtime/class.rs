@@ -615,7 +615,27 @@ pub(crate) fn format_method_def_signature(
     receiver_class_name: &str,
     interp: Option<&Interpreter>,
 ) -> String {
-    use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_gist};
+    let info = method_def_signature(def, receiver_class_name);
+    crate::value::signature::signature_gist(&info, interp.map(|i| i as _))
+}
+
+/// [`format_method_def_signature`] as `.raku` spells it, a nameless parameter
+/// with its sigil (`Int $`): what the errors about composing roles show.
+// Cost: O(p), p = the candidate's parameters.
+pub(crate) fn raku_method_def_signature(def: &MethodDef, receiver_class_name: &str) -> String {
+    let info = method_def_signature(def, receiver_class_name);
+    let raku = crate::value::signature::signature_raku(&info, None);
+    raku.strip_prefix(':').unwrap_or(&raku).to_string()
+}
+
+/// The signature of the candidate `def` with what the declaration leaves out:
+/// the invocant, typed `receiver_class_name`, and `*%_`.
+// Cost: O(p), p = the candidate's parameters.
+fn method_def_signature(
+    def: &MethodDef,
+    receiver_class_name: &str,
+) -> crate::value::signature::SigInfo {
+    use crate::value::signature::{SigHome, param_defs_to_sig_info};
     let mut defs = def.param_defs.to_vec();
     match defs.iter_mut().find(|pd| pd.is_invocant) {
         Some(invocant) if invocant.is_implicit_invocant() && invocant.type_constraint.is_none() => {
@@ -633,8 +653,7 @@ pub(crate) fn format_method_def_signature(
     }) {
         defs.push(crate::runtime::methods_classhow_lookup::implicit_named_slurpy_param());
     }
-    let info = param_defs_to_sig_info(&defs, def.return_type.clone(), SigHome::Routine);
-    signature_gist(&info, interp.map(|i| i as _))
+    param_defs_to_sig_info(&defs, def.return_type.clone(), SigHome::Routine)
 }
 
 impl crate::runtime::type_state::TypeState {

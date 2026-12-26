@@ -1200,15 +1200,19 @@ impl Interpreter {
         // guard in `exec_index_assign_expr_named_op` does; and look THROUGH the
         // `Scalar`/`ContainerRef` wrapper, or the predicate would see the
         // container rather than the value it holds.
-        // An `@` name is a container of the other protocol for a key.
+        // An `@` name is a container of the other protocol for a key. A `%` name
+        // that holds a SetHash, BagHash or MixHash is a variable with one
+        // element for a positional index: `%s[0] = 5` assigns `%s`.
         if !bind_mode
-            && !var_name.starts_with('%')
+            && (is_positional || !var_name.starts_with('%'))
             && !(is_positional && var_name.starts_with('@'))
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize))
                 .cloned()
                 .or_else(|| self.place_get_sym(place, &var_name, var_sym))
                 .map(|v| v.deref_container().descalarize().clone())
+            && (!var_name.starts_with('%')
+                || crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&target))
             && crate::runtime::types::value_is_defined(&target)
             && let Some(err) = if is_positional && is_keyed_container(&target) {
                 // A Hash or a QuantHash is not Positional: index 0 is the
