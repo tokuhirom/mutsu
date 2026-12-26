@@ -338,6 +338,7 @@ impl Registry {
             method_generation: _,
             any_raw_invocant_method,
             container_binding_method_names,
+            user_method_names,
             owner_method_names,
             owner_accessor_names,
             method_renames,
@@ -503,6 +504,7 @@ impl Registry {
         copy(method_value_prototypes, &mut dst.method_value_prototypes, names);
         dst.any_raw_invocant_method |= *any_raw_invocant_method;
         union(container_binding_method_names, &mut dst.container_binding_method_names);
+        union(user_method_names, &mut dst.user_method_names);
         dst.has_metamodel_how_classes |= *has_metamodel_how_classes;
         dst.has_proto_methods |= *has_proto_methods;
         union(dispatcher_wrapped_methods, &mut dst.dispatcher_wrapped_methods);

@@ -3131,6 +3131,8 @@ pub(in crate::value) enum ValueRepr {
     GenericRange {
         start: Arc<Value>,
         end: Arc<Value>,
+        /// [`Value::range_written_ends`].
+        written: Option<Box<(Value, Value)>>,
         excl_start: bool,
         excl_end: bool,
     },
@@ -4052,6 +4054,14 @@ pub struct MapGrepSpec {
     /// the callback again, as Rakudo's map iterator does. `None` when the last
     /// callback result was a plain value or a Slip that ended.
     pub pending_slip: Option<(Value, usize)>,
+    /// The built-in call this stage stands for (`unique` with its arguments),
+    /// when its source is a `.map` / `.grep` nothing has read: a consumer that
+    /// reads the whole stage makes that call on the source instead of stepping
+    /// it (#24307). The arguments are plain numbers and `Pair`s of `Bool`s.
+    pub whole_call: Option<(crate::symbol::Symbol, Vec<Value>)>,
+    /// The stage reads a `.map` / `.grep`, directly or through other stages,
+    /// so it ends, and a pure reader may run it as it runs the `.map` itself.
+    pub over_map_grep: bool,
 }
 
 /// A stateful iterator adaptor over one or more pull sources, carried by a

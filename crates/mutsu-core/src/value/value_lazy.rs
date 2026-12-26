@@ -329,8 +329,8 @@ impl LazyList {
         }
     }
 
-    /// Whether this list draws its elements from a gather that has not run
-    /// to its end: the gather itself, or a single-source pipe stage above
+    /// Whether this list draws its elements from a gather (or a `.map` /
+    /// `.grep`) that has not run to its end: the gather itself, or a single-source pipe stage above
     /// one. Such a list may never end (`gather { take $_ for 1..* }`), so a
     /// streaming method stages over it instead of forcing it (#22017).
     /// Multi-operand adaptors (zip, cross, concat, ...) answer `false`.
@@ -347,7 +347,7 @@ impl LazyList {
         drop(spec);
         match source.view() {
             ValueView::LazyList(ll) => ll.draws_on_open_gather(),
-            ValueView::Seq(body) => body.is_gather_source(),
+            ValueView::Seq(body) => body.is_gather_source() || body.is_map_grep_source(),
             _ => false,
         }
     }
