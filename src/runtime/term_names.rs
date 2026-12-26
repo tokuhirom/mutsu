@@ -149,10 +149,14 @@ impl Interpreter {
             return None;
         }
         if name.starts_with(['$', '@', '%', '&', TERM_PREFIX]) || is_type_storage_key(name) {
-            return self.env().get_sym(name_sym).cloned();
+            return self.env().get_sym(name_sym).map(Value::deref_container);
         }
+        // A type that a closure captured sits in the env as the captured
+        // cell: the name means the type in it (`my role R` in a package whose
+        // routines call each other, #24414).
         self.term_binding_sym(name_sym)
             .or_else(|| self.env().get_sym(name_sym).cloned())
+            .map(|bound| bound.deref_container())
     }
 
     /// Whether the bare `name` written where a type goes is a `constant` term
