@@ -55,6 +55,18 @@ pub(crate) fn cannot_unbox(kind: &str, v: &Value) -> RuntimeError {
     ))
 }
 
+/// [`cannot_unbox`] for the native type `ty` (`str`, `uint8`).
+// Cost: O(1).
+pub(crate) fn cannot_unbox_to(ty: &str, v: &Value) -> RuntimeError {
+    let kind = match crate::native_types::native_family_name(ty) {
+        "str" => "string",
+        "num" => "number",
+        "uint" => "unsigned integer",
+        _ => "integer",
+    };
+    cannot_unbox(kind, v)
+}
+
 /// The native `int` a Num truncates to, with x86's answer for a value that
 /// does not fit (NaN, ±Inf, beyond ±2**63): `i64::MIN`, as MoarVM gives.
 fn num_to_native_int(n: f64) -> i64 {

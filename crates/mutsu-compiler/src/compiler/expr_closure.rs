@@ -3,6 +3,45 @@ use super::*;
 
 use crate::symbol::Symbol;
 
+/// A parameter `name is raw`.
+// Cost: O(|name|).
+pub(super) fn raw_param(name: &str) -> crate::ast::ParamDef {
+    crate::ast::ParamDef {
+        implicit_invocant: Default::default(),
+        does_target: Default::default(),
+        elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
+        target: Default::default(),
+        spans: Default::default(),
+        trait_host: Default::default(),
+        type_capture: None,
+        type_capture_smiley: None,
+        name: name.to_string(),
+        default: None,
+        multi_invocant: true,
+        required: false,
+        named: false,
+        named_alias: false,
+        slurpy: false,
+        sigilless: false,
+        type_constraint: None,
+        literal_value: None,
+        sub_signature: None,
+        where_constraint: None,
+        traits: vec!["raw".to_string()],
+        double_slurpy: false,
+        onearg: false,
+        optional_marker: false,
+        outer_sub_signature: None,
+        code_signature: None,
+        is_invocant: false,
+        shape_constraints: None,
+        block_param: false,
+        code: Default::default(),
+        trait_args: Vec::new(),
+    }
+}
+
 impl Compiler {
     /// If `body` uses a placeholder variable directly (not captured by any inner
     /// signature-capable block), emit an `X::Placeholder::Block` die and return
@@ -18,7 +57,7 @@ impl Compiler {
         // connect-or-skip` calls `DBIish.connect($driver-name, |%_)` inside a
         // `try {}`, which regressed without this exemption). `@_` is NOT
         // exempted -- only a METHOD gets an implicit `*%_`, never `*@_`.
-        if let Some(ph) = crate::ast::collect_unattached_placeholders(body)
+        if let Some(ph) = crate::ast::collect_undeclared_placeholders(body)
             .into_iter()
             .find(|ph| !self.placeholder_is_outer_slurpy(ph))
         {
@@ -296,40 +335,7 @@ impl Compiler {
             && param == "_"
             && crate::whatever_curry::body_mutates_placeholder(body, "_");
         let wc_param_defs: Vec<crate::ast::ParamDef> = if wc_raw {
-            vec![crate::ast::ParamDef {
-                implicit_invocant: Default::default(),
-                does_target: Default::default(),
-                elems_exposed: Default::default(),
-                elems_slipped: Default::default(),
-                target: Default::default(),
-                spans: Default::default(),
-                trait_host: Default::default(),
-                type_capture: None,
-                type_capture_smiley: None,
-                name: "_".to_string(),
-                default: None,
-                multi_invocant: true,
-                required: false,
-                named: false,
-                named_alias: false,
-                slurpy: false,
-                sigilless: false,
-                type_constraint: None,
-                literal_value: None,
-                sub_signature: None,
-                where_constraint: None,
-                traits: vec!["raw".to_string()],
-                double_slurpy: false,
-                onearg: false,
-                optional_marker: false,
-                outer_sub_signature: None,
-                code_signature: None,
-                is_invocant: false,
-                shape_constraints: None,
-                block_param: false,
-                code: Default::default(),
-                trait_args: Vec::new(),
-            }]
+            vec![raw_param("_")]
         } else {
             Vec::new()
         };

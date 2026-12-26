@@ -180,6 +180,23 @@ impl Interpreter {
         expected: &str,
         value: &Value,
     ) -> RuntimeError {
+        // A constant or an enum value as the type: its own type is the
+        // nominal one, and the value a constraint on top of it.
+        let spelled = crate::type_smiley::strip_type_smiley(expected);
+        if !crate::runtime::utils::is_known_type_constraint(spelled)
+            && !self.has_type_direct(spelled)
+            && let Some(wanted) = self.constraint_value(spelled)
+        {
+            let nominal = crate::value::types::what_type_name(&wanted);
+            let held = value.deref_container();
+            if self.type_matches_value(&nominal, &held) {
+                return crate::runtime::utils::typecheck_binding_parameter_value(
+                    param, &wanted, &held,
+                );
+            }
+            let nominal = crate::value::user_facing_type_name(&nominal).into_owned();
+            return self.typecheck_binding_parameter_failure(param, &nominal, value);
+        }
         // Rakudo iterates what an `@` parameter is given, and a Failure throws.
         if expected == "Positional"
             && let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
@@ -374,6 +391,11 @@ impl Interpreter {
         expected: &str,
         val: &Value,
     ) -> RuntimeError {
+        if !utils::format_var_name_for_error(var_name).starts_with('%')
+            && let Some(refusal) = self.native_element_refusal(expected, val, None)
+        {
+            return refusal;
+        }
         let repr = self.type_check_got_repr(val);
         // A container a `$` variable holds was made without a name of its own.
         let err = if utils::format_var_name_for_error(var_name).starts_with('$') {

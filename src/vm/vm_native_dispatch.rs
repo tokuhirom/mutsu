@@ -394,6 +394,11 @@ impl Interpreter {
                 Err(e) => return Some(Err(e)),
             }
         }
+        if args.iter().any(Value::is_seq_value)
+            && let Some(result) = self.routine_over_unread(name_sym, args).transpose()
+        {
+            return Some(result);
+        }
         if let Some(leaves) = Self::shaped_routine_args(name_sym.as_str(), args) {
             *args = leaves;
         }

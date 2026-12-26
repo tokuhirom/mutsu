@@ -356,6 +356,17 @@ pub(super) fn numify_beside_temporal(left: Value, right: Value) -> (Value, Value
             ValueView::Mixin(inner, _) if !is_temporal_operand(inner) => {
                 crate::runtime::coerce_to_numeric(v)
             }
+            // `$duration + set(1, 2)`: a collection is its count.
+            ValueView::Nil
+            | ValueView::Package(_)
+            | ValueView::Array(..)
+            | ValueView::Slip(_)
+            | ValueView::Seq(_)
+            | ValueView::Hash(_)
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..)
+            | ValueView::Capture { .. } => crate::runtime::coerce_to_numeric(v),
             _ => v,
         }
     };

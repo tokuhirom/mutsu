@@ -266,11 +266,7 @@ impl Interpreter {
         )
     }
 
-    /// `IO::Path.comb`: read the whole file, then comb the content. The matcher
-    /// dispatch (`dispatch_comb_with_args`) is `&mut self` because a regex/closure
-    /// matcher runs the match engine, but it reads no `io_handles`. The
-    /// no-matcher form splits the content into graphemes, as `Str.comb` and
-    /// Rakudo do.
+    /// `IO::Path.comb`: read the whole file, then comb it as `Str.comb` does.
     // Cost: O(b), b = the file's size in bytes, plus the matcher's own cost.
     pub(crate) fn io_path_comb(
         &mut self,
@@ -297,10 +293,7 @@ impl Interpreter {
             .filter(|a| !matches!(a.view(), ValueView::Pair(k, _) if k == "close"))
             .cloned()
             .collect();
-        // No matcher combs into graphemes inside `dispatch_comb_with_args`
-        // (same as `Str.comb` with no args / Rakudo).
-        self.dispatch_comb_with_args(Value::str(content), &comb_args)
-            .unwrap_or_else(|| Ok(Value::seq(Vec::new())))
+        self.call_method_with_values(Value::str(content), "comb", comb_args)
     }
 
     /// `IO::Path.split`: the file's contents split as `Str.split` splits them

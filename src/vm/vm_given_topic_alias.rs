@@ -148,6 +148,14 @@ impl Interpreter {
         {
             return None;
         }
+        // `$x := %h<k>` for an entry that is not there yet: the topic is that
+        // entry, which a write through `$_` makes.
+        if matches!(
+            self.locals[slot as usize].view(),
+            ValueView::HashEntryRef { .. }
+        ) {
+            return Some(self.locals[slot as usize].clone());
+        }
         let cell = self.capture_rw_arg_cell(code, source, topic.clone(), Some(slot));
         if !cell.is_container_ref() {
             return None;
@@ -357,7 +365,9 @@ fn given_source_holds(current: &Value, topic: &Value) -> bool {
     if current.is_proxy_value() {
         return false;
     }
-    let current = if current.is_container_ref() {
+    let current = if matches!(current.view(), ValueView::HashEntryRef { .. }) {
+        current.hash_entry_read()
+    } else if current.is_container_ref() {
         current.deref_container()
     } else {
         current.clone()

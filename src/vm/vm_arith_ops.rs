@@ -520,14 +520,14 @@ impl Interpreter {
         let (left, right) = match (is_temporal_operand(&left), is_temporal_operand(&right)) {
             (true, false) => {
                 let left = beside_operand(left, &right);
-                match self.numify_beside_moment(op, right)? {
+                match self.numify_beside_moment(op, right, &left)? {
                     Ok(right) => (left, right),
                     Err(failure) => return Ok(failure),
                 }
             }
             (false, true) => {
                 let right = beside_operand(right, &left);
-                match self.numify_beside_moment(op, left)? {
+                match self.numify_beside_moment(op, left, &right)? {
                     Ok(left) => (left, right),
                     Err(failure) => return Ok(failure),
                 }
@@ -541,14 +541,16 @@ impl Interpreter {
         }
     }
 
-    /// The operand beside a temporal one as a number, or the Failure the
+    /// The operand beside the temporal `moment` as a number, or the Failure the
     /// operator answers.
     // Cost: as the operand's numification.
     fn numify_beside_moment(
         &mut self,
         op: &str,
         operand: Value,
+        moment: &Value,
     ) -> Result<Result<Value, Value>, RuntimeError> {
+        let operand = super::vm_dispatch_helpers::range_beside(operand, moment);
         // The bridge takes a pair: an Int is left alone in it.
         let pair = self.coerce_numeric_bridge_pair_strict(op, operand, Value::int(0))?;
         Ok(pair.map(|(operand, _)| operand))
@@ -793,16 +795,19 @@ impl Interpreter {
             if let Some(result) = vm.try_user_infix("infix:<%>", &l, &r)? {
                 return Ok(result);
             }
-            // Duration % Real => Duration. Handle before numeric coercion strips
-            // the Duration wrapper down to a bare number.
-            if crate::builtins::arith::is_temporal_operand(&l) {
-                return crate::builtins::arith_mod(l.into_deref(), r.into_deref());
-            }
+            // `Duration % Real` is a `Duration`: numeric coercion strips the
+            // wrapper down to a bare number.
+            let duration = Some(l.deref_container()).filter(crate::builtins::arith::is_duration);
             let (l, r) = match vm.coerce_numeric_bridge_pair_strict("%", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
-            crate::builtins::arith_mod(l, r)
+            match duration {
+                Some(duration) => {
+                    crate::builtins::arith_mod(duration, crate::runtime::coerce_to_numeric(r))
+                }
+                None => crate::builtins::arith_mod(l, r),
+            }
         })?;
         self.stack.push(result);
         Ok(())

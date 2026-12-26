@@ -77,7 +77,7 @@ impl Compiler {
             ..
         } = expr
         {
-            if let Some(name) = self.postfix_index_name(target) {
+            if let Some(name) = self.written_container_name(target) {
                 self.compile_expr(index);
                 // §1.5: bake the base container's scope-correct slot (as
                 // `IndexAssignExprNamed` already does), so a shadowing inner
@@ -196,7 +196,7 @@ impl Compiler {
             ..
         } = expr
         {
-            if let Some(name) = self.postfix_index_name(target) {
+            if let Some(name) = self.written_container_name(target) {
                 self.compile_expr(index);
                 let target_slot = self
                     .local_map

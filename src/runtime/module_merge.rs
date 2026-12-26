@@ -343,6 +343,7 @@ impl Interpreter {
     /// merges it into its own unit at once.
     // Cost: O(g), g = packages `source` granted.
     pub(crate) fn merge_module_globalish(&mut self, source: &str) {
+        self.note_module_merged(source);
         match self.module.module_load_stack.last().cloned() {
             Some(loading) if loading != source => {
                 crate::runtime::cow_table_mut(

@@ -86,7 +86,7 @@ impl Compiler {
         // body in a compiler-generated DoBlock inside the very AnonSubParams
         // that owns `^p`; dying here broke every subset/where written that way
         // (Cro::Core's `Cro::Port`). Pin: t/subset-where-placeholder-chain.t.
-        let Some(ph) = crate::ast::collect_unattached_placeholders(body)
+        let Some(ph) = crate::ast::collect_undeclared_placeholders(body)
             .into_iter()
             .find(|ph| {
                 if self.placeholder_is_outer_slurpy(ph) {
