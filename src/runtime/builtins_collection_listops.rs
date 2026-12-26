@@ -613,19 +613,30 @@ impl Interpreter {
     /// each gather among them as it is read itself, so one without an end is
     /// no obstacle. `None` when no argument is a streamed gather.
     // Cost: O(n), n = elements the other arguments flatten to.
-    fn flat_around_streams(&mut self, args: &[Value]) -> Result<Option<Value>, RuntimeError> {
-        let stream_of = |arg: &Value| match arg.view() {
-            ValueView::LazyList(list) => list.seq_stream_source(),
-            _ => None,
+    pub(crate) fn flat_around_streams(
+        &mut self,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let streams = |arg: &Value| match arg.view() {
+            ValueView::LazyList(list) => list.seq_stream_source().is_some(),
+            _ => Self::is_gather_seq(arg),
         };
-        if !args.iter().any(|arg| stream_of(arg).is_some()) {
+        if !args.iter().any(streams) {
             return Ok(None);
         }
         let mut parts = Vec::new();
-        for run in args.chunk_by(|a, b| stream_of(a).is_none() && stream_of(b).is_none()) {
-            parts.push(match stream_of(&run[0]) {
-                Some(seq) => self.gather_stream(Self::lazy_flat_gather(seq)),
-                None => self.builtin_flat(&[Value::array(run.to_vec())])?,
+        for run in args.chunk_by(|a, b| !streams(a) && !streams(b)) {
+            parts.push(if streams(&run[0]) {
+                let stream = self.gather_stream(run[0].clone());
+                let source = match stream.view() {
+                    ValueView::LazyList(list) => list.seq_stream_source(),
+                    _ => None,
+                };
+                self.gather_stream(Self::lazy_flat_gather(
+                    source.unwrap_or_else(|| run[0].clone()),
+                ))
+            } else {
+                self.builtin_flat(&[Value::array(run.to_vec())])?
             });
         }
         Ok(Some(Value::seq_deferred(crate::value::SeqSource::Gather(

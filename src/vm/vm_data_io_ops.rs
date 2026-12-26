@@ -411,6 +411,7 @@ impl Interpreter {
         v: &Value,
         out: &mut String,
     ) -> Result<(), RuntimeError> {
+        self.reify_gather_seq(v)?;
         // A Range with a `Real`-object endpoint renders its elements.
         if Self::is_object_endpoint_range(v) {
             let expanded = self.object_endpoint_range_for_str(v.clone())?;

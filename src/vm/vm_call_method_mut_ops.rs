@@ -928,7 +928,7 @@ impl Interpreter {
         // `.flat` on a gather flattens it as it is pulled (ADR-11678).
         if let Some(result) = self.gather_flat_method(&target, method, &args) {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "gather-flat");
-            self.stack.push(result);
+            self.stack.push(result?);
             return Ok(());
         }
         if let Some(slip) = self.lazy_slip_coercion(&target, method, args.len())? {

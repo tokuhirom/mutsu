@@ -178,19 +178,25 @@ impl Interpreter {
     /// `.flat` on a plain gather, or on a `.map` / `.grep` nothing has read
     /// yet (#24307): the elements flattened as they
     /// are pulled ([`Self::lazy_flat_gather`]), consuming the Seq as Rakudo's
-    /// `.flat` does (a cached one stays readable). `None` for every other
-    /// call, which dispatches as usual.
-    // Cost: O(1).
+    /// `.flat` does (a cached one stays readable). A short `List` holding a
+    /// gather streams around it ([`Self::flat_around_streams`]). `None` for
+    /// every other call, which dispatches as usual.
+    // Cost: O(1) for a Seq; O(n) for a short List, n = its elements.
     pub(crate) fn gather_flat_method(
-        &self,
+        &mut self,
         target: &Value,
         method: &str,
         args: &[Value],
-    ) -> Option<Value> {
+    ) -> Option<Result<Value, RuntimeError>> {
         if method != "flat" || !args.is_empty() {
             return None;
         }
         if !Self::is_gather_seq(target) {
+            if let ValueView::Array(items, crate::value::ArrayKind::List) = target.view()
+                && !crate::builtins::method_table::flat_defers_long_list(target)
+            {
+                return self.flat_around_streams(&items).transpose();
+            }
             if !target.is_seq_value() {
                 return None;
             }
@@ -211,9 +217,9 @@ impl Interpreter {
             {
                 super::vm_map_grep_silent::note_stage(&list, method, args);
             }
-            return Some(flat);
+            return Some(Ok(flat));
         }
-        gather_stream_source(target).map(Self::lazy_flat_gather)
+        gather_stream_source(target).map(|seq| Ok(Self::lazy_flat_gather(seq)))
     }
 
     /// The arguments of builtin routine `name` with every plain gather `Seq`
