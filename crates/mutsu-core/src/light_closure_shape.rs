@@ -503,7 +503,7 @@ impl LightClosureShape {
                     slot: u32::MAX,
                     upvalue,
                 } if *upvalue != u32::MAX
-                    && ends_body(cc, ip + 2)
+                    && cc.ends_body_at(ip + 2)
                     && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell))
                     && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
                 {
@@ -944,14 +944,6 @@ fn gated_callee(op: &OpCode) -> Option<&RwArgCallee> {
 // Cost: O(1), a short name compare.
 fn joins_values(op: &str) -> bool {
     matches!(op, "" | "," | "=>" | "~" | "+" | "-" | "*" | "/")
-}
-
-/// Whether what is on the stack before op `at` is the body's value: `at` is
-/// the end, or the jump there of a branch (`$c ?? $x !! 0`).
-// Cost: O(1).
-fn ends_body(cc: &CompiledCode, at: usize) -> bool {
-    let end = cc.ops.len();
-    at == end || matches!(cc.ops.get(at), Some(OpCode::Jump(target)) if *target as usize == end)
 }
 
 /// The storage name of an ordinary `$` variable: no sigil, twigil, package or

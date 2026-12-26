@@ -3,7 +3,7 @@ use Test;
 # Blocks whose body is one of the built-in operators, or a branch that ends in
 # a variable, run as light calls: the answers and the containers stay the same.
 
-plan 41;
+plan 46;
 
 my $k = 2;
 my @l = 1, 2, 3;
@@ -60,6 +60,18 @@ is-deeply [1, 0].map(-> $a { $a ?? $k !! $a }).List, (2, 0), '?? !!';
     is (-> Int $a { $a > 1 ?? $n !! $a })(1), 1, '... or the parameter';
     throws-like { (-> $a { $a ?? $n !! 0 })(1) = 'x' }, X::TypeCheck::Assignment,
         'the assignment keeps the type of the variable';
+}
+
+{
+    my $n = 0;
+    my $m = 50;
+    is-deeply (^3).map({ if $_ { $n = $_ } else { 5 } }).List, (5, 1, 2),
+        'a branch that stores into its variable answers each value';
+    is-deeply (^3).map(-> $a { $a ?? ($n = $a) !! 5 }).List, (5, 1, 2), '... in ?? !!';
+    is-deeply (^3).map(-> $a { $n = $a; $a ?? $n !! $m }).List, (50, 1, 2), '... stored before';
+    is-deeply (^3).sort(-> $a { $n = $a; $a ?? $n !! $m }), (1, 2, 0), '... as a sort key';
+    my $u;
+    is-deeply (1, 2).map(-> $a { $u // ($n = $a) }).List, (1, 2), '... after //';
 }
 
 {
