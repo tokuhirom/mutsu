@@ -2009,7 +2009,7 @@ impl crate::runtime::type_state::TypeState {
     /// The public attribute `method` a role in `mixins` declares, with the
     /// role's name.
     // Cost: O(r * a), r = mixed-in roles, a = their attributes.
-    fn mixin_public_attr(
+    pub(crate) fn mixin_public_attr(
         &self,
         mixins: &crate::value::MixinOverrides,
         method: &str,

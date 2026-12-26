@@ -50,6 +50,21 @@ pub(in crate::parser::stmt) fn unit_scope_too_late(what: &str, at: &str) -> PErr
     PError::fatal_with_exception_at(message, exception, at)
 }
 
+/// Refuses a named `kind` declaration that no block follows (`class does R {`,
+/// `role A B {`): `header` starts at its name and `rest` follows what was read
+/// of it.
+// Cost: O(n), n = length of the header.
+pub(super) fn require_definition(header: &str, rest: &str, kind: &str) -> Result<(), PError> {
+    if rest.starts_with(['{', ';']) {
+        return Ok(());
+    }
+    let read = header[..header.len() - rest.len()].trim_end();
+    Err(PError::comp_adhoc_at(
+        format!("Unable to parse {kind} definition"),
+        &header[read.len()..],
+    ))
+}
+
 pub(super) fn require_block(rest: &str, what: &str) -> Result<(), PError> {
     if !rest.starts_with(';') {
         return Ok(());

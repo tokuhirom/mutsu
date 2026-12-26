@@ -500,12 +500,18 @@ fn handle_compound_assign(stripped: &str, s: MyDeclState, op: DeclCompoundOp) ->
 /// when it converted every failure (`roast/S32-exceptions/misc2.t`,
 /// `roast/S03-operators/ternary.t`). A fatal or already-classified error is
 /// likewise left alone.
-fn malformed_initializer(err: PError, rhs_input: &str) -> PError {
+pub(super) fn malformed_initializer(err: PError, rhs_input: &str) -> PError {
+    unreadable_value("initializer", err, rhs_input)
+}
+
+/// [`malformed_initializer`] for the value `what` names: `binding` after `:=`.
+// Cost: O(1).
+pub(super) fn unreadable_value(what: &str, err: PError, rhs_input: &str) -> PError {
     let failed_immediately = err.remaining_len.is_none_or(|len| len >= rhs_input.len());
     if err.exception.is_some() || err.is_fatal() || !failed_immediately {
         return err;
     }
-    PError::malformed("initializer", rhs_input)
+    PError::malformed(what, rhs_input)
 }
 
 fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
