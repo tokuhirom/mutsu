@@ -6753,7 +6753,7 @@ impl Interpreter {
                 control_offers,
                 is_bare_block,
                 traps,
-                decay_failure,
+                failure_value,
                 ..
             } => {
                 self.sync_source_line(code, *ip);
@@ -6768,7 +6768,7 @@ impl Interpreter {
                     *control_offers,
                     *is_bare_block,
                     *traps,
-                    *decay_failure,
+                    *failure_value,
                     ip,
                     compiled_fns,
                 )?;

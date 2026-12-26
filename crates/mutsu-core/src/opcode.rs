@@ -1124,6 +1124,20 @@ pub enum ControlOffer {
     Unknown,
 }
 
+/// What the region of an [`OpCode::TryCatch`] does with a live Failure that is
+/// its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum FailureValue {
+    /// It is the value: a block that is no `try`, or a `try` block with a
+    /// `no fatal` of its own.
+    Kept,
+    /// A `try` caught it: it is handled, and `$!` is its exception.
+    Caught,
+    /// Caught, and the value is `Nil`: the `try` is the initializer of a scalar
+    /// declaration (`my $x = try %*DYN`).
+    Decays,
+}
+
 /// See `control_offers` of [`OpCode::TryCatch`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub struct ControlOffers {
@@ -5665,9 +5679,7 @@ pub enum OpCode {
         /// body that merely contains a `CATCH`/`CONTROL` phaser; such a region
         /// does not trap, so `{ die "x"; CONTROL { } }` must propagate.
         traps: bool,
-        /// A `try` that is the initializer of a scalar declaration (`my $x = try
-        /// %*DYN`): a Failure it caught leaves `Any`, not the Failure.
-        decay_failure: bool,
+        failure_value: FailureValue,
     },
 
     /// Bracket `[ip+1..body_end)` with a routine-registry save/restore, so a

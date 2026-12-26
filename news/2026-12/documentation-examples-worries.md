@@ -13,3 +13,5 @@
   it is `False` for an undefined topic as well.
 - `s///` and `S///` on a topic that was never set warn about an uninitialized
   value.
+- `no fatal` works in a `try` block: `try { no fatal; +"a" }` answers the
+  Failure. The pragma had no effect there.

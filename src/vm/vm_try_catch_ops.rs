@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::FailureValue;
 
 impl Interpreter {
     #[allow(clippy::too_many_arguments)]
@@ -14,7 +15,7 @@ impl Interpreter {
         control_offers: crate::opcode::ControlOffers,
         is_bare_block: bool,
         traps: bool,
-        decay_failure: bool,
+        failure_value: FailureValue,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -29,7 +30,7 @@ impl Interpreter {
             resume_safe,
             control_offers,
             traps,
-            decay_failure,
+            failure_value,
             ip,
             compiled_fns,
         );
@@ -53,7 +54,7 @@ impl Interpreter {
         resume_safe: bool,
         control_offers: crate::opcode::ControlOffers,
         traps: bool,
-        decay_failure: bool,
+        failure_value: FailureValue,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -229,14 +230,14 @@ impl Interpreter {
                 // reported every such block as *died*.
                 // All of it is `try`'s doing: a block that merely holds a
                 // `CATCH`/`CONTROL` leaves `$!` and its value alone (#23153).
-                let failure_exception = traps
+                let failure_exception = (failure_value != FailureValue::Kept)
                     .then(|| self.stack.last().and_then(Self::catch_live_failure))
                     .flatten();
                 // `my $x = try %*UNDECLARED`: the Failure this `try` caught is
                 // not the declaration's value (rakudo leaves `Any`). A Failure
                 // that was already handled is an ordinary value the `try`
                 // answers (`my $s = try { $handled }` is that Failure, #18604).
-                if decay_failure
+                if failure_value == FailureValue::Decays
                     && failure_exception.is_some()
                     && self
                         .stack
