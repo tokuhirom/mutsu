@@ -367,6 +367,9 @@ impl Compiler {
         chunk_compiler.set_current_package(package.scope.clone());
         chunk_compiler.is_routine = true;
         chunk_compiler.lexically_in_routine = true;
+        // It runs before the routine's code does, so a `return` has nothing to
+        // leave.
+        chunk_compiler.in_routine_entry_phaser = true;
         chunk_compiler.seed_enclosing_sigilless(sigilless);
         chunk_compiler
             .enclosing_sigilless

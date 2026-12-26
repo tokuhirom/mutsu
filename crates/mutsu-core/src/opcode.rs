@@ -1845,8 +1845,9 @@ pub enum OpCode {
     /// Coerce top-of-stack value to a List (ArrayKind::List).
     /// Used for `constant @x = ...` where the @-sigil should produce a List, not an Array.
     CoerceToList,
-    /// Turn a top-of-stack `Seq` into a List; any other value is left alone.
-    /// Used by the unrolled `LHS xx N`, whose repetitions are Lists, not Seqs.
+    /// Turn the top of the stack into what a repetition of the unrolled
+    /// `LHS xx N` holds: a `Seq` as a List, any other value without its
+    /// container.
     SeqToList,
     /// Turn a top-of-stack List (not an Array) into a `Seq` of the same
     /// elements; any other value is left alone. Used by the unrolled
@@ -2969,6 +2970,9 @@ pub enum OpCode {
     ListRepeat {
         /// Each repetition of a list is a list of its own (`(@a, 2) xx 2`).
         fresh: bool,
+        /// The item is a thunk to call once per repetition. Any other code
+        /// object is a value (`$code xx 2` holds it twice).
+        thunk: bool,
     },
     /// Infix `o` / `∘` (function composition). Stack: `[f, g] → [f∘g]`.
     ///

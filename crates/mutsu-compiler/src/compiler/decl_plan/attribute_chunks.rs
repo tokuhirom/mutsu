@@ -1,7 +1,8 @@
 //! Compile attribute defaults, constraints and custom trait arguments once.
 
 use super::Compiler;
-use crate::ast::Stmt;
+use crate::ast::{Expr, Stmt};
+use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 use crate::opcode::AttrDeclChunks;
 
 impl Compiler {
@@ -22,6 +23,8 @@ impl Compiler {
         AttrDeclChunks {
             is_default: is_default.as_ref().map(|e| self.compile_decl_trait_arg(e)),
             default: default.as_ref().map(|expr| {
+                let method = returning_default(expr);
+                let expr = method.as_ref().unwrap_or(expr);
                 let mut arg = if *is_built == Some(crate::ast::BuiltTrait::Bind) {
                     self.compile_bound_attribute_default(expr)
                 } else {
@@ -80,6 +83,48 @@ impl Compiler {
             compiler,
             &[Stmt::Expr(expr.clone())],
         ))
+    }
+}
+
+/// The call of a routine around the default `expr` when it may `return`: the
+/// default of an attribute is a method, which a `return` leaves with a value.
+/// `None` for every other default, which runs as the plain expression.
+// Cost: O(n), n = expression size.
+fn returning_default(expr: &Expr) -> Option<Expr> {
+    let mut scan = ReturnScan { found: false };
+    scan.visit_expr(expr);
+    scan.found.then(|| Expr::CallOn {
+        target: Box::new(Expr::AnonSub {
+            body: vec![Stmt::Expr(expr.clone())],
+            is_rw: false,
+            is_raw: false,
+            is_block: false,
+            doc: Default::default(),
+        }),
+        args: Vec::new(),
+    })
+}
+
+struct ReturnScan {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for ReturnScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        self.found |= matches!(stmt, Stmt::Return(_));
+        if !self.found {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            Expr::Call { name, .. } if matches!(name.as_str(), "return" | "return-rw" | "EVAL") => {
+                self.found = true;
+            }
+            _ if !self.found => walk_expr(self, expr),
+            _ => {}
+        }
     }
 }
 
