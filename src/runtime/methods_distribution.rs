@@ -49,7 +49,6 @@ impl Interpreter {
             && let Some(module) = attributes.as_map().get(crate::sym!("globalish-module")).cloned()
         {
             self.merge_module_globalish(&module.to_string_value());
-            return Value::NIL;
         }
         let symbols = match pkg.view() {
             ValueView::Instance { attributes, .. } => {

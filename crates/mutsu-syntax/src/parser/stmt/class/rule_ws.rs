@@ -5,6 +5,30 @@
 /// either side only where one is not already present. Returns the number of
 /// bytes inserted, so a caller applying this at several offsets left-to-right
 /// can keep the later ones in sync (see [`propagate_ws_to_alt_branches`]).
+/// Where the pattern of the lookaround at `start` stands: the text after
+/// `<?before `, `<!after `, `<.before `, `<before `, up to its closing `>`.
+// Cost: O(n), n = length of the assertion.
+fn lookaround_body(chars: &[char], start: usize) -> Option<std::ops::Range<usize>> {
+    let mut i = start + 1;
+    while matches!(chars.get(i), Some('?' | '!' | '.')) {
+        i += 1;
+    }
+    let rest = &chars[i..];
+    let name_len = ["before", "after"]
+        .iter()
+        .find(|name| rest.iter().take(name.len()).copied().eq(name.chars()))?
+        .len();
+    i += name_len;
+    if !chars.get(i)?.is_whitespace() {
+        return None;
+    }
+    while chars.get(i).is_some_and(|c| c.is_whitespace()) {
+        i += 1;
+    }
+    let end = crate::regex_atom_extent::lookaround_end(chars, i)?;
+    (i < end).then_some(i..end)
+}
+
 fn insert_ws_marker(out: &mut String, pos: usize) -> usize {
     let mut marker = String::new();
     if !out[..pos].ends_with(' ') {
@@ -254,6 +278,40 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
                 }
                 line_comment = Some((comment_start, out.len()));
             }
+            continue;
+        }
+        if !in_single && !in_double && brace_depth == 0 && angle_depth == 0 {
+            // `$( … )` / `@( … )` holds code, whose blanks are not layout of
+            // the pattern.
+            if matches!(c, '$' | '@') && chars.get(i + 1) == Some(&'(') {
+                let end = crate::regex_atom_extent::atom_end(&chars, i).min(chars.len());
+                out.extend(chars[i..end].iter());
+                i = end;
+                continue;
+            }
+            // `<(` and `)>` mark where the match starts and ends; they open no
+            // assertion and no group.
+            if matches!((c, chars.get(i + 1)), ('<', Some('(')) | (')', Some('>'))) {
+                out.extend(chars[i..i + 2].iter());
+                i += 2;
+                continue;
+            }
+        }
+        // The body of a lookaround is a pattern of its own, in which the
+        // blanks count too: `<?before a b>` looks for "a b", not for "ab".
+        if c == '<'
+            && sigspace
+            && !in_single
+            && !in_double
+            && brace_depth == 0
+            && angle_depth == 0
+            && let Some(body) = lookaround_body(&chars, i)
+        {
+            out.extend(chars[i..body.start].iter());
+            let source: String = chars[body.clone()].iter().collect();
+            out.push_str(&inject_implicit_rule_ws(&source));
+            out.push('>');
+            i = body.end + 1;
             continue;
         }
         // Track brace depth to skip ws injection inside code blocks { ... }

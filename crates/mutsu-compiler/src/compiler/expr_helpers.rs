@@ -733,6 +733,10 @@ impl Compiler {
         if self.emit_my_stash_read("$", name) {
             return;
         }
+        if let Some(entry) = super::pseudo_stash_store::lexical_variable_as_subscript(name) {
+            self.compile_expr(&entry);
+            return;
+        }
         if let Some(plain) = self.lexical_read_name(name) {
             let plain = plain.to_string();
             self.compile_expr_var(&plain);

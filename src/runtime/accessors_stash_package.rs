@@ -89,8 +89,61 @@ impl Interpreter {
         self.without_deleted_members(package, stash)
     }
 
+    /// The members of `export_package`, the `EXPORT` package of `module`: one
+    /// package for each tag something is exported with, and `ALL`.
+    // Cost: O(e * t), e = the module's exports, t = tags of each.
+    fn export_tag_packages(&self, export_package: &str, module: &str) -> ValueMap {
+        let mut tags = std::collections::BTreeSet::new();
+        // A package-less compunit's exports are recorded under GLOBAL;
+        // the module the load attributed them to still names them
+        // (`CompUnit::Handle.export-package`, #15371).
+        let exported_subs_r = self.module.world.exported_subs.read();
+        let module_owned_exports_r = self.module.world.module_owned_exports.read();
+        if let Some(subs) = exported_subs_r
+            .get(module)
+            .or_else(|| module_owned_exports_r.get(module))
+        {
+            for tagset in subs.values() {
+                tags.extend(tagset.iter().cloned());
+            }
+        }
+        if let Some(vars) = self.module.world.exported_vars.read().get(module) {
+            for tagset in vars.values() {
+                tags.extend(tagset.iter().cloned());
+            }
+        }
+        // `ALL` is always a member of an EXPORT package — it is the
+        // everything-tag, not a tag any symbol is declared with, so it never
+        // appears in the collected tag sets. Leaving it out made
+        // `::('Mod::EXPORT::ALL')` (resolved one component at a time) fail on
+        // the last step even though the whole name resolves.
+        tags.insert("ALL".to_string());
+        let mut symbols: ValueMap = ValueMap::default();
+        for tag in tags {
+            symbols.insert(
+                tag.clone(),
+                Value::package(Symbol::intern(&Self::qualify_stash_name(
+                    export_package,
+                    &tag,
+                ))),
+            );
+        }
+        symbols
+    }
+
     /// The stash of `package` with every symbol the program ever put in it.
     fn build_package_stash(&self, package: &str, module_merges: bool) -> Value {
+        // The program's own `EXPORT` is kept under the package it runs in.
+        if package == "EXPORT" && !self.module.loaded_module_units().contains(&self.current_unit) {
+            let exports_anything = self.module.world.exported_subs.read().contains_key("GLOBAL")
+                || self.module.world.exported_vars.read().contains_key("GLOBAL");
+            let tags = if exports_anything {
+                self.export_tag_packages(package, "GLOBAL")
+            } else {
+                ValueMap::default()
+            };
+            return Self::make_stash_instance(package, tags);
+        }
         let package_name = Self::normalize_stash_package(package);
         // Classified once for the whole build (every member loop below asks).
         let package_sym = Symbol::intern(&package_name);
@@ -189,43 +242,10 @@ impl Interpreter {
             return Self::make_stash_instance(package, symbols);
         }
 
-        if let Some(module) = crate::runtime::accessors_stash::package_export_module(&package_name) {
-            let mut tags = std::collections::BTreeSet::new();
-            // A package-less compunit's exports are recorded under GLOBAL;
-            // the module the load attributed them to still names them
-            // (`CompUnit::Handle.export-package`, #15371).
-            let exported_subs_r = self.module.world.exported_subs.read();
-            let module_owned_exports_r = self.module.world.module_owned_exports.read();
-            if let Some(subs) = exported_subs_r
-                .get(module)
-                .or_else(|| module_owned_exports_r.get(module))
-            {
-                for tagset in subs.values() {
-                    tags.extend(tagset.iter().cloned());
-                }
-            }
-            if let Some(vars) = self.module.world.exported_vars.read().get(module) {
-                for tagset in vars.values() {
-                    tags.extend(tagset.iter().cloned());
-                }
-            }
-            // `ALL` is always a member of an EXPORT package — it is the
-            // everything-tag, not a tag any symbol is declared with, so it never
-            // appears in the collected tag sets. Leaving it out made
-            // `::('Mod::EXPORT::ALL')` (resolved one component at a time) fail on
-            // the last step even though the whole name resolves.
-            tags.insert("ALL".to_string());
-            let mut symbols: ValueMap = ValueMap::default();
-            for tag in tags {
-                symbols.insert(
-                    tag.clone(),
-                    Value::package(Symbol::intern(&Self::qualify_stash_name(
-                        &package_name,
-                        &tag,
-                    ))),
-                );
-            }
-            return Self::make_stash_instance(package, symbols);
+        if let Some(module) = crate::runtime::accessors_stash::package_export_module(&package_name)
+        {
+            let tags = self.export_tag_packages(&package_name, module);
+            return Self::make_stash_instance(package, tags);
         }
 
         let mut symbols: ValueMap = ValueMap::default();
@@ -457,7 +477,7 @@ impl Interpreter {
         functions.extend(self.published_routines_not_local(candidates.as_deref()));
         // A loaded module's own routines are its importers' lexicals, never
         // `GLOBAL` members (#13802).
-        let module_units = (pkg_is_global && !module_merges).then(|| self.module.loaded_module_units());
+        let module_units = (pkg_is_global && !module_merges).then(|| self.module.unpublished_module_units());
         // Likewise the unit's own `EXPORT` stash (`EXPORT::DEFAULT::`): a
         // package-less module's exports land in the same table, but they are
         // that module's, except to the module's own code (its `sub EXPORT`
@@ -534,10 +554,14 @@ impl Interpreter {
                 );
             } else {
                 let qualified = crate::qualified::qualified(def.package, def.name);
-                symbols.insert(
-                    format!("&{base}"),
-                    self.resolve_code_var(qualified.as_str()),
-                );
+                let mut code = self.resolve_code_var(qualified.as_str());
+                // The routine of a unit whose symbols are merged nowhere here
+                // (`$*REPO.need`) has no name to resolve: only its stash
+                // reaches it.
+                if code.is_nil() {
+                    code = self.sub_value_from_function_def((**def).clone());
+                }
+                symbols.insert(format!("&{base}"), code);
             }
         }
 
@@ -594,14 +618,17 @@ impl Interpreter {
         // `(&bar EXPORT)` in Rakudo). Without it, walking a name one component
         // at a time — which is what `::('Foo::EXPORT::ALL')` does — stopped at
         // `EXPORT` even though `Foo::EXPORT::ALL` resolves when spelled whole.
-        if self
-            .module
-            .world.exported_subs.read()
-            .contains_key(package_name.as_str())
-            || self
+        // The program's own `EXPORT` is a lexical of its unit, and `GLOBAL`
+        // lists none.
+        if !pkg_is_global
+            && (self
                 .module
-                .world.exported_vars.read()
+                .world.exported_subs.read()
                 .contains_key(package_name.as_str())
+                || self
+                    .module
+                    .world.exported_vars.read()
+                    .contains_key(package_name.as_str()))
         {
             symbols.entry("EXPORT".to_string()).or_insert_with(|| {
                 Value::package(Symbol::intern(&format!("{package_name}::EXPORT")))
@@ -766,11 +793,15 @@ impl Interpreter {
             });
         }
 
+        self.add_subset_members(&package_name, &mut symbols);
+
         // A qualified `package`/`module` a module's mainline declared is not
         // bound in the frame env (ADR-0084 §7.6), so the env scan above misses
         // it; its kind record is the persistent one.
         for package_decl in self.types.registry().package_kinds.keys() {
-            if !crate::qualified::is_qualified_str(package_decl) {
+            if !crate::qualified::is_qualified_str(package_decl)
+                && !(pkg_is_global && self.module.is_module_declared_package(package_decl))
+            {
                 continue;
             }
             let decl_short = crate::qualified::last_segment(Symbol::intern(package_decl)).as_str();
@@ -800,17 +831,6 @@ impl Interpreter {
                 Value::package(Symbol::intern(&Self::qualify_stash_name(
                     &package_name,
                     head,
-                )))
-            });
-        }
-
-        if self.module.world.exported_subs.read().contains_key(&package_name)
-            || self.module.world.exported_vars.read().contains_key(&package_name)
-        {
-            symbols.entry("EXPORT".to_string()).or_insert_with(|| {
-                Value::package(Symbol::intern(&Self::qualify_stash_name(
-                    &package_name,
-                    "EXPORT",
                 )))
             });
         }

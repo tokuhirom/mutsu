@@ -62,6 +62,27 @@ impl Interpreter {
         })
     }
 
+    /// The symbol `EXPORT::<path>` names in a unit without a package of its
+    /// own: a tag's package (`DEFAULT`) or a member of it (`DEFAULT::&f`).
+    /// `GLOBAL` does not list `EXPORT`, so the path is walked from here.
+    // Cost: O(s), s = symbols of the export package and of the tag.
+    fn program_export_symbol(&self, path: &str) -> Option<Value> {
+        let (tag, member) = match crate::qualified::split_first(Symbol::intern(path)) {
+            Some((tag, member)) => (tag, Some(member)),
+            None => (path, None),
+        };
+        let exports = self.package_stash_value_ref_for_type("GLOBAL::EXPORT");
+        let tag_package = Self::stash_lookup_symbol(&exports, tag)?;
+        let Some(member) = member else {
+            return Some(tag_package);
+        };
+        let ValueView::Package(tag_name) = tag_package.view() else {
+            return None;
+        };
+        let symbols = self.package_stash_value_ref_for_type(tag_name.as_str());
+        Self::stash_lookup_symbol(&symbols, member)
+    }
+
     pub(crate) fn resolve_indirect_type_name(&self, name: &str) -> Value {
         if name.is_empty() {
             return Self::no_such_symbol_failure(name);
@@ -77,7 +98,15 @@ impl Interpreter {
         // lexical of the unit (rakudo: `MY::<EXPORT>`), which mutsu keeps
         // under the unit's package: `::('EXPORT::DEFAULT::&mine')` in a
         // program is `GLOBAL::EXPORT::DEFAULT::&mine` (#13808).
+        if name == "EXPORT" && !self.has_type(name) {
+            return Value::package(crate::sym!("EXPORT"));
+        }
         if let Some(rest) = name.strip_prefix("EXPORT::") {
+            if crate::qualified::is_global_package(self.current_package_sym()) {
+                return self
+                    .program_export_symbol(rest)
+                    .unwrap_or_else(|| Self::no_such_symbol_failure(name));
+            }
             let own = format!("{}::EXPORT::{rest}", self.current_package());
             return self.resolve_indirect_type_name(&own);
         }

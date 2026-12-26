@@ -53,6 +53,7 @@ mod attribute_default;
 mod equivalent_multis;
 mod errors;
 mod heredoc;
+mod item_trait;
 mod literal_type;
 mod native_default;
 mod placeholder;
@@ -178,6 +179,9 @@ pub enum ScopeDiagnostic {
     AttributeDefault(Box<attribute_default::MistypedDefault>),
     /// `X::Comp::Trait::NotOnNative` for `is default`.
     NativeDefault(Box<native_default::NativeDefault>),
+    /// `X::Comp::Trait::Invalid` for `is item` on the parameter
+    /// `(sigil+name, line)`.
+    ItemTrait(String, i64),
 }
 
 /// A declaration whose initializer is being walked.

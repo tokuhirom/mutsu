@@ -105,7 +105,10 @@ impl Compiler {
                 dwim_right,
             } => {
                 // `@a >>[&infix:<+=>]>> 1` is `@a >>[+=]>> 1`.
-                if let Some(op) = self.derived_assign_operator(func_name) {
+                if let Some(op) = self
+                    .derived_assign_operator(func_name)
+                    .filter(|op| !op.starts_with('R'))
+                {
                     let op = format!("{op}=");
                     self.compile_expr_hyper_op(&op, left, right, *dwim_left, *dwim_right);
                     return;

@@ -202,7 +202,7 @@ impl Interpreter {
         let items = if Self::is_buf_value(&target) {
             vec![target]
         } else {
-            Self::value_to_list(&target)
+            self.reduced_items(&callable, &target)
         };
         self.reduce_list(callable, items)
     }

@@ -73,6 +73,7 @@ fn condition_has_assignment_tail(rest: &str) -> bool {
         return true;
     }
     super::assign::parse_compound_assign_op(rest).is_some()
+        || super::assign::parse_set_compound_assign_op(rest).is_some()
         || super::assign::parse_custom_compound_assign_op(rest).is_some()
 }
 

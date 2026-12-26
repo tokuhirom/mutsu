@@ -148,6 +148,11 @@ impl Compiler {
         let (left_routine, right_routine) = (setting_routine(left), setting_routine(right));
         let left = left_routine.as_ref().unwrap_or(left);
         let right = right_routine.as_ref().unwrap_or(right);
+        // `LEXICAL::<$x>` is the `$x` a scope around here declares.
+        let left_lexical = self.declared_lexical_variable(left);
+        let right_lexical = self.declared_lexical_variable(right);
+        let left = left_lexical.as_ref().unwrap_or(left);
+        let right = right_lexical.as_ref().unwrap_or(right);
         // `(@a[$i++] = 5) =:= $x` compares the element.
         let left_element = self.assigned_element_source(left);
         let right_element = self.assigned_element_source(right);
