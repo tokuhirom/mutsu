@@ -16,15 +16,24 @@
 //!
 //! The block of an `if`, `unless`, `with`, `while`, `until`, `loop` or
 //! `repeat` is no such block: rakudo runs it as a part of the block around it,
-//! and `&?BLOCK` is that one's. Only at the top of the unit does it get a
-//! closure, as the unit's mainline and the body of a package have no code
-//! object yet.
+//! and `&?BLOCK` is that one's.
+//!
+//! The mainline of a unit, the body of a package and a code block in a regex
+//! run in place too. The closure of the first two leaves out what declares a
+//! type, a method or an import: that happened once, and a call of the block
+//! runs its statements.
 
 use crate::ast::{Expr, ParamDef, RoutineDeclarator, Stmt, is_chain_clause};
-use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmt_mut, walk_stmts_mut};
+use crate::ast_visit::{
+    VisitMut, walk_expr_mut, walk_regex_node_mut, walk_stmt_mut, walk_stmts_mut,
+};
+use crate::regex_tree::RegexNode;
 use std::cell::Cell;
 
 const NAME: &str = "?BLOCK";
+
+/// What the name of a closure this pass makes starts with.
+const CLOSURE: &str = "__mutsu_inline_block_";
 
 thread_local! {
     /// Whether a tree made on this thread named `&?BLOCK`.
@@ -46,17 +55,15 @@ pub(crate) fn note_code_var(name: &str) {
 pub(crate) fn lower_program(stmts: &mut Vec<Stmt>) {
     if MENTIONED.with(Cell::get) {
         let mut pass = Lower {
-            frames: vec![Frame::Mainline],
+            frames: Vec::new(),
             made: 0,
         };
-        pass.visit_stmts_mut(stmts);
+        pass.in_place(stmts, is_declaration);
     }
 }
 
 /// What the innermost block around the node being visited answers with.
 enum Frame {
-    /// The top of the unit.
-    Mainline,
     /// `&?BLOCK` is left as it is.
     HasOwn,
     /// A declared routine, which `&?ROUTINE` answers.
@@ -78,19 +85,22 @@ impl Lower {
         self.frames.pop();
     }
 
-    /// `body`, a block that is a part of the block around it.
+    /// `body`, a block that runs in place.
     // Cost: as `in_place`.
-    fn part(&mut self, body: &mut Vec<Stmt>, param: Option<&str>) {
-        if matches!(self.frames.last(), Some(Frame::Mainline)) {
-            self.in_place(body, param);
-        } else {
-            self.visit_stmts_mut(body);
-        }
+    fn block(&mut self, body: &mut Vec<Stmt>) {
+        self.in_place(body, runs_once);
     }
 
-    /// `body`, a block that runs in place and binds the parameter `param`.
+    /// `body`, the body of a package.
+    // Cost: as `in_place`.
+    fn package(&mut self, body: &mut Vec<Stmt>) {
+        self.in_place(body, is_declaration);
+    }
+
+    /// `body`, statements that run in place. Their closure has no statement
+    /// that `left_out` names.
     // Cost: O(n), n = size of the body, plus its visit.
-    fn in_place(&mut self, body: &mut Vec<Stmt>, param: Option<&str>) {
+    fn in_place(&mut self, body: &mut Vec<Stmt>, left_out: fn(&Stmt) -> bool) {
         let written = body.clone();
         self.frames.push(Frame::InPlace(None));
         self.visit_stmts_mut(body);
@@ -102,11 +112,71 @@ impl Lower {
             .iter()
             .take_while(|stmt| parameter_names(stmt).next().is_some())
             .count();
-        let mut params: Vec<String> = param.map(str::to_string).into_iter().collect();
-        params.extend(written[..head].iter().flat_map(parameter_names).cloned());
-        let closure = closure(params, written[head..].to_vec());
+        let params = written[..head]
+            .iter()
+            .flat_map(parameter_names)
+            .cloned()
+            .collect();
+        let mut again = written[head..].to_vec();
+        again.retain(|stmt| !left_out(stmt));
+        let closure = closure(params, again);
         body.insert(head, declaration(name, closure));
     }
+}
+
+/// Whether `stmt` declares a closure of this pass, which repeats statements
+/// around it.
+// Cost: O(1).
+pub(super) fn is_copy(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::VarDecl { name, .. }
+        if name.strip_prefix('&').is_some_and(|name| name.starts_with(CLOSURE)))
+}
+
+/// Whether `stmt` is a phaser that runs once for the program, whatever block
+/// it is in.
+// Cost: O(1).
+fn runs_once(stmt: &Stmt) -> bool {
+    use crate::ast::PhaserKind::{Begin, Check, End, Init};
+    matches!(
+        stmt,
+        Stmt::Phaser {
+            kind: Begin | Check | Init | End,
+            ..
+        }
+    )
+}
+
+/// Whether `stmt` declares or imports something that a second run of the
+/// mainline or of a package's body does not declare again.
+// Cost: O(1).
+fn is_declaration(stmt: &Stmt) -> bool {
+    runs_once(stmt)
+        || matches!(
+            stmt,
+            Stmt::SubDecl { .. }
+                | Stmt::MethodDecl { .. }
+                | Stmt::ProtoDecl { .. }
+                | Stmt::TokenDecl { .. }
+                | Stmt::RuleDecl { .. }
+                | Stmt::ProtoToken { .. }
+                | Stmt::Package { .. }
+                | Stmt::PackageRuntimeBody { .. }
+                | Stmt::PackageHeaderGroup(..)
+                | Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::AugmentClass { .. }
+                | Stmt::EnumDecl { .. }
+                | Stmt::SubsetDecl { .. }
+                | Stmt::HasDecl { .. }
+                | Stmt::AttributeDeclGroup(..)
+                | Stmt::DoesDecl { .. }
+                | Stmt::TrustsDecl { .. }
+                | Stmt::LanguageVersion { .. }
+                | Stmt::Use { .. }
+                | Stmt::No { .. }
+                | Stmt::Need { .. }
+                | Stmt::Import { .. }
+        )
 }
 
 /// The names of the pointy block's parameters `stmt` declares: it is such a
@@ -192,12 +262,11 @@ impl VisitMut for Lower {
             | Stmt::React {
                 body,
                 blorst: false,
-            } => self.in_place(body, None),
+            } => self.block(body),
             Stmt::If {
                 cond,
                 then_branch,
                 else_branch,
-                binding_var,
                 is_statement_modifier: false,
                 with_kind,
                 ..
@@ -207,20 +276,14 @@ impl VisitMut for Lower {
                     // `with X { BODY }` holds BODY in a `given`.
                     [Stmt::Given { topic, body, .. }] if with_kind.is_some() => {
                         self.visit_expr_mut(topic);
-                        self.part(body, None);
+                        self.visit_stmts_mut(body);
                     }
-                    // A hidden name binds the condition for a pointy `else`.
-                    _ => {
-                        let param = binding_var.as_deref().filter(|name| {
-                            !super::if_branch::is_if_bind_tmp(name.trim_start_matches('$'))
-                        });
-                        self.part(then_branch, param);
-                    }
+                    _ => self.visit_stmts_mut(then_branch),
                 }
                 if is_chain_clause(else_branch) {
                     walk_stmts_mut(self, else_branch);
                 } else {
-                    self.part(else_branch, None);
+                    self.visit_stmts_mut(else_branch);
                 }
             }
             Stmt::Given {
@@ -230,7 +293,7 @@ impl VisitMut for Lower {
                 ..
             } => {
                 self.visit_expr_mut(topic);
-                self.in_place(body, None);
+                self.block(body);
             }
             Stmt::While {
                 cond,
@@ -239,7 +302,7 @@ impl VisitMut for Lower {
                 ..
             } => {
                 self.visit_expr_mut(cond);
-                self.part(body, None);
+                self.visit_stmts_mut(body);
             }
             Stmt::Loop {
                 init,
@@ -254,20 +317,42 @@ impl VisitMut for Lower {
                 for expr in [cond, step].into_iter().flatten() {
                     self.visit_expr_mut(expr);
                 }
-                self.part(body, None);
+                self.visit_stmts_mut(body);
             }
             Stmt::For { .. }
             | Stmt::TokenDecl { .. }
             | Stmt::RuleDecl { .. }
             | Stmt::ProtoToken { .. }
             | Stmt::ProtoDecl { .. }
-            | Stmt::Package { .. }
-            | Stmt::PackageRuntimeBody { .. }
-            | Stmt::ClassDecl { .. }
-            | Stmt::RoleDecl { .. }
-            | Stmt::AugmentClass { .. }
+            | Stmt::HasDecl { .. }
             | Stmt::Whenever { .. } => self.within(Frame::HasOwn, |pass| walk_stmt_mut(pass, stmt)),
+            Stmt::Package { body, .. }
+            | Stmt::PackageRuntimeBody { body, .. }
+            | Stmt::ClassDecl { body, .. }
+            | Stmt::RoleDecl { body, .. }
+            | Stmt::AugmentClass { body, .. } => {
+                let mut own = std::mem::take(body);
+                self.package(&mut own);
+                self.within(Frame::HasOwn, |pass| walk_stmt_mut(pass, stmt));
+                if let Stmt::Package { body, .. }
+                | Stmt::PackageRuntimeBody { body, .. }
+                | Stmt::ClassDecl { body, .. }
+                | Stmt::RoleDecl { body, .. }
+                | Stmt::AugmentClass { body, .. } = stmt
+                {
+                    *body = own;
+                }
+            }
             _ => walk_stmt_mut(self, stmt),
+        }
+    }
+
+    fn visit_regex_node_mut(&mut self, node: &mut RegexNode) {
+        match node {
+            RegexNode::CodeAssertion { body, .. }
+            | RegexNode::CodeBlock { body, .. }
+            | RegexNode::InterpolatedBlock { body, .. } => self.block(body),
+            _ => walk_regex_node_mut(self, node),
         }
     }
 
@@ -281,17 +366,17 @@ impl VisitMut for Lower {
                         *name = closure
                             .get_or_insert_with(|| {
                                 *made += 1;
-                                format!("__mutsu_inline_block_{made}")
+                                format!("{CLOSURE}{made}")
                             })
                             .clone();
                     }
-                    Some(Frame::Mainline | Frame::HasOwn) | None => {}
+                    Some(Frame::HasOwn) | None => {}
                 }
             }
             Expr::Try { body, catch } => {
-                self.in_place(body, None);
+                self.block(body);
                 if let Some(catch) = catch {
-                    self.in_place(catch, None);
+                    self.block(catch);
                 }
             }
             // Their block runs in place, though it is written as an argument.
@@ -300,7 +385,7 @@ impl VisitMut for Lower {
                     && matches!(args.as_slice(), [Expr::AnonSub { is_block: true, .. }]) =>
             {
                 if let [Expr::AnonSub { body, .. }] = args.as_mut_slice() {
-                    self.in_place(body, None);
+                    self.block(body);
                 }
             }
             Expr::Gather(body)
@@ -309,7 +394,7 @@ impl VisitMut for Lower {
                 body,
                 origin: crate::ast::DoBlockOrigin::SourceBlock,
                 ..
-            } => self.in_place(body, None),
+            } => self.block(body),
             Expr::Block(..)
             | Expr::AnonSub { .. }
             | Expr::AnonSubParams { .. }

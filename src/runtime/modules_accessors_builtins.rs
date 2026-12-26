@@ -16,6 +16,7 @@ mod accessors_stash_module_merge;
 mod accessors_stash_package;
 mod accessors_state;
 mod any_cool_method_gate;
+pub(crate) mod core_sub_candidates_fit;
 pub(crate) mod count_argument;
 mod object_argument;
 mod refused_argument;
