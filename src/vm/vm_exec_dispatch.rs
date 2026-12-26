@@ -8199,9 +8199,9 @@ impl Interpreter {
             }
             // Cost: O(1) preload-scope snapshot plus the first load and its O(F) rollback, F =
             // registered routines; runs once per site.
-            OpCode::PreloadModule(name_idx) => {
+            OpCode::PreloadModule { name_idx, required } => {
                 self.sync_source_line(code, *ip);
-                self.exec_preload_module_op(code, *name_idx);
+                self.exec_preload_module_op(code, *name_idx, *required)?;
                 *ip += 1;
             }
             // Cost: O(p), p = repository specs added to the search path.

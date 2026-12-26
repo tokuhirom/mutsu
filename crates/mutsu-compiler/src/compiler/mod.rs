@@ -2648,6 +2648,9 @@ pub struct Compiler {
     /// Literal `use lib` specs replayed ahead of `begin_preloads` so a hoisted
     /// load resolves against the search path the unit sets up.
     begin_preload_lib_paths: Vec<String>,
+    /// A module of `begin_preloads` that cannot be found refuses the unit
+    /// ([`begin_use::search_path_is_known`]).
+    begin_preloads_required: bool,
     /// Compile-time values of in-scope `constant`s whose initializer is itself a
     /// constant scalar (ADR-0006 §2.2). Reads of these compile to `LoadConst`
     /// instead of a package lookup, and an `if`/`unless` on one resolves its
@@ -2983,6 +2986,7 @@ impl Compiler {
             unit_use_ctx: std::sync::Arc::new(begin_use::UnitUseCtx::default()),
             begin_preloads: Vec::new(),
             begin_preload_lib_paths: Vec::new(),
+            begin_preloads_required: false,
             constant_values: ValueMap::default(),
             outer_constant_values: ValueMap::default(),
         }
@@ -6823,6 +6827,7 @@ impl Compiler {
         if !preloads.is_empty() {
             retry.begin_preload_lib_paths = begin_use::literal_lib_paths(stmts);
             retry.begin_preloads = preloads;
+            retry.begin_preloads_required = begin_use::search_path_is_known(stmts);
         }
         retry.compile_unit(stmts)
     }

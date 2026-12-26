@@ -5409,6 +5409,7 @@ impl Compiler {
                 self.code.emit(OpCode::NoModule(name_idx));
             }
             Stmt::Need { module } => {
+                self.unit_use_ctx.note_use(module);
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 self.code.emit(OpCode::NeedModule(name_idx));
             }
