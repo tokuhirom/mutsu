@@ -67,7 +67,7 @@ impl Interpreter {
     /// `GLOBAL` does not list `EXPORT`, so the path is walked from here.
     // Cost: O(s), s = symbols of the export package and of the tag.
     fn program_export_symbol(&self, path: &str) -> Option<Value> {
-        let (tag, member) = match path.split_once("::") {
+        let (tag, member) = match crate::qualified::split_first(Symbol::intern(path)) {
             Some((tag, member)) => (tag, Some(member)),
             None => (path, None),
         };
