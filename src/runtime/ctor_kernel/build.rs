@@ -67,7 +67,7 @@ impl Interpreter {
                 Some(_) if attr.sigil != '$' => return None,
                 Some(tc)
                     if crate::runtime::methods_object::native_scalar_default(tc).is_some()
-                        || crate::runtime::types::is_coercion_constraint(tc)
+                        || self.types.coercion_of(tc).is_some()
                         || crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc)
                         || tc.contains(['[', ':', '('])
                         // The general path tells the package's type from a
@@ -130,7 +130,7 @@ impl Interpreter {
             // final pass, which the template does not repeat.
             if attr.default.is_some()
                 && plan.attr_constraints[i].as_deref().is_some_and(|tc| {
-                    crate::runtime::types::is_coercion_constraint(tc)
+                    self.types.coercion_of(tc).is_some()
                         || crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc)
                         || tc.contains('(')
                 })
