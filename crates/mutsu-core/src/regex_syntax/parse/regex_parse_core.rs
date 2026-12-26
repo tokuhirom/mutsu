@@ -1388,7 +1388,12 @@ impl RegexParser<'_> {
             }
             let mut alt_patterns = Vec::new();
             for alt in &top_alts {
-                let alt_src = alt.trim();
+                // Under `:s` the blank that ends a branch is significant.
+                let alt_src = if sigspace {
+                    alt.trim_start()
+                } else {
+                    alt.trim()
+                };
                 if regex_branch_is_blank(alt_src) {
                     continue;
                 }
@@ -1456,7 +1461,11 @@ impl RegexParser<'_> {
             }
             let mut conj_patterns = Vec::new();
             for part in &conj_parts {
-                let part_src = part.trim();
+                let part_src = if sigspace {
+                    part.trim_start()
+                } else {
+                    part.trim()
+                };
                 if regex_branch_is_blank(part_src) {
                     continue;
                 }
@@ -3268,11 +3277,17 @@ impl RegexParser<'_> {
                                         // The body is a nested nibbler: `:ratchet`
                                         // in force here holds inside it too, as in
                                         // rakudo (`rx:r/<?after ^^ \s*>/` does not
-                                        // backtrack into the `\s*`).
-                                        let body = if ratchet {
-                                            std::borrow::Cow::Owned(format!(":ratchet {inner}"))
-                                        } else {
-                                            std::borrow::Cow::Borrowed(inner.as_str())
+                                        // backtrack into the `\s*`). So does
+                                        // `:s`: the blanks of the body count.
+                                        let body = match (ratchet, sigspace) {
+                                            (false, false) => {
+                                                std::borrow::Cow::Borrowed(inner.as_str())
+                                            }
+                                            _ => std::borrow::Cow::Owned(format!(
+                                                "{}{}{inner}",
+                                                if ratchet { ":ratchet " } else { "" },
+                                                if sigspace { ":s " } else { "" },
+                                            )),
                                         };
                                         let Some(parsed) = self.parse_regex_with_mode(&body, mode)
                                         else {

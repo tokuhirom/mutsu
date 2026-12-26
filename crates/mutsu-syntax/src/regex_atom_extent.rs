@@ -149,6 +149,22 @@ fn group_end(chars: &[char], start: usize, close: char) -> usize {
     chars.len()
 }
 
+/// The index of the `>` that closes the lookaround whose pattern starts at
+/// `start`. `None` when it is not closed.
+// Cost: O(n), n = length of the pattern.
+pub fn lookaround_end(chars: &[char], start: usize) -> Option<usize> {
+    let mut i = start;
+    while let Some(&c) = chars.get(i) {
+        i = match c {
+            '>' => return Some(i),
+            '{' => group_end(chars, i, '}'),
+            '#' => i + chars[i..].iter().take_while(|c| **c != '\n').count(),
+            _ => atom_end(chars, i),
+        };
+    }
+    None
+}
+
 /// The index after the quoted string opened at `start` and closed by `close`.
 // Cost: O(n), n = length of the string.
 fn quote_end(chars: &[char], start: usize, close: char) -> usize {
