@@ -6,6 +6,18 @@ use crate::value::seq_gen::{EndpointKind, SeqGen, SeqMode};
 /// past which `eval_sequence` stops pre-computing its eager prefix.
 pub(super) const SEQ_EAGER_PREFIX_MAX_SIZE: u64 = 4096;
 
+/// A sequence with an end that `state` has not met after the terms in
+/// `seeds`: a `Seq` that generates the rest as it is read, the way a gather
+/// runs its body (ADR-11678), so every reader of a `Seq` sees all of its
+/// terms and a reader of a few of them runs the generator for those only.
+// Cost: O(1).
+pub(super) fn ending_sequence_seq(seeds: Vec<Value>, state: crate::value::ClosureSeqState) -> Value {
+    let list = crate::value::LazyList::new_closure_sequence(seeds, state);
+    Value::seq_deferred(crate::value::SeqSource::Gather(Value::lazy_list(
+        crate::gc::Gc::new(list),
+    )))
+}
+
 impl Interpreter {
 
 
@@ -1039,9 +1051,12 @@ impl Interpreter {
                 finished: false,
                 native: Some(Box::new(seq_gen)),
             };
-            return Ok(Value::lazy_list(crate::gc::Gc::new(
-                crate::value::LazyList::new_closure_sequence(result, state),
-            )));
+            if state.endpoint.is_none() {
+                return Ok(Value::lazy_list(crate::gc::Gc::new(
+                    crate::value::LazyList::new_closure_sequence(result, state),
+                )));
+            }
+            return Ok(ending_sequence_seq(result, state));
         }
 
         // Defer an unfinished finite closure sequence after its eager prefix.
@@ -1062,9 +1077,7 @@ impl Interpreter {
                 finished: false,
                 native: None,
             };
-            return Ok(Value::lazy_list(crate::gc::Gc::new(
-                crate::value::LazyList::new_closure_sequence(result, state),
-            )));
+            return Ok(ending_sequence_seq(result, state));
         }
 
         result.extend(extra_rhs);

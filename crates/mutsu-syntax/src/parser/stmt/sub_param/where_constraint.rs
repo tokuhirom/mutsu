@@ -110,10 +110,7 @@ pub fn reject_numeric_param(input: &str) -> Result<(), PError> {
         Symbol::intern("X::Syntax::Variable::Numeric"),
         attrs,
     );
-    Err(PError::fatal_with_exception(
-        format!("X::Syntax::Variable::Numeric: {msg}"),
-        Box::new(ex),
-    ))
+    Err(PError::fatal_with_exception(msg, Box::new(ex)))
 }
 
 pub fn reject_placeholder_or_twigil_param(input: &str) -> Result<(), PError> {

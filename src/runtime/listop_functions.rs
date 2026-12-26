@@ -67,6 +67,18 @@ impl Interpreter {
             .and_then(|sources| sources.first())
             .and_then(|s| s.as_deref());
 
+        // `push(Int, 2)`: a type object outside a container cannot become an
+        // array.
+        if source_name.is_none()
+            && !target.is_container_ref()
+            && let ValueView::Package(type_name) = target.view()
+        {
+            return Some(Err(RuntimeError::assignment_ro_type_object(type_name.as_str())));
+        }
+        // `Nil` words its own refusal.
+        if source_name.is_none() && target.is_nil() {
+            return Some(self.call_method_with_values(target, name, method_args));
+        }
         let (target_var, used_temp): (String, bool) = match source_name {
             // The call site named a real variable (`push(@a, 1)`,
             // `&splice(@a, 1, 2)`) and it is still bound: use it verbatim so

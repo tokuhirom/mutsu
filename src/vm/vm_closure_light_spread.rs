@@ -101,31 +101,14 @@ impl SpreadArgs {
         params: &crate::param_parts_shape::LightPartsParams,
         args: &[Value],
     ) -> Option<Self> {
-        if args.len() != params.arity {
+        if args.len() != params.args.len() {
             return None;
         }
-        let mut slots = Vec::with_capacity(params.params.len());
-        slots.extend(params.leading.iter().map(|&at| args[at].clone()));
-        for &(at, parts) in &params.wholes {
-            let whole = args[at].unwrap_varref();
-            if whole.holds_unread_list() {
-                return None;
-            }
-            let whole = whole.deref_container().into_descalarized();
-            let (items, kind) = whole.as_array()?;
-            if items.len() != parts
-                || kind == crate::value::ArrayKind::Lazy
-                || !items
-                    .iter()
-                    .all(|item| light_def_arg_is_object(item) || light_def_arg_is_plain_value(item))
-            {
-                return None;
-            }
-            slots.extend(items.iter().cloned());
-            // The whole itself is a value nothing reads, not the caller's
-            // variable.
-            if let Some(slot) = params.leading.iter().position(|&i| i == at) {
-                slots[slot] = whole.clone();
+        let mut slots = vec![Value::NIL; params.params.len()];
+        for (part, arg) in params.args.iter().zip(args) {
+            match &part.parts {
+                Some(parts) => take_apart(params, part.slot, parts, arg, &mut slots)?,
+                None => slots[part.slot?] = arg.clone(),
             }
         }
         Some(Self::Items(slots))
@@ -224,4 +207,96 @@ impl std::ops::Deref for SpreadArgs {
             Self::Items(items) => items,
         }
     }
+}
+
+/// Put the elements of `whole` into the slots of `parts`, and `whole` itself,
+/// a value nothing reads, into `slot`; `None` when the general binder has to
+/// answer.
+// Cost: O(p + e), p = the parts, nested ones included, e = the elements.
+fn take_apart(
+    params: &crate::param_parts_shape::LightPartsParams,
+    slot: Option<usize>,
+    parts: &[crate::param_parts_shape::LightPart],
+    whole: &Value,
+    slots: &mut [Value],
+) -> Option<()> {
+    let whole = whole.unwrap_varref();
+    if whole.holds_unread_list() {
+        return None;
+    }
+    let whole = whole.deref_container().into_descalarized();
+    if parts.iter().any(|part| part.key.is_some()) {
+        take_named(params, parts, &whole, slots)?;
+        if let Some(slot) = slot {
+            // Nothing reads it.
+            slots[slot] = Value::truth(true);
+        }
+        return Some(());
+    }
+    let (items, kind) = whole.as_array()?;
+    if items.len() != parts.len() || kind == crate::value::ArrayKind::Lazy {
+        return None;
+    }
+    // A Pair among the elements is a named argument of the whole's Capture.
+    for (part, item) in parts.iter().zip(items.iter()) {
+        if let Some(nested) = &part.parts {
+            take_apart(params, part.slot, nested, item, slots)?;
+            continue;
+        }
+        put_part(params, part.slot?, item, slots)?;
+    }
+    if let Some(slot) = slot {
+        slots[slot] = whole.clone();
+    }
+    Some(())
+}
+
+/// Put `item` into the slot `at`; `None` when the general binder has to answer.
+// Cost: O(1).
+fn put_part(
+    params: &crate::param_parts_shape::LightPartsParams,
+    at: usize,
+    item: &Value,
+    slots: &mut [Value],
+) -> Option<()> {
+    slots[at] = if params.params[at].aggregate().is_some() {
+        item.deref_container().into_descalarized()
+    } else if light_def_arg_is_object(item) || light_def_arg_is_plain_value(item) {
+        item.clone()
+    } else {
+        return None;
+    };
+    Some(())
+}
+
+/// [`take_apart`] for named parts: the parts of a Pair, or the elements of a
+/// Hash that has exactly those.
+// Cost: O(p) expected, p = the parts.
+fn take_named(
+    params: &crate::param_parts_shape::LightPartsParams,
+    parts: &[crate::param_parts_shape::LightPart],
+    whole: &Value,
+    slots: &mut [Value],
+) -> Option<()> {
+    match whole.view() {
+        // Two parts of different names, so these are both of them.
+        ValueView::Pair(key, value) if parts.len() == 2 => {
+            for part in parts {
+                let at = part.slot?;
+                match part.key.as_deref()? {
+                    "key" => put_part(params, at, &Value::str(key.clone()), slots)?,
+                    "value" => put_part(params, at, &value.deref_container(), slots)?,
+                    _ => return None,
+                }
+            }
+        }
+        ValueView::Hash(map) if map.map.len() == parts.len() => {
+            for part in parts {
+                let item = map.map.get(part.key.as_deref()?)?.deref_container();
+                put_part(params, part.slot?, &item, slots)?;
+            }
+        }
+        _ => return None,
+    }
+    Some(())
 }

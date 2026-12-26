@@ -5,6 +5,7 @@ use super::super::parse_statement_modifier;
 use super::super::{ident, keyword};
 use super::helpers::register_term_symbol_from_decl_name;
 use super::parse_decl_type_constraint;
+use super::refused_variable::conflicting_type;
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{Expr, ParamDef, ParamTarget, Stmt};
 use crate::parser::stmt::sub::param_validate::refuse_optional_rw;
@@ -541,37 +542,10 @@ fn written_group<'a>(
                 {
                     return Err(crate::parser::stmt::sub::invalid_param_smiley_error(smiley));
                 }
-                // An outer declaration type (`my Int (...)`) and an inner element
-                // type (`Str $x`) that disagree are X::Syntax::Variable::ConflictingTypes.
-                if let Some(outer) = &type_constraint
-                    && outer != &tc
-                {
-                    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-                    attrs.insert(
-                        "outer",
-                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
-                            outer,
-                        )),
-                    );
-                    attrs.insert(
-                        "inner",
-                        crate::ast::compile_error::ErrAttr::package(crate::symbol::Symbol::intern(
-                            &tc,
-                        )),
-                    );
-                    let msg = format!(
-                        "X::Syntax::Variable::ConflictingTypes: Variable definition of type {} (from declaration) conflicts with type {} (from inner declaration)",
-                        outer, tc
-                    );
-                    attrs.insert(
-                        "message",
-                        crate::ast::compile_error::ErrAttr::str(msg.clone()),
-                    );
-                    let exception = crate::ast::compile_error::CompileError::make_instance(
-                        crate::symbol::Symbol::intern("X::Syntax::Variable::ConflictingTypes"),
-                        attrs,
-                    );
-                    return Err(PError::fatal_with_exception(msg, Box::new(exception)));
+                // The list has a type (`my Int (...)`): an element takes none,
+                // not even the same one.
+                if let Some(outer) = &type_constraint {
+                    return Err(conflicting_type(outer, &tc, after_tc_ws));
                 }
                 per_var_type_constraint = Some(tc);
                 r = after_tc_ws;
@@ -714,7 +688,17 @@ fn written_group<'a>(
                 b'&' => "&",
                 _ => "",
             };
+            // A variable of the list is a parameter to rakudo, whose errors
+            // point behind the separator.
+            let lead = input[..input.len() - r.len()].trim_end().len();
+            crate::parser::stmt::sub_param::reject_numeric_param(r).map_err(|mut err| {
+                err.remaining_len = Some(input.len() - lead);
+                err
+            })?;
             let (r2, n) = crate::parser::stmt::lexical_var_name(r)?;
+            if r2.starts_with('(') {
+                return Err(crate::parser::stmt::sub_param::reserved_shape(r2));
+            }
             let full_name = format!("{}{}", prefix, n);
             if sigil == b'&' {
                 // A `&name` destructure target (e.g. `my (&plan, &is) = ...`)

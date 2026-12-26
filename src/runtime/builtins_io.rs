@@ -307,7 +307,7 @@ impl Interpreter {
     /// The `X::Multi::NoMatch` of a call of the core multi `name`, with the
     /// signatures of its candidates.
     // Cost: O(a + c), a = arguments, c = candidates.
-    fn core_sub_no_match(name: &str, args: &[Value]) -> RuntimeError {
+    pub(super) fn core_sub_no_match(name: &str, args: &[Value]) -> RuntimeError {
         let mut message = format!(
             "Cannot resolve caller {}; none of these signatures matches:",
             super::dispatch_proto_call::multi_call_profile(name, args)

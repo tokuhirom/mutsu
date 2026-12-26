@@ -90,7 +90,9 @@ impl Interpreter {
             | OpCode::SlipPositionals
             | OpCode::StrBitNeg
             | OpCode::Sub
-            | OpCode::UnpackCheck { .. } => self.exec_ops_group_03(code, ip, compiled_fns),
+            | OpCode::UnpackCheck { .. }
+            | OpCode::UnpackFits { .. }
+            | OpCode::UnpackNamed { .. } => self.exec_ops_group_03(code, ip, compiled_fns),
             OpCode::ApproxEq
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::AttrContainerRef(..)

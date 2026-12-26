@@ -111,9 +111,12 @@ impl Interpreter {
             );
         }
         // A builtin with no arm of its own in `try_native_function` (see
-        // `ROUTE_PLAIN`), called with defined plain scalars: every arm there
+        // `ROUTE_PLAIN`), called with defined plain scalars that a candidate takes: every arm there
         // declines for such arguments, so the routine itself answers.
-        let plain = if route == ROUTE_PLAIN && args.iter().all(is_plain_scalar_arg) {
+        let plain = if route == ROUTE_PLAIN
+            && args.iter().all(is_plain_scalar_arg)
+            && crate::runtime::core_sub_candidates_fit::surely_taken(name_sym, &args)
+        {
             crate::builtins::native_function(name_sym, &args)
         } else {
             None

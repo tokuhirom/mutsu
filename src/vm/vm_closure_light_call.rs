@@ -179,9 +179,24 @@ impl Interpreter {
             .is_some_and(|sources| {
                 sources.len() == args.len() && sources.iter().any(Option::is_some)
             });
+        // A destructured argument (`.map(-> ($a, $b) {...})`) is taken apart
+        // into one value per slot.
+        let parts = param_syms.light_parts_params.as_ref();
+        let spread = match parts {
+            Some(parts) => Some(SpreadArgs::parts(parts, args)?),
+            None => None,
+        };
+        let laid_out = parts.map(|parts| &*parts.params);
+        let args = spread.as_deref().unwrap_or(args);
         let admitted =
-            self.closure_light_admits(data, cc, shape, param_syms, (args, None), sources_any)?;
-        if loop_item && admitted.needs_names {
+            self.closure_light_admits(data, cc, shape, param_syms, (args, laid_out), sources_any)?;
+        if loop_item && admitted.needs_names
+            || laid_out.is_some_and(|params| {
+                params.iter().any(|p| {
+                    p.bind() == crate::vm::ScalarParamBind::Keep && p.aggregate().is_none()
+                })
+            })
+        {
             return None;
         }
         let base =
