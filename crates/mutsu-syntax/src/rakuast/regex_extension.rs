@@ -421,7 +421,8 @@ fn lower_lookahead(
 ) -> Option<Result<RegexNode, ParseFailure>> {
     let assertion = super::lower::named_child(node, "assertion").ok()?;
     let keyword_form = assertion.class == RakuAstClass::RegexAssertionNamedRegexArg
-        || assertion.class == RakuAstClass::RegexAssertionInterpolatedVar;
+        || assertion.class == RakuAstClass::RegexAssertionInterpolatedVar
+            && lower_contextualized(names, assertion).is_none();
     if keyword_form {
         return None;
     }

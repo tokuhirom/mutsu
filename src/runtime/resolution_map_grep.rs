@@ -78,13 +78,15 @@ pub(crate) fn sub_declares_named_routines(data: &SubData) -> bool {
 /// in it) reads `&?ROUTINE`. The batched inline loops run the body without the
 /// call machinery that installs the `&?BLOCK` self-reference and the frame
 /// `&?ROUTINE` is answered from, so such a block must take the full
-/// per-element call path.
+/// per-element call path. So does one that names a scope around it
+/// (`OUTER::<$x>`): the loops compile the body again, away from its scopes.
 // Cost: O(n), n = opcodes in the block body (a nested closure has its own code).
 pub(crate) fn sub_reads_block_var(data: &SubData) -> bool {
     let Some(cc) = data.compiled_code.as_ref() else {
         return false;
     };
     cc.reads_routine_magical
+        || cc.names_enclosing_scope
         // The routine `samewith` means is pushed by the call as well.
         || cc.uses_samewith
         || cc.ops.iter().any(|op| {

@@ -36,7 +36,11 @@ impl Interpreter {
             return Ok(());
         }
         let args = Self::sub_call_args_from_value(Some(&call_args));
-        let result = match self.run_assigned_callable(callable, args, compiled_fns)? {
+        let bare = self.dispatch.call_site_bare_args;
+        let made = self.with_bare_call(bare, |vm| {
+            vm.run_assigned_callable(callable, args, compiled_fns)
+        })?;
+        let result = match made {
             Ok(call) => self.store_into_assigned_call(call, value)?,
             Err((callable, args)) => {
                 self.assign_callable_lvalue_with_values(callable, args, value)?
@@ -120,30 +124,10 @@ impl Interpreter {
                 "Interpreter stack underflow in RunAssignedCall",
             ));
         };
-        let call = match form {
-            LvalueCallForm::AssignMethod => {
-                let invocant = self.stack.last().cloned().unwrap_or(Value::NIL);
-                loan_env!(self, run_assigned_method(&invocant, &callee, &args))?
-            }
-            LvalueCallForm::AssignNamedSub => {
-                let name = callee.to_string_value();
-                let call_args = Self::sub_call_args_from_value(Some(&args));
-                match self.assigned_code_variable(code, &name) {
-                    // (The two that splice their first argument's own variable
-                    // and `undefine` store by rules of their own.)
-                    _ if matches!(name.as_str(), "undefine" | "substr-rw" | "subbuf-rw") => None,
-                    Some(callable) => self
-                        .run_assigned_callable(callable, call_args, compiled_fns)?
-                        .ok(),
-                    None => loan_env!(self, run_assigned_named_sub(&name, call_args))?.ok(),
-                }
-            }
-            _ => {
-                let call_args = Self::sub_call_args_from_value(Some(&args));
-                self.run_assigned_callable(callee.clone(), call_args, compiled_fns)?
-                    .ok()
-            }
-        };
+        let bare = self.dispatch.call_site_bare_args;
+        let call = self.with_bare_call(bare, |vm| {
+            vm.run_assigned_call(code, compiled_fns, form, &callee, &args)
+        })?;
         match call {
             Some(call) => {
                 self.apply_pending_rw_writeback(code);
@@ -156,6 +140,43 @@ impl Interpreter {
             None => self.stack.extend([callee, args]),
         }
         Ok(())
+    }
+
+    /// Make the call `callee(args)` of an assignment. `None` when it is made
+    /// with the store.
+    // Cost: O(a) plus the callee's body, a = call arguments.
+    fn run_assigned_call(
+        &mut self,
+        code: &CompiledCode,
+        compiled_fns: &CompiledFns,
+        form: LvalueCallForm,
+        callee: &Value,
+        args: &Value,
+    ) -> Result<Option<AssignedCall>, RuntimeError> {
+        Ok(match form {
+            LvalueCallForm::AssignMethod => {
+                let invocant = self.stack.last().cloned().unwrap_or(Value::NIL);
+                loan_env!(self, run_assigned_method(&invocant, callee, args))?
+            }
+            LvalueCallForm::AssignNamedSub => {
+                let name = callee.to_string_value();
+                let call_args = Self::sub_call_args_from_value(Some(args));
+                match self.assigned_code_variable(code, &name) {
+                    // (The two that splice their first argument's own variable
+                    // and `undefine` store by rules of their own.)
+                    _ if matches!(name.as_str(), "undefine" | "substr-rw" | "subbuf-rw") => None,
+                    Some(callable) => self
+                        .run_assigned_callable(callable, call_args, compiled_fns)?
+                        .ok(),
+                    None => loan_env!(self, run_assigned_named_sub(&name, call_args))?.ok(),
+                }
+            }
+            _ => {
+                let call_args = Self::sub_call_args_from_value(Some(args));
+                self.run_assigned_callable(callee.clone(), call_args, compiled_fns)?
+                    .ok()
+            }
+        })
     }
 }
 

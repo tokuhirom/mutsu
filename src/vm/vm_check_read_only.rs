@@ -143,6 +143,14 @@ impl Interpreter {
             };
             match decision {
                 Some(FreeVarBinding::Readonly(kind, bound)) => {
+                    // A sigilless name of a bare element is the value itself.
+                    let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+                    let kind =
+                        if kind == crate::ast::ReadonlyKind::Immutable && name.starts_with('\\') {
+                            crate::ast::ReadonlyKind::ImmutableValue
+                        } else {
+                            kind
+                        };
                     // A sigilless name bound to a mutable Array/Hash assigns
                     // into it (see `vm_sigilless_aggregate_store`).
                     if kind == crate::ast::ReadonlyKind::ImmutableValue
@@ -236,6 +244,31 @@ impl Interpreter {
             && self.locals.get(slot as usize).is_some_and(|v| {
                 plain(v) && !matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
             })
+    }
+
+    /// Whether local `slot` is a sigilless name (`-> \e`, `my \x`) bound to a
+    /// value: a name bound to a container holds its cell, a name bound to a
+    /// missing element (`f(%h<k>)`) the entry a store will create, and an
+    /// itemized aggregate stands for the `Scalar` around it (#24412).
+    // Cost: O(1).
+    pub(super) fn term_slot_has_no_container(&self, code: &CompiledCode, slot: u32) -> bool {
+        code.locals
+            .get(slot as usize)
+            .is_some_and(|name| crate::term_names::term_spelling(name).is_some())
+            && self.locals.get(slot as usize).is_some_and(|v| {
+                !v.is_container_ref()
+                    && !v.is_proxy_value()
+                    && !v.is_varref()
+                    && !v.is_hash_entry_ref_value()
+                    && !v.hash_is_itemized()
+                    && !matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
+            })
+            // A term that aliases a variable by name (`t` of `w($_)` for a
+            // topic held in the env) leaves that variable's value in its slot.
+            && !(self.lexicals.sigilless_alias_seen
+                && self.env().contains_key_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
+                    code.locals_sym[slot as usize],
+                )))
     }
 
     /// Whether local `slot` is a slot-closed `given` topic (ADR-19613) bound

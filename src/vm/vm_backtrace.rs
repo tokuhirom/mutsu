@@ -8,7 +8,7 @@
 //! reads it. So a `die` inside a `try` that never asks for `.backtrace` no
 //! longer pays for the whole stack (#9172); Rakudo's backtraces are lazy too.
 
-use super::vm_backtrace_text::{Outer, described, is_eval_unit, is_unit_frame};
+use super::vm_backtrace_text::{Outer, described, is_eval_unit, is_unit_frame, routine_kind};
 use crate::runtime::routine_stack::FrameNode;
 use crate::runtime::side_frames::{SideFrame, SideFrames};
 use crate::runtime::{Interpreter, RoutineFrame};
@@ -423,6 +423,14 @@ impl BacktraceCapture {
             // An anonymous block's frame: its `.code` is a `Block`, not a
             // `Routine` (#21860).
             frame_attrs.insert("is-block".to_string(), Value::truth(is_anon_block));
+            // A `method` or `regex` that ran as a plain code value: the flags
+            // above do not tell it from a `sub`.
+            if !is_anon_block && !is_unit_frame(frame) {
+                let kind = routine_kind(frame);
+                if kind != "sub" && !frame.is_method && !frame.is_submethod {
+                    frame_attrs.insert("shown-kind".to_string(), Value::str_from(kind));
+                }
+            }
             frame_attrs.insert(
                 "is-hidden".to_string(),
                 Value::truth(frame.is_hidden_from_backtrace),

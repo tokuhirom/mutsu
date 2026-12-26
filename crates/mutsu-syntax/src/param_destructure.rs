@@ -598,23 +598,10 @@ fn positional_decl_stmt(sub: &crate::ast::ParamDef, value_expr: Expr) -> Stmt {
         || sub.sigilless
         || sub.traits.iter().any(|t| t == "rw" || t == "raw");
     if binds_container {
-        let mut decl = decl_stmt(name.clone(), value_expr);
         if sub.sigilless {
-            // As `my \x := $value[0]` declares it: a term is read from its slot,
-            // also by a block nested in the body, and one bound to a bare value
-            // refuses an assignment.
-            if let Stmt::VarDecl {
-                has_initializer,
-                marks,
-                ..
-            } = &mut decl
-            {
-                *has_initializer = true;
-                marks.sigilless_decl = true;
-            }
-            decl = with_term_mark(decl, TermMark::Bound);
+            return bound_term_decl(name.clone(), value_expr);
         }
-        crate::ast::var_marks::bound_decl_group(decl)
+        crate::ast::var_marks::bound_decl_group(decl_stmt(name.clone(), value_expr))
     } else {
         let mut decl = decl_stmt(name.clone(), value_expr);
         if let Stmt::VarDecl { marks, .. } = &mut decl {
@@ -622,6 +609,25 @@ fn positional_decl_stmt(sub: &crate::ast::ParamDef, value_expr: Expr) -> Stmt {
         }
         decl
     }
+}
+
+/// The declaration binding the sigilless parameter `name` to the element
+/// `value_expr`, as `my \x := $value[0]` spells it: a term is read from its slot,
+/// also by a block nested in the body, and one bound to a bare value refuses an
+/// assignment.
+// Cost: O(1).
+pub fn bound_term_decl(name: String, value_expr: Expr) -> Stmt {
+    let mut decl = decl_stmt(name, value_expr);
+    if let Stmt::VarDecl {
+        has_initializer,
+        marks,
+        ..
+    } = &mut decl
+    {
+        *has_initializer = true;
+        marks.sigilless_decl = true;
+    }
+    crate::ast::var_marks::bound_decl_group(with_term_mark(decl, TermMark::Bound))
 }
 
 /// The temp a nested destructuring pattern is bound to before it is unpacked.

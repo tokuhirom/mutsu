@@ -165,6 +165,12 @@ impl Interpreter {
         if candidates.iter().any(|params| params.iter().any(coerces_any)) {
             return false;
         }
+        // Rakudo refutes a family of plain candidates, and one where each has
+        // to be tried by binding; a mixture of the two is the dispatcher's.
+        let tried = of_arity.iter().filter(|params| params.iter().any(needs_bind_check)).count();
+        if tried != 0 && tried != of_arity.len() {
+            return false;
+        }
         of_arity.iter().all(|params| {
             let mut never = false;
             for (param, arg) in params.iter().filter(|p| is_fixed(p)).zip(args) {
@@ -235,6 +241,15 @@ impl Interpreter {
         }
         Fit::Never
     }
+}
+
+/// Whether `param` is one a call has to bind to see if it accepts: a `where`,
+/// a literal, a sub-signature, a named or a slurpy one (`*%h` refuses nothing).
+fn needs_bind_check(param: &ParamDef) -> bool {
+    param.where_constraint.is_some()
+        || param.literal_value.is_some()
+        || param.sub_signature.is_some()
+        || ((param.named || takes_many(param)) && !slurps_named(param))
 }
 
 fn is_native(param: &ParamDef) -> bool {

@@ -11,15 +11,24 @@ impl Interpreter {
         name_sym: Symbol,
         container: Option<&Value>,
     ) -> Option<String> {
+        let held = container.map(Value::deref_container);
+        // `class H is Hash[Int, Int]`: the hash behind the instance knows.
+        if let Some(ValueView::Instance { attributes, .. }) = held.as_ref().map(Value::view) {
+            return match attributes
+                .as_map()
+                .get(crate::symbol::wk::hash_storage())
+                .map(Value::view)
+            {
+                Some(ValueView::Hash(hash)) => hash.key_type.clone(),
+                _ => None,
+            };
+        }
         if name.starts_with('%') {
-            loan_env!(self, var_hash_key_constraint_sym(name, name_sym))
-        } else {
-            container
-                .map(Value::deref_container)
-                .and_then(|value| match value.view() {
-                    ValueView::Hash(hash) => hash.key_type.clone(),
-                    _ => None,
-                })
+            return loan_env!(self, var_hash_key_constraint_sym(name, name_sym));
+        }
+        match held.as_ref().map(Value::view) {
+            Some(ValueView::Hash(hash)) => hash.key_type.clone(),
+            _ => None,
         }
     }
 
