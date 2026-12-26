@@ -834,12 +834,12 @@ impl Compiler {
                     if is_identity_op {
                         self.compile_meta_identity_operand(operand);
                     } else {
-                        self.compile_list_infix_operand(meta_kind, operand);
+                        self.compile_list_infix_operand(meta_kind, op, operand);
                     }
                 }
                 if !is_identity_op {
                     self.reread_late_written_operands(&operands, |c, operand, _| {
-                        c.compile_list_infix_operand(meta_kind, operand)
+                        c.compile_list_infix_operand(meta_kind, op, operand)
                     });
                 }
                 self.emit_lex_import_builtin_meta(op);
@@ -858,8 +858,8 @@ impl Compiler {
             self.compile_meta_identity_operand(left);
             self.compile_meta_identity_operand(right);
         } else {
-            self.compile_list_infix_operand(meta_kind, left);
-            self.compile_list_infix_operand(meta_kind, right);
+            self.compile_list_infix_operand(meta_kind, op, left);
+            self.compile_list_infix_operand(meta_kind, op, right);
             self.reread_late_written_left(left, right);
         }
         self.emit_lex_import_builtin_meta(op.trim_start_matches('R'));
@@ -872,11 +872,45 @@ impl Compiler {
         });
     }
 
+    /// Whether `expr` reads one element: `@a[0]`, `%h<a>`, and not a slice.
+    // Cost: O(1).
+    fn is_one_element(expr: &Expr) -> bool {
+        matches!(expr, Expr::Index { index, .. }
+            if !Self::for_index_is_slice(index) && !matches!(**index, Expr::ArrayVar(_)))
+    }
+
     /// Compile an operand of a meta-operator. For `Z`, a `$` variable is one
     /// item whatever it holds; a Set, a Bag and a Mix have no itemized form of
     /// their own, so the `@a = $x` opcode marks them.
-    fn compile_list_infix_operand(&mut self, meta: MetaKind, operand: &Expr) {
+    ///
+    /// The rows of plain `Z` and `X` hold the containers of their items, so a
+    /// variable or an element there is compiled as the only item of a list.
+    fn compile_list_infix_operand(&mut self, meta: MetaKind, op: &str, operand: &Expr) {
+        let written = operand.peel_parens();
+        if op.is_empty() && matches!(meta, MetaKind::Zip | MetaKind::Cross) {
+            let variable = match written {
+                Expr::Var(name)
+                    if !name.starts_with('=')
+                        && !Self::is_desugar_temp_name(name)
+                        && !self.decont_scalar_params.contains(name) =>
+                {
+                    Some(name)
+                }
+                _ => None,
+            };
+            if variable.is_some() || Self::is_one_element(written) {
+                self.compile_expr(&Expr::ArrayLiteral(vec![written.clone()]));
+                let slot = variable.and_then(|name| self.local_map.get(name).copied());
+                let variable =
+                    variable.map(|name| self.code.add_constant(Value::str(name.clone())));
+                self.code.emit(OpCode::ListInfixItem { variable, slot });
+                return;
+            }
+        }
         self.compile_expr(operand);
+        if op.is_empty() && matches!(meta, MetaKind::Zip | MetaKind::Cross) {
+            self.keep_slice_containers(operand);
+        }
         if matches!(meta, MetaKind::Zip) {
             self.emit_array_target_itemize("@", operand);
         }

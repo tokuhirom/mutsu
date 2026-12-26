@@ -931,6 +931,11 @@ pub(super) fn is_itemized_operand(v: &Value) -> bool {
         ValueView::Array(_, kind) => kind.is_itemized(),
         ValueView::Hash(_) => v.hash_is_itemized(),
         ValueView::Scalar(_) => true,
+        // The container a List holds for `$x` or `@a[0]`.
+        ValueView::ContainerRef(_) => matches!(
+            v.deref_container().view(),
+            ValueView::Array(..) | ValueView::Hash(_)
+        ),
         _ => false,
     }
 }

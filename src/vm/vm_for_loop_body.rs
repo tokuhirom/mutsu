@@ -485,7 +485,12 @@ impl Interpreter {
         // binding cannot change before the checks below (and the topic's
         // deep-readonly test further down) have all read it. Each read is a
         // by-name env walk.
-        let (source_immutable_quant, source_immutable_map, source_mutable_quant) = {
+        let (
+            source_immutable_quant,
+            source_immutable_map,
+            source_mutable_quant,
+            source_hands_pairs,
+        ) = {
             let source_binding_value = container_binding
                 .as_ref()
                 .and_then(|name| self.for_source_binding_value(name));
@@ -519,9 +524,24 @@ impl Interpreter {
                     | Some(ValueView::Set(_, true))
                     | Some(ValueView::Bag(_, true))
             );
-            (immutable_quant, immutable_map, mutable_quant)
+            // `for %h -> \p { p.value = 5 }`: the item is a Pair that holds the
+            // value's container. Written back, it would become the value.
+            let hands_pairs = !spec.values_mode
+                && !spec.kv_mode
+                && matches!(
+                    &source_binding_view,
+                    Some(
+                        ValueView::Hash(_)
+                            | ValueView::Mix(..)
+                            | ValueView::Set(..)
+                            | ValueView::Bag(..)
+                    )
+                );
+            (immutable_quant, immutable_map, mutable_quant, hands_pairs)
         };
-        if source_immutable_quant {
+        // The `.values` of an immutable `Map` are values, not containers.
+        let source_map_values = spec.values_mode && source_immutable_map;
+        if source_immutable_quant || source_hands_pairs || source_map_values {
             rw_writeback = false;
         }
         let container_reversed = self.topic_state.container_ref_reversed;
@@ -798,9 +818,7 @@ impl Interpreter {
         let topic_readonly = topic_deep_readonly
             || (!spec.is_rw
                 && binds_implicit_topic
-                && (spec.source_items_are_bare
-                    || (spec.values_mode && source_immutable_map)
-                    || outer_topic_readonly));
+                && (spec.source_items_are_bare || source_map_values || outer_topic_readonly));
         // `for $x` over a read-only parameter: the topic is that variable.
         let readonly_scalar_source = topic_readonly
             && container_binding.as_deref().is_some_and(|source| {
@@ -1176,7 +1194,7 @@ impl Interpreter {
                 // binds it and dies later, at the assignment ("Cannot modify an
                 // immutable Int"), not here. An `is raw` one is the same.
                 if spec.do_writeback
-                    && (spec.source_items_are_bare || (spec.values_mode && source_immutable_map))
+                    && (spec.source_items_are_bare || source_map_values)
                     && !(spec.param_sigilless || spec.param_raw)
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
@@ -1198,8 +1216,11 @@ impl Interpreter {
                         || spec.source_has_bare_items
                         || source_value_buffer
                         || source_immutable_quant
-                        || source_immutable_map)
+                        || source_immutable_map
+                        || container_binding.is_none())
                     && let ValueView::Array(chunk, ..) = item.view()
+                    // A chunk too short fails the call before any parameter binds.
+                    && chunk.items().len() >= spec.multi_param_names.len()
                 {
                     for (i, declared) in spec.multi_param_declared_rw.iter().enumerate() {
                         let name = &spec.multi_param_names[i];
@@ -1209,9 +1230,7 @@ impl Interpreter {
                         let Some(slot) = chunk.items().get(i) else {
                             continue;
                         };
-                        if binding_carries_element_cell(slot)
-                            || matches!(slot.view(), ValueView::Proxy { .. })
-                        {
+                        if !super::vm_for_loop_slot_bind::is_bare_item(slot) {
                             continue;
                         }
                         let display = for_param_display_name(name);
@@ -1276,6 +1295,7 @@ impl Interpreter {
                 let bare_buffer_item = immutable_element
                     || ((source_value_buffer
                         || items_are_values
+                        || source_map_values
                         || spec.source_has_bare_items
                         || self.loop_source_var_is_value(spec, idx))
                         && !aliased
@@ -1283,12 +1303,20 @@ impl Interpreter {
                         // An itemized list stands for the `Scalar` around it.
                         && !((spec.param_sigilless || spec.param_raw)
                             && is_itemized_aggregate(&item)));
+                // An item of a list no variable holds is a container only when
+                // it is one itself: the Lists of `@a.rotor(2)` hold containers
+                // and are values.
+                let bare_item = (container_binding.is_none()
+                    || source_hands_pairs
+                        && matches!(item.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+                    && promoted.is_none()
+                    && super::vm_for_loop_slot_bind::is_bare_item(&item);
                 // The per-item sibling of the compile-time `source_items_are_bare`
                 // rejection above: an `is rw` parameter cannot bind an item that
                 // has no container behind it, and raku fails the bind rather than
                 // the later assignment (`for $l.list -> $x is rw { }`, #10349).
                 if spec.do_writeback
-                    && bare_buffer_item
+                    && (bare_buffer_item || bare_item)
                     && !(spec.param_sigilless || spec.param_raw)
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
@@ -1418,11 +1446,6 @@ impl Interpreter {
                 // it is never a bare value whatever the source's static shape says
                 // (`for %tied.keys` over a tie whose `keys` yields Proxies).
                 let topic_is_proxy_item = item.is_proxy_value();
-                let bare_item = container_binding.is_none()
-                    && !aliased
-                    && !item.is_container_ref()
-                    && !item.is_varref()
-                    && !topic_is_proxy_item;
                 if (topic_readonly || (binds_implicit_topic && (bare_buffer_item || bare_item)))
                     && !topic_is_proxy_item
                 {
@@ -1470,8 +1493,14 @@ impl Interpreter {
                 {
                     let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
                     if (bare_buffer_item || bare_sigilless_source) && binds_any {
-                        self.lexicals
-                            .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
+                        // `-> \v` names the value; `-> $v is raw` is a variable
+                        // without a container.
+                        let kind = if spec.param_raw && !spec.param_sigilless {
+                            crate::ast::ReadonlyKind::Immutable
+                        } else {
+                            crate::ast::ReadonlyKind::ImmutableValue
+                        };
+                        self.lexicals.mark_readonly_sym_with(sym, kind);
                     } else {
                         self.lexicals.mark_readonly_sym(sym);
                     }
