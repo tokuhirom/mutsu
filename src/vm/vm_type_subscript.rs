@@ -127,12 +127,23 @@ impl Interpreter {
         let bare = crate::type_smiley::strip_type_smiley(word.as_str());
         // The env probe first: an imported type (`CArray`) is bound there by
         // its short name, and `has_type` walks the term stores before it.
-        ty != word
-            && !self.env().contains_key(bare)
+        if ty == word || self.env().contains_key(bare) {
+            return false;
+        }
+        // The routine tables before `has_type`: their answers are cached per
+        // name, and hardly any type's name is a sub's too, so a module's own
+        // `CArray[Str].new` stops here.
+        let bare_sym = if bare.len() == word.as_str().len() {
+            word
+        } else {
+            Symbol::intern(bare)
+        };
+        (self
+            .env()
+            .contains_key_sym(crate::symbol::amp_sym(bare_sym))
+            || self.has_declared_function_cached_sym(bare, bare_sym)
+            || self.has_multi_function_cached_sym(bare, bare_sym))
             && !self.has_type(bare)
-            && (self.env().contains_key(&format!("&{bare}"))
-                || self.has_function(bare)
-                || self.has_multi_function(bare))
     }
 
     /// The operands of the positional subscript op at `ip` are on the stack:

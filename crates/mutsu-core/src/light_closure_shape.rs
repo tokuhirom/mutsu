@@ -102,6 +102,13 @@ pub struct LightClosureShape {
     /// The body boxes a variable of its own under its name, which must not
     /// land in the caller's env.
     pub boxes_slots: bool,
+    /// The `WrapVarRef`s whose variable is an element of a list literal and
+    /// whose container the call has at hand, ascending (`light_list_items`).
+    pub list_items: Box<[u32]>,
+    /// The upvalues among them, which have to be shared cells.
+    pub list_upvalues: Box<[u32]>,
+    /// The topic held in a slot is among them.
+    pub lists_topic: bool,
     /// The parameter slots the body stores into, one bit each. Each must be
     /// an `is copy` parameter's.
     pub written_params: u64,
@@ -243,6 +250,8 @@ impl LightClosureShape {
         let mut named_captures = Vec::new();
         let mut reads_self = false;
         let (mut wraps_slot, mut boxes_slots) = (false, false);
+        let (mut list_items, mut list_upvalues) = (Vec::new(), Vec::new());
+        let mut lists_topic = false;
         let mut written_params = 0u64;
         let (mut makes_closures, mut named_decls) = (false, false);
         // Where the `given` blocks opened so far end.
@@ -496,6 +505,30 @@ impl LightClosureShape {
                     && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
                 {
                     named_captures.push(cc.const_sym(*name_idx));
+                }
+                // An element of a list literal: a captured variable, whose
+                // cell the call holds, or the topic of a twin.
+                OpCode::WrapVarRef {
+                    name_idx,
+                    slot: u32::MAX,
+                    upvalue,
+                } if *upvalue != u32::MAX
+                    && cc.writable_free_scalars.contains(&cc.const_sym(*name_idx))
+                    && crate::light_list_items::feeds_list(cc, ip) =>
+                {
+                    list_upvalues.push(*upvalue);
+                    list_items.push(ip as u32);
+                }
+                OpCode::WrapVarRef {
+                    name_idx,
+                    slot: u32::MAX,
+                    ..
+                } if topic_param
+                    && cc.const_sym(*name_idx) == crate::symbol::wk::topic()
+                    && crate::light_list_items::feeds_list(cc, ip) =>
+                {
+                    lists_topic = true;
+                    list_items.push(ip as u32);
                 }
                 // An argument that is a variable, with its container.
                 OpCode::WrapVarRef { slot, .. } if (*slot as usize) < cc.locals.len() => {
@@ -807,6 +840,9 @@ impl LightClosureShape {
             named_captures: named_captures.into_boxed_slice(),
             reads_self,
             boxes_slots,
+            list_items: list_items.into_boxed_slice(),
+            list_upvalues: list_upvalues.into_boxed_slice(),
+            lists_topic,
             written_params,
             makes_closures,
             written_captures: written_captures.into_boxed_slice(),

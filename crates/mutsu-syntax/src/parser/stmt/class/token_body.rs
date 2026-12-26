@@ -275,99 +275,21 @@ pub fn inject_separator_ws(pattern: &str) -> String {
             if i >= chars.len() {
                 continue;
             }
-            // Extract the separator expression
             let sep_start = i;
-            if chars[i] == '[' {
-                // Bracketed separator: % [ ... ]
-                // Scan to matching ]
-                let mut depth = 1usize;
+            i = crate::regex_atom_extent::separator_end(&chars, i);
+            let sep: String = chars[sep_start..i].iter().collect();
+            let optional = chars.get(i) == Some(&'?');
+            if optional {
                 i += 1;
-                while i < chars.len() && depth > 0 {
-                    if chars[i] == '[' {
-                        depth += 1;
-                    } else if chars[i] == ']' {
-                        depth -= 1;
-                    } else if chars[i] == '\\' {
-                        i += 1; // skip escaped char
-                    }
-                    i += 1;
-                }
-                let sep_end = i;
-                let optional = chars.get(i) == Some(&'?');
-                if optional {
-                    i += 1;
-                }
-                let sep: String = chars[sep_start..sep_end].iter().collect();
-                emit_rule_separator(
-                    &mut out,
-                    &sep,
-                    optional,
-                    &chars,
-                    &mut i,
-                    ws_before_separator,
-                );
-            } else {
-                // Non-bracketed separator: % \, or % ","
-                // Collect the separator atom (could be \X, 'str', "str", or a single char)
-                let atom_start = i;
-                if chars[i] == '\'' {
-                    // Single-quoted string
-                    i += 1;
-                    while i < chars.len() && chars[i] != '\'' {
-                        if chars[i] == '\\' {
-                            i += 1;
-                        }
-                        i += 1;
-                    }
-                    if i < chars.len() {
-                        i += 1;
-                    } // skip closing '
-                } else if chars[i] == '"' {
-                    // Double-quoted string
-                    i += 1;
-                    while i < chars.len() && chars[i] != '"' {
-                        if chars[i] == '\\' {
-                            i += 1;
-                        }
-                        i += 1;
-                    }
-                    if i < chars.len() {
-                        i += 1;
-                    } // skip closing "
-                } else if chars[i] == '\\' {
-                    // Backslash-escaped char
-                    i += 2;
-                } else if chars[i] == '<' {
-                    // Angle-bracket assertion
-                    let mut depth = 1usize;
-                    i += 1;
-                    while i < chars.len() && depth > 0 {
-                        if chars[i] == '<' {
-                            depth += 1;
-                        } else if chars[i] == '>' {
-                            depth -= 1;
-                        }
-                        i += 1;
-                    }
-                } else {
-                    // Single character separator
-                    i += 1;
-                }
-                let sep_end = i;
-                let optional = chars.get(i) == Some(&'?');
-                if optional {
-                    i += 1;
-                }
-                let sep: String = chars[atom_start..sep_end].iter().collect();
-                emit_rule_separator(
-                    &mut out,
-                    &sep,
-                    optional,
-                    &chars,
-                    &mut i,
-                    ws_before_separator,
-                );
             }
+            emit_rule_separator(
+                &mut out,
+                &sep,
+                optional,
+                &chars,
+                &mut i,
+                ws_before_separator,
+            );
             continue;
         }
         out.push(c);

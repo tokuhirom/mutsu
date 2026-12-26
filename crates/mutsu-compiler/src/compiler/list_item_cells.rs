@@ -36,6 +36,9 @@ const CELLS: &str = "__mutsu_array_cells";
 const CELL_LIST: &str = "__mutsu_array_cell_list";
 /// The runtime routine answering the items of a list in containers of their own.
 const COPIES: &str = "__mutsu_item_copies";
+/// `(by, list)`: the items of `list`, or copies of them ([`COPIES`]) when the
+/// routine `by` maps an item to its key instead of comparing two.
+const SORTED_ITEMS: &str = "__mutsu_sorted_items";
 /// The calls standing for an [`OpCode::HeldCells`](crate::opcode::OpCode) of
 /// their argument.
 const HELD_BUF: &str = "__mutsu_held_buf_cells";
@@ -1029,11 +1032,30 @@ pub(super) fn sorted_copies(list: &Expr) -> Option<Expr> {
         },
         _ => return None,
     };
+    if !is_array_itself(sorted) {
+        return None;
+    }
+    // How many items a routine in a variable takes is known when it runs.
+    if matches!(by, Expr::CodeVar(_) | Expr::Var(_)) {
+        let items = Expr::MethodCall {
+            target: Box::new(call_helper(CELLS, array_behind(sorted).clone())),
+            name: crate::sym!("sort"),
+            args: vec![by.clone()],
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        };
+        return Some(Expr::Call {
+            name: Symbol::intern(SORTED_ITEMS),
+            args: vec![by.clone(), items],
+            listop: false,
+        });
+    }
     let maps = match block_params(by) {
         Some(count) => count == 1,
         None => denotes_block(by),
     };
-    (maps && is_array_itself(sorted)).then(|| call_helper(COPIES, list.clone()))
+    maps.then(|| call_helper(COPIES, list.clone()))
 }
 
 /// `name(list)`, for the runtime routine `name`.

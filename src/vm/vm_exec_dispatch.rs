@@ -3583,6 +3583,10 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                if *slot == u32::MAX && self.hand_out_light_list_item(code, *ip, *upvalue) {
+                    *ip += 1;
+                    return Ok(());
+                }
                 if *slot == u32::MAX
                     && matches!(code.ops.get(*ip + 1), Some(OpCode::MakePair))
                     && (self.pair_takes_copied_topic(code, *ip, *name_idx)

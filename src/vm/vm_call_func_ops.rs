@@ -4381,7 +4381,7 @@ pub(crate) fn def_module_single_sig_body_ok_ignoring_state(def: &crate::ast::Fun
         pd.traits.iter().all(|t| {
             matches!(
                 t.as_str(),
-                "copy" | "rw" | "raw" | "readonly" | "required" | "encoded"
+                "copy" | "rw" | "raw" | "readonly" | "required" | "encoded" | "item" | "onearg"
             )
         })
     })

@@ -1,3 +1,4 @@
+use super::is_clause::TypeHeader;
 use super::*;
 
 use crate::ast::routine_trait::{self, ParentKind, RoutineTrait, TraitArgument};
@@ -264,30 +265,6 @@ fn hash_argument(input: &str) -> Option<(&str, Expr)> {
 }
 
 /// Record a custom `is` trait in both its source and executable forms.
-/// A built-in `is` trait of a package declaration (`is rw`, `is export`,
-/// `is repr(...)`, ...): never a parent. Any other `is NAME` without an
-/// argument may name a parent, which registration resolves or hands to a
-/// user `trait_mod:<is>` (`validate_class_parents`). Shared by the class and
-/// the grammar declarators, so `grammar G is _Parent` keeps its parent as
-/// `class C is _Parent` does (#21410).
-// Cost: O(1).
-pub(super) fn is_builtin_is_trait(name: &str) -> bool {
-    matches!(
-        name,
-        "rw" | "hidden"
-            | "export"
-            | "DEPRECATED"
-            | "default"
-            | "nodal"
-            | "raw"
-            | "required"
-            | "built"
-            | "cached"
-            | "repr"
-            | "open"
-    )
-}
-
 pub(super) fn parse_custom_is_trait<'a>(
     input: &'a str,
     name: &str,
@@ -869,18 +846,9 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     let (rest, _) = ws(rest)?;
 
     // Parent clauses in any order: `is Parent`, `does Role[...]`, `hides Parent`.
-    let mut is_hidden = false;
-    let mut class_is_rw = false;
+    let mut head = TypeHeader::default();
     let mut hidden_parents = Vec::new();
-    let mut parents = Vec::new();
     let mut does_parents = Vec::new();
-    let mut parent_args: Vec<(String, Vec<Expr>)> = Vec::new();
-    let mut is_repr: Option<String> = None;
-    let mut custom_traits: Vec<(String, Option<Expr>)> = Vec::new();
-    // The header traits as written, for a parse that keeps spellings.
-    let mut written: Vec<RoutineTrait> = Vec::new();
-    let mut is_export = false;
-    let mut export_tags: Vec<String> = Vec::new();
     let mut r = rest;
     loop {
         // A slang's own trait (`trait_mod:sym<for>`) is tried first (#13370).
@@ -888,103 +856,14 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             return Err(e);
         }
         if let Some(r2) = keyword("is", r) {
-            let (r2, _) = ws1(r2)?;
-            // Handle `is ::Foo` (indirect name lookup) — treat the
-            // `::Ident` as a parent name so that validation later
-            // produces X::Inheritance::UnknownParent.
-            let (r2, parent) = if let Some(stripped) = r2.strip_prefix("::") {
-                let (r3, ident_part) = qualified_ident(stripped)?;
-                (r3, format!("::{}", ident_part))
-            } else {
-                qualified_ident(r2)?
-            };
-            if parent == "hidden" {
-                is_hidden = true;
-                note_is(&mut written, &parent, None);
-            } else if parent == "unsigned" {
-                // `is unsigned`, like `is ctype<...>`, is a NativeHOW trait,
-                // not a parent (`native ulong is Int is unsigned { }`).
-                note_is(&mut written, &parent, None);
-                custom_traits.push((parent.clone(), None));
-                let (r2, _) = ws(r2)?;
-                r = r2;
-                continue;
-            } else if parent == "rw" {
-                if std::mem::replace(&mut class_is_rw, true) {
-                    crate::parser::stmt::decl::warn_duplicate_trait("rw", input);
-                }
-                note_is(&mut written, &parent, None);
-            } else if parent == "repr" {
-                let (r2, name) = repr_name(r2)?;
-                is_repr = name.or(is_repr);
-                r = r2;
-                continue;
-            } else if parent == "DEPRECATED" {
-                r = skip_deprecation(r2)?;
-                continue;
-            } else if parent == "export" {
-                // `class Foo is export` / `is export(:TAG, :TAG2)` — mark the
-                // class as importable. A bare `is export` uses the DEFAULT tag
-                // (also imported under `:ALL`); tagged forms capture each `:TAG`.
-                is_export = true;
-                push_export_tags(r2, &mut export_tags)?;
-                let r2 = skip_balanced_parens(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-                continue;
-            } else if parent.starts_with(|c: char| c.is_ascii_uppercase())
-                || parent.starts_with("::")
-            {
-                let (r2, bracket_suffix) = parse_optional_bracket_suffix(r2)?;
-                let (r2, ()) = parent_smiley(r2, &parent, &name, ParentKind::Is)?;
-                let full_name = format!("{}{}", parent, bracket_suffix);
-                if let Some(exprs) = parse_bracket_arg_exprs(bracket_suffix) {
-                    parent_args.push((full_name.clone(), exprs));
-                }
-                note_parent(&mut written, ParentKind::Is, &full_name, &parent_args);
-                parents.push(full_name);
-                r = r2;
-                let (r2, _) = ws(r)?;
-                r = r2;
-                continue;
-            }
-            // Unrecognized `is` trait with lowercase name — check for custom
-            // trait_mod:<is> dispatch with optional parenthesized argument, or
-            // treat as a potential parent class.
-            if !is_builtin_is_trait(&parent) {
-                if r2.starts_with(['<', '('])
-                    || (r2.starts_with('{') && circumfix_argument(r2).is_some())
-                {
-                    let (r3, ()) =
-                        parse_custom_is_trait(r2, &parent, &mut written, &mut custom_traits)?;
-                    let (r3, _) = ws(r3)?;
-                    r = r3;
-                    continue;
-                }
-                let (r2, bracket_suffix) = parse_optional_bracket_suffix(r2)?;
-                let full_name = format!("{}{}", parent, bracket_suffix);
-                if let Some(exprs) = parse_bracket_arg_exprs(bracket_suffix) {
-                    parent_args.push((full_name.clone(), exprs));
-                }
-                if bracket_suffix.is_empty() {
-                    note_is(&mut written, &parent, None);
-                } else {
-                    note_parent(&mut written, ParentKind::Is, &full_name, &parent_args);
-                }
-                parents.push(full_name);
-                r = r2;
-                let (r2, _) = ws(r)?;
-                r = r2;
-                continue;
-            }
-            r = skip_trait_value(r2)?;
+            r = head.is_clause(r2, &name, input)?;
             continue;
         }
         if let Some(r2) = super::super::will_complain::header_clause(
             r,
             "a class",
-            &mut written,
-            Some(&mut custom_traits),
+            &mut head.written,
+            Some(&mut head.custom_traits),
         )? {
             r = r2;
             continue;
@@ -997,10 +876,15 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             let (r2, ()) = parent_smiley(r2, &role_name, &name, ParentKind::Does)?;
             let full_name = format!("{}{}", role_name, bracket_suffix);
             if let Some(exprs) = parse_bracket_arg_exprs(bracket_suffix) {
-                parent_args.push((full_name.clone(), exprs));
+                head.parent_args.push((full_name.clone(), exprs));
             }
-            note_parent(&mut written, ParentKind::Does, &full_name, &parent_args);
-            parents.push(full_name.clone());
+            note_parent(
+                &mut head.written,
+                ParentKind::Does,
+                &full_name,
+                &head.parent_args,
+            );
+            head.parents.push(full_name.clone());
             does_parents.push(full_name);
             let (r2, _) = ws(r2)?;
             r = r2;
@@ -1013,15 +897,15 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             let (r2, bracket_suffix) = parse_optional_bracket_suffix(r2)?;
             let hidden_parent = format!("{}{}", parent, bracket_suffix);
             if let Some(exprs) = parse_bracket_arg_exprs(bracket_suffix) {
-                parent_args.push((hidden_parent.clone(), exprs));
+                head.parent_args.push((hidden_parent.clone(), exprs));
             }
             note_parent(
-                &mut written,
+                &mut head.written,
                 ParentKind::Hides,
                 &hidden_parent,
-                &parent_args,
+                &head.parent_args,
             );
-            parents.push(hidden_parent.clone());
+            head.parents.push(hidden_parent.clone());
             hidden_parents.push(hidden_parent);
             let (r2, _) = ws(r2)?;
             r = r2;
@@ -1029,6 +913,18 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         }
         break;
     }
+    let TypeHeader {
+        mut parents,
+        mut parent_args,
+        mut custom_traits,
+        is_rw: mut class_is_rw,
+        mut is_hidden,
+        repr: is_repr,
+        is_export,
+        export_tags,
+        mut written,
+        ..
+    } = head;
 
     super::package_syntax::require_definition(input, r, "class")?;
 

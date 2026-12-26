@@ -46,6 +46,10 @@ impl Compiler {
         chunk_compiler
             .declaring_scopes
             .extend(self.full_scope_chain());
+        self.seed_type_body_scopes(&mut chunk_compiler);
+        chunk_compiler
+            .class_body_types
+            .clone_from(&self.class_body_types);
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_role_code = self.in_role_code;
@@ -187,13 +191,17 @@ impl Compiler {
         chunk_compiler
             .type_aliases
             .extend(class_body_type_aliases.clone());
+        if self.type_body_scope.is_some() {
+            chunk_compiler.runs_in_type_body = true;
+            chunk_compiler.mark_scope_no_block();
+        }
         chunk_compiler
     }
 
     /// Compile parts of the class or role body `body` with `f`, the names the
-    /// body declares known to the `EVAL` calls in them.
+    /// body declares known to the `EVAL` calls in them, and its types known.
     // Cost: O(b), b = the body's top-level statements, plus `f`.
-    fn within_type_body_scope<R>(&mut self, body: &[Stmt], f: impl FnOnce(&Self) -> R) -> R {
+    fn within_type_body_scope<R>(&mut self, body: &[Stmt], f: impl FnOnce(&mut Self) -> R) -> R {
         let mut frame = super::lex_scope::ScopeFrame::new();
         for name in Self::package_body_runtime_lexical_names(body)
             .iter()
@@ -202,9 +210,71 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
-        let result = f(self);
+        let result = self.within_body_types(body, None, f);
         self.declaring_scopes.pop();
         result
+    }
+
+    /// The scope of the class body `body`: the variables it declares.
+    // Cost: O(b), b = the body's top-level statements.
+    fn type_body_frame(
+        body: &[Stmt],
+        name: Symbol,
+        decl_id: u64,
+    ) -> std::rc::Rc<super::lex_scope::ScopeFrame> {
+        let mut frame: super::lex_scope::ScopeFrame = crate::ast::scope_members(body)
+            .filter_map(|stmt| match stmt {
+                // An `our &f` is the package's: no slot or cell has it.
+                Stmt::VarDecl {
+                    name, is_our: true, ..
+                } if name.starts_with('&') => None,
+                Stmt::VarDecl { name, .. } => Some((name.clone(), None)),
+                _ => None,
+            })
+            .collect();
+        frame.type_body = Some(Self::type_body_tag(name, decl_id));
+        std::rc::Rc::new(frame)
+    }
+
+    /// `ScopeFrame::type_body` of the class or role `name`.
+    // Cost: O(l), l = the length of the name.
+    pub(super) fn type_body_tag(name: Symbol, decl_id: u64) -> String {
+        format!("{name}#{decl_id}")
+    }
+
+    /// Put `chunk`, the compiler of a part of the class body, in the scopes
+    /// the part is written in.
+    // Cost: O(s), s = scopes around the declaration.
+    fn seed_type_body_scopes(&self, chunk: &mut Compiler) {
+        let Some(body) = &self.type_body_scope else {
+            return;
+        };
+        chunk.enclosing_scopes = self.full_scope_chain();
+        chunk.enclosing_scopes.push(std::rc::Rc::clone(body));
+        chunk.enclosing_unit_root = self.unit_root_index();
+        chunk.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
+    }
+
+    /// Take over what the statements of a class body reach through `OUTER::`
+    /// outside the body.
+    // Cost: O(n), n = `ops`.
+    fn absorb_body_plan_captures(&mut self, ops: &[crate::opcode::ClassBodyOp]) {
+        use crate::opcode::ClassBodyOp as Op;
+        for op in ops {
+            let (chunk, hoist_chunk) = match op {
+                Op::ClassSub {
+                    chunk, hoist_chunk, ..
+                } => (chunk, hoist_chunk.as_ref()),
+                Op::CodeAlias { chunk, .. }
+                | Op::ProtoMethod { chunk, .. }
+                | Op::LeavePhaser { chunk, .. }
+                | Op::Other { chunk, .. } => (chunk, None),
+                Op::Attr { .. } | Op::Method | Op::Does { .. } | Op::TokenRule { .. } => continue,
+            };
+            for chunk in chunk.iter().chain(hoist_chunk) {
+                self.absorb_outer_captures(&chunk.code);
+            }
+        }
     }
 
     // Cost: O(n), n = size of `stmts`.
@@ -413,6 +483,9 @@ impl Compiler {
                 .then(|| self.declared_type_name(name.as_str(), self.decl_name_is_prequalified()))
                 .as_deref(),
         );
+        let saved_body_scope = self
+            .type_body_scope
+            .replace(Self::type_body_frame(body, *name, *decl_id));
         let attr_decls =
             self.within_type_body_scope(body, |compiler| compiler.compile_class_attr_decls(body));
         self.bubble_attr_decl_captures(&attr_decls);
@@ -487,6 +560,8 @@ impl Compiler {
         let mut body_plan = self.within_class_body_names(body, package_name.as_deref(), |c| {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
+        self.type_body_scope = saved_body_scope;
+        self.absorb_body_plan_captures(&body_plan);
         super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
         self.class_body_our_code_vars = saved_our_code_vars;
         self.fatalize_calls = saved_fatalize_calls;
@@ -1066,6 +1141,7 @@ impl Compiler {
                 let crate::opcode::DeclTraitArg::Compiled(chunk) = arg else {
                     continue;
                 };
+                self.absorb_outer_captures(&chunk.code);
                 let code = &chunk.code;
                 for sym in code
                     .free_var_writes
@@ -1163,6 +1239,14 @@ impl Compiler {
         };
         let trait_args = self.compile_decl_trait_args(custom_traits);
         let saved_constants = self.enter_type_body_constants(body, None);
+        let saved_body_scope = {
+            // The role's parameters are variables of its body.
+            let mut frame = (*Self::type_body_frame(body, *name, *decl_id)).clone();
+            for param in type_param_defs {
+                frame.entry(param.name.clone()).or_insert(None);
+            }
+            self.type_body_scope.replace(std::rc::Rc::new(frame))
+        };
         let attr_decls =
             self.within_type_body_scope(body, |compiler| compiler.compile_role_attr_decls(body));
         self.type_body_constants = saved_constants;
@@ -1263,6 +1347,12 @@ impl Compiler {
         let deferred_body_ops = self.within_body_types(body, storage_name.as_deref(), |c| {
             c.compile_role_deferred_body(body, &package_name, &type_params)
         });
+        self.type_body_scope = saved_body_scope;
+        for op in &deferred_body_ops {
+            if let Some(chunk) = &op.chunk {
+                self.absorb_outer_captures(&chunk.code);
+            }
+        }
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();

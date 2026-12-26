@@ -1111,6 +1111,7 @@ impl Interpreter {
             "__mutsu_cas_hash_elem" => self.builtin_cas_hash_elem(args),
             "__mutsu_atomic_pre_dec_var" => self.builtin_atomic_pre_dec_var(&args),
             "__mutsu_item_copies" => self.builtin_item_copies(&args),
+            "__mutsu_sorted_items" => self.builtin_sorted_items(&args),
             "__mutsu_hyper_prefix" => self.builtin_hyper_prefix(&args),
             "__mutsu_check_default_type" => self.builtin_check_default_type(args),
             "signal" => self.builtin_signal(&args),

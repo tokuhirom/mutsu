@@ -519,29 +519,30 @@ mod static_execution_tests {
         assert_eq!(literals, "tree");
     }
 
+    /// The tree of a rule does not tell each significant blank (the one that
+    /// ends a group, for example), so a rule runs from its text, which has a
+    /// `<.ws>` at each of them.
     #[test]
-    fn lowers_rule_declaration_whitespace_from_source_tree() {
-        let mut tree = RegexTree::parse_static("a b", true).expect("source tree");
+    fn leaves_a_rule_declaration_on_the_parser_path() {
+        let mut tree = RegexTree::parse_static("[a ]+", true).expect("source tree");
+        assert!(tree.lower_execution(false, false, false).is_some());
         tree.declaration_kind = Some(crate::regex_tree::RegexDeclKind::Rule);
-        let pattern = tree
-            .lower_execution(false, false, false)
+        assert!(tree.lower_execution(false, false, false).is_none());
+
+        let value = Value::regex(":ratchet [a <.ws>]+".to_string()).with_regex_source_tree(tree);
+        let parsed = Interpreter::new()
+            .parse_regex_value(&value)
             .expect("execution plan");
-        assert!(matches!(
-            pattern.tokens.as_slice(),
-            [
-                RegexToken {
-                    atom: RegexAtom::Literal('a'),
-                    ..
-                },
-                RegexToken {
-                    atom: RegexAtom::WsRule,
-                    ..
-                },
-                RegexToken {
-                    atom: RegexAtom::Literal('b'),
-                    ..
-                }
-            ]
-        ));
+        let [
+            RegexToken {
+                atom: RegexAtom::Group(group),
+                quant: RegexQuant::OneOrMore,
+                ..
+            },
+        ] = parsed.tokens.as_slice()
+        else {
+            panic!("one repeated group");
+        };
+        assert_eq!(group.tokens.len(), 2, "the atom and its whitespace");
     }
 }
