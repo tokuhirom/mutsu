@@ -864,7 +864,7 @@ impl Interpreter {
             if sigil == "@" {
                 crate::runtime::utils::coerce_to_array(raw_value)
             } else {
-                self.coerce_object_to_hash(raw_value)
+                self.coerce_object_to_hash(raw_value)?
             }
         } else {
             raw_value

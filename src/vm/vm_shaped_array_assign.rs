@@ -5,11 +5,11 @@
 //! keeps its element type; a plain `@a` takes what iterating `@b` yields.
 
 use super::*;
-use crate::value::ArrayData;
 use crate::value::shaped_array::{
     jagged_array_shape, mark_row_view, mark_shaped_array, shaped_array_iteration_leaves,
     shaped_array_shape,
 };
+use crate::value::{ArrayData, ArrayKind};
 
 impl Interpreter {
     /// The array `current` becomes when the shaped array `assigned` is
@@ -90,6 +90,11 @@ impl Interpreter {
                 copied.push(value);
                 continue;
             };
+            // Nobody assigned this element of an array of the same type.
+            if items.value_type.as_deref() == Some(ty) && items.hole_at(i) {
+                copied.push(self.typed_container_default(&level));
+                continue;
+            }
             // An element nobody assigned is an `Any`, which a typed array
             // refuses like any other value of that type.
             let value = if items.hole_at(i) && items.value_type.is_none() {
@@ -139,9 +144,24 @@ impl Interpreter {
             &ty.map(|ty| vec![ty]),
             &[Value::pair("shape".to_string(), shape)],
         )?;
-        match value {
+        // The declaration's own `Array.new(:shape(...))` has no elements.
+        match value.filter(|value| !is_unassigned_shape(value, dims)) {
             Some(value) => Ok(self.refill_shaped_array(&unset, value)?.unwrap_or(unset)),
             None => Ok(unset),
         }
     }
+}
+
+/// Whether `value` is an array of the shape `dims` with no element assigned.
+// Cost: O(E), E = elements.
+fn is_unassigned_shape(value: &Value, dims: &[usize]) -> bool {
+    fn unassigned(level: &Value) -> bool {
+        level.with_deref(|level| match level.view() {
+            ValueView::Array(items, ArrayKind::Shaped) => {
+                (0..items.len()).all(|i| items.hole_at(i) || unassigned(&items[i]))
+            }
+            _ => false,
+        })
+    }
+    value.with_deref(shaped_array_shape).as_deref() == Some(dims) && unassigned(value)
 }

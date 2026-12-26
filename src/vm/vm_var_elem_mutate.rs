@@ -40,7 +40,7 @@ impl Interpreter {
         viv_hash: bool,
     ) -> Result<(), RuntimeError> {
         if is_positional {
-            self.positional_store_index_on_top()?;
+            self.positional_store_index_on_top(None)?;
         }
         let key = self.stack.pop().unwrap_or(Value::NIL);
         let container = self.stack.pop().unwrap_or(Value::NIL);

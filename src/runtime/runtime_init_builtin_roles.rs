@@ -2,8 +2,8 @@
 //! `build_builtin_registry` (PR-A slice 4: roles live in the shared
 //! `Registry`, not an `Interpreter` field).
 //!
-//! Every one is empty-bodied except two interface roles whose required methods
-//! are stubs (`CompUnit::Repository`, `Distribution`). They are inserted
+//! Every one is empty-bodied except the interface roles, whose required methods
+//! are stubs (`STUBBED_ROLES`). They are inserted
 //! straight into the registry's sharded table: there is no staging map to
 //! convert.
 
@@ -16,15 +16,6 @@ use crate::ast::{Expr, Stmt};
 
 /// The empty-bodied built-in roles.
 const EMPTY_ROLES: &[&str] = &[
-    "Encoding",
-    // Rakudo exposes the streaming encoding interfaces as roles. The native
-    // dispatch table is still registered as a class-shaped entry, but user
-    // implementations must be able to compose these role names (for example
-    // Encoding::Emacs::Registry's SingleByteDecoder/SingleByteEncoder).
-    "Encoding::Decoder",
-    "Encoding::Encoder",
-    "Iterator",
-    "PredictiveIterator",
     "Iterable",
     "X::Control",
     // ADR-0029: role-shaped `X::` exception "namespaces". Measured against
@@ -92,12 +83,49 @@ const STUBBED_ROLES: &[(&str, &[&str])] = &[
     // Rakudo's CompUnit::Repository role requires exactly `id`, `need`, and
     // `loaded` (a class doing the role must implement those three). `load` is
     // NOT a required method.
-    ("CompUnit::Repository", &["id", "need", "loaded"]),
+    ("CompUnit::Repository", &["need", "loaded", "id"]),
     // Real Rakudo defines `Distribution` with required stub methods `meta`
     // and `content`; user distribution classes (e.g. `Zef::Distribution does
     // Distribution`) supply the implementations. Registering the role lets
     // such classes compose and lets `~~ Distribution` recognize them.
     ("Distribution", &["meta", "content"]),
+    ("Iterator", &["pull-one"]),
+    ("PredictiveIterator", &["count-only"]),
+    ("Awaitable", &["get-await-handle"]),
+    // Rakudo exposes the streaming encoding interfaces as roles. The native
+    // dispatch table is still registered as a class-shaped entry, but user
+    // implementations must be able to compose these role names (for example
+    // Encoding::Emacs::Registry's SingleByteDecoder/SingleByteEncoder).
+    ("Encoding", &["name", "encoder", "decoder"]),
+    ("Encoding::Encoder", &["encode-chars"]),
+    (
+        "Encoding::Decoder",
+        &[
+            "add-bytes",
+            "consume-available-chars",
+            "consume-all-chars",
+            "consume-exactly-chars",
+            "set-line-separators",
+            "consume-line-chars",
+            "is-empty",
+            "bytes-available",
+            "consume-exactly-bytes",
+        ],
+    ),
+    (
+        "CompUnit::PrecompilationUnit",
+        &[
+            "id",
+            "path",
+            "modified",
+            "dependencies",
+            "bytecode",
+            "checksum",
+            "source-checksum",
+            "bytecode-handle",
+            "close",
+        ],
+    ),
 ];
 
 /// An empty-bodied role with `methods`.

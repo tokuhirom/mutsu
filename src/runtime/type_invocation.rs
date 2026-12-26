@@ -138,12 +138,7 @@ impl Interpreter {
         };
         let (base, _) = crate::runtime::types::parse_coercion_type(name.as_str())?;
         let base = crate::type_smiley::strip_type_smiley(base);
-        let has_call_me = if self.types.has_role(base) {
-            self.types.role_has_method(base, "CALL-ME")
-        } else {
-            self.types.class_has_user_method(base, "CALL-ME")
-        };
-        if has_call_me {
+        if self.declares_call_me(base) {
             return Some(self.call_method_with_values(
                 Value::package(Symbol::intern(base)),
                 "CALL-ME",
@@ -157,6 +152,50 @@ impl Interpreter {
             Some(refused) => Err(refused),
             None => Ok(coercee_of(args)),
         })
+    }
+
+    /// Whether the class or role `name` has a `CALL-ME` of its own or of an
+    /// ancestor written in Raku.
+    // Cost: O(m), m = the class's MRO.
+    fn declares_call_me(&mut self, name: &str) -> bool {
+        if self.types.has_role(name) {
+            self.types.role_has_method(name, "CALL-ME")
+        } else {
+            self.types.class_has_user_method(name, "CALL-ME")
+        }
+    }
+
+    /// Call the definite type `name` (`Int:D("5")`, `(Foo:U)($x)`): the call of
+    /// the type without its smiley, whose answer has to be as definite as the
+    /// smiley says unless the type's own `CALL-ME` gave it. `None` when `name`
+    /// has no smiley or there is nothing to coerce.
+    // Cost: O(n), n = length of the type's name, plus the call.
+    pub(crate) fn call_definite_type(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (base, Some(smiley)) = crate::type_smiley::split_type_smiley(name) else {
+            return None;
+        };
+        if args.is_empty() {
+            return None;
+        }
+        let own_call = self.declares_call_me(base);
+        if !own_call && let Some(refused) = named_coercion_error(name, args) {
+            return Some(Err(refused));
+        }
+        let answer = self.vm_call_on_value(
+            Value::package(Symbol::intern(base)),
+            args.to_vec(),
+            None,
+        );
+        if own_call || smiley == '_' {
+            return Some(answer);
+        }
+        Some(answer.and_then(|answer| {
+            self.checked_coercion(name, name, &coercee_of(args), base, answer)
+        }))
     }
 
     /// `answer`, which `method` gave for coercing `source`, when it is of the
