@@ -211,7 +211,14 @@ impl Interpreter {
             ValueView::Array(
                 gc,
                 crate::value::ArrayKind::Array | crate::value::ArrayKind::List,
-            ) if gc.iter().all(plain) => gc.iter().cloned().collect(),
+            ) => {
+                // Another thread may restructure the source meanwhile.
+                let source = super::vm_list_assign_contents::private_source(&gc);
+                if !source.iter().all(plain) {
+                    return None;
+                }
+                source.iter().cloned().collect()
+            }
             _ if plain(v) => vec![v.clone()],
             _ => return None,
         };

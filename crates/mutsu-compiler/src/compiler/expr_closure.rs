@@ -799,7 +799,8 @@ impl Compiler {
         }
         if outer_positional
             && !matches!(value, Expr::IndexBindValue(_))
-            && let Some(cells) = super::list_item_cells::containers_source(target)
+            && let Some(cells) =
+                self.core_list_cells(target, super::list_item_cells::containers_source)
         {
             self.compile_expr_index_assign(&cells, index, value, outer_positional, spelling);
             return;
@@ -1093,13 +1094,13 @@ impl Compiler {
                 self.code.emit(OpCode::Pop);
             }
             let share_value = Self::element_share_bind_value(&name, index, value);
-            self.compile_expr(index);
             // `%h{$k} ~= rhs`: leave the element and the RHS unconcatenated so
             // the store can append in place (#9141).
             if share_value.is_none()
                 && let Some((seeded, rhs)) =
                     Self::index_concat_append_parts(target, index, value, outer_positional)
             {
+                self.compile_expr(index);
                 self.compile_expr(seeded);
                 self.compile_expr(rhs);
                 let name_idx = self.code.add_constant(Value::str(name));
@@ -1115,10 +1116,10 @@ impl Compiler {
                 );
                 return;
             }
-            match &share_value {
-                Some(bind_value) => self.compile_bind_index_value(bind_value),
-                None => self.compile_bind_index_value(value),
-            }
+            let stored = share_value.as_ref().unwrap_or(value);
+            self.compile_element_store_operands(index, value, |c| {
+                c.compile_bind_index_value(stored);
+            });
             let name_idx = self.code.add_constant(Value::str(name));
             self.emit_index_assign_named(
                 name_idx,
@@ -1146,12 +1147,10 @@ impl Compiler {
                 crate::gc::Gc::new(crate::value::ArrayData::new(flags)),
                 crate::value::ArrayKind::Array,
             ));
-            // Stack order: [value, idx_outermost, ..., idx_innermost]
-            self.compile_bind_index_value(value);
-            self.compile_expr(index); // outermost
-            for (idx_expr, _) in chain.iter().rev() {
-                self.compile_expr(idx_expr);
-            }
+            let inner: Vec<&Expr> = chain.iter().map(|(index, _)| *index).collect();
+            self.compile_chained_store_operands(&inner, index, value, |c| {
+                c.compile_bind_index_value(value);
+            });
             let target_slot = self.local_map.get(&name).copied();
             let name_idx = self.code.add_constant(Value::str(name));
             self.code.emit(OpCode::IndexAssignDeepNested {
@@ -1166,9 +1165,9 @@ impl Compiler {
             // `outer_positional` (the outermost subscript flag) is passed in
             // from the IndexAssign AST node. `inner_positional` is the inner
             // Index node's flag (the subscript closer to the variable).
-            self.compile_bind_index_value(value);
-            self.compile_expr(index);
-            self.compile_expr(inner_index);
+            self.compile_chained_store_operands(&[inner_index], index, value, |c| {
+                c.compile_bind_index_value(value);
+            });
             let target_slot = self.local_map.get(&name).copied();
             let name_idx = self.code.add_constant(Value::str(name));
             self.code.emit(OpCode::IndexAssignExprNested {
@@ -1322,14 +1321,13 @@ impl Compiler {
         is_positional: bool,
     ) {
         if let Some(var_name) = self.index_assign_target_name(target) {
-            if matches!(value, Expr::IndexBindValue(_)) {
-                self.compile_bind_index_value(value);
-            } else {
-                self.compile_expr(value);
-            }
-            for dim in dimensions {
-                self.compile_expr(dim);
-            }
+            self.compile_dimension_store_operands(&[], dimensions, value, |c| {
+                if matches!(value, Expr::IndexBindValue(_)) {
+                    c.compile_bind_index_value(value);
+                } else {
+                    c.compile_expr(value);
+                }
+            });
             let name_idx = self.code.add_constant(Value::str(var_name));
             self.code.emit(OpCode::MultiDimIndexAssign {
                 name_idx,
@@ -1349,13 +1347,10 @@ impl Compiler {
                 crate::value::ArrayKind::Array,
             ));
             // Stack: [value, prefix_innermost, ..., prefix_outermost, dim0, ...]
-            self.compile_expr(value);
-            for (idx_expr, _) in &chain {
-                self.compile_expr(idx_expr);
-            }
-            for dim in dimensions {
-                self.compile_expr(dim);
-            }
+            let prefix: Vec<&Expr> = chain.iter().map(|(index, _)| *index).collect();
+            self.compile_dimension_store_operands(&prefix, dimensions, value, |c| {
+                c.compile_expr(value);
+            });
             let name_idx = self.code.add_constant(Value::str(name));
             self.code.emit(OpCode::MultiDimIndexAssignNested {
                 name_idx,

@@ -467,7 +467,7 @@ impl Compiler {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
             }
         });
-        let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        let name_idx = self.add_method_name_constant(name, args);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         // Use CallMethod (non-mut) for read-only special variables like $!
@@ -711,6 +711,11 @@ impl Compiler {
             // hash (#19839): only the run time knows which it got.
             || matches!(target, Expr::MethodCall { name, args, .. }
                 if args.is_empty() && name.as_str() == "values")
+            // What a `$` variable lists: one value has no container there.
+            || matches!(target, Expr::MethodCall { target, name, args, .. }
+                if args.is_empty()
+                    && matches!(name.as_str(), "List" | "Seq" | "cache" | "flat")
+                    && matches!(target.peel_parens(), Expr::Var(_)))
     }
 
     /// A directly-written bare block argument (`{ ... }`), the only shape whose
@@ -1164,7 +1169,7 @@ impl Compiler {
                 .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             return;
         }
-        let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        let name_idx = self.add_method_name_constant(name, args);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         self.note_coercion_receiver(Some(&name.resolve()), args, target);
@@ -1332,7 +1337,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching `compile_expr_method_on_var`/`_generic`.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
@@ -1408,7 +1413,7 @@ impl Compiler {
         }
         let cells = resolved
             .contains("fix:<")
-            .then(|| super::list_item_cells::containers_source(target))
+            .then(|| self.core_list_cells(target, super::list_item_cells::containers_source))
             .flatten();
         let target = cells.as_ref().unwrap_or(target);
         // `$s<a b>».push(1)` creates the elements that do not exist.
@@ -1421,7 +1426,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
@@ -1468,7 +1473,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);

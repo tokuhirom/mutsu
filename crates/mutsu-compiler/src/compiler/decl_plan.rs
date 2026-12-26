@@ -49,12 +49,14 @@ impl Compiler {
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_closure_body = self.in_closure_body;
+        chunk_compiler.topic_is_outer = self.topic_is_outer;
         chunk_compiler.static_class_hidden = self.static_class_hidden;
         chunk_compiler.enclosing_package = Some(
             self.enclosing_package
                 .clone()
                 .unwrap_or_else(|| self.current_package.clone()),
         );
+        chunk_compiler.outer_routine_names = self.routine_names_here();
         chunk_compiler.set_current_package(self.current_package.clone());
         chunk_compiler.current_distribution = self.current_distribution.clone();
         chunk_compiler.last_source_line = self.last_source_line;
@@ -776,6 +778,10 @@ impl Compiler {
         let saved_static_code_vars = self.class_body_static_code_vars.clone();
         // A body `our &t` is assignable from a method body too (`&t = ...`
         // writes the package cell the body declaration shares, #19159).
+        let saved_native_attributes = std::mem::replace(
+            &mut self.native_attributes,
+            std::sync::Arc::new(Self::native_attributes_of(body)),
+        );
         let saved_method_our_code_vars = self.class_body_our_code_vars.clone();
         self.class_body_our_code_vars
             .extend(Self::body_our_code_var_names(body));
@@ -920,6 +926,7 @@ impl Compiler {
         }
         self.class_body_static_code_vars = saved_static_code_vars;
         self.class_body_our_code_vars = saved_method_our_code_vars;
+        self.native_attributes = saved_native_attributes;
         self.type_body_routine_names = saved_routine_names;
         keys
     }

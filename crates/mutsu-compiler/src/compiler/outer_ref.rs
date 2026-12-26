@@ -204,6 +204,16 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
     }
 }
 
+/// Whether `stmts` name a scope around them.
+// Cost: O(n), n = size of the tree.
+pub(super) fn names_outer_scope(stmts: &[Stmt]) -> bool {
+    let mut scan = OuterWriteScan::default();
+    for stmt in stmts {
+        scan.visit_stmt(stmt);
+    }
+    !scan.names.is_empty()
+}
+
 impl Compiler {
     /// Record the names `stmts` write through `OUTER::` (see
     /// [`Compiler::outer_write_names`]).
@@ -722,6 +732,13 @@ impl Compiler {
             depth: depth as u32,
         });
         true
+    }
+
+    /// Record that this code may reach `name` of the enclosing-frame scope
+    /// `scope`.
+    // Cost: O(c), c = captures recorded so far.
+    pub(super) fn capture_outer_name(&mut self, name: &str, scope: usize) {
+        self.outer_capture_key(name, scope, false);
     }
 
     /// Take over the captures of a body nested in this one, just compiled and

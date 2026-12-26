@@ -899,7 +899,8 @@ impl Interpreter {
             )
         } else {
             self.dispatch.discard_pending_call_arg_sources();
-            let site = site.with_arg_sources(arg_sources.map(std::sync::Arc::new));
+            let site =
+                site.with_arg_sources(arg_sources.map(crate::opcode::ArgSourceNames::shared));
             self.call_compiled_function_named(&cf, args, fns, def.package, def.name, &site)
         };
 

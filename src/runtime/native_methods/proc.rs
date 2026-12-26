@@ -48,11 +48,10 @@ pub(crate) fn proc_unsuccessful_sink_error(val: &Value) -> Option<RuntimeError> 
     // reports the underlying OS error in the message.
     let os_error = attrs
         .get("os-error")
-        .map(|v| v.to_string_value())
-        .filter(|s| !s.is_empty());
+        .and_then(|v| v.as_str().map(str::to_string));
     let msg = match &os_error {
         Some(oe) => format!(
-            "The spawned command '{command}' exited unsuccessfully (exit code: {exitcode}, signal: {signal}, OS error = {oe})"
+            "The spawned command '{command}' exited unsuccessfully (exit code: {exitcode}, signal: {signal})\n(OS error = {oe})"
         ),
         None => format!(
             "The spawned command '{command}' exited unsuccessfully (exit code: {exitcode}, signal: {signal})"
@@ -108,7 +107,7 @@ impl Interpreter {
         let keys: &[&str] = if new_pid != 0 {
             &["pid", "command", "out", "err", "exitcode", "signal"]
         } else {
-            &["exitcode", "signal"]
+            &["command", "exitcode", "signal", "os-error"]
         };
         for &key in keys {
             if let Some(v) = new_attrs.get(key) {

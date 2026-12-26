@@ -202,10 +202,7 @@ impl Interpreter {
             && let Some(names) = self.dispatch.call_arg_sources.take()
             && names.len() == args.len()
         {
-            let mut with_invocant = Vec::with_capacity(names.len() + 1);
-            with_invocant.push(None);
-            with_invocant.extend(names.iter().cloned());
-            self.dispatch.call_arg_sources = Some(std::sync::Arc::new(with_invocant));
+            self.dispatch.call_arg_sources = Some(std::sync::Arc::new(names.with_invocant()));
         }
         self.vm_call_on_value(found, call_args, None)
     }

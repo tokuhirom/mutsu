@@ -939,11 +939,15 @@ impl Compiler {
                     // argument gets the mark but no raw copy, which nothing
                     // here would consume.
                     let container_decl = name.starts_with('@') || name.starts_with('%');
-                    let mut raw_init_pending = container_decl
+                    // A declaration without an initializer has nothing to feed
+                    // it: `f (my @x is C), 1` starts with an empty `C`.
+                    let mut raw_init_pending = has_initializer
+                        && container_decl
                         && custom_traits
                             .iter()
                             .any(|(t, a)| a.is_none() && Self::is_type_named_trait(t));
-                    if container_decl
+                    if has_initializer
+                        && container_decl
                         && custom_traits
                             .iter()
                             .any(|(t, _)| Self::is_type_named_trait(t))
@@ -1992,7 +1996,8 @@ impl Compiler {
                     continue;
                 }
                 // `f($buf.list[0])` hands over the element's container.
-                let cells = super::list_item_cells::element_of_containers(arg);
+                let cells =
+                    self.core_list_cells(arg, super::list_item_cells::element_of_containers);
                 let arg = cells.as_ref().unwrap_or(arg);
                 // The parser's callsite-line marker (`c()`) is a constant
                 // named Pair: load it whole instead of building it with
@@ -2099,7 +2104,8 @@ impl Compiler {
                     continue;
                 }
                 // `f($buf.list[0])` hands over the element's container.
-                let cells = super::list_item_cells::element_of_containers(arg);
+                let cells =
+                    self.core_list_cells(arg, super::list_item_cells::element_of_containers);
                 let arg = cells.as_ref().unwrap_or(arg);
                 if matches!(arg, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
                 {

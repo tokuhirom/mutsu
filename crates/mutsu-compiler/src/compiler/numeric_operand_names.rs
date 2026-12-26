@@ -48,7 +48,9 @@ impl Compiler {
         // assigned it: only what the topic aliases names it.
         if name == "_"
             && (self.inline_callback_topic
-                || (self.in_closure_body && !self.local_map.contains_key("_")))
+                || (self.in_closure_body
+                    && !self.topic_is_outer
+                    && !self.local_map.contains_key("_")))
             && !self.code.ops.iter().any(|op| {
                 matches!(op, OpCode::SetGlobal(idx, _)
                     if self.code.constants[*idx as usize].as_str() == Some("_"))
