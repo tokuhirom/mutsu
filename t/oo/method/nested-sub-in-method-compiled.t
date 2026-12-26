@@ -70,5 +70,5 @@ class Scoped {
 is Scoped.new.secret-holder(), 42, 'nested sub is callable inside its method';
 # A method-nested sub must not leak into the enclosing (global) scope —
 # see news/2026-08/nested-sub-in-method-does-not-leak.md.
-my $leaked = try { secret() };
+my $leaked = try EVAL 'secret()';
 nok $leaked.defined, 'nested sub inside a method does not leak out of the method';

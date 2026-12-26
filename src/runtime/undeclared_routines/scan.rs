@@ -25,7 +25,7 @@
 //! phaser-reordered tree, where declarations have been hoisted and the order
 //! is gone, so it takes every term as declared everywhere.
 
-use crate::ast::{AssignOp, CallArg, Expr, ParamDef, Stmt};
+use crate::ast::{AssignOp, CallArg, Expr, LitView, ParamDef, Stmt};
 use crate::ast_visit::{
     NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_regex_tree,
     walk_stmt, walk_stmts,
@@ -453,6 +453,16 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             } if !self.eval => {
                 if conditional::imports_no_routines(module) {
                     // Nothing imported.
+                } else if module == "experimental" && !tags.iter().any(|tag| tag == "macros") {
+                    // `:pack` alone brings in routines.
+                    if tags.iter().any(|tag| tag == "pack") {
+                        self.declare_routine("pack");
+                        self.declare_routine("unpack");
+                    }
+                } else if module == "Test" && *site == 0 {
+                    // mutsu's own: its routines are known without a `use`
+                    // (`is_test_function_name`), but for this one.
+                    self.declare_routine("exit-ok");
                 } else if self.current.is_none() && *site != 0 {
                     // The parse loaded it: the interpreter that did knows
                     // what it imports (#21406).
@@ -472,12 +482,6 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                     }
                 }
             }
-            // A language version brings in routines of its revision
-            // (`use v6.e.PREVIEW` has `nano`), which the check does not know.
-            Stmt::LanguageVersion { .. } if !self.eval => match self.current {
-                Some(frame) => self.frames[frame].opaque_imports = true,
-                None => self.bail = true,
-            },
             // The names a module of this unit exports are known (#24122): its
             // routines are declared unit-wide, its terms from here on.
             Stmt::Import { module, tags, .. }
@@ -491,7 +495,17 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                     self.declare_routine(routine);
                 }
             }
-            Stmt::No { .. } | Stmt::Need { .. } | Stmt::Import { .. } if !self.eval => self.bail = true,
+            // `no strict` and `need Test` bring in nothing.
+            Stmt::No { module, .. }
+                if crate::runtime::begin_prologue::is_known_pragma_name(module)
+                    || module.starts_with("MONKEY") => {}
+            Stmt::Need { module, .. } if module == "Test" => {}
+            // What `need Foo` merges (its `our` routines) is not known here.
+            Stmt::Need { .. } if !self.eval => match self.current {
+                Some(frame) => self.frames[frame].opaque_imports = true,
+                None => self.bail = true,
+            },
+            Stmt::No { .. } | Stmt::Import { .. } if !self.eval => self.bail = true,
             Stmt::Import { .. } => {
                 // An EVAL import may bind routines unknown to the parser.
                 if let Some(frame) = self.current {
@@ -603,6 +617,13 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.visit_stmts(body);
                 self.visit_expr(iterable);
             }
+            // `my class A { ... } for 1, 2`: the loop's body declares it again.
+            Stmt::NestedTypeShells(shells) => {
+                for shell in shells.iter().filter(|shell| shell.packages.is_empty()) {
+                    self.declare_lexical_type(&shell.decl);
+                    self.lexical_type = None;
+                }
+            }
             // The keys of an enum are terms from the declaration on.
             Stmt::EnumDecl {
                 variants, is_my, ..
@@ -615,6 +636,9 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 }
                 walk_stmt(self, stmt);
                 self.enum_keys.clear();
+                if !self.eval && !crate::parser::enum_value_names_are_complete(variants) {
+                    self.bail = true;
+                }
             }
             // A bare lowercase identifier standing alone as a whole statement
             // (`dead;`) is, syntactically, the exact same "no-args routine
@@ -684,6 +708,20 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             && let Some(routine) = name.strip_prefix('&')
         {
             self.record_code_var(routine);
+        }
+        // `OUR::<foo> := ...` declares `foo`, `OUR::{$name} := ...` anything.
+        if let Expr::IndexAssign { target, index, .. } = expr
+            && matches!(target.as_ref(), Expr::PseudoStash(_))
+        {
+            match index.as_ref() {
+                Expr::Literal(name) | Expr::LiteralSrc(name, _) => {
+                    if let LitView::Str(name) = name.view() {
+                        self.declare(name);
+                    }
+                }
+                _ if !self.eval => self.bail = true,
+                _ => {}
+            }
         }
         // `&name` names the routine `name` as a value: rakudo rejects an
         // undeclared one at CHECK time like a call (`say &nosuch` is

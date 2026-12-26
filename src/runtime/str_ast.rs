@@ -212,7 +212,8 @@ impl<'ast> crate::ast_visit::Visit<'ast> for NestedUse {
 fn str_ast_unit_check(
     stmts: &[crate::ast::Stmt],
 ) -> Result<(), crate::ast::parse_failure::ParseFailure> {
-    crate::runtime::undeclared_routines::check_terms_in_source_order(stmts).map_err(Into::into)
+    crate::runtime::undeclared_routines::check_terms_in_source_order(stmts, |_| false)
+        .map_err(Into::into)
 }
 
 impl Interpreter {
