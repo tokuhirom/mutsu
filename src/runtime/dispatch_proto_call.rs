@@ -437,6 +437,12 @@ impl Interpreter {
             if !seen_fps.insert(fp) {
                 continue; // duplicate
             }
+            if candidates
+                .iter()
+                .any(|(_, other)| self.yields_to_default(cand, other, args).unwrap_or(false))
+            {
+                continue;
+            }
             // A probe of the candidates `nextsame` may reach later: rakudo runs
             // their `where` only when the chain gets there, so one that dies
             // here does not fail the call that already has its winner.
