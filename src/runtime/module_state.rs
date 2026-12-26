@@ -655,6 +655,11 @@ pub(crate) struct ModuleState {
     /// its exports are registered but imported nowhere, so an exported
     /// `MAIN` must not become the program's MAIN.
     pub(crate) loading_without_import: bool,
+    /// True from a repository's `need`/`load` until the load it asked for
+    /// starts: that load merges its GLOBAL into nobody
+    /// (`Interpreter::merge_needed_module`). The load takes the flag, so the
+    /// modules the unit itself uses are merged into it as usual.
+    pub(crate) repository_need: bool,
     /// Stack of snapshots for lexical import scoping.
     /// Each entry saves (function_keys, class_names, newline_mode, strict_mode, fatal_mode)
     /// before a block with `use`.
@@ -1022,6 +1027,7 @@ impl ModuleState {
             export_hook_importer_envs: Vec::new(),
             suppress_exports: false,
             loading_without_import: false,
+            repository_need: false,
             import_scope_stack: Vec::new(),
             use_attach_depth: None,
             imported_routine_aliases: Default::default(),
@@ -1134,6 +1140,7 @@ impl ModuleState {
             export_hook_importer_envs: Vec::new(),
             suppress_exports: false,
             loading_without_import: false,
+            repository_need: false,
             import_scope_stack: Vec::new(),
             use_attach_depth: None,
             imported_routine_aliases: self.imported_routine_aliases.clone(),
