@@ -113,9 +113,13 @@ impl Interpreter {
         &mut self,
         stage: &crate::value::HyperStage,
     ) -> Result<Vec<Value>, RuntimeError> {
+        let Some((items, is_hyper)) = hyper_seq_body(&stage.source) else {
+            // `@a.grep(&f, :k)`.
+            self.reify_map_grep_seq(&stage.source)?;
+            let found = self.grep_now(stage.source.clone(), &stage.args)?;
+            return Ok(crate::runtime::utils::value_to_list(&found));
+        };
         self.reify_map_grep_seq(&stage.source)?;
-        let (items, is_hyper) = hyper_seq_body(&stage.source)
-            .ok_or_else(|| RuntimeError::new("map/grep on a non-hyper sequence"))?;
         let args = stage.args.clone();
         // `:k`, `:kv`, `:p` need the index within the whole sequence, which a
         // batch does not know.

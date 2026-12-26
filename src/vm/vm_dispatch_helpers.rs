@@ -75,13 +75,17 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Junction { .. })
             || matches!(right.view(), ValueView::Junction { .. })
         {
-            return self.eval_reduction_op_with_junctions(op.leaf(), left.clone(), right.clone());
+            return self.eval_infix_with_junctions(op, left.clone(), right.clone());
         }
         // The Unicode operator aliases (∘→o, ×→*, ÷→/, −(U+2212)→-, ≤→<=,
         // ≥→>=, ≠→!=) were folded to their ASCII forms when the spelling was
         // decoded, so `[×]`, `»×»` and `Z×` all reach the tables below under
         // the same key a plain infix does.
         let normalized_op = op.canonical();
+        // An operand's own `Str` needs the interpreter, too.
+        if matches!(normalized_op, "~&" | "~|" | "~^") {
+            return self.str_bitwise_values(normalized_op, left.clone(), right.clone());
+        }
         // `=~=` needs $*TOLERANCE (self), so the static reduction table cannot
         // host it (and its `op=` catch-all would mis-strip it to `=~`).
         if normalized_op == "=~=" || normalized_op == "\u{2245}" {
@@ -595,6 +599,8 @@ impl Interpreter {
         // numifies to its zero (#9359).
         let left = self.warn_uninitialized_numeric_operand(left, 0)?;
         let right = self.warn_uninitialized_numeric_operand(right, 1)?;
+        let left = crate::builtins::arith::datetime_as_num(left);
+        let right = crate::builtins::arith::datetime_as_num(right);
         let (left, right) = self.coerce_numeric_bridge_pair(left, right)?;
         Ok(
             match crate::vm::vm_comparison_ops::failure_operand(&left, &right) {
@@ -1652,9 +1658,9 @@ impl Interpreter {
     }
 
     /// Thread a reduction operator through junctions.
-    fn eval_reduction_op_with_junctions(
+    fn eval_infix_with_junctions(
         &mut self,
-        op: &str,
+        op: crate::compiled_operator::InfixRef<'_>,
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
@@ -1663,7 +1669,7 @@ impl Interpreter {
             let results: Result<Vec<Value>, RuntimeError> = values
                 .iter()
                 .cloned()
-                .map(|v| self.eval_reduction_op_with_junctions(op, v, right.clone()))
+                .map(|v| self.eval_infix_with_junctions(op, v, right.clone()))
                 .collect();
             return Ok(Value::junction(kind, results?));
         }
@@ -1672,13 +1678,13 @@ impl Interpreter {
             let results: Result<Vec<Value>, RuntimeError> = values
                 .iter()
                 .cloned()
-                .map(|v| self.eval_reduction_op_with_junctions(op, left.clone(), v))
+                .map(|v| self.eval_infix_with_junctions(op, left.clone(), v))
                 .collect();
             return Ok(Value::junction(kind, results?));
         }
-        let normalized_op = if op == "\u{2218}" { "o" } else { op };
-        self.run_lazy_set_operands(normalized_op, &left, &right)?;
-        Interpreter::apply_reduction_op(normalized_op, &left, &right)
+        // An eigenstate is an operand like any other: an object is asked for
+        // its number, and a text that is none is refused.
+        self.eval_infix_leaf(op, &left, &right)
     }
 
     /// [`Interpreter::run_unread_set_operands`] when `op` is a set operator.
@@ -1731,7 +1737,7 @@ pub(super) fn value_needs_stringy_bridge(value: &Value) -> bool {
     matches!(
         value.view(),
         ValueView::Instance { .. } | ValueView::Package(_)
-    )
+    ) || value.is_regex_shape()
 }
 
 /// `Real.Bridge` for the built-in numeric types is `self.Num`; `Num.Bridge`

@@ -8842,6 +8842,11 @@ pub struct CompiledCode {
     /// `unit module M; class R { }` is `M::R`, whatever `R` the program around
     /// the running call declares (#24231, #24597).
     pub written_type_words: Vec<(u32, String)>,
+    /// The packages a scope around this chunk's frame declares and a qualified
+    /// name of the chunk starts with, each with its full name: `P\0<id>` for a
+    /// `my package P`, `P` for a plain one. The scope that calls the code may
+    /// declare another `P` (#24689).
+    pub written_packages: Vec<(Symbol, Symbol)>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -11158,6 +11163,7 @@ impl CompiledCode {
             method_fatal_pragma: false,
             return_written_type: None,
             written_type_words: Vec::new(),
+            written_packages: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,

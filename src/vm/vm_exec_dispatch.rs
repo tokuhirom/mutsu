@@ -968,7 +968,10 @@ impl Interpreter {
                 }
                 // A qualified variable of a package not merged here stores
                 // into its own, autovivified store (#13942).
-                if let Some(key) = self.unmerged_package_var_key(code.const_sym(*name_idx)) {
+                if let Some(key) = self
+                    .unmerged_package_var_key(code.const_sym(*name_idx))
+                    .or_else(|| self.nested_package_var_key(code.const_sym(*name_idx)))
+                {
                     name = key.as_str().to_string();
                 }
                 // Outer-lexical write fallback (symmetric with the GetGlobal read
@@ -1864,7 +1867,7 @@ impl Interpreter {
                         && constraint != "Nil"
                         && self.var_default(&name).is_none()
                     {
-                        if !self.vardecl_context().get() && self.is_definite_constraint(&constraint)
+                        if !self.vardecl_context().get() && self.constraint_refuses_nil(&constraint)
                         {
                             let nominal = loan_env!(
                                 self,
@@ -1973,7 +1976,19 @@ impl Interpreter {
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
                     let mut seen = std::collections::HashSet::new();
-                    while seen.insert(resolved_source.clone()) {
+                    // A source slot that holds a cell is bound by that cell. The
+                    // alias record names the variable it was bound FROM, which may
+                    // have been rebound since: `my $old := $x; $x := 5; $x := $old`
+                    // would bind `$x` to itself (#24704).
+                    let source_slot_holds_cell =
+                        crate::vm::vm_local_cell_adoption::bind_source_local_slot(
+                            code,
+                            bind_source_slot,
+                            source_name,
+                        )
+                        .and_then(|idx| self.locals.get(idx))
+                        .is_some_and(Value::is_container_ref);
+                    while !source_slot_holds_cell && seen.insert(resolved_source.clone()) {
                         let key = crate::runtime::sigilless_alias_key(&resolved_source);
                         let Some(ValueView::Str(next)) = self.env().get_sym(key).map(Value::view)
                         else {
@@ -5609,20 +5624,33 @@ impl Interpreter {
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    let below = self.stack.len().saturating_sub(1);
+                    let count = self
+                        .stack
+                        .last()
+                        .and_then(super::vm_one_item_subscript::slice_length);
+                    let deleted = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
                             vm.with_key_site(code, *ip, 0, |vm| {
                                 vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
                             })
                         })
-                    })?;
+                    });
+                    self.answer_refused_removal(deleted, below, count)?;
                     self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 }
                 *ip += 1;
             }
             // Cost: O(1) amortized for a single index/key; O(k) for a slice, k = indices.
             OpCode::DeleteIndexExpr(kind) => {
-                self.with_key_site(code, *ip, 0, |vm| vm.exec_delete_index_expr_op(*kind))?;
+                let below = self.stack.len().saturating_sub(2);
+                let count = self
+                    .stack
+                    .last()
+                    .and_then(super::vm_one_item_subscript::slice_length);
+                let deleted =
+                    self.with_key_site(code, *ip, 0, |vm| vm.exec_delete_index_expr_op(*kind));
+                self.answer_refused_removal(deleted, below, count)?;
                 *ip += 1;
             }
             // Cost: O(d), d = indices (a shaped array's shape lookup is O(d) too, see array_depth).
@@ -7232,6 +7260,11 @@ impl Interpreter {
             // Cost: O(m), m = package name bytes.
             OpCode::RegisterPackage { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                self.types.note_declaring_package(
+                    &name,
+                    Symbol::intern(&name),
+                    self.current_package_sym(),
+                );
                 self.types.shadow_suppressed_type_with_package(&name);
                 let pkg_val = Value::package(Symbol::intern(&name));
                 if !self.qualified_identity_binding_is_redundant(&name, &name) {

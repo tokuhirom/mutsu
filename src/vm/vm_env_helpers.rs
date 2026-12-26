@@ -2113,6 +2113,16 @@ impl Interpreter {
             self.env_mut().insert_sym(key, value);
             return;
         }
+        if let Some(key) = self.nested_package_var_key(sym) {
+            self.set_env_with_main_alias_inner(
+                key.as_str(),
+                Some(key),
+                value,
+                fresh_binding,
+                routine_own,
+            );
+            return;
+        }
         // `$PROCESS::OUT` maps to the sigilless `*OUT`: a write to the process
         // stash, which every thread reads — including one already running
         // (ADR-11318, #11318). It is mirrored into this env below (the pseudo-
