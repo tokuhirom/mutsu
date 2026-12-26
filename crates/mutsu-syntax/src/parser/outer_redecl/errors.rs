@@ -28,9 +28,11 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
         ScopeDiagnostic::LiteralType(literal) => build_literal_type_error(*literal),
         ScopeDiagnostic::AttributeDefault(default) => build_attribute_default_error(*default),
         ScopeDiagnostic::NativeDefault(default) => build_native_default_error(*default),
-        ScopeDiagnostic::RedeclaredSymbol(symbol, line) => {
+        ScopeDiagnostic::RedeclaredSymbol(symbol, line, at) => {
             let message = format!("Redeclaration of symbol '{symbol}'.");
-            build_redeclaration_error(&symbol, "symbol", "", message, line)
+            let mut err = build_redeclaration_error(&symbol, "symbol", "", message, line);
+            point_at(&mut err, at);
+            err
         }
         ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line) => {
             let postfix = "as a placeholder parameter";

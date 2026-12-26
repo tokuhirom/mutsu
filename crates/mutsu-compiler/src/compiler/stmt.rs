@@ -4485,7 +4485,9 @@ impl Compiler {
                     self.compile_stmt(s);
                 }
             }
-            Stmt::Phaser { body, .. } if self.emit_block_placeholder_die(body) => {}
+            Stmt::Phaser {
+                kind, bare, body, ..
+            } if !kind.shares_parameters(*bare) && self.emit_block_placeholder_die(body) => {}
             // --- Phaser (BEGIN/CHECK/INIT) ---
             // These are extracted before compilation by extract_check_init_phasers()
             // and run in the correct order. If one remains (e.g. inside a sub body),
@@ -5470,7 +5472,7 @@ impl Compiler {
                     self.code.my_declared_enum_sym.insert(sym);
                     self.hide_term(variant);
                 }
-                let idx = self.code.add_stmt(stmt.clone());
+                let idx = self.code.add_stmt(self.with_known_enum_values(stmt));
                 self.code.emit(OpCode::RegisterEnum(idx));
                 self.emit_enum_traits(stmt, None);
             }
@@ -5966,7 +5968,7 @@ impl Compiler {
                 // (extracted from the enclosing block's statement list by
                 // `compile_phaser_block_scope` before `compile_stmt` ever
                 // sees the wrapping `Stmt::Phaser`), so the check lives here.
-                if compiler.emit_block_placeholder_die(body) {
+                if !bare && compiler.emit_block_placeholder_die(body) {
                     continue;
                 }
                 compiler.compile_phaser_body_value(body, *bare);
@@ -5993,7 +5995,7 @@ impl Compiler {
             {
                 // ADR-0048 Phase 2: `POST {}` does not take a signature in
                 // raku — same reasoning as `compile_pre_phasers` above.
-                if compiler.emit_block_placeholder_die(body) {
+                if !bare && compiler.emit_block_placeholder_die(body) {
                     continue;
                 }
                 compiler.compile_phaser_body_value(body, *bare);

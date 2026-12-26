@@ -7,6 +7,25 @@ use crate::value::ValueMap;
 use std::collections::HashMap;
 
 impl RuntimeError {
+    /// `X::PoisonedAlias` for the bare key `name` of several enums of a scope,
+    /// the last of which is `enum_name`.
+    // Cost: O(n), n = length of the names.
+    pub fn poisoned_enum_alias(name: &str, enum_name: &str) -> Self {
+        // A `my` enum's name carries its declaration site: name it as written.
+        let enum_name = crate::value::type_arg_display_name(enum_name).into_owned();
+        let message = format!(
+            "Cannot directly use poisoned alias '{name}' because it was declared by \
+             several enums. Please access it via explicit package name like: \
+             '{enum_name}::{name}'"
+        );
+        let mut attrs = ValueMap::default();
+        attrs.insert("message".to_string(), Value::str(message));
+        attrs.insert("alias".to_string(), Value::str(name.to_string()));
+        attrs.insert("package-name".to_string(), Value::str(enum_name));
+        attrs.insert("package-type".to_string(), Value::str("enum".to_string()));
+        Self::typed("X::PoisonedAlias", attrs)
+    }
+
     /// X::Syntax::Number::RadixOutOfRange - a radix outside 2..36, either in a
     /// `:45<abcd>` literal (compile time) or in `.parse-base(45)` (run time).
     /// rakudo's message IS `Radix {radix} out of range (allowed: 2..36)` for

@@ -187,12 +187,9 @@ impl crate::runtime::type_state::TypeState {
                 Some(package) if !crate::qualified::is_global_package(package) => {
                     crate::qualified::qualified(package, Symbol::intern(&decl.name)).resolve()
                 }
-                // A core type's name goes by the enum's site (#24384).
-                _ if crate::ast::core_named_type::is_core_type_name(&decl.name) => {
-                    self.enum_storage_key(decl.name.clone(), true, decl.decl_id)
-                }
                 _ => decl.name.clone(),
             };
+            let key = self.enum_storage_key(key, true, decl.decl_id);
             let variants: Vec<(String, EnumValue)> = decl
                 .variants
                 .iter()

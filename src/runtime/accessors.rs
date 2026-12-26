@@ -1009,7 +1009,11 @@ impl crate::runtime::type_state::TypeState {
             return Some(name.to_string());
         }
         let suffix = format!("::{name}");
-        let mut hits = enums.keys().filter(|k| k.ends_with(&suffix));
+        // A `my enum` has its site in its key (`M::E\0<id>`).
+        let mut hits = enums.keys().filter(|k| {
+            let source = k.split_once('\u{0}').map_or(k.as_str(), |(source, _)| source);
+            source.ends_with(&suffix) || (source == name && source.len() < k.len())
+        });
         let first = hits.next()?;
         hits.next().is_none().then(|| first.clone())
     }

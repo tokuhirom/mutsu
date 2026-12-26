@@ -404,6 +404,12 @@ impl Interpreter {
             return Err(crate::runtime::role_our_scope_check::our_scope_in_role(decl));
         }
         let type_param_defs = &*self.resolve_role_type_params(type_param_defs)?;
+        if crate::runtime::method_type_decls::methods_declare_types(method_decls) {
+            self.types
+                .registry_mut()
+                .classes_with_method_type_decls
+                .insert(name.to_string());
+        }
 
         // If this is a stub declaration (body is `...`, `!!!`, or `???`)
         // and a real (non-stub) role already exists under this name, treat
