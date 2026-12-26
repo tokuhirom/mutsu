@@ -6,7 +6,7 @@ use Test;
 plan 25;
 
 sub worries(Str $code) {
-    my $file = $*TMPDIR.add("useless-has-{$*PID}-{(^1e9).pick}.raku");
+    my $file = $*TMPDIR.add("useless-has-{$*PID}-{$++}.raku");
     LEAVE .unlink with $file;
     $file.spurt: $code;
     my $proc = run $*EXECUTABLE, $file, :out, :err;
