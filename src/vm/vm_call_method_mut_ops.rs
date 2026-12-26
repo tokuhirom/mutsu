@@ -683,8 +683,7 @@ impl Interpreter {
             && let Some(result) = self.try_plain_method_early_lane(
                 code,
                 crate::vm::vm_value_helpers::const_str(code, target_name_idx),
-                name.raw,
-                name.sym,
+                name,
                 arity as usize,
                 arg_sources_idx,
             )
@@ -743,6 +742,7 @@ impl Interpreter {
         // one allocation rather than cloning the vector and every name in it.
         self.dispatch
             .set_pending_call_arg_sources_shared(arg_sources.clone());
+        self.note_native_method_args(&name, arity);
         // Elements appended to a NATIVE integer array store through the native
         // slot, so each one wraps to the element width exactly as an assignment
         // does (`my uint8 @e; @e.push(1, 300, 2)` stores 1, 44, 2). Done here,

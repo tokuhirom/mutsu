@@ -198,7 +198,6 @@ pub(crate) fn lazy(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
         crate::value::LazyList {
             fixtures: None,
             origin: None,
-            body: crate::value::LazyList::no_body(),
             env,
             cache: std::sync::Mutex::new(Some(items)),
             generation_state: std::sync::Mutex::new(None),
@@ -254,7 +253,6 @@ fn retag_lazy_list(list: &crate::value::LazyList) -> Value {
     Value::lazy_list(crate::gc::Gc::new(crate::value::LazyList {
         fixtures: None,
         origin: list.origin,
-        body: list.body.clone(),
         env,
         cache: std::sync::Mutex::new(cache),
         // The producer's own trailing history: a closure sequence generates its

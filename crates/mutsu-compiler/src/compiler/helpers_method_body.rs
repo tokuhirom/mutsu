@@ -140,6 +140,7 @@ impl Compiler {
         // A routine of the block or routine body around the type is that
         // scope's `&name` binding for the method, as for a closure there.
         method_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        method_compiler.outer_routine_names = self.routine_names_here();
         Self::note_param_chunk_lexsubs(&mut method_compiler, param_defs);
         // An enclosing `my &infix:<op>` is the operator a method body's `op`
         // resolves to (#22172).
@@ -190,6 +191,7 @@ impl Compiler {
             }),
         );
         method_compiler.class_body_static_code_vars = self.class_body_static_code_vars.clone();
+        method_compiler.native_attributes = std::sync::Arc::clone(&self.native_attributes);
         method_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
         method_compiler.variables_pragma = self.variables_pragma;
         // A `my class NAME` shadowing an outer `constant NAME` is what a bare

@@ -28,6 +28,15 @@ impl NativeKind {
         }
     }
 
+    // Cost: O(1).
+    fn name(self) -> &'static str {
+        match self {
+            Self::Int => "int",
+            Self::Uint => "uint",
+            Self::Num => "num",
+        }
+    }
+
     /// Whether the infix `op` over two operands of this kind gives a native
     /// value of it.
     // Cost: O(1).
@@ -52,6 +61,52 @@ impl NativeKind {
 }
 
 impl Compiler {
+    /// The natively typed attributes a type body declares, as
+    /// `native_attributes` keeps them.
+    // Cost: O(s), s = the body's top-level statements.
+    pub(super) fn native_attributes_of(body: &[Stmt]) -> HashMap<String, String> {
+        crate::ast::scope_members(body)
+            .filter_map(|stmt| match stmt {
+                Stmt::HasDecl {
+                    name,
+                    sigil,
+                    type_constraint: Some(ty),
+                    ..
+                } if crate::native_types::is_native_array_element_type(ty) => {
+                    let key = match sigil {
+                        '$' => format!("!{name}"),
+                        '@' => format!("@!{name}"),
+                        _ => return None,
+                    };
+                    Some((key, ty.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The constant of the method `name` of a call with `args`. A call that
+    /// passes native values gets one of its own, which carries them
+    /// (`CompiledCode::native_method_args`): the call op keeps the shape its
+    /// fast paths read.
+    // Cost: O(n), n = AST nodes of the arguments.
+    pub(super) fn add_method_name_constant(&mut self, name: &Symbol, args: &[Expr]) -> u32 {
+        let method = Value::str(name.resolve());
+        let natives: crate::opcode::NativeArgs = args
+            .iter()
+            .enumerate()
+            .filter(|(_, arg)| !Self::is_named_arg_expr(arg))
+            .filter_map(|(i, arg)| Some((i as u32, Symbol::intern(self.native_arg_type(arg)?))))
+            .collect();
+        // A `|EXPR` argument moves the positions of the ones after it.
+        if natives.is_empty() || args.iter().any(Self::is_slip_interpolation_arg) {
+            return self.code.add_constant(method);
+        }
+        let idx = self.code.add_unshared_constant(method);
+        self.code.native_method_args.push((idx, natives));
+        idx
+    }
+
     /// The native element type of `@name[index]`, when the array has one and
     /// the subscript picks one element.
     // Cost: O(1).
@@ -59,28 +114,35 @@ impl Compiler {
         let Expr::ArrayVar(name) = target else {
             return None;
         };
-        let element = self.local_types.get(&format!("@{name}"))?;
+        let array = format!("@{name}");
+        let element = self
+            .local_types
+            .get(&array)
+            .or_else(|| self.native_attributes.get(&array))?;
         (crate::native_types::is_native_array_element_type(element)
             && assigned_element::is_single_subscript(index))
         .then_some(element.as_str())
     }
 
-    /// Whether `arg` is one element of a natively typed array.
+    /// The native type of `arg` when it is one element of a natively typed
+    /// array.
     // Cost: O(d), d = dimensions of the subscript.
-    pub(super) fn is_native_element_arg(&self, arg: &Expr) -> bool {
+    pub(super) fn native_element_arg_type(&self, arg: &Expr) -> Option<&str> {
         match arg {
             Expr::Index {
                 target,
                 index,
                 is_positional: true,
                 ..
-            } => self.native_element_type(target, index).is_some(),
+            } => self.native_element_type(target, index),
             Expr::MultiDimIndex {
                 target, dimensions, ..
             } => dimensions
                 .iter()
-                .all(|index| self.native_element_type(target, index).is_some()),
-            _ => false,
+                .map(|index| self.native_element_type(target, index))
+                .reduce(Option::and)
+                .flatten(),
+            _ => None,
         }
     }
 
@@ -90,9 +152,15 @@ impl Compiler {
     /// is a native variable or element; the others may be literals.
     // Cost: O(n), n = operands of the expression.
     pub(super) fn is_native_arithmetic_arg(&self, arg: &Expr) -> bool {
+        self.native_arithmetic_arg_type(arg).is_some()
+    }
+
+    /// The native type [`Self::is_native_arithmetic_arg`] finds.
+    // Cost: O(n), n = operands of the expression.
+    pub(super) fn native_arithmetic_arg_type(&self, arg: &Expr) -> Option<&'static str> {
         // A unit that declares an operator may have replaced this one.
         if !self.const_fold_enabled() {
-            return false;
+            return None;
         }
         let mut kind = None;
         let mut has_native = false;
@@ -115,46 +183,46 @@ impl Compiler {
                         continue;
                     }
                     crate::ast::LitView::Num(_) => NativeKind::Num,
-                    _ => return false,
+                    _ => return None,
                 },
-                Expr::Var(name) => match self.native_kind_of_variable(name) {
-                    Some(native) => {
-                        has_native = true;
-                        native
-                    }
-                    None => return false,
-                },
+                Expr::Var(name) => {
+                    let native = self.native_kind_of_variable(name)?;
+                    has_native = true;
+                    native
+                }
                 Expr::Index {
                     target,
                     index,
                     is_positional: true,
                     ..
-                } => match self
-                    .native_element_type(target, index)
-                    .and_then(NativeKind::of)
-                {
-                    Some(native) => {
-                        has_native = true;
-                        native
-                    }
-                    None => return false,
-                },
-                _ => return false,
+                } => {
+                    let native = self
+                        .native_element_type(target, index)
+                        .and_then(NativeKind::of)?;
+                    has_native = true;
+                    native
+                }
+                _ => return None,
             };
             if kind.is_some_and(|kind| kind != operand) {
-                return false;
+                return None;
             }
             kind = Some(operand);
         }
-        has_native
+        let is_native = has_native
             && (!operators.is_empty() || matches!(arg, Expr::Grouped(_)))
             && !(has_int_literal && !matches!(kind, Some(NativeKind::Int | NativeKind::Uint)))
-            && kind.is_some_and(|kind| operators.iter().all(|op| kind.is_closed_under(op)))
+            && kind.is_some_and(|kind| operators.iter().all(|op| kind.is_closed_under(op)));
+        is_native.then_some(kind?.name())
     }
 
     /// The native kind of the scalar `name`.
     // Cost: O(1).
     fn native_kind_of_variable(&self, name: &str) -> Option<NativeKind> {
-        NativeKind::of(self.local_types.get(name)?)
+        NativeKind::of(
+            self.local_types
+                .get(name)
+                .or_else(|| self.native_attributes.get(name))?,
+        )
     }
 }

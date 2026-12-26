@@ -150,6 +150,10 @@ pub struct MapGrepPlanSlot {
     /// (`dispatch_map_method`) and turned into
     /// `InlineLoopPlan::topic_per_element`.
     pub immutable_source: bool,
+    /// The source is one plain value (`$x.map({ $_++ })` with an `Int` in
+    /// `$x`): a method gets the value, not its container, so `$_` is
+    /// read-only however the call spells the receiver.
+    pub one_value_source: bool,
     /// The Seq was made from a `Range`, whose items are fresh values.
     pub range_source: bool,
     /// The name of the array the elements come from (`@a`), which a warning

@@ -56,13 +56,19 @@ impl Interpreter {
                 },
             ] => {
                 // `C[T]`: each name a bare word (behind its import chain),
-                // then the subscript (behind the operator's import probe).
+                // then the subscript (behind the operator's import probe and
+                // the op that makes a type name's subscript parameterize:
+                // both words are type objects here).
                 let rest = match rest {
                     [words @ .., OpCode::LexImportBuiltinOp { name_idx, .. }]
                         if code.const_sym(*name_idx).as_str() == "postcircumfix:<[ ]>" =>
                     {
                         words
                     }
+                    words => words,
+                };
+                let rest = match rest {
+                    [words @ .., OpCode::TypeNameSubscript { .. }] => words,
                     words => words,
                 };
                 let (base, rest) = match rest {

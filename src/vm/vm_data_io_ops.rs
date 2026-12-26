@@ -361,7 +361,9 @@ impl Interpreter {
             if kind.renders_gist() {
                 // Resolve bound-element sentinels inside arrays before gist.
                 let v = self.resolve_bound_array_elements(v);
-                if needs_method_dispatch(&v) {
+                if let Some(text) = self.wrapped_rendering(&v, crate::symbol::wk::gist()) {
+                    content.push_str(&text?);
+                } else if needs_method_dispatch(&v) {
                     content.push_str(&self.render_gist_value(&v)?);
                 } else {
                     content.push_str(&runtime::gist_value(&v));
@@ -415,6 +417,10 @@ impl Interpreter {
             if !Self::is_object_endpoint_range(&expanded) {
                 return self.collect_str_threaded(&expanded, out);
             }
+        }
+        if let Some(text) = self.wrapped_rendering(v, crate::sym!("Str")) {
+            out.push_str(&text?);
+            return Ok(());
         }
         match v.view() {
             ValueView::Nil => {

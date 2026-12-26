@@ -100,27 +100,28 @@ impl Interpreter {
             .find(|layer| {
                 layer.contains_key(crate::meta_ns::MetaNs::RoleId.str_key_for_str(NATIVE_ROLE))
             })?;
-        let attr = |name: &str| {
-            let key = native.role_attribute_key(NATIVE_ROLE, name);
-            native
-                .attributes()
-                .as_map()
-                .get(key)
-                .map(|v| v.deref_container())
+        let keys = native.role_attribute_keys(
+            NATIVE_ROLE,
+            [
+                crate::sym!("any-callbacks"),
+                crate::sym!("arity"),
+                crate::sym!("ret-constraint"),
+                crate::sym!("rettype"),
+                crate::sym!("call"),
+            ],
+        );
+        let (rettype, callsite) = {
+            let map = native.attributes().as_map();
+            let [callbacks, arity, constraint, rettype, call] =
+                keys.map(|key| map.get(key).map(|v| v.deref_container()));
+            if callbacks?.truthy()
+                || !matches!(arity?.view(), ValueView::Int(n) if usize::try_from(n).ok() == Some(args.len()))
+                || !matches!(constraint?.view(), ValueView::Package(name) if name == crate::sym!("Mu"))
+            {
+                return None;
+            }
+            (rettype?, call?)
         };
-        if attr("any-callbacks").is_none_or(|v| v.truthy()) {
-            return None;
-        }
-        let arity = attr("arity")?;
-        if !matches!(arity.view(), ValueView::Int(n) if usize::try_from(n).ok() == Some(args.len())) {
-            return None;
-        }
-        if !attr("ret-constraint")
-            .is_some_and(|v| matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Mu")))
-        {
-            return None;
-        }
-        let rettype = attr("rettype")?;
         if args.iter().any(|a| a.unwrap_varref().is_any_pair_value()) {
             return None;
         }
@@ -131,8 +132,13 @@ impl Interpreter {
         {
             return None;
         }
-        // `$!call` built: what `nqp::unbox_i($!call)` answers.
-        let callsite = self.box_target_operand("nativecall", routine).ok()?;
+        // `$!call` is the role's `is box_target` attribute in the pinned
+        // source, so it is the callsite `nqp::nativecall` would find on the
+        // routine; it is built when a callsite is recorded for it, which is
+        // what `nqp::unbox_i($!call)` answers.
+        if !matches!(callsite.view(), ValueView::Instance { .. }) {
+            return None;
+        }
         let spec = CallsiteKey::of(&callsite).and_then(nativecall_info::load_callsite)?;
         Some(self.nativecall_built(rettype, spec, args))
     }

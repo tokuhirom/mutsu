@@ -489,6 +489,7 @@ impl Interpreter {
                             ValueView::Array(_, crate::value::ArrayKind::List)
                         ),
                 )
+                .over(&target)
             },
         }))
     }

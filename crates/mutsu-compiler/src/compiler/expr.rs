@@ -871,7 +871,7 @@ impl Compiler {
                         }
                         // A list literal keeps the containers a list in it holds.
                         let cells = (!c.suppress_list_var_alias)
-                            .then(|| super::list_item_cells::kept_source(elem))
+                            .then(|| c.core_list_cells(elem, super::list_item_cells::kept_source))
                             .flatten();
                         let elem = cells.as_ref().unwrap_or(elem);
                         if is_root_list && Self::is_nqp_loop_call(elem) {
@@ -1215,7 +1215,9 @@ impl Compiler {
             Expr::LvalueCall { form, args } => {
                 if *form == crate::lvalue_call::LvalueCallForm::AssignMethod
                     && let [invocant, method, rest @ ..] = args.as_slice()
-                    && let Some(cells) = super::list_item_cells::picked_from(invocant, method)
+                    && let Some(cells) = self.core_list_cells(invocant, |list| {
+                        super::list_item_cells::picked_from(list, method)
+                    })
                 {
                     let mut args = vec![cells, method.clone()];
                     args.extend_from_slice(rest);
@@ -1275,7 +1277,9 @@ impl Compiler {
                 quoted: false,
                 sugar,
             } if matches!(name.as_str(), "map" | "flatmap")
-                && let Some(cells) = super::list_item_cells::cut_lists_written_by(target, args) =>
+                && let Some(cells) = self.core_list_cells(target, |list| {
+                    super::list_item_cells::cut_lists_written_by(list, args)
+                }) =>
             {
                 self.compile_expr(&Expr::MethodCall {
                     target: Box::new(cells),
@@ -1302,9 +1306,13 @@ impl Compiler {
             } if *name == crate::sym!("Slip")
                 && args.is_empty()
                 && matches!(target.peel_parens(), Expr::ArrayVar(_))
-                && super::list_item_cells::containers_source(expr).is_some() =>
+                && self
+                    .core_list_cells(expr, super::list_item_cells::containers_source)
+                    .is_some() =>
             {
-                if let Some(cells) = super::list_item_cells::containers_source(expr) {
+                if let Some(cells) =
+                    self.core_list_cells(expr, super::list_item_cells::containers_source)
+                {
                     self.compile_expr(&cells);
                 }
             }
@@ -1454,7 +1462,9 @@ impl Compiler {
                 ..
             } if *name == crate::sym!("VAR")
                 && args.is_empty()
-                && super::list_item_cells::element_of_containers(target).is_some() =>
+                && self
+                    .core_list_cells(target, super::list_item_cells::element_of_containers)
+                    .is_some() =>
             {
                 self.compile_index_element(target);
                 self.code
@@ -1641,13 +1651,9 @@ impl Compiler {
                 && Self::is_dostmt_for(target) =>
             {
                 if let Some(gather_block) = Self::make_lazy_for_gather(target) {
-                    let idx = self.code.add_stmt(Stmt::Block(gather_block.clone()));
-                    // Lazy body: cell-promote captured-and-mutated lexicals, as
-                    // for Expr::Gather below.
-                    let cc_idx = self.surface_stashed_body_free_vars(&[], &gather_block);
+                    let body = self.compile_gather_body(&gather_block, true);
                     self.code.emit(OpCode::MakeGather(
-                        idx,
-                        Some(cc_idx),
+                        body,
                         crate::opcode::GatherMode::LazyLoop,
                     ));
                 } else {
@@ -2161,7 +2167,8 @@ impl Compiler {
             Expr::Try { body, catch } => {
                 let top = self.enter_inner_block_if(true);
                 if !self.compile_try_statement_require(body, catch) {
-                    self.compile_try(body, catch);
+                    let own_topic = super::body_scans::rebinds_topic(body);
+                    self.in_topic_scope_if(own_topic, |c| c.compile_try(body, catch));
                 }
                 self.routine_top_stmt = top;
             }
@@ -2173,7 +2180,12 @@ impl Compiler {
                 // Real braces open an inner block (#20539); a desugar does not.
                 let top =
                     self.enter_inner_block_if(*origin == crate::ast::DoBlockOrigin::SourceBlock);
-                self.compile_do_block_node(body, label, *origin);
+                // A block with a `CATCH` is compiled as a `try`.
+                let own_topic =
+                    Self::has_catch_or_control(body) && super::body_scans::rebinds_topic(body);
+                self.in_topic_scope_if(own_topic, |c| {
+                    c.compile_do_block_node(body, label, *origin)
+                });
                 self.routine_top_stmt = top;
             }
             Expr::DoStmt(stmt) if self.compile_typed_scalar_container(stmt, true) => {}
@@ -2191,7 +2203,7 @@ impl Compiler {
                     let mut body = Self::lower_sunk_list_repeat(body);
                     // The pull runs the statements in order; a nested block
                     // runs its ENTER phasers first.
-                    if body.iter().any(|stmt| {
+                    let enters = body.iter().any(|stmt| {
                         matches!(
                             stmt,
                             Stmt::Phaser {
@@ -2199,22 +2211,13 @@ impl Compiler {
                                 ..
                             }
                         )
-                    }) {
+                    });
+                    if enters {
                         body = vec![Stmt::Block(body)];
                     }
-                    let body = &body;
-                    let idx = self.code.add_stmt(Stmt::Block(body.clone()));
-                    // A gather body pulls lazily after this frame moves on, so a
-                    // captured-and-mutated lexical it reads must be cell-promoted
-                    // or the pull sees a stale env snapshot (`my $x = 1; my $s =
-                    // gather { take $x }; $x = 2` must take 2, not 1). See
-                    // surface_stashed_body_free_vars for the mechanism.
-                    let cc_idx = self.surface_stashed_body_free_vars(&[], body);
-                    self.code.emit(OpCode::MakeGather(
-                        idx,
-                        Some(cc_idx),
-                        crate::opcode::GatherMode::Seq,
-                    ));
+                    let body = self.compile_gather_body(&body, enters);
+                    self.code
+                        .emit(OpCode::MakeGather(body, crate::opcode::GatherMode::Seq));
                 }
             }
             // ADR-0048 Phase 2: `eager {}` does not take a signature in raku.

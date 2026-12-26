@@ -175,7 +175,7 @@ impl Interpreter {
                 if let Some(cells) = self.args_with_slip_elements(
                     &method_def.param_defs,
                     &args,
-                    sources.as_deref().map(Vec::as_slice),
+                    sources.as_deref().map(|sources| sources.as_slice()),
                 ) {
                     args = cells;
                 }
