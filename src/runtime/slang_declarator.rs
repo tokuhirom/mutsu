@@ -244,7 +244,10 @@ impl crate::runtime::regex_grammar_state::RegexGrammarState {
         regex_src: Option<&str>,
     ) -> SlangDeclarator {
         let prologue = candidate_prologue(regex_src.unwrap_or_default());
-        let stmts = crate::parse_dispatch::parse_source(&prologue)
+        // The regex stands in a module that may say `use nqp`.
+        let stmts = crate::parser::nqp_ops::with_own_source(|| {
+            crate::parse_dispatch::parse_source(&prologue)
+        })
             .map(|(stmts, _)| stmts)
             .unwrap_or_default();
         let mut kind: Option<String> = None;

@@ -168,6 +168,7 @@ fn plain_block(decl: &Stmt, cc: &CompiledCode, arity: usize) -> bool {
         && shape.lexical_calls.is_empty()
         && shape.named_captures.is_empty()
         && !shape.reads_self
+        && shape.written_params == 0
         && shape.bare_words.is_empty()
         && shape.code_var_upvalues.is_empty()
         && shape.param_method_sites.is_empty()
@@ -294,7 +295,10 @@ impl Interpreter {
         if !plain_array_source(list) || !self.list_map_is_builtin(list, map.kv) {
             return None;
         }
-        let ValueView::Array(items, _) = list.view() else {
+        // The block runs over a copy once another thread may restructure the
+        // list: no stripe is held while it runs (ADR-0068).
+        let snapshot = crate::value::container_read::shared_snapshot(list);
+        let ValueView::Array(items, _) = snapshot.as_ref().unwrap_or(list).view() else {
             return None;
         };
         // The arguments of the block for element `i`.

@@ -1,5 +1,6 @@
 use v6;
 use Test;
+use nqp;
 
 # `nqp::op((my int $x = EXPR), ...)` declares `$x` inside an argument. The
 # declaration takes a real lexical slot like the statement form (#14774); its

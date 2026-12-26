@@ -2255,6 +2255,9 @@ pub struct ParamNameSyms {
     /// The signature the light closure call serves once it has filled the
     /// optional and named parameters ([`crate::param_fill_shape`]).
     pub light_fill_params: Option<crate::param_fill_shape::LightFillParams>,
+    /// The signature as the light closure call binds it after taking one
+    /// argument apart (`-> ($a, $b)`).
+    pub light_parts_params: Option<crate::param_parts_shape::LightPartsParams>,
     /// The signature as the full closure entry's bind sees it
     /// ([`crate::closure_entry_params::entry_params`]), or `None` when that bind may not serve
     /// it; tried when the light binds decline.
@@ -2434,6 +2437,7 @@ impl SubData {
             let light_call_params =
                 crate::param_bind_shape::light_call_params(&self.params, &self.param_defs);
             let light_fill_params = crate::param_fill_shape::light_fill_params(&self.param_defs);
+            let light_parts_params = crate::param_parts_shape::light_parts_params(&self.param_defs);
             let entry_params = crate::closure_entry_params::entry_params(&self.param_defs);
             let light_call_legacy = if light_bindable {
                 None
@@ -2461,6 +2465,7 @@ impl SubData {
                 light_def_params,
                 light_call_params,
                 light_fill_params,
+                light_parts_params,
                 entry_params,
                 light_call_legacy,
             })
@@ -3131,6 +3136,8 @@ pub(in crate::value) enum ValueRepr {
     GenericRange {
         start: Arc<Value>,
         end: Arc<Value>,
+        /// [`Value::range_written_ends`].
+        written: Option<Box<(Value, Value)>>,
         excl_start: bool,
         excl_end: bool,
     },
@@ -4052,6 +4059,14 @@ pub struct MapGrepSpec {
     /// the callback again, as Rakudo's map iterator does. `None` when the last
     /// callback result was a plain value or a Slip that ended.
     pub pending_slip: Option<(Value, usize)>,
+    /// The built-in call this stage stands for (`unique` with its arguments),
+    /// when its source is a `.map` / `.grep` nothing has read: a consumer that
+    /// reads the whole stage makes that call on the source instead of stepping
+    /// it (#24307). The arguments are plain numbers and `Pair`s of `Bool`s.
+    pub whole_call: Option<(crate::symbol::Symbol, Vec<Value>)>,
+    /// The stage reads a `.map` / `.grep`, directly or through other stages,
+    /// so it ends, and a pure reader may run it as it runs the `.map` itself.
+    pub over_map_grep: bool,
 }
 
 /// A stateful iterator adaptor over one or more pull sources, carried by a

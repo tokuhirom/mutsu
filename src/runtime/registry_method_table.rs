@@ -294,6 +294,7 @@ impl Registry {
             crate::vm::note_io_handle_user_method_declared();
         }
         if live {
+            self.user_method_names.insert(name);
             let names = self.owner_method_names.entry(owner).or_default();
             if !names.contains(&name) {
                 names.push(name);
