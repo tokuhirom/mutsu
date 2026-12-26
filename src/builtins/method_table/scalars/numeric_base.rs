@@ -296,9 +296,11 @@ fn radix_arg(arg: &Value) -> Result<u32, Value> {
     };
     match radix {
         Some(r) if (2..=36).contains(&r) => Ok(r as u32),
-        Some(r) => Err(out_of_range_failure(&format!(
-            "base argument to base out of range. Is: {r}, should be in 2..36"
-        ))),
+        Some(r) => Err(RuntimeError::out_of_range_failure(
+            "base argument to base",
+            Value::int(r),
+            "2..36",
+        )),
         None => Err(out_of_range_failure("base requires radix 2..36")),
     }
 }
@@ -306,10 +308,16 @@ fn radix_arg(arg: &Value) -> Result<u32, Value> {
 /// The fractional-digits argument of `.base($radix, $digits)`: a non-negative
 /// `Int`, or `*` for as many as the number has. `None` for any other value
 /// (the call takes the cascades).
-fn digits_arg(arg: &Value) -> Option<Result<BaseDigits, Value>> {
+fn digits_arg(target: &Value, arg: &Value) -> Option<Result<BaseDigits, Value>> {
     match arg.view() {
         ValueView::Int(d) if d < 0 => {
-            Some(Err(out_of_range_failure("digits must be non-negative")))
+            // Rakudo names the radix's range for all but a `Num`.
+            let floating = matches!(target.view(), ValueView::Num(_));
+            Some(Err(RuntimeError::out_of_range_failure(
+                "digits argument to base",
+                Value::int(d),
+                if floating { "0..1073741824" } else { "2..36" },
+            )))
         }
         ValueView::Int(d) => Some(Ok(BaseDigits::Fixed(d as u32))),
         ValueView::Whatever => Some(Ok(BaseDigits::Whatever)),
@@ -336,7 +344,7 @@ pub(crate) fn base_of(
         {
             None
         }
-        Some(arg) => match digits_arg(arg)? {
+        Some(arg) => match digits_arg(target, arg)? {
             Ok(mode) => Some(mode),
             Err(failure) => return Some(Ok(failure)),
         },
