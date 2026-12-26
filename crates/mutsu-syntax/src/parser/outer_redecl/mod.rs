@@ -108,6 +108,8 @@ enum ScopeKind {
     Sub,
     /// The body of a method, which takes no placeholders.
     Method,
+    /// The body of a block with parameters, which takes no `@_` or `%_`.
+    Pointy,
     /// The header of a `loop`: its variables are the enclosing scope's.
     Header,
     /// No block of the source (`placeholder.rs`).
