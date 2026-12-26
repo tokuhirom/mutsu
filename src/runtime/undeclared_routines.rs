@@ -843,7 +843,7 @@ impl Interpreter {
             // (ADR-11136), like its classes.
             || (self.enum_bare_value(name).is_some() && !self.module_name_hidden_here(name))
             || self.types.registry().classes.contains_key(name)
-            || self.types.registry().has_lexical_type_key_for(name)
+            || self.lexical_type_beside_variable(name)
             || self.types.registry().roles.contains_key(name)
             || self.types.registry().subsets.contains_key(name)
             || self.types.registry().enum_types.contains_key(name)

@@ -102,6 +102,8 @@ pub(super) struct Scan<'u> {
     /// last: found through an invocant or a grammar, it declares no `foo` of
     /// the scope.
     method_name: Option<Symbol>,
+    /// The methods and tokens whose declarations the walk has passed.
+    methods: HashSet<Symbol>,
     pub(super) line: i64,
     /// The walk is past a `unit module` / `unit package` header.
     unit_package: bool,
@@ -480,6 +482,19 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         // feed the undeclared-name check (`scope_blind_declared_names`).
         if self.bail && !self.eval {
             return;
+        }
+        // `our &alias ::= &method` in a class gives the method a second name.
+        if let Stmt::VarDecl {
+            name,
+            is_our: true,
+            bind: Some(_),
+            expr: Expr::CodeVar(method),
+            ..
+        } = stmt
+            && name.starts_with('&')
+            && self.methods.contains(&Symbol::intern(method))
+        {
+            self.declare(method);
         }
         if let Stmt::VarDecl {
             marks,
@@ -902,7 +917,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             }
             NameKind::Decl if self.enum_keys.iter().any(|k| k == name) => {}
             NameKind::Decl if self.method_name.is_some_and(|m| m.as_str() == name) => {
-                self.method_name = None;
+                self.methods.extend(self.method_name.take());
             }
             NameKind::Decl if self.lexical_type.is_some_and(|ty| ty.as_str() == name) => {
                 self.lexical_type = None;

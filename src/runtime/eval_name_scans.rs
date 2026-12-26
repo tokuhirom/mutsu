@@ -294,7 +294,7 @@ impl UndeclaredName<'_> {
             || interp.types.has_class(name)
             // A `my` type of a scope around the `EVAL`, whose env entry a
             // `$` variable of the spelling holds (#12109).
-            || interp.types.registry().has_lexical_type_key_for(name)
+            || interp.lexical_type_beside_variable(name)
             // A top-level `package`/`module` another thread declared: its
             // GLOBAL entry is world state (ADR-17216), its env binding is not.
             || interp.types.is_bare_package_decl(name)
@@ -617,6 +617,15 @@ impl Interpreter {
                         .then(|| format!("${name}"))
                 }
             })
+    }
+
+    /// Whether a scope that has not exited declares a `my` type `name` beside a
+    /// `$` variable of the spelling, which holds the env entry (#12109).
+    // Cost: O(1) expected.
+    pub(crate) fn lexical_type_beside_variable(&self, name: &str) -> bool {
+        self.env().contains_key(name)
+            && !self.types.is_name_suppressed(name)
+            && self.types.registry().has_lexical_type_key_for(name)
     }
 
     /// Whether the bare word `name` reads the env entry of that name. A term is
