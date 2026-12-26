@@ -427,7 +427,11 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
         crate::parser::decl_doc::attach_stmt(input, rest, stmt);
         simple::note_package_declared(stmt);
     }
-    STMT_MEMO.store(input, &result);
+    // A statement that is the whole text leaves nothing after it to fail, so
+    // its statement list is not parsed again: no copy of its tree is kept.
+    if !matches!(&result, Ok((rest, _)) if rest.is_empty() && super::memo::starts_buffer(input)) {
+        STMT_MEMO.store(input, &result);
+    }
     let minted = simple::current_scope_anon_state_names_from(anon_states_before);
     if !minted.is_empty()
         && let Some(key) = stmt_memo_key(input)

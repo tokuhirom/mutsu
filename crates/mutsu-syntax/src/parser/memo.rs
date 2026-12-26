@@ -161,6 +161,13 @@ pub(in crate::parser) fn memo_key(input: &str) -> Option<MemoKey> {
     }
 }
 
+/// Whether `input` starts where the buffer of the current parse does.
+// Cost: O(1).
+pub(in crate::parser) fn starts_buffer(input: &str) -> bool {
+    let start = CURRENT_SCOPE.with(|c| c.get()).start;
+    start != 0 && start == input.as_ptr() as usize
+}
+
 /// [`memo_key`] for a table that only *compares* keys of a short-lived record
 /// (`PENDING_EXTRA_MODIFIER`): text outside the parse's buffer gets a key in a
 /// namespace of its own instead of none, so the record is still matched for

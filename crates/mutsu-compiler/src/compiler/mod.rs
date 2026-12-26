@@ -3671,22 +3671,22 @@ impl Compiler {
         if name.contains("::") {
             return AmpBinding::None;
         }
-        let key = format!("&{name}");
+        let sym = Symbol::intern(name);
+        let key = crate::symbol::amp_sym(sym).as_str();
         // The innermost local scope frame binding `&name` (its depth, frame
         // index + 1); an enclosing compiler's frame is below every local one.
         let local_level = self
             .local_scopes
             .iter()
-            .rposition(|frame| frame.contains_key(&key))
+            .rposition(|frame| frame.contains_key(key))
             .map(|i| i + 1);
         let bound = local_level.is_some()
             || self
                 .enclosing_scopes
                 .iter()
-                .any(|frame| frame.contains_key(&key));
-        let sym = Symbol::intern(name);
+                .any(|frame| frame.contains_key(key));
         if !bound {
-            if self.param_chunk_visible_amps.contains(&key) {
+            if self.param_chunk_visible_amps.contains(key) {
                 return AmpBinding::Visible;
             }
             if let Some(state) = self.eval_caller_binding(sym) {
@@ -3696,11 +3696,11 @@ impl Compiler {
             // not a scope frame here, but the unit's own `sub name` shadows it
             // all the same (#13855).
             let declared_here = || self.scope_routine_decls.iter().any(|&(_, d)| d == sym);
-            if self.enclosing_local_names.contains(&key) && declared_here() {
+            if self.enclosing_local_names.contains(key) && declared_here() {
                 return AmpBinding::ShadowedByRoutine;
             }
             // A `my &name` another statement of the class body declares.
-            if self.class_body_static_code_vars.contains(&key) && !declared_here() {
+            if self.class_body_static_code_vars.contains(key) && !declared_here() {
                 return AmpBinding::Visible;
             }
             return AmpBinding::None;

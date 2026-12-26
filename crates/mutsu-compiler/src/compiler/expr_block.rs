@@ -1977,11 +1977,13 @@ impl Compiler {
             // ADR-0067's argument producer: `&g($c.v)` has no callee on the
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
-            let code_var_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_sym = Symbol::intern(name);
+            let amp = crate::symbol::amp_sym(name_sym);
+            let name_idx = self.code.add_constant(Value::str(name.clone()));
             let code_var_callee = crate::opcode::RwArgCallee::CodeVar {
-                name_idx: code_var_idx,
+                name_idx,
                 upvalue: None,
-                local_slot: self.local_map.get(format!("&{name}").as_str()).copied(),
+                local_slot: self.local_map.get(amp.as_str()).copied(),
             };
             let positional_indices = Self::arg_positional_indices(args);
             // A slip flattens once the arguments after it ran (#19135).
@@ -2066,13 +2068,12 @@ impl Compiler {
             }
             self.reread_late_written_args(None, args, &deferred_slips);
             self.emit_deferred_slip_args(&deferred_slips, args, |_| code_var_callee.clone());
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
             // A `&name` local in scope here is the callee's home, read through
             // ITS slot (see `OpCode::CallOnCodeVar::local_slot`).
-            let local_slot = self.local_map.get(format!("&{name}").as_str()).copied();
+            let local_slot = self.local_map.get(amp.as_str()).copied();
             self.note_unscoped_amp_read(name);
             self.note_lexsub_code_var(name);
-            if let Some(chain_idx) = self.lexical_import_chain_idx(Symbol::intern(name)) {
+            if let Some(chain_idx) = self.lexical_import_chain_idx(name_sym) {
                 self.code.emit(OpCode::LexImportCall { chain_idx });
             }
             self.code.emit(OpCode::CallOnCodeVar {

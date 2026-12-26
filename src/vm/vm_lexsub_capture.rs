@@ -339,7 +339,7 @@ impl Interpreter {
             CodeVarBinding::Upvalue(index) if code.lexsub_refs.contains(&name) => {
                 self.code_var_upvalue(code, *index, name_idx)
             }
-            CodeVarBinding::ByName => self.enclosing_lexsub_binding(code, name),
+            CodeVarBinding::Bound(value) if code.lexsub_refs.contains(&name) => Some(value.clone()),
             _ => None,
         };
         let Some(bound) = bound else {
