@@ -29,7 +29,9 @@ pub struct NqpAttrName {
     /// The name is `$!do` or `$!signature`: on a code object it is the
     /// routine's body or bound signature (`runtime::code_do_attr`); or it is
     /// `@!BUILDPLAN` / `@!BUILDALLPLAN`, a class HOW's construction plan
-    /// (`runtime::buildplan_attr`). Only the interpreter can answer either.
+    /// (`runtime::buildplan_attr`); or `$!dynamic_context`, the dynamic scope a
+    /// promise carries (`runtime::promise_dynamic_scope`). Only the
+    /// interpreter can answer any of them.
     pub code_do: bool,
 }
 /// Which of an attribute op's four forms a site is: the plain op, or its
@@ -133,7 +135,7 @@ impl NqpAttrName {
             container_storage: matches!(write, "storage" | "reified" | "descriptor"),
             code_do: matches!(
                 name,
-                "$!do" | "$!signature" | "@!BUILDPLAN" | "@!BUILDALLPLAN"
+                "$!do" | "$!signature" | "$!dynamic_context" | "@!BUILDPLAN" | "@!BUILDALLPLAN"
             ),
         }
     }
