@@ -1145,7 +1145,18 @@ impl Compiler {
     /// operator warns about, and still matches against, an undefined `$_`,
     /// where a bare `/.../` never starts a match (see
     /// `Interpreter::implicit_topic_is_undefined`).
+    ///
+    /// A `token { ... }`, `regex { ... }` or `rule { ... }` has no topic, so it
+    /// stands for itself here.
     pub(super) fn compile_match_regex_topic(&mut self, v: &Value, bare: bool) {
+        let declared = v
+            .regex_source_tree()
+            .is_some_and(|tree| tree.declaration_kind.is_some());
+        if declared {
+            let idx = self.code.add_constant(v.clone());
+            self.code.emit(OpCode::LoadConst(idx));
+            return;
+        }
         // Load $_ as the LHS
         self.emit_variable_read_by_name("_");
         // SmartMatchExpr will set $_ to LHS, run RHS, then smartmatch

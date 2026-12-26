@@ -438,7 +438,7 @@ mod vm_for_loop_topic_source;
 mod vm_for_source_detach;
 pub(crate) use vm_for_source_detach::{LiveItems, hand_over_before_clear};
 pub(crate) use vm_light_first_front::LightFirst;
-pub(crate) use vm_light_map_front::LightGrepRun;
+pub(crate) use vm_light_map_front::{LightGrepRun, signature_block_runs_light};
 mod vm_accessor_element_store;
 mod vm_bind_own_topic;
 mod vm_for_value_sequence;

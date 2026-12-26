@@ -438,14 +438,10 @@ impl Interpreter {
             return self.call_method_with_values(target.clone(), "substr", rest.to_vec());
         }
         if name == "substr-rw"
-            && let Some((_target, rest)) = args.split_first()
+            && let Some((target, rest)) = args.split_first()
         {
-            // The VM hands the source variable's shared cell: alias it.
-            if args[0].is_container_ref() {
-                return self.make_substr_rw_proxy(args[0].clone(), rest);
-            }
-            // No variable name available, just return the substring
-            return self.call_method_with_values(args[0].clone(), "substr-rw", rest.to_vec());
+            // The VM hands the source variable's shared cell, if there is one.
+            return self.make_substr_rw_proxy(target.clone(), rest);
         }
         // `subbuf-rw($b, ...)` outside an assignment: the same write-through
         // Proxy as the method form (#9216).

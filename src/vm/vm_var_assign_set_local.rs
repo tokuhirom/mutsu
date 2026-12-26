@@ -1268,6 +1268,15 @@ impl Interpreter {
         ) {
             bind_source = None;
         }
+        if code.locals[idx].starts_with('@')
+            && !is_bind
+            && !is_shaped_decl
+            && self.locals[idx]
+                .with_deref(crate::runtime::utils::shaped_array_shape)
+                .is_some()
+        {
+            raw_popped = crate::vm::vm_var_assign_ops::shaped_store_source(raw_popped);
+        }
         // ADR-0040's store boundary, Proxy half: `=` reads its RHS in value
         // context, so a `Proxy` assigned INTO a container is FETCHed and the
         // plain value is what lands. Every bind flavour is exempt — `:=`

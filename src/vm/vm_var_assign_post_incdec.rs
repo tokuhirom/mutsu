@@ -713,6 +713,10 @@ impl Interpreter {
                     )
                 })
         };
+        let idx_val = match container.as_ref() {
+            Some(quanthash) if quanthash_target => self.quanthash_subscript(quanthash, idx_val)?,
+            _ => idx_val,
+        };
         let (key, quanthash_elem) = if quanthash_target {
             let (k, e) = crate::runtime::utils::quanthash_elem_entry(&idx_val);
             (k, Some(e))

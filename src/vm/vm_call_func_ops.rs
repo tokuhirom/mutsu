@@ -3434,21 +3434,11 @@ impl Interpreter {
         let mut args = args;
         if name == "substr-rw"
             && let Some(Some(var_name)) = arg_sources.as_ref().and_then(|s| s.first())
-            && !var_name.starts_with(['@', '%', '&'])
             && !crate::qualified::is_qualified(crate::symbol::Symbol::intern(var_name))
-            && let Some(first) = args.first().cloned()
-            && matches!(first.deref_container().view(), ValueView::Str(_))
+            && let Some(first) = args.first()
+            && !first.is_container_ref()
         {
-            let mut cell =
-                self.capture_rw_arg_cell(code, var_name, first.deref_container().clone(), None);
-            if !cell.is_container_ref()
-                && let Some(outer) = self.capture_outer_scalar_cell(var_name)
-            {
-                cell = outer;
-            }
-            if cell.is_container_ref() {
-                args[0] = cell;
-            }
+            args[0] = self.substr_rw_variable_cell(code, var_name, first.clone());
         }
         // Sync Interpreter locals to env before spawning threads so closures capture them
         if name == "start" {

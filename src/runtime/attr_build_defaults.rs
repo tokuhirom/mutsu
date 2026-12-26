@@ -1113,6 +1113,8 @@ impl crate::runtime::type_state::TypeState {
         let unset_value = match attrs.get(key.as_str()).map(Value::view) {
             None | Some(ValueView::Nil) => true,
             Some(ValueView::Package(n)) => n == crate::sym!("Any"),
+            // An `@` or `%` attribute nobody has touched holds its empty seed.
+            Some(ValueView::Array(..) | ValueView::Hash(_)) => !attrs.is_inited(key),
             _ => false,
         };
         if !unset_value {

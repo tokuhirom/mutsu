@@ -40,6 +40,7 @@ pub(super) fn parse_element_traits<'a>(
         let Some(after_is) = keyword("is", r) else {
             break;
         };
+        crate::parser::stmt::decl::malformed_declarator::require_trait_name(after_is)?;
         let Ok((after_ws, _)) = ws1(after_is) else {
             break;
         };
