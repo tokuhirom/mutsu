@@ -223,7 +223,12 @@ impl Interpreter {
         // A `*-1`-style index is a WhateverCode: resolve it against the
         // subscripted thing's length before asking whether it exists, exactly
         // as the plain-value subscript path does.
-        let idx = &self.resolve_whatever_index_by_elems(instance, idx)?;
+        // (Between braces a code object is the key, #24405.)
+        let resolved = match kind {
+            SubscriptKind::Associative => idx.clone(),
+            _ => self.resolve_whatever_index_by_elems(instance, idx)?,
+        };
+        let idx = &resolved;
         let pairs: Vec<(Value, bool)> = match idx.view() {
             ValueView::Array(items, ..) => {
                 if let [only] = items.as_slice()

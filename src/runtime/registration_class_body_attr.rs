@@ -243,6 +243,7 @@ impl Interpreter {
         let constraint = Self::join_constraint_smiley(&base, smiley);
         Err(crate::runtime::utils::attribute_default_never_assign_error(
             attr_name,
+            sigil,
             &constraint,
             val,
             from_default_trait,
@@ -300,6 +301,124 @@ impl Interpreter {
         }
     }
 
+    /// The value the class-level attribute `decl` (`my $.x = 1`, `our @.y`) of
+    /// `class_name` starts with, in the container its declaration describes.
+    // Cost: the initializer's, plus O(e) for the e elements an aggregate copies.
+    fn class_level_attr_initial_value(
+        &mut self,
+        class_name: &str,
+        decl: &crate::opcode::CompiledAttrDecl,
+    ) -> Result<Value, RuntimeError> {
+        // Evaluate the default value if present
+        let initial_value = if let Some(arg) = &decl.default {
+            let value = self.eval_decl_trait_arg(arg)?;
+            if let Some(container) = &decl.is_type
+                && !decl.default_is_bind
+            {
+                // `my @.x is List = 1, 2`: the declared container takes
+                // the values as they are.
+                self.coerce_value_to_is_type(container, decl.sigil, value, true)?
+            } else if decl.default_is_bind {
+                // `our @.x := @c` BINDS: the accessor hands back the very
+                // container on the right, so a later push to `@c` shows
+                // through it (Math::Symbolic's `our @.operations :=
+                // @operations`).
+                value
+            } else {
+                // `our @.x = @c` ASSIGNS, so the attribute gets a COPY.
+                // Storing the evaluated value made the two spellings
+                // indistinguishable, which is the actual bug: `=` aliased
+                // whatever container it was given (#8150). A default that
+                // built its own fresh container owns its `Gc` already, so
+                // this is free on the common path.
+                //
+                // Coerce to the attribute's sigil FIRST (#8175): every
+                // other attribute-store path runs the evaluated value
+                // through `coerce_attr_value_by_sigil` -- the ONE
+                // list-assignment rule -- which is why `our @.x = (1, 2,
+                // 3)` becomes an `Array` (matching `has @.x = ...`)
+                // instead of staying a bare `List`. Detach after
+                // coercing, since a same-sigil `Array` source shares its
+                // `Gc` through the coercion (the common, cheap path) and
+                // still needs its own copy.
+                let value = self.class_attr_assignment_source(
+                    decl.type_constraint.as_deref(),
+                    decl.sigil,
+                    value,
+                )?;
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, decl.sigil).detach_shared_container()
+            }
+        } else {
+            // Class-level aggregate attributes are real containers from
+            // their declaration onward.  Besides matching the ordinary
+            // `my @a`/`my %h` default, this gives a typed declaration an
+            // object on which its element constraint can be carried.
+            match (decl.sigil, &decl.is_type) {
+                (sigil, Some(container)) => self.build_is_type_container(container, sigil),
+                ('@', None) => Value::real_array(Vec::new()),
+                ('%', None) => Value::hash(ValueMap::default()),
+                _ => self.unset_class_attr(decl.type_constraint.as_deref(), class_name),
+            }
+        };
+        let initial_value = if let Some(type_constraint) = &decl.type_constraint
+            && matches!(decl.sigil, '@' | '%')
+            && decl.is_type.is_none()
+        {
+            let type_constraint = type_constraint.replace("::?CLASS", class_name);
+            self.finalize_typed_container_attr(
+                None,
+                &decl.name,
+                decl.sigil,
+                &type_constraint,
+                initial_value,
+            )?
+        } else {
+            initial_value
+        };
+        if decl.sigil == '$' {
+            let scalar = ClassLevelScalar {
+                type_constraint: decl
+                    .type_constraint
+                    .as_ref()
+                    .map(|tc| tc.replace("::?CLASS", class_name)),
+                is_default: decl.is_default.clone(),
+            };
+            let written = decl.default.is_some().then_some(initial_value);
+            self.class_level_scalar(&decl.name, &scalar, written)
+        } else if let Some(default) = &decl.is_default {
+            let default = self.eval_decl_trait_arg(default)?;
+            Ok(self.tag_container_default(initial_value, default))
+        } else {
+            Ok(initial_value)
+        }
+    }
+
+    /// Give the class-level attribute `name` of a class whose declaration is
+    /// entered again its initial value again (#24374).
+    // Cost: O(a), a = the class's attributes, plus the initializer's.
+    pub(super) fn reset_class_level_attr(
+        &mut self,
+        cx: &ClassBodyCx<'_>,
+        name: crate::symbol::Symbol,
+        sigil: char,
+    ) -> Result<(), RuntimeError> {
+        let Some((_, decl)) = cx
+            .attr_decls
+            .iter()
+            .find(|(n, decl)| *n == name && decl.sigil == sigil)
+        else {
+            return Ok(());
+        };
+        if !super::registration_class_site::resets_on_reentry(decl) {
+            return Ok(());
+        }
+        let value = self.class_level_attr_initial_value(cx.name, decl)?;
+        if let Some(class_def) = self.types.registry_mut().classes.get_mut(cx.name) {
+            class_def.class_level_attrs.insert(decl.name.clone(), value);
+        }
+        Ok(())
+    }
+
     /// The `has` arm of the class-body walk: register the declared attribute
     /// (or class-level attribute) on the class under construction.
     pub(super) fn class_body_has_decl(
@@ -344,88 +463,7 @@ impl Interpreter {
 
         // Handle class-level attributes (our $.x / my $.x)
         if decl.is_our || decl.is_my {
-            // Evaluate the default value if present
-            let initial_value = if let Some(arg) = &decl.default {
-                let value = self.eval_decl_trait_arg(arg)?;
-                if let Some(container) = &decl.is_type
-                    && !decl.default_is_bind
-                {
-                    // `my @.x is List = 1, 2`: the declared container takes
-                    // the values as they are.
-                    self.coerce_value_to_is_type(container, decl.sigil, value, true)?
-                } else if decl.default_is_bind {
-                    // `our @.x := @c` BINDS: the accessor hands back the very
-                    // container on the right, so a later push to `@c` shows
-                    // through it (Math::Symbolic's `our @.operations :=
-                    // @operations`).
-                    value
-                } else {
-                    // `our @.x = @c` ASSIGNS, so the attribute gets a COPY.
-                    // Storing the evaluated value made the two spellings
-                    // indistinguishable, which is the actual bug: `=` aliased
-                    // whatever container it was given (#8150). A default that
-                    // built its own fresh container owns its `Gc` already, so
-                    // this is free on the common path.
-                    //
-                    // Coerce to the attribute's sigil FIRST (#8175): every
-                    // other attribute-store path runs the evaluated value
-                    // through `coerce_attr_value_by_sigil` -- the ONE
-                    // list-assignment rule -- which is why `our @.x = (1, 2,
-                    // 3)` becomes an `Array` (matching `has @.x = ...`)
-                    // instead of staying a bare `List`. Detach after
-                    // coercing, since a same-sigil `Array` source shares its
-                    // `Gc` through the coercion (the common, cheap path) and
-                    // still needs its own copy.
-                    let value = self.class_attr_assignment_source(
-                        decl.type_constraint.as_deref(),
-                        decl.sigil,
-                        value,
-                    )?;
-                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, decl.sigil).detach_shared_container()
-                }
-            } else {
-                // Class-level aggregate attributes are real containers from
-                // their declaration onward.  Besides matching the ordinary
-                // `my @a`/`my %h` default, this gives a typed declaration an
-                // object on which its element constraint can be carried.
-                match (decl.sigil, &decl.is_type) {
-                    (sigil, Some(container)) => self.build_is_type_container(container, sigil),
-                    ('@', None) => Value::real_array(Vec::new()),
-                    ('%', None) => Value::hash(ValueMap::default()),
-                    _ => self.unset_class_attr(decl.type_constraint.as_deref(), cx.name),
-                }
-            };
-            let initial_value = if let Some(type_constraint) = &decl.type_constraint
-                && matches!(decl.sigil, '@' | '%')
-                && decl.is_type.is_none()
-            {
-                let type_constraint = type_constraint.replace("::?CLASS", cx.name);
-                self.finalize_typed_container_attr(
-                    None,
-                    &attr_name_str,
-                    decl.sigil,
-                    &type_constraint,
-                    initial_value,
-                )?
-            } else {
-                initial_value
-            };
-            let initial_value = if decl.sigil == '$' {
-                let scalar = ClassLevelScalar {
-                    type_constraint: decl
-                        .type_constraint
-                        .as_ref()
-                        .map(|tc| tc.replace("::?CLASS", cx.name)),
-                    is_default: decl.is_default.clone(),
-                };
-                let written = decl.default.is_some().then_some(initial_value);
-                self.class_level_scalar(&attr_name_str, &scalar, written)?
-            } else if let Some(default) = &decl.is_default {
-                let default = self.eval_decl_trait_arg(default)?;
-                self.tag_container_default(initial_value, default)
-            } else {
-                initial_value
-            };
+            let initial_value = self.class_level_attr_initial_value(cx.name, &decl)?;
             cx.class_def
                 .class_level_attrs
                 .insert(attr_name_str.clone(), initial_value);
@@ -566,14 +604,17 @@ impl Interpreter {
                         .map(|(value_tc, _)| value_tc)
                         .unwrap_or(tc.as_str());
                     let type_ok = if val.is_nil() {
-                        // Nil is only valid for untyped or Nil-accepting attributes
-                        tc == "Any" || tc == "Mu" || tc.contains("Nil")
+                        // `Nil` is a kind of `Cool`; a smiley or a type of
+                        // another family refuses it.
+                        crate::builtin_types::ancestry::builtin_type_is_a("Nil", tc)
+                            || tc.contains("Nil")
                     } else {
                         self.type_matches_value(tc, &val)
                     };
                     if !type_ok {
                         let err = crate::runtime::utils::attribute_default_never_assign_error(
                             &attr_name_str,
+                            decl.sigil,
                             tc,
                             &val,
                             true,

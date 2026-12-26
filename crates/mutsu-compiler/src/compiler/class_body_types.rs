@@ -15,6 +15,9 @@ use std::collections::HashMap;
 pub(super) struct ClassBodyType {
     /// The name the registry holds it under, where that is known.
     registered: Option<String>,
+    /// The id of its first declaration in the body, 0 for a type of the
+    /// body's package.
+    decl_id: u64,
     /// How many scope frames are around the class. A frame further in is
     /// nearer to the code than the class body is.
     frames_around: usize,
@@ -24,10 +27,10 @@ pub(super) struct ClassBodyType {
 /// body's wins.
 pub(super) type ClassBodyTypes = HashMap<String, ClassBodyType>;
 
-/// The spelling of the type `stmt` declares and the name it is registered
-/// under in a class or role stored as `package`.
+/// The spelling of the type `stmt` declares, the name it is registered under
+/// in a class or role stored as `package`, and the id in that name (0: none).
 // Cost: O(n), n = length of the names.
-fn declared(stmt: &Stmt, package: &str) -> Option<(String, String)> {
+fn declared(stmt: &Stmt, package: &str) -> Option<(String, String, u64)> {
     let (name, lexical_id) = match stmt {
         Stmt::ClassDecl {
             name,
@@ -57,11 +60,12 @@ fn declared(stmt: &Stmt, package: &str) -> Option<(String, String)> {
     {
         return None;
     }
-    let registered = match lexical_id {
-        Some(id) if id != 0 => format!("{package}::{spelled}\u{0}{id}"),
-        _ => format!("{package}::{spelled}"),
+    let decl_id = lexical_id.unwrap_or_default();
+    let registered = match decl_id {
+        0 => format!("{package}::{spelled}"),
+        id => format!("{package}::{spelled}\u{0}{id}"),
     };
-    Some((spelled, registered))
+    Some((spelled, registered, decl_id))
 }
 
 impl Compiler {
@@ -78,10 +82,13 @@ impl Compiler {
         let mut types = ClassBodyTypes::new();
         let frames_around = self.enclosing_scopes.len() + self.local_scopes.len();
         for stmt in crate::ast::scope_members(body) {
-            if let Some((spelled, registered)) = declared(stmt, package.unwrap_or_default()) {
+            if let Some((spelled, registered, decl_id)) =
+                declared(stmt, package.unwrap_or_default())
+            {
                 // A stub and its completion share the stub's registration.
                 types.entry(spelled).or_insert_with(|| ClassBodyType {
                     registered: package.map(|_| registered),
+                    decl_id,
                     frames_around,
                 });
             }
@@ -95,6 +102,21 @@ impl Compiler {
         let result = f(self);
         self.class_body_types = saved;
         result
+    }
+
+    /// The id of the first declaration of the type `name` in the class or role
+    /// body whose statement is being compiled at the body's own level (0: the
+    /// type is the package's).
+    // Cost: O(l), l = length of the name.
+    pub(super) fn first_decl_in_this_body(&self, name: &str) -> Option<u64> {
+        let declared = self.class_body_types.get(name)?;
+        // A statement of the body is compiled apart from the scopes around it.
+        let at_body_level = self.enclosing_scopes.len() <= declared.frames_around
+            && self.local_scopes.len() <= 1
+            && !self.in_closure_body
+            && !self.lexically_in_routine
+            && !self.lexically_in_method;
+        at_body_level.then_some(declared.decl_id)
     }
 
     /// The type a class body around this code declares as `name`, when no scope

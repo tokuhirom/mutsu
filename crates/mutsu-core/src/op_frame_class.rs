@@ -196,6 +196,7 @@ impl OpCode {
             OpCode::MopMacro(..)
             | OpCode::GetPseudoStash(..)
             | OpCode::GetPseudoStashKeyed(..)
+            | OpCode::CompletePseudoStash(..)
             | OpCode::GetLexicalStash { .. }
             | OpCode::DeclareRequireStub { .. }
             | OpCode::ImportScope { .. }

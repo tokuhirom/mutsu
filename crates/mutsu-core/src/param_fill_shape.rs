@@ -4,10 +4,10 @@
 //! Such a signature has optional or named parameters whose values, when the
 //! call passes none, are known from the declaration. The call first fills one
 //! value per parameter (`SpreadArgs::fill`); what is left is the exact-arity
-//! positional bind of [`crate::param_bind_shape::light_def_params`].
+//! positional bind of [`crate::param_bind_shape::light_call_params`].
 
 use crate::ast::{Expr, ParamDef};
-use crate::param_bind_shape::{LightDefParam, ScalarParamBind, light_def_params};
+use crate::param_bind_shape::{LightDefParam, ScalarParamBind, light_call_param};
 use crate::value::{Value, ValueView};
 
 /// A signature the light closure call fills before it binds.
@@ -61,8 +61,12 @@ pub fn light_fill_params(param_defs: &[ParamDef]) -> Option<LightFillParams> {
         });
         as_required.push(required);
     }
-    let params = light_def_params(&as_required)?;
-    // An `is raw` parameter that may be missing has a container of its own.
+    let params: Box<[_]> = as_required
+        .iter()
+        .map(light_call_param)
+        .collect::<Option<_>>()?;
+    // An `is raw`, `@` or `%` parameter that may be missing has a container of
+    // its own.
     let raw_fill = params.iter().zip(&fills).any(|(param, fill)| {
         param.bind() == ScalarParamBind::Keep && (fill.key.is_some() || fill.missing.is_some())
     });

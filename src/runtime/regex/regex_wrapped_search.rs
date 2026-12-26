@@ -194,7 +194,7 @@ impl Interpreter {
     /// to, or a new code object of an anonymous one.
     // Cost: O(1), or as `regex_routine_as_regex_value` for a reference that
     // captured no value.
-    fn regex_below_wrappers(&self, routine: &Value) -> Value {
+    pub(in crate::runtime) fn regex_below_wrappers(&self, routine: &Value) -> Value {
         match routine.view() {
             ValueView::Routine {
                 captured_regex: Some(regex),
@@ -213,12 +213,27 @@ impl Interpreter {
     // Cost: O(1) more than `regex_routine_as_regex_value` while no routine of
     // the program is wrapped; else a registry probe.
     pub(in crate::runtime) fn interpolated_regex_value(&self, value: Value) -> Value {
+        self.regex_value_called_as(value, "__mutsu_wrapped_regex")
+    }
+
+    /// [`Self::interpolated_regex_value`] of an element of an interpolated
+    /// array: a wrapped regex there is called only where it can start
+    /// (`listed_regex_cannot_start`).
+    // Cost: as `interpolated_regex_value`.
+    pub(in crate::runtime) fn listed_regex_value(&self, value: Value) -> Value {
+        self.regex_value_called_as(value, super::regex_code_interp::LISTED_REGEX)
+    }
+
+    /// The `Regex` value for `value`, a wrapped one as a call of the routine
+    /// bound to `&name`.
+    // Cost: as `interpolated_regex_value`.
+    fn regex_value_called_as(&self, value: Value, name: &str) -> Value {
         let value = value.without_regex_roles();
         if self.regex_value_is_wrapped(&value) {
             let mut scope = crate::value::ValueMap::default();
-            scope.insert("&__mutsu_wrapped_regex".to_string(), value);
+            scope.insert(format!("&{name}"), value);
             return Value::regex_closure(
-                std::sync::Arc::new("<.&__mutsu_wrapped_regex>".to_string()),
+                std::sync::Arc::new(format!("<.&{name}>")),
                 Some(std::sync::Arc::new(scope)),
                 None,
                 None,

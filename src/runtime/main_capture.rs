@@ -298,7 +298,8 @@ impl Interpreter {
     /// The enum value `text` names: one of a visible enum by its short or
     /// qualified name, or one of an enum a candidate's signature mentions,
     /// which need not be visible here.
-    // Cost: O(e + p), e = the values of all enums, p = the parameters.
+    // Cost: O(e + p), e = the values of all enums, p = the parameters, plus one
+    // `::(...)` lookup for a word that is some enum's value.
     fn enum_value_named(&self, text: &str, candidates: &[FunctionDef]) -> Option<Value> {
         match text {
             "True" | "Bool::True" => return Some(Value::TRUE),
@@ -322,17 +323,19 @@ impl Interpreter {
         if in_signature.is_some() {
             return in_signature;
         }
-        // A name two enums share means neither.
-        let registry = self.types.registry();
-        let mut owners = registry
+        let known = self
+            .types
+            .registry()
             .enum_types
-            .iter()
-            .filter(|(_, variants)| variants.iter().any(|(k, _)| k == text));
-        let (key, variants) = owners.next()?;
-        if owners.next().is_some() {
+            .values()
+            .any(|variants| variants.iter().any(|(k, _)| k == text));
+        if !known {
             return None;
         }
-        crate::runtime::builtins::enum_variant_by_name(key, variants, text)
+        // The name has to be one the program can write: a module's unexported
+        // `enum X::Part (second => ...)` leaves the word `second` alone.
+        let value = self.resolve_indirect_type_name(text);
+        matches!(value.view(), ValueView::Enum { .. }).then_some(value)
     }
 }
 

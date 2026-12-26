@@ -674,10 +674,12 @@ impl Interpreter {
             }
         };
         // Resolve WhateverCode indices (e.g. `@a[*-1]:k`) by applying them to the
-        // target's length, exactly as the plain-value subscript path does.
-        if indices
-            .iter()
-            .any(|i| matches!(i.view(), ValueView::Sub(..)))
+        // target's length, exactly as the plain-value subscript path does. Between
+        // braces a code object is a key (#24405).
+        if subscript_is_positional != Some(false)
+            && indices
+                .iter()
+                .any(|i| matches!(i.view(), ValueView::Sub(..)))
         {
             let target_len = match target.view() {
                 ValueView::Array(items, ..) => items.len() as i64,

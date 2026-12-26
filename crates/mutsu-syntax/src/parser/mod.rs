@@ -173,6 +173,7 @@ pub use stmt::control::source_body::check as check_source_body;
 /// initializer; the RakuAST lowering re-plants the same one.
 pub use stmt::decl::attribute_type_seed;
 pub use stmt::decl::default_decl_expr;
+pub use stmt::decl::seed_type;
 pub use stmt::simple::{
     is_user_declared_sub, is_user_declared_value_term, parse_scope_declares,
     visible_user_infix_subs,
