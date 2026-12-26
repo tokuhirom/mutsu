@@ -1436,7 +1436,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching `compile_expr_method_on_var`/`_generic`.
-        let arg_sources_idx = self.add_method_arg_sources_constant(args);
+        let arg_sources_idx = self.add_typed_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
@@ -1503,7 +1503,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
-        let arg_sources_idx = self.add_method_arg_sources_constant(args);
+        let arg_sources_idx = self.add_typed_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
@@ -1593,7 +1593,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
-        let arg_sources_idx = self.add_method_arg_sources_constant(args);
+        let arg_sources_idx = self.add_typed_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);

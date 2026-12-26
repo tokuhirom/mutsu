@@ -5681,10 +5681,10 @@ impl Compiler {
                 .is_some_and(|(_, outer)| outer.iter().any(|scope| scope.contains_key(name)))
     }
 
-    /// [`Self::add_arg_sources_constant`] for a method call, which also tells
+    /// [`Self::add_arg_sources_constant`] for a method or `&name` call, which also tells
     /// which arguments are native values (#23866).
     // Cost: O(n), n = AST nodes of the arguments.
-    fn add_method_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
+    fn add_typed_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         self.add_arg_sources(args, true)
     }
 
