@@ -85,6 +85,7 @@ fn has_decl_list<'a>(
                 }
                 rest = r;
             } else if let Some(r) = keyword("default", r) {
+                let written = super::default_trait::written_trait(r)?;
                 let (after, default_expr) = super::default_trait::attribute_argument(r)?;
                 // Apply the default to all attributes in the list
                 for (stmt, declared) in stmts.iter_mut().zip(&declared) {
@@ -101,7 +102,7 @@ fn has_decl_list<'a>(
                             super::duplicate_trait::warn("default", declared);
                         }
                         *default_is_trait = true;
-                        trait_order.push(AttrTrait::Default);
+                        trait_order.push(written);
                     }
                 }
                 rest = after;
@@ -619,7 +620,7 @@ fn attribute<'a>(
             trait_order.extend(match trait_name.as_str() {
                 "rw" => Some(AttrTrait::Rw),
                 "readonly" => Some(AttrTrait::Readonly),
-                "default" => ws(r)?.0.starts_with('(').then_some(AttrTrait::Default),
+                "default" => Some(super::default_trait::written_trait(r)?),
                 "required" => Some(AttrTrait::Required),
                 "DEPRECATED" => Some(AttrTrait::Deprecated),
                 "built" => Some(AttrTrait::Built),

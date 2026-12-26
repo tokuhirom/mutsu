@@ -1,6 +1,7 @@
 //! The argument of `is default(...)` on a variable or an attribute, evaluated
 //! at parse time ([`crate::ast::default_trait`]).
 
+use crate::ast::attr_trait::AttrTrait;
 use crate::ast::default_trait::begin_argument;
 use crate::ast::{Expr, Literal, Stmt};
 use crate::parser::helpers::ws;
@@ -33,6 +34,16 @@ pub(super) fn value_at_parse(input: &str, expr: Expr) -> Result<Expr, PError> {
             Ok(expr)
         }
     }
+}
+
+/// Whether the `is default` ahead of `r` has a value.
+// Cost: O(w), w = white space at the start of `r`.
+pub(super) fn written_trait(r: &str) -> Result<AttrTrait, PError> {
+    Ok(if ws(r)?.0.starts_with('(') {
+        AttrTrait::Default
+    } else {
+        AttrTrait::BareDefault
+    })
 }
 
 /// What follows `is default` on an attribute: the value in its parentheses,

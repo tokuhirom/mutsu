@@ -3,7 +3,7 @@ use Test;
 # Declarations rakudo refuses or accepts while it compiles them (#24339). This
 # file passes under both mutsu and raku.
 
-plan 48;
+plan 49;
 
 # `is default(...)` on a native type
 for 'has int $.b is default(3)', '$!b', 'int',
@@ -95,3 +95,6 @@ throws-like { my num @s = "a", 2 }, Exception,
     message => /^ 'This type cannot unbox to a native number: P6opaque, Str' /;
 throws-like { my int @s[2] = "a", "b" }, Exception,
     message => /^ 'This type cannot unbox to a native integer: P6opaque, Str' /;
+
+is Q[my class A { has $.b is default }].AST.DEPARSE.comb(/'is default' <-[;\n]>*/).join, 'is default',
+    'the tree keeps `is default` without a value';
