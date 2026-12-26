@@ -296,7 +296,7 @@ fn adaptor_pipe_value(source: Value, func: Value, adaptor: PipeAdaptor) -> Value
 }
 
 fn distinct_pipe(target: &Value, mode: DistinctMode, args: &[Value]) -> Value {
-    let (as_fn, with_fn) = crate::runtime::methods_collection_ops::distinct_adverbs(args);
+    let (as_fn, with_fn) = crate::runtime::methods_collection_ops::distinct_adverbs(mode, args);
     adaptor_pipe_value(
         target.clone(),
         Value::NIL,

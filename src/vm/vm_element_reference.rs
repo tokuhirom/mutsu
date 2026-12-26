@@ -164,6 +164,23 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `OpCode::HasOwnMethod`: whether the program declares the method for the
+    /// value on top of the stack, which stays there.
+    // Cost: O(1) amortized for a list; O(r + m) for an object, r = roles, m = MRO depth.
+    pub(crate) fn exec_has_own_method_op(&mut self, code: &CompiledCode, name_idx: u32) {
+        let name = code.const_sym(name_idx);
+        let target = self.stack.last().cloned().unwrap_or(Value::NIL);
+        let target = target.deref_container();
+        let own = match target.view() {
+            ValueView::Instance { .. } | ValueView::Package(_) | ValueView::Mixin(..) => {
+                self.user_method_in_reach(&target, name)
+            }
+            // A list, unless the program augments its class.
+            _ => self.has_user_method_sym(crate::runtime::utils::value_type_name(&target), name),
+        };
+        self.stack.push(Value::truth(own));
+    }
+
     /// Replace each element reference among the `n` values on top of the stack
     /// by the value it reads: the items of a list literal.
     // Cost: O(n).

@@ -2966,11 +2966,12 @@ impl Interpreter {
         // Only reconcile plain user variable names; internal/magic keys the block
         // touches (`?LINE`, `__mutsu_*`, `$/`-derived, …) are not caller lexicals.
         let is_user_var = |n: &str| -> bool {
+            let n = n.strip_prefix(['@', '%', '&']).unwrap_or(n);
             !n.is_empty()
                 && !n.starts_with('?')
                 && !n.starts_with("__")
-                && n.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b':')
+                && n.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '-' | '\''))
         };
         let written: std::collections::HashSet<String> = self
             .coherence
