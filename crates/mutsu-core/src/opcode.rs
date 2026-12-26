@@ -11742,6 +11742,12 @@ impl CompiledCode {
                 for name in &self.outer_ref_names {
                     set.insert(Symbol::intern(name));
                 }
+                // A `my regex` that a regex literal here calls.
+                set.extend(
+                    self.lexsub_refs
+                        .iter()
+                        .map(|name| crate::symbol::amp_sym(*name)),
+                );
                 Some(set)
             })
             .as_ref()

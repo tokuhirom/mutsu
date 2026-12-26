@@ -51,7 +51,7 @@ fn report_uncaught(
     // print uncaught exceptions as a JSON document instead of the
     // human-readable backtrace.
     if interpreter.exceptions_handler().as_deref() == Some("JSON") {
-        eprintln!("{}", err.to_json_exception());
+        eprintln!("{}", interpreter.render_uncaught_json(err));
     } else if let Some(gist) = interpreter.render_uncaught(err) {
         // rakudo renders an uncaught exception by calling `.gist` on
         // it, so a `method gist` override decides what stderr shows.

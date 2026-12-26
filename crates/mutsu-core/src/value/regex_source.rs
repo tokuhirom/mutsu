@@ -40,7 +40,24 @@ impl Value {
     pub(super) fn regex_display_source(&self, pattern: &str) -> String {
         match self.regex_declared_source() {
             Some(source) => source.to_string(),
-            None => format!("/{pattern}/"),
+            None => match self.regex_closure_scope().and_then(|scope| {
+                Some(
+                    scope
+                        .get(&Value::regex_written_pattern_key().resolve())?
+                        .to_string_value(),
+                )
+            }) {
+                Some(written) => format!("/{written}/"),
+                None => format!("/{pattern}/"),
+            },
         }
+    }
+
+    /// The key under which a regex literal's captured scope keeps the pattern
+    /// as written, when the value's own is bound to the rules of its scope.
+    // Cost: O(1).
+    pub fn regex_written_pattern_key() -> crate::symbol::Symbol {
+        static KEY: std::sync::OnceLock<crate::symbol::Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-written"))
     }
 }

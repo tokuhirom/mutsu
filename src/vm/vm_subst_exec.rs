@@ -21,6 +21,8 @@ pub(super) struct SubstOp {
     pub(super) samemark: bool,
     pub(super) samespace: bool,
     pub(super) global: bool,
+    /// What the `my regex`es the pattern calls close over (`regex_held_rules`).
+    held_scope: Vec<(String, Value)>,
 }
 
 /// The result of running a substitution over the topic.
@@ -51,8 +53,25 @@ impl Interpreter {
         x: bool,
         start: u8,
         replacement_thunk: bool,
+        captures: Option<&[(Symbol, u32)]>,
     ) -> Result<SubstOp, RuntimeError> {
-        let pattern = crate::vm::vm_value_helpers::const_str(code, pattern_idx).to_string();
+        let mut pattern = crate::vm::vm_value_helpers::const_str(code, pattern_idx).to_string();
+        let mut held = crate::runtime::regex::regex_held_rules::HeldRules::new();
+        let mut held_scope = Vec::new();
+        for (amp, slot) in captures.into_iter().flatten() {
+            if *slot == crate::opcode::LEXSUB_BINDING
+                && let Some(rule) = self.regex_lexsub_binding(code, *amp)
+            {
+                let name = amp.with_str(|n| Symbol::intern(n.trim_start_matches('&')));
+                Self::hold_rule_binding(name, &rule, &mut held, &mut held_scope);
+                held_scope.push((amp.resolve().to_string(), rule));
+            }
+        }
+        if let Some(bound) =
+            crate::runtime::regex::regex_held_rules::bind_held_rules(&pattern, &held)
+        {
+            pattern = bound;
+        }
         // The stack holds `[Code?, Nth?, X?, Start?]`: pop in reverse.
         let start_value = (start != 0).then(|| self.stack.pop().unwrap_or(Value::NIL));
         let x = x.then(|| self.stack.pop().unwrap_or(Value::NIL));
@@ -85,6 +104,7 @@ impl Interpreter {
             samemark,
             samespace,
             global,
+            held_scope,
         })
     }
 
@@ -314,10 +334,14 @@ impl Interpreter {
         };
         let mut scope = ValueMap::default();
         for (key, slot) in thunks {
+            if *slot == crate::opcode::LEXSUB_BINDING {
+                continue;
+            }
             if let Some(thunk) = self.locals.get(*slot as usize).filter(|v| !v.is_nil()) {
                 scope.insert(key.resolve().to_string(), thunk.clone());
             }
         }
+        scope.extend(op.held_scope.iter().cloned());
         let saved = self.install_env_scope(&scope);
         let outcome = self.run_subst(op);
         self.uninstall_regex_closure_scope(Some(saved));
@@ -354,6 +378,7 @@ impl Interpreter {
             x,
             start,
             replacement_thunk,
+            qq_thunks,
         )?;
         let outcome = crate::runtime::runtime_init::surface_regex_error(
             self.run_subst_with_qq_thunks(&op, qq_thunks),
@@ -407,6 +432,7 @@ impl Interpreter {
             x,
             start,
             replacement_thunk,
+            qq_thunks,
         )?;
         // A Junction topic autothreads, as the `.subst` method call does (#15627):
         // each eigenstate is substituted on its own and the results are again a
