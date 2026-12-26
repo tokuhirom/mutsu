@@ -30,7 +30,6 @@ impl Compiler {
 
 /// Whether `stmt` can evaluate to a bare regex literal.
 // Cost: O(s), s = the statements that can end `stmt`.
-// ast-walkers: allow -- only the statements in tail position count, and each kind passes the position on in its own way
 pub(super) fn evaluates_to_regex(stmt: &Stmt) -> bool {
     ends_in_regex(stmt) || with_regex_tails_sunk(stmt).is_some()
 }
@@ -67,7 +66,6 @@ fn with_regex_tails_sunk(stmt: &Stmt) -> Option<Stmt> {
 
 /// Whether `stmt`, an ordinary statement, evaluates to a bare regex literal.
 // Cost: O(s), s = the statements that can end `stmt`.
-// ast-walkers: allow -- only the statements in tail position count, and each kind passes the position on in its own way
 fn ends_in_regex(stmt: &Stmt) -> bool {
     let tail = |body: &[Stmt]| {
         crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
