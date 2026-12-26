@@ -339,8 +339,8 @@ impl Interpreter {
         // A plain gather (a `Seq` over `SeqSource::Gather`, ADR-11678 §2.4):
         // pull one iteration's `take`s at a time through its coroutine, so the
         // body and the loop interleave and `last` stops the gather. The loop
-        // does not consume the Seq; once the coroutine has finished, its
-        // elements are stored in the body as a reifying touch would.
+        // consumes the Seq, unless it is cached: then, once the coroutine has
+        // finished, its elements are stored in the body.
         if let ValueView::Seq(body) = iterable.view()
             && let Some(list) = body.gather_source()
             && let ValueView::LazyList(ll) = list.view()
@@ -350,7 +350,9 @@ impl Interpreter {
             let body_start = *ip + 1;
             let loop_end = spec.body_end as usize;
             self.exec_for_loop_lazy_gather(code, spec, &ll, body_start, loop_end, compiled_fns)?;
-            if ll.gather_finished() {
+            if !body.is_cached() {
+                body.consume();
+            } else if ll.gather_finished() {
                 self.pull_seq_body(&body)?;
             }
             *ip = loop_end;
@@ -401,20 +403,14 @@ impl Interpreter {
             return Ok(());
         }
 
-        // The eager `for` path reifies in place like a non-consuming touch
-        // (ADR-0034 §2.3), but ALSO claims a one-shot
-        // "for has iterated this Seq" gate independent of that reify (and
-        // independent of `needs_touch`'s born-reified fast path): a SECOND
-        // `for` over the same Seq throws `X::Seq::Consumed` even though
-        // `.List`/`.Str`/... can stay servable (`claim_single_use_once`'s doc
-        // comment has the measured evidence). The streamed `.map`/`.grep`
-        // path below consumes the iterator and leaves the Seq unreadable,
-        // matching Rakudo. A `Seq.new($iterator)`
+        // The loop takes the one iterator of the Seq: a second `for` over it
+        // and every other read throw `X::Seq::Consumed`, unless the Seq is
+        // cached. The streamed `.map`/`.grep` path below claims the iterator;
+        // the eager path takes the elements of a Seq that somebody else can
+        // still read (`own_seq_for_loop`). A `Seq.new($iterator)`
         // (including user-defined `Iterator` classes) stores its iterator
         // deferred; reify pulls it first, else `for Seq.new($iter)` iterates
-        // nothing. An already-taken body still throws `X::Seq::Consumed`
-        // (via `reify`), matching a `for` over a Seq some OTHER method
-        // already stole the iterator from.
+        // nothing.
         if let ValueView::Seq(body) = iterable.view() {
             body.claim_single_use_once()?;
         }
@@ -451,6 +447,7 @@ impl Interpreter {
         {
             iterable = source;
         }
+        iterable = self.own_seq_for_loop(iterable)?;
         iterable = self.reify_or_consume_seq_target(iterable, "for")?;
         // A plain Array bound one element per iteration is iterated in place,
         // reading the live array by index (`ForItemIter::Live`): no copy at

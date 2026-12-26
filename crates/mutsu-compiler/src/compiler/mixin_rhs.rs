@@ -79,9 +79,14 @@ impl Compiler {
             }
             _ => arg,
         };
-        let name_idx = self
-            .code
-            .add_constant(Value::str(name.resolve().to_string()));
+        // A `my role` the scopes around declare is named by its registered
+        // name: an `EVAL` run again leaves an earlier role of the spelling.
+        let spelled = name.resolve();
+        let role = self
+            .written_param_type(&spelled)
+            .filter(|registered| registered.contains('\u{0}'))
+            .map_or_else(|| spelled.to_string(), str::to_string);
+        let name_idx = self.code.add_constant(Value::str(role));
         let not_role = self.code.emit(OpCode::JumpIfNotRole(name_idx, 0, does));
         self.compile_expr(value);
         self.code.emit(OpCode::MakeRoleInit);

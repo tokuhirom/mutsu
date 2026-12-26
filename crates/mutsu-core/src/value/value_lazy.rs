@@ -14,7 +14,7 @@ impl Clone for LazyList {
     fn clone(&self) -> Self {
         Self {
             fixtures: None,
-            origin: self.origin,
+            origin: self.origin.clone(),
             env: self.env.clone(),
             cache: Mutex::new(self.cache.lock().unwrap().clone()),
             generation_state: Mutex::new(self.generation_state.lock().unwrap().clone()),
@@ -226,29 +226,6 @@ impl LazyList {
     /// `.lines` and `.handles` as eager `Seq` values (`.is-lazy` is `False`).
     pub fn is_cat_pull(&self) -> bool {
         self.cat_pull.is_some()
-    }
-
-    /// Whether iterating this list could hang or be unsafe to consume twice
-    /// right now (a live generator with no complete cache yet) — as opposed
-    /// to `is_genuinely_lazy()`, which answers `.is-lazy` and is also True for
-    /// an explicitly `lazy`-marked but ALREADY fully-cached, finite list
-    /// (`lazy 3,4,5`, or `(lazy ^2).cache`). `eqv` on two such same-type lazy
-    /// operands must throw ONLY when forcing could actually hang/misbehave —
-    /// a cache-only list (no coroutine/sequence_spec/etc, regardless of the
-    /// `lazy` marker) is safe to compare (roast S03-operators/eqv.t: "eqv
-    /// between identical lazy Seqs does not die" after `.cache`).
-    /// A `.map`/`.grep` pipe is only unsafe when its source chain does NOT
-    /// provably bottom out in a finite source: `gather { ... }.map(*+1)` is a
-    /// perfectly finite list, and raku answers `eqv` on two of them `True`
-    /// rather than throwing (measured). `pipe_bottoms_out_finite()` is the
-    /// same predicate the forcing dispatch paths already use to decide a pipe
-    /// is safe to drive to completion.
-    pub fn eqv_would_hang(&self) -> bool {
-        self.sequence_spec.is_some()
-            || (self.lazy_pipe.is_some() && !self.pipe_bottoms_out_finite())
-            || self.closure_seq.is_some()
-            || self.scan_spec.is_some()
-            || ((self.coroutine.is_some() || self.compiled_code.is_some()) && self.is_lazy_marked())
     }
 
     /// Whether this list was produced from a `gather` block (carries the

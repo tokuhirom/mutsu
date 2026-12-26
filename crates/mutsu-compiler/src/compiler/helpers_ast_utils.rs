@@ -792,6 +792,12 @@ impl Compiler {
             // around it, whose lexicals are listed here.
             .chain(self.package_body_lexicals.iter())
             .cloned()
+            // In an `EVAL`'d unit, a `\x` of the code that called it.
+            .chain(
+                self.enclosing_sigilless
+                    .iter()
+                    .map(|name| crate::term_names::term_key(name)),
+            )
             .collect();
         names.sort_unstable();
         names.dedup();

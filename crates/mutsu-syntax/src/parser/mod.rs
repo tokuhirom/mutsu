@@ -132,6 +132,7 @@ pub mod helpers;
 pub mod infix_stopper;
 pub(in crate::parser) mod memo;
 pub mod no_execute;
+pub mod nqp_ops;
 mod outer_redecl;
 pub mod p6_frame_state;
 pub use stmt::decl::typed_default_expr;
@@ -159,7 +160,9 @@ pub fn is_raku_identifier(input: &str) -> bool {
 }
 pub use expr::atomic_elem_update;
 pub use expr::precedence::build_compound_assign_target_expr;
-pub use outer_redecl::{find_scope_diagnostic, non_placeholder_error, scope_diagnostic_error};
+pub use outer_redecl::{
+    find_scope_diagnostic, non_placeholder_error, scope_diagnostic_error, term_rebind_error,
+};
 pub use parse_result::PError;
 pub use stmt::assign::DOTTY_ASSIGN_OP;
 pub use stmt::class::token_body::finalize_anon_declarator_pattern;

@@ -1828,7 +1828,8 @@ pub enum OpCode {
     /// Mark that the next SetLocal declares a *shaped* (fixed-dimension) array
     /// (`my @a[5]`, `my int @a[3;3] = ...`). The shape comes from the declaration
     /// itself, so SetLocal must KEEP it (unlike `my @u = @shaped`, which copies
-    /// values and drops shaped-ness).
+    /// values and drops shaped-ness). Before the `StateVarInit` of a scalar it
+    /// says that an `is default` trait follows (`emit_state_shape_mark`).
     MarkShapedDeclContext,
     /// Precedes the store (`SetLocal`/`SetGlobal`) of an `@`/`%` declaration
     /// that carries a type-named `is` trait, and sets the `TRAIT_INIT` mark that
@@ -3265,6 +3266,10 @@ pub enum OpCode {
     /// short-circuit operator (tested and kept), a `given`/`with` topic
     /// that also binds a placeholder.
     Dup,
+    /// Turn the top `n` entries around: `ReverseTop(3)` is `[a, b, c] → [c, b,
+    /// a]`. A store below two or more subscripts whose operands had to be
+    /// evaluated in source order hands them over this way.
+    ReverseTop(u32),
     /// Pop `v` and put it in place of the `n`th entry from the top of what is
     /// left: `ReplaceBelow(2)` is `[a, b, v] → [v, b]`. An entry that is a
     /// container already shows every later write and stays.
@@ -9087,6 +9092,10 @@ pub struct CompiledCode {
     /// declared after a set's `use` (a block's own `multi infix:<+>`) winning
     /// over that set's imports of the name, as the original compile did.
     pub enclosing_routine_decls: Vec<Symbol>,
+    /// The routines declared around this closure body that have the name of a
+    /// core routine the compiler rewrites a call of (`sort`, `slip`, `WHAT`):
+    /// a recompile of the body from its AST keeps calling them.
+    pub own_rewritten_routines: Vec<Symbol>,
     /// See [`Self::enclosing_routine_decls`].
     pub enclosing_set_decl_marks: Vec<(Symbol, u32)>,
     /// The lexical import chains of this code's `EVAL` calls (one per distinct
@@ -11011,6 +11020,7 @@ impl CompiledCode {
             enclosing_import_chain: Vec::new(),
             enclosing_import_regions: Vec::new(),
             enclosing_routine_decls: Vec::new(),
+            own_rewritten_routines: Vec::new(),
             enclosing_set_decl_marks: Vec::new(),
             eval_site_chains: Vec::new(),
             free_var_parent_slots: Vec::new(),

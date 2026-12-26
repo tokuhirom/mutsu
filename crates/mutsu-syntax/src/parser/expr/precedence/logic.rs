@@ -377,6 +377,21 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 Expr::Grouped(_) | Expr::MethodCall { .. } => {
                     return Err(PError::no_bind_target(input));
                 }
+                // `[term := 2]`: the scope check refuses it by name. A
+                // pseudo-package is left to the statement.
+                Expr::BareWord(name)
+                    if !crate::qualified::is_qualified_str(&name)
+                        && !crate::parser::primary::var::is_pseudo_package(&name) =>
+                {
+                    return Ok((
+                        r2,
+                        Expr::AssignExpr {
+                            name: crate::term_names::bareword_target_key(&name),
+                            expr: Box::new(rhs),
+                            is_bind: true,
+                        },
+                    ));
+                }
                 Expr::Var(name) => {
                     return Ok((
                         r2,

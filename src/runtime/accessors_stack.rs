@@ -1529,7 +1529,7 @@ impl Interpreter {
     /// with no origin (an `EVAL`-built gather): `current_package` stays.
     // Cost: O(1).
     pub(crate) fn enter_gather_package(&mut self, list: &crate::value::LazyList) -> Option<Symbol> {
-        let origin = list.origin?;
+        let origin = list.origin.as_ref()?;
         let saved = self.current_package_sym();
         self.set_current_package_sym(origin.package);
         Some(saved)
@@ -1981,7 +1981,7 @@ impl crate::runtime::async_state::AsyncState {
             reads_values,
             items,
             limit,
-            loop_values: list.origin.is_some_and(|origin| origin.loop_values),
+            loop_values: list.origin.as_ref().is_some_and(|origin| origin.loop_values),
             handlers,
         });
     }

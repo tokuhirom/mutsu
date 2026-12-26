@@ -184,6 +184,13 @@ pub fn non_placeholder_error(
 /// The message of a `:=` whose left side names no container.
 pub const NO_BIND_TARGET: &str = "Cannot use bind operator with this left-hand side";
 
+/// The `X::Bind::Rebind` for `term := ...`, a sigilless name of the scope
+/// around the code.
+// Cost: O(|term|).
+pub fn term_rebind_error(term: &str) -> ParseFailure {
+    build_rebind_error(term, Rebind::Term, 0)
+}
+
 /// Build the compile-time error rakudo raises for a `:=` to a name its
 /// declaration fixed: `X::Bind::Rebind`, whose `target` is the name.
 fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {

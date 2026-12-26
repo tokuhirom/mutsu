@@ -36,7 +36,16 @@ use std::sync::Arc;
 
 /// The consuming frame's bindings an inline loop displaced, put back by
 /// [`Interpreter::leave_inline_loop_env`].
-pub(crate) struct SavedLoopBindings(Vec<(Symbol, PriorInlineBinding)>, Option<usize>);
+pub(crate) struct SavedLoopBindings {
+    bindings: Vec<(Symbol, PriorInlineBinding)>,
+    fixtures_mark: Option<usize>,
+    /// The readonly scope of the loop (`LexicalState::exit_readonly_frame`),
+    /// in which the block's outer variables are as read-only as where it was
+    /// made, whatever the consuming frame says of its own ones.
+    readonly_mark: Option<usize>,
+    /// How many write-backs were pending when the loop began.
+    pending_writebacks: usize,
+}
 
 #[derive(Debug, PartialEq)]
 enum PriorInlineBinding {
@@ -576,16 +585,55 @@ impl Interpreter {
             self.routine_stack.push_scoped_fixtures(f);
             mark
         });
-        SavedLoopBindings(saved, fixtures_mark)
+        let readonly_mark = data.captured_readonly.as_ref().map(|record| {
+            let mark = self.lexicals.enter_readonly_frame();
+            self.lexicals
+                .reconcile_captured_names(record, &plan.code, false);
+            mark
+        });
+        SavedLoopBindings {
+            bindings: saved,
+            readonly_mark,
+            fixtures_mark,
+            pending_writebacks: self.coherence.pending_rw_writeback_sources.len(),
+        }
     }
 
-    /// Put back what [`Self::enter_inline_loop_env`] displaced.
-    // Cost: O(s), s = saved bindings.
-    pub(crate) fn leave_inline_loop_env(&mut self, saved: SavedLoopBindings) {
-        if let Some(mark) = saved.1 {
+    /// Put back what [`Self::enter_inline_loop_env`] displaced, and queue the
+    /// outer variables the body `written` (its code and parameters) assigns for
+    /// the caller to refresh its slots from.
+    ///
+    /// A name put back is not queued: the body wrote the variable of the frame
+    /// that made the block, and the consuming frame's variable of that name is
+    /// another one (`sub t { my $n; g() }` where `g` maps a block that writes
+    /// the file's `$n`).
+    // Cost: O(s * p + w), s = saved bindings, p = write-backs queued by the loop,
+    // w = the body's outer writes.
+    pub(crate) fn leave_inline_loop_env(
+        &mut self,
+        saved: SavedLoopBindings,
+        written: Option<(&CompiledCode, &[String])>,
+    ) {
+        if let Some(mark) = saved.readonly_mark {
+            self.lexicals.exit_readonly_frame(mark);
+        }
+        if let Some(mark) = saved.fixtures_mark {
             self.routine_stack.truncate_fixtures(mark);
         }
-        for (k, prior) in saved.0 {
+        if let Some((code, params)) = written {
+            self.coherence
+                .record_eager_block_free_var_writeback(code, params);
+        }
+        let mut index = 0;
+        self.coherence.pending_rw_writeback_sources.retain(|name| {
+            index += 1;
+            index <= saved.pending_writebacks
+                || !saved
+                    .bindings
+                    .iter()
+                    .any(|(k, _)| k.with_str(|k| k == name))
+        });
+        for (k, prior) in saved.bindings {
             match prior {
                 PriorInlineBinding::Value(v) => {
                     self.env.insert_sym(k, v);

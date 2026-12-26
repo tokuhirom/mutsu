@@ -446,11 +446,11 @@ impl Interpreter {
         packages: (Symbol, Symbol, Symbol),
         options: SubruleMatchOptions,
     ) -> Vec<(usize, RegexCaptures)> {
-        let Some(frame) = self.enter_grammar_candidate_dynvars(
-            rule_name,
-            sym,
-            RuleEntry::cursor((chars, pos, packages.2)),
-        ) else {
+        let entry = || RuleEntry::cursor((chars, pos, packages.2));
+        let Some(frame) = self
+            .enter_grammar_candidate_dynvars(rule_name, sym, entry())
+            .or_else(|| self.enter_candidate_own_dynvars(rule_name, parsed, entry()))
+        else {
             return self.subrule_candidate_ends_routine_frame(
                 rule_name, parsed, chars, pos, packages, options,
             );

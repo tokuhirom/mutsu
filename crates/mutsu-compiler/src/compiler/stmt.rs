@@ -1103,11 +1103,13 @@ impl Compiler {
                 self.note_call_result(name, expr);
                 // A member of `my ($*x, @*y)` has the twigil but not the flag.
                 let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
-                let cells = super::list_item_cells::stored_containers(
-                    name,
-                    bind.is_some() || marks.bound,
-                    expr,
-                );
+                let cells = self.core_list_cells(expr, |list| {
+                    super::list_item_cells::stored_containers(
+                        name,
+                        bind.is_some() || marks.bound,
+                        list,
+                    )
+                });
                 let expr = cells.as_ref().unwrap_or(expr);
                 // ADR-19656: `my &f` declares the routine name `f` too.
                 if let Some(routine) = name.strip_prefix('&') {
@@ -2025,7 +2027,7 @@ impl Compiler {
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                         && !is_native_type)
                 {
-                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                    let tc_idx = self.checked_type_constant(tc);
                     // Build the display name for error messages (e.g. "a" -> "$a")
                     let display_name = if name.starts_with('@')
                         || name.starts_with('%')
@@ -2148,7 +2150,11 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
-                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                        self.emit_state_shape_mark(
+                            name,
+                            marks.shaped || !*has_initializer,
+                            has_default_trait,
+                        );
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
                         self.code.ops[guard_idx] =
@@ -2161,7 +2167,11 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
-                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                        self.emit_state_shape_mark(
+                            name,
+                            marks.shaped || !*has_initializer,
+                            has_default_trait,
+                        );
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,
@@ -2549,11 +2559,13 @@ impl Compiler {
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
                 let name = &name.to_string();
-                let cells = super::list_item_cells::stored_containers(
-                    name,
-                    matches!(op, AssignOp::Bind),
-                    expr,
-                );
+                let cells = self.core_list_cells(expr, |list| {
+                    super::list_item_cells::stored_containers(
+                        name,
+                        matches!(op, AssignOp::Bind),
+                        list,
+                    )
+                });
                 let expr = cells.as_ref().unwrap_or(expr);
                 self.note_copied_list(name, matches!(op, AssignOp::Bind), expr);
                 if matches!(op, AssignOp::Assign) && self.compile_scope_name_store(name, expr) {
@@ -3145,6 +3157,7 @@ impl Compiler {
                     && name.resolve() == "values"
                     && args.len() == 1
                     && matches!(args[0], Expr::HashVar(_) | Expr::ArrayVar(_))
+                    && !self.routine_name_taken(*name, "values")
                 {
                     let mut rewritten = stmt.clone();
                     if let Stmt::For { iterable: it, .. } = &mut rewritten {
@@ -5440,6 +5453,7 @@ impl Compiler {
                     let sym = Symbol::intern(variant);
                     self.code.my_declared_sym.insert(sym);
                     self.code.my_declared_enum_sym.insert(sym);
+                    self.hide_term(variant);
                 }
                 let idx = self.code.add_stmt(stmt.clone());
                 self.code.emit(OpCode::RegisterEnum(idx));

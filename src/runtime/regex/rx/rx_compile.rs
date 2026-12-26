@@ -105,6 +105,11 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
     } else {
         u32::MAX
     };
+    let dynvar_decls = if c.has_code {
+        dynvar_decls(pattern, &c.atoms)
+    } else {
+        Box::default()
+    };
     Ok(RxProgram {
         call_site_base,
         ops: c.ops,
@@ -119,6 +124,7 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
         ltm_alts: c.ltm_alts,
         nregs: c.nregs,
         has_code: c.has_code,
+        dynvar_decls,
         has_call: c.has_call,
         straight,
         lead_pc,
@@ -126,6 +132,38 @@ pub(in crate::runtime::regex) fn compile(pattern: &RegexPattern) -> Result<RxPro
         ascii,
         derived: std::sync::Arc::clone(&pattern.derived),
     })
+}
+
+/// [`RxProgram::dynvar_decls`] of `pattern`, compiled to `atoms`.
+// Cost: O(a + t + d * t), a = the atoms, t = the tokens of the outermost level,
+// d = the declarations.
+fn dynvar_decls(pattern: &RegexPattern, atoms: &[RegexAtom]) -> Box<[String]> {
+    use crate::runtime::methods_grammar::{deferred_dynvar_decl, dynamic_decl_var_key};
+    let declaration = |atom: &RegexAtom| match atom {
+        RegexAtom::VarDecl { code }
+            if !super::rx_temporize::is_temporizing(code)
+                && dynamic_decl_var_key(code).is_some() =>
+        {
+            Some(code.trim().to_string())
+        }
+        _ => None,
+    };
+    let outermost: Vec<String> = pattern
+        .tokens
+        .iter()
+        .filter_map(|token| declaration(&token.atom))
+        .collect();
+    atoms
+        .iter()
+        .filter_map(declaration)
+        .map(|decl| {
+            if outermost.contains(&decl) {
+                decl
+            } else {
+                deferred_dynvar_decl(&decl)
+            }
+        })
+        .collect()
 }
 
 /// Compile the mark-stripped body of a whole-`:m` rule (`strip_marks_pattern`)

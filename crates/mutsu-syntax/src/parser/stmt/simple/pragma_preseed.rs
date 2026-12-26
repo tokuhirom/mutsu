@@ -54,6 +54,22 @@ pub fn current_variables_pragma() -> String {
     })
 }
 
+/// Note `use nqp` (or `no nqp`) for the rest of the scope.
+// Cost: O(1).
+pub fn set_nqp_pragma(on: bool) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.nqp_pragma = on;
+        }
+    });
+}
+
+/// Whether `use nqp` is in effect.
+// Cost: O(1).
+pub fn nqp_pragma() -> bool {
+    SCOPES.with(|s| s.borrow().last().is_some_and(|scope| scope.nqp_pragma))
+}
+
 /// Register the type a routine's signature captures (`::T`) in its body.
 // Cost: O(1).
 pub fn register_type_capture(name: &str) {

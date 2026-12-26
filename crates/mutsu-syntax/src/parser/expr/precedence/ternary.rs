@@ -360,6 +360,8 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
     // rest of the list.
     if let Some(source) = r.strip_prefix(":=") {
         let name = match &expr {
+            // `say(term := 2)`: the scope check refuses it by name.
+            Expr::BareWord(name) => Some(crate::term_names::bareword_target_key(name)),
             Expr::Var(name) => Some(name.clone()),
             Expr::ArrayVar(name) => Some(format!("@{name}")),
             Expr::HashVar(name) => Some(format!("%{name}")),
