@@ -1076,10 +1076,12 @@ impl Compiler {
             }
             Stmt::Put(exprs) => {
                 self.compile_slurpy_out_args(exprs);
+                self.note_printed_operand(exprs);
                 self.code.emit(OpCode::Put(exprs.len() as u32));
             }
             Stmt::Print(exprs) => {
                 self.compile_slurpy_out_args(exprs);
+                self.note_printed_operand(exprs);
                 self.code.emit(OpCode::Print(exprs.len() as u32));
             }
             Stmt::Note(exprs) => {
@@ -1105,6 +1107,9 @@ impl Compiler {
                 anonymous: _,
             } => {
                 self.note_call_result(name, expr);
+                if name.starts_with("__mutsu_idx_") {
+                    self.note_held_key(name, expr);
+                }
                 // A member of `my ($*x, @*y)` has the twigil but not the flag.
                 let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
                 let cells = self.core_list_cells(expr, |list| {
@@ -1589,6 +1594,10 @@ impl Compiler {
                     // (#21120). The block's exit restores the outer entry.
                     self.local_types.remove(name.as_str());
                 }
+                let is_alias = bind.is_some() || marks.bound || marks.sigilless_decl;
+                let term =
+                    marks.sigilless_decl || marks.term == crate::ast::var_marks::TermMark::Bound;
+                self.note_native_view(name, term, is_alias.then_some(expr));
                 if !name.starts_with(['@', '%', '&'])
                     && !marks.signature_element
                     && !*is_our
@@ -2512,6 +2521,9 @@ impl Compiler {
                 op: op @ (AssignOp::Assign | AssignOp::Bind),
                 target_is_sigilless,
             } if name != "*PID" => {
+                if matches!(op, AssignOp::Bind) {
+                    self.note_native_view(name, *target_is_sigilless, Some(expr));
+                }
                 // ADR-0061: inside a routine whose signature declares a `$self`
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
@@ -3851,11 +3863,13 @@ impl Compiler {
                         topic_slot,
                     })
                 };
+                let topic_native = self.native_item_type(topic);
                 let topic_scope = self.enter_topic_slot_scope(
                     topic_slot,
                     topic_readonly,
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
+                let outer_native = self.enter_native_topic(topic_native);
                 let block_local_idx = (!*is_statement_modifier
                     && Self::branch_declares_block_local(body))
                 .then(|| {
@@ -3965,6 +3979,7 @@ impl Compiler {
                 if let Some(idx) = block_local_idx {
                     self.code.patch_block_local_body_end(idx);
                 }
+                self.leave_native_topic(outer_native);
                 self.leave_topic_slot_scope(topic_scope);
                 if inline_given {
                     self.code.emit(OpCode::GivenLeave);

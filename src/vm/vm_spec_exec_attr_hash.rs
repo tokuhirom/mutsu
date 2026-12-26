@@ -96,7 +96,7 @@ impl Interpreter {
                 (_, Some(_)) => return None,
                 ("Mu" | "Any", None) => None,
                 // The elements are converted.
-                (vt, None) if crate::runtime::types::is_coercion_constraint(vt) => return None,
+                (vt, None) if self.types.coercion_of(vt).is_some() => return None,
                 (vt, None) => Some(vt.to_string()),
             },
         };

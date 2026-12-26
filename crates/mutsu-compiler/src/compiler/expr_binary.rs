@@ -636,6 +636,10 @@ impl Compiler {
                     // The RHS is consumed by the match, never the value the
                     // expression yields, so it is not an escaping position
                     // (a regex literal there needs no `$_` snapshot).
+                    Expr::Subst { .. } | Expr::NonDestructiveSubst { .. } => {
+                        self.subst_subject = Some(self.interpolation_part_name(left));
+                        self.with_escape(false, |c| c.compile_expr(right));
+                    }
                     _ => self.with_escape(false, |c| c.compile_expr(right)),
                 }
                 self.code.patch_smart_match_rhs_end(sm_idx);
@@ -1003,6 +1007,14 @@ impl Compiler {
             // which is never a bare `$_`.
             rhs_is_bare_topic: false,
         });
+        if matches!(right, Expr::Subst { .. }) {
+            self.subst_subject = Some(self.interpolation_part_name(&Expr::Index {
+                target: Box::new(target.clone()),
+                index: Box::new(index.clone()),
+                is_positional,
+                spelling: Default::default(),
+            }));
+        }
         self.compile_expr(right);
         self.code.patch_smart_match_rhs_end(sm_idx);
         // Stack: [result]. Store back only when the topic actually changed.

@@ -158,11 +158,13 @@ impl Compiler {
         start: &Option<Box<crate::ast::SubstStart>>,
         replacement_thunk: bool,
     ) {
+        let subject = self.subst_subject.take();
         let pattern_idx = self.code.add_constant(Value::str(pattern.to_string()));
         let replacement_idx = self.code.add_constant(Value::str(replacement.to_string()));
         let (nth, x) = self.compile_subst_adverb_args(nth, x);
         let start = self.compile_subst_start(start);
         let qq_thunks = self.compile_pattern_qq_thunks(pattern);
+        self.note_subst_subject(subject);
         self.code.emit(OpCode::Subst {
             pattern_idx,
             replacement_idx,
@@ -221,11 +223,13 @@ impl Compiler {
         start: &Option<Box<crate::ast::SubstStart>>,
         replacement_thunk: bool,
     ) {
+        let subject = self.subst_subject.take();
         let pattern_idx = self.code.add_constant(Value::str(pattern.to_string()));
         let replacement_idx = self.code.add_constant(Value::str(replacement.to_string()));
         let (nth, x) = self.compile_subst_adverb_args(nth, x);
         let start = self.compile_subst_start(start);
         let qq_thunks = self.compile_pattern_qq_thunks(pattern);
+        self.note_subst_subject(subject);
         self.code.emit(OpCode::NonDestructiveSubst {
             pattern_idx,
             replacement_idx,
@@ -440,6 +444,7 @@ impl Compiler {
                                 concat_append: false,
                                 element_share: false,
                             },
+                            index,
                         );
                         self.code.mark_compound_store(self.code.ops.len() - 1);
                     }
